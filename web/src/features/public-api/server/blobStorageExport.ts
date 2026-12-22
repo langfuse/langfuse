@@ -64,13 +64,17 @@ function resolvePublicApiStorageAuth(
     roleArn: string | null;
   } | null,
 ) {
-  const sendsAccessKeys = !!(request.accessKeyId || request.secretAccessKey);
+  const sendsAccessKeys = Boolean(
+    request.accessKeyId || request.secretAccessKey,
+  );
+  const defaultsToRoleAuth =
+    request.type === BlobStorageIntegrationType.S3 &&
+    !sendsAccessKeys &&
+    (Boolean(request.roleArn) ||
+      existing?.authType === StorageIntegrationAuthType.ROLE_ARN);
   const authType =
     request.authType ??
-    (request.type === BlobStorageIntegrationType.S3 &&
-    !sendsAccessKeys &&
-    (request.roleArn ||
-      existing?.authType === StorageIntegrationAuthType.ROLE_ARN)
+    (defaultsToRoleAuth
       ? StorageIntegrationAuthType.ROLE_ARN
       : StorageIntegrationAuthType.ACCESS_KEYS);
   const roleArn =

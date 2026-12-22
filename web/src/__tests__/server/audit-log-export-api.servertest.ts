@@ -122,7 +122,7 @@ describe("Audit log export API", () => {
       fileType: "CSV",
       compressed: true,
       authType: "ACCESS_KEYS",
-      exportFieldGroups: ["audit_changes", "audit_access"],
+      exportFieldGroups: ["audit_snapshots", "audit_query_details"],
     });
     expect(created.body).not.toHaveProperty("secretAccessKey");
     expect(created.body).not.toHaveProperty("projectId");
@@ -162,7 +162,7 @@ describe("Audit log export API", () => {
     expect(updated.body).toMatchObject({
       id: created.body.id,
       exportFrequency: "daily",
-      exportFieldGroups: ["audit_changes", "audit_access"],
+      exportFieldGroups: ["audit_snapshots", "audit_query_details"],
     });
     const updatedRow = await prisma.blobStorageIntegration.findUniqueOrThrow({
       where: { orgId: enterprise.orgId },
@@ -172,10 +172,10 @@ describe("Audit log export API", () => {
     const narrowed = await makeAPICall<ExportResponse>(
       "PUT",
       URL,
-      { ...withoutSecret, exportFieldGroups: ["audit_changes"] },
+      { ...withoutSecret, exportFieldGroups: ["audit_snapshots"] },
       enterprise.auth,
     );
-    expect(narrowed.body.exportFieldGroups).toEqual(["audit_changes"]);
+    expect(narrowed.body.exportFieldGroups).toEqual(["audit_snapshots"]);
 
     expect(
       await prisma.auditLog.count({
@@ -294,7 +294,7 @@ describe("Audit log export API", () => {
           forcePathStyle: false,
           fileType: "CSV",
           exportMode: "FULL_HISTORY",
-          exportFieldGroups: ["audit_changes"],
+          exportFieldGroups: ["audit_snapshots"],
         },
       });
       const read = await makeAPICall<ExportResponse>(
@@ -304,7 +304,7 @@ describe("Audit log export API", () => {
         team.auth,
       );
       expect(read.status).toBe(200);
-      expect(read.body.exportFieldGroups).toEqual(["audit_changes"]);
+      expect(read.body.exportFieldGroups).toEqual(["audit_snapshots"]);
 
       const deleted = await makeAPICall("DELETE", URL, undefined, team.auth);
       expect(deleted.status).toBe(200);

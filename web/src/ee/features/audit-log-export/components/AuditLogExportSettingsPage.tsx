@@ -10,9 +10,7 @@ import { IntegrationSettingsSkeleton } from "@/src/features/analytics-integratio
 import { BlobStorageStatusSection } from "@/src/features/blobstorage-integration/components/BlobStorageStatusSection";
 import { RoleAuthPausedDialog } from "@/src/features/blobstorage-integration/components/RoleAuthPausedDialog";
 import { BlobStorageExportActions } from "@/src/features/blobstorage-integration/components/BlobStorageExportActions";
-import { getBlobStorageStatus } from "@/src/features/blobstorage-integration/useBlobStorageIntegration";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
-import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useExternalIdReveal } from "@/src/ee/features/storage-role-auth/useExternalIdReveal";
@@ -23,6 +21,7 @@ import {
 } from "@/src/utils/api";
 import { buildAuditLogExportFormValues } from "@/src/ee/features/audit-log-export/formValues";
 import { AuditLogExportForm } from "@/src/ee/features/audit-log-export/components/AuditLogExportForm";
+import { useAuditLogExport } from "@/src/ee/features/audit-log-export/useAuditLogExport";
 
 type AuditLogExportState = RouterOutputs["auditLogExport"]["get"];
 
@@ -34,28 +33,10 @@ export function AuditLogExportSettingsPage({
   // False when the audit logs page itself is not shown.
   showAuditLogsLink: boolean;
 }) {
-  const hasAccess = useHasOrganizationAccess({
-    organizationId: orgId,
-    scope: "orgAuditLogExport:CRUD",
-  });
+  const { hasAccess, query, config, status } = useAuditLogExport(orgId);
   const hasAuditLogs = useHasEntitlement("audit-logs");
   const hasScheduledExports = useHasEntitlement("scheduled-blob-exports");
   const isEntitled = hasAuditLogs && hasScheduledExports;
-  const query = api.auditLogExport.get.useQuery(
-    { orgId },
-    {
-      // Not gated on the entitlements: after a downgrade the page still shows
-      // why the export stopped and lets the user delete it.
-      enabled: hasAccess,
-      refetchOnWindowFocus: false,
-      // Poll while an export is in flight so the status moves on by itself.
-      refetchInterval: (q) => {
-        const status = getBlobStorageStatus(q.state.data?.config ?? null);
-        return status === "running" || status === "queued" ? 5_000 : false;
-      },
-    },
-  );
-  const config = query.data?.config ?? null;
 
   const body = (() => {
     if (!hasAccess) {
@@ -106,7 +87,7 @@ export function AuditLogExportSettingsPage({
         )}
         <Header
           title="Scheduled audit log export"
-          status={hasAccess ? getBlobStorageStatus(config) : undefined}
+          status={status}
           help={{
             description:
               "Learn more about exporting audit logs to blob storage",

@@ -29,11 +29,11 @@ types:
   AuditLogExportFieldGroup:
     docs: |
       Field group selecting optional columns of the audit log export. The core columns (event id, time, organization, project, actor, resource, action and outcome) are always exported.
-      - `audit_changes` adds the `before` and `after` snapshots of changed resources.
-      - `audit_access` adds the request parameters, resource references and result count of read and access events.
+      - `audit_snapshots` adds the `before` and `after` snapshots of changed resources.
+      - `audit_query_details` adds the query parameters and result count of read and access events, and the resource references of access events and bulk changes.
     enum:
-      - audit_changes
-      - audit_access
+      - audit_snapshots
+      - audit_query_details
 
   UpsertAuditLogExportRequest:
     properties:

@@ -341,7 +341,7 @@ describe("Blob Storage Integration tRPC Router", () => {
         const saved = await caller.auditLogExport.update({
           orgId: org.id,
           ...exportConfig,
-          exportFieldGroups: ["audit_changes"],
+          exportFieldGroups: ["audit_snapshots"],
         });
         expect(saved).toMatchObject({ hasSecretAccessKey: true });
         expect(saved).not.toHaveProperty("secretAccessKey");
@@ -353,7 +353,7 @@ describe("Blob Storage Integration tRPC Router", () => {
         expect(row).toMatchObject({
           scope: "ORGANIZATION",
           projectId: null,
-          exportFieldGroups: ["audit_changes"],
+          exportFieldGroups: ["audit_snapshots"],
         });
         const audit = await findOrgAuditLog(org.id, row.id, "update");
         expect(audit).toMatchObject({ projectId: null });
@@ -372,7 +372,7 @@ describe("Blob Storage Integration tRPC Router", () => {
         orgId: org.id,
         ...exportConfig,
         fileType: "CSV",
-        exportFieldGroups: ["audit_access"],
+        exportFieldGroups: ["audit_query_details"],
       });
 
       const { fileType: _fileType, ...withoutFileType } = exportConfig;
@@ -383,7 +383,7 @@ describe("Blob Storage Integration tRPC Router", () => {
       });
       expect(row).toMatchObject({
         fileType: "CSV",
-        exportFieldGroups: ["audit_access"],
+        exportFieldGroups: ["audit_query_details"],
       });
     });
 

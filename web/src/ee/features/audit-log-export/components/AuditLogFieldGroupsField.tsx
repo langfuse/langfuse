@@ -15,8 +15,8 @@ import {
 } from "@/src/ee/features/audit-log-export/formValues";
 
 const GROUP_LABELS: Record<AuditLogExportFieldGroup, string> = {
-  audit_changes: "Changes",
-  audit_access: "Access details",
+  audit_snapshots: "Change snapshots",
+  audit_query_details: "Query details",
 };
 
 const ROWS: ExportFieldGroupRow[] = [
@@ -47,7 +47,7 @@ export function AuditLogFieldGroupsField({
   return (
     <BlobStorageSettingsCard
       title="Audit log fields"
-      description="Choose which field groups to include. Deselect Changes to leave out the before and after state of changed resources. Core fields are always exported."
+      description="Choose which field groups to include. Deselect Change snapshots to leave out the before and after state of changed resources. Core fields are always exported."
     >
       <ExportFieldGroupTable
         rows={ROWS}

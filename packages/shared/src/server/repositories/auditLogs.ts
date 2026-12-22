@@ -13,6 +13,7 @@ import {
 import { env } from "../../env";
 import {
   AUDIT_LOG_EXPORT_CORE_FIELDS,
+  AUDIT_LOG_EXPORT_FIELD_GROUPS,
   AUDIT_LOG_EXPORT_GROUP_FIELDS,
   toAuditLogExportFieldGroups,
 } from "../../domain/export-field-groups";
