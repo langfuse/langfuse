@@ -1,10 +1,13 @@
 import { mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { Pool } from "pg";
+import { Duplex } from "stream";
 import { describe, expect, it } from "vitest";
 
 import { VERSION } from "../constants/VERSION";
 import {
+  createPoolClientClass,
   parseIamConnectionConfig,
   parsePhysicalCores,
 } from "./postgresIamAuth";
@@ -71,6 +74,54 @@ describe("parseIamConnectionConfig", () => {
     ],
   ])("rejects a URL with %s", (_, url) => {
     expect(() => parseIamConnectionConfig(url)).toThrow(/DATABASE/);
+  });
+});
+
+// Accepts any login and then never answers, like a server busy with a query.
+class HangingPostgres extends Duplex {
+  startupPacket?: string;
+  connect() {
+    process.nextTick(() => this.emit("connect"));
+    return this;
+  }
+  setNoDelay() {
+    return this;
+  }
+  _read() {}
+  _write(chunk: Buffer, _encoding: BufferEncoding, done: () => void) {
+    if (this.startupPacket === undefined) {
+      this.startupPacket = chunk.toString("latin1");
+      // AuthenticationOk, then ReadyForQuery (idle).
+      this.push(Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0]));
+      this.push(Buffer.from([0x5a, 0, 0, 0, 5, 0x49]));
+    }
+    done();
+  }
+}
+
+describe("createPoolClientClass", () => {
+  const connect = async () => {
+    const server = new HangingPostgres();
+    const pool = new Pool({
+      Client: createPoolClientClass(1000),
+      stream: () => server,
+      user: "u",
+      query_timeout: 20,
+    });
+    return { pool, client: await pool.connect() };
+  };
+
+  it("drops a connection whose query timed out inside a transaction", async () => {
+    const { pool, client } = await connect();
+
+    await expect(client.query("SELECT pg_sleep(60)")).rejects.toThrow(
+      "Query read timeout",
+    );
+    // Prisma then rolls back and releases the connection without an error.
+    await expect(client.query("ROLLBACK")).rejects.toThrow();
+    client.release();
+
+    expect(pool.totalCount).toBe(0);
   });
 });
 

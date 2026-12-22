@@ -209,11 +209,27 @@ export const parseIamConnectionConfig = (
   };
 };
 
-// pg hands its pool timeout to the client as the login timeout too. This keeps
-// the two apart, so that a login to an unreachable host fails after
-// connect_timeout even when pool_timeout is longer or off.
-const clientWithConnectTimeout = (connectionTimeoutMillis: number) =>
-  class extends Client {
+// pg's Client with a loose type for query, whose overloads cannot be overridden.
+type OverridableClient = Omit<Client, "query"> & {
+  query(...args: unknown[]): unknown;
+};
+const OverridableClient = Client as unknown as new (
+  config?: ClientConfig,
+) => OverridableClient;
+
+/**
+ * Creates the client class of the IAM pool, which differs from pg's in two
+ * ways:
+ *
+ * - Logins have their own timeout. pg hands its pool timeout to the client as
+ *   the login timeout too; a login to an unreachable host must fail after
+ *   connect_timeout even when pool_timeout is longer or off.
+ * - A query timeout closes the connection. pg only stops waiting, so a
+ *   transaction would return to the pool still open, and later writes on that
+ *   connection would report success without ever being committed.
+ */
+export const createPoolClientClass = (connectionTimeoutMillis: number) => {
+  class PoolClient extends OverridableClient {
     constructor(config?: ClientConfig) {
       super({
         ...config,
@@ -222,7 +238,22 @@ const clientWithConnectTimeout = (connectionTimeoutMillis: number) =>
         connectionTimeoutMillis,
       });
     }
-  };
+
+    // Only transactions use the promise form. For the callback form, pg's pool
+    // closes the connection itself on any error.
+    query(...args: unknown[]) {
+      const result = super.query(...args);
+      if (result instanceof Promise) {
+        result.catch((error: unknown) => {
+          if (error instanceof Error && error.message === "Query read timeout")
+            this.end();
+        });
+      }
+      return result;
+    }
+  }
+  return PoolClient as unknown as typeof Client;
+};
 
 /**
  * Creates a Prisma driver adapter whose pool signs a fresh RDS IAM
@@ -239,7 +270,7 @@ export const createIamAuthPrismaAdapter = (databaseUrl: string): PrismaPg => {
   return new PrismaPg(
     {
       ...poolConfig,
-      Client: clientWithConnectTimeout(connectTimeoutMillis),
+      Client: createPoolClientClass(connectTimeoutMillis),
       password: () => signer.getAuthToken(),
     },
     {
