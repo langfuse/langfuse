@@ -1,4 +1,5 @@
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
+import { CATEGORY_COLOR_LIMIT } from "@/src/features/widgets/chart-library/prepareCategoryBars";
 import { numberTileStatus } from "@/src/features/widgets/chart-library/prepareBigNumber";
 import { type Visualization } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { type MetricFormatterFunction } from "@/src/features/widgets/chart-library/chart-props";
@@ -140,16 +141,22 @@ export function prepareMultiQueryUnitVisualization(
         (seriesOrder.get(a.seriesId) ?? 0) - (seriesOrder.get(b.seriesId) ?? 0)
       );
     });
-  if (content.type === "bar" || content.type === "horizontal-bar")
+  if (content.type === "bar" || content.type === "horizontal-bar") {
+    // A repeated palette slot no longer names a bar, so past the limit every
+    // bar takes the chart colour and the label carries the identity.
+    const identifyByColor = ordered.length <= CATEGORY_COLOR_LIMIT;
     return {
       ...content,
       data: ordered.map((row) => ({
         label: byId.get(row.seriesId)?.label ?? row.queryLabel,
         value: row.value,
-        color: byId.get(row.seriesId)?.fillColor,
+        ...(identifyByColor
+          ? { color: byId.get(row.seriesId)?.fillColor }
+          : {}),
       })),
       ...(content.type === "bar" ? { legend: undefined } : {}),
     };
+  }
   if (content.type === "pie" && content.variant !== "loading")
     return {
       ...content,
