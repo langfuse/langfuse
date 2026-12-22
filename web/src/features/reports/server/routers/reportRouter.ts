@@ -286,12 +286,13 @@ export const reportRouter = createTRPCRouter({
                     'schema', 'text@1',
                     'content',
                     CASE
-                      WHEN jsonb_typeof(elem->'content') = 'array' THEN COALESCE(
+                      WHEN jsonb_typeof(text_blocks.elem->'content') = 'array' THEN COALESCE(
                         (
-                          SELECT jsonb_agg(node)
+                          SELECT jsonb_agg(nodes.node ORDER BY nodes.node_ord)
                           FROM (
-                            SELECT node
-                            FROM jsonb_array_elements(elem->'content') AS node
+                            SELECT n.node, n.node_ord
+                            FROM jsonb_array_elements(text_blocks.elem->'content') WITH ORDINALITY AS n(node, node_ord)
+                            ORDER BY n.node_ord
                             LIMIT 6
                           ) nodes
                         ),
@@ -300,10 +301,12 @@ export const reportRouter = createTRPCRouter({
                       ELSE '[]'::jsonb
                     END
                   )
+                  ORDER BY text_blocks.block_ord
                 )
                 FROM (
-                  SELECT elem
-                  FROM jsonb_path_query(blocks, '$** ? (@.schema == "text@1")') AS elem
+                  SELECT b.elem, b.block_ord
+                  FROM jsonb_path_query(blocks, '$** ? (@.schema == "text@1")') WITH ORDINALITY AS b(elem, block_ord)
+                  ORDER BY b.block_ord
                   LIMIT 4
                 ) text_blocks
               ),
