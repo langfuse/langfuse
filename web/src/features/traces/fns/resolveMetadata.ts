@@ -1,6 +1,9 @@
 /* eslint-disable @repo/export-rules */
 import { EvalExecutionMetadataKey } from "@langfuse/shared";
 
+const readId = (value: unknown): string | null =>
+  typeof value === "string" && value !== "" ? value : null;
+
 export const resolveEvalExecutionMetadata = (
   parsedMetadata: unknown,
 ): { targetTraceId: string | null; targetSessionId: string | null } => {
@@ -14,6 +17,3 @@ export const resolveEvalExecutionMetadata = (
     ),
   };
 };
-
-const readId = (value: unknown): string | null =>
-  typeof value === "string" && value !== "" ? value : null;
