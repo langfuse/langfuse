@@ -66,13 +66,13 @@ import {
   getCachedInputCost,
   getCachedInputMetric,
 } from "@langfuse/shared";
-import { formatIntervalSeconds } from "@/src/utils/dates";
 import { buildEventsTableTracePath } from "@/src/features/events/lib/eventsTablePaths";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createDurationTableColumn } from "@/src/components/design-system/table/columns/createDurationTableColumn";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
-import { createItemBadgeTableColumn } from "@/src/components/design-system/table/columns/createItemBadgeTableColumn";
+import { createLangfuseEntityBadgeTableColumn } from "@/src/components/design-system/table/columns/createLangfuseEntityBadgeTableColumn.pure";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
@@ -1513,7 +1513,7 @@ export default function ObservationsEventsTable({
       enableHiding: true,
       enableSorting,
     }),
-    createItemBadgeTableColumn<EventsTableRow>({
+    createLangfuseEntityBadgeTableColumn<EventsTableRow>({
       accessorKey: "type",
       header: getEventsColumnName("type"),
       size: 50,
@@ -1906,7 +1906,7 @@ export default function ObservationsEventsTable({
       size: 100,
       headerTooltip: {
         description: "Track changes via the version tag.",
-        href: "https://langfuse.com/docs/experimentation",
+        href: "https://langfuse.com/docs/observability/features/releases-and-versioning",
       },
       enableHiding: true,
       enableSorting,

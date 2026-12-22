@@ -17,7 +17,11 @@ pub(crate) mod response;
 pub(crate) mod spec;
 pub(crate) mod text;
 
-use std::{ops::Range, sync::Arc, time::Duration};
+use std::{
+    ops::{ControlFlow, Range},
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::{body::Bytes, http::HeaderMap};
 use regex_automata::{Input, PatternSet, util::captures::Captures};
@@ -40,7 +44,7 @@ use external::{
     ExternalOutcome, ExternalPayloads, ExternalResolveError,
 };
 use redact::{BodyEdit, RedactionSpan};
-use regex::{Compiled, PatternMatcher};
+use regex::{Compiled, PatternMatcher, ScanStatus};
 use response::{ParsedResponse, RedactionApply, ResponseFormat, ResponseParseError};
 use spec::Members;
 use text::{LastTurn, Speaker, Unreadable};
@@ -1565,12 +1569,15 @@ struct LocalEvalState<'g, 'b> {
     patsets: Vec<PatternSet>,
     pattern_redactors: Vec<(&'g str, Option<CompiledPatternRedactor>)>,
     matched_redact_patterns: Vec<(usize, &'g str)>,
+    redact_elapsed: Duration,
     max_scan_bytes: usize,
     last_turn: ScopeTracker,
     entire_input: ScopeTracker,
     budget: Option<&'b Arc<Semaphore>>,
     budget_exhausted: bool,
     span_scratch: Vec<RedactionSpan<'g>>,
+    span_scratch_reservation: Option<MemoryReservation>,
+    span_scratch_reserved_bytes: usize,
     blocks: TurnBlocks,
     redaction_reservations: Vec<MemoryReservation>,
 }
@@ -1608,12 +1615,15 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             patsets,
             pattern_redactors: Vec::new(),
             matched_redact_patterns: Vec::new(),
+            redact_elapsed: Duration::ZERO,
             max_scan_bytes,
             last_turn,
             entire_input,
             budget,
             budget_exhausted: false,
             span_scratch: Vec::new(),
+            span_scratch_reservation: None,
+            span_scratch_reserved_bytes: 0,
             blocks: TurnBlocks::default(),
             redaction_reservations: Vec::new(),
         }
@@ -1666,7 +1676,10 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             self.detect_leaf(text, regex_last_turn, regex_entire_input);
             let blocking = self.rules.iter().any(|rule| rule.verdict.is_block());
             if !self.matched_redact_patterns.is_empty() && !blocking {
-                self.collect_redact_spans(text);
+                let completed = self.collect_redact_spans(text);
+                if self.budget_exhausted || !completed {
+                    return false;
+                }
             }
         } else {
             self.span_scratch.clear();
@@ -1760,13 +1773,21 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
         }
     }
 
-    fn collect_redact_spans(&mut self, text: &str) {
+    /// Collects redaction spans for every matched `REDACT` pattern. Returns
+    /// `false` if scanning stopped early (memory budget or scan timeout) so the
+    /// caller stops scanning remaining leaves.
+    fn collect_redact_spans(&mut self, text: &str) -> bool {
         let Self {
             guardrails,
             rules,
             matched_redact_patterns,
             pattern_redactors,
+            redact_elapsed,
+            budget,
+            budget_exhausted,
             span_scratch,
+            span_scratch_reservation,
+            span_scratch_reserved_bytes,
             ..
         } = self;
         for &(slot, pattern) in &*matched_redact_patterns {
@@ -1796,22 +1817,55 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
                     .and_then(|(_, entry)| entry.as_mut())
             };
             let before = span_scratch.len();
+            let mut timed_out = false;
             if let Some(redactor) = redactor {
-                regex::for_each_match(&redactor.matcher, &mut redactor.caps, text, |start, end| {
-                    if start < end {
-                        span_scratch.push(RedactionSpan {
-                            start,
-                            end,
-                            priority: slot,
-                            label: guardrail.redaction_label(),
-                        });
-                    } else {
-                        rule.verdict.escalate(RuleVerdict::from_fail_closed(
-                            guardrail.action,
-                            BlockReason::Unreadable,
-                        ));
+                let status = regex::for_each_match(
+                    &redactor.matcher,
+                    &mut redactor.caps,
+                    text,
+                    redact_elapsed,
+                    |start, end| {
+                        if start < end {
+                            let pushed = push_redaction_span(
+                                span_scratch,
+                                *budget,
+                                span_scratch_reservation,
+                                span_scratch_reserved_bytes,
+                                RedactionSpan {
+                                    start,
+                                    end,
+                                    priority: slot,
+                                    label: guardrail.redaction_label(),
+                                },
+                            );
+                            if !pushed {
+                                *budget_exhausted = true;
+                                return ControlFlow::Break(());
+                            }
+                        } else {
+                            rule.verdict.escalate(RuleVerdict::from_fail_closed(
+                                guardrail.action,
+                                BlockReason::Unreadable,
+                            ));
+                        }
+                        ControlFlow::Continue(())
+                    },
+                );
+                match status {
+                    ScanStatus::Completed => {}
+                    ScanStatus::Stopped => return false,
+                    ScanStatus::TimedOut => {
+                        timed_out = true;
                     }
-                });
+                }
+            }
+            if timed_out {
+                span_scratch.clear();
+                rule.verdict.escalate(RuleVerdict::from_fail_closed(
+                    guardrail.action,
+                    BlockReason::Unreadable,
+                ));
+                return false;
             }
             if span_scratch.len() == before {
                 rule.verdict.escalate(RuleVerdict::from_fail_closed(
@@ -1820,6 +1874,7 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
                 ));
             }
         }
+        true
     }
 
     fn finish(mut self, unreadable: bool) -> Result<GuardrailEvaluation, ResolutionError> {
@@ -1859,6 +1914,55 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             redaction_reservations: self.redaction_reservations,
         })
     }
+}
+
+/// Reserves `span_scratch` capacity growth against `budget` before allocating,
+/// keeping its permits on a short-lived local reservation released when local
+/// evaluation finishes rather than held across upstream LLM latency.
+fn push_redaction_span<'g>(
+    spans: &mut Vec<RedactionSpan<'g>>,
+    budget: Option<&Arc<Semaphore>>,
+    reservation: &mut Option<MemoryReservation>,
+    reserved_bytes: &mut usize,
+    span: RedactionSpan<'g>,
+) -> bool {
+    const INITIAL_SPAN_CAPACITY: usize = 16;
+    if spans.len() == spans.capacity() {
+        let next_cap = if spans.capacity() == 0 {
+            INITIAL_SPAN_CAPACITY
+        } else {
+            let Some(doubled) = spans.capacity().checked_mul(2) else {
+                return false;
+            };
+            doubled
+        };
+        let Some(next_bytes) = next_cap.checked_mul(size_of::<RedactionSpan<'g>>()) else {
+            return false;
+        };
+        let delta = next_bytes.saturating_sub(*reserved_bytes);
+        if delta > 0
+            && let Some(budget) = budget
+        {
+            let reserved = if let Some(existing) = reservation.as_mut() {
+                existing.try_reserve_additional(delta, "guardrails")
+            } else {
+                match MemoryReservation::from_budget(budget, delta, "guardrails") {
+                    Ok(handle) => {
+                        *reservation = Some(handle);
+                        Ok(())
+                    }
+                    Err(err) => Err(err),
+                }
+            };
+            if reserved.is_err() {
+                return false;
+            }
+            *reserved_bytes = next_bytes;
+        }
+        spans.reserve_exact(next_cap.saturating_sub(spans.len()));
+    }
+    spans.push(span);
+    true
 }
 
 /// Reserves `bytes` from `budget`, merging into the existing reservation so

@@ -297,29 +297,35 @@ The data Langfuse passes for an observation target.`,
   TraceEvaluationContext: `type TraceEvaluationContext = {
   targetType: "trace";
   trace: {
-    threads: TraceThread[];
+    threads: Thread[];
   };
 }
 
 The data Langfuse passes for a trace target.`,
-  TraceThread: `type TraceThread = { messages: TraceMessage[] }
+  Thread: `type Thread = { messages: Message[] }
 
 ${THREAD_SHAPE_DOC}`,
-  TraceMessage: `type TraceMessage = {
+  Message: `type Message = {
   role: "system" | "user" | "assistant" | "tool";
   parts: MessagePart[];
 }
 
-One message of a trace thread: its role and its parts.`,
+One message of a thread: its role and its parts.`,
+  TraceThread: `type TraceThread = Thread
+
+Alias for Thread.`,
+  TraceMessage: `type TraceMessage = Message
+
+Alias for Message.`,
   targetType: `property EvaluationContext.targetType: "observation" | "trace"
 
 Whether the evaluator runs on an observation or on a trace transcript.`,
   trace: `property TraceEvaluationContext.trace: {
-  threads: TraceThread[];
+  threads: Thread[];
 }
 
 The trace selected by the evaluator target.`,
-  threads: `property trace.threads: TraceThread[]
+  threads: `property trace.threads: Thread[]
 
 ${THREAD_SHAPE_DOC}`,
 } satisfies CodeEvalHoverDocs &
@@ -355,16 +361,83 @@ ${THREAD_SHAPE_DOC} Keys are camelCase.`,
 } satisfies CodeEvalHoverDocs &
   Record<PythonTraceCodeEvalCompletionName, string>;
 
+const TYPESCRIPT_SESSION_HOVER_DOCS = {
+  evaluate: `function evaluate(ctx: EvaluationContext<"observation" | "trace" | "session">): EvaluationResult
+
+The TypeScript function Langfuse executes for each matched target observation, trace, or session.`,
+  EvaluationContext: `type EvaluationContext<
+  T extends "observation" | "trace" | "session" = "observation",
+> = Extract<
+  | ObservationEvaluationContext
+  | TraceEvaluationContext
+  | SessionEvaluationContext,
+  { targetType: T }
+>;
+
+The data Langfuse passes to a TypeScript evaluator. Trace evaluators use
+EvaluationContext<"trace">, session evaluators EvaluationContext<"session">.`,
+  SessionEvaluationContext: `type SessionEvaluationContext = {
+  targetType: "session";
+  session: {
+    threads: Thread[];
+  };
+}
+
+The data Langfuse passes for a session target.`,
+  targetType: `property EvaluationContext.targetType: "observation" | "trace" | "session"
+
+Whether the evaluator runs on an observation, a trace transcript, or a session transcript.`,
+  session: `property SessionEvaluationContext.session: {
+  threads: Thread[];
+}
+
+The session selected by the evaluator target.`,
+} satisfies CodeEvalHoverDocs;
+
+const PYTHON_SESSION_HOVER_DOCS = {
+  EvaluationContext: `@dataclass
+class EvaluationContext:
+    observation: ObservationContext | None = None
+    experiment: ExperimentContext | None = None
+    trace: TraceContext | None = None
+    target_type: str = "observation"
+    session: SessionContext | None = None
+
+The data Langfuse passes to a Python evaluator. Only the target's context,
+observation, trace, or session, is set.`,
+  SessionContext: `@dataclass
+class SessionContext:
+    threads: list[dict[str, Any]] = field(default_factory=list)
+
+The session selected by the evaluator target.`,
+  session: `property ctx.session: SessionContext | None
+
+The session selected by the evaluator target. None for observation and trace targets.`,
+  target_type: `property ctx.target_type: str
+
+Whether the evaluator runs on an "observation", a "trace", or a "session".`,
+} satisfies CodeEvalHoverDocs;
+
 export function getCodeEvalHoverDocs(
   sourceCodeLanguage: CodeEvalSourceCodeLanguage,
   traceEvalsAvailable = false,
+  sessionEvalsAvailable = false,
 ): CodeEvalHoverDocs {
-  if (sourceCodeLanguage === "PYTHON") {
-    return traceEvalsAvailable
-      ? { ...PYTHON_CODE_EVAL_HOVER_DOCS, ...PYTHON_TRACE_HOVER_DOCS }
-      : PYTHON_CODE_EVAL_HOVER_DOCS;
-  }
-  return traceEvalsAvailable
-    ? { ...TYPESCRIPT_CODE_EVAL_HOVER_DOCS, ...TYPESCRIPT_TRACE_HOVER_DOCS }
-    : TYPESCRIPT_CODE_EVAL_HOVER_DOCS;
+  const [baseDocs, traceDocs, sessionDocs] =
+    sourceCodeLanguage === "PYTHON"
+      ? [
+          PYTHON_CODE_EVAL_HOVER_DOCS,
+          PYTHON_TRACE_HOVER_DOCS,
+          PYTHON_SESSION_HOVER_DOCS,
+        ]
+      : [
+          TYPESCRIPT_CODE_EVAL_HOVER_DOCS,
+          TYPESCRIPT_TRACE_HOVER_DOCS,
+          TYPESCRIPT_SESSION_HOVER_DOCS,
+        ];
+  return {
+    ...baseDocs,
+    ...(traceEvalsAvailable ? traceDocs : {}),
+    ...(sessionEvalsAvailable ? sessionDocs : {}),
+  };
 }

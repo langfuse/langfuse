@@ -1022,7 +1022,7 @@ async fn read_bounded_response(
 
 /// Provider error statuses are relayed unchanged, so the handler's rejection log
 /// and error classification never see them.
-fn record_provider_status(observation: &RequestObservation, status: StatusCode) {
+pub(crate) fn record_provider_status(observation: &RequestObservation, status: StatusCode) {
     if !(status.is_client_error() || status.is_server_error()) {
         return;
     }

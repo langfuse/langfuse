@@ -1,3 +1,4 @@
+/* oxlint-disable no-multi-assign -- baseline before rule enablement */
 import {
   type AbsoluteTimeRange,
   type AgentScope,

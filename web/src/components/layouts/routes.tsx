@@ -29,6 +29,7 @@ import {
   Plug,
   ShieldCheck,
 } from "@langfuse/icons";
+import { HaloMark } from "@langfuse/icons/brand";
 import { useRouter } from "next/router";
 import { type ReactNode } from "react";
 import { type Session } from "next-auth";
@@ -71,6 +72,7 @@ export type Route = {
   id?:
     | "v4-migration"
     | "ai-gateway"
+    | "halo"
     | "gateway-ingestion-project"
     | "organization-projects"
     | "book-a-call";
@@ -98,6 +100,7 @@ export type Route = {
       | NonNullable<Session["user"]>["organizations"][number]
       | undefined;
     projectId: string | undefined;
+    canViewHalo: boolean;
     canViewTopics: boolean;
     canViewAgents: boolean;
     visibleGatewayPages: Record<GatewayPageSlug, boolean>;
@@ -105,7 +108,6 @@ export type Route = {
     hasActiveCloudIncident: boolean;
     canToggleV4: boolean;
     canRecoverV4: boolean;
-    forceV3Experience: boolean;
     v4WriteMode: undefined | "legacy" | "dual" | "events_only"; // undefined until the session has loaded
     v4UpgradeUiAvailable: boolean; // deployment shows the v4 migration UI (see isV4UpgradeUiAvailable)
   }) => boolean;
@@ -200,6 +202,19 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
+    title: "Halo",
+    id: "halo",
+    label: <FeatureReleaseStatus status="internal" />,
+    href: "/project/[projectId]/halo",
+    isActive: matchesPathname([
+      "/project/[projectId]/halo",
+      "/project/[projectId]/reports",
+    ]),
+    icon: HaloMark,
+    show: ({ canViewHalo }) => canViewHalo,
+    section: RouteSection.Main,
+  },
+  {
     title: "Dashboards",
     href: `/project/[projectId]/dashboards`,
     isActive: matchesPathname([
@@ -208,15 +223,6 @@ export const ROUTES: Route[] = [
     ]),
     icon: LayoutDashboard,
     productModule: "dashboards",
-    section: RouteSection.Main,
-  },
-  {
-    title: "Reports",
-    featureFlag: "reports",
-    label: <FeatureReleaseStatus status="internal" />,
-    href: "/project/[projectId]/reports",
-    icon: ClipboardPen,
-    projectRbacScopes: ["reports:read"],
     section: RouteSection.Main,
   },
   {
@@ -381,14 +387,8 @@ export const ROUTES: Route[] = [
     section: RouteSection.Secondary,
     featureFlag: "v4BetaToggleVisible",
     // Recovery stays in the sidebar; ordinary opt-in lives in the migration panel.
-    show: ({
-      canToggleV4,
-      canRecoverV4,
-      forceV3Experience,
-      v4UpgradeUiAvailable,
-    }) =>
-      canRecoverV4 ||
-      (canToggleV4 && (!v4UpgradeUiAvailable || forceV3Experience)),
+    show: ({ canToggleV4, canRecoverV4, v4UpgradeUiAvailable }) =>
+      canRecoverV4 || (canToggleV4 && !v4UpgradeUiAvailable),
     menuNode: ({ isCollapsed }) => (
       <V4SidebarToggle isCollapsed={isCollapsed} />
     ),

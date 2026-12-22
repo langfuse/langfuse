@@ -99,6 +99,7 @@ do not load dotenv files:
 | `LANGFUSE_AI_GATEWAY_REDIS_URL`                          | unset                                                            | `redis://` or `rediss://` URL, or comma-separated cluster node URLs, of the Redis that counts keys' spend and rate limits; see [Budgets](#budgets) and [Rate limits](#rate-limits). Without it, requests on a key with a budget return 503 and configured rate limit rules do not enforce |
 | `LANGFUSE_AI_GATEWAY_REDIS_CLUSTER_ENABLED`              | `false`                                                          | `true`, `false`; connect to `LANGFUSE_AI_GATEWAY_REDIS_URL` as a Redis Cluster                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `LANGFUSE_AI_GATEWAY_REDIS_AUTH`                         | unset                                                            | Password of the Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, such as an ElastiCache auth token. A password in the URL takes precedence                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `LANGFUSE_REQUIRE_FIPS`                                  | `false`                                                          | `true`, `false` (empty/whitespace treated as unset); `true` restricts outbound TLS to FIPS-approved AES-GCM cipher suites and NIST P-256/P-384 key-exchange groups (with Extended Master Secret required), requires `https://` for `LANGFUSE_AI_GATEWAY_WEB_URL` (rejecting `LANGFUSE_AI_GATEWAY_ALLOW_HTTP_WEB_URL=true`) and outbound providers/MCP/guardrails, logs the AWS-LC-FIPS module identity, and fails closed at startup unless AWS-LC FIPS mode and a FIPS-approved rustls provider are active. Release Docker images build with `--features fips` (local FIPS builds need CMake, Go, and Perl); default local builds omit `fips` and fail closed when set to `true` |
 
 The gateway shares `LANGFUSE_LOG_LEVEL` with Web and worker. Values are lowercase;
 `fatal` maps to Rust's `error` level and therefore includes ordinary error logs.
@@ -251,8 +252,9 @@ reason (as `error.type`); it has an error status only for 5xx.
 Gateway-specific metrics:
 
 - `gateway.overhead.duration` (`http.route`, `gateway.provider`): time to response
-  headers minus the caller's upload and the provider's wait; recorded only for
-  requests that reached the provider.
+  headers minus the caller's upload, the provider's wait, and, for MCP, Web's wait on
+  the customer's login provider for an OAuth token; recorded only for requests that
+  reached the provider.
 - `http.server.request.body.size` (`http.route`, `gateway.provider`) and
   `http.server.response.body.size` (`gateway.provider`), in bytes: the buffered
   request body, and the bytes relayed from the provider, including truncated or
@@ -468,6 +470,12 @@ The gateway connects to Redis at startup. Each Redis call times out after 500 ms
 Customer-configured requests-per-minute (RPM) rules are returned by Web `/resolve` (including in `none` ingestion mode) and enforced in the gateway right after policy checks, before spend checks and guardrails. Every rule matching the caller and model must pass: if any counter is exhausted, no counter is decremented and the gateway returns a protocol-native `429` (`rate_limit_exceeded` on OpenAI routes, `rate_limit_error` on Anthropic routes) with `Retry-After` from the latest-resetting breached rule and `x-ratelimit-{limit,remaining,reset}-requests` headers.
 
 Counters live in the same dedicated Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, under Cluster-safe keys prefixed `gateway-rl:{<organizationId>}:...`. Each counter stores a single GCRA theoretical arrival time and expires dynamically via `PX` once its bucket refills (at most 60 seconds) on the `noeviction` Redis. Rejected requests increment `gateway.rate_limit.exceeded`. If `LANGFUSE_AI_GATEWAY_REDIS_URL` is not configured, rate limit rules are not enforced (a warning is logged); transient Redis outages fail open and increment `gateway.rate_limit.unavailable`.
+
+## Virtual MCP servers
+
+For 2026-07-28 clients, the gateway caches the last confirmed upstream protocol version for up to 24 hours in `LANGFUSE_AI_GATEWAY_REDIS_URL`. It uses one `gateway-mcp-protocol:` key per organization, upstream server, configuration revision and, for user credentials, user. The value is just the protocol version, never credentials, sessions or tool results.
+
+On a cache miss or when Redis is unavailable, the gateway negotiates before calling a tool. It never retries a tool call to detect the protocol. A 2025-11-25 upstream still gets a fresh session handshake on each request.
 
 ## Langfuse uploads
 

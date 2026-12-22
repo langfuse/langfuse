@@ -17,6 +17,7 @@ import {
   getEventsForBlobStorageExport,
   getEventsForBlobStorageExportRaw,
   getEventsForBlobStorageExportParquet,
+  getAuditLogsForBlobStorageExport,
   instrumentAsync,
   recordIncrement,
   enrichObservationWithModelData,
@@ -53,8 +54,12 @@ import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { SpanKind } from "@opentelemetry/api";
 import { recordExportVolume } from "../../services/exportVolumeMetric";
 import {
+  describeBlobExportOwner,
   formatBlobExportTimestamp,
+  getBlobExportPathRoot,
   type BlobExportManifestFile,
+  type BlobExportOwner,
+  isProjectOwner,
 } from "./manifest";
 
 const BlobExportFormat = {
@@ -204,32 +209,54 @@ async function* countedStream<T>(
   }
 }
 
-export const processBlobStorageExport = async (config: {
-  projectId: string;
-  minTimestamp: Date;
-  maxTimestamp: Date;
-  storageService: StorageService;
-  prefix?: string;
-  type: BlobStorageIntegrationType;
-  table: "traces" | "observations" | "scores" | "observations_v2"; // observations_v2 is the events table
-  fileType: BlobStorageIntegrationFileType;
-  compressed: boolean;
-  // zlib level for the gzip step; undefined => zlib default (6). Only relevant
-  // when `compressed` is true.
-  gzipLevel: number | undefined;
-  convertV4LatencyToSeconds: boolean;
-  exportFieldGroups?: ExportFieldGroup[];
-  rawPassthrough: boolean;
-  // undefined concurrency/attempts => backend keeps its native default.
-  partSizeBytes: number;
-  maxConcurrentParts: number | undefined;
-  maxPartAttempts: number | undefined;
-  skipEnrichment: boolean;
-  bullmqJobId: string | undefined;
-  bullmqAttemptsMade: number;
-}) => {
+// What a table export reads. A project table's window is on event time; the
+// audit log window is on insert time.
+type BlobExportTableSource =
+  | {
+      table: "traces" | "observations" | "scores" | "observations_v2"; // observations_v2 is the events table
+      projectId: string;
+      convertV4LatencyToSeconds: boolean;
+      exportFieldGroups?: ExportFieldGroup[];
+      rawPassthrough: boolean;
+      skipEnrichment: boolean;
+    }
+  | {
+      table: "audit_logs";
+      orgId: string;
+      // Lower bound on event time, for exports that start at a date.
+      minEventTimestamp: Date | undefined;
+      // The stored groups; the query keeps the known ones.
+      auditLogFieldGroups: readonly string[];
+    };
+
+export const processBlobStorageExport = async (
+  config: BlobExportTableSource & {
+    minTimestamp: Date;
+    maxTimestamp: Date;
+    storageService: StorageService;
+    prefix?: string;
+    type: BlobStorageIntegrationType;
+    fileType: BlobStorageIntegrationFileType;
+    compressed: boolean;
+    // zlib level for the gzip step; undefined => zlib default (6). Only relevant
+    // when `compressed` is true.
+    gzipLevel: number | undefined;
+    // undefined concurrency/attempts => backend keeps its native default.
+    partSizeBytes: number;
+    maxConcurrentParts: number | undefined;
+    maxPartAttempts: number | undefined;
+    bullmqJobId: string | undefined;
+    bullmqAttemptsMade: number;
+  },
+) => {
+  const owner: BlobExportOwner =
+    config.table === "audit_logs"
+      ? { orgId: config.orgId }
+      : { projectId: config.projectId };
+  const ownerLabel = describeBlobExportOwner(owner);
+  const skipEnrichment = config.table !== "audit_logs" && config.skipEnrichment;
   logger.info(
-    `[BLOB INTEGRATION] Processing ${config.table} export for project ${config.projectId}`,
+    `[BLOB INTEGRATION] Processing ${config.table} export for ${ownerLabel}`,
   );
 
   const storageService = config.storageService;
@@ -241,7 +268,11 @@ export const processBlobStorageExport = async (config: {
     },
     async (span) => {
       span.setAttribute("blob.table", config.table);
-      span.setAttribute("blob.projectId", config.projectId);
+      if (isProjectOwner(owner)) {
+        span.setAttribute("blob.projectId", owner.projectId);
+      } else {
+        span.setAttribute("blob.orgId", owner.orgId);
+      }
       span.setAttribute("blob.compressed", config.compressed);
       span.setAttribute("blob.fileType", config.fileType);
       span.setAttribute(
@@ -274,8 +305,11 @@ export const processBlobStorageExport = async (config: {
           config.maxPartAttempts,
         );
       }
-      span.setAttribute("blob.config.skipEnrichment", config.skipEnrichment);
-      span.setAttribute("blob.config.rawPassthrough", config.rawPassthrough);
+      span.setAttribute("blob.config.skipEnrichment", skipEnrichment);
+      span.setAttribute(
+        "blob.config.rawPassthrough",
+        config.table !== "audit_logs" && config.rawPassthrough,
+      );
 
       // Event-loop delay during the stream: if it spikes, lock renewal can't
       // fire and the job re-enqueues as stalled. Torn down below.
@@ -285,7 +319,7 @@ export const processBlobStorageExport = async (config: {
       // In-flight so a SIGTERM abort is loggable distinctly from a stall-timeout.
       const inFlightHandle = registerInFlightBlobExport({
         jobId: config.bullmqJobId,
-        projectId: config.projectId,
+        owner,
         table: config.table,
         minTimestamp: config.minTimestamp.toISOString(),
         maxTimestamp: config.maxTimestamp.toISOString(),
@@ -310,6 +344,9 @@ export const processBlobStorageExport = async (config: {
 
         const parquetEligible =
           config.fileType === BlobStorageIntegrationFileType.PARQUET;
+        // ClickHouse writes the audit log file in its final format.
+        const clickhouseFormatted = config.table === "audit_logs";
+        const rawByteStream = parquetEligible || clickhouseFormatted;
 
         // Raw passthrough is opt-in per project and only valid for
         // JSONL output of the enriched-observation tables — the only formats
@@ -319,15 +356,18 @@ export const processBlobStorageExport = async (config: {
         // select the path per table (scores/traces always use the standard path,
         // so per-table fallback is expected and not worth a warning).
         const passthroughEligible =
+          (config.table === "observations" ||
+            config.table === "observations_v2") &&
           !parquetEligible &&
           config.rawPassthrough &&
-          config.fileType === BlobStorageIntegrationFileType.JSONL &&
-          (config.table === "observations" ||
-            config.table === "observations_v2");
+          config.fileType === BlobStorageIntegrationFileType.JSONL;
 
         const exportPath = (() => {
           if (parquetEligible) {
             return "parquet";
+          }
+          if (clickhouseFormatted) {
+            return "clickhouse-format";
           }
           if (passthroughEligible) {
             return "passthrough";
@@ -346,7 +386,7 @@ export const processBlobStorageExport = async (config: {
           }
           return blobStorageProps.extension;
         })();
-        const filePath = `${config.prefix ?? ""}${config.projectId}/${config.table}/${timestamp}.${extension}`;
+        const filePath = `${config.prefix ?? ""}${getBlobExportPathRoot(owner)}/${config.table}/${timestamp}.${extension}`;
         const uploadContentType = (() => {
           if (parquetEligible) {
             return "application/vnd.apache.parquet";
@@ -360,9 +400,11 @@ export const processBlobStorageExport = async (config: {
         // Each table's query only receives its own groups. Score groups are
         // opt-in, so the empty-selection fallback covers observation groups only;
         // traces export in full unless a trace group is stored.
+        const exportFieldGroups =
+          config.table === "audit_logs" ? undefined : config.exportFieldGroups;
         const selectedFieldGroups: ExportFieldGroup[] =
-          config.exportFieldGroups && config.exportFieldGroups.length > 0
-            ? config.exportFieldGroups
+          exportFieldGroups && exportFieldGroups.length > 0
+            ? exportFieldGroups
             : [...OBSERVATION_FIELD_GROUPS_FULL];
         const observationFieldGroups =
           getObservationFieldGroups(selectedFieldGroups);
@@ -384,16 +426,16 @@ export const processBlobStorageExport = async (config: {
           }
         };
 
-        // Source read wait; backpressureMs is set only by the parquet
-        // TimedByteCounter and stays 0 on every other path.
+        // Source read wait; backpressureMs is set only by the TimedByteCounter of
+        // the raw byte paths (parquet, audit logs) and stays 0 otherwise.
         const sourceStats = { rows: 0, sourceWaitMs: 0, backpressureMs: 0 };
         // When enrichment is active, chStats isolates ClickHouse read wait from
         // enrichment CPU. enrichMs = sourceStats.sourceWaitMs - chStats.sourceWaitMs.
         let chStats: { rows: number; sourceWaitMs: number } | null = null;
 
-        // Parquet feeds sourceStats.sourceWaitMs from the piped binary stream so
-        // the shared metrics derivation works without a per-row generator.
-        const serializedCounter = parquetEligible
+        // The raw byte paths feed sourceStats.sourceWaitMs from the piped stream
+        // so the shared metrics derivation works without a per-row generator.
+        const serializedCounter = rawByteStream
           ? new TimedByteCounter(sourceStats)
           : new ByteCounter();
         // No worker-side gzip on the parquet path (compression is internal to
@@ -410,8 +452,35 @@ export const processBlobStorageExport = async (config: {
           : null;
 
         let fileStream: Readable;
+        // The row count ClickHouse reports for the audit log file; project
+        // parquet leaves it null.
+        let clickhouseRowCount: number | null = null;
 
-        if (parquetEligible) {
+        if (config.table === "audit_logs") {
+          // Column selection, null handling and the file format are in the
+          // SQL, so the worker only streams bytes, as on the parquet path.
+          const { stream, rowCount } = await getAuditLogsForBlobStorageExport({
+            orgId: config.orgId,
+            minEventTimestamp: config.minEventTimestamp,
+            minInsertedAt: config.minTimestamp,
+            maxInsertedAt: config.maxTimestamp,
+            fileType: config.fileType,
+            fieldGroups: config.auditLogFieldGroups,
+            // The query returns only when it ends, so a shutdown aborts it here.
+            abortSignal: getBlobExportShutdownSignal(),
+          });
+          clickhouseRowCount = rowCount;
+          fileStream =
+            compressedCounter && gzipStats
+              ? pipeline(
+                  stream,
+                  serializedCounter,
+                  new TimedGzip(config.gzipLevel, gzipStats),
+                  compressedCounter,
+                  pipelineCallback,
+                )
+              : pipeline(stream, serializedCounter, pipelineCallback);
+        } else if (parquetEligible) {
           // Stream raw FORMAT Parquet bytes straight to upload — no JS
           // parse/enrich/serialize, no gzip, no row counting (binary has no row
           // boundaries, so sourceStats.rows stays 0). Field-group projection,
@@ -461,8 +530,12 @@ export const processBlobStorageExport = async (config: {
                 )
               ).stream;
               break;
-            default:
-              throw new Error(`Unsupported table type: ${config.table}`);
+            default: {
+              const _exhaustiveCheck: never = config;
+              throw new Error(
+                `Unsupported table type: ${(_exhaustiveCheck as { table: string }).table}`,
+              );
+            }
           }
 
           fileStream = pipeline(
@@ -570,8 +643,12 @@ export const processBlobStorageExport = async (config: {
                 config.skipEnrichment,
               );
               break;
-            default:
-              throw new Error(`Unsupported table type: ${config.table}`);
+            default: {
+              const _exhaustiveCheck: never = config;
+              throw new Error(
+                `Unsupported table type: ${(_exhaustiveCheck as { table: string }).table}`,
+              );
+            }
           }
 
           const dataStream = countedStream(rawStream, sourceStats);
@@ -664,8 +741,8 @@ export const processBlobStorageExport = async (config: {
             ? BlobExportFormat.PARQUET
             : resolveBlobExportFormat(config.fileType, config.compressed);
 
-          // rowCount null on parquet: sourceStats.rows stays 0 for the binary
-          // stream and would misreport as an empty file.
+          // sourceStats.rows stays 0 on a raw byte stream, so those files take
+          // the ClickHouse count, which project parquet leaves null.
           const manifestFile: BlobExportManifestFile = {
             key: filePath,
             table: config.table,
@@ -678,18 +755,19 @@ export const processBlobStorageExport = async (config: {
             sizeBytes: compressedCounter
               ? compressedCounter.bytes
               : serializedCounter.bytes,
-            rowCount: parquetEligible ? null : sourceStats.rows,
+            rowCount: rawByteStream ? clickhouseRowCount : sourceStats.rows,
           };
           // Unified export-volume metric: the actual uploaded volume per
           // source (post-gzip size for compressed formats, raw/parquet size
           // otherwise). destination_type (S3 / S3_COMPATIBLE / AZURE_*) splits
           // the egress by data-transfer cost in the Datadog dashboard.
           recordExportVolume({
-            integration: "blob_storage",
+            ...(isProjectOwner(owner)
+              ? { integration: "blob_storage", projectId: owner.projectId }
+              : { integration: "audit_log_export", orgId: owner.orgId }),
             bytes: compressedCounter
               ? compressedCounter.bytes
               : serializedCounter.bytes,
-            projectId: config.projectId,
             destinationType: config.type,
             source: exportFormat,
             table: config.table,
@@ -724,23 +802,23 @@ export const processBlobStorageExport = async (config: {
             if (gzipStats) {
               return Math.round(gzipStats.backpressureMs);
             }
-            if (parquetEligible) {
+            if (rawByteStream) {
               return Math.round(sourceStats.backpressureMs);
             }
             return Math.max(0, uploadDurationMs - chReadMs - enrichMs);
           })();
 
           logger.info(
-            `[BLOB INTEGRATION] Successfully exported ${config.table} for project ${config.projectId}: ` +
+            `[BLOB INTEGRATION] Successfully exported ${config.table} for ${ownerLabel}: ` +
               `jobId=${config.bullmqJobId} attemptsMade=${config.bullmqAttemptsMade} host=${WORKER_HOST_ID} ` +
               `path=${exportPath} ` +
-              `rows=${sourceStats.rows} chReadMs=${chReadMs} enrichMs=${enrichMs} ` +
+              `rows=${rawByteStream ? (clickhouseRowCount ?? "unknown") : sourceStats.rows} chReadMs=${chReadMs} enrichMs=${enrichMs} ` +
               `gzipCpuMs=${gzipCpuMs} uploadWaitMs=${uploadWaitMs} ` +
               `serializedBytes=${serializedCounter.bytes} uploadDurationMs=${uploadDurationMs} ` +
               // "configured*" = resolved tuning, not necessarily what the backend
               // applied; uploadParts/Retries/Failures below are the actual effects.
               `configuredPartSizeBytes=${config.partSizeBytes} configuredMaxConcurrentParts=${config.maxConcurrentParts ?? "default"} ` +
-              `configuredMaxPartAttempts=${config.maxPartAttempts ?? "default"} skipEnrichment=${config.skipEnrichment}` +
+              `configuredMaxPartAttempts=${config.maxPartAttempts ?? "default"} skipEnrichment=${skipEnrichment}` +
               (producesUploadStats
                 ? ` uploadParts=${uploadStats.partsUploaded} uploadRetries=${uploadStats.partRetries} uploadFailures=${uploadStats.partFailures}`
                 : "") +
@@ -785,7 +863,7 @@ export const processBlobStorageExport = async (config: {
               if (gzipStats) {
                 return Math.round(gzipStats.backpressureMs);
               }
-              if (parquetEligible) {
+              if (rawByteStream) {
                 return Math.round(sourceStats.backpressureMs);
               }
               return Math.max(0, totalUploadMs - finalChReadMs - finalEnrichMs);
@@ -849,7 +927,7 @@ export const processBlobStorageExport = async (config: {
         }
         // A shutdown abort is routine (the job is re-queued), not an error.
         logger[origin.reason === "shutdown" ? "warn" : "error"](
-          `[BLOB INTEGRATION] Error exporting ${config.table} for project ${config.projectId} ` +
+          `[BLOB INTEGRATION] Error exporting ${config.table} for ${ownerLabel} ` +
             `(jobId=${config.bullmqJobId} attemptsMade=${config.bullmqAttemptsMade} host=${WORKER_HOST_ID} ` +
             `abortReason=${origin.reason} abortStage=${origin.stage}` +
             `${origin.concrete ? "" : " attribution=best-effort"}): ${origin.chain}`,
