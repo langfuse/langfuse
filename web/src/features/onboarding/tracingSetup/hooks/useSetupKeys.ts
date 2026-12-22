@@ -53,7 +53,13 @@ export function useSetupKeys(projectId: string): {
   });
 
   const createKeys = (trigger: CreateTrigger) => {
-    if (!canCreate || creatingFor.current.has(projectId) || visit.keys) return;
+    if (
+      !orgId ||
+      !canCreate ||
+      creatingFor.current.has(projectId) ||
+      visit.keys
+    )
+      return;
     creatingFor.current.add(projectId);
     const input = onboardingApiKeyCreateInput(projectId);
     capture("onboarding:tracing_api_key_create_clicked", {
@@ -61,7 +67,7 @@ export function useSetupKeys(projectId: string): {
       createTrigger: trigger,
     });
     create
-      .mutateAsync({ scope: "PROJECT", ...input, expiresAt: null })
+      .mutateAsync({ scope: "PROJECT", orgId, ...input, expiresAt: null })
       .catch((error: unknown) => {
         reportNonTrpcError(error, "setup");
         showToast({
