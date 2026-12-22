@@ -174,7 +174,7 @@ export function GatewayMcpAccessPolicyFormDialog({
         allSearchText: "all tools",
         allowAllWhenNonEmpty: true,
         maxEmptyExamples: 3,
-        plainIncludesMatchItemOnly: true,
+        matchItemNameOnly: true,
       }).map((suggestion) => ({
         pattern: suggestion.pattern,
         icon: toMcpSuggestionIcon(suggestion),
@@ -290,7 +290,7 @@ export function GatewayMcpAccessPolicyFormDialog({
                   name="patterns"
                   patterns={value}
                   allLabel="All tools"
-                  plainIncludesMatchItemOnly
+                  matchItemNameOnly
                   placeholder="Add servers, tools or patterns"
                   emptyMessage="No matching servers or tools."
                   nouns={TOOL_PATTERN_NOUNS}

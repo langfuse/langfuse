@@ -73,8 +73,8 @@ describe("matchesGatewayPatterns", () => {
     ]);
   });
 
-  it("limits plain include words to tool names for MCP while plain excludes also cover servers", () => {
-    const options = { plainIncludesMatchItemOnly: true };
+  it("matches MCP patterns without a server on tool names only, for includes and excludes", () => {
+    const options = { matchItemNameOnly: true };
     const include = toTypedGatewayPattern("search", options)!;
     const exclude = toTypedGatewayPattern("-search", options)!;
     const tools = [
@@ -90,7 +90,15 @@ describe("matchesGatewayPatterns", () => {
       "github:search_code",
       "github:search_issues",
     ]);
-    expect(allowedTools(["*", exclude])).toEqual(["github:delete_repo"]);
+    expect(allowedTools(["*", exclude])).toEqual([
+      "github:delete_repo",
+      "elasticsearch:drop_cluster",
+    ]);
+    expect(
+      ["-search*", "*", "-elasticsearch:*"].map((text) =>
+        toTypedGatewayPattern(text, options),
+      ),
+    ).toEqual(["-*:search*", "*", "-elasticsearch:*"]);
 
     const nouns = {
       itemPlural: "tools",
@@ -101,7 +109,7 @@ describe("matchesGatewayPatterns", () => {
       describeGatewayPattern(pattern, nouns);
     expect([include, exclude, "*search*"].map(describeToolPattern)).toEqual([
       'Include tools whose tool name contains "search"',
-      'Exclude tools whose server or tool name contains "search"',
+      'Exclude tools whose tool name contains "search"',
       'Include tools whose server or tool name contains "search"',
     ]);
 
@@ -123,22 +131,19 @@ describe("matchesGatewayPatterns", () => {
       ).map(({ pattern }) => pattern);
     expect(suggest("search", ["github"], ["*"])).toEqual([
       "*:*search*",
-      "*search*",
-      "-*search*",
+      "-*:*search*",
       "github:search_code",
       "github:search_issues",
     ]);
     expect(
-      suggest("search", ["github", "elasticsearch"], []).slice(0, 3),
-    ).toEqual(["elasticsearch:*", "*:*search*", "*search*"]);
-    expect(suggest("-search", ["github"], []).slice(0, 2)).toEqual([
-      "-*search*",
-      "-*:*search*",
-    ]);
+      suggest("search", ["github", "elasticsearch"], []).slice(0, 2),
+    ).toEqual(["elasticsearch:*", "*:*search*"]);
+    expect(
+      suggest("-search", ["github", "elasticsearch"], []).slice(0, 2),
+    ).toEqual(["-elasticsearch:*", "-*:*search*"]);
     expect(suggest("delete", ["github"], [])).toEqual([
       "github:delete_repo",
       "*:*delete*",
-      "*delete*",
     ]);
   });
 });

@@ -49,7 +49,7 @@ type GetGatewayPatternSuggestionsOptions = {
   isIgnoredExampleItem?: (name: string) => boolean;
   maxEmptyExamples?: number;
   /** See `toTypedGatewayPattern`. */
-  plainIncludesMatchItemOnly?: boolean;
+  matchItemNameOnly?: boolean;
 };
 
 /**
@@ -125,7 +125,10 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
   const wordPatterns =
     hasWildcard || term.includes(":")
       ? []
-      : toWordPatterns(term, prefix, typedPattern);
+      : [
+          typedPattern,
+          ...(options.matchItemNameOnly ? [] : [`${prefix}*:*${term}*`]),
+        ];
   const allMatch: GatewayPatternSuggestion<TMeta>[] =
     canSuggestAll &&
     !prefix &&
@@ -220,13 +223,6 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
   );
   if (hasWildcard) return [...typed, ...matches];
   return dedupeSuggestions([...matches, ...typed], null);
-}
-
-/** Both scopes a plain word can match (item name only, or source and item name), default first. */
-function toWordPatterns(term: string, prefix: string, typedPattern: string) {
-  return [
-    ...new Set([typedPattern, `${prefix}*:*${term}*`, `${prefix}*${term}*`]),
-  ];
 }
 
 function matchSources(sourceNames: readonly string[], needle: string) {
@@ -376,7 +372,9 @@ function buildTypedWildcard<TMeta>(
   if (matchingItems.length === 0) return null;
   const colonIndex = term.indexOf(":");
   if (colonIndex === -1) {
-    return !hasSourceMatch && matchingItems.length >= 2 ? `*${term}*` : null;
+    return !hasSourceMatch && matchingItems.length >= 2
+      ? toTypedGatewayPattern(term, options)
+      : null;
   }
 
   const lowerTerm = term.toLowerCase();

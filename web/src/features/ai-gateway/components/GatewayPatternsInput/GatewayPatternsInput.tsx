@@ -32,7 +32,7 @@ export type GatewayPatternsInputProps = {
   /** True when empty patterns mean all items (API keys); false when `*` must be explicit (policies). */
   emptyRepresentsAll?: boolean;
   /** See `toTypedGatewayPattern`. */
-  plainIncludesMatchItemOnly?: boolean;
+  matchItemNameOnly?: boolean;
   nouns: GatewayPatternNouns;
   getSuggestions: (query: string) => GatewayPatternSuggestionOption[];
   loadingMessage?: string;
@@ -56,7 +56,7 @@ export function GatewayPatternsInput({
   placeholder,
   emptyMessage,
   emptyRepresentsAll = false,
-  plainIncludesMatchItemOnly = false,
+  matchItemNameOnly = false,
   nouns,
   getSuggestions,
   loadingMessage,
@@ -151,7 +151,7 @@ export function GatewayPatternsInput({
       return;
     }
     onPatternsChange(
-      addGatewayPatterns(patterns, value, { plainIncludesMatchItemOnly }),
+      addGatewayPatterns(patterns, value, { matchItemNameOnly }),
     );
     setQuery("");
     onQueryChange?.("");
@@ -161,7 +161,7 @@ export function GatewayPatternsInput({
     const remaining = patterns.filter((candidate) => candidate !== item.value);
     onPatternsChange(
       query.trim()
-        ? addGatewayPatterns(remaining, query, { plainIncludesMatchItemOnly })
+        ? addGatewayPatterns(remaining, query, { matchItemNameOnly })
         : remaining,
     );
     setQuery(item.value);
@@ -171,7 +171,7 @@ export function GatewayPatternsInput({
     if (currentQuery.trim()) {
       onPatternsChange(
         addGatewayPatterns(patterns, currentQuery, {
-          plainIncludesMatchItemOnly,
+          matchItemNameOnly,
         }),
       );
     }
@@ -234,7 +234,7 @@ function isSuggestionChecked(
 function addGatewayPatterns(
   patterns: readonly string[],
   draft: string,
-  options: { plainIncludesMatchItemOnly: boolean },
+  options: { matchItemNameOnly: boolean },
 ): string[] {
   const seen = new Set(patterns.map((pattern) => pattern.toLowerCase()));
   const next = [...patterns];
