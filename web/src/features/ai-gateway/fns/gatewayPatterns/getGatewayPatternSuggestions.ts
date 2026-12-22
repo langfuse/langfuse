@@ -122,6 +122,10 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
 
   const needle = term.toLowerCase();
   const hasWildcard = term.includes("*");
+  const wordPatterns =
+    hasWildcard || term.includes(":")
+      ? []
+      : toWordPatterns(term, prefix, typedPattern);
   const allMatch: GatewayPatternSuggestion<TMeta>[] =
     canSuggestAll &&
     !prefix &&
@@ -182,7 +186,7 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
     : buildTypedSyntaxSuggestions(
         term,
         prefix,
-        typedPattern,
+        wordPatterns,
         sources,
         suggestableItems,
         matchingItems,
@@ -211,15 +215,18 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
   if (term.endsWith(":") && matches.length > 0) {
     return matches;
   }
-  const typed: GatewayPatternSuggestion<TMeta> = {
-    kind: "typed-pattern",
-    pattern: typedPattern,
-  };
-  if (hasWildcard) return [typed, ...matches];
-  const hasTyped = matches.some(
-    (s) => s.pattern?.toLowerCase() === typedPattern.toLowerCase(),
+  const typed = (wordPatterns.length > 0 ? wordPatterns : [typedPattern]).map(
+    (pattern) => ({ kind: "typed-pattern" as const, pattern }),
   );
-  return hasTyped ? matches : [...matches, typed];
+  if (hasWildcard) return [...typed, ...matches];
+  return dedupeSuggestions([...matches, ...typed], null);
+}
+
+/** Both scopes a plain word can match (item name only, or source and item name), default first. */
+function toWordPatterns(term: string, prefix: string, typedPattern: string) {
+  return [
+    ...new Set([typedPattern, `${prefix}*:*${term}*`, `${prefix}*${term}*`]),
+  ];
 }
 
 function matchSources(sourceNames: readonly string[], needle: string) {
@@ -288,7 +295,7 @@ function buildEmptySuggestions<TMeta>(
 function buildTypedSyntaxSuggestions<TMeta>(
   term: string,
   prefix: string,
-  typedPattern: string,
+  wordPatterns: readonly string[],
   sources: readonly { pattern: string }[],
   suggestableItems: readonly GatewayPatternCatalogItem<TMeta>[],
   matchingItems: readonly GatewayPatternCatalogItem<TMeta>[],
@@ -307,6 +314,13 @@ function buildTypedSyntaxSuggestions<TMeta>(
             pattern: `${EXCLUDE_PREFIX}${pattern}`,
           }));
 
+  // A single match stays ahead of the word patterns so Enter does not widen it.
+  if (sources.length > 0 || matchingItems.length >= 2) {
+    suggestions.push(
+      ...wordPatterns.map((pattern) => ({ kind: "pattern" as const, pattern })),
+    );
+  }
+
   const wildcard = buildTypedWildcard(
     term,
     sources.length > 0,
@@ -315,10 +329,9 @@ function buildTypedSyntaxSuggestions<TMeta>(
   );
   if (wildcard === null) return suggestions;
 
-  suggestions.push({
-    kind: "pattern",
-    pattern: term.includes(":") ? `${prefix}${wildcard}` : typedPattern,
-  });
+  if (wordPatterns.length === 0) {
+    suggestions.push({ kind: "pattern", pattern: `${prefix}${wildcard}` });
+  }
   if (
     activePatterns !== null &&
     sources.length === 0 &&

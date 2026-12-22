@@ -34,7 +34,7 @@ import {
   GATEWAY_DEFAULT_EVERYONE_LABEL,
   GATEWAY_TARGET_MAX_ASSIGNMENTS,
 } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
-import { describeGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
+import type { GatewayPatternNouns } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
 import {
   getGatewayPatternSuggestions,
   type GatewayPatternCatalog,
@@ -44,6 +44,12 @@ import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPat
 import type { GatewayMcpAccessCatalog } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
 import { GatewayMcpToolPatternsRequiredIncludeFormSchema } from "@/src/features/ai-gateway/types/gatewayMcpToolPatternsSchema";
 import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
+
+const TOOL_PATTERN_NOUNS: GatewayPatternNouns = {
+  itemSingular: "tool",
+  itemPlural: "tools",
+  sourceSingular: "server",
+};
 
 const EMPTY_CATALOG: GatewayMcpAccessCatalog = { servers: [] };
 
@@ -287,7 +293,7 @@ export function GatewayMcpAccessPolicyFormDialog({
                   plainIncludesMatchItemOnly
                   placeholder="Add servers, tools or patterns"
                   emptyMessage="No matching servers or tools."
-                  describePattern={describeMcpToolPattern}
+                  nouns={TOOL_PATTERN_NOUNS}
                   getSuggestions={getSuggestions}
                   loadingMessage={
                     isCatalogLoading ? "Loading tools…" : undefined
@@ -357,14 +363,6 @@ function buildUnavailableServerToolsNotice(
       ? `Connect or check authentication for ${firstServer} to browse its tools. You can still add patterns like ${firstServer}:*.`
       : `Tools for ${serverNames.join(", ")} couldn't be listed. You can still add patterns like ${firstServer}:*.`;
   return { variant: "info", title, description };
-}
-
-function describeMcpToolPattern(pattern: string): string {
-  return describeGatewayPattern(pattern, {
-    itemPlural: "tools",
-    itemSingular: "tool",
-    sourceSingular: "server",
-  });
 }
 
 function toMcpSuggestionIcon(

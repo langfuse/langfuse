@@ -7,5 +7,8 @@ export const GATEWAY_MCP_TOOL_PATTERN_HELP = [
   { type: "code", text: "-" },
   { type: "text", text: " to exclude, e.g. " },
   { type: "code", text: "-*:delete_*" },
-  { type: "text", text: "." },
+  {
+    type: "text",
+    text: ". Type a plain word to choose whether it matches tool names only, or server names too.",
+  },
 ] as const;

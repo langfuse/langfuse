@@ -6,6 +6,11 @@ import {
   type AsyncAutocompleteNotice,
   type AsyncAutocompleteOption,
 } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
+import {
+  describeGatewayPattern,
+  labelGatewayWordPattern,
+  type GatewayPatternNouns,
+} from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
 import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
 
 const ALL_ITEMS_VALUE = "__all_gateway_items__";
@@ -28,7 +33,7 @@ export type GatewayPatternsInputProps = {
   emptyRepresentsAll?: boolean;
   /** See `toTypedGatewayPattern`. */
   plainIncludesMatchItemOnly?: boolean;
-  describePattern: (pattern: string) => string;
+  nouns: GatewayPatternNouns;
   getSuggestions: (query: string) => GatewayPatternSuggestionOption[];
   loadingMessage?: string;
   notice?: AsyncAutocompleteNotice;
@@ -52,7 +57,7 @@ export function GatewayPatternsInput({
   emptyMessage,
   emptyRepresentsAll = false,
   plainIncludesMatchItemOnly = false,
-  describePattern,
+  nouns,
   getSuggestions,
   loadingMessage,
   notice,
@@ -70,34 +75,44 @@ export function GatewayPatternsInput({
           return {
             value: pattern,
             label: allLabel,
-            title: describePattern(pattern),
+            title: describeGatewayPattern(pattern, nouns),
+          };
+        }
+        const wordLabel = labelGatewayWordPattern(pattern, nouns);
+        if (wordLabel !== null) {
+          return {
+            value: pattern,
+            label: wordLabel,
+            title: describeGatewayPattern(pattern, nouns),
           };
         }
         const isExclude = pattern.startsWith("-");
         return {
           value: pattern,
           label: isExclude ? pattern.slice(1) : pattern,
-          title: describePattern(pattern),
+          title: describeGatewayPattern(pattern, nouns),
           strikethrough: isExclude,
         };
       }),
-    [patterns, allLabel, describePattern],
+    [patterns, allLabel, nouns],
   );
 
   const options = useMemo<AsyncAutocompleteOption[]>(
     () =>
-      getSuggestions(query).map((suggestion) => ({
-        value: suggestion.pattern ?? ALL_ITEMS_VALUE,
-        label: suggestion.pattern ?? allLabel,
-        icon: suggestion.icon,
-        mono: suggestion.pattern !== null,
-        checked: isSuggestionChecked(
-          suggestion.pattern,
-          patterns,
-          emptyRepresentsAll,
-        ),
-      })),
-    [query, getSuggestions, allLabel, patterns, emptyRepresentsAll],
+      getSuggestions(query).map(({ pattern, icon }) => {
+        const wordLabel =
+          pattern === null ? null : labelGatewayWordPattern(pattern, nouns);
+        return {
+          value: pattern ?? ALL_ITEMS_VALUE,
+          label: wordLabel ?? pattern ?? allLabel,
+          secondaryLabel:
+            wordLabel === null ? undefined : (pattern ?? undefined),
+          icon,
+          mono: pattern !== null && wordLabel === null,
+          checked: isSuggestionChecked(pattern, patterns, emptyRepresentsAll),
+        };
+      }),
+    [query, getSuggestions, allLabel, nouns, patterns, emptyRepresentsAll],
   );
 
   const handleOptionSelect = (option: AsyncAutocompleteOption) => {
