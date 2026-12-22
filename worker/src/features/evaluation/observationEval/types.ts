@@ -86,18 +86,18 @@ export type EvaluationRuleWithAssignments = Pick<
   assignments: ObservationEvalAssignment[];
 };
 
-export type TraceTranscriptEvalRule = Omit<
+type TranscriptEvalRule = Omit<
   EvaluationRuleWithAssignments,
   "targetObject" | "ruleId"
 > & {
-  targetObject: typeof EvalTargetObject.TRACE_TRANSCRIPT;
   ruleId: string;
 };
 
-export type SessionTranscriptEvalRule = Omit<
-  TraceTranscriptEvalRule,
-  "targetObject"
-> & {
+export type TraceTranscriptEvalRule = TranscriptEvalRule & {
+  targetObject: typeof EvalTargetObject.TRACE_TRANSCRIPT;
+};
+
+export type SessionTranscriptEvalRule = TranscriptEvalRule & {
   targetObject: typeof EvalTargetObject.SESSION_TRANSCRIPT;
 };
 
