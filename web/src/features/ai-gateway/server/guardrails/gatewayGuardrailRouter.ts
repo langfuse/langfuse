@@ -33,6 +33,8 @@ import {
   GatewayGuardrailTargetsSchema,
   type GatewayExternalGuardrailType,
   type GatewayGuardrailActionForType,
+  type GatewayGuardrailTarget,
+  type GatewayGuardrailUiAction,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import { hasEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
@@ -85,6 +87,11 @@ const hasGuardrailRule = (value: {
 
 const GUARDRAIL_RULE_REQUIRED_MESSAGE =
   "Configure at least one pattern, prefix, keyword, or custom regex to detect";
+
+const hasSupportedTargets = (value: {
+  action: GatewayGuardrailUiAction;
+  targets: GatewayGuardrailTarget[];
+}) => areGuardrailTargetsSupportedByAction(value.action, value.targets);
 
 const TARGETS_NOT_SUPPORTED_MESSAGE =
   "Block guardrails only evaluate the last turn";
@@ -149,11 +156,7 @@ const createGuardrailInput = z
       organizationInput.extend(externalGuardrailWriteFields(type)),
     ),
   ])
-  .refine(
-    (value) =>
-      areGuardrailTargetsSupportedByAction(value.action, value.targets),
-    TARGETS_NOT_SUPPORTED_MESSAGE,
-  );
+  .refine(hasSupportedTargets, TARGETS_NOT_SUPPORTED_MESSAGE);
 
 const updateGuardrailInput = z
   .union([
@@ -169,11 +172,7 @@ const updateGuardrailInput = z
       guardrailIdInput.extend(externalGuardrailWriteFields(type)),
     ),
   ])
-  .refine(
-    (value) =>
-      areGuardrailTargetsSupportedByAction(value.action, value.targets),
-    TARGETS_NOT_SUPPORTED_MESSAGE,
-  );
+  .refine(hasSupportedTargets, TARGETS_NOT_SUPPORTED_MESSAGE);
 
 const DECISION_MODEL_TEST_SAMPLE_MAX_LENGTH = 16_000;
 

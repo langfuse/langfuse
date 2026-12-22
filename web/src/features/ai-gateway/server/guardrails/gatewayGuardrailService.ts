@@ -76,7 +76,6 @@ import {
   GatewayGuardrailCustomRegexSchema,
   GatewayGuardrailRedactionLabelSchema,
   GatewayRegexGuardrailConfigSchema,
-  guardrailTargetsToLegacyScope,
   isExternalGuardrailType,
   isKnownGuardrailPreset,
   measureDecisionModelQuestionsBytes,
@@ -672,8 +671,6 @@ export class GatewayGuardrailService {
         params.action,
         params.targets,
       );
-      const resolvedScope =
-        guardrailTargetsToLegacyScope(resolvedTargets) ?? "LAST_TURN";
       if (decisionModelConfig !== null) {
         await assertOrgDecisionModelSizeLimit(
           repo,
@@ -687,7 +684,6 @@ export class GatewayGuardrailService {
         name: params.name,
         type: params.type,
         action: params.action,
-        scope: resolvedScope,
         targets: resolvedTargets,
         redactionLabel,
         config,
@@ -815,8 +811,6 @@ export class GatewayGuardrailService {
         params.action,
         params.targets,
       );
-      const resolvedScope =
-        guardrailTargetsToLegacyScope(resolvedTargets) ?? "LAST_TURN";
       let config: Prisma.InputJsonValue;
       let encryptedCredential: string | undefined;
       if (params.type !== "REGEX") {
@@ -882,7 +876,6 @@ export class GatewayGuardrailService {
         id: existing.id,
         name: params.name,
         action: params.action,
-        scope: resolvedScope,
         targets: resolvedTargets,
         redactionLabel,
         config,

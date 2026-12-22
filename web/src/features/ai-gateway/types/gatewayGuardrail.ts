@@ -855,9 +855,10 @@ const GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS = {
   readonly GatewayGuardrailTarget[]
 >;
 
+/** `LAST_TURN` when no target has a legacy equivalent, since the column is required. */
 export function guardrailTargetsToLegacyScope(
   targets: readonly GatewayGuardrailTarget[],
-): GatewayGuardrailScope | null {
+): GatewayGuardrailScope {
   const hasOutput = targets.includes("OUTPUT");
   if (targets.includes("ENTIRE_INPUT")) {
     return hasOutput ? "ENTIRE_INPUT_AND_OUTPUT" : "ENTIRE_INPUT";
@@ -865,20 +866,16 @@ export function guardrailTargetsToLegacyScope(
   if (targets.includes("LAST_TURN")) {
     return hasOutput ? "LAST_TURN_AND_OUTPUT" : "LAST_TURN";
   }
-  return hasOutput ? "OUTPUT" : null;
+  return hasOutput ? "OUTPUT" : "LAST_TURN";
 }
 
 export function resolveGuardrailTargets(record: {
-  targets?: readonly GatewayGuardrailTarget[] | null;
-  scope?: GatewayGuardrailScope | null;
+  targets: readonly GatewayGuardrailTarget[];
+  scope: GatewayGuardrailScope;
 }): GatewayGuardrailTarget[] {
-  if (record.targets && record.targets.length > 0) {
-    return normalizeGuardrailTargets(record.targets);
-  }
-  if (record.scope != null) {
-    return [...GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS[record.scope]];
-  }
-  return ["LAST_TURN"];
+  return record.targets.length > 0
+    ? normalizeGuardrailTargets(record.targets)
+    : [...GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS[record.scope]];
 }
 
 export function areGuardrailTargetsSupportedByAction(

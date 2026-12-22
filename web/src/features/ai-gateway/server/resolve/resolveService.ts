@@ -27,7 +27,7 @@ import {
 import { resolveGatewayJwtKeys } from "@/src/features/ai-gateway/server/auth/gatewayJwtKeys";
 import { GATEWAY_INGESTION_TOKEN_TTL_SECONDS } from "@/src/features/ai-gateway/server/auth/ingestionTokenVerifier";
 import { GatewayControlPlaneError as GatewayResolveError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
-import { resolveModelGuardrails } from "@/src/features/ai-gateway/server/guardrails/resolveCachedGuardrails";
+import { resolveCachedGuardrails } from "@/src/features/ai-gateway/server/guardrails/resolveCachedGuardrails";
 import { resolveGatewayBedrockConnectionAuth } from "@/src/features/ai-gateway/server/provider/bedrock";
 import {
   type GatewayApiFormat,
@@ -196,7 +196,11 @@ export class GatewayResolveService {
           spendLimits,
           pricingPromise: params.pricing,
         }),
-        resolveModelGuardrails(context.guardrails, context.organizationId),
+        resolveCachedGuardrails(
+          context.guardrails,
+          context.organizationId,
+          "model",
+        ),
       ]);
       const resolveVersion = params.resolveVersion ?? 1;
       const policySlug = resolvedTarget.virtualModel

@@ -1,6 +1,5 @@
 import type {
   GatewayGuardrailAction,
-  GatewayGuardrailScope,
   GatewayGuardrailTarget,
   GatewayGuardrailType,
   Prisma,
@@ -19,7 +18,10 @@ import {
   toGatewayTargetAssignmentCreateData,
 } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { GatewayTeamRepository } from "@/src/features/ai-gateway/server/team/gatewayTeamRepository";
-import type { GatewayGuardrailAssignmentInput } from "@/src/features/ai-gateway/types/gatewayGuardrail";
+import {
+  guardrailTargetsToLegacyScope,
+  type GatewayGuardrailAssignmentInput,
+} from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
 const GUARDRAIL_SELECT = {
   id: true,
@@ -192,7 +194,6 @@ export class GatewayGuardrailRepository {
     name: string;
     type: GatewayGuardrailType;
     action: GatewayGuardrailAction;
-    scope: GatewayGuardrailScope;
     targets: GatewayGuardrailTarget[];
     redactionLabel?: string | null;
     config: Prisma.InputJsonValue;
@@ -207,7 +208,7 @@ export class GatewayGuardrailRepository {
         name: params.name,
         type: params.type,
         action: params.action,
-        scope: params.scope,
+        scope: guardrailTargetsToLegacyScope(params.targets),
         targets: params.targets,
         redactionLabel: params.redactionLabel ?? null,
         config: params.config,
@@ -265,7 +266,6 @@ export class GatewayGuardrailRepository {
     id: string;
     name: string;
     action: GatewayGuardrailAction;
-    scope: GatewayGuardrailScope;
     targets: GatewayGuardrailTarget[];
     redactionLabel?: string | null;
     config: Prisma.InputJsonValue;
@@ -281,7 +281,7 @@ export class GatewayGuardrailRepository {
       data: {
         name: params.name,
         action: params.action,
-        scope: params.scope,
+        scope: guardrailTargetsToLegacyScope(params.targets),
         targets: params.targets,
         redactionLabel: params.redactionLabel ?? null,
         config: params.config,

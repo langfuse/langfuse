@@ -443,10 +443,7 @@ export function GatewayGuardrailFormDialog({
       bedrockAuthMethod: initialBedrockAuthMethod,
       bedrockRoleArn: initialBedrockRoleArn,
       action: initialValues.action,
-      runsOn: resolveSupportedGuardrailTargets(
-        initialValues.action,
-        initialValues.runsOn,
-      ),
+      runsOn: initialValues.runsOn,
       redactionLabel:
         initialValues.redactionLabel ??
         GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL,

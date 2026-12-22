@@ -6,7 +6,7 @@ import { filterGatewayPolicyForServer } from "@/src/features/ai-gateway/fns/gate
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
-import { resolveMcpGuardrails } from "@/src/features/ai-gateway/server/guardrails/resolveCachedGuardrails";
+import { resolveCachedGuardrails } from "@/src/features/ai-gateway/server/guardrails/resolveCachedGuardrails";
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
 import {
   GatewayMcpOAuthService,
@@ -266,7 +266,11 @@ export class GatewayMcpResolveService {
             preloadedSources: resolvedServer.resolvedSources,
             onLoginProviderWait,
           }),
-      resolveMcpGuardrails(context.guardrails, context.organizationId),
+      resolveCachedGuardrails(
+        context.guardrails,
+        context.organizationId,
+        "mcp",
+      ),
     ]);
 
     return {

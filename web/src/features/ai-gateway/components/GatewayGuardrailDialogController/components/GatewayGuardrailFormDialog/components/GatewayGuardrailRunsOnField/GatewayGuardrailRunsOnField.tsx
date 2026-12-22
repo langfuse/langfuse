@@ -11,6 +11,13 @@ import {
   type GatewayGuardrailUiAction,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
+const EXCLUSIVE_WITH: Partial<
+  Record<GatewayGuardrailTarget, GatewayGuardrailTarget>
+> = {
+  LAST_TURN: "ENTIRE_INPUT",
+  ENTIRE_INPUT: "LAST_TURN",
+};
+
 export type GatewayGuardrailRunsOnFieldProps = {
   id?: string;
   ariaDescribedBy?: string;
@@ -37,27 +44,22 @@ export function GatewayGuardrailRunsOnField({
   onChange,
   onBlur,
 }: GatewayGuardrailRunsOnFieldProps) {
-  const allowEntireInput = supportsEntireInputScope(action);
-  const hasLastTurn = value.includes("LAST_TURN");
-  const hasEntireInput = allowEntireInput && value.includes("ENTIRE_INPUT");
-
-  const availableTargets = allowEntireInput
+  const availableTargets = supportsEntireInputScope(action)
     ? GATEWAY_GUARDRAIL_TARGETS
     : GATEWAY_GUARDRAIL_TARGETS.filter((target) => target !== "ENTIRE_INPUT");
 
   const options = availableTargets.map((target) => {
-    let blockedDescription: string | null = null;
-    if (target === "LAST_TURN" && hasEntireInput) {
-      blockedDescription = "Remove Entire input to select Last turn.";
-    } else if (target === "ENTIRE_INPUT" && hasLastTurn) {
-      blockedDescription = "Remove Last turn to select Entire input.";
-    }
+    const label = GATEWAY_GUARDRAIL_TARGET_LABELS[target];
+    const exclusiveWith = EXCLUSIVE_WITH[target];
+    const blockedBy =
+      exclusiveWith && value.includes(exclusiveWith) ? exclusiveWith : null;
     return {
       value: target,
-      label: GATEWAY_GUARDRAIL_TARGET_LABELS[target],
-      disabled: blockedDescription !== null,
-      description:
-        blockedDescription ?? GATEWAY_GUARDRAIL_TARGET_DESCRIPTIONS[target],
+      label,
+      disabled: blockedBy !== null,
+      description: blockedBy
+        ? `Remove ${GATEWAY_GUARDRAIL_TARGET_LABELS[blockedBy]} to select ${label}.`
+        : GATEWAY_GUARDRAIL_TARGET_DESCRIPTIONS[target],
     };
   });
 
