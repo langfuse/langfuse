@@ -23,7 +23,7 @@ export const Default = meta.story({
 });
 
 export const TestClaudeSwitch = meta.story({
-  name: "(Test) Claude tab switches between Code and Desktop",
+  name: "(Test) Claude tab defaults to Desktop and switches to Code",
   args: {
     ...Default.input.args,
     defaultExpanded: true,
@@ -31,7 +31,6 @@ export const TestClaudeSwitch = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("tab", { name: "Claude" }));
-    await userEvent.click(canvas.getByRole("tab", { name: "Desktop" }));
 
     await expect(
       canvas.getByRole("link", { name: "How to connect Claude Desktop" }),
@@ -47,6 +46,11 @@ export const TestClaudeSwitch = meta.story({
     );
     await expect(
       canvas.getByText("Open the third-party inference settings"),
+    ).toBeVisible();
+
+    await userEvent.click(canvas.getByRole("tab", { name: "Code" }));
+    await expect(
+      canvas.getByRole("link", { name: "How to connect Claude Code" }),
     ).toBeVisible();
   },
 });
