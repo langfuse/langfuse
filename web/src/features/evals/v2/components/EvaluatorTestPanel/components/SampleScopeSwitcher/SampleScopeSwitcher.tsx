@@ -1,7 +1,8 @@
 import { EvalTargetObject, isTranscriptEvalType } from "@langfuse/shared";
-import { Check } from "@langfuse/icons";
+import { ChevronRight } from "@langfuse/icons";
 import { useState, type ReactNode } from "react";
 
+import { renderFilterIcon } from "@/src/components/ItemBadge";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
@@ -10,138 +11,114 @@ import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evalua
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { cn } from "@/src/utils/tailwind";
 
-const SCOPE_CARDS = [
-  {
-    value: EvalTargetObject.EVENT,
-    title: "Observations",
-    description:
-      "Score individual spans such as LLM calls, tool calls, or retrievals. Best for single-step quality, tool arguments, or prompt checks.",
-  },
-  {
-    value: EvalTargetObject.TRACE_TRANSCRIPT,
-    title: "Traces",
-    description:
-      "Score one complete turn or request end-to-end as a transcript. Best for single-turn accuracy, groundedness, or hallucination.",
-  },
-  {
-    value: EvalTargetObject.SESSION_TRANSCRIPT,
-    title: "Sessions",
-    description:
-      "Score an entire multi-turn conversation across traces. Best for goal completion, user frustration, or multi-turn drift.",
-  },
-] as const;
+const SCOPE_CAPTIONS = {
+  [EvalTargetObject.EVENT]: "Evaluate one step",
+  [EvalTargetObject.TRACE_TRANSCRIPT]: "Evaluate one turn",
+  [EvalTargetObject.SESSION_TRANSCRIPT]: "Evaluate the whole conversation",
+} satisfies Record<EvaluatorTargetObject, string>;
 
-/** A session of three traces with nested spans; the scoped part is drawn in the accent color. */
-function ScopeSchematic({ scope }: { scope: EvaluatorTargetObject }) {
-  const tone = (on: boolean) =>
-    on ? "fill-primary" : "fill-muted-foreground/25";
-  const session = scope === EvalTargetObject.SESSION_TRANSCRIPT;
-  const traceRows = [0, 1, 2];
-  return (
-    <svg viewBox="0 0 120 52" className="h-13 w-full" aria-hidden="true">
-      <rect
-        x="1"
-        y="1"
-        width="118"
-        height="50"
-        rx="4"
-        className={cn(
-          "fill-none",
-          session ? "stroke-primary" : "stroke-muted-foreground/30",
-        )}
-        strokeWidth="1.5"
-      />
-      {traceRows.map((row) => {
-        const y = 7 + row * 15;
-        const traceOn =
-          session || (scope === EvalTargetObject.TRACE_TRANSCRIPT && row === 1);
-        const spanOn = scope === EvalTargetObject.EVENT && row === 1;
-        return (
-          <g key={row}>
-            <rect
-              x={8 + row * 8}
-              y={y}
-              width="56"
-              height="4"
-              rx="1"
-              className={tone(traceOn)}
-            />
-            <rect
-              x={16 + row * 8}
-              y={y + 6}
-              width="34"
-              height="3"
-              rx="1"
-              className={tone(traceOn || spanOn)}
-            />
-            <rect
-              x={54 + row * 8}
-              y={y + 6}
-              width="22"
-              height="3"
-              rx="1"
-              className={tone(traceOn)}
-            />
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
+const DEMO_TURNS = [
+  {
+    question: "My headphones arrived broken.",
+    tool: "lookup_order",
+    answer: "Sorry about that. I found your order.",
+  },
+  {
+    question: "Can I get a refund?",
+    tool: "issue_refund",
+    answer: "Done. $79 is on its way back.",
+  },
+  {
+    question: "How long will it take?",
+    tool: null,
+    answer: "3 to 5 business days.",
+  },
+];
 
-/** The scopes offered by the tabs side by side, with the hovered or focused scope highlighted. */
-function ScopeComparisonCards({
+/** The turn that stands for one trace, and whose tool call stands for one observation. */
+const SCOPED_TURN = 1;
+
+const SCOPE_HIGHLIGHT =
+  "bg-light-blue/50 outline-dark-blue/30 outline outline-1 -outline-offset-1";
+const OUT_OF_SCOPE = "opacity-30";
+
+/** A demo support conversation; the part the hovered or focused scope scores is highlighted. */
+function ScopeConversationPreview({
   highlighted,
-  traceAvailable,
-  sessionsAvailable,
-  onSelect,
 }: {
   highlighted: EvaluatorTargetObject;
-  traceAvailable: boolean;
-  sessionsAvailable: boolean;
-  onSelect: (targetObject: EvaluatorTargetObject) => void;
 }) {
-  const cards = SCOPE_CARDS.filter(
-    (card) =>
-      sessionsAvailable || card.value !== EvalTargetObject.SESSION_TRANSCRIPT,
-  );
+  const session = highlighted === EvalTargetObject.SESSION_TRANSCRIPT;
+  const trace = highlighted === EvalTargetObject.TRACE_TRANSCRIPT;
+  const step = highlighted === EvalTargetObject.EVENT;
   return (
-    <div className="flex w-[42rem] gap-2 p-2">
-      {cards.map((card) => {
-        const active = card.value === highlighted;
-        const disabled =
-          card.value !== EvalTargetObject.EVENT && !traceAvailable;
-        return (
-          <button
-            key={card.value}
-            type="button"
-            disabled={disabled}
-            onClick={() => onSelect(card.value)}
-            className={cn(
-              "ring-offset-background focus-visible:ring-ring flex min-w-0 flex-1 flex-col gap-2 rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
-              active
-                ? "border-primary bg-primary/5"
-                : "enabled:hover:bg-muted/50",
-              disabled && "cursor-not-allowed opacity-50",
-            )}
-          >
-            <span className="flex items-center justify-between gap-2 text-sm font-bold">
-              {card.title}
-              {active ? (
-                <span className="text-primary flex">
-                  <Check size="sm" aria-hidden="true" />
+    <div className="flex w-80 flex-col gap-2 p-3 text-xs">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-sm font-bold">{SCOPE_CAPTIONS[highlighted]}</p>
+        <span className="text-muted-foreground">Example</span>
+      </div>
+      <div
+        aria-hidden="true"
+        className={cn("flex flex-col rounded-md", session && SCOPE_HIGHLIGHT)}
+      >
+        {DEMO_TURNS.map((turn, index) => {
+          const scoped = index === SCOPED_TURN;
+          const turnInScope = session || (trace && scoped);
+          const stepInScope = turnInScope || (step && scoped);
+          return (
+            <div
+              key={turn.question}
+              className={cn(
+                "flex flex-col gap-1.5 rounded-md px-2 pt-2 pb-2.5",
+                trace && scoped && SCOPE_HIGHLIGHT,
+              )}
+            >
+              <div
+                className={cn(
+                  "flex items-center gap-1.5",
+                  !turnInScope && OUT_OF_SCOPE,
+                )}
+              >
+                <span className="bg-foreground/5 text-muted-foreground flex h-4 min-w-4 items-center justify-center rounded-sm px-1 font-mono text-[10px]">
+                  {index + 1}
                 </span>
+                <span className="border-foreground/10 min-w-0 flex-1 border-t border-dashed" />
+              </div>
+              <p
+                className={cn(
+                  "bg-light-blue text-foreground/80 max-w-[82%] self-end rounded-md px-2.5 py-1",
+                  !turnInScope && OUT_OF_SCOPE,
+                )}
+              >
+                {turn.question}
+              </p>
+              {turn.tool ? (
+                <div
+                  className={cn(
+                    "-ml-0.5 flex items-center gap-1.5 self-start rounded-sm px-1.5 py-px",
+                    step && scoped && SCOPE_HIGHLIGHT,
+                    !stepInScope && OUT_OF_SCOPE,
+                  )}
+                >
+                  {renderFilterIcon("TOOL")}
+                  <span>{turn.tool}</span>
+                  <span className="text-muted-foreground flex">
+                    <ChevronRight size="sm" />
+                  </span>
+                </div>
               ) : null}
-            </span>
-            <span className="text-muted-foreground text-xs">
-              {card.description}
-            </span>
-            <span className="mt-auto pt-1">
-              <ScopeSchematic scope={card.value} />
-            </span>
-          </button>
-        );
-      })}
+              <p
+                className={cn(
+                  "bg-foreground/5 text-foreground/80 max-w-[82%] self-start rounded-md px-2.5 py-1",
+                  !turnInScope && OUT_OF_SCOPE,
+                )}
+              >
+                {turn.answer}
+              </p>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -202,16 +179,13 @@ export function SampleScopeSwitcher({
           }
         >
           <HoverCard
-            openDelay={300}
+            openDelay={100}
             onOpenChange={(open) => {
               if (!open) setHighlightedScope(null);
             }}
             content={
-              <ScopeComparisonCards
+              <ScopeConversationPreview
                 highlighted={highlightedScope ?? targetObject}
-                traceAvailable={traceAvailable}
-                sessionsAvailable={sessionsAvailable}
-                onSelect={onTargetObjectChange}
               />
             }
           >
