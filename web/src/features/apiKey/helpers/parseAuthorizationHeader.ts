@@ -35,7 +35,11 @@ function decodeBasic(
   } catch {
     return undefined;
   }
-  const [publicKey, secretKey] = decoded.split(":");
+  // Only the first colon separates the pair: RFC 7617 allows colons in the password.
+  const separatorIndex = decoded.indexOf(":");
+  if (separatorIndex === -1) return undefined;
+  const publicKey = decoded.slice(0, separatorIndex);
+  const secretKey = decoded.slice(separatorIndex + 1);
   if (!publicKey || !secretKey) return undefined;
   return { publicKey, secretKey };
 }
