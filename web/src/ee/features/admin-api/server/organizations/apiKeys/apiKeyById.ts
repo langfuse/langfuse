@@ -32,7 +32,6 @@ export async function handleDeleteApiKey(
       id: apiKeyId,
       isInAppAgentKey: false,
       orgId: organizationId,
-      scope: "ORGANIZATION",
     },
   });
 
