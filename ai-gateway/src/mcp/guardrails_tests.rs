@@ -340,17 +340,7 @@ async fn mirrored_param_headers_follow_guardrail_checked_arguments() {
     })
     .await;
 
-    let arguments = json!({
-        "email": "bob@example.com",
-        "nested": {"city": "Zürich bob@example.com"},
-        "limit": 5
-    });
-    let request = json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": "lookup", "arguments": arguments}
-    });
+    let request = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lookup","arguments":{"email":"bob@example.com","nested":{"city":"Zürich bob@example.com"},"amount":20000000000000000000001}}}"#;
     let response = harness
         .client
         .post(format!("{}/mcp/docs", harness.gateway.url))
@@ -362,9 +352,9 @@ async fn mirrored_param_headers_follow_guardrail_checked_arguments() {
             "mcp-param-city",
             "=?base64?WsO8cmljaCBib2JAZXhhbXBsZS5jb20=?=",
         )
-        .header("mcp-param-limit", "5")
+        .header("mcp-param-amount", "20000000000000000000001")
         .header("mcp-param-smuggled", "eve@example.com")
-        .body(request.to_string())
+        .body(request)
         .send()
         .await
         .unwrap();
@@ -373,7 +363,7 @@ async fn mirrored_param_headers_follow_guardrail_checked_arguments() {
     let headers = upstream_headers.lock().unwrap();
     assert_eq!(headers["mcp-param-email"], "[EMAIL]");
     assert_eq!(headers["mcp-param-city"], "=?base64?WsO8cmljaCBbRU1BSUxd?=");
-    assert_eq!(headers["mcp-param-limit"], "5");
+    assert_eq!(headers["mcp-param-amount"], "20000000000000000000001");
     assert!(!headers.contains_key("mcp-param-smuggled"));
 }
 

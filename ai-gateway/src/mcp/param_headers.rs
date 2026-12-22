@@ -4,19 +4,21 @@
 //! headers do not match its body. Guardrails only check the body, so a mirrored
 //! value takes its checked form and a value missing from the body is dropped.
 
-use axum::http::{HeaderMap, HeaderValue};
+use std::collections::HashMap;
+
+use axum::http::{HeaderMap, HeaderName, HeaderValue};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use super::protocol::MCP_PARAM_HEADER_PREFIX;
 
 const BASE64_PREFIX: &str = "=?base64?";
 const BASE64_SUFFIX: &str = "?=";
+const MAX_ARGUMENT_DEPTH: usize = 128;
 
 pub(super) fn has_param_headers(headers: &HeaderMap) -> bool {
-    headers
-        .keys()
-        .any(|name| name.as_str().starts_with(MCP_PARAM_HEADER_PREFIX))
+    headers.keys().any(is_param_header)
 }
 
 pub(super) fn sync_param_headers(
@@ -24,14 +26,23 @@ pub(super) fn sync_param_headers(
     original_body: &[u8],
     checked_body: &[u8],
 ) -> HeaderMap {
-    let original = parse_arguments(original_body);
-    let checked = parse_arguments(checked_body);
+    let mut checked_values: HashMap<String, Option<String>> = headers
+        .iter()
+        .filter(|(name, _)| is_param_header(name))
+        .filter_map(|(_, value)| Some((decode(value)?, None)))
+        .collect();
+    if let Some(original) = arguments(original_body)
+        && let Some(checked) = arguments(checked_body)
+    {
+        match_arguments(original, checked, MAX_ARGUMENT_DEPTH, &mut checked_values);
+    }
+
     let mut synced = HeaderMap::with_capacity(headers.len());
     for (name, value) in headers {
-        let value = if name.as_str().starts_with(MCP_PARAM_HEADER_PREFIX) {
+        let value = if is_param_header(name) {
             decode(value)
-                .and_then(|mirrored| checked_value(&original, &checked, &mirrored))
-                .and_then(|checked| encode(&checked))
+                .and_then(|mirrored| checked_values.get(&mirrored)?.as_deref())
+                .and_then(encode)
         } else {
             Some(value.clone())
         };
@@ -42,39 +53,67 @@ pub(super) fn sync_param_headers(
     synced
 }
 
-fn parse_arguments(body: &[u8]) -> Value {
-    serde_json::from_slice::<Value>(body)
-        .ok()
-        .and_then(|mut body| body.pointer_mut("/params/arguments").map(Value::take))
-        .unwrap_or_default()
+fn is_param_header(name: &HeaderName) -> bool {
+    name.as_str().starts_with(MCP_PARAM_HEADER_PREFIX)
 }
 
-/// Returns the checked form of the argument equal to `mirrored`. The header does
+fn arguments(body: &[u8]) -> Option<&RawValue> {
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        params: Params<'a>,
+    }
+    #[derive(Deserialize)]
+    struct Params<'a> {
+        #[serde(borrow)]
+        arguments: &'a RawValue,
+    }
+    let envelope: Envelope<'_> = serde_json::from_slice(body).ok()?;
+    Some(envelope.params.arguments)
+}
+
+/// Records the checked form of every argument a header mirrors. The header does
 /// not say which argument it mirrors, so a rewritten match wins over an unchanged one.
-fn checked_value(original: &Value, checked: &Value, mirrored: &str) -> Option<String> {
-    if let Value::Object(members) = original {
-        let mut unchanged = None;
-        for (key, member) in members {
-            match checked_value(member, checked.get(key)?, mirrored) {
-                Some(value) if value != mirrored => return Some(value),
-                Some(value) => unchanged = Some(value),
-                None => {}
+fn match_arguments(
+    original: &RawValue,
+    checked: &RawValue,
+    depth: usize,
+    checked_values: &mut HashMap<String, Option<String>>,
+) {
+    if original.get().starts_with('{') {
+        let Some(depth) = depth.checked_sub(1) else {
+            return;
+        };
+        let (Ok(original), Ok(checked)) = (members(original), members(checked)) else {
+            return;
+        };
+        for (key, member) in original {
+            if let Some(checked) = checked.get(&key) {
+                match_arguments(member, checked, depth, checked_values);
             }
         }
-        return unchanged;
+        return;
     }
-    if primitive_text(original)? == mirrored {
-        primitive_text(checked)
-    } else {
-        None
+    if let Some(mirrored) = primitive_text(original)
+        && let Some(slot) = checked_values.get_mut(&mirrored)
+        && let Some(value) = primitive_text(checked)
+        && (slot.is_none() || value != mirrored)
+    {
+        *slot = Some(value);
     }
 }
 
-fn primitive_text(value: &Value) -> Option<String> {
-    match value {
-        Value::String(text) => Some(text.clone()),
-        Value::Number(_) | Value::Bool(_) => Some(value.to_string()),
-        Value::Null | Value::Array(_) | Value::Object(_) => None,
+fn members(object: &RawValue) -> serde_json::Result<HashMap<String, &RawValue>> {
+    serde_json::from_str(object.get())
+}
+
+/// Numbers keep their raw text, so large or exponent-form values still match.
+fn primitive_text(value: &RawValue) -> Option<String> {
+    let raw = value.get();
+    match raw.as_bytes().first()? {
+        b'"' => serde_json::from_str(raw).ok(),
+        b'[' | b'{' | b'n' => None,
+        _ => Some(raw.to_owned()),
     }
 }
 
