@@ -1,5 +1,5 @@
-import { ChevronDown, Clock, PlusIcon, X } from "@langfuse/icons";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { Clock, PlusIcon, X } from "@langfuse/icons";
+import { useId, useState, type ReactNode } from "react";
 import {
   type Control,
   useController,
@@ -79,7 +79,6 @@ export function HaloAutomationForm({
     control,
     name: "triggers",
   });
-  const advancedRef = useRef<HTMLDetailsElement>(null);
   const [timeZoneOpen, setTimeZoneOpen] = useState(false);
   const [timeZoneSearch, setTimeZoneSearch] = useState("");
   const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -110,9 +109,6 @@ export function HaloAutomationForm({
       if (!(caughtError instanceof RangeError)) {
         throw caughtError;
       }
-      if (advancedRef.current) {
-        advancedRef.current.open = true;
-      }
       setError(
         "timeZone",
         { message: "Enter a valid time zone, such as Europe/Berlin." },
@@ -121,9 +117,6 @@ export function HaloAutomationForm({
       return;
     }
     if (!timeZone) {
-      if (advancedRef.current) {
-        advancedRef.current.open = true;
-      }
       setError("timeZone", { message: "Enter a time zone." });
       return;
     }
@@ -151,10 +144,10 @@ export function HaloAutomationForm({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="w-full space-y-6 p-6">
+        <div className="flex w-full flex-col gap-6 p-6">
           {header}
           <Form id={formId} density="compact" onSubmit={submit} actions={[]}>
-            <div className="ph-no-capture space-y-6">
+            <div className="ph-no-capture flex flex-col gap-6">
               <section className="bg-card space-y-4 rounded-lg border p-5">
                 <div className="space-y-1">
                   <h3 className="text-sm font-bold">Details</h3>
@@ -244,69 +237,49 @@ export function HaloAutomationForm({
                     )}
                   </div>
                 </Form.CompositeField>
-                <details
-                  ref={advancedRef}
-                  className="group border-t pt-3"
-                  onInvalid={() => {
-                    if (advancedRef.current) {
-                      advancedRef.current.open = true;
-                    }
-                  }}
+                <Form.Field
+                  control={control}
+                  name="timeZone"
+                  label="Time zone"
+                  required
                 >
-                  <summary className="text-muted-foreground flex cursor-pointer list-none items-center gap-1.5 text-sm font-bold [&::-webkit-details-marker]:hidden">
-                    Advanced
-                    <ChevronDown
-                      size="sm"
-                      aria-hidden
-                      __rawClassName="group-open:rotate-180"
+                  {({
+                    inputDescribedById,
+                    error: fieldError,
+                    value,
+                    onChange,
+                    id,
+                    ref,
+                    onBlur,
+                  }) => (
+                    <ControlledSelectInput
+                      id={id}
+                      ref={ref}
+                      disabled={readOnly}
+                      onBlur={onBlur}
+                      aria-describedby={inputDescribedById}
+                      aria-invalid={Boolean(fieldError)}
+                      error={Boolean(fieldError)}
+                      value={value ? { label: value, value } : null}
+                      onValueChange={(option) => {
+                        onChange(option.value);
+                      }}
+                      placeholder="Select a time zone"
+                      options={timeZoneOptions}
+                      emptyMessage="No matching time zones."
+                      openState={{
+                        open: timeZoneOpen,
+                        onOpenChange: setTimeZoneOpen,
+                      }}
+                      search={{
+                        placeholder: "Search time zones",
+                        value: timeZoneSearch,
+                        onValueChange: setTimeZoneSearch,
+                      }}
+                      virtualized
                     />
-                  </summary>
-                  <div className="pt-3">
-                    <Form.Field
-                      control={control}
-                      name="timeZone"
-                      label="Time zone"
-                      required
-                    >
-                      {({
-                        inputDescribedById,
-                        error: fieldError,
-                        value,
-                        onChange,
-                        id,
-                        ref,
-                        onBlur,
-                      }) => (
-                        <ControlledSelectInput
-                          id={id}
-                          ref={ref}
-                          disabled={readOnly}
-                          onBlur={onBlur}
-                          aria-describedby={inputDescribedById}
-                          aria-invalid={Boolean(fieldError)}
-                          error={Boolean(fieldError)}
-                          value={value ? { label: value, value } : null}
-                          onValueChange={(option) => {
-                            onChange(option.value);
-                          }}
-                          placeholder="Select a time zone"
-                          options={timeZoneOptions}
-                          emptyMessage="No matching time zones."
-                          openState={{
-                            open: timeZoneOpen,
-                            onOpenChange: setTimeZoneOpen,
-                          }}
-                          search={{
-                            placeholder: "Search time zones",
-                            value: timeZoneSearch,
-                            onValueChange: setTimeZoneSearch,
-                          }}
-                          virtualized
-                        />
-                      )}
-                    </Form.Field>
-                  </div>
-                </details>
+                  )}
+                </Form.Field>
               </section>
               <Form.Error announce message={error} />
             </div>
