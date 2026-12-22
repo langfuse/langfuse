@@ -10,7 +10,10 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::guardrails::{
     GuardrailLocation,
-    external::{ExternalBlock, ExternalCallFailure, ExternalGuardrailClient, ExternalOutcome},
+    external::{
+        ExternalBlock, ExternalCallFailure, ExternalGuardrailClient, ExternalOutcome,
+        is_tool_output,
+    },
     text::Speaker,
 };
 
@@ -62,7 +65,7 @@ pub(crate) fn serialize_blocks(
     if blocks.is_empty() {
         return Some(Bytes::from_static(br#"{"messages":[]}"#));
     }
-    let role = if blocks.iter().all(|block| block.speaker == Speaker::Tool) {
+    let role = if is_tool_output(blocks) {
         "tool"
     } else if location == GuardrailLocation::Response {
         "assistant"

@@ -422,7 +422,17 @@ impl GuardrailCallContext<'_> {
 
         let next_body = rewritten.unwrap_or_else(|| forward_body.clone());
         if telemetry_session.needs_checked_input() {
-            telemetry_session.set_input(extract_params_for_telemetry(&next_body));
+            let body = next_body.clone();
+            let input = self
+                .inference
+                .run_cpu(
+                    CpuJob::ParseRequest,
+                    CpuClass::Standard,
+                    body.len(),
+                    move || extract_params_for_telemetry(&body),
+                )
+                .await;
+            telemetry_session.set_input(input.ok().flatten());
         }
         let headers = self.sync_param_headers(forward_body, &next_body).await?;
         Ok(CheckedRequest {
