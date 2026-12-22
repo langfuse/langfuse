@@ -1,7 +1,7 @@
 // Prints the given Postgres URL with a fresh RDS IAM authentication token as
 // its password, for the Prisma CLI in web/entrypoint.sh when
 // DATABASE_AUTH_MODE=aws-iam. The token is valid for 15 minutes; RDS checks it
-// only at login. Region and credentials come from the AWS SDK default chain.
+// only at login. Credentials come from the AWS SDK default chain.
 //
 // Usage: node rds-iam-url.mjs "postgresql://user@host:5432/db?sslcert=/ca.pem"
 import { Signer } from "@aws-sdk/rds-signer";
@@ -24,8 +24,17 @@ if (url.searchParams.get("sslaccept") === "accept_invalid_certs") {
   );
 }
 
+const hostname = url.hostname.replace(/^\[(.*)\]$/, "$1");
+// Same rule as regionFromRdsHost in src/server/postgresIamAuth.ts, which the
+// image does not ship as a standalone module. Undefined falls back to the AWS
+// SDK default chain.
+const region =
+  /\.([a-z0-9-]+)\.rds\.amazonaws\.com$/.exec(hostname)?.[1] ??
+  /\.rds\.([a-z0-9-]+)\.amazonaws\.com\.cn$/.exec(hostname)?.[1];
+
 const token = await new Signer({
-  hostname: url.hostname.replace(/^\[(.*)\]$/, "$1"),
+  hostname,
+  region,
   port: url.port ? Number(url.port) : 5432,
   username: decodeURIComponent(url.username),
 }).getAuthToken();
