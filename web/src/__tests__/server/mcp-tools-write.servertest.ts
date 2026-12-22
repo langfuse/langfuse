@@ -52,10 +52,10 @@ import { EvaluatorBlockReason, prisma, Role } from "@langfuse/shared/src/db";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import {
+  EvalTargetObject,
   LLMAdapter,
   PROMPT_LABELS_MAX_COUNT,
   SkillVersionSchema,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { handleUpdateSkillLabels } from "@/src/features/mcp/server/skills/tools/updateSkillLabels";
 import { handleUpdateSkillTags } from "@/src/features/mcp/server/skills/tools/updateSkillTags";
@@ -1112,7 +1112,7 @@ describe("MCP Write Tools", () => {
           where: { id: traceRule.id },
           select: { targetObject: true },
         }),
-      ).resolves.toEqual({ targetObject: TopicsTargetObject });
+      ).resolves.toEqual({ targetObject: EvalTargetObject.TRACE_TRANSCRIPT });
 
       const listedIds = async (target: "observation" | "trace") =>
         (
@@ -1186,7 +1186,9 @@ describe("MCP Write Tools", () => {
         setup.context,
       );
       expect(fetched).toMatchObject({ assignments: expectedReferences });
-      expect(JSON.stringify(fetched)).not.toContain(TopicsTargetObject);
+      expect(JSON.stringify(fetched)).not.toContain(
+        EvalTargetObject.TRACE_TRANSCRIPT,
+      );
 
       const listed = (await handleListEvaluators(
         { page: 1, limit: 50 },
@@ -1211,7 +1213,9 @@ describe("MCP Write Tools", () => {
         setup.context,
       );
       expect(updated).toMatchObject({ assignments: expectedReferences });
-      expect(JSON.stringify(updated)).not.toContain(TopicsTargetObject);
+      expect(JSON.stringify(updated)).not.toContain(
+        EvalTargetObject.TRACE_TRANSCRIPT,
+      );
     });
 
     it("rejects trace rules in legacy write mode", async () => {
@@ -1249,7 +1253,7 @@ describe("MCP Write Tools", () => {
         prisma.evaluationRule.count({
           where: {
             projectId: setup.projectId,
-            targetObject: TopicsTargetObject,
+            targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           },
         }),
       ).resolves.toBe(0);
@@ -1354,6 +1358,73 @@ describe("MCP Write Tools", () => {
       await expect(
         handleGetEvaluationRule({ evaluationRuleId: rule.id }, setup.context),
       ).rejects.toThrow();
+    });
+  });
+
+  describe("session rules", () => {
+    it("rejects changes, skips them in lists and allows deletes", async () => {
+      const setup = await createMcpTestSetup();
+      const evaluator = await createStableLlmEvaluatorForMcpWriteTest(setup);
+      const sessionRule = await prisma.evaluationRule.create({
+        data: {
+          projectId: setup.projectId,
+          name: `mcp-session-rule-${nanoid()}`,
+          targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+          status: "INACTIVE",
+          filter: [],
+          sampling: 1,
+          delay: 0,
+          timeScope: ["NEW"],
+        },
+      });
+      const sessionRuleError = {
+        httpCode: 400,
+        message:
+          "Session rules can't be changed through the public API or MCP yet. Use the Langfuse UI.",
+      };
+      const assignment = {
+        evaluationRuleId: sessionRule.id,
+        evaluatorId: evaluator.id,
+      };
+
+      await expect(
+        handleUpdateEvaluationRule(
+          { evaluationRuleId: sessionRule.id, sampling: 0.5 },
+          setup.context,
+        ),
+      ).rejects.toMatchObject(sessionRuleError);
+      await expect(
+        handleAttachEvaluatorToEvaluationRule(assignment, setup.context),
+      ).rejects.toMatchObject(sessionRuleError);
+      await expect(
+        handleDetachEvaluatorFromEvaluationRule(assignment, setup.context),
+      ).rejects.toMatchObject(sessionRuleError);
+      await expect(
+        prisma.evaluationRule.findUniqueOrThrow({
+          where: { id: sessionRule.id },
+          include: { assignments: true },
+        }),
+      ).resolves.toEqual({ ...sessionRule, assignments: [] });
+
+      const fetched = await handleGetEvaluationRule(
+        { evaluationRuleId: sessionRule.id },
+        setup.context,
+      );
+      expect(fetched).toMatchObject({ id: sessionRule.id });
+      expect(fetched).toEqual(
+        expect.not.objectContaining({ target: expect.anything() }),
+      );
+
+      await expect(
+        handleListEvaluationRules({ page: 1, limit: 50 }, setup.context),
+      ).resolves.toMatchObject({ data: [], meta: { totalItems: 0 } });
+
+      await expect(
+        handleDeleteEvaluationRule(
+          { evaluationRuleId: sessionRule.id },
+          setup.context,
+        ),
+      ).resolves.toEqual({ message: "Evaluation rule successfully deleted" });
     });
   });
 

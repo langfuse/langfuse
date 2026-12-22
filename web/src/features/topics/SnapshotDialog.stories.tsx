@@ -2,12 +2,13 @@ import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { useState } from "react";
 import type { FilterState } from "@langfuse/shared";
 import {
+  DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
   DEFAULT_TOPIC_FACETS,
   TOPICS_ANALYSIS_MIN_TRACES,
   TOPICS_ANALYSIS_SMALL_SAMPLE_MIN_TRACES,
   type TopicFacet,
 } from "@langfuse/shared/topics";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../.storybook/preview";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
@@ -32,6 +33,7 @@ const facets: TopicFacet[] = DEFAULT_TOPIC_FACETS.map((facet) => ({
   description: facet.description,
   isBuiltIn: true,
   versions: [],
+  outputConfig: DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
 }));
 
 const traces = [
@@ -216,7 +218,7 @@ export const StartRules = meta.story({
       "Billing questions",
     );
     await expect(create).toBeEnabled();
-    await expect(body.getByText("~$2.10")).toBeVisible();
+    await waitFor(() => expect(body.getByText("~$2.10")).toBeVisible());
     // 42 summaries alone still start; the fit clusters them as a small sample.
     await userEvent.click(toggle);
     await expect(create).toBeEnabled();

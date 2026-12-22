@@ -60,6 +60,7 @@ const CELL_LOCATION: Record<
   EU: { cloudProvider: "aws", region: "eu-west-1" },
   HIPAA: { cloudProvider: "aws", region: "us-west-2" },
   JP: { cloudProvider: "aws", region: "ap-northeast-1" },
+  IN: { cloudProvider: "aws", region: "ap-south-1" },
   STAGING: { cloudProvider: "aws", region: "eu-west-1" },
   DEV: null,
 };
@@ -110,6 +111,7 @@ const buildChbProjectEventPayload = (params: {
   type: ChbProjectEventType;
   chbOrganizationId: string;
   projectId: string;
+  effectiveAt?: Date;
 }) => {
   const timestamp = new Date();
 
@@ -117,7 +119,7 @@ const buildChbProjectEventPayload = (params: {
     id: randomUUID(),
     source: CHB_EVENT_SOURCE,
     timestamp: timestamp.getTime(),
-    payload: buildChbProjectEventBody(params, timestamp),
+    payload: buildChbProjectEventBody(params, params.effectiveAt ?? timestamp),
   };
 };
 
@@ -235,6 +237,9 @@ export async function sendChbProjectEvent(params: {
   type: ChbProjectEventType;
   chbOrganizationId: string;
   projectId: string;
+  // When the create or delete takes effect for CHB metering, i.e. the body's
+  // createdAt or deletedAt. Now by default.
+  effectiveAt?: Date;
 }): Promise<void> {
   const eventBusArn = requireEventBusArn();
 

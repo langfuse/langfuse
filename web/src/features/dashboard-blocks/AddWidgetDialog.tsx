@@ -1,10 +1,11 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { LayoutGrid, LayoutTemplate } from "@langfuse/icons";
-import { type ComponentProps, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { InAppAgentWidgetComposer } from "@/src/features/in-app-agent/components/InAppAgentWidgetComposer";
+import { type HaloComposerState } from "@/src/features/in-app-agent/lib/useHaloComposer";
 import { ListCard } from "./ListCard";
 import { WidgetTypeIllustration } from "./WidgetTypeIllustration";
 
@@ -101,8 +102,8 @@ function OptionList({
 }
 
 type AddWidgetContentProps = {
-  /** Shows the Halo prompt field; left out when the assistant is unavailable. */
-  halo?: Omit<ComponentProps<typeof InAppAgentWidgetComposer>, "onSubmitted">;
+  /** Shows the Halo prompt field, disabled with AI features off; left out when the assistant is unavailable. */
+  halo?: HaloComposerState;
   chartTypes: AddWidgetOption[];
   /** Undefined while the lists are loading. */
   templates: AddWidgetOption[] | undefined;
@@ -196,7 +197,7 @@ function AddWidgetContent({
     <Dialog.Body separators="both">
       <div className="flex flex-col gap-6">
         {halo && (
-          <InAppAgentWidgetComposer {...halo} onSubmitted={onHaloSubmitted} />
+          <InAppAgentWidgetComposer halo={halo} onSubmitted={onHaloSubmitted} />
         )}
         <section>
           <h3 className="text-muted-foreground mb-2 text-xs font-bold">

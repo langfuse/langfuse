@@ -248,12 +248,14 @@ export class ScoresApiService {
     auditScope,
     scoreId = body.id ?? randomUUID(),
     attribution,
+    maxInputBytes,
   }: {
     body: z.infer<typeof PostScoreBodyV1>;
     auth: AuthHeaderValidVerificationResultIngestion;
     auditScope?: { projectId: string; orgId: string; apiKeyId: string };
     scoreId?: string;
     attribution: IngestionAttribution;
+    maxInputBytes?: number;
   }) {
     const existingScore = auditScope
       ? await _handleGetScoreById({
@@ -270,7 +272,7 @@ export class ScoresApiService {
     const result = await processEventBatch(
       [toScoreCreateEvent({ ...body, id: scoreId })],
       auth,
-      { attribution },
+      { attribution, maxInputBytes },
     );
 
     if (
@@ -299,15 +301,17 @@ export class ScoresApiService {
     bodies,
     auth,
     attribution,
+    maxInputBytes,
   }: {
     bodies: unknown[];
     auth: AuthHeaderValidVerificationResultIngestion;
     attribution: IngestionAttribution;
+    maxInputBytes?: number;
   }) {
     const result = await processEventBatch(
       bodies.map((body) => toScoreCreateEvent(body)),
       auth,
-      { attribution },
+      { attribution, maxInputBytes },
     );
 
     return { result };

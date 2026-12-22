@@ -5,7 +5,8 @@ import {
   type MetricUnit,
 } from "./chart-props";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
-import { compactNumberFormatter, numberFormatter } from "@/src/utils/numbers";
+
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 export function parseMetricUnit(
   unit: string | undefined,
@@ -346,7 +347,7 @@ const formatWithConstrainedDecimals = ({
  *   notation below `1e-3`.
  * - `style === "full"` preserves more detail for non-zero sub-unit values by
  *   using compact decimal formatting for `1e-3 <= |value| < 1` and exponential
- *   notation below `1e-3`; otherwise it falls back to `numberFormatter`.
+ *   notation below `1e-3`; otherwise it falls back to `formatNumber`.
  *
  * `maxCharacters` is an optional space constraint that may reduce fractional
  * digits or exponential precision for either style.
@@ -441,7 +442,12 @@ export function formatMetric(
       );
     }
 
-    return applyNegative({ main: compactNumberFormatter(absValue, 3) });
+    return applyNegative({
+      main: formatNumber(absValue, {
+        notation: "compact",
+        maximumFractionDigits: 3,
+      }),
+    });
   }
 
   if (maxCharacters) {
@@ -450,5 +456,10 @@ export function formatMetric(
     );
   }
 
-  return applyNegative({ main: numberFormatter(absValue, 0, 2) });
+  return applyNegative({
+    main: formatNumber(absValue, {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    }),
+  });
 }

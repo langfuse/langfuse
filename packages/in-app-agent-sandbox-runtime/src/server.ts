@@ -331,7 +331,7 @@ function runCommand(
     startedAt: string;
     completedAt: string;
   }>((resolve, reject) => {
-    const child = spawn("sh", ["-lc", command], {
+    const child = spawn("bash", ["-lc", command], {
       cwd: WORKSPACE_ROOT,
       detached: true,
     });

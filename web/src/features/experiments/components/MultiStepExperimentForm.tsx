@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-null-render, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@/src/components/ui/button";
@@ -59,24 +59,6 @@ import {
   PROMPT_TOOL_STRUCTURED_OUTPUT_CONFLICT_MESSAGE,
   PromptType,
 } from "@langfuse/shared";
-
-const LegacyExperimentNameValidation = ({
-  projectId,
-  datasetId,
-  form,
-}: {
-  projectId: string;
-  datasetId: string;
-  form: UseFormReturn<any>;
-}) => {
-  useExperimentNameValidation({
-    projectId,
-    datasetId,
-    form,
-  });
-
-  return null;
-};
 
 export const MultiStepExperimentForm = ({
   projectId,
@@ -175,6 +157,13 @@ export const MultiStepExperimentForm = ({
 
   const datasetId = form.watch("datasetId");
   const datasetVersion = form.watch("datasetVersion") as Date | undefined;
+
+  useExperimentNameValidation({
+    projectId,
+    datasetId,
+    form,
+    enabled: enableLegacyNameValidation,
+  });
 
   // Reset dataset version when dataset changes
   useEffect(() => {
@@ -282,8 +271,8 @@ export const MultiStepExperimentForm = ({
     },
   );
 
-  const datasets = api.datasets.allDatasetMeta.useQuery(
-    { projectId },
+  const datasets = api.datasets.allNamesAndIds.useQuery(
+    { projectId, recentFirst: false },
     {
       trpc: {
         context: {
@@ -602,13 +591,6 @@ export const MultiStepExperimentForm = ({
           to learn more.
         </DialogDescription>
       </DialogHeader>
-      {enableLegacyNameValidation && (
-        <LegacyExperimentNameValidation
-          projectId={projectId}
-          datasetId={datasetId}
-          form={form}
-        />
-      )}
       <Form {...form}>
         <form className="space-y-6" onSubmit={form.handleSubmit(onSubmit)}>
           <DialogBody>

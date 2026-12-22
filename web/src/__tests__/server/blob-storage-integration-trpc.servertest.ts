@@ -7,7 +7,9 @@ import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { prisma, type Role } from "@langfuse/shared/src/db";
 import {
   BlobStorageIntegrationProcessingQueue,
+  convertAuditLogStagingRowToClickhouse,
   createOrgProjectAndApiKey,
+  deriveAuditLogEventId,
   logger,
   QueueJobs,
   StorageServiceFactory,
@@ -97,7 +99,7 @@ const prepare = async ({
 const createIntegration = async ({
   projectId,
   enabled = true,
-  exportSource,
+  exportSource = "TRACES_OBSERVATIONS",
 }: {
   projectId: string;
   enabled?: boolean;
@@ -120,7 +122,7 @@ const createIntegration = async ({
       forcePathStyle: false,
       fileType: "JSONL",
       exportMode: "FULL_HISTORY",
-      ...(exportSource ? { exportSource } : {}),
+      exportSource,
     },
   });
 
@@ -1014,18 +1016,29 @@ describe("Blob Storage Integration tRPC Router", () => {
         },
       });
       expect(rows).toHaveLength(2);
+      const destination = {
+        type: baseConfig.type,
+        bucketName: baseConfig.bucketName,
+        prefix: baseConfig.prefix,
+        region: baseConfig.region,
+        endpoint: baseConfig.endpoint,
+      };
       const reenableRow = rows.find((row) => row.before !== null);
       expect(JSON.parse(reenableRow?.before ?? "null")).toMatchObject({
+        ...destination,
         enabled: false,
         accessKeyId: baseConfig.accessKeyId,
         hasSecretAccessKey: true,
         lastError,
       });
       expect(JSON.parse(reenableRow?.after ?? "null")).toMatchObject({
+        ...destination,
         enabled: true,
         accessKeyId: baseConfig.accessKeyId,
         request: { requestedEnabled: true, secretAccessKeyProvided: false },
       });
+      const createRow = rows.find((row) => row.before === null);
+      expect(JSON.parse(createRow?.after ?? "null")).toMatchObject(destination);
       for (const row of rows) {
         const serialized = JSON.stringify(row);
         expect(serialized).not.toContain(baseConfig.secretAccessKey);
@@ -1115,6 +1128,46 @@ describe("Blob Storage Integration tRPC Router", () => {
       expect(result.success).toBe(true);
       expect(add).toHaveBeenCalledTimes(1);
       expect(auditLogCreateSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("runNow and validate audit request context", () => {
+    it("records the caller's user agent on success and failure audits", async () => {
+      (
+        BlobStorageIntegrationProcessingQueue.getInstance as Mock
+      ).mockReturnValue({ add: vi.fn().mockResolvedValue(undefined) });
+      (StorageServiceFactory.getInstance as Mock).mockReturnValue({
+        uploadWithSignedUrl: vi
+          .fn()
+          .mockRejectedValue(new Error("provider rejected the upload")),
+      });
+
+      const { session, project } = await prepare();
+      await createIntegration({ projectId: project.id });
+      const ctx = createInnerTRPCContext({
+        session,
+        headers: { "user-agent": "blob-audit-test/1.0" },
+      });
+      const caller = appRouter.createCaller({ ...ctx, prisma });
+
+      await caller.blobStorageIntegration.runNow({ projectId: project.id });
+      await expect(
+        caller.blobStorageIntegration.validate({ projectId: project.id }),
+      ).rejects.toThrow("Validation failed");
+
+      for (const action of ["runNow", "validate"]) {
+        const record = await findAuditLog({ projectId: project.id, action });
+        expect(record).not.toBeNull();
+        const id = deriveAuditLogEventId(record!.id, record!.createdAt);
+        const staged = await prisma.auditLogStaging.findUniqueOrThrow({
+          where: { id },
+        });
+        expect(convertAuditLogStagingRowToClickhouse(staged)).toMatchObject({
+          action,
+          user_agent: "blob-audit-test/1.0",
+        });
+        await prisma.auditLogStaging.delete({ where: { id } });
+      }
     });
   });
 
@@ -1218,6 +1271,39 @@ describe("Blob Storage Integration tRPC Router", () => {
         error: "Error",
       });
       expect(JSON.stringify(after)).not.toContain("provider rejected");
+    });
+
+    // The customer's storage not answering is a customer-side failure, not a
+    // Langfuse outage, so the readable message must survive (5xx is scrubbed).
+    it("reports a hung test upload as a bad request with the timeout message", async () => {
+      (StorageServiceFactory.getInstance as Mock).mockReturnValue({
+        uploadWithSignedUrl: () => new Promise<never>(() => {}),
+      });
+      const { caller, project } = await prepare();
+      await createIntegration({ projectId: project.id });
+
+      const realSetTimeout = globalThis.setTimeout;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      let error: unknown;
+      try {
+        caller.blobStorageIntegration
+          .validate({ projectId: project.id })
+          .catch((e: unknown) => {
+            error = e;
+          });
+        // The timeout starts only after real DB I/O, so step the fake clock
+        // while letting that I/O progress.
+        for (let i = 0; i < 100 && error === undefined; i++) {
+          await vi.advanceTimersByTimeAsync(1_000);
+          await new Promise((resolve) => realSetTimeout(resolve, 20));
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(error).toMatchObject({
+        code: "BAD_REQUEST",
+        message: "Validation failed: Test upload timed out after 10 seconds",
+      });
     });
 
     it("does not fail validation when success audit logging fails", async () => {

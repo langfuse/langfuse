@@ -3,6 +3,7 @@ import {
   orderByFacetIds,
   resolveBuiltInTopicFacetUpdate,
   sortTopicFacets,
+  topicLabelColor,
 } from "./index";
 
 describe("sortTopicFacets", () => {
@@ -76,6 +77,30 @@ describe("resolveBuiltInTopicFacetUpdate", () => {
     });
   });
 
+  it("does not offer an unreleased newer version or its changes", () => {
+    const withUnreleased = [
+      {
+        ...catalog[0],
+        versions: [
+          ...catalog[0].versions,
+          { ...version(4, ["Fourth change"]), released: false },
+        ],
+      },
+    ];
+    expect(
+      resolveBuiltInTopicFacetUpdate(
+        { id: "issues", name: "Issues", version: 3 },
+        withUnreleased,
+      ),
+    ).toBeNull();
+    expect(
+      resolveBuiltInTopicFacetUpdate(
+        { id: "issues", name: "Issues", version: 2 },
+        withUnreleased,
+      ),
+    ).toMatchObject({ latestVersion: 3, changes: ["Third change"] });
+  });
+
   it("reports no update for the newest version", () => {
     expect(
       resolveBuiltInTopicFacetUpdate(
@@ -83,5 +108,17 @@ describe("resolveBuiltInTopicFacetUpdate", () => {
         catalog,
       ),
     ).toBeNull();
+  });
+});
+
+describe("topicLabelColor", () => {
+  it("gives a label named like an object member no color unless one is picked", () => {
+    const display = {
+      hiddenLabels: [],
+      labelColors: { High: "pink" as const },
+    };
+    expect(topicLabelColor(display, "High")).toBe("pink");
+    expect(topicLabelColor(display, "constructor")).toBeUndefined();
+    expect(topicLabelColor(display, "__proto__")).toBeUndefined();
   });
 });

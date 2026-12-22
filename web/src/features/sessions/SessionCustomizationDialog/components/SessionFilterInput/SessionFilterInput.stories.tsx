@@ -2,7 +2,7 @@ import { useState } from "react";
 import { type FilterState } from "@langfuse/shared";
 import { expect, fn, userEvent, within } from "storybook/test";
 import preview from "../../../../../../.storybook/preview";
-import { WORD_JOINER } from "@/src/components/design-system/QueryTokens/QueryTokens.constants";
+import { WORD_JOINER } from "@/src/components/design-system/QueryTokens/QueryTokens.constants.pure";
 import {
   SessionFilterInput,
   useSessionFilterInput,

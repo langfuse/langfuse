@@ -14,7 +14,7 @@ import {
   type TopicsResultsView,
   useMobileTopicsVisualization,
 } from "./TopicsResultsViewSelect";
-import type { useTopicTraceFilters } from "./useTopicTraceFilters";
+import type { TopicTraceFilters } from "./useTopicTraceFilters";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { useAppRootDefaultEligible } from "@/src/features/events/hooks/useAppRootDefault";
@@ -264,6 +264,7 @@ function MobileTopics({
       onViewChange={onViewChange}
       mapResult={mapResult}
       filters={activeFacetFilters}
+      checkTopicValues={traceFilters.checkTopicValues}
       searchQuery={traceFilters.searchQuery}
       onFiltersChange={(filters) =>
         traceFilters.setFilters([...filters, ...traceFieldFilters])
@@ -342,7 +343,7 @@ type CurrentTopicsProps = {
   selectedFacetId: string | undefined;
   view: TopicsResultsView;
   tracePanelRef?: (element: HTMLElement | null) => void;
-  traceFilters: ReturnType<typeof useTopicTraceFilters>;
+  traceFilters: TopicTraceFilters;
   showUnassigned: boolean;
   /** The user's view of the selected facet's groups. */
   groupControls?: TopicGroupControls;
@@ -357,7 +358,7 @@ type CurrentFacetProps = {
   allFacets: Facet[];
   view: TopicsResultsView;
   tracePanelRef?: (element: HTMLElement | null) => void;
-  traceFilters: ReturnType<typeof useTopicTraceFilters>;
+  traceFilters: TopicTraceFilters;
   showUnassigned: boolean;
   groupControls?: TopicGroupControls;
   /** Offered on phones under an empty topic list. */

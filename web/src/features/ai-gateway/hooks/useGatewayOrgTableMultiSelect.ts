@@ -16,12 +16,14 @@ export function useGatewayOrgTableMultiSelect<TRow extends { id: string }>({
   totalCount,
   pagination,
   selectionStore,
+  selectColumnSize,
 }: {
   tableName: string;
   rows: readonly TRow[] | undefined;
   totalCount: number | null;
   pagination: { pageIndex: number; pageSize: number };
   selectionStore: TableSelectionStore;
+  selectColumnSize?: number;
 }) {
   const { selectActionColumn } = TableSelectionManager<TRow>({
     projectId: "",
@@ -59,7 +61,20 @@ export function useGatewayOrgTableMultiSelect<TRow extends { id: string }>({
   };
 
   return {
-    selectColumn: { ...selectActionColumn, enableResizing: false },
+    selectColumn: {
+      ...selectActionColumn,
+      cellClassName: selectActionColumn.cellClassName
+        ? `${selectActionColumn.cellClassName} cursor-default`
+        : "cursor-default",
+      ...(selectColumnSize !== undefined
+        ? {
+            size: selectColumnSize,
+            minSize: selectColumnSize,
+            maxSize: selectColumnSize,
+          }
+        : {}),
+      enableResizing: false,
+    },
     multiSelect,
   };
 }

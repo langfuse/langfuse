@@ -46,6 +46,7 @@ import {
   CLICKHOUSE_RESOURCE_ERROR_OUTCOMES,
   type ClickHouseQueryOutcome,
   clickHouseQueryErrorCode,
+  clickHouseQueryFailureOutcome,
   clickHouseQueryShape,
   clickHouseQueryTableLabel,
   recordClickHouseQueryOutcome,
@@ -152,6 +153,55 @@ export class ClickHouseResourceError extends Error {
 
     return originalError;
   }
+}
+
+/**
+ * Bounds an interactive read whose cost grows with the matching events:
+ * threads, time, rows read, memory, and set, GROUP BY and sort sizes. Every
+ * limit throws, so a read never returns a partial result.
+ */
+export const BOUNDED_READ_CLICKHOUSE_SETTINGS: ClickHouseSettings = {
+  max_threads: 2,
+  max_execution_time: 30,
+  timeout_overflow_mode: "throw",
+  max_rows_to_read: String(100_000_000),
+  read_overflow_mode: "throw",
+  max_memory_usage: String(512 * 1024 ** 2),
+  max_bytes_in_set: String(128 * 1024 ** 2),
+  set_overflow_mode: "throw",
+  max_rows_to_group_by: String(1_000_000),
+  group_by_overflow_mode: "throw",
+  max_rows_to_sort: String(1_000_000),
+  sort_overflow_mode: "throw",
+};
+
+/** `queryClickhouseAst` options for a read under `BOUNDED_READ_CLICKHOUSE_SETTINGS` on the read-only events service. */
+export function boundedReadOptions(projectId: string, route: string) {
+  return {
+    projectId,
+    preferredClickhouseService: "EventsReadOnly" as const,
+    tags: { route },
+    clickhouseSettings: BOUNDED_READ_CLICKHOUSE_SETTINGS,
+    clickhouseConfigs: { request_timeout: 45_000 },
+  };
+}
+
+/**
+ * Whether a read stopped at a ClickHouse limit: ClickHouse's own row, byte or
+ * set size error, or a `ClickHouseResourceError`.
+ */
+export function isClickHouseReadLimitError(error: unknown) {
+  return (
+    (error instanceof Error &&
+      "type" in error &&
+      [
+        "TOO_MANY_ROWS",
+        "TOO_MANY_BYTES",
+        "TOO_MANY_ROWS_OR_BYTES",
+        "SET_SIZE_LIMIT_EXCEEDED",
+      ].includes(String(error.type))) ||
+    ClickHouseResourceError.is(error)
+  );
 }
 
 let s3StorageServiceClient: StorageService;
@@ -809,7 +859,7 @@ export async function queryClickhouse<T>(
         recordClickHouseQueryOutcome(
           wrapped instanceof ClickHouseResourceError
             ? CLICKHOUSE_RESOURCE_ERROR_OUTCOMES[wrapped.errorType]
-            : "error",
+            : clickHouseQueryFailureOutcome(error),
           normalizedTags,
           table,
           shape,
@@ -1117,7 +1167,8 @@ function clickHouseProgressFailureOutcome(
   if (error instanceof ClickHouseQueryAbortedError) {
     return error.isClientTimeout ? "deadline" : "client_closed";
   }
-  if (!(wrapped instanceof ClickHouseResourceError)) return "error";
+  if (!(wrapped instanceof ClickHouseResourceError))
+    return clickHouseQueryFailureOutcome(error);
   if (
     callerDeadline &&
     clickHouseQueryErrorCode(error) === "timeout_exceeded"

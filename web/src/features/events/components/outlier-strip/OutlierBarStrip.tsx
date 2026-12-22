@@ -28,8 +28,8 @@ import {
  */
 
 const METRIC_COLOR: Record<OutlierStripMetricKey, string> = {
-  count: "hsl(var(--chart-4))",
-  cost: "hsl(var(--chart-1))",
+  count: "hsl(var(--chart-1))",
+  cost: "hsl(var(--chart-4))",
   latency: "hsl(var(--chart-2))",
 };
 

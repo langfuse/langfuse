@@ -135,7 +135,9 @@ export const eventsPredicateSource = {
     field("outputCost", "Output Cost ($)", "number"),
     field("latency", "Latency (s)", "number"),
     field("timeToFirstToken", "Time To First Token (s)", "number"),
-    field("tokensPerSecond", "Tokens per second", "number"),
+    field("tokensPerSecond", "Output tokens per second", "number", {
+      aliases: ["Tokens per second"],
+    }),
     field("input", "Input", "string", { matches: true }),
     field("output", "Output", "string", { matches: true }),
     field("metadata", "Metadata", "stringObject", {

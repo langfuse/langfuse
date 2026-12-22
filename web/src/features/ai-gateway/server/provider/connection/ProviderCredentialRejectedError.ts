@@ -31,33 +31,4 @@ export class ProviderCredentialRejectedError extends InvalidRequestError {
   }
 }
 
-/** AI SDK call errors carry the HTTP answer, possibly wrapped by its retries. */
-export function getProviderAnswerFromCallError(error: unknown): ProviderAnswer {
-  for (const candidate of [
-    error,
-    getProperty(error, "lastError"),
-    getProperty(error, "cause"),
-  ]) {
-    const status = getProperty(candidate, "statusCode");
-    if (typeof status === "number") {
-      const body = getProperty(candidate, "responseBody");
-      return {
-        status,
-        body: typeof body === "string" && body ? body : getMessage(candidate),
-      };
-    }
-  }
-  return { status: null, body: getMessage(error) };
-}
-
-function getProperty(value: unknown, key: string): unknown {
-  return typeof value === "object" && value !== null && key in value
-    ? (value as Record<string, unknown>)[key]
-    : undefined;
-}
-
-function getMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 type ProviderAnswer = { status: number | null; body: string };

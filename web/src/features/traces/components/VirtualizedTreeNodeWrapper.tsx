@@ -17,9 +17,9 @@
 import { type ReactNode } from "react";
 import { Button } from "@/src/components/ui/button";
 import {
-  ItemTypeIcon,
+  LangfuseEntityTypeIcon,
   type LangfuseItemType,
-} from "@/src/components/ItemBadge";
+} from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import { ChevronRight } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 
@@ -40,6 +40,8 @@ interface TreeNodeWrapperProps {
   // Tree structure data
   metadata: TreeNodeMetadata;
   nodeType: LangfuseItemType; // For the icon badge (e.g., "SPAN", "GENERATION", "TRACE")
+  /** Stands in for the type icon. */
+  icon?: ReactNode;
   hasChildren: boolean;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
@@ -87,7 +89,7 @@ export function VirtualizedTreeNodeWrapper(
   return (
     <div
       className={cn(
-        "group relative flex w-full px-0",
+        "group relative flex w-full px-0 py-0",
         onSelect && "cursor-pointer",
         // Dim unselected rows in dark only — in light the gray read as washed
         // out, an accepted light/dark inconsistency.
@@ -101,10 +103,6 @@ export function VirtualizedTreeNodeWrapper(
                 ))),
         loaded?.className,
       )}
-      style={{
-        paddingTop: 0,
-        paddingBottom: 0,
-      }}
       onClick={
         onSelect
           ? (e) => {
@@ -147,7 +145,9 @@ export function VirtualizedTreeNodeWrapper(
         <div className="relative flex w-6 shrink-0 flex-col py-1.5">
           <div className="relative z-10 flex h-4 items-center justify-center">
             {loaded ? (
-              <ItemTypeIcon type={loaded.nodeType} size="base" />
+              (loaded.icon ?? (
+                <LangfuseEntityTypeIcon type={loaded.nodeType} size="base" />
+              ))
             ) : (
               <div className="bg-skeleton size-4 rounded-sm" />
             )}

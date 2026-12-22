@@ -62,7 +62,7 @@ export const [
   listManagedEvaluatorTemplatesTool,
   handleListManagedEvaluatorTemplates,
 ] = defineTool({
-  name: "listManagedEvaluatorTemplates",
+  name: "listEvaluatorTemplates",
   description: [
     "List the evaluator templates maintained by Langfuse and partners.",
     "LLM-as-a-judge and code definitions can be copied into createEvaluator.",

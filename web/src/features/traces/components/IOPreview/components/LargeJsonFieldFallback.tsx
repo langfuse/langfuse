@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Download } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 /** How much of the raw payload the preview head shows. Bounded regardless of
@@ -57,8 +57,8 @@ export function LargeJsonFieldFallback({
   // Beta viewer (node/tree-build cost), characters for the plain view.
   const sizeSummary =
     rowCount != null
-      ? `${compactNumberFormatter(rowCount, 1)} rows`
-      : `${compactNumberFormatter(charCount, 1)} characters`;
+      ? `${formatNumber(rowCount, { notation: "compact", maximumFractionDigits: 1 })} rows`
+      : `${formatNumber(charCount, { notation: "compact", maximumFractionDigits: 1 })} characters`;
 
   const previewText = useMemo(
     () =>

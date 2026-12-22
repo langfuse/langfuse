@@ -2,9 +2,9 @@ import {
   EvalTargetObject,
   EvalTemplateTypeEnum,
   experimentTargetEvalVariableColumns,
-  isTraceTranscriptEvalType,
-  TopicsTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  isTranscriptEvalType,
+  isTranscriptTargetObject,
+  TRANSCRIPT_EVAL_COLUMN,
   type FilterState,
   type ModelConfig,
   type EvalTemplateSourceCodeLanguage,
@@ -18,8 +18,9 @@ import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/va
 import { getDefaultCodeEvalSource } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 import { DEFAULT_OBSERVATION_FILTER_WHEN_REMAPPING } from "@/src/features/evals/utils/evaluator-constants";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
-import { TRACE_TRANSCRIPT_DEFAULT_FIELD } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+import { TRANSCRIPT_DEFAULT_FIELD } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
+import type { SessionSample } from "@/src/features/evals/v2/hooks/useEvaluatorSessionSamples";
 import type {
   ActiveVariableMapping,
   VariableFieldState,
@@ -44,21 +45,21 @@ const DEFAULT_PROMPT = `Evaluate the quality of the response.
 Input: {{input}}
 Response: {{output}}`;
 
-const DEFAULT_TRACE_PROMPT = `Evaluate the quality of the conversation.
+const DEFAULT_TRANSCRIPT_PROMPT = `Evaluate the quality of the conversation.
 
 Messages: {{messages}}`;
 
 const DEFAULT_STATE_KEYS = ["input", "output"];
 
-const DEFAULT_TRACE_STATE_KEYS = ["messages"];
+const DEFAULT_TRANSCRIPT_STATE_KEYS = ["messages"];
 
 function buildInitialStateKeys(
   definition: NormalizedEvaluatorDefinition | null | undefined,
   targetObject: EvaluatorTargetObject,
 ): string[] {
   if (definition?.type === "DECISION_MODEL") return definition.vars;
-  return targetObject === TopicsTargetObject
-    ? DEFAULT_TRACE_STATE_KEYS
+  return isTranscriptTargetObject(targetObject)
+    ? DEFAULT_TRANSCRIPT_STATE_KEYS
     : DEFAULT_STATE_KEYS;
 }
 
@@ -110,10 +111,11 @@ function buildInitialQuestions(
     : [];
 }
 
-/** What the test runs on: one observation or a whole trace transcript. */
+/** What the test runs on: one observation, or all messages of a trace or session. */
 export type EvaluatorTargetObject =
   | typeof EvalTargetObject.EVENT
-  | typeof TopicsTargetObject;
+  | typeof EvalTargetObject.TRACE_TRANSCRIPT
+  | typeof EvalTargetObject.SESSION_TRANSCRIPT;
 
 /** A height the user gave the expanded test strip, and the default height it returns to. */
 type TestResultSize = { height: number; defaultHeight: number };
@@ -153,6 +155,8 @@ type EvaluatorSetupStoreActions = {
   setSampleFilter: (sampleFilter: FilterState) => void;
   setTargetObject: (targetObject: EvaluatorTargetObject) => void;
   setTraceSampleFilter: (traceSampleFilter: FilterState) => void;
+  setSessionSampleFilter: (sessionSampleFilter: FilterState) => void;
+  setSelectedSession: (selectedSession: SessionSample | null) => void;
   setPromptPreviewEnabled: (promptPreviewEnabled: boolean) => void;
   setTestPanelOpen: (testPanelOpen: boolean) => void;
   setRawResultOpen: (rawResultOpen: boolean) => void;
@@ -188,6 +192,9 @@ export type EvaluatorSetupStoreState = {
   sampleFilter: FilterState;
   targetObject: EvaluatorTargetObject;
   traceSampleFilter: FilterState;
+  sessionSampleFilter: FilterState;
+  /** The user's pick. While it is null or no longer matches, the sample shows the newest matching session. */
+  selectedSession: SessionSample | null;
   promptPreviewEnabled: boolean;
   testPanelOpen: boolean;
   rawResultOpen: boolean;
@@ -221,15 +228,14 @@ function starterPromptForTarget(
     message?.role === "user" &&
     rest.length === 0 &&
     (message.content === DEFAULT_PROMPT ||
-      message.content === DEFAULT_TRACE_PROMPT);
+      message.content === DEFAULT_TRANSCRIPT_PROMPT);
   if (!isUneditedStarter) return state.promptMessages;
   return [
     {
       ...message,
-      content:
-        targetObject === TopicsTargetObject
-          ? DEFAULT_TRACE_PROMPT
-          : DEFAULT_PROMPT,
+      content: isTranscriptTargetObject(targetObject)
+        ? DEFAULT_TRANSCRIPT_PROMPT
+        : DEFAULT_PROMPT,
     },
   ];
 }
@@ -260,13 +266,13 @@ function starterStateKeysForTarget(
   const isUntouchedStarter =
     state.initialDefinition?.type !== EvalTemplateTypeEnum.DECISION_MODEL &&
     (isEqual(state.stateKeys, DEFAULT_STATE_KEYS) ||
-      isEqual(state.stateKeys, DEFAULT_TRACE_STATE_KEYS)) &&
+      isEqual(state.stateKeys, DEFAULT_TRANSCRIPT_STATE_KEYS)) &&
     !state.questions.some((question) =>
       referencesStateKey(question, state.stateKeys),
     );
   if (!isUntouchedStarter) return state.stateKeys;
-  return targetObject === TopicsTargetObject
-    ? DEFAULT_TRACE_STATE_KEYS
+  return isTranscriptTargetObject(targetObject)
+    ? DEFAULT_TRANSCRIPT_STATE_KEYS
     : DEFAULT_STATE_KEYS;
 }
 
@@ -278,7 +284,7 @@ const targetChange = (
   const promptMessages = starterPromptForTarget(state, targetObject);
   const stateKeys = starterStateKeysForTarget(state, targetObject);
   const initialTraceFields =
-    targetObject === TopicsTargetObject &&
+    isTranscriptTargetObject(targetObject) &&
     state.initialDefinition?.type === state.type
       ? buildInitialVariableFields(state.initialDefinition)
       : {};
@@ -288,24 +294,23 @@ const targetChange = (
     activeMapping: null,
     promptMessages,
     stateKeys,
-    variableFields:
-      targetObject === TopicsTargetObject
-        ? Object.fromEntries(
-            prepareEvaluatorDraft({
-              ...state,
-              promptMessages,
-              stateKeys,
-            }).mappings.map(({ variable }) => {
-              const initialField = initialTraceFields[variable];
-              return [
-                variable,
-                initialField?.selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN
-                  ? initialField
-                  : TRACE_TRANSCRIPT_DEFAULT_FIELD,
-              ];
-            }),
-          )
-        : {},
+    variableFields: isTranscriptTargetObject(targetObject)
+      ? Object.fromEntries(
+          prepareEvaluatorDraft({
+            ...state,
+            promptMessages,
+            stateKeys,
+          }).mappings.map(({ variable }) => {
+            const initialField = initialTraceFields[variable];
+            return [
+              variable,
+              initialField?.selectedColumnId === TRANSCRIPT_EVAL_COLUMN
+                ? initialField
+                : TRANSCRIPT_DEFAULT_FIELD,
+            ];
+          }),
+        )
+      : {},
   };
 };
 
@@ -321,7 +326,10 @@ function starterForTarget(
     (sourceCode === undefined ||
       sourceCode === getDefaultCodeEvalSource(sourceCodeLanguage) ||
       sourceCode ===
-        getDefaultCodeEvalSource(sourceCodeLanguage, TopicsTargetObject));
+        getDefaultCodeEvalSource(
+          sourceCodeLanguage,
+          EvalTargetObject.TRACE_TRANSCRIPT,
+        ));
   return isUneditedStarter
     ? getDefaultCodeEvalSource(sourceCodeLanguage, targetObject)
     : (sourceCode ??
@@ -359,9 +367,9 @@ export function createEvaluatorSetupStore({
     initialDefinition?.type === "DECISION_MODEL";
   const initialQuestions = buildInitialQuestions(initialDefinition);
   const targetObject =
-    initialTargetObject === TopicsTargetObject &&
-    isTraceTranscriptEvalType(type)
-      ? TopicsTargetObject
+    initialTargetObject === EvalTargetObject.TRACE_TRANSCRIPT &&
+    isTranscriptEvalType(type)
+      ? EvalTargetObject.TRACE_TRANSCRIPT
       : EvalTargetObject.EVENT;
   const initialSourceCode =
     initialDefinition?.type === "CODE"
@@ -415,6 +423,8 @@ export function createEvaluatorSetupStore({
     ],
     targetObject,
     traceSampleFilter: [],
+    sessionSampleFilter: [],
+    selectedSession: null,
     promptPreviewEnabled: false,
     testPanelOpen: true,
     rawResultOpen: false,
@@ -424,15 +434,15 @@ export function createEvaluatorSetupStore({
         set((state) => {
           if (type === state.type) return state;
           const target = (() => {
-            if (state.targetObject !== TopicsTargetObject) return {};
-            // Types that cannot run on a trace transcript test on observations.
-            if (!isTraceTranscriptEvalType(type)) {
+            if (!isTranscriptTargetObject(state.targetObject)) return {};
+            // Types that cannot run on a transcript test on observations.
+            if (!isTranscriptEvalType(type)) {
               return targetChange(state, EvalTargetObject.EVENT);
             }
-            // On a trace transcript the mappings follow the type's variables.
+            // On a transcript the mappings follow the type's variables.
             const { promptMessages, stateKeys, variableFields } = targetChange(
               { ...state, type },
-              TopicsTargetObject,
+              state.targetObject,
             );
             return { promptMessages, stateKeys, variableFields };
           })();
@@ -697,6 +707,9 @@ export function createEvaluatorSetupStore({
               },
         ),
       setTraceSampleFilter: (traceSampleFilter) => set({ traceSampleFilter }),
+      setSessionSampleFilter: (sessionSampleFilter) =>
+        set({ sessionSampleFilter }),
+      setSelectedSession: (selectedSession) => set({ selectedSession }),
       setPromptPreviewEnabled: (promptPreviewEnabled) =>
         set({ promptPreviewEnabled }),
       setTestPanelOpen: (testPanelOpen) => set({ testPanelOpen }),

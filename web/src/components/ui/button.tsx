@@ -10,7 +10,7 @@ import { Spinner as SpinnerLib } from "@/src/components/design-system/Spinner/Sp
 const buttonVariants = cva(
   // No font-* here: buttons follow the text-sm token weight (one weight per
   // token; heavier text must be an explicit, deliberate exception).
-  "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm transition-colors focus-visible:ring-3 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+  "group/button inline-flex items-center justify-center whitespace-nowrap rounded-sm text-sm transition-colors focus-visible:ring-3 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
@@ -21,10 +21,7 @@ const buttonVariants = cva(
         "destructive-secondary":
           "bg-secondary text-secondary-foreground border border-destructive disabled:hover:bg-secondary disabled:hover:text-secondary-foreground hover:bg-destructive/90 hover:text-destructive-foreground focus-visible:ring-foreground/20",
         outline:
-          // border-contrast, not border-input: on dark surfaces the filled
-          // primary reads optically larger than an outlined twin of the same
-          // geometry — a brighter border lets the shape assert itself.
-          "border-border-contrast bg-background hover:bg-accent hover:text-accent-foreground border focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
+          "border-border-hairline bg-background hover:bg-accent hover:text-accent-foreground border focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
         "outline-success":
           "border border-accent-dark-green bg-background text-accent-dark-green hover:bg-accent-light-green hover:text-accent-dark-green dark:border-dark-green dark:text-dark-green dark:hover:bg-light-green dark:hover:text-dark-green focus-visible:ring-foreground/20",
         secondary:
@@ -40,13 +37,13 @@ const buttonVariants = cva(
           "bg-destructive-foreground/90 text-destructive hover:bg-destructive-foreground/80 focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
       },
       size: {
-        default: "h-8 px-3 py-1",
-        xs: "h-4 px-1 rounded-sm",
-        sm: "h-6 rounded-md px-2.5",
-        lg: "h-9 rounded-md px-8",
-        icon: "h-8 w-8",
+        default: "h-7 px-2.5 py-1",
+        xs: "h-4 px-1 rounded-xs",
+        sm: "h-6 px-2.5",
+        lg: "h-9 px-8",
+        icon: "h-7 w-7",
         "icon-xs": "h-6 w-6",
-        "icon-sm": "h-6 rounded-md px-2",
+        "icon-sm": "h-6 px-2",
       },
     },
     defaultVariants: {

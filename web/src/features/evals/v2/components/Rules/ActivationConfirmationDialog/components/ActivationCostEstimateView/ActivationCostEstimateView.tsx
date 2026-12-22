@@ -2,7 +2,7 @@ import { EvalTemplateTypeEnum } from "@langfuse/shared";
 
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { RuleEvaluatorCostEstimate } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleEvaluatorCostEstimate";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export function ActivationCostEstimateView({
   estimates,
@@ -48,7 +48,11 @@ export function ActivationCostEstimateView({
         <div className="w-48 border-t pt-2 text-right text-sm">
           <div className="flex items-center justify-end gap-1.5">
             <p className="font-mono font-bold whitespace-nowrap tabular-nums">
-              ≈ {usdFormatter(totalCostUsd, 2, 2)}
+              ≈{" "}
+              {formatUsd(totalCostUsd, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
             </p>
             <InfoHint
               label="About total estimated LLM costs"

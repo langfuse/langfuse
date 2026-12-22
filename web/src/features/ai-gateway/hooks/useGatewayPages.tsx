@@ -7,21 +7,27 @@ import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { GatewayApiKeysPage } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/GatewayApiKeysPage";
 import { GatewayApiKeysHeaderActions } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysHeaderActions/GatewayApiKeysHeaderActions";
+import { GatewayAccessPoliciesHeaderActions } from "@/src/features/ai-gateway/components/GatewayAccessPoliciesHeaderActions/GatewayAccessPoliciesHeaderActions";
 import { GatewayModelsPage } from "@/src/features/ai-gateway/components/GatewayModelsPage/GatewayModelsPage";
-import { GatewayModelAccessPoliciesHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelAccessPoliciesHeaderActions/GatewayModelAccessPoliciesHeaderActions";
+import { GatewayRateLimitsHeaderActions } from "@/src/features/ai-gateway/components/GatewayRateLimitsHeaderActions/GatewayRateLimitsHeaderActions";
 import { GatewayVirtualModelsHeaderActions } from "@/src/features/ai-gateway/components/GatewayVirtualModelsHeaderActions/GatewayVirtualModelsHeaderActions";
 import { GatewayProvidersHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayProvidersHeaderActions/GatewayProvidersHeaderActions";
 import { GatewayNotDeployedNotice } from "@/src/features/ai-gateway/components/GatewayNotDeployedNotice/GatewayNotDeployedNotice";
 import { GatewayIngestionHeaderAction } from "@/src/features/ai-gateway/components/GatewayOverviewPage/components/GatewayIngestionHeaderAction/GatewayIngestionHeaderAction";
+import { buildGatewayOverviewTabs } from "@/src/features/ai-gateway/components/GatewayOverviewPage/fns/buildGatewayOverviewTabs";
 import { GatewayOverviewPage } from "@/src/features/ai-gateway/components/GatewayOverviewPage/GatewayOverviewPage";
 import { GatewayBudgetsPage } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/GatewayBudgetsPage";
 import { GatewayBudgetsHeaderActions } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetsHeaderActions/GatewayBudgetsHeaderActions";
 import { GatewayGuardrailsHeaderActions } from "@/src/features/ai-gateway/components/GatewayGuardrailsHeaderActions/GatewayGuardrailsHeaderActions";
 import { GatewayGuardrailsPage } from "@/src/features/ai-gateway/components/GatewayGuardrailsPage/GatewayGuardrailsPage";
+import { GatewayMcpHeaderActions } from "@/src/features/ai-gateway/components/GatewayMcpHeaderActions/GatewayMcpHeaderActions";
+import { GatewayMcpPage } from "@/src/features/ai-gateway/components/GatewayMcpPage/GatewayMcpPage";
+import { buildGatewayMcpTabs } from "@/src/features/ai-gateway/components/GatewayMcpPage/fns/buildGatewayMcpTabs";
 import { buildGatewayBudgetsTabs } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/fns/buildGatewayBudgetsTabs";
 import { useGatewayBudgetsTab } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useGatewayBudgetsTab";
 import { buildGatewayModelsTabs } from "@/src/features/ai-gateway/components/GatewayModelsPage/fns/buildGatewayModelsTabs";
 import { useGatewayModelsPageState } from "@/src/features/ai-gateway/components/GatewayModelsPage/hooks/useGatewayModelsPageState";
+import { GATEWAY_MCP_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { GATEWAY_MODELS_TABS } from "@/src/features/ai-gateway/constants/gatewayModelsTabs";
 import { gatewayConnectionsPageSize } from "@/src/features/ai-gateway/constants/gatewayConnectionsPageSize";
 import type { PageTabsProps } from "@/src/components/layouts/PageTabs";
@@ -30,7 +36,9 @@ import {
   type GatewayPageSlug,
 } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { gatewayPageVisibility } from "@/src/features/ai-gateway/fns/gatewayPageAccess";
+import { useGatewayMcpPageTab } from "@/src/features/ai-gateway/hooks/useGatewayMcpPageTab";
 import { useGatewayOverviewSetupVisit } from "@/src/features/ai-gateway/hooks/useGatewayOverviewSetupVisit";
+import { useGatewayOverviewTab } from "@/src/features/ai-gateway/hooks/useGatewayOverviewTab";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useGatewaySetupRequiredReason } from "@/src/features/ai-gateway/hooks/useGatewaySetupRequiredReason";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
@@ -70,6 +78,8 @@ export function useGatewayPages(): GatewayPageEntry[] {
     scope: "organizationMembers:CUD",
   });
   const { activeTab: modelsTab } = useGatewayModelsPageState();
+  const mcpTab = useGatewayMcpPageTab();
+  const overviewTab = useGatewayOverviewTab(access.showMcp);
   const budgetsTab = useGatewayBudgetsTab(access.canManageGateway);
   const hasGroupsEntitlement = useHasEntitlement(GATEWAY_GROUPS_ENTITLEMENT);
   const overviewSetup = useGatewayOverviewSetupVisit(organization?.id);
@@ -157,6 +167,13 @@ export function useGatewayPages(): GatewayPageEntry[] {
             projects={organization.projects}
           />
         ) : undefined,
+      tabsProps:
+        access.showMcp &&
+        showsOverviewHeaderControls &&
+        !showsNotSetUpNotice &&
+        access.isRecording !== false
+          ? buildGatewayOverviewTabs(organization.id, overviewTab)
+          : undefined,
       scrollable: true,
       hideTitle:
         overviewSetup.isSetupOpen ||
@@ -194,6 +211,8 @@ export function useGatewayPages(): GatewayPageEntry[] {
         "credentials",
         "openai",
         "anthropic",
+        "rate limits",
+        "rpm",
       ],
       content: access.showNotDeployedNotice ? (
         <GatewayNotDeployedNotice />
@@ -217,6 +236,48 @@ export function useGatewayPages(): GatewayPageEntry[] {
             ),
       hideTitle: showsNotSetUpNotice || access.showNotDeployedNotice,
       show: visible[GATEWAY_PAGE_SLUGS.models],
+      disabledReason,
+    },
+    {
+      title: "MCP Gateway",
+      slug: GATEWAY_PAGE_SLUGS.mcp,
+      cmdKKeywords: [
+        "gateway",
+        "mcp",
+        "servers",
+        "tools",
+        "model context protocol",
+      ],
+      content: access.showNotDeployedNotice ? (
+        <GatewayNotDeployedNotice />
+      ) : (
+        <GatewayMcpPage organizationId={organization.id} />
+      ),
+      actions: getMcpPageHeaderActions({
+        organizationId: organization.id,
+        canManageGateway: access.canManageGateway,
+        showNotDeployedNotice: access.showNotDeployedNotice,
+        showsNotSetUpNotice,
+        mcpTab,
+      }),
+      mobileActions: getMcpPageHeaderActions({
+        organizationId: organization.id,
+        canManageGateway: access.canManageGateway,
+        showNotDeployedNotice: access.showNotDeployedNotice,
+        showsNotSetUpNotice,
+        mcpTab,
+      }),
+      tabsProps:
+        access.showNotDeployedNotice || showsNotSetUpNotice
+          ? undefined
+          : buildGatewayMcpTabs(
+              organization.id,
+              mcpTab,
+              access.canManageGateway,
+            ),
+      scrollable: mcpTab !== GATEWAY_MCP_TABS.policies,
+      hideTitle: showsNotSetUpNotice || access.showNotDeployedNotice,
+      show: visible[GATEWAY_PAGE_SLUGS.mcp],
       disabledReason,
     },
     {
@@ -317,16 +378,55 @@ function getModelsPageHeaderActions({
   if (modelsTab === GATEWAY_MODELS_TABS.providers) {
     return <GatewayProvidersHeaderActions organizationId={organizationId} />;
   }
-  if (modelsTab === GATEWAY_MODELS_TABS.policies) {
-    return (
-      <GatewayModelAccessPoliciesHeaderActions
-        organizationId={organizationId}
-      />
-    );
-  }
   if (modelsTab === GATEWAY_MODELS_TABS.virtualModels) {
     return (
       <GatewayVirtualModelsHeaderActions organizationId={organizationId} />
+    );
+  }
+  if (modelsTab === GATEWAY_MODELS_TABS.policies) {
+    return (
+      <GatewayAccessPoliciesHeaderActions
+        organizationId={organizationId}
+        kind="model"
+      />
+    );
+  }
+  if (modelsTab === GATEWAY_MODELS_TABS.rateLimits) {
+    return <GatewayRateLimitsHeaderActions organizationId={organizationId} />;
+  }
+  return undefined;
+}
+
+function getMcpPageHeaderActions({
+  organizationId,
+  canManageGateway,
+  showNotDeployedNotice,
+  showsNotSetUpNotice,
+  mcpTab,
+}: {
+  organizationId: string;
+  canManageGateway: boolean;
+  showNotDeployedNotice: boolean;
+  showsNotSetUpNotice: boolean;
+  mcpTab: string;
+}) {
+  if (!canManageGateway || showNotDeployedNotice || showsNotSetUpNotice) {
+    return undefined;
+  }
+  if (
+    mcpTab === GATEWAY_MCP_TABS.servers ||
+    mcpTab === GATEWAY_MCP_TABS.virtualServers
+  ) {
+    return (
+      <GatewayMcpHeaderActions organizationId={organizationId} tab={mcpTab} />
+    );
+  }
+  if (mcpTab === GATEWAY_MCP_TABS.policies) {
+    return (
+      <GatewayAccessPoliciesHeaderActions
+        organizationId={organizationId}
+        kind="mcp"
+      />
     );
   }
   return undefined;
