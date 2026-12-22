@@ -1,12 +1,9 @@
 import {
   CODE_EVAL_COMPLETION_CONTRACT,
-  type CodeEvalContractScope,
   type CodeEvalSourceCodeLanguage,
   type PythonCodeEvalCompletionName,
-  type PythonSessionCodeEvalCompletionName,
   type PythonTraceCodeEvalCompletionName,
   type TypeScriptCodeEvalCompletionName,
-  type TypeScriptSessionCodeEvalCompletionName,
   type TypeScriptTraceCodeEvalCompletionName,
 } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 
@@ -264,14 +261,9 @@ The reasoning or explanation stored with the score.`,
 The score config id to attach to the score.`,
 } satisfies CodeEvalHoverDocs & Record<PythonCodeEvalCompletionName, string>;
 
-const threadShapeDoc = (
-  target: string,
-) => `A thread is a collection of the messages in your ${target}. Each message
+const THREAD_SHAPE_DOC = `A thread is a collection of the messages in your trace. Each message
 has a role and its parts (text, reasoning, tool-call, tool-result, file, data,
 custom).`;
-
-const THREAD_SHAPE_DOC = threadShapeDoc("trace");
-const SESSION_THREAD_SHAPE_DOC = threadShapeDoc("trace or session");
 
 const TYPESCRIPT_TRACE_HOVER_DOCS = {
   evaluate: `function evaluate(ctx: EvaluationContext<"observation" | "trace">): EvaluationResult
@@ -305,12 +297,12 @@ The data Langfuse passes for an observation target.`,
   TraceEvaluationContext: `type TraceEvaluationContext = {
   targetType: "trace";
   trace: {
-    threads: TraceThread[];
+    threads: Thread[];
   };
 }
 
 The data Langfuse passes for a trace target.`,
-  TraceThread: `type TraceThread = { messages: TraceMessage[] }
+  Thread: `type Thread = { messages: TraceMessage[] }
 
 ${THREAD_SHAPE_DOC}`,
   TraceMessage: `type TraceMessage = {
@@ -323,11 +315,11 @@ One message of a trace thread: its role and its parts.`,
 
 Whether the evaluator runs on an observation or on a trace transcript.`,
   trace: `property TraceEvaluationContext.trace: {
-  threads: TraceThread[];
+  threads: Thread[];
 }
 
 The trace selected by the evaluator target.`,
-  threads: `property trace.threads: TraceThread[]
+  threads: `property trace.threads: Thread[]
 
 ${THREAD_SHAPE_DOC}`,
 } satisfies CodeEvalHoverDocs &
@@ -381,27 +373,20 @@ EvaluationContext<"trace">, session evaluators EvaluationContext<"session">.`,
   SessionEvaluationContext: `type SessionEvaluationContext = {
   targetType: "session";
   session: {
-    threads: TraceThread[];
+    threads: Thread[];
   };
 }
 
 The data Langfuse passes for a session target.`,
-  TraceThread: `type TraceThread = { messages: TraceMessage[] }
-
-${SESSION_THREAD_SHAPE_DOC}`,
   targetType: `property EvaluationContext.targetType: "observation" | "trace" | "session"
 
 Whether the evaluator runs on an observation, a trace transcript, or a session transcript.`,
   session: `property SessionEvaluationContext.session: {
-  threads: TraceThread[];
+  threads: Thread[];
 }
 
 The session selected by the evaluator target.`,
-  threads: `property trace.threads or session.threads: TraceThread[]
-
-${SESSION_THREAD_SHAPE_DOC}`,
-} satisfies CodeEvalHoverDocs &
-  Record<TypeScriptSessionCodeEvalCompletionName, string>;
+} satisfies CodeEvalHoverDocs;
 
 const PYTHON_SESSION_HOVER_DOCS = {
   EvaluationContext: `@dataclass
@@ -419,27 +404,18 @@ class SessionContext:
     threads: list[dict[str, Any]] = field(default_factory=list)
 
 The session selected by the evaluator target.`,
-  observation: `property ctx.observation: ObservationContext | None
-
-The observation selected by the evaluator target. None for trace and session targets.`,
-  trace: `property ctx.trace: TraceContext | None
-
-The trace selected by the evaluator target. None for observation and session targets.`,
   session: `property ctx.session: SessionContext | None
 
 The session selected by the evaluator target. None for observation and trace targets.`,
   target_type: `property ctx.target_type: str
 
 Whether the evaluator runs on an "observation", a "trace", or a "session".`,
-  threads: `property trace.threads or session.threads: list[dict[str, Any]]
-
-${SESSION_THREAD_SHAPE_DOC} Keys are camelCase.`,
-} satisfies CodeEvalHoverDocs &
-  Record<PythonSessionCodeEvalCompletionName, string>;
+} satisfies CodeEvalHoverDocs;
 
 export function getCodeEvalHoverDocs(
   sourceCodeLanguage: CodeEvalSourceCodeLanguage,
-  contractScope: CodeEvalContractScope = "observation",
+  traceEvalsAvailable = false,
+  sessionEvalsAvailable = false,
 ): CodeEvalHoverDocs {
   const [baseDocs, traceDocs, sessionDocs] =
     sourceCodeLanguage === "PYTHON"
@@ -455,7 +431,7 @@ export function getCodeEvalHoverDocs(
         ];
   return {
     ...baseDocs,
-    ...(contractScope !== "observation" ? traceDocs : {}),
-    ...(contractScope === "session" ? sessionDocs : {}),
+    ...(traceEvalsAvailable ? traceDocs : {}),
+    ...(sessionEvalsAvailable ? sessionDocs : {}),
   };
 }

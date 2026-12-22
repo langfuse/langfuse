@@ -22,8 +22,11 @@ vi.mock(
 vi.mock("@/src/features/notifications/showErrorToast", () => ({
   showErrorToast: mocks.showErrorToast,
 }));
-vi.mock("@/src/features/evals/hooks/useCodeEvalContractScope", () => ({
-  useCodeEvalContractScope: () => "observation",
+vi.mock("@/src/features/evals/transcriptEvalsAccess", () => ({
+  useCanViewTraceTranscriptsEvals: () => false,
+}));
+vi.mock("@/src/features/evals/sessionEvalsAccess", () => ({
+  useCanViewSessionEvals: () => false,
 }));
 
 beforeAll(() => {

@@ -131,7 +131,7 @@ export type PythonCodeEvalCompletionName =
 export const CODE_EVAL_TRACE_COMPLETION_PATHS = {
   TYPESCRIPT: {
     ctx: [{ label: "trace", detail: 'TraceEvaluationContext["trace"]' }],
-    "ctx.trace": [{ label: "threads", detail: "TraceThread[]" }],
+    "ctx.trace": [{ label: "threads", detail: "Thread[]" }],
   },
   PYTHON: {
     ctx: [{ label: "trace", detail: "TraceContext | None" }],
@@ -153,23 +153,13 @@ export type PythonTraceCodeEvalCompletionName = Labels<
 export const CODE_EVAL_SESSION_COMPLETION_PATHS = {
   TYPESCRIPT: {
     ctx: [{ label: "session", detail: 'SessionEvaluationContext["session"]' }],
-    "ctx.session": [{ label: "threads", detail: "TraceThread[]" }],
+    "ctx.session": [{ label: "threads", detail: "Thread[]" }],
   },
   PYTHON: {
     ctx: [{ label: "session", detail: "SessionContext | None" }],
     "ctx.session": [{ label: "threads", detail: "list[dict[str, Any]]" }],
   },
 } as const;
-
-type SessionCompletionPaths = typeof CODE_EVAL_SESSION_COMPLETION_PATHS;
-
-export type TypeScriptSessionCodeEvalCompletionName = Labels<
-  SessionCompletionPaths["TYPESCRIPT"][keyof SessionCompletionPaths["TYPESCRIPT"]]
->;
-
-export type PythonSessionCodeEvalCompletionName = Labels<
-  SessionCompletionPaths["PYTHON"][keyof SessionCompletionPaths["PYTHON"]]
->;
 
 type MutuallyExtends<A, B> = [A] extends [B]
   ? [B] extends [A]
@@ -240,7 +230,11 @@ type EvaluationContext = {
 
 ${TYPESCRIPT_RESULT_CONTRACT}`;
 
-/** The contract when trace evals are available: EvaluationContext also covers trace targets. */
+/**
+ * The contract when trace evals are available: EvaluationContext also covers
+ * trace targets. `TraceThread` stays an alias of `Thread` so evaluators that
+ * annotate it keep validating; completions and hover docs only name `Thread`.
+ */
 export const TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT = `${TYPESCRIPT_TOOL_CALL_CONTRACT}
 
 type JsonValue =
@@ -315,7 +309,9 @@ type TraceMessage = {
   parts: MessagePart[];
 };
 
-type TraceThread = { messages: TraceMessage[] };
+type Thread = { messages: TraceMessage[] };
+
+type TraceThread = Thread;
 
 type ObservationEvaluationContext = {
   targetType: "observation";
@@ -336,7 +332,7 @@ type ObservationEvaluationContext = {
 type TraceEvaluationContext = {
   targetType: "trace";
   trace: {
-    threads: TraceThread[];
+    threads: Thread[];
   };
 };
 
@@ -359,7 +355,7 @@ export const SESSION_TYPESCRIPT_CODE_EVAL_CONTRACT =
     `type SessionEvaluationContext = {
   targetType: "session";
   session: {
-    threads: TraceThread[];
+    threads: Thread[];
   };
 };
 
@@ -581,6 +577,136 @@ const SESSION_PYTHON_CODE_EVAL_SOURCE = `def evaluate(ctx: EvaluationContext) ->
 // cleanly in the editor.
 /** @internal */
 export const PREVIOUS_TYPESCRIPT_CODE_EVAL_CONTRACTS: string[] = [
+  // trace contract that named the thread type TraceThread
+  `type ToolCall = {
+  id: string;
+  name: string;
+  arguments: unknown;
+  type: string;
+  index: number;
+};
+
+type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+type TextPart = { type: "text"; text: string; refusal?: true };
+
+type ReasoningPart = {
+  type: "reasoning";
+  content:
+    | { kind: "text"; text: string; signature?: string }
+    | { kind: "redacted"; data: string }
+    | { kind: "encrypted"; data: string }
+    | { kind: "data"; value: JsonValue };
+};
+
+type FilePart = {
+  type: "file";
+  mediaType?: string;
+  filename?: string;
+  reasoning?: true;
+  content:
+    | { kind: "url"; url: string }
+    | { kind: "base64"; data: string }
+    | { kind: "reference"; id: string };
+};
+
+type DataPart = { type: "data"; name?: string; value: JsonValue };
+
+type CustomPart = { type: "custom"; kind: string; value: JsonValue };
+
+type ToolCallPart = {
+  type: "tool-call";
+  toolCallId: string | null;
+  toolName: string;
+  input: JsonValue;
+  toolType?: string;
+  providerExecuted?: boolean;
+  invalid?: true;
+};
+
+type ToolResultPart = {
+  type: "tool-result";
+  toolCallId: string | null;
+  toolName?: string;
+  isError?: boolean;
+  output:
+    | { type: "text"; value: string }
+    | { type: "json"; value: JsonValue }
+    | {
+        type: "content";
+        value: (TextPart | ReasoningPart | FilePart | DataPart | CustomPart)[];
+      };
+};
+
+type MessagePart =
+  | TextPart
+  | ReasoningPart
+  | ToolCallPart
+  | ToolResultPart
+  | FilePart
+  | DataPart
+  | CustomPart;
+
+type TraceMessage = {
+  role: "system" | "user" | "assistant" | "tool";
+  parts: MessagePart[];
+};
+
+type TraceThread = { messages: TraceMessage[] };
+
+type ObservationEvaluationContext = {
+  targetType: "observation";
+  observation: {
+    input: any;
+    output: any;
+    metadata: any;
+    toolCalls: ToolCall[];
+  };
+  experiment:
+    | {
+        itemExpectedOutput: any;
+        itemMetadata: any;
+      }
+    | undefined;
+};
+
+type TraceEvaluationContext = {
+  targetType: "trace";
+  trace: {
+    threads: TraceThread[];
+  };
+};
+
+type EvaluationContext<T extends "observation" | "trace" = "observation"> =
+  Extract<
+    ObservationEvaluationContext | TraceEvaluationContext,
+    { targetType: T }
+  >;
+
+type ScoreBase = {
+  name: string;
+  comment?: string;
+  configId?: string | null;
+  metadata?: Record<string, unknown>;
+};
+
+type NumericScore = ScoreBase & { dataType: "NUMERIC"; value: number };
+type BooleanScore = ScoreBase & { dataType: "BOOLEAN"; value: boolean };
+type CategoricalScore = ScoreBase & { dataType: "CATEGORICAL"; value: string };
+type TextScore = ScoreBase & { dataType: "TEXT"; value: string };
+
+type Score = NumericScore | BooleanScore | CategoricalScore | TextScore;
+
+type EvaluationResult = {
+  scores: Score[];
+};
+`,
   // pre-ToolCall (before tool calls were passed to code evaluators)
   `type EvaluationContext = {
   observation: {
@@ -776,12 +902,6 @@ class EvaluationResult:
 ];
 
 export type CodeEvalSourceCodeLanguage = "PYTHON" | "TYPESCRIPT";
-
-/**
- * The targets the editor's contract, completions and hover docs cover. Each
- * scope includes the ones before it: observations, then traces, then sessions.
- */
-export type CodeEvalContractScope = "observation" | "trace" | "session";
 
 export function getDefaultCodeEvalSource(
   sourceCodeLanguage: CodeEvalSourceCodeLanguage,

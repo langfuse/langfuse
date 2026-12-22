@@ -604,20 +604,23 @@ describe("managed evaluator templates catalog", () => {
         const source = template.evaluator.sourceByLanguage[sourceCodeLanguage];
         expect(source, `${template.key}:${sourceCodeLanguage}`).toBeTruthy();
 
-        const contractScopes =
-          template.target === "trace"
-            ? (["trace", "session"] as const)
-            : (["observation", "trace", "session"] as const);
-        for (const contractScope of contractScopes) {
+        const availabilityModes = [
+          ...(template.target === "trace"
+            ? []
+            : [{ traceEvalsAvailable: false, sessionEvalsAvailable: false }]),
+          { traceEvalsAvailable: true, sessionEvalsAvailable: false },
+          { traceEvalsAvailable: true, sessionEvalsAvailable: true },
+        ];
+        for (const availability of availabilityModes) {
           const result = await validateCodeEvalSourceWithLanguage({
             source,
             sourceCodeLanguage,
-            contractScope,
+            ...availability,
           });
 
           expect(
             result.diagnostics,
-            `${template.key}:${sourceCodeLanguage} (contractScope=${contractScope})`,
+            `${template.key}:${sourceCodeLanguage} (${JSON.stringify(availability)})`,
           ).toEqual([]);
         }
 

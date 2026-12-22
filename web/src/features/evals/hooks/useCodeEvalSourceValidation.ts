@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { EvalTemplateSourceCodeLanguage } from "@langfuse/shared";
 
-import { useCodeEvalContractScope } from "@/src/features/evals/hooks/useCodeEvalContractScope";
-import type { CodeEvalContractScope } from "@/src/features/evals/utils/code-eval-template-starter-examples";
+import { useCanViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
+import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import {
   type CodeEvalSourceCodeLanguage,
   type CodeEvalValidationResult,
@@ -30,17 +30,20 @@ function getLanguageLabel(sourceCodeLanguage: CodeEvalSourceCodeLanguage) {
 async function getCodeEvalValidationResult({
   sourceCode,
   sourceCodeLanguage,
-  contractScope,
+  traceEvalsAvailable,
+  sessionEvalsAvailable,
 }: {
   sourceCode: string;
   sourceCodeLanguage: CodeEvalSourceCodeLanguage;
-  contractScope: CodeEvalContractScope;
+  traceEvalsAvailable: boolean;
+  sessionEvalsAvailable: boolean;
 }): Promise<CodeEvalValidationResult> {
   try {
     return await validateCodeEvalSourceWithLanguage({
       source: sourceCode,
       sourceCodeLanguage,
-      contractScope,
+      traceEvalsAvailable,
+      sessionEvalsAvailable,
     });
   } catch (error) {
     return {
@@ -67,7 +70,8 @@ export function useCodeEvalSourceValidation({
   sourceCode,
   sourceCodeLanguage,
 }: UseCodeEvalSourceValidationParams) {
-  const contractScope = useCodeEvalContractScope(projectId);
+  const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
+  const sessionEvalsAvailable = useCanViewSessionEvals(projectId);
   const [validationResult, setValidationResult] =
     useState<CodeEvalValidationResult | null>(null);
   const [isPending, setIsPending] = useState(false);
@@ -87,14 +91,20 @@ export function useCodeEvalSourceValidation({
       const result = await getCodeEvalValidationResult({
         sourceCode: nextSourceCode,
         sourceCodeLanguage: nextSourceCodeLanguage,
-        contractScope,
+        traceEvalsAvailable,
+        sessionEvalsAvailable,
       });
       setValidationResult(result);
       setIsPending(false);
 
       return !result.hasErrors;
     },
-    [contractScope, sourceCode, sourceCodeLanguage],
+    [
+      sessionEvalsAvailable,
+      sourceCode,
+      sourceCodeLanguage,
+      traceEvalsAvailable,
+    ],
   );
 
   useEffect(() => {
@@ -110,7 +120,8 @@ export function useCodeEvalSourceValidation({
       getCodeEvalValidationResult({
         sourceCode,
         sourceCodeLanguage,
-        contractScope,
+        traceEvalsAvailable,
+        sessionEvalsAvailable,
       })
         .then((result) => {
           if (!isActive) return;
@@ -125,7 +136,14 @@ export function useCodeEvalSourceValidation({
       isActive = false;
       clearTimeout(timeout);
     };
-  }, [contractScope, enabled, reset, sourceCode, sourceCodeLanguage]);
+  }, [
+    enabled,
+    reset,
+    sessionEvalsAvailable,
+    sourceCode,
+    sourceCodeLanguage,
+    traceEvalsAvailable,
+  ]);
 
   return {
     isValid: Boolean(validationResult) && !validationResult?.hasErrors,

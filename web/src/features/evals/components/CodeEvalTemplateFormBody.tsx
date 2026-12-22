@@ -28,7 +28,8 @@ import { autoScrollOnSelectionDrag } from "@/src/components/editor/autoScrollOnS
 import { tolerateUnstableViewportPosAtCoords } from "@/src/components/editor/tolerateUnstableViewportPosAtCoords";
 import { codeMirrorSearchPanel } from "@/src/constants/codeMirrorSearchPanel";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
-import { useCodeEvalContractScope } from "@/src/features/evals/hooks/useCodeEvalContractScope";
+import { useCanViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
+import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import {
   getCodeEvalHoverDocs,
   PROPERTY_ACCESS_ONLY_HOVER_KEYS,
@@ -224,7 +225,8 @@ export function CodeEvalTemplateFormBody({
   validationResult,
   ctxSample,
 }: CodeEvalTemplateFormBodyProps) {
-  const contractScope = useCodeEvalContractScope(projectId);
+  const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
+  const sessionEvalsAvailable = useCanViewSessionEvals(projectId);
   const tooltipLayer = useLayerContainer("popover");
   const { resolvedTheme } = useTheme();
   const [isFormatting, setIsFormatting] = useState(false);
@@ -362,22 +364,32 @@ export function CodeEvalTemplateFormBody({
   const codeEvalHoverExtension = useMemo(
     () =>
       createCodeEvalHoverExtension({
-        hoverDocs: getCodeEvalHoverDocs(sourceCodeLanguage, contractScope),
+        hoverDocs: getCodeEvalHoverDocs(
+          sourceCodeLanguage,
+          traceEvalsAvailable,
+          sessionEvalsAvailable,
+        ),
         ctxSample,
         languageExtension,
         codeMirrorTheme,
       }),
     [
       codeMirrorTheme,
-      contractScope,
       ctxSample,
       languageExtension,
+      sessionEvalsAvailable,
       sourceCodeLanguage,
+      traceEvalsAvailable,
     ],
   );
   const codeEvalCompletionExtension = useMemo(
-    () => getCodeEvalCompletionExtension(sourceCodeLanguage, contractScope),
-    [contractScope, sourceCodeLanguage],
+    () =>
+      getCodeEvalCompletionExtension(
+        sourceCodeLanguage,
+        traceEvalsAvailable,
+        sessionEvalsAvailable,
+      ),
+    [sessionEvalsAvailable, sourceCodeLanguage, traceEvalsAvailable],
   );
   const extensions = useMemo(
     () => [
