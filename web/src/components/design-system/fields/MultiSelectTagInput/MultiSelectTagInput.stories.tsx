@@ -200,6 +200,19 @@ export const SecondaryLabels = meta.story({
   },
 });
 
+export const WithLabelPrefix = meta.story({
+  args: {
+    value: ["option-1", "option-2"],
+    options,
+    onValueChange: fn(),
+    prefix: { label: "Env", appearance: "inline" },
+    sizing: "compact",
+    placeholder: "All options",
+    searchPlaceholder: "Search options...",
+    emptyMessage: "No options found.",
+  },
+});
+
 export const TestRemovesTag = meta.story({
   name: "(Test) Removes Tag",
   args: {

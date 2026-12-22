@@ -100,6 +100,7 @@ function HomeDashboardBody({
   onRetry,
   dashboardName,
   gridProps,
+  onTimeRangeSelect,
 }: {
   isLoading: boolean;
   isPeekNotFound: boolean;
@@ -110,6 +111,7 @@ function HomeDashboardBody({
   onRetry: () => void;
   dashboardName: string;
   gridProps: ComponentProps<typeof DashboardWidgetsGrid>["gridProps"];
+  onTimeRangeSelect: (range: { from: Date; to: Date }) => void;
 }) {
   if (isLoading) {
     return (
@@ -147,7 +149,11 @@ function HomeDashboardBody({
     );
   }
   return (
-    <DashboardWidgetsGrid dashboardName={dashboardName} gridProps={gridProps} />
+    <DashboardWidgetsGrid
+      dashboardName={dashboardName}
+      gridProps={gridProps}
+      onTimeRangeSelect={onTimeRangeSelect}
+    />
   );
 }
 
@@ -697,6 +703,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
               activeDashboardQuery.refetch();
             }}
             dashboardName={dashboardName}
+            onTimeRangeSelect={setTimeRange}
             gridProps={{
               widgets: definition.widgets,
               onChange: () => undefined,

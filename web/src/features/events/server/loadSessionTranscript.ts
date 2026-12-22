@@ -2,14 +2,14 @@ import {
   assembleTranscript,
   getObservationsWithIOForSessionFromEvents,
   orderObservations,
-  serializeTraceTranscriptInputs,
+  serializeTranscriptInputs,
 } from "@langfuse/shared/src/server";
 import {
   withStatusOnlyToolResult,
   withToolObservationStatus,
 } from "./loadTraceTranscript";
 
-type SessionTranscriptUnavailableReason =
+export type SessionTranscriptUnavailableReason =
   | "too_large"
   | "too_many_observations"
   | "no_messages";
@@ -46,7 +46,7 @@ export async function loadSessionTranscript(session: {
     )
   )
     return unavailable("no_messages");
-  const { tooLarge } = serializeTraceTranscriptInputs({
+  const { tooLarge } = serializeTranscriptInputs({
     transcript,
     executionIssues: [],
     traceContext: {

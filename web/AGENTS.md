@@ -27,9 +27,9 @@
 - Topics management: `src/features/topics/server/management.ts` serves the unstable `topic-facets` and `topic-maps` routes and MCP. Derive the actor from the authorized project, not the body. Trace previews and single-trace MCP tests also require `traces:read`.
 - Reusable UI components: `src/components/*`
 - Tests:
-  - Server integration tests: `src/__tests__/server/*.servertest.ts`
-  - Server unit tests: `src/__tests__/server/unit/*.servertest.ts`
-  - Client tests: `src/**/*.clienttest.ts(x)`
+  - Default to `*.unit.test.ts` with `vitest` imports for pure helpers. Put server units in `src/__tests__/server/unit/` and client units beside their source in `src/` or `.storybook/docs/`.
+  - Use `*.clienttest.ts(x)` for the DOM, Vite transforms or Vitest module mocks. Test components in Storybook.
+  - Use `*.servertest.ts` for server integration tests and units that need Vitest.
   - E2E: `src/__e2e__/*`
 
 ## Shared Package Imports
@@ -241,13 +241,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
   transforms/imports and made Vitest about 27–30% slower. The integration and
   unit source projects stay separate because only integration tests run the
   database `globalSetup`.
-- Keep CI web server tests at eight workers on an eight-vCPU runner unless a
-  new benchmark supports changing both together. With the current 4,237-test
-  suite, median Vitest duration was 82s at 8 workers/8 vCPUs, 115s at
-  4 workers/8 vCPUs, and 145s at 8 workers/4 vCPUs (measured 2026-08-06).
-- For small utility functions, prefer Vitest in-source tests when colocated
-  coverage is the simplest option, especially when the test needs access to
-  private implementation details without widening the module API.
+- Benchmark the full `tests-web` step before changing worker counts or runner size.
 - Do not extract private utility functions into separate files only to make
   them testable. Keep them local unless the user explicitly asks for extraction
   or the utility is meaningfully reused.
@@ -258,8 +252,8 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - Lint: `pnpm --filter web run lint`
 - Lint fix: `pnpm --filter web run lint:fix`
 - `pnpm --filter web run typecheck` uses the workspace-pinned Bun checker.
+- Bun unit tests: `pnpm --filter web run test:unit` after building shared. Unfiltered `test` and `test-client` split their files between Bun and Vitest. Filters use Vitest only.
 - Server tests: `pnpm --filter web run test <args>`
-- In-source tests: `pnpm --filter web run test:in-source <args>`
 - Client tests: `pnpm --filter web run test-client <args>`
 - E2E tests: `pnpm --filter web run test:e2e`
 - AI Gateway E2E tests against the local configured stack (also run in CI for AI Gateway changes): `pnpm --filter web run test:e2e:ai-gateway`. Vitest starts the built `ai-gateway` binary (`pnpm --filter ai-gateway build`, or `LANGFUSE_AI_GATEWAY_BIN`) and sends the client traffic through it. Each provider suite in `src/__e2e__/ai-gateway/` is skipped locally without its credentials; run one with `pnpm --filter web run test:e2e:ai-gateway src/__e2e__/ai-gateway/<provider>.gatewaye2e.ts`.
@@ -323,16 +317,11 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - In `src/pages`, do not keep both `foo.ts(x)` and a `foo/` folder. If the
   folder exists, put the route implementation in `foo/index.ts(x)` instead.
 - Keep tests independent; no reliance on test execution order.
-- Confirm the target `*.clienttest.*` or `*.servertest.*` file exists before passing a pattern to `vitest run`; source files do not always have a matching colocated test file.
+- Confirm the target `*.unit.test.ts`, `*.clienttest.*` or `*.servertest.*` file exists before passing a pattern to `vitest run`; source files do not always have a matching colocated test file.
 - When passing a Vitest file or pattern through `pnpm --filter web ...`, make it
   relative to `web/` because the script runs with `web` as the working
-  directory. Example: use `src/features/widgets/chart-library/utils.clienttest.ts`,
-  not `web/src/features/widgets/chart-library/utils.clienttest.ts`.
-- Prefer separate test files for components, integration coverage, and broader
-  behaviors; use Vitest in-source tests mainly for small-scoped utilities.
-- Run Vitest in-source utility coverage with `pnpm --filter web run test:in-source`;
-  do not try to target these through `test-client` or by assuming a separate
-  `*.clienttest.*`/`*.servertest.*` file exists.
+  directory. Example: use `src/features/widgets/chart-library/utils.unit.test.ts`,
+  not `web/src/features/widgets/chart-library/utils.unit.test.ts`.
 - Do not hand-edit build artifacts: `.next/*`, `dist/*`.
 
 <!-- BEGIN:nextjs-agent-rules -->
