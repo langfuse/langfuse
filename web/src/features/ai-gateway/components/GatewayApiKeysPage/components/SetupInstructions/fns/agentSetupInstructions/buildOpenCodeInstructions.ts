@@ -36,6 +36,7 @@ export function buildOpenCodeInstructions(
           settings: {
             baseURL: `${context.gatewayOrigin}${OPENCODE_PROVIDERS[provider].path}`,
           },
+          discovery: { format: "openrouter" },
         },
       ]),
     ),

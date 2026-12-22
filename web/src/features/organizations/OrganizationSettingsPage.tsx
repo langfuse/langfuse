@@ -29,6 +29,7 @@ import { PublicSharingSettings } from "@/src/ee/features/public-sharing/componen
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { env } from "@/src/env.mjs";
 import { OrgAuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer/OrgAuditLogsSettingsPage";
+import { AuditLogExportSettingsPage } from "@/src/ee/features/audit-log-export/components/AuditLogExportSettingsPage";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { OrganizationFeaturePreviewsSettings } from "@/src/features/feature-flags/components/OrganizationFeaturePreviewsSettings";
 import useSessionStorage from "@/src/components/useSessionStorage";
@@ -42,6 +43,8 @@ type OrganizationSettingsPage = {
   section?: string;
   show?: boolean | (() => boolean);
   cmdKKeywords?: string[];
+  hideInNav?: boolean;
+  parentSlug?: string;
 } & ({ content: React.ReactNode } | { href: string });
 
 export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
@@ -59,6 +62,10 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
   });
   const showGroups = canReadGroups;
   const hasAuditLogsEntitlement = useHasEntitlement("audit-logs");
+  const canManageAuditLogExport = useHasOrganizationAccess({
+    organizationId: organization?.id,
+    scope: "orgAuditLogExport:CRUD",
+  });
   const canReadSettings = useHasOrganizationAccess({
     organizationId: organization?.id,
     scope: "organizationSettings:read",
@@ -102,6 +109,9 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     showGroups,
     showAuditLogs:
       (hasAuditLogsEntitlement || isLangfuseCloud) && canReadSettings,
+    // Not gated on the plan: the page shows its own lock, and after a
+    // downgrade it is where the export is deleted.
+    showAuditLogExport: canManageAuditLogExport,
     adminApiLock: hasAdminApiEntitlement ? null : adminApiLock,
     showSsoSettings: isLangfuseCloud && canReadSettings,
     showV4Migration: showV4Migration && canReadSettings,
@@ -122,6 +132,7 @@ const getOrganizationSettingsPages = ({
   showOrgApiKeySettings,
   showGroups,
   showAuditLogs,
+  showAuditLogExport,
   showSsoSettings,
   showV4Migration,
   showGeneralSettings,
@@ -148,6 +159,7 @@ const getOrganizationSettingsPages = ({
   showOrgApiKeySettings: boolean;
   showGroups: boolean;
   showAuditLogs: boolean;
+  showAuditLogExport: boolean;
   showSsoSettings: boolean;
   showV4Migration: boolean;
   showGeneralSettings: boolean;
@@ -303,6 +315,22 @@ const getOrganizationSettingsPages = ({
     cmdKKeywords: ["audit", "logs", "history", "changes"],
     content: <OrgAuditLogsSettingsPage orgId={organization.id} />,
     show: showAuditLogs,
+  },
+  {
+    // Opened from the audit logs page and from the command menu.
+    title: "Scheduled audit log export",
+    slug: "audit-log-export",
+    section: "Organization",
+    hideInNav: true,
+    parentSlug: "audit-logs",
+    cmdKKeywords: ["audit", "logs", "export", "siem", "s3", "blob", "storage"],
+    content: (
+      <AuditLogExportSettingsPage
+        orgId={organization.id}
+        showAuditLogsLink={showAuditLogs}
+      />
+    ),
+    show: showAuditLogExport,
   },
   {
     title: "Usage",

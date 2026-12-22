@@ -23,7 +23,6 @@ import { useRouter } from "next/router";
 import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { ActionButton } from "@/src/components/ActionButton";
 import { isCloudPlan } from "@langfuse/shared";
-import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
 import { Webhook } from "@langfuse/icons";
 import { BatchExportsSettingsPage } from "@/src/features/batch-exports/components/BatchExportsSettingsPage";
 import { BatchActionsSettingsPage } from "@/src/features/batch-actions/components/BatchActionsSettingsPage";
@@ -42,6 +41,7 @@ import { useWebCallouts } from "@/src/features/web-callouts/useWebCallouts";
 import { DeveloperToolsSettings } from "@/src/features/developer-tools/components/DeveloperToolsSettings";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { api } from "@/src/utils/api";
+import { BlobStorageIntegrationCard } from "@/src/features/blobstorage-integration/components/BlobStorageIntegrationCard";
 import { IntegrationCardHeader } from "@/src/features/projects/components/IntegrationCardHeader/IntegrationCardHeader";
 import { usePostHogIntegration } from "@/src/features/posthog-integration/usePostHogIntegration";
 import { useMixpanelIntegration } from "@/src/features/mixpanel-integration/useMixpanelIntegration";
@@ -522,42 +522,16 @@ const Integrations = (props: { projectId: string }) => {
           </div>
         </Card>
 
-        <Card className="p-3">
-          <IntegrationCardHeader
-            status={blobStorage.status}
-            isLoading={blobStorage.query.isLoading}
-            hasAccess={hasAccess}
-          >
-            <span className="font-bold">Blob Storage</span>
-          </IntegrationCardHeader>
-          <p className="text-primary mb-4 text-sm">
-            Configure scheduled exports of your trace data to S3 compatible
-            storages, Azure Blob Storage, or Google Cloud Storage. Set up a
-            scheduled export to your own storage for data analysis or backup
-            purposes.
-          </p>
-          <div className="flex items-center gap-2">
-            <LockedActionButton
-              lock="blob-exports"
-              variant="secondary"
-              hasAccess={hasAccess}
-              // An existing integration stays reachable after a downgrade so
-              // its status is visible and it can be deleted.
-              isAlwaysOpen={Boolean(blobStorage.query.data?.config)}
-              href={`/project/${props.projectId}/settings/integrations/blobstorage`}
-            >
-              Configure
-            </LockedActionButton>
-            <Button asChild variant="ghost">
-              <Link
-                href="https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage"
-                target="_blank"
-              >
-                Integration Docs ↗
-              </Link>
-            </Button>
-          </div>
-        </Card>
+        <BlobStorageIntegrationCard
+          exportedData="your trace data"
+          status={blobStorage.status}
+          isLoading={blobStorage.query.isLoading}
+          hasAccess={hasAccess}
+          isConfigured={Boolean(blobStorage.query.data?.config)}
+          configureHref={`/project/${props.projectId}/settings/integrations/blobstorage`}
+          docsHref="https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage"
+          docsLabel="Integration Docs"
+        />
 
         <ExternalMediaStorageIntegrationCard
           projectId={props.projectId}

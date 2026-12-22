@@ -1,8 +1,12 @@
-// Router helpers for blob storage exports: the config response, and the logged
-// and audited outcome of a manual run or a validation.
+// Router helpers for blob storage exports: the saved form fields, the config
+// response, and the logged and audited outcome of a manual run or a validation.
 
 import { TRPCError } from "@trpc/server";
-import { type AuditRequestContext } from "@langfuse/shared";
+import { type z } from "zod";
+import {
+  type AuditRequestContext,
+  type BlobStorageIntegrationFileType,
+} from "@langfuse/shared";
 import { decrypt } from "@langfuse/shared/encryption";
 import { logger } from "@langfuse/shared/src/server";
 import { CrossAccountRoleError } from "@langfuse/shared/src/server/ee/customerRoleAuth/customerRoleCredentials";
@@ -10,6 +14,32 @@ import {
   auditLog,
   type AuditLogActor,
 } from "@/src/features/audit-logs/auditLog";
+import { type blobStorageIntegrationFormSchemaBase } from "@/src/features/blobstorage-integration/types";
+
+/** The destination and schedule fields of a settings form save. */
+export const toFormStorageData = (
+  form: Omit<
+    z.infer<typeof blobStorageIntegrationFormSchemaBase>,
+    "exportSource" | "exportFieldGroups" | "fileType"
+  > & { fileType?: BlobStorageIntegrationFileType },
+) => ({
+  type: form.type,
+  bucketName: form.bucketName,
+  endpoint: form.endpoint || null,
+  region: form.region,
+  authType: form.authType,
+  accessKeyId: form.accessKeyId ?? null,
+  secretAccessKey: form.secretAccessKey ?? null,
+  roleArn: form.roleArn ?? null,
+  prefix: form.prefix ?? "",
+  exportFrequency: form.exportFrequency,
+  enabled: form.enabled,
+  forcePathStyle: form.forcePathStyle,
+  fileType: form.fileType,
+  exportMode: form.exportMode,
+  exportStartDate: form.exportStartDate ?? null,
+  compressed: form.compressed,
+});
 
 /**
  * A stored integration without its secrets: only whether a secret is stored,
@@ -77,8 +107,7 @@ type BlobStorageActionAudit = {
   session: Extract<AuditLogActor, { session: unknown }>["session"];
   resourceId: string;
   request: AuditRequestContext;
-  // Names the export in log lines and error messages, e.g. "blob storage
-  // integration".
+  // Names the export in log lines and error messages, e.g. "audit log export".
   label: string;
 };
 

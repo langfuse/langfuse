@@ -168,7 +168,12 @@ export function ConnectedSessionMessagesView({
   }
 
   if (!tracesQuery.data)
-    return <SessionConversationTimeline variant="loading" />;
+    return (
+      <SessionConversationTimeline
+        variant="loading"
+        surface="embedded-session"
+      />
+    );
   if (traces.length === 0)
     return (
       <div className="text-muted-foreground p-3 text-sm">
@@ -201,7 +206,10 @@ export function ConnectedSessionMessagesView({
       </div>
       {controller.entrySettled ? null : (
         <div className="absolute inset-0 overflow-auto">
-          <SessionConversationTimeline variant="loading" />
+          <SessionConversationTimeline
+            variant="loading"
+            surface="embedded-session"
+          />
         </div>
       )}
     </div>
