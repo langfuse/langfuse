@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 import { MixpanelLogo } from "@/src/components/MixpanelLogo";
 import Header from "@/src/components/layouts/header";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
@@ -125,7 +124,7 @@ export default function MixpanelIntegrationPage() {
   );
 }
 
-const MixpanelIntegrationSettingsForm = ({
+function MixpanelIntegrationSettingsForm({
   state,
   projectId,
   writeMode,
@@ -137,7 +136,7 @@ const MixpanelIntegrationSettingsForm = ({
   // Raw ISO string, not a Date: a Date built in the parent's JSX would be a new
   // reference on every render and would defeat the memo below.
   projectCreatedAt: string;
-}) => {
+}) {
   const capture = usePostHogClientCapture();
   const { isLangfuseCloud } = useLangfuseCloudRegion();
   const integrationCreatedAt = state?.createdAt;
@@ -382,4 +381,4 @@ const MixpanelIntegrationSettingsForm = ({
       </div>
     </Form>
   );
-};
+}
