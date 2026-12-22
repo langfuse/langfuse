@@ -1295,23 +1295,6 @@ async function assertOrgSizeLimit(
   }
 }
 
-function decisionModelResolveBytes(
-  config: GatewayDecisionModelGuardrailConfig,
-  targets: readonly GatewayGuardrailTarget[],
-): number {
-  const singleCopyBytes = measureDecisionModelQuestionsBytes(config.questions);
-  // Each resolve payload (model or MCP) can include the guardrail in both
-  // `guardrails` and `response_guardrails`.
-  const modelCopies =
-    Number(targets.includes("LAST_TURN") || targets.includes("ENTIRE_INPUT")) +
-    Number(targets.includes("OUTPUT"));
-  const mcpCopies =
-    Number(targets.includes("TOOL_CALL_ARGUMENTS")) +
-    Number(targets.includes("TOOL_CALL_RESULTS"));
-  const copies = Math.max(modelCopies, mcpCopies, 1);
-  return singleCopyBytes * copies;
-}
-
 async function assertOrgDecisionModelSizeLimit(
   repo: GatewayGuardrailRepository,
   organizationId: string,
@@ -1323,18 +1306,31 @@ async function assertOrgDecisionModelSizeLimit(
     organizationId,
     excludeId,
   });
-  let totalBytes = decisionModelResolveBytes(nextConfig, nextTargets);
+  // Model calls and MCP calls get separate resolve payloads. Each can include a
+  // guardrail in both `guardrails` and `response_guardrails`.
+  let modelBytes = 0;
+  let mcpBytes = 0;
+  const addGuardrail = (
+    config: GatewayDecisionModelGuardrailConfig,
+    targets: readonly GatewayGuardrailTarget[],
+  ) => {
+    const bytes = measureDecisionModelQuestionsBytes(config.questions);
+    if (targets.includes("LAST_TURN") || targets.includes("ENTIRE_INPUT"))
+      modelBytes += bytes;
+    if (targets.includes("OUTPUT")) modelBytes += bytes;
+    if (targets.includes("TOOL_CALL_ARGUMENTS")) mcpBytes += bytes;
+    if (targets.includes("TOOL_CALL_RESULTS")) mcpBytes += bytes;
+  };
+
+  addGuardrail(nextConfig, nextTargets);
   for (const row of existing) {
     const parsed = EXTERNAL_GUARDRAIL_PROVIDERS.DECISION_MODEL.parseConfig(
       row.config,
     );
     if (!parsed) continue;
-    totalBytes += decisionModelResolveBytes(
-      parsed,
-      resolveGuardrailTargets(row),
-    );
+    addGuardrail(parsed, resolveGuardrailTargets(row));
   }
-  if (totalBytes > GATEWAY_DECISION_MODEL_MAX_ORG_BYTES) {
+  if (Math.max(modelBytes, mcpBytes) > GATEWAY_DECISION_MODEL_MAX_ORG_BYTES) {
     throw new InvalidRequestError(
       GATEWAY_DECISION_MODEL_ORG_SIZE_LIMIT_ERROR_MESSAGE,
     );

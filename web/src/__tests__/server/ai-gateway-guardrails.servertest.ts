@@ -2533,6 +2533,23 @@ describe("aiGateway guardrails tRPC", () => {
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
+    // MCP calls have their own resolve payload, so model guardrails don't count towards it
+    await expect(
+      ownerCaller.aiGateway.guardrails.create({
+        orgId,
+        type: "DECISION_MODEL",
+        name: "Large MCP decision guardrail",
+        action: "BLOCK",
+        targets: ["TOOL_CALL_ARGUMENTS", "TOOL_CALL_RESULTS"],
+        config: {
+          connectionId: openaiConn.id,
+          model: "gpt-6-luna",
+          questions: largeQuestions,
+        },
+        assignments: [{ scope: "ORGANIZATION" }],
+      }),
+    ).resolves.toMatchObject({ name: "Large MCP decision guardrail" });
+
     expect(fetchSpy).toHaveBeenCalled();
   });
 
