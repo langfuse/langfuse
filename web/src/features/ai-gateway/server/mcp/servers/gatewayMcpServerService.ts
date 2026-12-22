@@ -273,6 +273,7 @@ export class GatewayMcpServerService {
 
     return this.createServerInOrg({
       organizationId: params.organizationId,
+      name: normalizedName,
       session: params.session,
       insert: (tx) =>
         this.repo.create(
@@ -420,13 +421,15 @@ export class GatewayMcpServerService {
 
     return this.createServerInOrg({
       organizationId: params.organizationId,
+      name: normalizedName,
       session: params.session,
       insert: async (tx) => {
-        await this.assertValidRemoteSources(
+        const remoteServers = await this.assertValidRemoteSources(
           params.organizationId,
           normalizedSources,
           tx,
         );
+        assertNoTrailingUnderscorePair(remoteServers.map(({ name }) => name));
         return this.repo.createVirtual(
           {
             organizationId: params.organizationId,
@@ -444,6 +447,7 @@ export class GatewayMcpServerService {
 
   private async createServerInOrg(params: {
     organizationId: string;
+    name: string;
     session: OrgAuthedContext["session"];
     insert: (tx: Prisma.TransactionClient) => Promise<GatewayMcpServerRecord>;
   }): Promise<GatewayMcpServerRow> {
@@ -451,6 +455,7 @@ export class GatewayMcpServerService {
     let seededDefaultPolicy = false;
     try {
       const result = await this.prisma.$transaction(async (tx) => {
+        await this.repo.lockOrganizationForCreate(params.organizationId, tx);
         const existingCount = await this.repo.countByOrganization(
           params.organizationId,
           tx,
@@ -459,6 +464,9 @@ export class GatewayMcpServerService {
           throw new InvalidRequestError(
             `Organizations can have at most ${GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION} MCP servers`,
           );
+        }
+        if (await this.repo.hasServerNamedIgnoringCase(params, tx)) {
+          throw new LangfuseConflictError(DUPLICATE_NAME_MESSAGE);
         }
         const record = await params.insert(tx);
         const seeded =
@@ -658,6 +666,7 @@ export class GatewayMcpServerService {
         serverIdByLowerQualifiedName.set(lowerQualifiedName, source.serverId);
       }
     }
+    return remoteServers;
   }
 
   private resolveAuthWriteConfig(params: {
@@ -843,6 +852,22 @@ function validateServerName(rawName: string): string {
   const error = getGatewayMcpServerNameError(trimmed);
   if (error) throw new InvalidRequestError(error);
   return trimmed;
+}
+
+/** `docs__*` also matches every `docs___<tool>` of a server named `docs_`. */
+function assertNoTrailingUnderscorePair(serverNames: readonly string[]) {
+  const nameByLowerName = new Map(
+    serverNames.map((name) => [name.toLowerCase(), name]),
+  );
+  for (const [lowerName, name] of nameByLowerName) {
+    if (!lowerName.endsWith("_")) continue;
+    const baseName = nameByLowerName.get(lowerName.slice(0, -1));
+    if (baseName !== undefined) {
+      throw new InvalidRequestError(
+        `"${baseName}" and "${name}" cannot be in the same virtual server because their tool names overlap. Remove one of them.`,
+      );
+    }
+  }
 }
 
 async function validateMcpServerUrl(rawUrl: string): Promise<string> {

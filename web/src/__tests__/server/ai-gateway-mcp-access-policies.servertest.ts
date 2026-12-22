@@ -354,11 +354,11 @@ describe("AI Gateway MCP access policies", () => {
       auth: { type: "NONE" },
     });
 
-    // Rejects duplicate name with an existing remote server, cross-org source, and member writes.
+    // Rejects duplicate name (ignoring case) with an existing remote server, cross-org source, and member writes.
     await expect(
       adminCaller.aiGateway.mcp.createVirtual({
         orgId,
-        name: "linear",
+        name: "Linear",
         sources: [{ serverId: sentry.id, tools: ["search_issues"] }],
       }),
     ).rejects.toThrow(/already exists/i);
@@ -405,44 +405,43 @@ describe("AI Gateway MCP access policies", () => {
       }),
     ).rejects.toThrow(/remote MCP server in this organization/i);
 
-    // Rejects source/tool combinations that collide on `<source>__<tool>` in any casing (e.g. `docs` + `_Read` vs `docs_` + `read`).
-    const [docs, docsTrailing] = await Promise.all([
-      adminCaller.aiGateway.mcp.create({
-        orgId,
-        name: "docs",
-        url: "https://1.1.1.1/docs",
-        auth: { type: "NONE" },
-      }),
-      adminCaller.aiGateway.mcp.create({
-        orgId,
-        name: "docs_",
-        url: "https://1.1.1.1/docs-trailing",
-        auth: { type: "NONE" },
-      }),
-    ]);
-    for (const docsTool of ["_read", "_Read"]) {
-      await expect(
-        adminCaller.aiGateway.mcp.createVirtual({
-          orgId,
-          name: "colliding-virtual",
-          sources: [
-            { serverId: docs.id, tools: [docsTool] },
-            { serverId: docsTrailing.id, tools: ["read"] },
-          ],
+    // Servers created before the name rules may still end in `_` or differ only by case.
+    const [docs, docsTrailing, docsUpper] = await Promise.all(
+      ["docs", "docs_", "Docs"].map((name) =>
+        prisma.gatewayMcpServer.create({
+          data: { organizationId: orgId, name, url: "https://1.1.1.1/docs" },
         }),
-      ).rejects.toThrow(/duplicate virtual tool name/i);
-    }
+      ),
+    );
+    const createWithSources = (
+      name: string,
+      sources: { serverId: string; tools: string[] }[],
+    ) => adminCaller.aiGateway.mcp.createVirtual({ orgId, name, sources });
+
+    // Rejects tools of different servers whose `<source>__<tool>` names differ only by case.
+    await expect(
+      createWithSources("colliding-virtual", [
+        { serverId: docs!.id, tools: ["read"] },
+        { serverId: docsUpper!.id, tools: ["Read"] },
+      ]),
+    ).rejects.toThrow(/duplicate virtual tool name/i);
+    // Rejects `<name>` plus `<name>_` even without colliding tools, since `docs__*` would match both.
+    await expect(
+      createWithSources("overlapping-virtual", [
+        { serverId: docsUpper!.id, tools: ["read"] },
+        { serverId: docsTrailing!.id, tools: ["search"] },
+      ]),
+    ).rejects.toThrow(/"Docs" and "docs_" cannot be in the same/);
     // Case variants within one server are not ambiguous about which server runs.
-    const caseVariants = await adminCaller.aiGateway.mcp.createVirtual({
-      orgId,
-      name: "case-variants-virtual",
-      sources: [{ serverId: docs.id, tools: ["read", "Read"] }],
-    });
-    await adminCaller.aiGateway.mcp.delete({ orgId, id: caseVariants.id });
-    await Promise.all([
-      adminCaller.aiGateway.mcp.delete({ orgId, id: docs.id }),
-      adminCaller.aiGateway.mcp.delete({ orgId, id: docsTrailing.id }),
+    await createWithSources("case-variants-virtual", [
+      { serverId: docs!.id, tools: ["read", "Read"] },
     ]);
+    await prisma.gatewayMcpServer.deleteMany({
+      where: {
+        organizationId: orgId,
+        name: { in: ["docs", "docs_", "Docs", "case-variants-virtual"] },
+      },
+    });
 
     // List filters cleanly by REMOTE vs VIRTUAL while organizationCount covers both.
     const [remoteList, virtualList] = await Promise.all([
