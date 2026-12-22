@@ -21,7 +21,7 @@ export { claimed, dropped, unmatched } from "./io-convention";
  * that carrier. Keep this list ordered from the most specific/common root
  * envelopes to the generic tail; parser context then tries the selected
  * provider first while normalizing nested parts.
- * Adding a provider is a directory plus one entry here; `registry.test.ts`
+ * Adding a provider is a directory plus one entry here; `registry.unit.test.ts`
  * asserts folder <-> registry parity.
  *
  * Eager: provider files depend on canonical part builders and JSON helpers,

@@ -34,6 +34,7 @@ allow = [
     "ISC",
     "MIT",
     "MIT-0",
+    "OpenSSL",
     "Unicode-3.0",
     "Unlicense",
     "Zlib",

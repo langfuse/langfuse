@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TRACE_TRANSCRIPT_MAX_CHARACTERS } from "@langfuse/shared/src/server";
+import { TRANSCRIPT_MAX_CHARACTERS } from "@langfuse/shared/src/server";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import type * as TopicsServer from "@langfuse/shared/topics/server";
 import { appRouter } from "@/src/server/api/root";
@@ -210,7 +210,7 @@ describe("events transcript access", () => {
     );
   });
 
-  it("transcriptByTraceId checks TRACE_TRANSCRIPT_MAX_CHARACTERS only when requested and matches worker issue capping", async () => {
+  it("transcriptByTraceId checks TRANSCRIPT_MAX_CHARACTERS only when requested and matches worker issue capping", async () => {
     const startTime = new Date("2026-01-01T00:00:00.000Z");
     const makeGeneration = (content: string) => ({
       id: "generation-1",
@@ -254,7 +254,7 @@ describe("events transcript access", () => {
     expect(smallResult.transcript).not.toBeNull();
 
     const oversizedGeneration = makeGeneration(
-      "x".repeat(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1),
+      "x".repeat(TRANSCRIPT_MAX_CHARACTERS + 1),
     );
     mocks.getObservationsForTraceFromEventsTable.mockResolvedValue({
       observations: [oversizedGeneration] as never,
@@ -280,7 +280,7 @@ describe("events transcript access", () => {
       startTime,
       endTime: startTime,
       level: "WARNING" as const,
-      statusMessage: "w".repeat(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1),
+      statusMessage: "w".repeat(TRANSCRIPT_MAX_CHARACTERS + 1),
       input: { query: "status" },
       output: { ok: true },
       metadata: {},

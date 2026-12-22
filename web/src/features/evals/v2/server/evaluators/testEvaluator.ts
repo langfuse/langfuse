@@ -288,7 +288,7 @@ async function runEvaluatorTest(params: {
   projectId: string;
   evaluatorId: string;
   definition: NormalizedEvaluatorDefinition;
-  targetType: CodeEvalTargetType | "session";
+  targetType: CodeEvalTargetType;
   variables: ExtractedVariable[];
   hasExperimentContext: boolean;
   executionMetadata: Record<string, string>;
@@ -299,12 +299,6 @@ async function runEvaluatorTest(params: {
   const { definition, targetType, ...rest } = params;
   switch (definition.type) {
     case "CODE":
-      if (targetType === "session") {
-        return {
-          success: false as const,
-          error: "Code evaluators are not supported on sessions yet.",
-        };
-      }
       return testCodeEvaluator({ ...rest, targetType, definition });
     case "DECISION_MODEL":
       return testDecisionModelEvaluator({

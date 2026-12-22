@@ -36,7 +36,7 @@ export const throwIfNoEntitlement = (p: HasEntitlementParams) => {
 export const throwIfNoEntitlements = ({
   entitlements,
   ...access
-}: EntitlementTarget & { entitlements: Entitlement[] }) => {
+}: EntitlementTarget & { entitlements: readonly Entitlement[] }) => {
   const missing = entitlements.filter(
     (entitlement) => !hasEntitlement({ ...access, entitlement }),
   );

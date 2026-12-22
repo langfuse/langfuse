@@ -762,7 +762,7 @@ function TableViewPresetsDrawerContentBody({
     openDialog: (viewId: string) => void;
   }) => (
     <>
-      <DrawerContent overlayClassName="bg-primary/10">
+      <DrawerContent overlayClassName="bg-primary/10" hostPopovers>
         <div className="mx-auto w-full">
           <DrawerHeader className="bg-modal flex flex-row items-center justify-between rounded-sm px-3 py-1.5">
             <DrawerTitle className="flex flex-row items-center gap-1">

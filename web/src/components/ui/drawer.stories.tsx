@@ -1,4 +1,8 @@
+import { useState } from "react";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+
 import preview from "../../../.storybook/preview";
+import { DropdownMenu } from "../design-system/DropdownMenu/DropdownMenu";
 import { Button } from "./button";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "./drawer";
 
@@ -31,4 +35,58 @@ export const Compact = meta.story({
       </DrawerContent>
     </Drawer>
   ),
+});
+
+export const HostedMenu = meta.story({
+  name: "(Test) Hosted menu",
+  render: function Render() {
+    const [open, setOpen] = useState(true);
+    return (
+      <Drawer
+        open={open}
+        onOpenChange={setOpen}
+        forceDirection="bottom"
+        shouldScaleBackground={false}
+      >
+        <DrawerContent hostPopovers>
+          <DrawerHeader className="p-4 text-left">
+            <DrawerTitle>Views</DrawerTitle>
+          </DrawerHeader>
+          <div className="px-4 pb-4">
+            <DropdownMenu
+              ariaLabel="View actions"
+              items={[
+                { type: "item", id: "rename", title: "Rename", onClick: fn() },
+              ]}
+            >
+              {({ getTriggerProps }) => (
+                <Button variant="outline" {...getTriggerProps()}>
+                  View actions
+                </Button>
+              )}
+            </DropdownMenu>
+          </div>
+        </DrawerContent>
+      </Drawer>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(
+      await body.findByRole("button", { name: "View actions" }),
+    );
+    const item = await body.findByRole("menuitem", { name: "Rename" });
+    await userEvent.hover(item);
+    await waitFor(() => expect(item).toHaveAttribute("data-active"));
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(body.queryByRole("menuitem")).not.toBeInTheDocument(),
+    );
+    await expect(body.getByRole("dialog")).toHaveAttribute(
+      "data-state",
+      "open",
+    );
+  },
 });

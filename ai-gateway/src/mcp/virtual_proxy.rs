@@ -7,11 +7,11 @@ use axum::{
 };
 use futures_util::future::join_all;
 use serde_json::{Map, Value, json, value::RawValue};
-use sha2::{Digest, Sha256};
 
 use crate::{
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuJob},
+    crypto::{digest_bytes, sha256},
     inference::{InferenceService, MemoryReservation},
     observability::Wait,
     resolution::{
@@ -675,7 +675,7 @@ fn next_pagination_cursor(
         )));
     }
     Ok(seen_cursors
-        .insert(Sha256::digest(next.as_bytes()).into())
+        .insert(digest_bytes(&sha256(next.as_bytes())))
         .then_some(next))
 }
 

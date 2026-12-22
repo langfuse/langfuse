@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import type { TopicRun, TopicSummary } from "@langfuse/shared/topics";
 import { topicAssignmentRows } from "./assignments";
 import {
@@ -68,6 +69,19 @@ describe("categorical label summarization and embedding helpers", () => {
       },
     });
     expect(parsed.success).toBe(true);
+
+    // Gemini's responseSchema rejects the whole request over an empty enum value.
+    expect(JSON.stringify(z.toJSONSchema(request.schema))).not.toContain('""');
+    const withoutLabel = request.schema.safeParse({
+      intent_1: { notes: "", status: "not_applicable", summary: "" },
+      sentiment_2: {
+        notes: "No end-user text.",
+        status: "not_applicable",
+        summary: "",
+        label: null,
+      },
+    });
+    expect(withoutLabel.success).toBe(true);
 
     const invalidLabel = request.schema.safeParse({
       intent_1: {

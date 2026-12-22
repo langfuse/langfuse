@@ -135,3 +135,28 @@ jobs:
             -v "$PWD:/src:ro" \
             langfuse-fips-toolchain \
             bash /src/scripts/ci/fips-tests.sh "$SUITE"
+
+  tests-fips-ai-gateway:
+    # Runs the gateway suite with --features fips (AWS-LC-FIPS) on the UBI
+    # toolchain from ai-gateway/Dockerfile. It needs no databases.
+    timeout-minutes: 30
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    permissions:
+      contents: read
+    name: tests-fips (ai-gateway)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Setup Blacksmith Builder
+        uses: useblacksmith/setup-docker-builder@1e75355f81cbb3f93cba1eb5dd5e5b05110ca8f9 # v2.0.1
+        with:
+          cache-key: langfuse/test-ai-gateway
+      - name: Build UBI toolchain image
+        run: docker buildx build --load --target toolchain -f ai-gateway/Dockerfile -t langfuse-ai-gateway-fips-toolchain .
+      - name: Run ai-gateway tests in FIPS mode
+        run: |
+          docker run --rm -e CI -v "$PWD:/src:ro" \
+            langfuse-ai-gateway-fips-toolchain \
+            bash /src/scripts/ci/fips-tests.sh ai-gateway
