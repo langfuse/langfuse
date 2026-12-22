@@ -146,6 +146,13 @@ export const GetPromptByNameSchema = z.object({
     .transform((v) => v === "true"), // Optional, defaults to true for backward compatibility
 });
 
+// Without a version or label filter DELETE removes every version, so a filter
+// that is given must be a real one ("" coerces to version 0).
+export const DeletePromptQuerySchema = GetPromptByNameSchema.extend({
+  version: z.coerce.number().int().positive().nullish(),
+  label: z.string().min(1).optional(),
+});
+
 const BaseTextPromptSchema = z.object({
   id: z.string(),
   createdAt: z.date(),
