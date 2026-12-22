@@ -49,6 +49,7 @@ export function EvaluatorSetupEditor({
     <div className="overflow-y-auto pt-4 pr-5 pb-6 pl-4">
       <DefinitionStepContainer
         projectId={projectId}
+        timeRange={timeRange}
         isEditing={isEditing}
         defaultModel={defaultModel}
         providerGroups={providerGroups}
