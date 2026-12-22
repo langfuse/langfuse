@@ -661,6 +661,7 @@ async fn finish_upstream_mcp_response(
             upstream_response.status(),
         );
         let config = SseRelayConfig {
+            expected_id: ctx.parsed.id.clone(),
             protocol_version: is_success.then_some(ctx.parsed.protocol_version).flatten(),
             session_id: ctx.session_binding.wrap_for_post(
                 upstream_response.headers(),
@@ -669,7 +670,6 @@ async fn finish_upstream_mcp_response(
             ),
             max_execution_time: ctx.execution_limits.max_execution_time,
             stall_timeout: ctx.execution_limits.stall_timeout,
-            expected_id: ctx.parsed.id.clone(),
             source: ctx.source,
         };
         return relay_sse_response(
