@@ -275,13 +275,10 @@ pub(super) fn finalize_inner(
         .into_iter()
         .flatten()
         .map(|row| {
-            let serialized_event_bytes = (trace_activity_ids.contains(&row.row.trace_id)
-                || row
-                    .row
-                    .session_id
-                    .as_ref()
-                    .is_some_and(|session_id| session_activity_ids.contains(session_id)))
-            .then(|| row.row.estimated_dispatch_bytes() as f64);
+            let session_id = row.row.session_id.as_deref();
+            let weighed = trace_activity_ids.contains(&row.row.trace_id)
+                || session_id.is_some_and(|id| session_activity_ids.contains(id));
+            let serialized_event_bytes = weighed.then(|| row.row.estimated_dispatch_bytes() as f64);
             let environment = row.row.environment.clone();
             let trace_id = row.row.trace_id.clone();
             let span_id = row.row.span_id.clone();

@@ -587,19 +587,19 @@ fn thread_cpu_time() -> Option<Duration> {
 }
 
 fn unique_trace_ids(events: &[OwnedEvent]) -> Vec<String> {
-    events
-        .iter()
-        .map(|event| event.trace_id.clone())
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect()
+    unique(events.iter().map(|event| event.trace_id.as_str()))
 }
 
 fn unique_session_ids(events: &[OwnedEvent]) -> Vec<String> {
-    events
-        .iter()
-        .filter_map(|event| event.session_id.as_deref())
-        .collect::<HashSet<_>>()
+    unique(
+        events
+            .iter()
+            .filter_map(|event| event.session_id.as_deref()),
+    )
+}
+
+fn unique<'a>(ids: impl Iterator<Item = &'a str>) -> Vec<String> {
+    ids.collect::<HashSet<_>>()
         .into_iter()
         .map(str::to_owned)
         .collect()
