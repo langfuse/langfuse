@@ -1,7 +1,6 @@
 /* eslint-disable no-nested-ternary -- Legacy UI usage retained during migration to design-system components. */
 import { useRouter } from "next/router";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import Link from "next/link";
 import { CardDescription } from "@/src/components/ui/card";
 import {
   EvaluatorForm,
@@ -9,10 +8,10 @@ import {
 } from "@/src/features/evals/components/EvaluatorForm";
 import { usePeekEvalConfigData } from "@/src/components/table/peek/hooks/usePeekEvalConfigData";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { AlertTriangle, UserCircle2Icon } from "@langfuse/icons";
+import { UserCircle2Icon } from "@langfuse/icons";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { DeleteEvalConfigButton } from "@/src/components/deleteButton";
-import { DeactivateEvalConfig } from "@/src/features/evals/components/DeactivateEvalConfig";
+import { DeactivateEvalConfigDialogController } from "@/src/features/evals/components/DeactivateEvalConfigDialogController";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useState } from "react";
@@ -20,6 +19,7 @@ import { cn } from "@/src/utils/tailwind";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { api } from "@/src/utils/api";
 import { EvaluatorPausedCallout } from "@/src/features/evals/components/EvaluatorPausedCallout";
+import { EvaluatorStatus } from "@/src/features/evals/types";
 import {
   requiresLegacyMigrationAction,
   isLegacyEvalTarget,
@@ -28,7 +28,7 @@ import { useLazyEvaluatorExecutionCounts } from "@/src/features/evals/hooks/useL
 import { TablePeekView } from "@/src/components/table/peek";
 import { LangfuseIcon } from "@/src/components/design-system/LangfuseIcon/LangfuseIcon";
 import { useEvalCapabilities } from "@/src/features/evals/hooks/useEvalCapabilities";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 
 const PeekViewEvaluatorConfigDetail = ({
   projectId,
@@ -61,7 +61,7 @@ const PeekViewEvaluatorConfigDetail = ({
   });
 
   if (!evalConfig) {
-    return <Skeleton className="h-full w-full rounded-none" />;
+    return <div className="bg-skeleton h-full w-full rounded-none" />;
   }
 
   const displayStatus =
@@ -88,6 +88,15 @@ const PeekViewEvaluatorConfigDetail = ({
     return undefined;
   })();
 
+  const isEvaluatorActive = evalConfig.status === EvaluatorStatus.ACTIVE;
+  const reactivationBlocked =
+    !isEvaluatorActive &&
+    isLegacyEvalTarget(evalConfig.targetObject) &&
+    !allowLegacy;
+  const reactivationBlockedTitle = reactivationBlocked
+    ? "Deprecated evaluators cannot be reactivated. Migrate to the new evaluators instead."
+    : undefined;
+
   return (
     <div className="grid h-full flex-1 grid-rows-[auto_auto_1fr] gap-2 overflow-hidden p-3 contain-layout">
       <div className="space-y-2">
@@ -97,13 +106,27 @@ const PeekViewEvaluatorConfigDetail = ({
             <div className="flex items-center gap-2">
               <StatusBadge type={displayStatus.toLowerCase()} isLive />
               {!readOnly ? (
-                <DeactivateEvalConfig
+                <DeactivateEvalConfigDialogController
                   projectId={projectId}
                   evalConfig={evalConfig}
                   // Status changes remount the form below; drop edit mode so
                   // in-progress form state cannot fight the new status.
                   onStatusChange={() => setIsEditMode(false)}
-                />
+                >
+                  {({ disabled, onClick }) => (
+                    <div className="flex items-center">
+                      <Switch
+                        disabled={disabled}
+                        checked={isEvaluatorActive}
+                        color="green"
+                        onClick={onClick}
+                        {...(reactivationBlockedTitle
+                          ? { title: reactivationBlockedTitle }
+                          : {})}
+                      />
+                    </div>
+                  )}
+                </DeactivateEvalConfigDialogController>
               ) : null}
             </div>
           </div>
@@ -144,14 +167,11 @@ const PeekViewEvaluatorConfigDetail = ({
         </div>
 
         {showLegacyReadOnlyNotice ? (
-          <Alert variant="warning" icon={AlertTriangle}>
-            <Alert.Title>Legacy evaluator is read-only</Alert.Title>
-            <Alert.Description>
-              This evaluator uses a legacy target that the current rule editor
-              cannot represent safely. You can review or delete it here, but it
-              cannot be edited or reactivated.
-            </Alert.Description>
-          </Alert>
+          <Banner variant="warning" title="Legacy evaluator is read-only">
+            This evaluator uses a legacy target that the current rule editor
+            cannot represent safely. You can review or delete it here, but it
+            cannot be edited or reactivated.
+          </Banner>
         ) : null}
       </div>
 
@@ -160,7 +180,7 @@ const PeekViewEvaluatorConfigDetail = ({
           projectId={projectId}
           evalConfig={evalConfig}
           blockedAt={evalConfig.blockedAt}
-          allowReactivation={!readOnly}
+          allowReactivation={!readOnly && !legacyEditingDisabled}
         />
       )}
 
@@ -168,11 +188,14 @@ const PeekViewEvaluatorConfigDetail = ({
         <span className="mr-2 text-sm font-bold">Referenced Evaluator</span>
         {evalConfig.evalTemplate && (
           <span className="mr-1 flex min-h-6 items-center">
-            <TextLink
-              path={`/project/${projectId}/evals/templates/${evalConfig.evalTemplate.id}`}
-              value={evalConfig.evalTemplate.name}
+            <Link
+              className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+              href={`/project/${projectId}/evals/templates/${evalConfig.evalTemplate.id}`}
               title={evalConfig.evalTemplate.name}
-            />
+              prefetch={false}
+            >
+              {evalConfig.evalTemplate.name}
+            </Link>
           </span>
         )}
         {evalConfig.evalTemplate && (
@@ -207,6 +230,7 @@ const PeekViewEvaluatorConfigDetail = ({
               onFormSuccess={() => {
                 setIsEditMode(false);
                 utils.evals.invalidate();
+                // oxlint-disable-next-line typescript/no-deprecated -- Legacy evaluator update confirmation toast.
                 showSuccessToast({
                   operation: "evaluator.update",
                   title: "Running Evaluator updated",
@@ -216,13 +240,10 @@ const PeekViewEvaluatorConfigDetail = ({
             />
           ) : null
         ) : (
-          <Alert icon={AlertTriangle}>
-            <Alert.Title>Referenced evaluator unavailable</Alert.Title>
-            <Alert.Description>
-              This legacy rule no longer has an evaluator attached, so its
-              evaluator configuration cannot be displayed.
-            </Alert.Description>
-          </Alert>
+          <Banner variant="warning" title="Referenced evaluator unavailable">
+            This legacy rule no longer has an evaluator attached, so its
+            evaluator configuration cannot be displayed.
+          </Banner>
         )}
       </div>
     </div>

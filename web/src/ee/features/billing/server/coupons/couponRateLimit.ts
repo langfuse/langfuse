@@ -3,7 +3,7 @@ import {
   TooManyRequestsError,
 } from "@langfuse/shared";
 
-import { getOrganizationPlanServerSide } from "@/src/features/entitlements/server/getPlan";
+import { getOrganizationPlanServerSide } from "@langfuse/shared/src/server";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 
 /**
@@ -19,7 +19,6 @@ export async function assertCouponRedemptionRateLimit(
       orgId: org.id,
       plan: getOrganizationPlanServerSide(org.cloudConfig ?? undefined),
       projectId: null,
-      accessLevel: "organization",
       rateLimitOverrides: org.cloudConfig?.rateLimitOverrides ?? [],
       // The scope only keys the rate limit; no API key is involved.
       apiKeyId: "coupon-redemption",

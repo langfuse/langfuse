@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Clock, Layers, Radio, Sparkles } from "@langfuse/icons";
 import { type TopicFacet } from "@langfuse/shared/topics";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { TOPIC_SETUP_BACKFILL_LIMIT } from "./topic-setup-flow";
 import { TopicSliceFields } from "./TopicSliceFields";
 import { TopicsErrorMessage } from "./TopicsErrorMessage";
@@ -15,8 +15,10 @@ export function NewMapDialogView({
   facets,
   facetIds,
   onFacetIdsChange,
+  onCreateFacet,
   disabledReason,
   samplingField,
+  costEstimateField,
   canStart,
   starting,
   errors,
@@ -50,6 +52,7 @@ export function NewMapDialogView({
             facets={facets}
             selectedIds={facetIds}
             onChange={onFacetIdsChange}
+            onCreateFacet={onCreateFacet}
           />
           {filterField}
           {samplingField}
@@ -67,8 +70,9 @@ export function NewMapDialogView({
               </span>
               <span className="flex items-center gap-2">
                 <Sparkles size="base" aria-hidden="true" />
-                Summarizes only the missing ones, at this sampling rate, for{" "}
-                {facetIds.length} selected{" "}
+                Summarizes only the missing ones for {
+                  facetIds.length
+                } selected{" "}
                 {facetIds.length === 1 ? "facet" : "facets"}
               </span>
               <span className="flex items-center gap-2">
@@ -82,6 +86,7 @@ export function NewMapDialogView({
               </span>
             </div>
           )}
+          {disabledReason ? null : costEstimateField}
           {errors.map((message) => (
             <TopicsErrorMessage key={message} message={message} />
           ))}
@@ -99,10 +104,13 @@ type NewMapDialogViewProps = {
   facets: TopicFacet[];
   facetIds: string[];
   onFacetIdsChange: (facetIds: string[]) => void;
+  onCreateFacet?: () => void;
   /** Why no map can be created, e.g. the project's limit. */
   disabledReason?: string;
   /** The share of new matching traces the map analyzes. */
   samplingField: ReactNode;
+  /** Starts and shows a cost estimate for the selected facets and filter. */
+  costEstimateField?: ReactNode;
   canStart: boolean;
   starting: boolean;
   errors: string[];

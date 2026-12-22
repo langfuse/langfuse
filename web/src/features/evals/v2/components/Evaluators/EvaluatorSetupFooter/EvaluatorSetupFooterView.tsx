@@ -1,28 +1,24 @@
-import { ArrowRight } from "@langfuse/icons";
-import { Button } from "@/src/components/ui/button";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { cn } from "@/src/utils/tailwind";
+import { Check } from "@langfuse/icons";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 
-type EvaluatorSetupFooterViewBaseProps = {
+export type EvaluatorSetupFooterViewProps = {
   closeLabel: string;
   saveLabel: string;
   isSaving: boolean;
+  isSaved: boolean;
   saveDisabled: boolean;
   disabledReason: string | null;
   onClose: () => void;
   onSave: () => void;
 };
 
-export type EvaluatorSetupFooterViewProps =
-  EvaluatorSetupFooterViewBaseProps & {
-    mode: "create" | "edit";
-  };
-
 export function EvaluatorSetupFooterView(props: EvaluatorSetupFooterViewProps) {
   const {
     closeLabel,
     saveLabel,
     isSaving,
+    isSaved,
     saveDisabled,
     disabledReason,
     onClose,
@@ -31,35 +27,27 @@ export function EvaluatorSetupFooterView(props: EvaluatorSetupFooterViewProps) {
   const saveButton = (
     <Button
       type="button"
+      variant="primary"
+      icon={isSaved ? Check : undefined}
+      text={saveLabel}
       disabled={saveDisabled}
       loading={isSaving}
-      className={cn("gap-1.5", disabledReason && "pointer-events-none")}
       onClick={onSave}
-    >
-      {saveLabel}
-      {props.mode === "create" ? (
-        <ArrowRight size="base" aria-hidden="true" />
-      ) : null}
-    </Button>
+    />
   );
 
   return (
-    <div className="flex shrink-0 items-center justify-end gap-2 border-t px-6 py-3">
-      <Button type="button" variant="outline" onClick={onClose}>
-        {closeLabel}
-      </Button>
+    <div className="flex shrink-0 items-center justify-end gap-2 border-t px-4 py-2.5">
+      <Button
+        type="button"
+        variant="outline"
+        text={closeLabel}
+        onClick={onClose}
+      />
       {disabledReason ? (
-        <Tooltip label={disabledReason}>
-          {({ getTriggerProps }) => (
-            <span
-              {...getTriggerProps()}
-              className="inline-flex cursor-not-allowed"
-              tabIndex={0}
-            >
-              {saveButton}
-            </span>
-          )}
-        </Tooltip>
+        <DisabledActionTooltip label={disabledReason}>
+          {saveButton}
+        </DisabledActionTooltip>
       ) : (
         saveButton
       )}

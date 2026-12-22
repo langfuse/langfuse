@@ -1,11 +1,10 @@
+/* oxlint-disable prefer-const -- baseline before rule enablement */
 import { v4 } from "uuid";
 import { JobExecutionStatus, Prisma, prisma } from "@langfuse/shared/src/db";
 import {
-  API_KEY_CACHE_PATTERN,
   AUTHZ_CONTEXT_CACHE_PATTERN,
   getObservationById,
   getTraceById,
-  OrgEnrichedApiKey,
   redis,
 } from "@langfuse/shared/src/server";
 import waitForExpect from "wait-for-expect";
@@ -315,32 +314,16 @@ describe("Prompts endpoint", () => {
   });
 });
 
-/** findCachedPublicKeys returns the public keys cached for a project by the legacy api-key cache or the authz context cache, whichever the auth migration mode writes. */
+/** findCachedPublicKeys returns the public keys the authz context cache holds for a project. */
 async function findCachedPublicKeys(projectId: string): Promise<string[]> {
-  const [legacyKeys, contextKeys] = await Promise.all([
-    redis?.keys(API_KEY_CACHE_PATTERN) ?? [],
-    redis?.keys(AUTHZ_CONTEXT_CACHE_PATTERN) ?? [],
-  ]);
-  const [legacyValues, contextValues] = await Promise.all([
-    readCacheValues(legacyKeys),
-    readCacheValues(contextKeys),
-  ]);
-  return [
-    ...legacyValues.flatMap((v) => legacyPublicKey(v, projectId)),
-    ...contextValues.flatMap((v) => contextPublicKey(v, projectId)),
-  ];
+  const contextKeys = (await redis?.keys(AUTHZ_CONTEXT_CACHE_PATTERN)) ?? [];
+  const contextValues = await readCacheValues(contextKeys);
+  return contextValues.flatMap((v) => contextPublicKey(v, projectId));
 }
 
 async function readCacheValues(keys: string[]): Promise<unknown[]> {
   const values = await Promise.all(keys.map((k) => redis?.get(k)));
   return values.flatMap((v) => (v ? [JSON.parse(v)] : []));
-}
-
-function legacyPublicKey(value: unknown, projectId: string): string[] {
-  const apiKey = OrgEnrichedApiKey.safeParse(value);
-  return apiKey.success && apiKey.data.projectId === projectId
-    ? [apiKey.data.publicKey]
-    : [];
 }
 
 function contextPublicKey(value: unknown, projectId: string): string[] {

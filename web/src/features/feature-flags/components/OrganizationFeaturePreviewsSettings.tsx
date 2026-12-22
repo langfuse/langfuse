@@ -1,10 +1,9 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useState } from "react";
 import { useSession } from "next-auth/react";
 
 import Header from "@/src/components/layouts/header";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import {
   AlertDialog,
@@ -16,11 +15,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/src/components/ui/alert-dialog";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Card } from "@/src/components/ui/card";
 import {
   featurePreviewFlags,
   featurePreviewLabels,
+  isFeaturePreviewAvailable,
   defaultOnFeaturePreviewFlags,
   type FeaturePreviewFlag,
 } from "@/src/features/feature-flags/available-flags";
@@ -30,8 +30,13 @@ import { canOpenPersonalFeaturePreviews } from "@/src/features/feature-previews/
 import { ControlledFeaturePreviewModal } from "@/src/features/feature-previews/components/ControlledFeaturePreviewModal";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { api } from "@/src/utils/api";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
+
+// Organization administrators manage preferences independently of each user's read path.
+const visiblePreviewFlags = featurePreviewFlags.filter((flag) =>
+  isFeaturePreviewAvailable(flag, { v4BetaEnabled: true }),
+);
 
 type ProposedChange = {
   flag: FeaturePreviewFlag;
@@ -46,6 +51,7 @@ export function OrganizationFeaturePreviewsSettings({
   const [proposedChange, setProposedChange] = useState<ProposedChange | null>(
     null,
   );
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [personalPreviewsOpen, setPersonalPreviewsOpen] = useState(false);
   const session = useSession();
   const { isLangfuseCloud } = useLangfuseCloudRegion();
@@ -76,36 +82,27 @@ export function OrganizationFeaturePreviewsSettings({
         feature: variables.flag,
         isEnabled: variables.enabled,
       });
+      setUpdateError(null);
       setProposedChange(null);
       await Promise.all([
         utils.organizations.getFeatureFlagOrgDefaults.invalidate({ orgId }),
         utils.members.allFromOrg.invalidate(),
         session.update(),
       ]);
-      showSuccessToast({
-        operation: "organization_feature_preview.update",
-        title: "Feature preview default updated",
-        description: `${featurePreviewLabels[variables.flag]} was ${
-          variables.enabled ? "enabled" : "disabled"
-        } for this organization.`,
-      });
     },
     onError: (error) => {
-      setProposedChange(null);
-      showErrorToast(
-        "Failed to update feature preview",
-        error.message,
-        classifyTrpcToastError(error, "organization_feature_preview.update"),
+      reportTrpcErrorWithoutToast(error, "feature_flags");
+      setUpdateError(
+        formatActionError(error, "Couldn't update feature preview. Try again."),
       );
     },
   });
 
   if (defaultsQuery.isError) {
     return (
-      <Alert variant="destructive">
-        <Alert.Title>Feature previews unavailable</Alert.Title>
-        <Alert.Description>{defaultsQuery.error.message}</Alert.Description>
-      </Alert>
+      <Banner variant="error" title="Feature previews unavailable">
+        {defaultsQuery.error.message}
+      </Banner>
     );
   }
 
@@ -125,20 +122,15 @@ export function OrganizationFeaturePreviewsSettings({
       </div>
 
       {experimentalFeaturesEnabled ? (
-        <Alert>
-          <Alert.Title>
-            Experimental features enabled deployment-wide
-          </Alert.Title>
-          <Alert.Description>
-            Every preview on this page is enabled by the env variable
-            LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES=true. Per-user opt-outs do not
-            disable these previews.
-          </Alert.Description>
-        </Alert>
+        <Banner title="Experimental features enabled deployment-wide">
+          Every preview on this page is enabled by the env variable
+          LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES=true. Per-user opt-outs do not
+          disable these previews.
+        </Banner>
       ) : null}
 
       <div className="flex flex-col gap-3">
-        {featurePreviewFlags.map((flag) => {
+        {visiblePreviewFlags.map((flag) => {
           const selected = selectedDefaults.has(flag);
           const enabledForAdmin =
             session.data?.user?.featureFlags[flag] === true;
@@ -174,9 +166,10 @@ export function OrganizationFeaturePreviewsSettings({
                   updateDefault.isPending ||
                   requiresPersonalEnablement
                 }
-                onCheckedChange={(enabled) =>
-                  setProposedChange({ flag, enabled })
-                }
+                onCheckedChange={(enabled) => {
+                  setUpdateError(null);
+                  setProposedChange({ flag, enabled });
+                }}
               />
             </Card>
           );
@@ -191,7 +184,10 @@ export function OrganizationFeaturePreviewsSettings({
       <AlertDialog
         open={proposedChange !== null}
         onOpenChange={(open) => {
-          if (!open && !updateDefault.isPending) setProposedChange(null);
+          if (!open && !updateDefault.isPending) {
+            setUpdateError(null);
+            setProposedChange(null);
+          }
         }}
       >
         <AlertDialogContent>
@@ -210,23 +206,23 @@ export function OrganizationFeaturePreviewsSettings({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {proposedChange?.enabled ? (
-            <Alert>
-              <Alert.Title>Already enabled for you</Alert.Title>
-              <Alert.Description>
-                This preview is already enabled in your personal Feature Preview
-                settings. Make sure you have tested it before enabling it for
-                the organization.
-              </Alert.Description>
-            </Alert>
+            <Banner title="Already enabled for you">
+              This preview is already enabled in your personal Feature Preview
+              settings. Make sure you have tested it before enabling it for the
+              organization.
+            </Banner>
           ) : null}
+          <FormError message={updateError} announce />
           <AlertDialogFooter>
             <AlertDialogCancel disabled={updateDefault.isPending}>
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={updateDefault.isPending || proposedChange === null}
-              onClick={() => {
+              onClick={(event) => {
+                event.preventDefault();
                 if (!proposedChange) return;
+                setUpdateError(null);
                 updateDefault.mutate({ orgId, ...proposedChange });
               }}
             >

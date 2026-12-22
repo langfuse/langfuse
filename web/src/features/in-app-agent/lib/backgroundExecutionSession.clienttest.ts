@@ -631,6 +631,64 @@ describe("BackgroundExecutionSessionController", () => {
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
+  it("notifies store listeners once for a streamed event burst", async () => {
+    let subscriber: AgentSubscriber | undefined;
+    const agent = {
+      ...createAgent(),
+      subscribe: vi.fn((nextSubscriber: AgentSubscriber) => {
+        subscriber = nextSubscriber;
+        return { unsubscribe: vi.fn() };
+      }),
+    };
+    const session = new BackgroundExecutionSessionController({
+      agent,
+      hydrate: vi.fn().mockResolvedValue(runningView),
+      cancelRun: vi.fn(),
+      decideApproval: vi.fn(),
+    });
+
+    // React aborts after 50 nested updates; a burst of AG-UI events must
+    // reach store listeners as one notification per turn.
+    const nestedUpdateLimit = 50;
+    let notifications = 0;
+    session.subscribe(() => {
+      notifications += 1;
+      if (notifications > nestedUpdateLimit) {
+        throw new Error("Maximum update depth exceeded");
+      }
+    });
+
+    const burst = nestedUpdateLimit + 5;
+    for (let index = 0; index < burst; index++) {
+      // Fire the burst on one turn, matching a synchronous AG-UI apply.
+      // Awaiting here would flush the batched notification between events.
+      subscriber?.onMessagesChanged?.({
+        messages: [
+          {
+            id: `message-${index}`,
+            role: "assistant",
+            content: `chunk ${index}`,
+          },
+        ],
+      } as never);
+    }
+
+    expect(notifications).toBe(0);
+    expect(session.getSnapshot().liveMessageRevision).toBe(burst);
+    await Promise.resolve();
+    expect(notifications).toBe(1);
+    expect(session.getSnapshot()).toMatchObject({
+      liveMessageRevision: burst,
+      messages: [
+        {
+          id: `message-${burst - 1}`,
+          role: "assistant",
+          content: `chunk ${burst - 1}`,
+        },
+      ],
+    });
+  });
+
   it("reattaches an accepted approval from a coherent persisted snapshot", async () => {
     let installedMessages: AgUiMessage[] = [];
     let installedCursor = -1;
@@ -965,6 +1023,82 @@ describe("BackgroundExecutionSessionController hydration", () => {
         snapshot.displayState,
       ).map((message) => message.id),
     ).toEqual([question.id, "assistant-tools"]);
+  });
+
+  it("keeps a live tool result's error on the streamed tool message", async () => {
+    const toolError = JSON.stringify({
+      code: IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
+      message: "Tool call was not approved by the user.",
+    });
+    const hydrate = vi
+      .fn()
+      .mockResolvedValueOnce({
+        messages: [],
+        displayState: createInAppAgentDisplayState(),
+        eventCursor: 7,
+        currentRun: runningView.currentRun,
+        pendingToolApprovals: [],
+      })
+      // Keep the completed-run convergence open so this assertion observes
+      // the live projection rather than a subsequently hydrated snapshot.
+      .mockImplementation(() => new Promise<never>(() => undefined));
+    const events = [
+      {
+        type: EventType.RUN_STARTED,
+        runId: "run-1",
+        threadId: "conversation-1",
+      },
+      {
+        type: EventType.TOOL_CALL_START,
+        toolCallId: "tool-call-1",
+        toolCallName: "langfuse_createScoreConfig",
+        parentMessageId: "assistant-tools",
+      },
+      { type: EventType.TOOL_CALL_END, toolCallId: "tool-call-1" },
+      {
+        type: EventType.TOOL_CALL_RESULT,
+        messageId: "tool-result-1",
+        toolCallId: "tool-call-1",
+        content: "Guidance for the model only.",
+        role: "tool",
+        error: toolError,
+      },
+      {
+        type: EventType.RUN_FINISHED,
+        runId: "run-1",
+        threadId: "conversation-1",
+      },
+    ];
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        events
+          .map((event, index) =>
+            sseFrame({ type: "event", sequenceNumber: index + 8, event }),
+          )
+          .join("") + sseFrame({ type: "done" }),
+      ),
+    );
+
+    const session = new BackgroundExecutionSessionController({
+      agent: new InAppAgentBackgroundClient({
+        projectId: "project-1",
+        conversationId: "conversation-1",
+        cursor: -1,
+        startRun: vi.fn(),
+      }),
+      hydrate,
+      cancelRun: vi.fn(),
+      decideApproval: vi.fn(),
+    });
+
+    await session.hydrateAndAttach();
+    await vi.waitFor(() => {
+      expect(
+        session
+          .getSnapshot()
+          .messages.find((message) => message.id === "tool-result-1"),
+      ).toMatchObject({ role: "tool", error: toolError });
+    });
   });
 
   it("continues a hydrated assistant message that already interleaved a thought", async () => {

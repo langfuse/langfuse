@@ -15,7 +15,7 @@ import { signOut, useSession } from "next-auth/react";
 import { signOutCleanly } from "@/src/features/auth/lib/signOut";
 import { clearV4BetaEnabledSentryTag } from "@/src/utils/sentryV4BetaTag";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
-import { ErrorPage } from "@/src/components/error-page";
+import { ErrorPage } from "@/src/components/ErrorPage";
 
 // Layout variants
 import { LoadingLayout } from "./variants/LoadingLayout";
@@ -95,6 +95,20 @@ export function AppLayout(props: PropsWithChildren) {
     return <LoadingLayout message={authGuard.message} />;
   }
 
+  if (authGuard.action === "switch-account") {
+    return (
+      <ErrorPage
+        title="Signed in with a different account"
+        message={`You are currently signed in as ${authGuard.currentEmail}, but this link is for ${authGuard.requestedEmail}. Switch accounts to continue.`}
+        showSwitchAccount
+        additionalButton={{
+          label: "Go to home",
+          href: "/",
+        }}
+      />
+    );
+  }
+
   // Project access denied - handle based on path type. Only a settled session
   // can rule a project out: while one is in flight the URL can legitimately
   // point at a project the previous session did not have yet (just created).
@@ -114,6 +128,7 @@ export function AppLayout(props: PropsWithChildren) {
       <ErrorPage
         title="Project Not Found"
         message="The project you are trying to access does not exist or you do not have access to it."
+        showSwitchAccount
         additionalButton={{
           label: "Go to Home",
           href: "/",

@@ -7,7 +7,7 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Form } from "@/src/components/design-system/Form/Form";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { RadioCardGroup } from "@/src/components/design-system/RadioCardGroup/RadioCardGroup";
 import {
   SessionFilterInput,

@@ -5,6 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FilterState, TracingSearchType } from "@langfuse/shared";
 
 import { DEFAULT_SEARCH_TYPE } from "@/src/features/search-bar/lib/commit";
+import {
+  createFieldRegistry,
+  fieldRegistryFromColumns,
+  EVENTS_FIELD_REGISTRY,
+  withKeyedFieldOptions,
+} from "@/src/features/search-bar/lib/fields";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { SCORES_FIELD_REGISTRY } from "@/src/features/scores/constants/scoresSearchRegistry";
 import * as recentSearches from "@/src/features/search-bar/lib/recent-searches";
@@ -326,13 +332,13 @@ describe("useEventsSearchBar.commit", () => {
     ]);
   });
 
-  it("keeps a hidden numeric metadata equality when its key's visible comparison is unchanged", () => {
+  it("keeps a hidden numeric metadata equality the bar cannot write when its key's visible comparison is unchanged", () => {
     const equality: FilterState[number] = {
       column: "metadata",
       type: "numberObject",
       key: "attempt",
       operator: "=",
-      value: 3,
+      value: 1e21,
     };
     const { result, setFilterState } = setup({
       filterState: [
@@ -360,6 +366,72 @@ describe("useEventsSearchBar.commit", () => {
     expect(setFilterState).toHaveBeenCalledWith(
       expect.arrayContaining([equality]),
     );
+  });
+
+  it("matches skipped filters by field identity across display names and IDs", () => {
+    const registry = createFieldRegistry({
+      ...fieldRegistryFromColumns(
+        [
+          {
+            id: "metadata",
+            name: "Metadata",
+            type: "stringObject",
+            internal: "internalValue",
+          },
+          {
+            id: "level",
+            name: "Level",
+            type: "stringOptions",
+            internal: "internalValue",
+            options: [{ value: "ERROR" }],
+          },
+        ],
+        { id: "observations", metadata: true },
+      ),
+      numericMetadata: true,
+    });
+    const equality: FilterState[number] = {
+      column: "Metadata",
+      type: "numberObject",
+      key: "attempt",
+      operator: "=",
+      value: 1e21,
+    };
+    const { result, setFilterState } = setup({
+      registry,
+      searchQuery: null,
+      filterState: [equality, { ...equality, operator: ">", value: 2 }],
+    });
+    act(() =>
+      result.current.store
+        .getState()
+        .actions.setDraft("metadata.attempt:>2 level:ERROR"),
+    );
+    act(() => result.current.commit("enter"));
+    expect(setFilterState).toHaveBeenLastCalledWith(
+      expect.arrayContaining([equality]),
+    );
+    act(() =>
+      result.current.store
+        .getState()
+        .actions.setDraft("metadata.attempt:>4 level:ERROR"),
+    );
+    act(() => result.current.commit("enter"));
+    expect(setFilterState).toHaveBeenLastCalledWith([
+      {
+        column: "metadata",
+        type: "numberObject",
+        key: "attempt",
+        operator: ">",
+        value: 4,
+      },
+      {
+        column: "level",
+        type: "stringOptions",
+        operator: "any of",
+        value: ["ERROR"],
+      },
+    ]);
   });
 
   it("fully replaces hidden filters when a query preset is picked", () => {
@@ -401,7 +473,9 @@ describe("useEventsSearchBar.applyFilters", () => {
     expect(setSearchQuery).toHaveBeenCalledWith(null);
   });
 
-  it("keeps a numeric metadata comparison the AI result cannot carry", () => {
+  it("drops a numeric metadata comparison the AI result leaves out", () => {
+    // The bar shows it (`metadata.latency_ms:>200`), so the model saw it in the
+    // refine context and chose to remove it.
     const comparison: FilterState[number] = {
       column: "metadata",
       type: "numberObject",
@@ -414,7 +488,7 @@ describe("useEventsSearchBar.applyFilters", () => {
       searchQuery: null,
     });
     act(() => result.current.applyFilters(NEW_FILTERS));
-    expect(setFilterState).toHaveBeenCalledWith([...NEW_FILTERS, comparison]);
+    expect(setFilterState).toHaveBeenCalledWith(NEW_FILTERS);
   });
 
   it("resets a non-default searchType to the default on apply", () => {
@@ -429,5 +503,91 @@ describe("useEventsSearchBar.applyFilters", () => {
     });
     act(() => result.current.applyFilters(NEW_FILTERS));
     expect(setSearchType).not.toHaveBeenCalled();
+  });
+});
+
+describe("useEventsSearchBar label-only registry updates", () => {
+  const baseTopicsRegistry = createFieldRegistry({
+    ...EVENTS_FIELD_REGISTRY,
+    keyedOptionNamespaces: { topics: "topics" },
+  });
+  const hydratedTopicsRegistry = withKeyedFieldOptions(
+    baseTopicsRegistry,
+    "topics",
+    {
+      Intent: [{ value: "topic-1", displayValue: "Billing questions" }],
+    },
+  );
+  const topicFilter: FilterState = [
+    {
+      type: "categoryOptions",
+      column: "topics",
+      key: "Intent",
+      operator: "any of",
+      value: ["topic-1"],
+    },
+  ];
+
+  it("upgrades an untouched draft when topic names load, without clobbering an unfinished edit", () => {
+    const { result, rerender } = renderHook(
+      ({
+        registry,
+        filterState,
+      }: {
+        registry: typeof baseTopicsRegistry;
+        filterState: FilterState;
+      }) =>
+        useEventsSearchBar({
+          projectId: "p",
+          tableName: "observations",
+          enabled: true,
+          filterState,
+          searchQuery: null,
+          searchType: DEFAULT_SEARCH_TYPE,
+          observed: undefined,
+          setFilterState: vi.fn(),
+          setSearchQuery: vi.fn(),
+          setSearchType: vi.fn(),
+          registry,
+        }),
+      {
+        initialProps: {
+          registry: baseTopicsRegistry,
+          filterState: topicFilter,
+        },
+      },
+    );
+
+    expect(result.current.store.getState().draft).toBe(
+      "topics.Intent:topic-1 ",
+    );
+
+    // Label-only registry update while draft is untouched upgrades the displayed label.
+    rerender({ registry: hydratedTopicsRegistry, filterState: topicFilter });
+    expect(result.current.store.getState().draft).toBe(
+      'topics.Intent:"Billing questions" ',
+    );
+
+    // User begins typing an unfinished query; a subsequent label-only rename must not erase it.
+    act(() => {
+      result.current.store
+        .getState()
+        .actions.setDraft('topics.Intent:"Billing questions" level:ERROR');
+    });
+    const renamedTopicsRegistry = withKeyedFieldOptions(
+      baseTopicsRegistry,
+      "topics",
+      {
+        Intent: [{ value: "topic-1", displayValue: "Invoices & billing" }],
+      },
+    );
+    rerender({ registry: renamedTopicsRegistry, filterState: topicFilter });
+    expect(result.current.store.getState().draft).toBe(
+      'topics.Intent:"Billing questions" level:ERROR',
+    );
+
+    // A genuine external filter change still resets the draft.
+    rerender({ registry: renamedTopicsRegistry, filterState: NEW_FILTERS });
+    expect(result.current.store.getState().draft).toBe("name:checkout ");
   });
 });

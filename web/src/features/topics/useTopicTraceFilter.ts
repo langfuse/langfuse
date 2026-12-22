@@ -92,7 +92,123 @@ export type TopicTracePreview =
   | { status: "error"; message: string }
   | { status: "ready"; traces: TopicTracePreviewRow[]; count: number };
 
+/** Value suggestions for the trace fields a rule filters on. */
+function useTopicTraceSuggestions({
+  projectId,
+  startTimeFilter,
+  enabled,
+  allColumns = false,
+}: {
+  projectId: string;
+  startTimeFilter: TimeFilter[];
+  enabled: boolean;
+  /** Lists every option column up front (builder mode); otherwise they load per field. */
+  allColumns?: boolean;
+}) {
+  const options = useEventsFilterOptions({
+    projectId,
+    startTimeFilter,
+    lazy: !allColumns,
+    columns: allColumns ? OPTION_COLUMNS : undefined,
+    enabled,
+    silence422: !allColumns,
+  });
+  const { filterOptions, isFilterOptionsPending, requestColumns, retryColumn } =
+    options;
+  const traceNames = api.topics.setupTraceNames.useQuery(
+    { projectId },
+    { enabled, retry: false },
+  );
+  const observed = useMemo(() => {
+    const values = removeInternalEvaluationEnvironmentOptions(
+      toObservedOptions(filterOptions, isFilterOptionsPending),
+    );
+    if (!values) return values;
+    return {
+      ...values,
+      // Left out until loaded, so the search bar requests the column lazily.
+      ...(values.traceTags && { tags: values.traceTags }),
+      traceName: traceNames.data ?? [],
+    };
+  }, [filterOptions, isFilterOptionsPending, traceNames.data]);
+  const requestFieldColumns = useCallback(
+    (fields: readonly string[]) => requestColumns(fields.map(optionColumn)),
+    [requestColumns],
+  );
+  const retryFieldColumn = useCallback(
+    (field: string) => retryColumn(optionColumn(field)),
+    [retryColumn],
+  );
+  // Reported per field ID, so a failed tags load stops loading instead of retrying.
+  const erroredColumns = useMemo(
+    () =>
+      options.erroredColumns.has("traceTags")
+        ? new Set([...options.erroredColumns, "tags"])
+        : options.erroredColumns,
+    [options.erroredColumns],
+  );
+  const retryingColumns = useMemo(
+    () =>
+      options.retryingColumns.has("traceTags")
+        ? new Set([...options.retryingColumns, "tags"])
+        : options.retryingColumns,
+    [options.retryingColumns],
+  );
+  return {
+    options,
+    traceNames,
+    observed,
+    requestFieldColumns,
+    retryFieldColumn,
+    erroredColumns,
+    retryingColumns,
+  };
+}
+
+// Results search suggests values from the last week, like the rule setup's preview.
+const SUGGESTION_WINDOW_MS = 7 * DAY_MS;
+
+/** Trace field suggestions for the results search bar; option columns load per field. */
+export function useTopicResultsTraceSuggestions(projectId: string) {
+  const [startTimeFilter] = useState<TimeFilter[]>(() => [
+    {
+      column: "startTime",
+      type: "datetime",
+      operator: ">=",
+      value: new Date(Date.now() - SUGGESTION_WINDOW_MS),
+    },
+  ]);
+  const {
+    observed,
+    requestFieldColumns,
+    retryFieldColumn,
+    erroredColumns,
+    retryingColumns,
+  } = useTopicTraceSuggestions({
+    projectId,
+    startTimeFilter,
+    enabled: true,
+  });
+  return useMemo(
+    () => ({
+      observed,
+      onRequestColumns: requestFieldColumns,
+      onRetryColumn: retryFieldColumn,
+      erroredColumns,
+      retryingColumns,
+    }),
+    [
+      observed,
+      requestFieldColumns,
+      retryFieldColumn,
+      erroredColumns,
+      retryingColumns,
+    ],
+  );
+}
+
 /** Mode, search bar and validity of the setup trace filter; no data fetching. */
+/** @knipignore Lets dialog stories exercise real filter state without a live query. */
 export function useTopicTraceFilterState({
   projectId,
   filters,
@@ -181,30 +297,21 @@ export function useTopicTraceFilter({
     [range],
   );
   const [mode, setMode] = useState<EvaluatorFilterExperience>("query");
-  // Builder mode lists every option column up front; query mode loads per field.
-  const options = useEventsFilterOptions({
+  const {
+    options,
+    traceNames,
+    observed,
+    requestFieldColumns,
+    retryFieldColumn,
+    erroredColumns,
+    retryingColumns,
+  } = useTopicTraceSuggestions({
     projectId,
     startTimeFilter,
-    lazy: mode === "query",
-    columns: mode === "builder" ? OPTION_COLUMNS : undefined,
     enabled: active,
+    allColumns: mode === "builder",
   });
-  const { filterOptions, isFilterOptionsPending, requestColumns } = options;
-  const traceNames = api.topics.setupTraceNames.useQuery(
-    { projectId },
-    { enabled: active, retry: false },
-  );
-  const observed = useMemo(() => {
-    const values = removeInternalEvaluationEnvironmentOptions(
-      toObservedOptions(filterOptions, isFilterOptionsPending),
-    );
-    if (!values) return values;
-    return {
-      ...values,
-      tags: values.traceTags ?? [],
-      traceName: traceNames.data ?? [],
-    };
-  }, [filterOptions, isFilterOptionsPending, traceNames.data]);
+  const { filterOptions } = options;
   const state = useTopicTraceFilterState({
     projectId,
     filters,
@@ -229,10 +336,6 @@ export function useTopicTraceFilter({
       ),
     [filterOptions, traceNames.data],
   );
-  const requestFieldColumns = useCallback(
-    (fields: readonly string[]) => requestColumns(fields.map(optionColumn)),
-    [requestColumns],
-  );
   const preview = api.topics.previewTraces.useQuery(
     {
       projectId,
@@ -248,8 +351,10 @@ export function useTopicTraceFilter({
     ...state,
     mode,
     observed,
-    erroredColumns: options.erroredColumns,
+    erroredColumns,
+    retryingColumns,
     requestColumns: requestFieldColumns,
+    retryColumn: retryFieldColumn,
     builderColumns,
     preview: tracePreview(state.error, preview),
   };
@@ -279,7 +384,9 @@ export type TopicTraceFilterModel = ReturnType<
   mode: EvaluatorFilterExperience;
   observed: ObservedOptions | undefined;
   erroredColumns?: ReadonlySet<string>;
+  retryingColumns?: ReadonlySet<string>;
   requestColumns?: (columns: readonly string[]) => void;
+  retryColumn?: (column: string) => void;
   builderColumns: ColumnDefinition[];
   preview: TopicTracePreview;
 };

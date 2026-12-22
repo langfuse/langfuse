@@ -12,6 +12,7 @@ import {
   PromptNameSchema,
   COMMIT_MESSAGE_MAX_LENGTH,
   PROMPT_NAME_MAX_LENGTH,
+  PromptTagListSchema,
 } from "@langfuse/shared";
 import { createPromptForApi } from "@/src/features/prompts/server/prompt-api-service";
 import {
@@ -58,6 +59,7 @@ const ChatMessageBaseSchema = z.object({
  * or a placeholder reference ({type: 'placeholder', name}) that is replaced
  * with a runtime variable value when the prompt is compiled. A strict union is
  * only used at runtime — the base schema stays union-free for JSON Schema.
+ * @internal
  */
 export const ChatMessageSchema = PromptChatMessageSchema;
 
@@ -110,7 +112,7 @@ const CreateChatPromptInputSchema = z.object({
     .min(1, "Chat prompts must have at least one message"),
   labels: ParamCreatePromptLabels,
   config: z.record(z.string(), z.any()).optional(),
-  tags: z.array(z.string()).optional(),
+  tags: PromptTagListSchema.optional(),
   commitMessage: z.string().max(COMMIT_MESSAGE_MAX_LENGTH).optional(),
 });
 
@@ -183,5 +185,5 @@ export const [createChatPromptTool, handleCreateChatPrompt] = defineTool({
       },
     });
   },
-  destructiveHint: true,
+  annotations: { destructiveHint: true },
 });

@@ -12,7 +12,7 @@ import { PromptDomainSchema } from "../domain/prompts";
 import { ObservationAddToDatasetConfigSchema } from "../features/batchAction/addToDatasetTypes";
 import {
   BatchEvalEvaluatorMappingSchema,
-  EvalTargetObjectSchema,
+  LegacyEvalTargetObjectSchema,
   observationVariableMappingList,
 } from "../features/evals/types";
 import { EvalExecutionMode } from "../features/evals/evalConfigBlocking";
@@ -63,7 +63,6 @@ export const OtelIngestionEvent = z.object({
     validKey: z.literal(true),
     scope: z.object({
       projectId: z.string(),
-      accessLevel: z.literal("project"),
       orgId: z.string().optional(),
     }),
   }),
@@ -91,6 +90,7 @@ export const BatchExportJobSchema = z.object({
 export const InAppAgentRunQueueEventSchema = z.object({
   projectId: z.string(),
   runId: z.string(),
+  automationRunId: z.string().optional(),
 });
 export const CloudSpendAlertJobSchema = z.object({
   orgId: z.string(),
@@ -206,6 +206,9 @@ export const MixpanelIntegrationProcessingEventSchema = z.object({
 export const BlobStorageIntegrationProcessingEventSchema = z.object({
   projectId: z.string(),
 });
+export const BlobStorageIntegrationOrgProcessingEventSchema = z.object({
+  orgId: z.string(),
+});
 export const ExperimentCreateEventSchema = z.object({
   projectId: z.string(),
   datasetId: z.string(),
@@ -251,7 +254,7 @@ export const BatchActionProcessingEventSchema = z.discriminatedUnion(
     }),
     z.object({
       actionId: z.literal("eval-create"),
-      targetObject: EvalTargetObjectSchema,
+      targetObject: LegacyEvalTargetObjectSchema,
       configId: z.string(),
       projectId: z.string(),
       cutoffCreatedAt: z.date(),
@@ -358,6 +361,47 @@ export const NotificationEventSchema = z.discriminatedUnion("type", [
       )
       .min(1),
   }),
+  /** Spend budget warning (85%/95%) or organization-scope alert email; separate type so an older worker never renders a warning as an exceeded rejection. */
+  z.object({
+    type: z.literal("AI_GATEWAY_SPEND_LIMIT_ALERT"),
+    orgId: z.string(),
+    orgName: z.string(),
+    to: z.string(),
+    receiverName: z.string().optional(),
+    audience: z.enum(["keyOwner", "orgOwner"]),
+    scope: z.discriminatedUnion("type", [
+      z.object({
+        type: z.literal("API_KEY"),
+        apiKeyId: z.string(),
+        name: z.string(),
+        displaySecretKey: z.string(),
+      }),
+      z.object({
+        type: z.literal("USER"),
+        userId: z.string(),
+        name: z.string(),
+        email: z.string(),
+      }),
+      z.object({
+        type: z.literal("GROUP"),
+        groupId: z.string(),
+        name: z.string(),
+      }),
+      z.object({
+        type: z.literal("ORGANIZATION"),
+      }),
+    ]),
+    limits: z
+      .array(
+        z.object({
+          interval: z.enum(["DAILY", "WEEKLY", "MONTHLY", "TOTAL"]),
+          limitUsd: z.number(),
+          thresholdPercent: z.number().int().min(1).max(100),
+          resetsAt: z.string().optional(),
+        }),
+      )
+      .min(1),
+  }),
   // Future notification types can be added here
 ]);
 
@@ -459,6 +503,9 @@ export type BatchActionProcessingEventType = z.infer<
 export type BlobStorageIntegrationProcessingEventType = z.infer<
   typeof BlobStorageIntegrationProcessingEventSchema
 >;
+export type BlobStorageIntegrationOrgProcessingEventType = z.infer<
+  typeof BlobStorageIntegrationOrgProcessingEventSchema
+>;
 export type DeadLetterRetryQueueEventType = z.infer<
   typeof DeadLetterRetryQueueEventSchema
 >;
@@ -542,6 +589,7 @@ export enum QueueJobs {
   MixpanelIntegrationProcessingJob = "mixpanel-integration-processing-job",
   BlobStorageIntegrationJob = "blobstorage-integration-job",
   BlobStorageIntegrationProcessingJob = "blobstorage-integration-processing-job",
+  BlobStorageIntegrationOrgProcessingJob = "blobstorage-integration-org-processing-job",
   CoreDataS3ExportJob = "core-data-s3-export-job",
   MeteringDataPostgresExportJob = "metering-data-postgres-export-job",
   DataRetentionJob = "data-retention-job",
@@ -622,10 +670,12 @@ export type TQueueJobTypes = {
     timestamp: Date;
     id: string;
     name: QueueJobs.TopicsSetup;
-    // A rule's setup, or a snapshot's summarizing before it groups.
+    // A rule's setup, a snapshot's summarizing before it groups, a one-shot cost estimate, or a facet update's backfill.
     payload:
       | { projectId: string; ruleId: string }
-      | { projectId: string; executionId: string };
+      | { projectId: string; executionId: string }
+      | { projectId: string; estimateKey: string }
+      | { projectId: string; facetBackfillId: string };
   };
   [QueueName.TraceUpsert]: {
     timestamp: Date;
@@ -767,12 +817,21 @@ export type TQueueJobTypes = {
     payload: CreateEvalQueueEventType;
     name: QueueJobs.CreateEvalJob;
   };
-  [QueueName.BlobStorageIntegrationProcessingQueue]: {
-    timestamp: Date;
-    id: string;
-    payload: BlobStorageIntegrationProcessingEventType;
-    name: QueueJobs.BlobStorageIntegrationProcessingJob;
-  };
+  // Project exports and organization audit log exports share the queue; the
+  // job name selects the handler.
+  [QueueName.BlobStorageIntegrationProcessingQueue]:
+    | {
+        timestamp: Date;
+        id: string;
+        payload: BlobStorageIntegrationProcessingEventType;
+        name: QueueJobs.BlobStorageIntegrationProcessingJob;
+      }
+    | {
+        timestamp: Date;
+        id: string;
+        payload: BlobStorageIntegrationOrgProcessingEventType;
+        name: QueueJobs.BlobStorageIntegrationOrgProcessingJob;
+      };
   [QueueName.DeadLetterRetryQueue]: {
     timestamp: Date;
     id: string;

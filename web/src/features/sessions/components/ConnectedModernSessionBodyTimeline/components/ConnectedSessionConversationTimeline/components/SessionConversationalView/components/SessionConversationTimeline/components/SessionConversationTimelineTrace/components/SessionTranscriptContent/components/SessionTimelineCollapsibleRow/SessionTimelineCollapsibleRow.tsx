@@ -11,7 +11,6 @@ export function SessionTimelineCollapsibleRow({
   icon,
   isExpanded,
   onExpandedChange,
-  onOpenObservation,
   trailingContent,
   showHoverDivider = true,
   children,
@@ -22,7 +21,6 @@ export function SessionTimelineCollapsibleRow({
   searchableLabel?: boolean;
   labelTrailingContent?: ReactNode;
   icon?: ReactNode;
-  onOpenObservation?: () => void;
   trailingContent?: ReactNode;
   showHoverDivider?: boolean;
   children?: ReactNode;
@@ -45,14 +43,12 @@ export function SessionTimelineCollapsibleRow({
         className="group/collapsible-row flex w-full min-w-0 items-center gap-0.5"
         data-expanded={isExpanded}
       >
-        {onExpandedChange || onOpenObservation ? (
+        {onExpandedChange ? (
           <button
             type="button"
-            onClick={
-              onOpenObservation ?? (() => onExpandedChange?.(!isExpanded))
-            }
+            onClick={() => onExpandedChange(!isExpanded)}
             className="flex min-w-0 items-center gap-2 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
-            aria-expanded={onOpenObservation ? undefined : isExpanded}
+            aria-expanded={isExpanded}
             aria-label={labelActionName}
           >
             {icon && (

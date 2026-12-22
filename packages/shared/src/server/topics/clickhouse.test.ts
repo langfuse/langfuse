@@ -16,10 +16,13 @@ import {
   getTopicExecutionCosts,
   getTopicClusteringSummaries,
   writeTopicSummaries,
+  normalizeTopicDefinitionCosts,
   getTopicDefinitions,
   writeTopicDefinitions,
   hasStoredTopicSummaries,
 } from "./clickhouse";
+import { selectTopicTracePreview } from "../repositories/topic-trace-preview";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
 
 const mocks = vi.hoisted(() => ({
   insert: vi.fn(),
@@ -36,10 +39,12 @@ vi.mock("../clickhouse/client", () => ({
   clickhouseClient: () => ({ insert: mocks.insert, exec: mocks.exec }),
   convertDateToClickhouseDateTime: (date: Date) => date.toISOString(),
 }));
-vi.mock("../clickhouse/queryTags", () => ({
+vi.mock("../clickhouse/queryTags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../clickhouse/queryTags")>()),
   buildClickHouseLogComment: () => "{}",
 }));
-vi.mock("../repositories/clickhouse", () => ({
+vi.mock("../repositories/clickhouse", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../repositories/clickhouse")>()),
   queryClickhouse: mocks.query,
   queryClickhouseStream: mocks.queryStream,
 }));
@@ -55,6 +60,30 @@ beforeEach(() => {
 });
 
 describe("Topics execution estimates", () => {
+  it("rejects an oversized coverage set instead of returning partial preview counts", async () => {
+    mocks.query.mockImplementation(async ({ tags }) => {
+      if (tags.route === "topics-summary-estimate") {
+        throw Object.assign(new Error("Set size limit exceeded"), {
+          type: "SET_SIZE_LIMIT_EXCEEDED",
+        });
+      }
+      return [{ matched: 100, sampled: 50 }];
+    });
+    await expect(
+      selectTopicTracePreview({
+        projectId: "project-a",
+        window: { from: new Date("2026-01-01"), to: new Date("2026-01-02") },
+        filter: [],
+        facets: [{ facetId: "support", version: 1 }],
+        embeddingConfig: { embeddingModel: "test", embeddingDimensions: 256 },
+      }),
+    ).rejects.toThrow(
+      new InvalidRequestError(
+        "Topics preview exceeded query limits. Narrow the time window or add filters.",
+      ),
+    );
+  });
+
   it("keeps history readable when ClickHouse cannot provide an estimate", async () => {
     mocks.query.mockRejectedValue(new Error("ClickHouse unavailable"));
     expect(await getTopicExecutionCosts("project-a", ["execution-a"])).toEqual(
@@ -117,15 +146,19 @@ const summaryFixture: TopicSummary = {
   facetVersion: 1,
   traceId: "trace-a",
   sessionId: null,
-  triggerType: "manual_poc",
+  triggerType: "rule",
+  ruleIds: ["rule-a"],
+  executionId: null,
   environment: "production",
   traceName: "billing-assistant",
   unitStartTime: "2026-09-16T00:00:00.000Z",
   state: "complete",
   summary: "Requests an invoice",
+  labels: [],
   embedding: [0.1, 0.2],
   transcriptId: "poc",
   transcriptVersion: "poc",
+  transcriptBytes: 0,
   summaryModel: "gpt-4.1-nano",
   embeddingModel: "eu.cohere.embed-v4:0",
   providedUsageDetails: {
@@ -146,7 +179,7 @@ const summaryFixture: TopicSummary = {
     embedding_input: 0.0001,
     total: 0.0011,
   },
-  processedAt: "2026-09-16T00:01:00.000Z",
+  createdAt: "2026-09-16T00:01:00.000Z",
   metadata: {},
 };
 
@@ -159,15 +192,16 @@ const assignmentFixture: TopicAssignment = {
   environment: summaryFixture.environment,
   traceName: summaryFixture.traceName,
   unitStartTime: summaryFixture.unitStartTime,
-  summaryProcessedAt: summaryFixture.processedAt,
+  summaryProcessedAt: summaryFixture.createdAt,
   coordinates: null,
   runId: "published-run",
+  ruleId: "rule-a",
   topicId: null,
   topicVersionId: null,
   distance: null,
   runnerUpDistance: null,
   origin: "online",
-  assignedAt: "2026-09-17T01:00:00.000Z",
+  createdAt: "2026-09-17T01:00:00.000Z",
 };
 
 const timeRange = {
@@ -176,11 +210,11 @@ const timeRange = {
 };
 
 describe("Topics clustering capacity", () => {
-  const { unitStartTime, processedAt, metadata, ...summary } = summaryFixture;
+  const { unitStartTime, createdAt, metadata, ...summary } = summaryFixture;
   const row = {
     ...summary,
     unitStartTimeMs: String(Date.parse(unitStartTime)),
-    processedAtMs: String(Date.parse(processedAt)),
+    createdAtMs: String(Date.parse(createdAt)),
     metadataJson: JSON.stringify(metadata),
   };
   const embedding = {
@@ -229,7 +263,8 @@ describe("Topics clustering capacity", () => {
     expect(counts.query).toMatch(
       /ORDER BY cityHash64\(trace_id, \{cohortSeed:String\}\), trace_id\s+LIMIT \{cohortLimit:UInt64\} BY facet_id, facet_version/,
     );
-    expect(counts.query).not.toContain("Array(String)} AND trace_id");
+    expect(counts.query).not.toContain("cohortTraceIds");
+    expect(counts.params).not.toHaveProperty("cohortTraceIds");
     expect(counts.params).toMatchObject({
       envFilter: "production",
       cohortSeed: "analysis-seed",
@@ -255,9 +290,11 @@ describe("Topics clustering capacity", () => {
       yield row;
       yield { ...row, traceId: "trace-b" };
     });
+    // A fit holds each vector as float32.
+    const embedding = Float32Array.from(summaryFixture.embedding);
     expect(await getTopicClusteringSummaries(...args, limits)).toEqual([
-      summaryFixture,
-      { ...summaryFixture, traceId: "trace-b" },
+      { ...summaryFixture, embedding },
+      { ...summaryFixture, traceId: "trace-b", embedding },
     ]);
     const { query, params, clickhouseSettings } =
       mocks.queryStream.mock.calls[0][0];
@@ -339,7 +376,6 @@ it("bounds Topics payload reads by their storage timestamp", async () => {
     embeddingDimensions: 256,
   };
   const reads = [
-    () => getTopicDefinitions("project-a", ["topic-a"], timeRange),
     () => getLatestFacetSummaries("project-a", "facet-a", undefined, timeRange),
     () =>
       getTopicClusteringSummaries(
@@ -369,15 +405,14 @@ it("bounds Topics payload reads by their storage timestamp", async () => {
         timeRange,
       ),
   ];
-  for (const [index, read] of reads.entries()) {
+  for (const read of reads) {
     mocks.query.mockClear();
     mocks.queryStream.mockClear();
     await read();
     const [{ query, params }] =
       mocks.queryStream.mock.calls[0] ?? mocks.query.mock.calls[0];
-    const column = index === 0 ? "created_at" : "unit_start_time";
-    expect(query).toContain(`${column} >= {from:DateTime64(3)}`);
-    expect(query).toContain(`${column} < {to:DateTime64(3)}`);
+    expect(query).toContain("unit_start_time >= {from:DateTime64(3, 'UTC')}");
+    expect(query).toContain("unit_start_time < {to:DateTime64(3, 'UTC')}");
     expect(params).toMatchObject({
       from: timeRange.from.toISOString(),
       to: timeRange.to.toISOString(),
@@ -392,7 +427,7 @@ describe("Topics definition storage", () => {
     projectId: "project-a",
     createdByRunId: "run-a",
     createdAt: "2026-09-16T00:00:00.000Z",
-    tags: ["billing"],
+    labels: ["billing"],
     name: "Billing",
     description: "Invoice requests",
     centroid: [0.123456789012345, 1],
@@ -456,19 +491,28 @@ describe("Topics definition storage", () => {
   it("bounds exact definition lookups and scopes every batch to its project", async () => {
     const ids = Array.from({ length: 1001 }, (_, index) => `topic-${index}`);
     await getTopicDefinitions("project-a", [...ids, ids[0]], timeRange);
-    expect(
-      mocks.query.mock.calls.map(([query]) => query.params.ids.length),
-    ).toEqual([1000, 1]);
-    expect(
-      mocks.query.mock.calls.flatMap(([query]) => query.params.ids),
-    ).toEqual(ids);
+    const batches = mocks.query.mock.calls.map(([query]) =>
+      Object.values(query.params).find(Array.isArray),
+    );
+    expect(batches.map((batch) => batch?.length)).toEqual([1000, 1]);
+    expect(batches.flat()).toEqual(ids);
     expect(
       mocks.query.mock.calls.every(
         ([query]) =>
-          query.params.projectId === "project-a" &&
-          query.query.includes("project_id = {projectId:String}"),
+          query.params.p1 === "project-a" &&
+          query.query.includes("t.project_id = {p1:String}"),
       ),
     ).toBe(true);
+  });
+
+  it("retains known naming prices at the stored precision, including zero", () => {
+    expect(
+      normalizeTopicDefinitionCosts({
+        naming_input: 0,
+        naming_output: 0.0000000000015,
+        total: 1_000_000,
+      }),
+    ).toEqual({ naming_input: 0, naming_output: 0.000000000002 });
   });
 
   it("rejects invalid classifier values before sending any definitions", async () => {
@@ -669,7 +713,9 @@ describe("Topics summary storage", () => {
         project_id: "project-a",
         trace_id: identity.traceId ?? "",
         session_id: identity.sessionId ?? "",
-        trigger_type: "manual_poc",
+        trigger_type: "rule",
+        rule_ids: ["rule-a"],
+        execution_id: "",
         environment: summary.environment,
         trace_name: identity.traceId ? summary.traceName : "",
         provided_usage_details: summary.providedUsageDetails,
@@ -690,7 +736,7 @@ describe("Topics summary storage", () => {
         sessionId: identity.sessionId ?? "",
         traceName: inserted.trace_name,
         unitStartTimeMs: Date.parse(summary.unitStartTime).toString(),
-        processedAtMs: Date.parse(summary.processedAt).toString(),
+        createdAtMs: Date.parse(inserted.created_at).toString(),
         providedUsageDetails: clickhouseNumberMap(summary.providedUsageDetails),
         usageDetails: clickhouseNumberMap(summary.usageDetails),
         providedCostDetails: clickhouseNumberMap(summary.providedCostDetails),
@@ -712,7 +758,13 @@ describe("Topics summary storage", () => {
           timeRange,
           { maxRows: 2, maxBytes: 100_000 },
         ),
-      ).toEqual([{ ...summary, traceName: inserted.trace_name }]);
+      ).toEqual([
+        {
+          ...summary,
+          traceName: inserted.trace_name,
+          embedding: Float32Array.from(summary.embedding),
+        },
+      ]);
     },
   );
 });
@@ -768,8 +820,8 @@ describe("Topics classifications", () => {
     ).toEqual(rows.map((row) => row.traceId));
     expect(mocks.insert.mock.calls[0][0].values[0]).toMatchObject({
       clustering_run_id: "published-run",
-      topic_id: "topic-a",
-      topic_version_id: "topic-v1",
+      topic_stable_id: "topic-a",
+      topic_id: "topic-v1",
     });
     for (const invalid of [
       { topicId: "topic-a" },
@@ -796,9 +848,10 @@ describe("Topics classifications", () => {
         environment: row.environment,
         trace_name: row.traceId ? row.traceName : "",
         clustering_run_id: "published-run",
+        topic_stable_id: "",
         topic_id: "",
-        topic_version_id: "",
         summary_processed_at: row.summaryProcessedAt,
+        created_at: row.createdAt,
         coordinates: [],
       });
       mocks.query.mockResolvedValue([
@@ -812,7 +865,7 @@ describe("Topics classifications", () => {
           coordinates: [],
           unitStartTimeMs: Date.parse(row.unitStartTime).toString(),
           summaryProcessedAtMs: Date.parse(row.summaryProcessedAt).toString(),
-          assignedAtMs: Date.parse(row.assignedAt).toString(),
+          createdAtMs: Date.parse(row.createdAt).toString(),
         },
       ]);
       expect(
@@ -836,7 +889,7 @@ describe("Topics classifications", () => {
         "AND clustering_run_id IN {publishedRunIds:Array(String)}",
       );
       expect(query).toContain(
-        "ORDER BY facet_version DESC, assigned_at DESC, origin DESC",
+        "ORDER BY facet_version DESC, created_at DESC, origin DESC",
       );
       expect(query).toContain(
         "LIMIT 1 BY project_id, facet_id, clustering_run_id, trace_id, if(trace_id = '', session_id, '')",

@@ -2,8 +2,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
 
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Form } from "@/src/components/design-system/Form/Form";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 
 import { CouponCodeSchema } from "../utils/coupons";
 import { useCouponRedemption } from "./useCouponRedemption";
@@ -50,14 +51,12 @@ export function CouponRedemptionForm({
 
   if (redemption.isSubmitted) {
     return (
-      <Alert variant="info">
-        <Alert.Title>Coupon submitted</Alert.Title>
-        <Alert.Description>
-          <span className="ph-no-capture">
-            {`We received your coupon for ${orgName}. We'll email you at ${submitterEmail} once it has been reviewed.`}
-          </span>
-        </Alert.Description>
-      </Alert>
+      <Banner variant="info" title="Coupon submitted">
+        <span className="ph-no-capture">
+          {`We received your coupon for ${orgName}. We'll email you at ${submitterEmail} once it has been reviewed.`}
+        </span>{" "}
+        <CreditVisibilityNote />
+      </Banner>
     );
   }
 
@@ -67,7 +66,7 @@ export function CouponRedemptionForm({
       <div className="ph-no-capture flex flex-col gap-3 text-sm">
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
           <dt className="text-muted-foreground">Organization</dt>
-          <dd className="font-medium">{orgName}</dd>
+          <dd className="font-bold">{orgName}</dd>
           <dt className="text-muted-foreground">Langfuse organization ID</dt>
           <dd>{orgId}</dd>
           <dt className="text-muted-foreground">ClickHouse organization ID</dt>
@@ -75,6 +74,9 @@ export function CouponRedemptionForm({
         </dl>
         <p className="text-muted-foreground">
           {`Credits are applied to this organization. To redeem the coupon for a different one, switch organizations in the top left corner. We'll email you at ${submitterEmail} once your coupon has been reviewed.`}
+        </p>
+        <p className="text-muted-foreground">
+          <CreditVisibilityNote />
         </p>
       </div>
       <Form
@@ -114,5 +116,20 @@ export function CouponRedemptionForm({
         />
       </Form>
     </div>
+  );
+}
+
+function CreditVisibilityNote() {
+  return (
+    <>
+      Billing settings currently don&apos;t show redeemed credits or the
+      remaining balance. If you have questions about your credits or see a
+      discrepancy on your Langfuse bill, contact{" "}
+      <InlineButton
+        href="mailto:support@langfuse.com"
+        text="support@langfuse.com"
+      />
+      .
+    </>
   );
 }

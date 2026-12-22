@@ -3,8 +3,8 @@ import { DataTable } from "@/src/components/table/data-table";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { api } from "@/src/utils/api";
-import { formatIntervalSeconds } from "@/src/utils/dates";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { useQueryParams, withDefault, NumberParam } from "use-query-params";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
@@ -19,11 +19,8 @@ import {
 import { ListTree } from "@langfuse/icons";
 import { scoreFilters } from "@/src/features/scores/lib/scoreColumns";
 import { useScoreColumns } from "@/src/features/scores/hooks/useScoreColumns";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import {
-  DatasetItemIOCell,
-  TraceObservationIOCell,
-} from "@/src/features/datasets/components/DatasetIOCells";
+import { DatasetItemIOCell } from "@/src/features/datasets/components/DatasetItemIOCell";
+import { TraceObservationIOCell } from "@/src/features/datasets/components/TraceObservationIOCell";
 import { datasetRunItemsTableColsWithOptions } from "@langfuse/shared";
 import { convertRunItemToItemsByRunUiTableRow } from "@/src/features/datasets/lib/convertRunItemDataToUiTableRow";
 import { type DatasetRunItemByRunRowData } from "@/src/features/datasets/lib/types";
@@ -184,7 +181,7 @@ export function DatasetRunItemsByRunTable(props: {
       header: "Cost",
       size: 60,
       enableHiding: true,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
     }),
     {
       accessorKey: "scores",
@@ -193,7 +190,9 @@ export function DatasetRunItemsByRunTable(props: {
       enableHiding: true,
       defaultHidden: true,
       cell: () => {
-        return isColumnLoading ? <Skeleton className="h-3 w-1/2" /> : null;
+        return isColumnLoading ? (
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
+        ) : null;
       },
       columns: scoreColumns,
     },

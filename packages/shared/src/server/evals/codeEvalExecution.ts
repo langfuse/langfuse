@@ -27,9 +27,24 @@ import {
 import { z } from "zod";
 import type { ExtractedVariable } from "./extractObservationVariables";
 import { toolCallForEvalSchema } from "../../features/evals/observationForEval";
+import { TRANSCRIPT_EVAL_COLUMN } from "../../features/evals/traceTranscriptEval";
+import type { CodeEvalThread } from "../transcript/eval-threads";
 
 const INTERNAL_CODE_EVAL_ERROR_MESSAGE = "An internal error occurred";
 const INTERNAL_CODE_EVAL_ERROR_CODE = "INTERNAL_ERROR" as const;
+
+// Python runners deployed before a target type have no field for it on ctx,
+// and those deployed before trace targets have no target_type either.
+const OLD_PYTHON_RUNNER_MISSING_ATTRIBUTE =
+  /^AttributeError: 'EvaluationContext' object has no attribute '(\w+)'( \(line \d+\))?$/;
+
+function isOldPythonRunnerError(
+  targetType: "trace" | "session",
+  message: string,
+) {
+  const attribute = OLD_PYTHON_RUNNER_MISSING_ATTRIBUTE.exec(message)?.[1];
+  return attribute === targetType || attribute === "target_type";
+}
 
 const INTERNAL_CODE_EVAL_ERROR_CODES = new Set<CodeEvalDispatcherErrorCode>([
   CodeEvalDispatcherErrorCodes.LAMBDA_CONCURRENCY_LIMIT,
@@ -43,7 +58,7 @@ const USER_VISIBLE_CODE_EVAL_ERROR_MESSAGE_BY_CODE: Partial<
   Record<CodeEvalDispatcherErrorCode, string>
 > = {
   [CodeEvalDispatcherErrorCodes.INVALID_RESULT]: withCodeEvalDocs(
-    "The evaluator returned an invalid result. Return { scores: [...] } with at least one score. Each score requires a name, dataType, and value; dataType must match the value type.",
+    "The evaluator returned an invalid result. Return { scores: [...] }. Each score requires a name, dataType, and value; dataType must match the value type.",
   ),
   [CodeEvalDispatcherErrorCodes.TIMEOUT]: withCodeEvalDocs(
     "Evaluator timed out. Code-based evaluators must complete within the configured runtime limit. Long executions can be caused by network calls, which are forbidden and may never complete. Remove network calls, optimize your evaluator code, and try again.",
@@ -111,12 +126,30 @@ type CodeBasedEvaluationDispatchResult =
     };
 
 function buildCodeEvalPayload(params: {
+  targetType: CodeEvalPayload["targetType"];
   extractedVariables: ExtractedVariable[];
   hasExperimentContext: boolean;
 }): CodeEvalPayload {
   const byName = new Map(
     params.extractedVariables.map((v) => [v.var, v.value]),
   );
+  // Transcript extraction already projects each message to { role, parts }.
+  if (params.targetType === "trace") {
+    return {
+      targetType: "trace",
+      trace: {
+        threads: byName.get(TRANSCRIPT_EVAL_COLUMN) as CodeEvalThread[],
+      },
+    };
+  }
+  if (params.targetType === "session") {
+    return {
+      targetType: "session",
+      session: {
+        threads: byName.get(TRANSCRIPT_EVAL_COLUMN) as CodeEvalThread[],
+      },
+    };
+  }
   // Extraction zips tool calls into named objects (extractObservationVariables).
   // Configs saved before "toolCalls" entered the code eval mapping extract
   // nothing for it, so those evaluators see empty arrays. Parse rather than
@@ -133,22 +166,24 @@ function buildCodeEvalPayload(params: {
     );
   }
   const toolCalls = parsedToolCalls.success ? parsedToolCalls.data : [];
-  const payload: CodeEvalPayload = {
+  return {
+    targetType: "observation",
     observation: {
       input: byName.get("input") ?? null,
       output: byName.get("output") ?? null,
       metadata: byName.get("metadata") ?? null,
       toolCalls,
     },
+    ...(params.hasExperimentContext
+      ? {
+          experiment: {
+            itemExpectedOutput:
+              byName.get("experimentItemExpectedOutput") ?? null,
+            itemMetadata: byName.get("experimentItemMetadata") ?? null,
+          },
+        }
+      : {}),
   };
-  if (params.hasExperimentContext) {
-    payload.experiment = {
-      itemExpectedOutput: byName.get("experimentItemExpectedOutput") ?? null,
-      itemMetadata: byName.get("experimentItemMetadata") ?? null,
-    };
-  }
-
-  return payload;
 }
 
 function getCodeEvalErrorDetails(error: unknown): {
@@ -219,6 +254,7 @@ export async function runCodeBasedEvaluationDispatch(params: {
     sourceCode: string;
     sourceCodeLanguage: CodeEvalRuntimeLanguage;
   };
+  targetType: CodeEvalPayload["targetType"];
   extractedVariables: ExtractedVariable[];
   hasExperimentContext?: boolean;
   traceName: string;
@@ -227,6 +263,7 @@ export async function runCodeBasedEvaluationDispatch(params: {
   writeTrace?: InternalTraceWriter;
 }): Promise<CodeBasedEvaluationDispatchResult> {
   const payload = buildCodeEvalPayload({
+    targetType: params.targetType,
     extractedVariables: params.extractedVariables,
     hasExperimentContext: params.hasExperimentContext ?? false,
   });
@@ -271,6 +308,14 @@ export async function runCodeBasedEvaluationDispatch(params: {
   } catch (error) {
     const errorDetails = getCodeEvalErrorDetails(error);
     const visibleError = getCodeEvalUserVisibleError(error);
+    if (
+      params.version.sourceCodeLanguage === "PYTHON" &&
+      (params.targetType === "trace" || params.targetType === "session") &&
+      visibleError.code === CodeEvalDispatcherErrorCodes.USER_CODE_ERROR &&
+      isOldPythonRunnerError(params.targetType, visibleError.message)
+    ) {
+      visibleError.message = `This code evaluator runtime does not support ${params.targetType} evaluators. Update the code eval runners.`;
+    }
     const traceError = {
       name: errorDetails.name,
       code: visibleError.code,

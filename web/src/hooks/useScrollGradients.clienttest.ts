@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { useScrollGradients } from "./useScrollGradients";
+import { useScrollGradients } from "./useScrollGradients.pure";
 
 class Observer {
   observe() {}

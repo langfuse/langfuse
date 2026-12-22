@@ -1,21 +1,18 @@
-import { useStore } from "zustand";
-
 import { TestRunButton } from "@/src/features/evals/v2/components/Evaluators/Testing/components/TestRunButton/TestRunButton";
 import { useEvaluatorTestAvailability } from "@/src/features/evals/v2/hooks/useEvaluatorTestAvailability";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 export function TestRunCard({
   projectId,
-  store,
-  hasValidModel,
+  timeRange,
   onRunTest,
 }: {
   projectId: string;
-  store: EvaluatorSetupStore;
-  hasValidModel: boolean;
+  timeRange: AbsoluteTimeRange | null;
   onRunTest: () => void;
 }) {
-  const selectedSampleLabel = useStore(store, (state) => {
+  const selectedSampleLabel = useEvaluatorSetupStore((state) => {
     const observation = state.selectedObservation;
     return observation
       ? (observation.name ?? observation.traceName ?? observation.id)
@@ -23,8 +20,7 @@ export function TestRunCard({
   });
   const disabledReason = useEvaluatorTestAvailability({
     projectId,
-    store,
-    hasValidModel,
+    timeRange,
   });
 
   return (

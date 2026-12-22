@@ -123,32 +123,6 @@ SELECT
     byteSize(*) AS total_size
 FROM traces;
 
--- Kept around until go-live of topics.
--- MV: topic_facet_summaries -> billable_events, one row per summary write.
--- A summary is one facet version over a trace or a session. Facet ids only
--- allow [a-zA-Z0-9_-] and trace ids are client-chosen, so event_id is
--- '<facet_id>:<facet_version>:<length(trace_id)>:<trace_id>:<session_id>',
--- with session_id only for session summaries, as in the table's sorting key.
--- insufficient_input rows never reach the model, so they are not usage.
--- event_bytes stays 0 until summaries record their transcript size.
-CREATE MATERIALIZED VIEW IF NOT EXISTS billable_events_topic_facet_summaries_mv
-TO billable_events AS
-SELECT
-    now() AS ingested_at,
-    project_id,
-    'topic_facet_summary' AS event_type,
-    concat(
-        facet_id, ':', toString(facet_version), ':',
-        toString(length(trace_id)), ':', trace_id, ':',
-        if(trace_id = '', session_id, '')
-    ) AS event_id,
-    unit_start_time AS event_time,
-    toUInt64(0) AS event_bytes,
-    environment
-FROM topic_facet_summaries
-WHERE processing_state != 'insufficient_input'
-  AND processed_at >= now() - INTERVAL 48 HOUR;
-
 -- PROD ROLLOUT: unlike analytics_scores (managed via numbered migrations),
 -- this view is NOT migration-managed because it is a Cloud-only diagnostic
 -- over events_core. Any change here must be applied manually as DROP VIEW IF
@@ -190,7 +164,14 @@ SELECT
   sumMap(map(if(scope_name = '', '-', concat(scope_name, '-', scope_version)), toUInt64(1))) AS count_scopes,
   sumMap(map(if(telemetry_sdk_language = '', '-', telemetry_sdk_language), toUInt64(1))) AS count_telemetry_sdk_languages,
   sumMap(map(if(telemetry_sdk_name = '', '-', concat(telemetry_sdk_language, '-', telemetry_sdk_name, '-', telemetry_sdk_version)), toUInt64(1))) AS count_sdk_telemetry_sdks,
-  sumMap(map(concat(if(ingestion_sdk_name = '', 'unknown', ingestion_sdk_name), '@', if(ingestion_sdk_version = '', 'unknown', ingestion_sdk_version)), toUInt64(1))) AS ingested_sdks
+  sumMap(map(concat(if(ingestion_sdk_name = '', 'unknown', ingestion_sdk_name), '@', if(ingestion_sdk_version = '', 'unknown', ingestion_sdk_version)), toUInt64(1))) AS ingested_sdks,
+  uniqIf(release, release != '') AS count_releases,
+  uniqIf(version, version != '') AS count_versions,
+  -- Distinct skill names per project and hour. Managed skills are those resolved to a skill stored in the project.
+  uniqArray(arrayMap(s -> s.skillName, skills_available)) AS count_skills_available,
+  uniqArray(arrayMap(s -> s.skillName, arrayFilter(s -> s.langfuseSkillId IS NOT NULL, skills_available))) AS count_langfuse_managed_skills_available,
+  uniqArray(arrayMap(s -> s.skillName, skills_resource_loaded)) AS count_skills_loaded,
+  uniqArray(arrayMap(s -> s.skillName, arrayFilter(s -> s.langfuseSkillId IS NOT NULL, skills_resource_loaded))) AS count_langfuse_managed_skills_loaded
 FROM events_core
 WHERE toStartOfHour(start_time) <= toStartOfHour(subtractHours(now(), 1))
 GROUP BY project_id, hour;

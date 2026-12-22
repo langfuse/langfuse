@@ -22,7 +22,8 @@ engine:
   # blocks (inference uses the API proxy); skip it so allowlisted fetches work.
   args: ["--settings", '{"skipWebFetchPreflight":true}']
   env:
-    ANTHROPIC_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+    ANTHROPIC_BASE_URL: https://gateway.cloud.langfuse.com/anthropic
+    ANTHROPIC_API_KEY: ${{ secrets.LANGFUSE_AI_GATEWAY_KEY }}
 
 timeout-minutes: 30
 # Detection gets 20 minutes instead of gh-aw's 10-minute default.
@@ -39,6 +40,7 @@ network:
     - github
     - node
     - "docs.aws.amazon.com"
+    - "gateway.cloud.langfuse.com"
 
 tools:
   github:
@@ -50,6 +52,9 @@ tools:
   edit:
 
 safe-outputs:
+  github-app:
+    client-id: ${{ vars.PR_AUTOMATION_APP_CLIENT_ID }}
+    private-key: ${{ secrets.PR_AUTOMATION_APP_PRIVATE_KEY }}
   create-pull-request:
     title-prefix: "chore(ai-gateway): "
     base-branch: main
@@ -59,8 +64,6 @@ safe-outputs:
     allowed-files:
       - web/src/features/ai-gateway/constants/bedrockModelApiFormats.ts
     if-no-changes: ignore
-    # Trigger CI with a maintainer token after the bot creates the PR.
-    github-token-for-extra-empty-commit: ${{ secrets.GH_ACCESS_TOKEN }}
   create-issue:
     title-prefix: "Bedrock model API formats: "
     assignees: [wochinge]

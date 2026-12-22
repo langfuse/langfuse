@@ -1,3 +1,4 @@
+import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 import { UiColumnMappings } from "../../tableDefinitions/types";
 import { EvalExecutionMetadataKey } from "../../features/evals/evalExecutionMetadata";
 import { tokenCountFilterClickhouseType } from "./tokenCountFilterType";
@@ -154,16 +155,20 @@ export const tracesTableUiColumnDefinitions: UiColumnMappings = [
     uiTableName: "Input Tokens",
     uiTableId: "inputTokens",
     clickhouseTableName: "observations",
-    clickhouseSelect:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, o.usage_details)))",
+    clickhouseSelect: sumMapValuesWhereKeyContainsSql(
+      "o.usage_details",
+      "input",
+    ),
     clickhouseTypeOverwrite: tokenCountFilterClickhouseType,
   },
   {
     uiTableName: "Output Tokens",
     uiTableId: "outputTokens",
     clickhouseTableName: "observations",
-    clickhouseSelect:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, o.usage_details)))",
+    clickhouseSelect: sumMapValuesWhereKeyContainsSql(
+      "o.usage_details",
+      "output",
+    ),
     clickhouseTypeOverwrite: tokenCountFilterClickhouseType,
   },
   {
@@ -221,15 +226,19 @@ export const tracesTableUiColumnDefinitions: UiColumnMappings = [
     uiTableName: "Input Cost ($)",
     uiTableId: "inputCost",
     clickhouseTableName: "observations",
-    clickhouseSelect:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, o.cost_details)))",
+    clickhouseSelect: sumMapValuesWhereKeyContainsSql(
+      "o.cost_details",
+      "input",
+    ),
   },
   {
     uiTableName: "Output Cost ($)",
     uiTableId: "outputCost",
     clickhouseTableName: "observations",
-    clickhouseSelect:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, o.cost_details)))",
+    clickhouseSelect: sumMapValuesWhereKeyContainsSql(
+      "o.cost_details",
+      "output",
+    ),
   },
   {
     uiTableName: "Total Cost ($)",

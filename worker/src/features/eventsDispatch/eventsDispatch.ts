@@ -3,15 +3,15 @@ import pLimit from "p-limit";
 import type { z } from "zod";
 import {
   assembleTranscriptContext,
-  createTraceTranscriptStorage,
+  createTranscriptStorage,
   getCurrentSpan,
   getEventsDispatchEventStream,
+  getTranscriptMaxCharacters,
   instrumentAsync,
   isInternalEvalEnvironment,
   logger,
   orderObservations,
   recordIncrement,
-  TRACE_TRANSCRIPT_MAX_CHARACTERS,
   traceException,
   type EventsDispatchEventSchema,
 } from "@langfuse/shared/src/server";
@@ -40,7 +40,10 @@ type DispatchTrace = z.infer<
 type ConsumerJobs = Awaited<ReturnType<typeof routeRules>>["jobs"];
 type TraceOutcome =
   | { outcome: "enqueued" | "too_large" | "missing" }
-  | { outcome: "skipped"; reason: "no_rules" | "internal_environment" }
+  | {
+      outcome: "skipped";
+      reason: "no_rules" | "internal_environment" | "no_transcript";
+    }
   | {
       outcome: "failed";
       reason: string;
@@ -65,7 +68,7 @@ const READ_MAX_BLOCK_SIZE = 512;
 const MAX_PENDING_BYTES = 100 * 1024 * 1024;
 const UPLOAD_CONCURRENCY = 20;
 
-const inputStorage = createTraceTranscriptStorage();
+const inputStorage = createTranscriptStorage();
 
 /**
  * Routes each trace's recorded rules to consumers. Traces without any end here,
@@ -158,6 +161,7 @@ function dispatchTrace(
       await new Promise((resolve) => setImmediate(resolve));
       const reference = { projectId, traceId, revision };
       let stored;
+      let dispatched;
       try {
         const traceTimestamp = new Date(
           Math.min(...observations.map((row) => row.startTime.getTime())),
@@ -165,6 +169,11 @@ function dispatchTrace(
         const context = assembleTranscriptContext(
           orderObservations(observations),
         );
+        dispatched = context
+          ? jobs
+          : jobs.filter(({ consumer }) => consumer.enqueueWhenTranscriptNull);
+        if (dispatched.length === 0)
+          return finish({ outcome: "skipped", reason: "no_transcript" });
         stored = await inputStorage.put(reference, {
           transcript: context?.transcript ?? null,
           executionIssues: context?.executionIssues ?? [],
@@ -189,18 +198,19 @@ function dispatchTrace(
         stored.jsonLength,
       );
       if (stored.outcome === "too_large") {
-        traceException(
-          new Error(
-            `Transcript exceeds ${TRACE_TRANSCRIPT_MAX_CHARACTERS} characters`,
-          ),
-          span,
-        );
+        logger.warn("Events dispatch skipped oversized trace transcript", {
+          projectId,
+          traceId,
+          revision,
+          transcriptJsonCharacters: stored.jsonLength,
+          maxTranscriptCharacters: getTranscriptMaxCharacters(),
+        });
         return finish({ outcome: "too_large" });
       }
 
       const failedRuleIds: string[] = [];
       await Promise.all(
-        jobs.map(({ consumer, ruleIds }) =>
+        dispatched.map(({ consumer, ruleIds }) =>
           consumer
             .enqueue(reference, ruleIds, {
               transcriptS3Path: stored.key,

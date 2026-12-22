@@ -13,23 +13,41 @@ import {
   parseChartTimestamp,
   prepareTimeAxis,
 } from "@/src/features/widgets/chart-library/prepareTimeAxis";
+import { prepareDenseSeries } from "@/src/features/widgets/chart-library/prepareDenseSeries";
 import { prepareVisibleSeries } from "@/src/features/widgets/chart-library/prepareVisibleSeries";
-import { seriesFillColor } from "@/src/features/widgets/chart-library/seriesColors";
-import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
+import {
+  seriesColor,
+  seriesFillColor,
+} from "@/src/features/widgets/chart-library/seriesColors";
+import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
+
+/** A bucket's instant, so differently formatted timestamps match; the raw value when it is not a timestamp. */
+const bucketId = (time: string | undefined) =>
+  String(parseChartTimestamp(time)?.getTime() ?? time);
 
 export function useVerticalBarChartTimeSeries({
   data,
   config,
+  line,
   metricFormatter = formatMetric,
   legendPosition = "auto",
   legendSummary = "none",
   legendInteraction = "highlight",
   maxVisibleSeries,
   sync,
+  missingValue = "gap",
   hideXAxisLabels = false,
 }: ChartProps) {
-  const groupedData = useMemo(() => groupDataByTimeDimension(data), [data]);
   const dimensions = useMemo(() => getUniqueDimensions(data), [data]);
+  const groupedData = useMemo(
+    () =>
+      prepareDenseSeries(
+        groupDataByTimeDimension(data),
+        dimensions,
+        missingValue,
+      ),
+    [data, dimensions, missingValue],
+  );
   const visibleSeries = useMemo(
     () => prepareVisibleSeries(data, dimensions),
     [data, dimensions],
@@ -70,10 +88,33 @@ export function useVerticalBarChartTimeSeries({
         label:
           getPlainTextFromReactNode(config?.[dimension]?.label ?? dimension) ??
           dimension,
-        color: seriesFillColor(index),
+        color: config?.[dimension]?.color || seriesFillColor(index),
       })),
     [visibleSeries, config],
   );
+  const chartLine = useMemo(() => {
+    if (!line) return undefined;
+    const points = new Map<string, number | null>();
+    for (const point of line.data) {
+      // A bucket marker (no metric, no dimension) is not a line point.
+      if (point.metric === null && !point.dimension) continue;
+      points.set(
+        bucketId(point.time_dimension),
+        typeof point.metric === "number" ? point.metric : null,
+      );
+    }
+    const missing = missingValue === "zero" ? 0 : null;
+    return {
+      label: line.label,
+      color: line.color ?? seriesColor(1),
+      values: Object.fromEntries(
+        chartData.map(({ key }) => {
+          const point = points.get(bucketId(key));
+          return [key, point === undefined ? missing : point];
+        }),
+      ),
+    };
+  }, [line, chartData, missingValue]);
   const chartLegend = useMemo<LineChartLegend>(() => {
     if (legendPosition === "none") return { visibility: "hidden" };
     if (legendInteraction === "toggle") {
@@ -95,6 +136,7 @@ export function useVerticalBarChartTimeSeries({
     data: chartData,
     series: chartSeries,
     legend: chartLegend,
+    ...(chartLine && { line: chartLine }),
     valueFormatter: formatValue,
     tickFormatter: (key) => timeAxis.formatTick(key),
     categoryXAxisLabels: timeAxis.mode === "category",
@@ -118,6 +160,8 @@ export function useVerticalBarChartTimeSeries({
             ),
         }
       : undefined,
+    onTimeRangeSelect: sync?.onTimeRangeSelect,
+    timeRangeSync: sync?.timeRangeSync,
   } satisfies ComponentProps<typeof StackedBarChart>;
   return {
     visualization: {

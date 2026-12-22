@@ -3,7 +3,7 @@ import { prisma, Role } from "@langfuse/shared/src/db";
 import { logger, traceException } from "@langfuse/shared/src/server";
 
 import { env } from "@/src/env.mjs";
-import { getOrganizationPlanServerSide } from "@/src/features/entitlements/server/getPlan";
+import { getSfdcResolvedPlan } from "./getSfdcResolvedPlan";
 import { deriveLeadSourceFromMemberships } from "./leadSource";
 import { getSfdcService, toSfdcPlan, type SfdcService } from "./sfdcService";
 
@@ -34,6 +34,13 @@ const SFDC_LIVE_SYNC_STARTED_AT = new Date("2026-07-01T00:00:00Z");
  * push: the override wins plan resolution on both sides of the comparison,
  * so their resolved plan cannot change here — sales owns those SFDC records.
  *
+ * When the updated config carries a ClickHouse control-plane org id, the
+ * push includes it as `clickhouseOrgId`. Stripe and unpaid orgs omit the
+ * key, so Salesforce leaves an existing billing-org link untouched. A
+ * downgrade does not clear the link: cancellation keeps the id, and the
+ * next plan change sends it again. A new id pushes even when the plan stays:
+ * an org moved from Stripe keeps its plan and gains the link at the switch.
+ *
  * When an org created before the live sync leaves Hobby, its current members
  * are linked as well, since neither the live sync nor the backfill may ever
  * have linked them. That re-link runs in the background once the account
@@ -51,7 +58,7 @@ export async function syncOrgPlanChangeToSfdc(args: {
 }): Promise<void> {
   const { orgBeforeUpdate, updatedCloudConfig, billingCycleAnchor } = args;
 
-  const planBefore = getOrganizationPlanServerSide(
+  const planBefore = getSfdcResolvedPlan(
     orgBeforeUpdate.cloudConfig ?? undefined,
   );
   const parsedUpdated = CloudConfigSchema.safeParse(updatedCloudConfig);
@@ -64,8 +71,14 @@ export async function syncOrgPlanChangeToSfdc(args: {
     );
     return;
   }
-  const planAfter = getOrganizationPlanServerSide(parsedUpdated.data);
-  if (planBefore === planAfter) return;
+  const planAfter = getSfdcResolvedPlan(parsedUpdated.data);
+  const clickhouseOrgId = parsedUpdated.data.clickhouse?.organizationId;
+  if (
+    planBefore === planAfter &&
+    clickhouseOrgId === orgBeforeUpdate.cloudConfig?.clickhouse?.organizationId
+  ) {
+    return;
+  }
 
   const sfdcPlan = toSfdcPlan(planAfter);
   if (!sfdcPlan) return; // non-cloud plan — cannot happen on Cloud
@@ -80,6 +93,9 @@ export async function syncOrgPlanChangeToSfdc(args: {
     plan: sfdcPlan,
     convertedToPaidAt:
       planAfter !== "cloud:hobby" ? billingCycleAnchor : undefined,
+    // Present once checkout has stored a ClickHouse org. Absent for Stripe
+    // and unpaid orgs, which must not send the key.
+    clickhouseOrgId,
   });
 
   // Member bridges need the Account, so they wait for its 2xx. Not awaited:

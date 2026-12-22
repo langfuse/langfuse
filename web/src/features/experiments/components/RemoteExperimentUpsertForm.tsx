@@ -32,7 +32,6 @@ import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
 import { type Prisma, WebhookProtectedHeaders } from "@langfuse/shared";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { getFormattedPayload } from "@/src/features/experiments/utils/format";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 
@@ -58,7 +57,6 @@ export const RemoteExperimentUpsertForm = ({
   datasetId,
   existingRemoteExperiment,
   setShowRemoteExperimentUpsertForm,
-  onBack,
 }: {
   projectId: string;
   datasetId: string;
@@ -70,7 +68,6 @@ export const RemoteExperimentUpsertForm = ({
     displayHeaders?: Record<string, { secret: boolean; value: string }>;
   } | null;
   setShowRemoteExperimentUpsertForm: (show: boolean) => void;
-  onBack?: () => void;
 }) => {
   const dataset = api.datasets.byId.useQuery({
     projectId,
@@ -213,7 +210,7 @@ export const RemoteExperimentUpsertForm = ({
   };
 
   if (dataset.isPending) {
-    return <Skeleton className="h-48 w-full" />;
+    return <div className="bg-skeleton h-48 w-full rounded-md" />;
   }
 
   if (oneTimeSecret) {
@@ -248,13 +245,7 @@ export const RemoteExperimentUpsertForm = ({
       <DialogHeader>
         <Button
           variant="ghost"
-          onClick={() => {
-            if (onBack) {
-              onBack();
-            } else {
-              setShowRemoteExperimentUpsertForm(false);
-            }
-          }}
+          onClick={() => setShowRemoteExperimentUpsertForm(false)}
           className="inline-block self-start"
         >
           ← Back

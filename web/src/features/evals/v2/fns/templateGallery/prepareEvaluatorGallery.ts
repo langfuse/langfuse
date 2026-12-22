@@ -9,7 +9,7 @@ import { EVALUATOR_GALLERY_PROJECT_SECTION_KEY } from "@/src/features/evals/v2/c
 const RECOMMENDED_TEMPLATE_ORDER = [
   "topic-decision-model",
   "topic-classifier",
-  "out-of-scope-request",
+  "conversation-signals",
   "quality-criterion",
 ] as const;
 
@@ -26,6 +26,7 @@ export function prepareEvaluatorGallery({
   customTemplateCount,
   hasCustomTemplates = customTemplateCount > 0,
   search,
+  traceEvalsAvailable = false,
 }: {
   customTemplates: CustomEvaluatorTemplate[];
   /** Saved evaluators matching the current search. */
@@ -33,6 +34,7 @@ export function prepareEvaluatorGallery({
   /** Whether the project has any saved evaluators, ignoring the search. */
   hasCustomTemplates?: boolean;
   search: string;
+  traceEvalsAvailable?: boolean;
 }): {
   navigationItems: GalleryNavigationItem[];
   sections: GallerySection[];
@@ -45,7 +47,10 @@ export function prepareEvaluatorGallery({
   const filteredCustom = customTemplates.filter((template) =>
     matches(template.name, template.description),
   );
-  const managedCatalog = managedEvaluatorTemplateService.list({ search });
+  const managedCatalog = managedEvaluatorTemplateService.list({
+    search,
+    includeTraceOnly: traceEvalsAvailable,
+  });
   const managedByCategory = new Map(
     managedCatalog.categories.map((category) => {
       const templatesInCategory = managedCatalog.templates.filter((template) =>
@@ -100,7 +105,7 @@ export function prepareEvaluatorGallery({
   const sections: GallerySection[] = [
     ...managedCatalog.categories.flatMap((category) => {
       const templates = managedByCategory.get(category.key) ?? [];
-      return templates.length
+      return templates.length > 0
         ? [
             {
               key: category.key,

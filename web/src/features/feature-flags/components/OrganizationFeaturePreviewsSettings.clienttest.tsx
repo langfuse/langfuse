@@ -2,7 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 import { OrganizationFeaturePreviewsSettings } from "./OrganizationFeaturePreviewsSettings";
-import { featurePreviewFlags } from "../available-flags";
+import {
+  featurePreviewFlags,
+  isFeaturePreviewAvailable,
+} from "../available-flags";
 import { getFeaturePreviewOptOutFlag } from "../utils";
 import { getOrganizationFeaturePreviewDefaults } from "../fns/getOrganizationFeaturePreviewDefaults";
 
@@ -65,14 +68,6 @@ vi.mock(
   }),
 );
 
-vi.mock("@/src/features/notifications/showErrorToast", () => ({
-  showErrorToast: vi.fn(),
-}));
-
-vi.mock("@/src/features/notifications/showSuccessToast", () => ({
-  showSuccessToast: vi.fn(),
-}));
-
 vi.mock("@/src/components/design-system/Switch/Switch", () => ({
   Switch: ({
     checked,
@@ -131,6 +126,8 @@ vi.mock("@/src/components/ui/alert-dialog", () => ({
 }));
 
 vi.mock("@/src/utils/api", () => ({
+  getTrpcErrorCode: () => undefined,
+  reportTrpcErrorWithoutToast: vi.fn(),
   api: {
     useUtils: () => ({
       organizations: {
@@ -182,7 +179,11 @@ describe("OrganizationFeaturePreviewsSettings", () => {
     });
     // Derived, not hardcoded: the page renders one switch per registered
     // preview, so a new preview must not fail this test.
-    expect(switches).toHaveLength(featurePreviewFlags.length);
+    expect(switches).toHaveLength(
+      featurePreviewFlags.filter((flag) =>
+        isFeaturePreviewAvailable(flag, { v4BetaEnabled: true }),
+      ).length,
+    );
     expect(
       screen.getByRole("checkbox", {
         name: "Toggle Session Timeline organization default",
@@ -253,7 +254,7 @@ describe("OrganizationFeaturePreviewsSettings", () => {
     );
   });
 
-  it("does not capture analytics when a default change fails", () => {
+  it("shows an inline error and does not capture analytics when a default change fails", () => {
     mocks.userFeatureFlags.sessionViewV2 = true;
     mocks.orgDefaults = [getFeaturePreviewOptOutFlag("sessionViewV2")];
     mocks.mutate.mockImplementation(() => {
@@ -268,6 +269,11 @@ describe("OrganizationFeaturePreviewsSettings", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
+    expect(
+      screen
+        .getAllByRole("alert")
+        .some((node) => node.textContent?.includes("denied")),
+    ).toBe(true);
     expect(mocks.capture).not.toHaveBeenCalled();
   });
 });

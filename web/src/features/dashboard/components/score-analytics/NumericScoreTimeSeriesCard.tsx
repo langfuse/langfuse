@@ -12,9 +12,9 @@ import {
   type DashboardDateRangeAggregationOption,
   dashboardDateRangeAggregationSettings,
 } from "@/src/utils/date-range-utils";
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { DataCard } from "@/src/components/design-system/DataCard/DataCard";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { useLineChartTimeSeries } from "@/src/features/widgets/chart-library/useLineChartTimeSeries";
@@ -25,6 +25,7 @@ import {
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import { timeSeriesToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 export function NumericScoreTimeSeriesCard(props: {
   projectId: string;
@@ -44,8 +45,7 @@ export function NumericScoreTimeSeriesCard(props: {
     onActiveKeyChange: (key: string | undefined) => void;
   };
 }) {
-  const scoresQuery: QueryType = {
-    view: "scores-numeric",
+  const scoresQuery = dashboardQuery(props.metricsVersion, "scores-numeric", {
     dimensions: [{ field: "name" }],
     metrics: [{ measure: "value", aggregation: "avg" }],
     filters: [
@@ -79,7 +79,9 @@ export function NumericScoreTimeSeriesCard(props: {
     fromTimestamp: props.fromTimestamp.toISOString(),
     toTimestamp: props.toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
+
+  const [retryCount, setRetryCount] = useState(0);
 
   const scores = useScheduledDashboardExecuteQuery(
     {
@@ -93,6 +95,8 @@ export function NumericScoreTimeSeriesCard(props: {
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${props.schedulerId ?? "home:score-analytics"}:numeric:${props.source}:${props.name}`,
     },
   );
@@ -119,8 +123,9 @@ export function NumericScoreTimeSeriesCard(props: {
     [extractedScores],
   );
   const { shouldWarn, proceed } = useLargeDatasetGuard(points.length, false);
+  const hasFatalError = scores.isError && !scores.data;
   const prepared = useLineChartTimeSeries({
-    data: !scores.isPending && !scores.isError && !shouldWarn ? points : [],
+    data: !scores.isPending && !hasFatalError && !shouldWarn ? points : [],
     syncId: props.syncId,
     sync: props.sync,
     missingValue: "gap",
@@ -139,13 +144,15 @@ export function NumericScoreTimeSeriesCard(props: {
         content={{ type: "loading", progress: { type: "spinner" } }}
       />
     );
-  if (scores.isError)
+  if (hasFatalError)
     return (
       <DataCard
         {...card}
         content={{
           type: "error",
-          message: scores.error ?? "Failed to load scores",
+          title: "Couldn't load scores",
+          message: formatDashboardQueryError(scores.errorCause ?? scores.error),
+          onRetry: () => setRetryCount((c) => c + 1),
         }}
       />
     );

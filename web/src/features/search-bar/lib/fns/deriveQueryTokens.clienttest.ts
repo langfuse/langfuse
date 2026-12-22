@@ -5,12 +5,13 @@ import * as validation from "../validate";
 import { createTokenFacetState } from "./tokenFacet";
 
 describe("deriveQueryTokens", () => {
-  it("keeps complete two-value collections interactive without compacting their source", () => {
+  it("collapses complete two-value sets to the same compact pill as longer lists", () => {
     for (const expression of [
       "name:(alpha OR beta)",
       "-name:(alpha OR beta)",
       "tags:(alpha AND beta)",
       "NOT (name:(alpha OR beta))",
+      "name:alpha,beta",
     ]) {
       const draft = `${expression} level:ERROR`;
       const token = deriveQueryTokens({
@@ -21,15 +22,25 @@ describe("deriveQueryTokens", () => {
         fieldReason: undefined,
         freeTextReason: undefined,
       }).find((candidate) => candidate.raw.includes("alpha"));
-      const raw = expression.includes("AND")
-        ? "(alpha AND beta)"
-        : "(alpha OR beta)";
+      let raw = "alpha,beta";
+      if (expression.includes("(")) {
+        raw = expression.includes("AND")
+          ? "(alpha AND beta)"
+          : "(alpha OR beta)";
+      }
       const from = draft.indexOf(raw);
       expect(token?.collection).toMatchObject({
-        compact: false,
+        compact: true,
         values: ["alpha", "beta"],
         atom: { raw, from, to: from + raw.length },
       });
+      const shown = token?.collection?.groups[1]?.parts
+        .map((part) => part.text)
+        .join("");
+      expect(shown).not.toMatch(/OR|AND/);
+      expect(shown).toContain("alpha");
+      if (expression.includes("AND")) expect(shown).toBe("all alpha");
+      if (expression.startsWith("-")) expect(shown).toBe("none alpha");
       expect(
         createTokenFacetState(draft, token!, EVENTS_FIELD_REGISTRY),
       ).not.toBe(null);
@@ -39,7 +50,6 @@ describe("deriveQueryTokens", () => {
       "name:alpha",
       "name:=alpha",
       "name:(alpha)",
-      "name:alpha,beta",
     ]) {
       expect(
         deriveQueryTokens({
@@ -216,6 +226,9 @@ describe("deriveQueryTokens", () => {
       });
       expect(token?.collection?.values).toEqual(["alpha", "beta", "gamma"]);
       expect(token?.collection?.label).toContain(`${relation} 3 values`);
+      expect(token?.collection?.selection).toBe(
+        relation === "none of" ? "excluded" : "included",
+      );
       expect(token?.raw).toBe(draft);
       expect(
         token?.groups
@@ -224,6 +237,20 @@ describe("deriveQueryTokens", () => {
       ).toBe(draft);
     },
   );
+
+  it("colours a quoted metadata number as text, not as a number", () => {
+    const tone = (draft: string) =>
+      deriveQueryTokens({
+        draft,
+        scoreTypes: undefined,
+        registry: EVENTS_FIELD_REGISTRY,
+        showDiagnostics: false,
+        fieldReason: undefined,
+        freeTextReason: undefined,
+      })[0]?.groups?.[1]?.parts[0]?.tone;
+    expect(tone("metadata.attempt:=2")).toBe("number");
+    expect(tone('metadata.attempt:="2"')).toBe("value");
+  });
 
   it("describes a value group under NOT as an exclusion while keeping its source", () => {
     const draft = "NOT (name:(alpha OR beta OR gamma))";

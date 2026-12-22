@@ -12,7 +12,7 @@ import { DEFAULT_MAX_RENDERED_SERIES } from "@/src/features/widgets/chart-librar
 import {
   VisualizationFrame,
   type Visualization,
-} from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
+} from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import {
   useLargeDatasetGuard,
   LARGE_DATASET_CONFIRMATION,
@@ -20,7 +20,8 @@ import {
 import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { USAGE_BREAKDOWN_MAX_RANGE_MS } from "@/src/features/organization-usage/constants/usageBreakdown";
 import { api } from "@/src/utils/api";
-import { numberFormatter } from "@/src/utils/numbers";
+import { formatLocalIsoDate } from "@/src/fns/formatting/formatLocalIsoDate.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import {
   toAbsoluteTimeRange,
   type TimeRange,
@@ -45,6 +46,7 @@ const UNIT_TYPE_LABELS: Record<
   traces: "Traces",
   observations: "Observations",
   scores: "Scores",
+  topicFacetSummaries: "Facet summaries",
 };
 
 const GRANULARITY_LABELS: Record<UsageBreakdown["granularity"], string> = {
@@ -199,7 +201,7 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
           <h3 className="font-bold">Usage breakdown</h3>
           <p className="text-muted-foreground text-sm">
             {chart && breakdown.data
-              ? `${numberFormatter(chart.total, 0)} units, ${GRANULARITY_LABELS[breakdown.data.granularity]} buckets (UTC)`
+              ? `${formatNumber(chart.total, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} units, ${GRANULARITY_LABELS[breakdown.data.granularity]} buckets (UTC)`
               : "Units (traces, observations, scores)"}
           </p>
         </div>
@@ -246,6 +248,19 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
       <div className="h-80">
         <VisualizationFrame content={content} />
       </div>
+      {breakdown.data?.usageRecordedFrom &&
+        absoluteTimeRange &&
+        absoluteTimeRange.from < new Date(breakdown.data.usageRecordedFrom) && (
+          <p className="text-muted-foreground text-xs">
+            Usage is recorded from{" "}
+            {formatLocalIsoDate(
+              new Date(breakdown.data.usageRecordedFrom),
+              true,
+              "day",
+            )}{" "}
+            (UTC). Earlier periods show no usage.
+          </p>
+        )}
     </Card>
   );
 };

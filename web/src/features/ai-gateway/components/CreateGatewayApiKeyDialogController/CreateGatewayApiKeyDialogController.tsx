@@ -2,6 +2,8 @@ import { useState, type ComponentProps, type ReactNode } from "react";
 
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { ConnectedGatewayApiKeyDialog } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/ConnectedGatewayApiKeyDialog/ConnectedGatewayApiKeyDialog";
+import { GATEWAY_DEFAULT_BUDGET_CHANGE_REASON } from "@/src/features/ai-gateway/constants/gatewayAdminSetBudgetReasons";
+import { useGatewayDefaultBudget } from "@/src/features/ai-gateway/hooks/useGatewayDefaultBudget";
 import { GeneratedKeyDialog } from "@/src/features/ai-gateway/components/CreateGatewayApiKeyDialogController/components/GeneratedKeyDialog/GeneratedKeyDialog";
 import { GeneratedKeyContent } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GeneratedKeyContent/GeneratedKeyContent";
 import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/useCaptureGatewayBudgetChange";
@@ -27,9 +29,14 @@ export function CreateGatewayApiKeyDialogController({
     organizationId,
     scope: "gateway:manage",
   });
-  const [generatedSecretKey, setGeneratedSecretKey] = useState<string | null>(
-    null,
-  );
+  const defaultKeyBudget = useGatewayDefaultBudget(organizationId, "key");
+  // A key's own budget replaces the default, so only managers may give a new key one.
+  const isSpendBudgetLocked =
+    !canIssueServiceAccountKeys && Boolean(defaultKeyBudget);
+  const [generatedKey, setGeneratedKey] = useState<{
+    id: string;
+    secretKey: string;
+  } | null>(null);
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
   const captureBudgetChange = useCaptureGatewayBudgetChange(organizationId);
@@ -38,7 +45,7 @@ export function CreateGatewayApiKeyDialogController({
       reportTrpcErrorWithoutToast(error, "ai-gateway-api-keys"),
   });
 
-  const reset = () => setGeneratedSecretKey(null);
+  const reset = () => setGeneratedKey(null);
 
   const submit: ComponentProps<
     typeof ConnectedGatewayApiKeyDialog
@@ -66,7 +73,7 @@ export function CreateGatewayApiKeyDialogController({
           spendLimit: input.spendLimit,
         });
       }
-      setGeneratedSecretKey(created.secretKey);
+      setGeneratedKey({ id: created.id, secretKey: created.secretKey });
       await Promise.all([
         utils.aiGateway.listApiKeys.invalidate({ orgId: organizationId }),
         utils.aiGateway.getAnalyticsLabels.invalidate({
@@ -82,14 +89,15 @@ export function CreateGatewayApiKeyDialogController({
     <DialogController
       onBeforeClose={() => !create.isPending}
       onDismiss={() => {
-        if (generatedSecretKey) onAfterCreatedKeyDismiss?.();
+        if (generatedKey) onAfterCreatedKeyDismiss?.();
       }}
       renderDialog={({ isOpen }) =>
-        generatedSecretKey ? (
+        generatedKey ? (
           <GeneratedKeyDialog>
             <GeneratedKeyContent
               organizationId={organizationId}
-              secretKey={generatedSecretKey}
+              apiKeyId={generatedKey.id}
+              secretKey={generatedKey.secretKey}
             />
           </GeneratedKeyDialog>
         ) : (
@@ -99,6 +107,8 @@ export function CreateGatewayApiKeyDialogController({
             title="Create gateway key"
             submitLabel="Create key"
             canIssueServiceAccountKeys={canIssueServiceAccountKeys}
+            disabledFields={isSpendBudgetLocked ? ["spendBudget"] : undefined}
+            spendBudgetLockedReason={GATEWAY_DEFAULT_BUDGET_CHANGE_REASON}
             errorMessage={
               create.isError
                 ? (create.error?.message ?? "Check the metadata and try again.")

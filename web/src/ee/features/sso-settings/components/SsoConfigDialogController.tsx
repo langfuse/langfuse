@@ -4,7 +4,7 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Button } from "@/src/components/ui/button";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
   DialogBody,
   DialogContent,
@@ -28,7 +28,7 @@ import { Check, Copy } from "@langfuse/icons";
 import { useId, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import {
   type SsoConfigRow,
   type SsoConfigTableRow,

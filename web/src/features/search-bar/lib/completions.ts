@@ -13,10 +13,13 @@
 // text (plus input:/output:) offers scoped full-text search rewrites.
 
 import {
+  groupedValueSeparator,
   indexOfOutsideQuotes,
+  isBooleanOperatorToken,
   lexTokens,
   parseGlob,
   parse,
+  serializeOperand,
   serializeValue,
   splitOutsideQuotes,
   termAt,
@@ -135,14 +138,20 @@ export type CompletionPlan = {
 };
 
 const SECTION_SUGGESTIONS = "Suggestions";
+/** @internal */
 export const SECTION_FIELDS = "Fields";
+/** @internal */
 export const SECTION_MATCHING_FILTERS = "Matching filters";
+/** @internal */
 export const SECTION_VALUES = "Observed values";
 const SECTION_OPERATORS = "Operators";
 const SECTION_PATTERNS = "Patterns";
 const SECTION_PRESENCE = "Presence";
+/** @internal */
 export const SECTION_RECENT = "Recent searches";
+/** @internal */
 export const SECTION_MATCH_OPS = "Match operators";
+/** @internal */
 export const SECTION_COMPARE_OPS = "Comparisons";
 const SECTION_KEYS = "Observed keys";
 const SECTION_SCORE_NAMES = "Score names";
@@ -220,6 +229,7 @@ function suggestedSearchScopes(registry: FieldRegistry) {
 function fieldOptions(
   registry: FieldRegistry,
   includeVirtual = true,
+  observed?: ObservedOptions,
 ): CompletionOption[] {
   const opts: CompletionOption[] = registry.fields
     .filter((field) => field.directFilter !== false)
@@ -241,25 +251,45 @@ function fieldOptions(
       })),
     );
   }
+  if (includeVirtual) {
+    for (const [namespace, column] of Object.entries(
+      registry.keyedOptionNamespaces ?? {},
+    )) {
+      const promoted = registry.promoteKeyedOptionKeys
+        ? observedValues(observed, column)
+        : [];
+      if (promoted.length > 0) {
+        for (const o of promoted) {
+          opts.push({
+            id: `key:${namespace}.${o.value}`,
+            kind: "field",
+            label: `${namespace}.${o.value}`,
+            detail:
+              o.type ?? (o.count !== undefined ? String(o.count) : undefined),
+            fieldId: `${namespace}.${quoteIfNeeded(o.value)}`,
+          });
+        }
+      } else {
+        opts.push({
+          id: `field:${namespace}.`,
+          kind: "field",
+          label: `${namespace}.`,
+          detail: `${namespace} by key, e.g. ${namespace}.<key>:<value>`,
+          fieldId: `${namespace}.`,
+        });
+      }
+    }
+  }
   if (includeVirtual && registry.metadata) {
     opts.push({
       id: "field:metadata.",
       kind: "field",
       label: "metadata.",
-      detail: "metadata key path, e.g. metadata.region:eu",
+      detail: "metadata key path, e.g. metadata.region:=eu",
       fieldId: "metadata.",
     });
   }
   if (includeVirtual) {
-    for (const namespace of Object.keys(registry.keyedOptionNamespaces ?? {})) {
-      opts.push({
-        id: `field:${namespace}.`,
-        kind: "field",
-        label: `${namespace}.`,
-        detail: `${namespace} by key, e.g. ${namespace}.<key>:<value>`,
-        fieldId: `${namespace}.`,
-      });
-    }
     for (const namespace of Object.keys(registry.metadataNamespaces ?? {})) {
       opts.push({
         id: `field:${namespace}.`,
@@ -451,10 +481,14 @@ function matchingFilterOptions(
     registry.keyedOptionNamespaces ?? {},
   )) {
     for (const key of observedValues(observed, column)) {
+      const displayMap =
+        registry.keyedOptionMaps?.[column]?.[key.value]
+          ?.displayValueByFilterValue;
       for (const o of observedValues(observed, `${column}.${key.value}`)) {
-        const rank = valueQueryRank(o.value.toLowerCase(), q);
+        const display = displayMap?.get(o.value) ?? o.value;
+        const rank = valueQueryRank(display.toLowerCase(), q);
         if (rank === null) continue;
-        const insert = `${namespace}.${quoteIfNeeded(key.value)}:${serializeValue(o.value)}`;
+        const insert = `${namespace}.${quoteIfNeeded(key.value)}:${serializeValue(display)}`;
         ranked.push({
           rank,
           count: o.count ?? 0,
@@ -725,7 +759,7 @@ function matchOperatorOptions(
   // textSearch fields only: under negation, `-name:=v` is representable and
   // DISTINCT from the bare `-name:v`. The bare form lowers to `does not contain`
   // (substring); the exact form lowers to a `stringOptions none of` (exact
-  // inequality — the facet "uncheck one value" shape). For option/metadata
+  // inequality — the facet "uncheck one value" shape). For option
   // fields the bare negated value already IS exact none-of, so exact is
   // redundant there and stays suppressed.
   allowNegatedExact = false,
@@ -770,6 +804,35 @@ function matchOperatorOptions(
       insert: `*${v}`,
     },
     exact,
+  ];
+}
+
+/**
+ * Match refinements for a typed metadata value, cheapest first: equality
+ * (`=v`, what the bare value already means), starts with, contains, ends
+ * with. Under negation only contains is representable (metadata has no
+ * "does not equal").
+ */
+function metadataMatchOperatorOptions(
+  typed: string,
+  quoted: boolean,
+  negated: boolean,
+): CompletionOption[] {
+  const v = serializeValue(typed);
+  const pattern = (id: string, text: string, detail: string) => ({
+    id,
+    kind: "pattern" as const,
+    label: text,
+    detail,
+    insert: text,
+  });
+  const contains = pattern("vop:contains", `*${v}*`, "contains");
+  if (negated) return [contains];
+  return [
+    pattern("vop:exact", `=${serializeOperand(typed, quoted)}`, "equals"),
+    pattern("vop:starts", `${v}*`, "starts with"),
+    contains,
+    pattern("vop:ends", `*${v}`, "ends with"),
   ];
 }
 
@@ -933,6 +996,8 @@ type ValueStageInput = {
   grouped: boolean;
   ref: FieldRef;
   typed: string;
+  /** The typed value opens with a quote: on metadata it stays text. */
+  quoted: boolean;
   valuePrefix: string;
   observed: ObservedOptions | undefined;
   /** Columns whose lazy fetch terminally errored — settle those to empty (not
@@ -956,6 +1021,7 @@ function valueStageSections(input: ValueStageInput): {
   const {
     ref,
     typed,
+    quoted,
     valuePrefix,
     observed,
     erroredColumns,
@@ -1058,9 +1124,13 @@ function valueStageSections(input: ValueStageInput): {
         label: o.value,
         detail: o.count !== undefined ? String(o.count) : undefined,
         value: o.value,
+        insert: serializeOperand(o.value, quoted),
       }));
       const values = valueOptions(all, typed);
-      const ops = typed.length > 0 ? matchOperatorOptions(typed, negated) : [];
+      const ops =
+        typed.length > 0
+          ? metadataMatchOperatorOptions(typed, quoted, negated)
+          : [];
       return {
         sections: [
           ...section(SECTION_VALUES, values),
@@ -1072,13 +1142,19 @@ function valueStageSections(input: ValueStageInput): {
     }
 
     case "keyedOptions": {
+      const displayMap =
+        registry.keyedOptionMaps?.[ref.column]?.[ref.key]
+          ?.displayValueByFilterValue;
       const all = observedValues(observed, `${ref.column}.${ref.key}`).map(
-        (o) => ({
-          id: `value:${o.value}`,
-          kind: "value" as const,
-          label: o.value,
-          value: o.value,
-        }),
+        (o) => {
+          const display = displayMap?.get(o.value) ?? o.value;
+          return {
+            id: `value:${o.value}`,
+            kind: "value" as const,
+            label: display,
+            value: display,
+          };
+        },
       );
       return all.length > 0
         ? {
@@ -1193,7 +1269,16 @@ function valueStageSections(input: ValueStageInput): {
           },
         ];
         return {
-          sections: section(SECTION_VALUES, valueOptions(all, typed)),
+          sections: section(
+            SECTION_VALUES,
+            valueOptions(
+              all.filter(
+                (option) =>
+                  !f.knownValues || f.knownValues.includes(option.value),
+              ),
+              typed,
+            ),
+          ),
           loading: false,
         };
       }
@@ -1329,7 +1414,13 @@ function groupedValueSegment(
   valuePart: string,
   relValuePos: number,
   valueStart: number,
-): { from: number; to: number; typed: string; completeGroup: boolean } | null {
+): {
+  from: number;
+  to: number;
+  typed: string;
+  quoted: boolean;
+  completeGroup: boolean;
+} | null {
   if (!valuePart.startsWith("(") || relValuePos <= 0) return null;
   const close = indexOfOutsideQuotes(valuePart, ")");
   const groupEnd = close === -1 ? valuePart.length : close;
@@ -1341,7 +1432,7 @@ function groupedValueSegment(
   let toInner = inner.length;
 
   for (const token of lexTokens(inner)) {
-    if (token.type !== "term" || (token.raw !== "OR" && token.raw !== "AND"))
+    if (token.type !== "term" || groupedValueSeparator(token.raw) === null)
       continue;
     if (token.span.to <= innerCaret) {
       fromInner = token.span.to;
@@ -1356,10 +1447,12 @@ function groupedValueSegment(
   while (fromInner < toInner && /\s/.test(inner[fromInner]!)) fromInner++;
   while (toInner > fromInner && /\s/.test(inner[toInner - 1]!)) toInner--;
 
+  const segment = inner.slice(fromInner, toInner);
   return {
     from: valueStart + 1 + fromInner,
     to: valueStart + 1 + toInner,
-    typed: stripValueQuotes(inner.slice(fromInner, toInner)),
+    typed: stripValueQuotes(segment),
+    quoted: segment.startsWith('"'),
     completeGroup: close !== -1,
   };
 }
@@ -1401,15 +1494,33 @@ function freeTextRun(
   // both treat `tags`/`env`/… as text, so the run must too. Without this, a run
   // like `tags hello` stops expanding at `tags`, the scope rewrite wraps only
   // `hello`, and picking `input:hello` would strand `tags` as separate free text.
-  const isFreeText = (raw: string) =>
-    !raw.startsWith("-") &&
-    indexOfOutsideQuotes(raw, ":") === -1 &&
-    !["AND", "OR", "NOT"].includes(raw);
-  const terms = lexTokens(input).filter((t) => t.type === "term");
-  const idx = terms.findIndex(
-    (t) => caret >= t.span.from && caret <= t.span.to,
+  // `and` / `or` / `not` break the run in any case, using the same neighbour
+  // rule as the parser: a non-uppercase `and` between plain words stays in the
+  // phrase (`terms and conditions`).
+  const tokens = lexTokens(input);
+  const isFreeText = (index: number) => {
+    const token = tokens[index];
+    if (token?.type !== "term") return false;
+    if (
+      token.raw.startsWith("-") ||
+      indexOfOutsideQuotes(token.raw, ":") !== -1
+    ) {
+      return false;
+    }
+    return (
+      isBooleanOperatorToken(token.raw, {
+        prev: tokens[index - 1] ?? null,
+        next: tokens[index + 1] ?? null,
+      }) === null
+    );
+  };
+  const idx = tokens.findIndex(
+    (token) =>
+      token.type === "term" &&
+      caret >= token.span.from &&
+      caret <= token.span.to,
   );
-  if (idx === -1 || !isFreeText(terms[idx]!.raw)) return null;
+  if (idx === -1 || !isFreeText(idx)) return null;
   // Expand over adjacent free-text terms separated only by whitespace (a paren
   // or any other token between two words breaks the run).
   let lo = idx;
@@ -1417,27 +1528,29 @@ function freeTextRun(
   const gapIsBlank = (a: number, b: number) => input.slice(a, b).trim() === "";
   while (
     lo > 0 &&
-    isFreeText(terms[lo - 1]!.raw) &&
-    gapIsBlank(terms[lo - 1]!.span.to, terms[lo]!.span.from)
+    isFreeText(lo - 1) &&
+    gapIsBlank(tokens[lo - 1]!.span.to, tokens[lo]!.span.from)
   )
     lo--;
   while (
-    hi < terms.length - 1 &&
-    isFreeText(terms[hi + 1]!.raw) &&
-    gapIsBlank(terms[hi]!.span.to, terms[hi + 1]!.span.from)
+    hi < tokens.length - 1 &&
+    isFreeText(hi + 1) &&
+    gapIsBlank(tokens[hi]!.span.to, tokens[hi + 1]!.span.from)
   )
     hi++;
-  const from = terms[lo]!.span.from;
-  const to = terms[hi]!.span.to;
+  const from = tokens[lo]!.span.from;
+  const to = tokens[hi]!.span.to;
   // `text` is the LOGICAL phrase: each term unquoted and joined by single
   // spaces — NOT the raw slice. So a run that already mixes a quoted phrase with
   // bare words (`"abc abc" abc`) reconstructs to `abc abc abc`, and the scope
   // rewrite re-serializes it as ONE clean `"abc abc abc"` instead of compounding
   // escaped quotes (`"abc abc\" abc"`). `from`/`to` stay the raw span so the
   // pick replaces the whole run, original quotes and all.
-  const text = terms
+  const text = tokens
     .slice(lo, hi + 1)
-    .map((t) => stripValueQuotes(t.raw))
+    .flatMap((token) =>
+      token.type === "term" ? [stripValueQuotes(token.raw)] : [],
+    )
     .join(" ");
   return { from, to, text };
 }
@@ -1842,7 +1955,10 @@ function planUnscopedInputCompletions(
             SECTION_SUGGESTIONS,
             querySuggestionOptions(ctx.observed, registry),
           ),
-          ...section(SECTION_FIELDS, fieldOptions(registry)),
+          ...section(
+            SECTION_FIELDS,
+            fieldOptions(registry, true, ctx.observed),
+          ),
           ...section(
             SECTION_RECENT,
             registry.recentSearches
@@ -1922,7 +2038,7 @@ function planUnscopedInputCompletions(
     // timeToFirstToken, `model` → providedModelName), so label ranking alone
     // can bury or drop the very field the user named while the exact match
     // arms Enter — which must pick IT, not whatever happened to rank first.
-    const allFields = fieldOptions(registry);
+    const allFields = fieldOptions(registry, true, ctx.observed);
     const fields =
       resolvedKey !== null
         ? hoistFieldOption(
@@ -2118,9 +2234,9 @@ function planUnscopedInputCompletions(
   // Drop quotes so the typed text matches observed values (both the grouped
   // and non-grouped value segments go through the same helper). For a glob
   // value the typed text is the bare core inside the `*`s.
-  const typedRaw = stripValueQuotes(
-    glob !== null ? glob.core : activeValueText.slice(valuePrefix.length),
-  );
+  const typedSegment =
+    glob !== null ? glob.core : activeValueText.slice(valuePrefix.length);
+  const typedRaw = stripValueQuotes(typedSegment);
   // An empty OR whitespace-only value is "no value typed yet": normalize it to
   // "" so the value stage stays a plain, unarmed list — no active value, no
   // autoHighlight, no match-op refinements. Without this, a lone space typed
@@ -2136,6 +2252,7 @@ function planUnscopedInputCompletions(
     grouped: grouped !== null,
     ref,
     typed,
+    quoted: grouped?.quoted ?? typedSegment.startsWith('"'),
     valuePrefix,
     observed: ctx.observed,
     erroredColumns: ctx.erroredColumns,
@@ -2262,6 +2379,7 @@ export function applyPick(
 }
 
 /** Flat option list in render order (keyboard navigation walks this). */
+/** @internal */
 export function flattenOptions(
   plan: CompletionPlan | null,
 ): CompletionOption[] {

@@ -1,5 +1,10 @@
 import {
+  EvalTargetObject,
+  extractTranscriptEvalVariables,
   getCodeEvalVariableMapping,
+  getTraceCodeEvalVariableMapping,
+  InvalidRequestError,
+  isTranscriptEvalType,
   observationVariableMappingList,
 } from "@langfuse/shared";
 import { decrypt } from "@langfuse/shared/encryption";
@@ -14,6 +19,7 @@ import {
   extractObservationVariables,
   findModel,
   generateLlmEvaluatorOutput,
+  getTraceByIdFromEventsTable,
   isAllowedDecisionModel,
   LangfuseInternalTraceEnvironment,
   matchPricingTier,
@@ -22,13 +28,23 @@ import {
   unsupportedDecisionModelMessage,
   type DecisionModelRequest,
   type ExtractedVariable,
+  type Transcript,
 } from "@langfuse/shared/src/server";
 import { getObservationForEvalById } from "@/src/features/evals/server/getObservationForEvalById";
+import {
+  loadSessionTranscript,
+  type SessionTranscriptUnavailableReason,
+} from "@/src/features/events/server/loadSessionTranscript";
+import { loadTraceTranscript } from "@/src/features/events/server/loadTraceTranscript";
 import type { NormalizedEvaluatorDefinition } from "./evaluatorTypes";
 import {
   assertCompleteEvaluatorVariableMapping,
   extractEvaluatorPromptVariables,
 } from "./evaluatorValidation";
+
+type CodeEvalTargetType = Parameters<
+  typeof runCodeBasedEvaluationDispatch
+>[0]["targetType"];
 
 export async function testEvaluator(params: {
   orgId: string;
@@ -49,30 +65,12 @@ export async function testEvaluator(params: {
     startTime: params.startTime,
     shouldReadFromObservationsTable: params.shouldReadFromObservationsTable,
   });
-  let variableMapping;
-  if (params.definition.type === "CODE") {
-    variableMapping = getCodeEvalVariableMapping();
-  } else if (params.definition.type === "DECISION_MODEL") {
-    assertCompleteEvaluatorVariableMapping({
-      promptVariables: params.definition.vars,
-      variableMapping: params.definition.variableMapping,
-    });
-    variableMapping = observationVariableMappingList.parse(
-      params.definition.variableMapping,
-    );
-  } else {
-    const llmVariableMapping = params.definition.variableMapping ?? [];
-    assertCompleteEvaluatorVariableMapping({
-      promptVariables: extractEvaluatorPromptVariables(
-        params.definition.promptMessages,
-      ),
-      variableMapping: llmVariableMapping,
-    });
-    variableMapping = observationVariableMappingList.parse(llmVariableMapping);
-  }
   const variables = extractObservationVariables({
     observation,
-    variableMapping,
+    variableMapping: resolveTestVariableMapping(
+      params.definition,
+      EvalTargetObject.EVENT,
+    ),
   });
   const executionData = buildEvalExecutionData({
     type: "TEST",
@@ -84,12 +82,205 @@ export async function testEvaluator(params: {
 
   const result = await runEvaluatorTest({
     ...params,
+    targetType: "observation",
     variables,
     hasExperimentContext: Boolean(observation.experiment_id),
     ...executionData,
   });
 
-  return { ...result, durationMs: Date.now() - startedAt };
+  return { ...result, durationMs: Date.now() - startedAt, variables };
+}
+
+/** Mirrors a trace transcript rule: every variable reads the assembled transcript's `threads`. */
+export async function testEvaluatorOnTrace(params: {
+  orgId: string;
+  projectId: string;
+  evaluatorId: string;
+  includeEvaluatorLink?: boolean;
+  definition: NormalizedEvaluatorDefinition;
+  traceId: string;
+  /** Any time inside the trace; the transcript is read from the trace start. */
+  timestamp: Date;
+}) {
+  const startedAt = Date.now();
+  const variableMapping = resolveTranscriptTestVariableMapping(
+    params.definition,
+    "Trace",
+  );
+  const trace = await getTraceByIdFromEventsTable({
+    traceId: params.traceId,
+    projectId: params.projectId,
+    fromTimestamp: params.timestamp,
+    excludeInputOutput: true,
+    excludeMetadata: true,
+  });
+  const { transcript, cutoff, tooLarge } = await loadTraceTranscript({
+    projectId: params.projectId,
+    traceId: params.traceId,
+    timestamp: trace?.timestamp ?? params.timestamp,
+    context: "other",
+    checkSizeLimit: { trace },
+  });
+  if (tooLarge) {
+    return unavailableTestResult(
+      "This trace is too large to evaluate.",
+      startedAt,
+    );
+  }
+  // The scheduled rule reads every observation, but the test loader caps them,
+  // so a cutoff transcript would score something the rule never evaluates.
+  if (cutoff) {
+    return unavailableTestResult(
+      "This trace has too many observations to evaluate.",
+      startedAt,
+    );
+  }
+  if (!transcript) {
+    return unavailableTestResult(
+      "This trace has no transcript to evaluate.",
+      startedAt,
+    );
+  }
+
+  return runTranscriptEvaluatorTest({
+    ...params,
+    targetType: "trace",
+    targetTraceId: params.traceId,
+    threads: transcript.threads,
+    variableMapping,
+    startedAt,
+  });
+}
+
+const SESSION_TEST_UNAVAILABLE_ERRORS: Record<
+  SessionTranscriptUnavailableReason,
+  string
+> = {
+  too_large: "This session is too large to evaluate.",
+  too_many_observations: "This session has too many observations to evaluate.",
+  no_messages: "This session has no messages to evaluate.",
+};
+
+/** Mirrors a session transcript rule: every variable reads the session's assembled `threads`. */
+export async function testEvaluatorOnSession(params: {
+  orgId: string;
+  projectId: string;
+  evaluatorId: string;
+  includeEvaluatorLink?: boolean;
+  definition: NormalizedEvaluatorDefinition;
+  sessionId: string;
+  /** Session anchor; observations from one day before it onwards are read. */
+  timestamp: Date;
+}) {
+  const startedAt = Date.now();
+  const variableMapping = resolveTranscriptTestVariableMapping(
+    params.definition,
+    "Session",
+  );
+  const { transcript, unavailableReason } = await loadSessionTranscript({
+    projectId: params.projectId,
+    sessionId: params.sessionId,
+    timestamp: params.timestamp,
+  });
+  if (!transcript) {
+    return unavailableTestResult(
+      SESSION_TEST_UNAVAILABLE_ERRORS[unavailableReason ?? "no_messages"],
+      startedAt,
+    );
+  }
+
+  return runTranscriptEvaluatorTest({
+    ...params,
+    targetType: "session",
+    targetTraceId: null,
+    threads: transcript.threads,
+    variableMapping,
+    startedAt,
+  });
+}
+
+function resolveTranscriptTestVariableMapping(
+  definition: NormalizedEvaluatorDefinition,
+  target: "Trace" | "Session",
+) {
+  if (!isTranscriptEvalType(definition.type)) {
+    throw new InvalidRequestError(
+      `${target} evaluations support LLM-as-a-judge, decision-model, and code evaluators.`,
+    );
+  }
+  return definition.type === "CODE"
+    ? getTraceCodeEvalVariableMapping()
+    : resolveTestVariableMapping(definition);
+}
+
+function unavailableTestResult(error: string, startedAt: number) {
+  return {
+    success: false as const,
+    error,
+    durationMs: Date.now() - startedAt,
+    variables: [],
+  };
+}
+
+async function runTranscriptEvaluatorTest(params: {
+  orgId: string;
+  projectId: string;
+  evaluatorId: string;
+  includeEvaluatorLink?: boolean;
+  definition: NormalizedEvaluatorDefinition;
+  targetType: "trace" | "session";
+  targetTraceId: string | null;
+  threads: Transcript["threads"];
+  variableMapping: ReturnType<typeof resolveTranscriptTestVariableMapping>;
+  startedAt: number;
+}) {
+  const extracted = extractTranscriptEvalVariables(
+    params.threads,
+    params.variableMapping,
+  );
+  if (!extracted.ok) throw new InvalidRequestError(extracted.error);
+
+  const executionData = buildEvalExecutionData({
+    type: "TEST",
+    evaluatorId:
+      params.includeEvaluatorLink === false ? null : params.evaluatorId,
+    targetTraceId: params.targetTraceId,
+    targetObservationId: null,
+  });
+  const result = await runEvaluatorTest({
+    ...params,
+    variables: extracted.variables,
+    hasExperimentContext: false,
+    ...executionData,
+  });
+
+  return {
+    ...result,
+    durationMs: Date.now() - params.startedAt,
+    variables: extracted.variables,
+  };
+}
+
+function resolveTestVariableMapping(
+  definition: NormalizedEvaluatorDefinition,
+  targetObject?: string,
+) {
+  if (definition.type === "CODE") return getCodeEvalVariableMapping();
+  if (definition.type === "DECISION_MODEL") {
+    assertCompleteEvaluatorVariableMapping({
+      promptVariables: definition.vars,
+      variableMapping: definition.variableMapping,
+      targetObject,
+    });
+    return observationVariableMappingList.parse(definition.variableMapping);
+  }
+  const llmVariableMapping = definition.variableMapping ?? [];
+  assertCompleteEvaluatorVariableMapping({
+    promptVariables: extractEvaluatorPromptVariables(definition.promptMessages),
+    variableMapping: llmVariableMapping,
+    targetObject,
+  });
+  return observationVariableMappingList.parse(llmVariableMapping);
 }
 
 async function runEvaluatorTest(params: {
@@ -97,6 +288,7 @@ async function runEvaluatorTest(params: {
   projectId: string;
   evaluatorId: string;
   definition: NormalizedEvaluatorDefinition;
+  targetType: CodeEvalTargetType | "session";
   variables: ExtractedVariable[];
   hasExperimentContext: boolean;
   executionMetadata: Record<string, string>;
@@ -104,17 +296,24 @@ async function runEvaluatorTest(params: {
     typeof buildEvalExecutionData
   >["evaluationContext"];
 }) {
-  switch (params.definition.type) {
+  const { definition, targetType, ...rest } = params;
+  switch (definition.type) {
     case "CODE":
-      return testCodeEvaluator({ ...params, definition: params.definition });
+      if (targetType === "session") {
+        return {
+          success: false as const,
+          error: "Code evaluators are not supported on sessions yet.",
+        };
+      }
+      return testCodeEvaluator({ ...rest, targetType, definition });
     case "DECISION_MODEL":
       return testDecisionModelEvaluator({
-        projectId: params.projectId,
-        definition: params.definition,
-        variables: params.variables,
+        projectId: rest.projectId,
+        definition,
+        variables: rest.variables,
       });
     case "LLM_AS_JUDGE":
-      return testLlmEvaluator({ ...params, definition: params.definition });
+      return testLlmEvaluator({ ...rest, definition });
   }
 }
 
@@ -162,6 +361,7 @@ async function testDecisionModelEvaluator(params: {
       extraHeaders: decryptAndParseExtraHeaders(
         modelConfig.config.apiKey.extraHeaders,
       ),
+      internalEnvironment: LangfuseInternalTraceEnvironment.LLMJudge,
     });
     const execution = await executeDecisionModelEvaluator({
       variables: params.variables,
@@ -328,6 +528,7 @@ async function testCodeEvaluator(params: {
   projectId: string;
   evaluatorId: string;
   definition: Extract<NormalizedEvaluatorDefinition, { type: "CODE" }>;
+  targetType: CodeEvalTargetType;
   variables: ExtractedVariable[];
   hasExperimentContext: boolean;
   executionMetadata: Record<string, string>;
@@ -352,6 +553,7 @@ async function testCodeEvaluator(params: {
     jobExecutionId: executionTraceId,
     evaluator: { id: params.evaluatorId },
     version: params.definition,
+    targetType: params.targetType,
     extractedVariables: params.variables,
     hasExperimentContext: params.hasExperimentContext,
     traceName: "Test evaluator",

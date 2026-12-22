@@ -8,8 +8,10 @@ export function buildEvalExecutionData(
     | {
         type: "TEST";
         evaluatorId?: string | null;
-        targetTraceId: string;
-        targetObservationId: string;
+        /** Null when the test evaluates a session transcript. */
+        targetTraceId: string | null;
+        /** Null when the test evaluates a trace or session transcript. */
+        targetObservationId: string | null;
       }
     | {
         type: "JOB";

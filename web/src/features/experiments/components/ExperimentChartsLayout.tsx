@@ -13,6 +13,7 @@ import {
   type ExperimentChartSlot,
   useExperimentCharts,
 } from "@/src/features/experiments/hooks/useExperimentCharts";
+import { TableTopRuleContext } from "@/src/components/table/tableTopRule";
 import { ExperimentMetricStrip } from "./ExperimentMetricStrip";
 import {
   type MetricOption,
@@ -150,7 +151,10 @@ function ChartsLayout({
         <div className="grid min-w-0 flex-1 auto-cols-[minmax(260px,1fr)] grid-flow-col divide-x overflow-x-auto overflow-y-hidden">
           {charts.map(renderChart)}
         </div>
-        <div className="shrink-0 border-l pt-1" title={addChartTitle}>
+        <div
+          className="flex shrink-0 items-start border-l p-1"
+          title={addChartTitle}
+        >
           <IconButton
             icon={Plus}
             label="Add chart"
@@ -175,13 +179,16 @@ function ChartsLayout({
         minSize="130px"
         maxSize="70%"
       >
-        <div className="h-full border-t">{renderCharts()}</div>
+        <div className="border-section h-full border-t">{renderCharts()}</div>
       </ResizablePanel>
-      <ResizableHandle withHandle aria-label="Resize charts and table" />
+      <ResizableHandle aria-label="Resize charts and table" />
       <ResizablePanel id="table" minSize="150px">
-        <div className="flex h-full min-h-0 flex-col overflow-hidden">
-          {children}
-        </div>
+        {/* The charts panel above carries the section line. */}
+        <TableTopRuleContext.Provider value="hairline">
+          <div className="flex h-full min-h-0 flex-col overflow-hidden">
+            {children}
+          </div>
+        </TableTopRuleContext.Provider>
       </ResizablePanel>
     </ResizablePanelGroup>
   );

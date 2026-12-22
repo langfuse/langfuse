@@ -33,7 +33,10 @@ fn facts(project: &str) -> InferenceFacts {
         response_body_bytes: 0,
         metadata: json!({"key_id": project, "ingestion_mode": "usage"}),
         outcome: RelayOutcome::Eof,
+        client_disconnected: false,
+        usage_estimated: false,
         charged_cost_details: None,
+        spend_uncharged_reason: None,
         rejection: None,
         inference: crate::capture::ProviderFacts::default(),
     }
@@ -124,6 +127,7 @@ async fn upload_uses_prefixed_path_signed_grant_and_gateway_sdk_headers() {
     let telemetry = Telemetry::new(
         &ControlPlaneConfig::new(&format!("{}/app", web.url), "test-service-key").unwrap(),
         DEFAULT_RETAINED_BYTES,
+        Duration::from_millis(DEFAULT_BATCH_LINGER_MS),
     )
     .unwrap();
     telemetry.record(grant().await, facts("project-1"));

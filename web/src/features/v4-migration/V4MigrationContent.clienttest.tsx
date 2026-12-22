@@ -2,12 +2,25 @@
 import React from "react";
 import {
   fireEvent,
-  render,
+  render as rtlRender,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
+import { CodeHighlightingProvider } from "@/src/context/CodeHighlightingContext/CodeHighlightingProvider";
+
+function MigrationTestProviders({ children }: React.PropsWithChildren) {
+  return (
+    <ClipboardProvider>
+      <CodeHighlightingProvider>{children}</CodeHighlightingProvider>
+    </ClipboardProvider>
+  );
+}
+
+const render = (ui: React.ReactElement) =>
+  rtlRender(ui, { wrapper: MigrationTestProviders });
 
 import {
   V4MigrationAgentUpgradeSection,
@@ -177,7 +190,6 @@ const mocks = vi.hoisted(() => ({
   canToggleV4: true,
   isV4: true,
   hasApiKeyCreateAccess: true,
-  canUpdateOrgSettings: true,
   aiFeaturesEnabled: true,
   createProjectApiKey: vi.fn(),
 }));
@@ -215,6 +227,14 @@ vi.mock("@/src/utils/api", () => ({
   },
 }));
 
+// These hooks read the session and tRPC; stub them so tests need no provider.
+vi.mock("@/src/ee/features/ui-customization/useUiCustomization", () => ({
+  useUiCustomization: () => null,
+}));
+vi.mock("@/src/features/entitlements/hooks", () => ({
+  useHasEntitlement: () => false,
+}));
+
 vi.mock("@/src/features/projects/hooks", () => ({
   useProject: () => ({ organization: { id: "org-1" } }),
   useQueryProjectOrOrganization: () => ({
@@ -227,10 +247,6 @@ vi.mock("@/src/features/projects/hooks", () => ({
 
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
   useHasProjectAccess: () => mocks.hasApiKeyCreateAccess,
-}));
-
-vi.mock("@/src/features/rbac/utils/checkOrganizationAccess", () => ({
-  useHasOrganizationAccess: () => mocks.canUpdateOrgSettings,
 }));
 
 vi.mock("@/src/features/v4-migration/hooks/useV4MigrationData", () => ({
@@ -318,7 +334,6 @@ describe("V4MigrationDetailsContent", () => {
     mocks.migrationData.experimentInstrumentationUpgradePath = null;
     mocks.canToggleV4 = true;
     mocks.isV4 = true;
-    mocks.canUpdateOrgSettings = true;
     mocks.aiFeaturesEnabled = true;
     mocks.migrationData.sdk = cleanSdkState();
     mocks.migrationData.apis = { status: "loaded", count: 1 };
@@ -482,7 +497,8 @@ describe("V4MigrationDetailsContent", () => {
 
     for (const callerName of ["Langfuse Python SDK 3.9.0", "Codex"]) {
       const caller = screen.getByText(callerName).closest("li");
-      expect(caller).toHaveClass("bg-muted/50", "border-l-4", "p-2");
+      expect(caller).toHaveClass("py-2");
+      expect(caller).not.toHaveClass("border-l-4");
       expect(caller?.firstElementChild).toHaveTextContent(callerName);
       expect(caller?.firstElementChild).toHaveTextContent(/calls? · last seen/);
       expect(
@@ -776,10 +792,7 @@ describe("V4MigrationDetailsContent", () => {
     expect(screen.getByText("Python 4.6.9")).toBeInTheDocument();
   });
 
-  it("keeps outdated SDK usage surfaced when a newer version later used the same key", () => {
-    // The check reports what it observed in the lookback window: a newer SDK
-    // ingesting later on the same public key is not evidence that the
-    // outdated usage is gone, so it must not retire the offender.
+  it("keeps a migrated key in Update SDK with a green ingestion note", () => {
     mocks.migrationData.sdk = {
       status: "legacy",
       sdkUsageSeries: [
@@ -799,13 +812,13 @@ describe("V4MigrationDetailsContent", () => {
 
     render(<V4MigrationDetailsContent projectId="project-1" />);
 
+    expect(screen.getByText("Update SDK")).toBeInTheDocument();
+    expect(screen.queryByText("Migrated")).not.toBeInTheDocument();
     expect(
-      within(screen.getByText("Update SDK").closest("button")!).getByText("1"),
+      screen.getByText(/now uses the new ingestion API/),
     ).toBeInTheDocument();
-    expect(screen.getByText("Python 2.60.3")).toBeInTheDocument();
-    expect(screen.getByText(/upgrade required/)).toBeInTheDocument();
-    expect(screen.queryByText(/upgrade completed/)).not.toBeInTheDocument();
-    // Compatible series are listed under the detected section, not Update SDK.
+    expect(screen.getByText(/last legacy event/)).toBeInTheDocument();
+    expect(screen.queryByText(/Everything looks good/)).not.toBeInTheDocument();
     expect(
       screen.getByText("Detected V4-compatible instrumentation"),
     ).toBeInTheDocument();
@@ -1271,9 +1284,10 @@ describe("V4MigrationDetailsContent", () => {
     );
   });
 
-  it("keeps the choice screen when AI features are disabled", () => {
+  it("hands off to the shared enable dialog when AI features are disabled", () => {
     mocks.migrationData.evals = { status: "loaded", count: 1 };
     mocks.aiFeaturesEnabled = false;
+    mocks.openAssistant.mockReturnValue(false);
 
     render(<V4MigrationDetailsContent projectId="project-1" />);
 
@@ -1283,29 +1297,7 @@ describe("V4MigrationDetailsContent", () => {
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Update evals" }));
 
-    // … and the dialog does not preselect the assistant, so the choice
-    // screen keeps owning the enable-AI flow.
-    const migrationDialog = screen.getByRole("dialog");
-    expect(
-      within(migrationDialog).getByRole("heading", {
-        name: "How would you like to upgrade your evaluators?",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(migrationDialog).getByRole("button", {
-        name: /^Use Halo/,
-      }),
-    ).toBeInTheDocument();
-  });
-
-  it("shows the admin handoff after a non-admin chooses the Assistant", () => {
-    mocks.migrationData.evals = { status: "loaded", count: 1 };
-    mocks.canUpdateOrgSettings = false;
-    mocks.aiFeaturesEnabled = false;
-
-    render(<V4MigrationDetailsContent projectId="project-1" />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Update evals" }));
+    // … and the dialog does not preselect the assistant.
     const migrationDialog = screen.getByRole("dialog");
     fireEvent.click(
       within(migrationDialog).getByRole("button", {
@@ -1313,16 +1305,17 @@ describe("V4MigrationDetailsContent", () => {
       }),
     );
 
+    expect(mocks.openAssistant).toHaveBeenCalledWith("v4_migration");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(
-      screen.getByRole("heading", {
-        name: "Ask your organization admin to enable AI features",
+      within(migrationDialog).getByRole("heading", {
+        name: "How would you like to upgrade your evaluators?",
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/enable AI features for our Langfuse organization/),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Continue with manual upgrade" }),
+      within(migrationDialog).queryByRole("button", {
+        name: "Start upgrade now",
+      }),
     ).not.toBeInTheDocument();
   });
 });
@@ -1428,6 +1421,26 @@ describe("V4MigrationHeaderContent", () => {
     ).toHaveClass("pr-6");
   });
 
+  it("marks the all-clear note with the same check as a migrated row", () => {
+    render(
+      <V4MigrationHeaderContent
+        readiness="action-needed"
+        remainingActionsAreMigrated
+      />,
+    );
+
+    const note = screen.getByRole("alert");
+    expect(note).toHaveAttribute("data-variant", "success");
+    expect(note).toHaveTextContent(
+      "Migration complete. This banner disappears after 3 days without legacy traffic.",
+    );
+    expect(
+      screen.queryByText(/Complete the action items below/),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Everything looks good/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Migration is done/)).not.toBeInTheDocument();
+  });
+
   it("keeps the pitch but drops the action ask for ready or unresolved projects", () => {
     for (const readiness of [
       "ready",
@@ -1468,20 +1481,35 @@ describe("V4MigrationHeaderContent", () => {
     ).toHaveLength(3);
   });
 
-  it("shows the prompt without any click and copies it in a single click", () => {
-    Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
+  it("shows the prompt without any click and confirms copy in place", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
     render(<V4MigrationAgentUpgradeSection projectId="project-1" />);
 
     // The prompt is always visible; no reveal step required.
     expect(screen.getByText("coding-agent-prompt")).toBeInTheDocument();
     expect(mocks.createProjectApiKey).not.toHaveBeenCalled();
 
-    // A single CTA click copies; still no credentials. (jsdom has no clipboard.)
+    // A single CTA click copies and confirms in place; still no credentials.
     fireEvent.click(screen.getByRole("button", { name: "Copy prompt" }));
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      "coding-agent-prompt",
-    );
+    expect(writeText).toHaveBeenCalledWith("coding-agent-prompt");
     expect(mocks.createProjectApiKey).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Copied" }),
+      ).toBeInTheDocument(),
+    );
+
+    // When the clipboard rejects, show an inline hint at the same spot.
+    writeText.mockRejectedValueOnce(new Error("permission denied"));
+    fireEvent.click(screen.getByRole("button", { name: "Copied" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Couldn't copy to clipboard. Copy the prompt below instead.",
+        ),
+      ).toHaveAttribute("role", "alert"),
+    );
   });
 
   it("creates keys only on the explicit create action and shows an env block", async () => {
@@ -1499,7 +1527,7 @@ describe("V4MigrationHeaderContent", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/LANGFUSE_PUBLIC_KEY=pk-lf-project-1/),
+        screen.getByText(/LANGFUSE_PUBLIC_KEY=project-1\b/),
       ).toBeInTheDocument(),
     );
     expect(
@@ -1541,7 +1569,7 @@ describe("V4MigrationHeaderContent", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/LANGFUSE_PUBLIC_KEY=pk-lf-project-1/),
+        screen.getByText(/LANGFUSE_PUBLIC_KEY=project-1\b/),
       ).toBeInTheDocument(),
     );
 
@@ -1550,12 +1578,12 @@ describe("V4MigrationHeaderContent", () => {
     );
 
     expect(
-      screen.queryByText(/LANGFUSE_PUBLIC_KEY=pk-lf-project-1/),
+      screen.queryByText(/LANGFUSE_PUBLIC_KEY=project-1\b/),
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Create API keys" }));
     await waitFor(() =>
       expect(
-        screen.getByText(/LANGFUSE_PUBLIC_KEY=pk-lf-project-2/),
+        screen.getByText(/LANGFUSE_PUBLIC_KEY=project-2\b/),
       ).toBeInTheDocument(),
     );
     expect(mocks.createProjectApiKey).toHaveBeenLastCalledWith({

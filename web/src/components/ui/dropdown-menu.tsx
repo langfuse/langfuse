@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 /* eslint-disable @repo/no-style-props, @repo/no-margin-on-root-elements, @repo/component-file-structure */
 "use client";
 
@@ -9,25 +10,13 @@ import { DropdownIndicator } from "@/src/components/design-system/DropdownIndica
 import Link from "next/link";
 
 import { cn } from "@/src/utils/tailwind";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
-import { useScrollGradients } from "@/src/hooks/useScrollGradients";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
+import { useScrollGradients } from "@/src/hooks/useScrollGradients.pure";
 
+/** @deprecated Use the design-system `DropdownMenu` or `ControlledDropdownMenu`. */
 const DropdownMenu = DropdownMenuPrimitive.Root;
 
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
-
-const DropdownMenuGroup = DropdownMenuPrimitive.Group;
-
-// Route the portal into the `popover` overlay layer (above `modal`). null
-// until mounted → falls back to <body>, SSR-parity. Layer order, not z-index,
-// stacks it. An explicit `container` prop still overrides the default.
-const DropdownMenuPortal = ({
-  ...props
-}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Portal>) => {
-  const container = useLayerContainer("popover");
-  return <DropdownMenuPrimitive.Portal container={container} {...props} />;
-};
-DropdownMenuPortal.displayName = "DropdownMenuPortal";
 
 const DropdownMenuSub = DropdownMenuPrimitive.Sub;
 
@@ -37,9 +26,8 @@ const DropdownMenuSubTrigger = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.SubTrigger>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubTrigger> & {
     inset?: boolean;
-    hasCustomIcon?: boolean;
   }
->(({ className, inset, children, hasCustomIcon = false, ...props }, ref) => (
+>(({ className, inset, children, ...props }, ref) => (
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
@@ -50,11 +38,9 @@ const DropdownMenuSubTrigger = React.forwardRef<
     {...props}
   >
     {children}
-    {!hasCustomIcon && (
-      <span className="ml-auto flex">
-        <DropdownIndicator direction="right" />
-      </span>
-    )}
+    <span className="ml-auto flex">
+      <DropdownIndicator direction="right" />
+    </span>
   </DropdownMenuPrimitive.SubTrigger>
 ));
 DropdownMenuSubTrigger.displayName =
@@ -269,7 +255,6 @@ type DropdownMenuControllerProps = {
     isOpen: boolean;
     Trigger: typeof DropdownMenuTrigger;
   }) => React.ReactNode;
-  maxWidth?: React.CSSProperties["maxWidth"];
   /** Customizes Radix focus restoration after the menu closes. */
   onCloseAutoFocus?: React.ComponentProps<
     typeof DropdownMenuContent
@@ -277,22 +262,24 @@ type DropdownMenuControllerProps = {
   renderMenu: () => React.ReactNode;
 };
 
+/** @deprecated Use the design-system `DropdownMenu` or `ControlledDropdownMenu`. */
 const DropdownMenuController = ({
   align,
   isActive = true,
   children,
-  maxWidth,
   onCloseAutoFocus,
   renderMenu,
 }: DropdownMenuControllerProps) => {
   const [isOpen, setIsOpen] = React.useState(false);
 
   return (
-    <DropdownMenu open={isActive && isOpen} onOpenChange={setIsOpen}>
+    <DropdownMenuPrimitive.Root
+      open={isActive && isOpen}
+      onOpenChange={setIsOpen}
+    >
       {children({ isOpen: isActive && isOpen, Trigger: DropdownMenuTrigger })}
       <DropdownMenuContent
         align={align}
-        style={maxWidth === undefined ? undefined : { maxWidth }}
         onClick={(event) => event.stopPropagation()}
         onCloseAutoFocus={(event) => {
           if (!isActive) event.preventDefault();
@@ -301,7 +288,7 @@ const DropdownMenuController = ({
       >
         {renderMenu()}
       </DropdownMenuContent>
-    </DropdownMenu>
+    </DropdownMenuPrimitive.Root>
   );
 };
 
@@ -617,8 +604,6 @@ export {
   DropdownMenuRadioItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuGroup,
-  DropdownMenuPortal,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,

@@ -42,7 +42,9 @@ export function hasEmptyCheckboxSelection(
  *  nested key→values records for keyed facets). */
 type SidebarFilterOptions = Record<
   string,
-  (string | SingleValueOption)[] | Record<string, string[]> | undefined
+  | (string | SingleValueOption)[]
+  | Record<string, (string | SingleValueOption)[]>
+  | undefined
 >;
 
 export type SidebarFilterActionContext = {
@@ -120,7 +122,11 @@ export const isStringKeyValueTextEntry = (
   entry: StringKeyValueFilterEntry,
 ): entry is StringKeyValueTextEntry => entry.valueType !== "number";
 
-/** `value` as a finite number, or null when it is blank or does not parse. */
+/**
+ * A numeric key/value row's value as its number, or null while it is not one.
+ * Every operator, `=` included, takes any finite number: the user picked a
+ * numeric operator, so `007` is 7.
+ */
 export const parseNumericEntryValue = (value: string): number | null => {
   // Number("") and Number(" ") are 0, so blank text is checked first.
   if (value.trim() === "") return null;
@@ -180,6 +186,7 @@ const toValueList = (options: SidebarFilterOptions[string]): string[] | null =>
  *
  * @param params - Filter context including column type, existing filter, selected and available values
  * @returns Object with finalOperator and finalValues to apply
+ * @internal
  */
 export function resolveCheckboxOperator(params: {
   colType: string | undefined;
@@ -303,6 +310,7 @@ export function categoricalFilterEditingReason(
 /**
  * Applies a checkbox/boolean facet selection to the state. Returns `current`
  * unchanged when the column is unknown or its options are not enumerable.
+ * @internal
  */
 export function applySelection(
   ctx: SidebarFilterActionContext,

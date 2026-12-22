@@ -73,13 +73,13 @@ function RadiusSample({
   );
 }
 
-/** The radius scale: one base token, derived sm / md / lg steps. */
+/** The radius scale: one base token and the steps derived from it. */
 function RadiiSection({ ctx, lightCtx, darkCtx }: RowContexts) {
   const count = (radiusEntry ? 1 : 0) + inlineRadii.length;
   return (
     <TokenSection
       title="Radii"
-      blurb="One base radius; the sm / md / lg steps derive from it."
+      blurb="One base radius; the other steps derive from it."
       count={count}
     >
       {radiusEntry && (

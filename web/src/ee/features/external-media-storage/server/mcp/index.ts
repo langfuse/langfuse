@@ -1,7 +1,7 @@
 import { prisma } from "@langfuse/shared/src/db";
 
 import { createExternalMediaStorageService } from "@/src/ee/features/external-media-storage/server/service";
-import { type McpFeatureModule } from "@/src/features/mcp/server/registry";
+import type { McpFeatureModule } from "@/src/features/mcp/server/tools";
 
 import {
   configureExternalMediaStorageTool,
@@ -16,6 +16,7 @@ import {
 
 export const externalMediaStorageFeature = {
   name: "external-media-storage",
+  toolset: "platform",
   description:
     "Configure S3 external media storage for the current Langfuse project",
   tools: [
@@ -36,8 +37,9 @@ export const externalMediaStorageFeature = {
       handler: handleTestExternalMediaStorage,
     },
   ],
+  // Organization keys have no projectId, so availability follows the organization.
   isEnabled: (context) =>
-    createExternalMediaStorageService(prisma).isFeatureEnabled(
-      context.projectId,
+    createExternalMediaStorageService(prisma).isOrganizationFeatureEnabled(
+      context.orgId,
     ),
 } as const satisfies McpFeatureModule;

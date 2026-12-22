@@ -2,17 +2,14 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import type { getSetupStepStatus } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/GatewaySetupGuide/fns/getSetupStepStatus";
 import type { GatewaySetupBudgets } from "@/src/features/ai-gateway/components/GatewaySetupPage/types/gatewaySetup";
 import { GatewaySpendBudgetField } from "@/src/features/ai-gateway/components/GatewaySpendBudgetField/GatewaySpendBudgetField";
-import {
-  toGatewaySpendBudgetFormValue,
-  toGatewaySpendLimit,
-} from "@/src/features/ai-gateway/fns/gatewaySpendBudgetFormValue";
+import { toGatewaySpendBudgetFormValue } from "@/src/features/ai-gateway/fns/toGatewaySpendBudgetFormValue";
+import { toGatewaySpendLimit } from "@/src/features/ai-gateway/fns/toGatewaySpendLimit";
 import {
   optionalGatewaySpendBudgetFormSchema,
   type GatewaySpendBudgetFormValue,
@@ -44,6 +41,7 @@ export function BudgetStep({ status, ...bodyProps }: BudgetStepProps) {
       title="Set spend budgets"
       status={status}
       isCollapsible={false}
+      size="md"
       description="Cap what the whole organization and each member can spend through the gateway. Requests are blocked once a budget is reached."
     >
       {status === "current" ? <BudgetStepBody {...bodyProps} /> : null}
@@ -60,7 +58,7 @@ function BudgetStepBody({
   // Skipping stays possible while loading, so a failed read cannot block setup.
   return (
     <div className="flex flex-col items-start gap-4 pt-1">
-      <Skeleton className="h-20 w-full" />
+      <div className="bg-skeleton h-20 w-full rounded-md" />
       <Button
         text="Skip for now"
         variant="secondary"
@@ -123,10 +121,9 @@ function BudgetStepForm({
         <p className="text-destructive text-sm">{amountError}</p>
       ) : null}
       {errorMessage !== null ? (
-        <Alert variant="destructive">
-          <Alert.Title>Budgets could not be saved</Alert.Title>
-          <Alert.Description>{errorMessage}</Alert.Description>
-        </Alert>
+        <Banner variant="error" title="Budgets could not be saved">
+          {errorMessage}
+        </Banner>
       ) : null}
       <div className="flex items-center gap-2">
         <Button

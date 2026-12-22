@@ -4,13 +4,11 @@ use std::collections::HashSet;
 use axum::http::HeaderMap;
 use opentelemetry::{Context, propagation::TextMapPropagator, trace::TraceContextExt};
 use opentelemetry_http::HeaderExtractor;
-use opentelemetry_sdk::{
-    propagation::TraceContextPropagator,
-    trace::{IdGenerator, RandomIdGenerator},
-};
+use opentelemetry_sdk::{propagation::TraceContextPropagator, trace::IdGenerator};
 use serde::Serialize;
 use serde_json::{Map, Value, value::RawValue};
-use sha2::{Digest, Sha256};
+
+use crate::crypto::{AwsLcIdGenerator, sha256_parts};
 
 const MAX_HEADER_BYTES: usize = 8 * 1024;
 const MAX_FIELD_BYTES: usize = 1024;
@@ -109,7 +107,20 @@ const AGENT_HEADERS: [&str; 13] = [
     "x-parent-session-id",
 ];
 
-#[derive(Serialize)]
+/// Extracts the caller's session ID using the same header, baggage, and agent
+/// precedence as Langfuse generation telemetry, including body `client_metadata`.
+pub(crate) fn session_id_from_request(
+    headers: &HeaderMap,
+    client_metadata: Option<&Map<String, Value>>,
+) -> Option<String> {
+    GenerationContext::from_request(headers, client_metadata)
+        .attributes
+        .get("session.id")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+#[derive(Clone, Serialize)]
 pub(super) struct GenerationContext {
     pub trace_id: String,
     pub observation_id: String,
@@ -121,6 +132,11 @@ pub(super) struct GenerationContext {
 }
 
 impl GenerationContext {
+    pub(super) fn with_new_observation_id(&self) -> Self {
+        let mut next = self.clone();
+        next.observation_id = AwsLcIdGenerator.new_span_id().to_string();
+        next
+    }
     #[cfg(test)]
     pub(super) fn from_headers(headers: &HeaderMap) -> Self {
         Self::from_request(headers, None)
@@ -132,10 +148,9 @@ impl GenerationContext {
         headers: &HeaderMap,
         client_metadata: Option<&Map<String, Value>>,
     ) -> Self {
-        let ids = RandomIdGenerator::default();
         let mut result = Self {
-            trace_id: ids.new_trace_id().to_string(),
-            observation_id: ids.new_span_id().to_string(),
+            trace_id: AwsLcIdGenerator.new_trace_id().to_string(),
+            observation_id: AwsLcIdGenerator.new_span_id().to_string(),
             parent_span_id: None,
             trace_state: String::new(),
             attributes: Map::new(),
@@ -491,18 +506,18 @@ fn client_user_agent(headers: &HeaderMap) -> Option<String> {
 }
 
 fn agent_trace_id(name: &str, session_id: Option<&str>, turn_id: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"langfuse-agent-turn-v1\0");
-    hasher.update(name.as_bytes());
-    hasher.update(b"\0");
-    if let Some(session_id) = session_id {
-        hasher.update(session_id.as_bytes());
-    }
-    hasher.update(b"\0");
-    hasher.update(turn_id.as_bytes());
-    let digest = hasher.finalize();
+    let digest = sha256_parts(&[
+        b"langfuse-agent-turn-v1\0",
+        name.as_bytes(),
+        b"\0",
+        session_id.unwrap_or_default().as_bytes(),
+        b"\0",
+        turn_id.as_bytes(),
+    ]);
     let mut trace_id = [0; 16];
-    trace_id.copy_from_slice(&digest[..16]);
+    for (dst, &src) in trace_id.iter_mut().zip(digest.as_ref().iter()) {
+        *dst = src;
+    }
     if trace_id.iter().all(|byte| *byte == 0) {
         trace_id[15] = 1;
     }

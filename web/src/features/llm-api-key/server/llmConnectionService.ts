@@ -8,7 +8,7 @@ import {
   type BedrockAuthMethod,
 } from "@/src/features/llm-api-key/types";
 import { getConnectionAvailableModels } from "@/src/features/llm-api-key/availableModels";
-import { decisionModelsByProvider } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
+import { decisionModelsByProvider } from "@/src/features/evals/v2/fns/evaluators/decisionModelsByProvider";
 import {
   BEDROCK_USE_DEFAULT_CREDENTIALS,
   BedrockConfigSchema,
@@ -48,10 +48,12 @@ import {
   createTypeSafeDecisionModelClient,
   DefaultEvalModelService,
   EMPTY_EVALUATOR_BLOCK,
+  embedLLMText,
   EvaluatorBlockSource,
   finalizeEvaluatorBlocks,
   generateLLMText,
   getClientInitiatedNonStreamingLlmTimeoutMs,
+  getLLMErrorInfo,
   isPrismaRecordNotFoundError,
   logger,
   mapLegacyLLMCompletionParams,
@@ -68,6 +70,7 @@ import {
   LlmConnectionRepository,
   type LlmConnectionOwner,
 } from "./llmConnectionRepository";
+import { listModelIds } from "./listModelIds";
 
 export type LlmConnectionWriteInput = {
   provider: string;
@@ -200,6 +203,29 @@ function resolveBedrockExternalId(params: {
       nonce,
     }),
   );
+}
+
+/**
+ * Drops Bedrock `customModelConfig` entries whose model is no longer a custom
+ * model. Returns `config` itself when nothing is dropped.
+ */
+function pruneBedrockCustomModelConfig(
+  config: LLMConnectionConfig | undefined,
+  customModels: string[],
+): LLMConnectionConfig | undefined {
+  const customModelConfig = config?.customModelConfig;
+  if (!config || typeof customModelConfig !== "object") {
+    return config;
+  }
+  const entries = Object.entries(customModelConfig);
+  const keptEntries = entries.filter(([model]) => customModels.includes(model));
+  if (keptEntries.length === entries.length) {
+    return config;
+  }
+  const { customModelConfig: _removed, ...rest } = config;
+  return keptEntries.length > 0
+    ? { ...rest, customModelConfig: Object.fromEntries(keptEntries) }
+    : rest;
 }
 
 function getDisplaySecretKey(secretKey: string): string {
@@ -394,11 +420,14 @@ async function testLlmConnection(
         bedrockIamRole: params.bedrockIamRole,
       });
     }
+    // One deadline for all provider calls keeps the request under the load balancer timeout.
+    const deadline = Date.now() + getClientInitiatedNonStreamingLlmTimeoutMs();
     const iamRole = isBedrockIamRole(params.adapter, params.secretKey);
     const roleOwner = iamRole ? params.bedrockIamRole?.owner : undefined;
 
-    const model = params.customModels?.length
-      ? params.customModels[0]
+    const usesCustomModels = (params.customModels?.length ?? 0) > 0;
+    const model = usesCustomModels
+      ? params.customModels?.[0]
       : supportedModels[params.adapter][0];
     if (!model) {
       throw new Error("No model found");
@@ -435,8 +464,7 @@ async function testLlmConnection(
 
     let parsedConfig: LLMConnectionConfig | null = null;
     if (params.config && params.adapter === LLMAdapter.Bedrock) {
-      const config = BedrockConfigSchema.parse(params.config);
-      parsedConfig = { region: config.region };
+      parsedConfig = BedrockConfigSchema.parse(params.config);
     } else if (params.config && params.adapter === LLMAdapter.OpenAI) {
       parsedConfig = OpenAIConfigSchema.parse(params.config);
     } else if (params.config && params.adapter === LLMAdapter.VertexAI) {
@@ -444,8 +472,8 @@ async function testLlmConnection(
       parsedConfig = config.location ? { location: config.location } : null;
     }
 
-    await generateLLMText({
-      ...mapLegacyLLMCompletionParams({
+    const testCompletion = async (model: string) => {
+      const request = mapLegacyLLMCompletionParams({
         modelParams: {
           adapter: params.adapter,
           provider: params.provider,
@@ -474,10 +502,53 @@ async function testLlmConnection(
           config: parsedConfig,
         },
         messages,
-      }),
-      maxRetries: 1,
-      timeout: getClientInitiatedNonStreamingLlmTimeoutMs(),
-    });
+      });
+      try {
+        await generateLLMText({
+          ...request,
+          maxRetries: 1,
+          timeout: deadline - Date.now(),
+        });
+      } catch (chatError) {
+        // Embedding-only deployments (e.g. Azure) reject chat requests; accept them if they embed.
+        // A hang says nothing about embeddings, so it keeps the chat error.
+        const kind = getLLMErrorInfo(chatError)?.kind;
+        const remainingMs = deadline - Date.now();
+        if (
+          params.adapter === LLMAdapter.Anthropic ||
+          kind === "timeout" ||
+          kind === "abort" ||
+          remainingMs <= 0
+        )
+          throw chatError;
+        try {
+          await embedLLMText({
+            model: request.model,
+            connection: request.connection,
+            values: ["How are you?"],
+            maxRetries: 1,
+            abortSignal: AbortSignal.timeout(remainingMs),
+          });
+        } catch (embeddingError) {
+          logger.error(embeddingError);
+          throw new Error(
+            `"${model}" failed as both a chat and an embedding model. Chat error: ${
+              chatError instanceof Error ? chatError.message : "Unknown error"
+            }`,
+          );
+        }
+      }
+    };
+
+    try {
+      await testCompletion(model);
+    } catch (error) {
+      const listedModel = usesCustomModels
+        ? undefined
+        : await getListedDefaultModel(params, { except: model, deadline });
+      if (!listedModel || deadline - Date.now() <= 0) throw error;
+      await testCompletion(listedModel);
+    }
 
     return { success: true };
   } catch (error) {
@@ -487,6 +558,34 @@ async function testLlmConnection(
       error: error instanceof Error ? error.message : "Unknown error",
     };
   }
+}
+
+/**
+ * Gateways and compatible endpoints may not serve the first default model, so
+ * a failed test is retried with another default model the endpoint lists. A
+ * `{model}` URL serves one model and lists none.
+ */
+async function getListedDefaultModel(
+  params: TestLlmConnectionParams,
+  options: { except: string; deadline: number },
+) {
+  if (
+    (params.adapter !== LLMAdapter.OpenAI &&
+      params.adapter !== LLMAdapter.Anthropic) ||
+    params.baseURL?.includes("{model}")
+  ) {
+    return undefined;
+  }
+  const listedIds = await listModelIds({
+    adapter: params.adapter,
+    secretKey: params.secretKey,
+    baseURL: params.baseURL,
+    extraHeaders: params.extraHeaders,
+    deadline: options.deadline,
+  });
+  return supportedModels[params.adapter].find(
+    (model) => model !== options.except && listedIds?.includes(model),
+  );
 }
 
 export class LlmConnectionService {
@@ -616,6 +715,10 @@ export class LlmConnectionService {
     )
       ? resolveBedrockExternalId({ bedrockIamRole: params.bedrockIamRole })
       : undefined;
+    const config = pruneBedrockCustomModelConfig(
+      params.input.config,
+      params.input.customModels ?? [],
+    );
 
     let key: LlmApiKeys;
     try {
@@ -638,7 +741,7 @@ export class LlmConnectionService {
             baseURL: params.input.baseURL,
             withDefaultModels: params.input.withDefaultModels,
             customModels: params.input.customModels,
-            config: params.input.config,
+            config,
             extraHeaders: params.input.extraHeaders
               ? encrypt(JSON.stringify(params.input.extraHeaders))
               : undefined,
@@ -695,6 +798,10 @@ export class LlmConnectionService {
     const extraHeaderKeys = params.input.extraHeaders
       ? Object.keys(params.input.extraHeaders)
       : undefined;
+    const config = pruneBedrockCustomModelConfig(
+      params.input.config,
+      params.input.customModels ?? [],
+    );
     const { connection, existing } = await this.db.$transaction(async (tx) => {
       const repository = this.repository.withDb(tx);
       const existing = await repository.findByProvider({
@@ -720,7 +827,7 @@ export class LlmConnectionService {
           baseURL: params.input.baseURL,
           withDefaultModels: params.input.withDefaultModels,
           customModels: params.input.customModels,
-          config: params.input.config,
+          config,
           extraHeaders: encryptedExtraHeaders,
           extraHeaderKeys,
         },
@@ -731,9 +838,7 @@ export class LlmConnectionService {
           baseURL: params.input.baseURL ?? null,
           withDefaultModels: params.input.withDefaultModels,
           customModels: params.input.customModels ?? [],
-          ...(params.input.config !== undefined
-            ? { config: params.input.config ?? Prisma.DbNull }
-            : {}),
+          ...(config !== undefined ? { config } : {}),
           extraHeaders: encryptedExtraHeaders ?? null,
           extraHeaderKeys: extraHeaderKeys ?? [],
         },
@@ -823,25 +928,58 @@ export class LlmConnectionService {
       extraHeaderKeys = [];
     }
 
-    const key = await this.repository.update({
-      owner: params.owner,
-      id: params.input.id,
-      data: {
-        ...(params.input.secretKey
-          ? {
-              secretKey: encrypt(params.input.secretKey),
-              displaySecretKey: getDisplaySecretKey(params.input.secretKey),
-            }
-          : {}),
-        externalId,
-        extraHeaders: encryptedExtraHeaders,
-        extraHeaderKeys,
-        baseURL: params.input.baseURL,
-        withDefaultModels: params.input.withDefaultModels,
-        customModels: params.input.customModels,
-        config: params.input.config,
-      },
-    });
+    const customModels = params.input.customModels ?? existingKey.customModels;
+    let config = pruneBedrockCustomModelConfig(
+      params.input.config,
+      customModels,
+    );
+    let writesBackStoredConfig = false;
+    if (!params.input.config && params.input.customModels) {
+      const storedConfig =
+        LLMConnectionConfigSchema.nullable().parse(existingKey.config) ??
+        undefined;
+      const prunedConfig = pruneBedrockCustomModelConfig(
+        storedConfig,
+        customModels,
+      );
+      if (prunedConfig !== storedConfig) {
+        config = prunedConfig;
+        writesBackStoredConfig = true;
+      }
+    }
+
+    // Writing back the stored config must not overwrite a concurrent change.
+    const key = await this.repository
+      .update({
+        owner: params.owner,
+        id: params.input.id,
+        expectedUpdatedAt: writesBackStoredConfig
+          ? existingKey.updatedAt
+          : undefined,
+        data: {
+          ...(params.input.secretKey
+            ? {
+                secretKey: encrypt(params.input.secretKey),
+                displaySecretKey: getDisplaySecretKey(params.input.secretKey),
+              }
+            : {}),
+          externalId,
+          extraHeaders: encryptedExtraHeaders,
+          extraHeaderKeys,
+          baseURL: params.input.baseURL,
+          withDefaultModels: params.input.withDefaultModels,
+          customModels: params.input.customModels,
+          config,
+        },
+      })
+      .catch((error: unknown) => {
+        if (writesBackStoredConfig && isPrismaRecordNotFoundError(error)) {
+          throw new LangfuseConflictError(
+            "The LLM connection was changed by another request. Reload and try again.",
+          );
+        }
+        throw error;
+      });
 
     await auditLog({
       ...params.actor,

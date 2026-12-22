@@ -6,7 +6,7 @@ import { type ActionTypes } from "@langfuse/shared";
 import { type PagerDutyTestEventState } from "@/src/features/pagerduty/hooks/usePagerDutyTestEvent";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { GitHubDispatchActionFields } from "./GitHubDispatchActionFields";
 import { PagerDutyActionFields } from "./PagerDutyActionFields";
 import { SlackActionFields, type SlackFieldsState } from "./SlackActionFields";
@@ -100,19 +100,10 @@ export function NewMonitorAutomationDialog({
             slack={slack}
             pagerDuty={pagerDuty}
           />
-          {rootError && <FormError message={rootError} />}
+          <Form.Error announce message={rootError} />
         </Form>
       </Dialog.Body>
     </Dialog>
-  );
-}
-
-/** FormError shows a rejection that concerns no single field. */
-function FormError({ message }: { message: string }) {
-  return (
-    <p role="alert" className="text-destructive text-sm">
-      {message}
-    </p>
   );
 }
 

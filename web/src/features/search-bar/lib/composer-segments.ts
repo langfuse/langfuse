@@ -14,9 +14,11 @@ import type { ASTNode, CompareOp, FilterNode, Span, TextNode } from "./ast";
 import { EVENTS_FIELD_REGISTRY, type FieldRegistry } from "./fields";
 import {
   indexOfOutsideQuotes,
+  isBooleanOperatorToken,
   lexTokens,
   MAX_QUERY_TOKENS,
   type Diagnostic,
+  type LexToken,
 } from "./langQ";
 import { validateQuery } from "./validate";
 
@@ -34,6 +36,8 @@ export type FilterSegment = {
   /** Parsed operator + value grouping — the token's semantics, for explain.ts. */
   op: CompareOp;
   valueOp?: "or" | "and";
+  /** The node's `quoted` flag: a quoted metadata equality matches text. */
+  quoted?: boolean;
   negated: boolean;
   /** A separate NOT operator applies to this leaf without belonging to its raw text. */
   inheritedNegation?: boolean;
@@ -49,6 +53,7 @@ type FilterPresentation = Pick<
   | "values"
   | "op"
   | "valueOp"
+  | "quoted"
   | "negated"
   | "inheritedNegation"
   | "collectionEditable"
@@ -168,8 +173,12 @@ function collectLeaves(
   }
 }
 
-function isKeywordTerm(raw: string): boolean {
-  return raw === "AND" || raw === "OR" || raw === "NOT";
+function isKeywordTerm(
+  raw: string,
+  prev: LexToken | null,
+  next: LexToken | null,
+): boolean {
+  return isBooleanOperatorToken(raw, { prev, next }) !== null;
 }
 
 function overlappingErrors(diagnostics: Diagnostic[], span: Span): string[] {
@@ -193,6 +202,7 @@ function filterPresentation(
     values: node.values,
     op: node.op,
     valueOp: node.valueOp,
+    ...(node.quoted ? { quoted: true } : {}),
     negated: leaf.negated,
     ...(leaf.inheritedNegation ? { inheritedNegation: true } : {}),
     ...(!leaf.collectionEditable ? { collectionEditable: false as const } : {}),
@@ -293,7 +303,8 @@ export function deriveComposerSegments(
         ]
       : lexed;
   let consumedUntil = -1;
-  for (const token of tokens) {
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]!;
     if (token.span.from < consumedUntil) continue;
     const matchedLeaf = leafByFrom.get(token.span.from);
     const span = matchedLeaf?.kind === "filter" ? matchedLeaf.span : token.span;
@@ -331,7 +342,14 @@ export function deriveComposerSegments(
       continue;
     }
 
-    if (isKeywordTerm(token.raw)) {
+    if (
+      token.type === "term" &&
+      isKeywordTerm(
+        token.raw,
+        tokens[index - 1] ?? null,
+        tokens[index + 1] ?? null,
+      )
+    ) {
       segments.push({
         id: segmentId("operator", span, raw),
         kind: "operator",

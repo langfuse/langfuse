@@ -1,9 +1,15 @@
+import { type AgentScope } from "@langfuse/shared";
 import {
   type TimeRange,
   toAbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 import { api, type RouterInputs, type RouterOutputs } from "@/src/utils/api";
-import { hashKey, useQuery, type UseQueryOptions } from "@tanstack/react-query";
+import {
+  hashKey,
+  useQuery,
+  useQueryClient,
+  type UseQueryOptions,
+} from "@tanstack/react-query";
 import {
   createContext,
   type ReactNode,
@@ -121,6 +127,9 @@ export const useDashboardQueryScheduler = ({
 type DashboardQuerySchedulerContextValue = {
   store: DashboardQuerySchedulerStore;
   shouldBucketQueriesByTimeRange: boolean;
+  agentScope?: AgentScope;
+  /** Every query reads only the plan's data history (Home and dashboards). */
+  keepsToPlanHistory: boolean;
 };
 
 const DashboardQuerySchedulerContext =
@@ -129,15 +138,24 @@ const DashboardQuerySchedulerContext =
 export const DashboardQuerySchedulerProvider = ({
   store,
   shouldBucketQueriesByTimeRange = false,
+  agentScope,
+  keepsToPlanHistory = false,
   children,
 }: {
   store: DashboardQuerySchedulerStore;
   shouldBucketQueriesByTimeRange?: boolean;
+  agentScope?: AgentScope;
+  keepsToPlanHistory?: boolean;
   children: ReactNode;
 }) => {
   const contextValue = useMemo(
-    () => ({ store, shouldBucketQueriesByTimeRange }),
-    [store, shouldBucketQueriesByTimeRange],
+    () => ({
+      store,
+      shouldBucketQueriesByTimeRange,
+      keepsToPlanHistory,
+      agentScope,
+    }),
+    [store, shouldBucketQueriesByTimeRange, keepsToPlanHistory, agentScope],
   );
 
   return (
@@ -146,6 +164,9 @@ export const DashboardQuerySchedulerProvider = ({
     </DashboardQuerySchedulerContext.Provider>
   );
 };
+
+export const useDashboardAgentScope = () =>
+  useContext(DashboardQuerySchedulerContext)?.agentScope;
 
 // Surfaces without a provider (e.g. a single widget embedded outside a
 // dashboard) share one unmanaged store with an unlimited budget: every
@@ -290,9 +311,9 @@ const normalizeDashboardExecuteQueryInputForCache = (
 };
 
 export const useScheduledDashboardExecuteQuery = (
-  input: DashboardExecuteQueryInput,
+  requestedInput: DashboardExecuteQueryInput,
   {
-    enabled = true,
+    enabled: requestedEnabled = true,
     meta,
     priority = 1000,
     queryId,
@@ -309,11 +330,32 @@ export const useScheduledDashboardExecuteQuery = (
   fetchStatus: string;
   isPending: boolean;
   progress: QueryProgress | null;
+  errorCause: unknown;
   error: string | null;
 } => {
-  const useSSE = requestedSSE && !fetchQuery;
   const context = useContext(DashboardQuerySchedulerContext);
+  const keepsToPlanHistory = context?.keepsToPlanHistory ?? false;
+  const input = useMemo(() => {
+    const { agentScope: requestedScope, ...ordinaryInput } = requestedInput;
+    const scope = requestedScope ?? context?.agentScope;
+    return {
+      ...ordinaryInput,
+      ...(scope ? { agentScope: scope } : {}),
+      ...(keepsToPlanHistory ? { planHistory: true } : {}),
+    };
+  }, [requestedInput, context?.agentScope, keepsToPlanHistory]);
+  const unsupportedAgentFilter =
+    requestedEnabled &&
+    Boolean(
+      input.agentScope &&
+      (input.version !== "v2" ||
+        input.query.view !== "observations" ||
+        fetchQuery),
+    );
+  const enabled = requestedEnabled && !unsupportedAgentFilter;
+  const useSSE = requestedSSE && !fetchQuery;
   const utils = api.useUtils();
+  const queryClient = useQueryClient();
   const store = context?.store ?? unmanagedSchedulerStore;
   const { actions } = store.getState();
   const shouldBucketQueriesByTimeRange =
@@ -361,7 +403,9 @@ export const useScheduledDashboardExecuteQuery = (
   // opens — never the page or its siblings.
   const canFetch = useStore(
     store,
-    (state) => state.items[queryId]?.status === "running",
+    (state) =>
+      state.items[queryId]?.status === "running" &&
+      state.items[queryId].runKey === effectiveRunKey,
   );
 
   // tRPC path (default)
@@ -371,14 +415,19 @@ export const useScheduledDashboardExecuteQuery = (
   };
   const trpcResult = useQuery<DashboardExecuteQueryOutput, Error>({
     ...reactQueryOptions,
-    queryKey: queryCacheKey,
-    queryFn: async () =>
-      fetchQuery
-        ? fetchQuery.fetch(input.query)
-        : utils.dashboard.executeQuery.fetch(input, {
-            trpc,
-            meta: queryMeta,
-          }),
+    queryKey: useSSE
+      ? ["dashboard.inactive-http", effectiveRunKey]
+      : queryCacheKey,
+    queryFn: () =>
+      actions.runNonAbortable(effectiveRunKey, () =>
+        fetchQuery
+          ? fetchQuery.fetch(input.query)
+          : utils.dashboard.executeQuery.fetch(input, {
+              trpc,
+              meta: queryMeta,
+              retry: false,
+            }),
+      ),
     staleTime: queryOptions.staleTime ?? cachePolicy.staleTime,
     gcTime: queryOptions.gcTime ?? cachePolicy.gcTime,
     refetchOnWindowFocus: queryOptions.refetchOnWindowFocus ?? false,
@@ -392,7 +441,10 @@ export const useScheduledDashboardExecuteQuery = (
   // share one stream and a transport flip reuses cached rows.
   const sseResult = useSSEDashboardQuery(input, {
     enabled: enabled && canFetch && useSSE,
-    queryKey: queryCacheKey,
+    // Inactive observers must not replace the active query's fetch function.
+    queryKey: useSSE
+      ? queryCacheKey
+      : ["dashboard.inactive-sse", effectiveRunKey],
     staleTime:
       typeof queryOptions.staleTime === "number"
         ? queryOptions.staleTime
@@ -403,15 +455,34 @@ export const useScheduledDashboardExecuteQuery = (
 
   const activeResult = useSSE ? sseResult : trpcResult;
 
+  // An inactive query can still retry. Cancel the shared entry only when its
+  // last enabled observer leaves. Non-abortable requests keep their own slots.
+  useEffect(() => {
+    if (enabled) return;
+    const query = queryClient.getQueryCache().get(effectiveRunKey);
+    if (query?.state.fetchStatus !== "fetching" || query.isActive()) return;
+    query.cancel({ revert: true });
+  }, [effectiveRunKey, enabled, queryClient]);
+
   // Release the scheduler slot whenever this query stops fetching for ANY
   // reason — success, error, stall timeout, or abort. Holding a slot on a
   // failed stream would freeze the whole dashboard at low concurrency.
+  // Defer the store write: markDone promotes the next queued widget, and a
+  // cache hit there is also idle+settled, so doing it in this flush would
+  // recurse through the whole dashboard and hit React's nested-update limit.
   useEffect(() => {
     if (!enabled || !canFetch) return;
     if (activeResult.fetchStatus !== "idle") return;
     if (activeResult.isPending) return;
 
-    actions.markDone(queryId);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      actions.markDone(queryId, effectiveRunKey);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [
     canFetch,
     enabled,
@@ -419,16 +490,23 @@ export const useScheduledDashboardExecuteQuery = (
     queryId,
     activeResult.fetchStatus,
     activeResult.isPending,
+    effectiveRunKey,
   ]);
 
   return {
-    data: activeResult.data,
-    isLoading: activeResult.isLoading,
-    isError: activeResult.isError,
-    isSuccess: activeResult.isSuccess,
+    data: unsupportedAgentFilter ? undefined : activeResult.data,
+    isLoading: !unsupportedAgentFilter && activeResult.isLoading,
+    isError: unsupportedAgentFilter || activeResult.isError,
+    isSuccess: !unsupportedAgentFilter && activeResult.isSuccess,
     fetchStatus: activeResult.fetchStatus,
-    isPending: activeResult.isPending,
+    isPending: !unsupportedAgentFilter && activeResult.isPending,
     progress: useSSE ? sseResult.progress : null,
-    error: useSSE ? sseResult.error : (trpcResult.error?.message ?? null),
+    errorCause: unsupportedAgentFilter || useSSE ? null : trpcResult.error,
+    error: (() => {
+      if (unsupportedAgentFilter)
+        return "Clear the Agent filter to view this widget.";
+      if (useSSE) return sseResult.error;
+      return trpcResult.error?.message ?? null;
+    })(),
   };
 };

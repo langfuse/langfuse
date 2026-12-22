@@ -1,12 +1,13 @@
 import z from "zod";
 import {
+  METADATA_COLUMN_ID_PREFIX,
   orderBy,
   singleFilterList,
   SystemTableViewPresetCategory,
   TableViewPresetTableName,
 } from "../../..";
 
-export const CreateTableViewPresetsInput = z.object({
+const TableViewPresetsConfigInput = z.object({
   projectId: z.string(),
   name: z.string().min(1, "View name is required"),
   tableName: z.enum(TableViewPresetTableName),
@@ -17,9 +18,39 @@ export const CreateTableViewPresetsInput = z.object({
   orderBy: orderBy,
 });
 
-export const UpdateTableViewPresetsInput = CreateTableViewPresetsInput.extend({
+/**
+ * Most metadata columns a saved events-table view may show. The table itself
+ * shows any number; the cap keeps stored views bounded.
+ */
+const MAX_SAVED_VIEW_METADATA_COLUMNS = 50;
+
+const checkMetadataColumnLimit = (
+  input: {
+    tableName: TableViewPresetTableName;
+    columnVisibility: Record<string, boolean>;
+  },
+  ctx: z.RefinementCtx,
+) => {
+  if (
+    input.tableName === TableViewPresetTableName.ObservationsEvents &&
+    Object.entries(input.columnVisibility).filter(
+      ([id, shown]) => shown && id.startsWith(METADATA_COLUMN_ID_PREFIX),
+    ).length > MAX_SAVED_VIEW_METADATA_COLUMNS
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["columnVisibility"],
+      message: `A saved view can show up to ${MAX_SAVED_VIEW_METADATA_COLUMNS} metadata columns.`,
+    });
+  }
+};
+
+export const CreateTableViewPresetsInput =
+  TableViewPresetsConfigInput.superRefine(checkMetadataColumnLimit);
+
+export const UpdateTableViewPresetsInput = TableViewPresetsConfigInput.extend({
   id: z.string(),
-});
+}).superRefine(checkMetadataColumnLimit);
 
 export const UpdateTableViewPresetsNameInput = z.object({
   id: z.string(),

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { transcriptFixtures } from "../transcript/fixtures";
+import { transcriptFixtures } from "../transcript/__tests__/fixtures";
 import { createObservation } from "../test-utils/tracing-factory";
 import { convertObservation } from "../repositories/observations_converters";
 import { orderObservations } from "../transcript/ordering";
 import { assembleTranscript } from "../transcript/transcript";
 import { toStoredTranscriptV1, fromStoredTranscriptV1 } from "./serialization";
-import { traceTranscriptV1Schema } from "./versions/v1";
+import { transcriptV1Schema } from "./versions/v1";
 
-describe("trace transcript serialization", () => {
+describe("transcript serialization", () => {
   it.each(transcriptFixtures)("round trips $name", (fixture) => {
     const observations = fixture.observations.map((observation) =>
       convertObservation(createObservation(observation)),
@@ -26,7 +26,7 @@ describe("trace transcript serialization", () => {
         },
       }),
     );
-    const parsed = traceTranscriptV1Schema.parse(stored);
+    const parsed = transcriptV1Schema.parse(stored);
 
     expect(
       parsed.transcript === null

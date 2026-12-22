@@ -35,8 +35,6 @@ export const MetricStripBand = forwardRef<
      */
     measured?: boolean;
     status: MetricStripStatus;
-    /** Shown at `status: "empty"`. */
-    emptyMessage?: string;
     /**
      * Height of the loading / empty box, for a strip whose ready content is
      * taller than the default. Must equal that content's height, or the band —
@@ -54,7 +52,6 @@ export const MetricStripBand = forwardRef<
     {
       measured = true,
       status,
-      emptyMessage = "No Data",
       contentHeightClass = DEFAULT_CONTENT_HEIGHT_CLASS,
       stale = false,
       header,
@@ -62,9 +59,9 @@ export const MetricStripBand = forwardRef<
     },
     ref,
   ) => (
-    // Ruled top and bottom: the strip reads as its own band
-    // instead of floating between the toolbar and the table header.
-    <div ref={ref} className="shrink-0 border-y">
+    // Ruled on top only: the table below closes the band with its own top
+    // border, so a bottom rule here would stack into a double line.
+    <div ref={ref} className="border-section shrink-0 border-t">
       {!measured ? null : (
         // pt-2.5 keeps the metric switcher off the top rule; the label then
         // sits closer to its chart than to the band's edge.
@@ -72,7 +69,7 @@ export const MetricStripBand = forwardRef<
           {status === "loading" && <div className={contentHeightClass} />}
           {status === "empty" && (
             <div className={contentHeightClass}>
-              <MetricStripMessage message={emptyMessage} />
+              <MetricStripMessage message="No Data" />
             </div>
           )}
           {status === "ready" && (

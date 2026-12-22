@@ -1,7 +1,7 @@
 import React, { useMemo } from "react";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import { usePreparedWidgetChart } from "@/src/features/widgets/components/usePreparedWidgetChart";
-import { VisualizationFrame } from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
+import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import type {
   DataPoint,

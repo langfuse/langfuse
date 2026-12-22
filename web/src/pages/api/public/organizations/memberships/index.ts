@@ -5,13 +5,11 @@ import {
   handleGetMemberships,
   handleUpdateMembership,
 } from "@/src/ee/features/admin-api/server/memberships";
-import { authenticator } from "@/src/features/apiKey/authenticator";
-import { hasEntitlementBasedOnPlan } from "@/src/features/entitlements/server/hasEntitlement";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { hasEntitlementBasedOnPlan, BaseError } from "@langfuse/shared";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeOrgError } from "@/src/features/public-api/server/writeError";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
-import { BaseError } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
 
 /** handler serves organization memberships for authenticated API keys. */
@@ -31,13 +29,12 @@ export default async function handler(
   }
 
   // CHECK AUTH
-  const authCheck = await shadowAuth({
+  const authCheck = await enforceAuth({
     req,
     action:
       req.method === "GET"
         ? "organizationMembers:read"
         : "organizationMembers:CUD",
-    allowedAccessLevels: ["organization"],
   });
   if (!authCheck.success) {
     return writeOrgError(res, authCheck.error);
@@ -65,26 +62,16 @@ export default async function handler(
 
   // Route to the appropriate handler based on HTTP method
   try {
-    if (req.method === "GET") {
-      return await handleGetMemberships(req, res, authCheck.scope.orgId);
-    }
-    let context = authCheck.ctx;
-    if (!context) {
-      const authentication = await authenticator.authenticate({
-        headers: req.headers,
-      });
-      if (!authentication.success)
-        return writeOrgError(res, authentication.error);
-      context = authentication.context;
-    }
     switch (req.method) {
+      case "GET":
+        return await handleGetMemberships(req, res, authCheck.scope.orgId);
       case "PUT":
         return await handleUpdateMembership(
           req,
           res,
           authCheck.scope.orgId,
           authCheck.scope.apiKeyId,
-          context,
+          authCheck.ctx,
         );
       case "DELETE":
         return await handleDeleteMembership(
@@ -92,7 +79,7 @@ export default async function handler(
           res,
           authCheck.scope.orgId,
           authCheck.scope.apiKeyId,
-          context,
+          authCheck.ctx,
         );
       default:
         // This should never happen due to the check at the beginning

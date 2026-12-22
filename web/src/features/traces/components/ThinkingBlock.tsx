@@ -5,15 +5,10 @@ import { cn } from "@/src/utils/tailwind";
 interface ThinkingBlockProps {
   content: string;
   summary?: string;
-  defaultExpanded?: boolean;
 }
 
-export function ThinkingBlock({
-  content,
-  summary,
-  defaultExpanded = false,
-}: ThinkingBlockProps) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
+export function ThinkingBlock({ content, summary }: ThinkingBlockProps) {
+  const [expanded, setExpanded] = useState(false);
   const displayContent = summary || content;
 
   return (

@@ -1,4 +1,4 @@
-use crate::{providers::OutboundPolicy, resolution::ControlPlaneConfig};
+use crate::{crypto::FipsMode, providers::OutboundPolicy, resolution::ControlPlaneConfig};
 use std::{env, net::SocketAddr, ops::RangeInclusive, str::FromStr, time::Duration};
 use tracing::level_filters::LevelFilter;
 
@@ -20,15 +20,22 @@ pub struct GatewayConfig {
     pub log_level: LevelFilter,
     pub log_format: LogFormat,
     pub telemetry_buffer_bytes: usize,
+    pub telemetry_batch_linger: Duration,
     pub request_limits: RequestLimits,
     pub memory_budget_source: MemoryBudgetSource,
     pub execution_limits: ExecutionLimits,
+    /// Per-call deadline for external guardrail providers (such as AWS Bedrock).
+    pub external_guardrail_timeout: Duration,
+    /// Maximum extracted text bytes local regex guardrails scan before failing closed.
+    pub guardrail_max_scan_bytes: usize,
     pub outbound_policy: OutboundPolicy,
     /// LLM connection whitelist entries that do not parse and so exempt nothing.
     pub ignored_whitelist_entries: Vec<String>,
     /// Where keys' spend is counted. Without it, requests on a key with a spend
     /// limit are rejected, since the limit cannot be checked.
     pub spend_counters: Option<SpendCountersConfig>,
+    /// Enforce FIPS 140-3 mode at startup (`LANGFUSE_REQUIRE_FIPS=true`).
+    pub fips_mode: FipsMode,
 }
 
 /// The Redis that counts keys' spend against their limits.
@@ -78,6 +85,10 @@ const DEFAULT_REQUEST_OVERHEAD_BYTES: usize = MIB;
 const DEFAULT_MAX_EXECUTION_SECONDS: u32 = 10 * 60;
 const DEFAULT_STALL_TIMEOUT_SECONDS: u32 = 120;
 const DEFAULT_SHUTDOWN_TIMEOUT_SECONDS: u64 = 10;
+const DEFAULT_EXTERNAL_GUARDRAIL_TIMEOUT_SECONDS: u64 = 3;
+pub(crate) const DEFAULT_GUARDRAIL_MAX_SCAN_BYTES: usize = MIB;
+const MIN_GUARDRAIL_MAX_SCAN_BYTES: usize = 1024;
+const MAX_GUARDRAIL_MAX_SCAN_BYTES: usize = 64 * MIB;
 /// Memory bounds per instance. Admission is limited only by the memory budget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RequestLimits {
@@ -153,6 +164,9 @@ impl GatewayConfig {
         config.telemetry_buffer_bytes = telemetry_buffer_bytes(
             read_env("LANGFUSE_AI_GATEWAY_TELEMETRY_BUFFER_BYTES")?.as_deref(),
         )?;
+        config.telemetry_batch_linger = telemetry_batch_linger(
+            read_env("LANGFUSE_AI_GATEWAY_TELEMETRY_BATCH_LINGER_MS")?.as_deref(),
+        )?;
         config.telemetry_shutdown_timeout = telemetry_shutdown_timeout(
             read_env("LANGFUSE_AI_GATEWAY_TELEMETRY_SHUTDOWN_TIMEOUT_SECONDS")?.as_deref(),
         )?;
@@ -176,6 +190,13 @@ impl GatewayConfig {
             read_env("LANGFUSE_AI_GATEWAY_MAX_EXECUTION_SECONDS")?.as_deref(),
             read_env("LANGFUSE_AI_GATEWAY_STALL_TIMEOUT_SECONDS")?.as_deref(),
         )?;
+        config.external_guardrail_timeout = external_guardrail_timeout(
+            read_env("LANGFUSE_AI_GATEWAY_EXTERNAL_GUARDRAIL_TIMEOUT_SECONDS")?.as_deref(),
+        )?;
+        config.guardrail_max_scan_bytes = guardrail_max_scan_bytes(
+            read_env("LANGFUSE_AI_GATEWAY_GUARDRAIL_MAX_SCAN_BYTES")?.as_deref(),
+        )?;
+        config.fips_mode = fips_mode(read_env("LANGFUSE_REQUIRE_FIPS")?.as_deref())?;
         let web_url = read_env("LANGFUSE_AI_GATEWAY_WEB_URL")?;
         let service_key = read_env("LANGFUSE_AI_GATEWAY_SERVICE_KEY")?;
         config.control_plane = control_plane(
@@ -183,6 +204,7 @@ impl GatewayConfig {
             service_key.as_deref(),
             read_env("LANGFUSE_AI_GATEWAY_ALLOW_HTTP_WEB_URL")?.as_deref(),
             read_env("LANGFUSE_AI_GATEWAY_ALLOW_MISSING_SERVICE_KEY")?.as_deref(),
+            config.fips_mode,
         )?;
         config.has_web_url_without_service_key =
             config.control_plane.is_none() && web_url.as_deref().is_some_and(|url| !url.is_empty());
@@ -193,6 +215,7 @@ impl GatewayConfig {
             read_env("LANGFUSE_LLM_CONNECTION_WHITELISTED_IP_SEGMENTS")?.as_deref(),
             read_env("LANGFUSE_LLM_CONNECTION_ALLOWED_HOSTS")?.as_deref(),
             read_env("LANGFUSE_OUTBOUND_BLOCKED_IP_SEGMENTS")?.as_deref(),
+            config.fips_mode,
         )?;
         config.spend_counters = spend_counters(
             read_env("LANGFUSE_AI_GATEWAY_REDIS_URL")?.as_deref(),
@@ -267,12 +290,20 @@ impl GatewayConfig {
             log_level,
             log_format,
             telemetry_buffer_bytes: crate::telemetry::DEFAULT_RETAINED_BYTES,
+            telemetry_batch_linger: Duration::from_millis(
+                crate::telemetry::DEFAULT_BATCH_LINGER_MS,
+            ),
             request_limits: RequestLimits::default(),
             memory_budget_source: MemoryBudgetSource::Default,
             execution_limits: ExecutionLimits::default(),
+            external_guardrail_timeout: Duration::from_secs(
+                DEFAULT_EXTERNAL_GUARDRAIL_TIMEOUT_SECONDS,
+            ),
+            guardrail_max_scan_bytes: DEFAULT_GUARDRAIL_MAX_SCAN_BYTES,
             outbound_policy: OutboundPolicy::default(),
             ignored_whitelist_entries: Vec::new(),
             spend_counters: None,
+            fips_mode: FipsMode::Standard,
         })
     }
 }
@@ -288,6 +319,7 @@ fn outbound_policy(
     whitelisted_ranges: Option<&str>,
     allowed_hosts: Option<&str>,
     blocked_ranges: Option<&str>,
+    fips_mode: FipsMode,
 ) -> Result<(OutboundPolicy, Vec<String>), GatewayConfigError> {
     let blocked_ranges = parse_list(
         blocked_ranges,
@@ -316,7 +348,7 @@ fn outbound_policy(
         ),
         allowed_hosts: comma_separated(allowed_hosts).map(unbracket).collect(),
         blocked_ranges,
-        require_https: false,
+        require_https: fips_mode == FipsMode::Required,
     };
     Ok((policy, ignored))
 }
@@ -371,6 +403,7 @@ fn control_plane(
     service_key: Option<&str>,
     allow_http_web_url: Option<&str>,
     allow_missing_service_key: Option<&str>,
+    fips_mode: FipsMode,
 ) -> Result<Option<ControlPlaneConfig>, GatewayConfigError> {
     let allow_http_web_url = parse_boolean(allow_http_web_url.unwrap_or("false")).ok_or(
         GatewayConfigError("LANGFUSE_AI_GATEWAY_ALLOW_HTTP_WEB_URL must be true or false"),
@@ -379,6 +412,11 @@ fn control_plane(
         .ok_or(GatewayConfigError(
             "LANGFUSE_AI_GATEWAY_ALLOW_MISSING_SERVICE_KEY must be true or false",
         ))?;
+    if fips_mode == FipsMode::Required && allow_http_web_url {
+        return Err(GatewayConfigError(
+            "LANGFUSE_REQUIRE_FIPS=true cannot be combined with LANGFUSE_AI_GATEWAY_ALLOW_HTTP_WEB_URL=true",
+        ));
+    }
     let Some(web_url) = web_url.filter(|url| !url.is_empty()) else {
         return Ok(None);
     };
@@ -395,10 +433,16 @@ fn control_plane(
         ControlPlaneConfig::with_plain_http(web_url, service_key)
     } else {
         ControlPlaneConfig::new(web_url, service_key)
-    };
-    control_plane.map(Some).map_err(|_| {
+    }
+    .map_err(|_| {
         GatewayConfigError("invalid LANGFUSE_AI_GATEWAY_WEB_URL or LANGFUSE_AI_GATEWAY_SERVICE_KEY")
-    })
+    })?;
+    if fips_mode == FipsMode::Required && !control_plane.is_https() {
+        return Err(GatewayConfigError(
+            "LANGFUSE_AI_GATEWAY_WEB_URL must use https:// when LANGFUSE_REQUIRE_FIPS=true",
+        ));
+    }
+    Ok(Some(control_plane))
 }
 
 fn request_limits(
@@ -441,6 +485,10 @@ fn request_limits(
 }
 
 /// The first readable cgroup v2 or v1 memory limit, or `None` when unlimited or absent.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "startup cgroup probe runs once before the server accepts traffic"
+)]
 fn cgroup_memory_limit(files: &[&str]) -> Option<usize> {
     files
         .iter()
@@ -500,6 +548,16 @@ fn telemetry_buffer_bytes(value: Option<&str>) -> Result<usize, GatewayConfigErr
     )
 }
 
+fn telemetry_batch_linger(value: Option<&str>) -> Result<Duration, GatewayConfigError> {
+    integer_setting(
+        value,
+        crate::telemetry::DEFAULT_BATCH_LINGER_MS,
+        0..=60_000,
+        "LANGFUSE_AI_GATEWAY_TELEMETRY_BATCH_LINGER_MS must be an integer from 0 to 60000",
+    )
+    .map(Duration::from_millis)
+}
+
 /// The current name wins; the deprecated name keeps released deployments working.
 fn connection_drain_timeout_value(
     current: Option<String>,
@@ -520,6 +578,25 @@ fn telemetry_shutdown_timeout(value: Option<&str>) -> Result<Duration, GatewayCo
         "LANGFUSE_AI_GATEWAY_TELEMETRY_SHUTDOWN_TIMEOUT_SECONDS must be an integer from 1 to 300",
     )
     .map(Duration::from_secs)
+}
+
+fn external_guardrail_timeout(value: Option<&str>) -> Result<Duration, GatewayConfigError> {
+    integer_setting(
+        value,
+        DEFAULT_EXTERNAL_GUARDRAIL_TIMEOUT_SECONDS,
+        1..=60,
+        "LANGFUSE_AI_GATEWAY_EXTERNAL_GUARDRAIL_TIMEOUT_SECONDS must be an integer from 1 to 60",
+    )
+    .map(Duration::from_secs)
+}
+
+fn guardrail_max_scan_bytes(value: Option<&str>) -> Result<usize, GatewayConfigError> {
+    integer_setting(
+        value,
+        DEFAULT_GUARDRAIL_MAX_SCAN_BYTES,
+        MIN_GUARDRAIL_MAX_SCAN_BYTES..=MAX_GUARDRAIL_MAX_SCAN_BYTES,
+        "LANGFUSE_AI_GATEWAY_GUARDRAIL_MAX_SCAN_BYTES must be an integer from 1024 to 67108864",
+    )
 }
 
 /// An unset value takes `default`. Errors carry only `message`, never the supplied value.
@@ -614,6 +691,19 @@ fn parse_boolean(value: &str) -> Option<bool> {
     }
 }
 
+fn fips_mode(value: Option<&str>) -> Result<FipsMode, GatewayConfigError> {
+    match value.filter(|value| is_set(value)) {
+        None => Ok(FipsMode::Standard),
+        Some(value) => match parse_boolean(value.trim()) {
+            Some(true) => Ok(FipsMode::Required),
+            Some(false) => Ok(FipsMode::Standard),
+            None => Err(GatewayConfigError(
+                "LANGFUSE_REQUIRE_FIPS must be true or false",
+            )),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -627,6 +717,7 @@ mod tests {
             Some("192.168.0.0/16,10.0.0.7"),
             Some("llm.corp,api.openai.com"),
             Some("93.184.216.0/24"),
+            FipsMode::Standard,
         )
         .unwrap();
         assert_eq!(policy.whitelisted_hosts, ["llm.corp", "fd00::1"]);
@@ -649,7 +740,18 @@ mod tests {
             ]
         );
 
-        assert!(outbound_policy(None, None, None, None, None, Some("10.0.0.0/33")).is_err());
+        assert!(
+            outbound_policy(
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some("10.0.0.0/33"),
+                FipsMode::Standard
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -661,6 +763,7 @@ mod tests {
             Some("192.168.0.0/16"),
             Some("llm.corp"),
             Some("93.184.216.0/24"),
+            FipsMode::Standard,
         )
         .unwrap()
         .0;
@@ -672,10 +775,65 @@ mod tests {
         assert_eq!(policy.blocked_ranges.len(), 1);
 
         assert!(
-            !outbound_policy(Some(" "), None, None, None, None, None)
+            !outbound_policy(Some(" "), None, None, None, None, None, FipsMode::Standard)
                 .unwrap()
                 .0
                 .require_https
+        );
+    }
+
+    #[test]
+    fn fips_mode_requires_https_for_providers_and_control_plane() {
+        let (policy, _) = outbound_policy(
+            None,
+            Some("llm.corp"),
+            None,
+            None,
+            None,
+            None,
+            FipsMode::Required,
+        )
+        .unwrap();
+        assert!(policy.require_https);
+        assert_eq!(policy.whitelisted_hosts, ["llm.corp"]);
+
+        let key = Some("service-key");
+        assert!(
+            control_plane(
+                Some("https://web.example"),
+                key,
+                None,
+                None,
+                FipsMode::Required
+            )
+            .unwrap()
+            .is_some()
+        );
+        assert_eq!(
+            control_plane(
+                Some("http://localhost:3000"),
+                key,
+                None,
+                None,
+                FipsMode::Required
+            )
+            .err()
+            .unwrap()
+            .to_string(),
+            "LANGFUSE_AI_GATEWAY_WEB_URL must use https:// when LANGFUSE_REQUIRE_FIPS=true"
+        );
+        assert_eq!(
+            control_plane(
+                Some("http://langfuse-web.langfuse.svc.cluster.local:3000"),
+                key,
+                Some("true"),
+                None,
+                FipsMode::Required
+            )
+            .err()
+            .unwrap()
+            .to_string(),
+            "LANGFUSE_REQUIRE_FIPS=true cannot be combined with LANGFUSE_AI_GATEWAY_ALLOW_HTTP_WEB_URL=true"
         );
     }
 
@@ -688,6 +846,7 @@ mod tests {
         assert_eq!(default.log_level, LevelFilter::INFO);
         assert_eq!(default.log_format, LogFormat::Text);
         assert_eq!(default.telemetry_buffer_bytes, 64 * 1024 * 1024);
+        assert_eq!(default.telemetry_batch_linger, Duration::from_millis(5_000));
         let custom = GatewayConfig::from_values(
             Some("[::1]:9000"),
             Some("true"),
@@ -848,13 +1007,15 @@ mod tests {
         let in_cluster = Some("http://langfuse-web.langfuse.svc.cluster.local:3000");
         let key = Some("service-key");
         for opt_in in [None, Some("false")] {
-            let error = control_plane(in_cluster, key, opt_in, None).err().unwrap();
+            let error = control_plane(in_cluster, key, opt_in, None, FipsMode::Standard)
+                .err()
+                .unwrap();
             assert_eq!(
                 error.to_string(),
                 "invalid LANGFUSE_AI_GATEWAY_WEB_URL or LANGFUSE_AI_GATEWAY_SERVICE_KEY"
             );
         }
-        let allowed = control_plane(in_cluster, key, Some("true"), None)
+        let allowed = control_plane(in_cluster, key, Some("true"), None, FipsMode::Standard)
             .unwrap()
             .unwrap();
         assert!(allowed.is_plain_http());
@@ -868,32 +1029,44 @@ mod tests {
             ("https://cloud.langfuse.com", Some("true")),
             ("http://localhost:3000", None),
         ] {
-            let config = control_plane(Some(url), key, opt_in, None)
+            let config = control_plane(Some(url), key, opt_in, None, FipsMode::Standard)
                 .unwrap()
                 .unwrap();
             assert!(!config.is_plain_http(), "{url}");
         }
         assert!(
-            control_plane(None, None, Some("true"), None)
+            control_plane(None, None, Some("true"), None, FipsMode::Standard)
                 .unwrap()
                 .is_none()
         );
         for missing_key in [None, Some(""), Some("  ")] {
             assert_eq!(
-                control_plane(in_cluster, missing_key, Some("true"), None)
-                    .err()
-                    .unwrap()
-                    .to_string(),
+                control_plane(
+                    in_cluster,
+                    missing_key,
+                    Some("true"),
+                    None,
+                    FipsMode::Standard
+                )
+                .err()
+                .unwrap()
+                .to_string(),
                 "LANGFUSE_AI_GATEWAY_SERVICE_KEY is required when LANGFUSE_AI_GATEWAY_WEB_URL is set"
             );
             assert!(
-                control_plane(in_cluster, missing_key, Some("true"), Some("true"))
-                    .unwrap()
-                    .is_none()
+                control_plane(
+                    in_cluster,
+                    missing_key,
+                    Some("true"),
+                    Some("true"),
+                    FipsMode::Standard
+                )
+                .unwrap()
+                .is_none()
             );
         }
         for value in ["", "TRUE", "1", "secret-that-must-not-appear"] {
-            let error = control_plane(in_cluster, key, Some(value), None)
+            let error = control_plane(in_cluster, key, Some(value), None, FipsMode::Standard)
                 .err()
                 .unwrap();
             assert_eq!(
@@ -1014,6 +1187,112 @@ mod tests {
             assert_eq!(
                 error.to_string(),
                 "LANGFUSE_AI_GATEWAY_TELEMETRY_SHUTDOWN_TIMEOUT_SECONDS must be an integer from 1 to 300"
+            );
+        }
+    }
+
+    #[test]
+    fn guardrail_max_scan_bytes_is_read_within_bounds() {
+        assert_eq!(
+            GatewayConfig::from_values(None, None, None, None, None)
+                .unwrap()
+                .guardrail_max_scan_bytes,
+            DEFAULT_GUARDRAIL_MAX_SCAN_BYTES
+        );
+        assert_eq!(
+            guardrail_max_scan_bytes(None).unwrap(),
+            DEFAULT_GUARDRAIL_MAX_SCAN_BYTES
+        );
+        for value in [1024, DEFAULT_GUARDRAIL_MAX_SCAN_BYTES, 64 * MIB] {
+            assert_eq!(
+                guardrail_max_scan_bytes(Some(&value.to_string())).unwrap(),
+                value
+            );
+        }
+        for value in [
+            "",
+            "0",
+            "1023",
+            "67108865",
+            "-1",
+            "secret-that-must-not-appear",
+        ] {
+            let error = guardrail_max_scan_bytes(Some(value)).err().unwrap();
+            assert_eq!(
+                error.to_string(),
+                "LANGFUSE_AI_GATEWAY_GUARDRAIL_MAX_SCAN_BYTES must be an integer from 1024 to 67108864"
+            );
+        }
+    }
+
+    #[test]
+    fn external_guardrail_timeout_is_read_in_seconds_within_bounds() {
+        assert_eq!(
+            GatewayConfig::from_values(None, None, None, None, None)
+                .unwrap()
+                .external_guardrail_timeout,
+            Duration::from_secs(3)
+        );
+        assert_eq!(
+            external_guardrail_timeout(None).unwrap(),
+            Duration::from_secs(3)
+        );
+        for value in [1, 3, 60] {
+            assert_eq!(
+                external_guardrail_timeout(Some(&value.to_string())).unwrap(),
+                Duration::from_secs(value)
+            );
+        }
+        for value in ["", "0", "61", "-1", "1.5", "secret-that-must-not-appear"] {
+            let error = external_guardrail_timeout(Some(value)).err().unwrap();
+            assert_eq!(
+                error.to_string(),
+                "LANGFUSE_AI_GATEWAY_EXTERNAL_GUARDRAIL_TIMEOUT_SECONDS must be an integer from 1 to 60"
+            );
+        }
+    }
+
+    #[test]
+    fn telemetry_batch_linger_is_read_in_milliseconds_within_bounds() {
+        assert_eq!(
+            telemetry_batch_linger(None).unwrap(),
+            Duration::from_millis(5_000)
+        );
+        for value in [0, 10, 5_000, 60_000] {
+            assert_eq!(
+                telemetry_batch_linger(Some(&value.to_string())).unwrap(),
+                Duration::from_millis(value)
+            );
+        }
+        for value in [
+            "",
+            "-1",
+            "60001",
+            "1.5",
+            "5s",
+            "secret-that-must-not-appear",
+        ] {
+            let error = telemetry_batch_linger(Some(value)).err().unwrap();
+            assert_eq!(
+                error.to_string(),
+                "LANGFUSE_AI_GATEWAY_TELEMETRY_BATCH_LINGER_MS must be an integer from 0 to 60000"
+            );
+        }
+    }
+
+    #[test]
+    fn fips_mode_treats_blank_as_standard_and_rejects_invalid_values() {
+        for value in [None, Some(""), Some("   "), Some("false"), Some(" false ")] {
+            assert_eq!(fips_mode(value).unwrap(), FipsMode::Standard, "{value:?}");
+        }
+        for value in [Some("true"), Some(" true ")] {
+            assert_eq!(fips_mode(value).unwrap(), FipsMode::Required, "{value:?}");
+        }
+        for value in ["TRUE", "1", "yes", "secret-that-must-not-appear"] {
+            let error = fips_mode(Some(value)).err().unwrap();
+            assert_eq!(
+                error.to_string(),
+                "LANGFUSE_REQUIRE_FIPS must be true or false"
             );
         }
     }

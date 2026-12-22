@@ -120,8 +120,10 @@ export const eventsObservationRecordBaseSchema =
     session_id: z.string().nullish(),
   });
 
-export const eventsObservationRecordReadSchema =
-  observationRecordReadSchema.extend({
+// The events table has no soft deletes, so its rows never carry `is_deleted`.
+export const eventsObservationRecordReadSchema = observationRecordReadSchema
+  .omit({ is_deleted: true })
+  .extend({
     skills_available: SkillsAvailableSchema.optional(),
     skills_resource_loaded: SkillsResourceLoadedSchema.optional(),
     user_id: z.string().nullish(),

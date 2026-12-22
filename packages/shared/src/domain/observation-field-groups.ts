@@ -23,12 +23,9 @@
  *   when `"model"` is in `fields`; otherwise the fields are returned as null.
  * - For the blob export path `"model"` triggers selection of the `model_export`
  *   SQL field set so pricing can be enriched into the usage payload.
- * - Code references:
- *   - packages/shared/src/server/repositories/events.ts:
- *     `enrichObservationsWithModelData` (v2 read path) and the export
- *     streaming path that gates `model_export`.
- *   - packages/shared/src/server/queries/clickhouse-sql/event-query-builder.ts:
- *     `FIELD_SETS` and `EVENTS_FIELDS` for the underlying column projections.
+ * - Code references: `enrichObservationsWithModelData` (v2 read path), the
+ *   export streaming path that gates `model_export`, and `FIELD_SETS` /
+ *   `eventsFieldSelect` for the underlying column projections.
  */
 
 export const OBSERVATION_FIELD_GROUPS_PUBLIC_API = [

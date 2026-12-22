@@ -1,4 +1,8 @@
-import { type EvalTargetObject, type FilterState } from "@langfuse/shared";
+import {
+  type EvalTargetObject,
+  type FilterState,
+  type ObservationEvalTargetObject,
+} from "@langfuse/shared";
 import { useState } from "react";
 import { useDebounce } from "@/src/hooks/useDebounce";
 import { CreateRuleDialogContent } from "@/src/features/evals/v2/components/Rules/CreateRuleDialog/components/CreateRuleDialogContent/CreateRuleDialogContent";
@@ -18,8 +22,8 @@ export function CreateRuleDialog({
   initialEvaluator,
   initialRule,
   initialFilter,
-  targetObject,
-  successNotification,
+  requestedTargetObject,
+  lockScope,
   onCreated,
 }: {
   projectId: string;
@@ -28,8 +32,11 @@ export function CreateRuleDialog({
   initialEvaluator?: RuleEvaluatorOption;
   initialRule?: RuleTableRow;
   initialFilter?: FilterState;
-  targetObject?: Extract<EvalTargetObject, "event" | "experiment">;
-  successNotification: "toast" | "none";
+  requestedTargetObject?:
+    | ObservationEvalTargetObject
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT
+    | typeof EvalTargetObject.SESSION_TRANSCRIPT;
+  lockScope?: boolean;
   onCreated?: () => void;
 }) {
   const [evaluatorSearch, setEvaluatorSearch] = useState("");
@@ -63,8 +70,16 @@ export function CreateRuleDialog({
   const initialEvaluatorFromOptions = options.find(
     (evaluator) => evaluator.id === initialEvaluator?.id,
   );
+  // The options list can be cached from before the evaluator was edited, so
+  // the caller's mappings win over the cached entry's.
   const resolvedInitialEvaluator =
-    initialEvaluatorFromOptions ?? initialEvaluator;
+    initialEvaluatorFromOptions && initialEvaluator
+      ? {
+          ...initialEvaluatorFromOptions,
+          defaultVariableMapping: initialEvaluator.defaultVariableMapping,
+          initialVariableMapping: initialEvaluator.initialVariableMapping,
+        }
+      : (initialEvaluatorFromOptions ?? initialEvaluator);
   const initialDraft: RuleDraft | undefined = initialRule
     ? prepareRuleCloneDraft(initialRule)
     : undefined;
@@ -97,9 +112,10 @@ export function CreateRuleDialog({
       initialEvaluator={resolvedInitialEvaluator}
       initialDraft={initialDraft}
       initialFilter={initialFilter}
-      targetObject={targetObject}
+      initialTargetObject={initialRule?.targetObject}
+      requestedTargetObject={requestedTargetObject}
+      lockScope={lockScope}
       evaluatorSearch={evaluatorSearch}
-      successNotification={successNotification}
       onCreated={onCreated}
       onEvaluatorSearchChange={(value) => {
         setEvaluatorSearch(value);

@@ -1,15 +1,17 @@
 import { useMemo, useState } from "react";
 
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useGatewayAnalyticsFetchQuery } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsFetchQuery";
+import { GatewayBudgetExceededBanner } from "@/src/features/ai-gateway/components/GatewayBudgetExceededBanner/GatewayBudgetExceededBanner";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import type { GatewaySpendInterval } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/constants/gatewaySpendIntervals";
 import { GatewayBudgetsTabContent } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetsTabContent/GatewayBudgetsTabContent";
 import { useGatewayBudgetsTab } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useGatewayBudgetsTab";
+import { useGatewayGroupSpendFetchQuery } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useGatewayGroupSpendFetchQuery";
 import { GATEWAY_ANALYTICS_TIME_RANGE_PRESETS } from "@/src/features/ai-gateway/constants/gatewayAnalyticsTimeRangePresets";
+import { useGatewayExceededBudgetStatus } from "@/src/features/ai-gateway/hooks/useGatewayExceededBudgetStatus";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import {
   toAbsoluteTimeRange,
@@ -31,7 +33,9 @@ export function GatewayBudgetsPage({
 }: GatewayBudgetsPageProps) {
   const { canManageGateway, isIngestionConfigured, isRecording } =
     useGatewaySettingsAccess(organizationId);
+  const exceededBudget = useGatewayExceededBudgetStatus(organizationId);
   const fetchQuery = useGatewayAnalyticsFetchQuery(organizationId);
+  const groupFetchQuery = useGatewayGroupSpendFetchQuery(organizationId);
   const tab = useGatewayBudgetsTab(canManageGateway);
   const [spendInterval, setSpendInterval] =
     useState<GatewaySpendInterval>("day");
@@ -59,18 +63,25 @@ export function GatewayBudgetsPage({
           triggerClassName="px-2"
         />
       </PageHeaderControlsPortal>
-      <div className="flex flex-col gap-2">
+      <div className="flex h-full min-h-0 flex-col gap-2">
         {isRecording === false && (
-          <Alert>
-            <Alert.Title>Gateway requests aren’t recorded</Alert.Title>
-            <Alert.Description>
-              {canManageGateway
-                ? "Spend is built from the traces the gateway writes to its ingestion project. Turn on usage or full ingestion on the Overview page to see spend here."
-                : "Ask your organization admin to turn on usage or full ingestion for the AI Gateway to see your spend here."}
-            </Alert.Description>
-          </Alert>
+          <Banner title="Gateway requests aren’t recorded">
+            {canManageGateway
+              ? "Spend is built from the traces the gateway writes to its ingestion project. Turn on usage or full ingestion on the Overview page to see spend here."
+              : "Ask your organization admin to turn on usage or full ingestion for the AI Gateway to see your spend here."}
+          </Banner>
         )}
-        {isRecording === undefined && <Skeleton className="h-80 rounded-lg" />}
+        {exceededBudget ? (
+          <GatewayBudgetExceededBanner
+            organizationId={organizationId}
+            page="budgets"
+            canManageGateway={exceededBudget.canManageGateway}
+            exceeded={exceededBudget.exceeded}
+          />
+        ) : null}
+        {isRecording === undefined && (
+          <div className="bg-skeleton h-80 shrink-0 rounded-lg" />
+        )}
         <GatewayBudgetsTabContent
           key={tab}
           organizationId={organizationId}
@@ -79,6 +90,7 @@ export function GatewayBudgetsPage({
             canQueryAnalytics
               ? {
                   fetchQuery,
+                  groupFetchQuery,
                   timeRange: absoluteTimeRange,
                   interval: spendInterval,
                   onIntervalChange: setSpendInterval,
