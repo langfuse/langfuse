@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { ErrorPage } from "@/src/components/ErrorPage";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -97,83 +98,96 @@ export function ConnectedHaloAutomationDetail({
   const canEdit = canManage && automation.isOwner && !isDeleted;
 
   return (
-    <HaloAutomationsPage
-      title={automation.name}
-      haloBreadcrumbHref={haloBreadcrumbHref}
-      overviewHref={overviewHref}
-      nestedBreadcrumbName={automation.name}
-      showBackToOverview
-      titleBadges={<Badge {...getHaloAutomationStatus(automation)} />}
-      actionButtonsRight={
-        canEdit ? (
-          <HaloAutomationDetailActions
-            isPaused={isPaused}
-            pauseToggle={{
-              isPending: pauseToggle.isPending,
-              onToggle: () => {
-                pauseToggle.mutate({
-                  projectId,
-                  automationId: automation.id,
-                  action: isPaused ? "resume" : "pause",
-                });
-              },
-            }}
-            runNow={{
-              error: runNow.error?.message,
-              reset: runNow.reset,
-              confirm: async () => {
-                await runNow.mutateAsync({
-                  projectId,
-                  automationId: automation.id,
-                  action: "runNow",
-                });
-              },
-            }}
-          />
-        ) : undefined
-      }
-      layout="fixed"
+    <ConfirmationDialogController
+      title="Run Halo automation now?"
+      text="This queues a manual run without changing the schedule. Check run history for the outcome."
+      confirmLabel="Run now"
+      variant="default"
+      error={runNow.error?.message}
+      onAfterDismiss={runNow.reset}
+      onConfirm={async () => {
+        await runNow.mutateAsync({
+          projectId,
+          automationId: automation.id,
+          action: "runNow",
+        });
+      }}
     >
-      <DialogController<string>
-        renderDialog={({ state: runId, isOpen }) => (
-          <ConnectedHaloTranscript
-            projectId={projectId}
-            automationId={automationId}
-            runId={runId}
-            isOpen={isOpen}
-          />
-        )}
-      >
-        {({ openDialog: openTranscript }) => (
-          <HaloAutomationDetail
-            automation={automation}
-            canManage={canManage}
-            save={{
-              error: save.error?.message,
-              isSaving: save.isPending,
-              onSubmit: (config) => {
-                save.mutate({
-                  ...config,
-                  projectId,
-                  automationId: automation.id,
-                });
-              },
-            }}
-            pauseToggleError={pauseToggle.error?.message}
-            history={{ data: historyData, onViewTranscript: openTranscript }}
-            loadMoreHistory={
-              history.hasNextPage
-                ? {
-                    loading: history.isFetchingNextPage,
-                    onClick: async () => {
-                      await history.fetchNextPage();
-                    },
-                  }
-                : undefined
-            }
-          />
-        )}
-      </DialogController>
-    </HaloAutomationsPage>
+      {({ openDialog: openRunNowDialog }) => (
+        <HaloAutomationsPage
+          title={automation.name}
+          haloBreadcrumbHref={haloBreadcrumbHref}
+          overviewHref={overviewHref}
+          nestedBreadcrumbName={automation.name}
+          showBackToOverview
+          titleBadges={<Badge {...getHaloAutomationStatus(automation)} />}
+          actionButtonsRight={
+            canEdit ? (
+              <HaloAutomationDetailActions
+                isPaused={isPaused}
+                pauseToggle={{
+                  isPending: pauseToggle.isPending,
+                  onToggle: () => {
+                    pauseToggle.mutate({
+                      projectId,
+                      automationId: automation.id,
+                      action: isPaused ? "resume" : "pause",
+                    });
+                  },
+                }}
+                onRunNow={() => {
+                  openRunNowDialog();
+                }}
+              />
+            ) : undefined
+          }
+          layout="fixed"
+        >
+          <DialogController<string>
+            renderDialog={({ state: runId, isOpen }) => (
+              <ConnectedHaloTranscript
+                projectId={projectId}
+                automationId={automationId}
+                runId={runId}
+                isOpen={isOpen}
+              />
+            )}
+          >
+            {({ openDialog: openTranscript }) => (
+              <HaloAutomationDetail
+                automation={automation}
+                canManage={canManage}
+                save={{
+                  error: save.error?.message,
+                  isSaving: save.isPending,
+                  onSubmit: (config) => {
+                    save.mutate({
+                      ...config,
+                      projectId,
+                      automationId: automation.id,
+                    });
+                  },
+                }}
+                pauseToggleError={pauseToggle.error?.message}
+                history={{
+                  data: historyData,
+                  onViewTranscript: openTranscript,
+                }}
+                loadMoreHistory={
+                  history.hasNextPage
+                    ? {
+                        loading: history.isFetchingNextPage,
+                        onClick: async () => {
+                          await history.fetchNextPage();
+                        },
+                      }
+                    : undefined
+                }
+              />
+            )}
+          </DialogController>
+        </HaloAutomationsPage>
+      )}
+    </ConfirmationDialogController>
   );
 }

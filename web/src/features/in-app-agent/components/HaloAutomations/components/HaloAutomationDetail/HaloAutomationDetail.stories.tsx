@@ -2,6 +2,7 @@ import { ArrowLeft } from "@langfuse/icons";
 import { type ComponentProps } from "react";
 import { expect, fn, userEvent } from "storybook/test";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import Page from "@/src/components/layouts/Page";
 import preview from "../../../../../../../.storybook/preview";
@@ -26,7 +27,7 @@ type StoryArgs = ComponentProps<typeof HaloAutomationDetail> & {
   pauseToggle: ComponentProps<
     typeof HaloAutomationDetailActions
   >["pauseToggle"];
-  runNow: ComponentProps<typeof HaloAutomationDetailActions>["runNow"];
+  runNow: { confirm: () => Promise<void>; error?: string; reset: () => void };
   onBack: () => void;
 };
 
@@ -42,37 +43,51 @@ function DetailPagePreview({
     detailProps.canManage && detailProps.automation.isOwner && !isDeleted;
 
   return (
-    <Page
-      headerProps={{
-        title: detailProps.automation.name,
-        titleLeading: (
-          <IconButton
-            icon={ArrowLeft}
-            label="Back to automations"
-            variant="ghost"
-            size="sm"
-            onClick={onBack}
-          />
-        ),
-        titleBadges: (
-          <Badge {...getHaloAutomationStatus(detailProps.automation)} />
-        ),
-        actionButtonsRight: canEdit ? (
-          <HaloAutomationDetailActions
-            isPaused={isPaused}
-            pauseToggle={pauseToggle}
-            runNow={runNow}
-          />
-        ) : undefined,
-        breadcrumb: [
-          { name: "Halo", href: "/project/demo/halo" },
-          { name: "Automations", href: "/project/demo/halo/automations" },
-          { name: detailProps.automation.name },
-        ],
-      }}
+    <ConfirmationDialogController
+      title="Run Halo automation now?"
+      text="This queues a manual run without changing the schedule. Check run history for the outcome."
+      confirmLabel="Run now"
+      variant="default"
+      error={runNow.error}
+      onAfterDismiss={runNow.reset}
+      onConfirm={runNow.confirm}
     >
-      <HaloAutomationDetail {...detailProps} />
-    </Page>
+      {({ openDialog: openRunNowDialog }) => (
+        <Page
+          headerProps={{
+            title: detailProps.automation.name,
+            titleLeading: (
+              <IconButton
+                icon={ArrowLeft}
+                label="Back to automations"
+                variant="ghost"
+                size="sm"
+                onClick={onBack}
+              />
+            ),
+            titleBadges: (
+              <Badge {...getHaloAutomationStatus(detailProps.automation)} />
+            ),
+            actionButtonsRight: canEdit ? (
+              <HaloAutomationDetailActions
+                isPaused={isPaused}
+                pauseToggle={pauseToggle}
+                onRunNow={() => {
+                  openRunNowDialog();
+                }}
+              />
+            ) : undefined,
+            breadcrumb: [
+              { name: "Halo", href: "/project/demo/halo" },
+              { name: "Automations", href: "/project/demo/halo/automations" },
+              { name: detailProps.automation.name },
+            ],
+          }}
+        >
+          <HaloAutomationDetail {...detailProps} />
+        </Page>
+      )}
+    </ConfirmationDialogController>
   );
 }
 
