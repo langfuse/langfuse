@@ -238,7 +238,8 @@ function IncomingFan({ fanInX, layout }: { fanInX: number; layout: Layout }) {
   );
 }
 
-function SourceChips({
+/** Client chips on the left with the faint backdrop lines, curving into `fanInX` at the default hub height (160). */
+export function GatewayFanOutSourceChips({
   sources,
   fanInX,
 }: {
@@ -498,7 +499,7 @@ export function GatewayFanOutDiagram({
       className="text-foreground block h-auto w-full overflow-visible"
     >
       {showSources ? (
-        <SourceChips sources={sources} fanInX={fanInX} />
+        <GatewayFanOutSourceChips sources={sources} fanInX={fanInX} />
       ) : (
         <IncomingFan fanInX={fanInX} layout={layout} />
       )}
