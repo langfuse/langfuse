@@ -43,6 +43,7 @@ describe("getGatewayModelPatternSuggestions", () => {
     ]);
     expect(suggestedPatterns("gpt", ["-*mini"])).toEqual([
       "*gpt*",
+      "*:*gpt*",
       "openai:gpt-5",
       "azure:gpt-5",
     ]);
@@ -106,6 +107,7 @@ describe("getGatewayModelPatternSuggestions", () => {
       ),
     ).toEqual([
       "*opus*",
+      "*:*opus*",
       "-*opus*",
       "anthropic:claude-opus-5-5",
       "anthropic:claude-opus-4-6",
