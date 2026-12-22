@@ -87,7 +87,7 @@ export function HaloHome() {
             aria-hidden
             className={`pointer-events-none absolute inset-0 ${styles.dots}`}
           />
-          <div className="relative flex flex-1 flex-col items-center px-4 pt-20 pb-32 sm:px-6">
+          <div className="@container/home relative flex flex-1 flex-col items-center px-4 pt-20 pb-32 sm:px-6">
             <div className="flex w-full max-w-220 flex-col gap-10">
               <div className="flex flex-col gap-5">
                 <h1 className="min-h-7 text-xl font-bold">

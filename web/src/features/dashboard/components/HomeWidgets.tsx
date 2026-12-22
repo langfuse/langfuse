@@ -102,7 +102,7 @@ function pickWidgets(widgets: DashboardPlacement[]): DashboardPlacement[] {
  */
 export function HomeWidgets({ projectId }: { projectId: string }) {
   const { readPath } = useReadPath();
-  const { timeRange } = useDashboardDateRange({
+  const { timeRange, setTimeRange } = useDashboardDateRange({
     defaultRelativeAggregation: "last7Days",
   });
   const dateRange = useMemo(
@@ -165,6 +165,7 @@ export function HomeWidgets({ projectId }: { projectId: string }) {
         dashboardState={{ status: "ready" }}
       >
         <DashboardWidgetsGrid
+          onTimeRangeSelect={setTimeRange}
           gridProps={{
             widgets,
             onChange: () => undefined,

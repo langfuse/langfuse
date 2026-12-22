@@ -28,9 +28,10 @@ const ART_CLASS_NAME =
 const TRAFFIC_LIGHT_CLASS_NAME = "size-1.5 rounded-full";
 // Beside the card while the pointer is over the banner or keyboard focus is in
 // it. Taps pass through: touch screens swipe instead, and `hover` never
-// matches there. Left out where the column has no room beside the card.
+// matches there. Left out unless a `home` container around the banner has room
+// beside a card of the widest column.
 const ARROW_CLASS_NAME =
-  "pointer-events-none absolute top-1/2 hidden -translate-y-1/2 opacity-0 transition-opacity group-hover/banner:pointer-events-auto group-hover/banner:opacity-100 group-has-focus-visible/banner:pointer-events-auto group-has-focus-visible/banner:opacity-100 @2xl:block";
+  "pointer-events-none absolute top-1/2 hidden -translate-y-1/2 opacity-0 transition-opacity group-hover/banner:pointer-events-auto group-hover/banner:opacity-100 group-has-focus-visible/banner:pointer-events-auto group-has-focus-visible/banner:opacity-100 @min-[60rem]/home:block";
 
 /** One slide's card. All of it is the link. */
 function BannerLink({
@@ -334,7 +335,7 @@ export function HomeBannerCarouselView({
   const canSwitch = slides.length > 1;
 
   return (
-    <div className="group/banner @container flex flex-col items-center gap-4">
+    <div className="group/banner flex flex-col items-center gap-4">
       <div className="relative w-full">
         <SlideTrack
           ref={track.attachTrack}
