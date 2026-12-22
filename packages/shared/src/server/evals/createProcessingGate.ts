@@ -37,13 +37,12 @@ export function createProcessingGate({
   cacheKeyPrefix,
   lookupSampling,
 }: {
-  /** Names the gate in logs and errors as it reads mid-sentence, such as "trace evals". */
+  /** Names the gate in logs and errors, such as "trace evals". */
   label: string;
   cacheKeyPrefix: string;
   /** The project's sampling rate, between 0 and 1. */
   lookupSampling: (projectId: string) => Promise<number>;
 }) {
-  const sentenceLabel = label.charAt(0).toUpperCase() + label.slice(1);
   const cacheKey = (projectId: string) => `${cacheKeyPrefix}:${projectId}`;
   const lastKnownKey = (projectId: string) =>
     `${cacheKeyPrefix}:last-known:${projectId}`;
@@ -56,7 +55,7 @@ export function createProcessingGate({
       sampling = await withTimeout(
         lookupSampling(projectId),
         LOOKUP_TIMEOUT_MS,
-        `${sentenceLabel} processing state lookup timed out`,
+        `${label} processing state lookup timed out`,
       );
     } catch (error) {
       const lastKnown = await readCache(lastKnownKey(projectId));
@@ -67,7 +66,7 @@ export function createProcessingGate({
       );
       if (lastKnown === null) throw error;
       logger.warn(
-        `${sentenceLabel} processing state lookup failed, keeping the last known sampling`,
+        `${label} processing state lookup failed, keeping the last known sampling`,
         { projectId, lastKnown, error },
       );
       return lastKnown;
