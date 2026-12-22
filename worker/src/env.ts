@@ -361,7 +361,7 @@ const EnvSchema = z.object({
   LANGFUSE_IN_APP_AGENT_SKILLS_TAG: z.string().trim().min(1).optional(),
   // Docs MCP server for the in-app agent.
   LANGFUSE_IN_APP_AGENT_DOCS_MCP_URL: z
-    .url({ protocol: /^https?$/ })
+    .url()
     .default("https://langfuse.com/api/mcp"),
   LANGFUSE_IN_APP_AGENT_SANDBOX_PROVIDER: z
     .enum(["dangerous-docker", "lambda-microvm"])

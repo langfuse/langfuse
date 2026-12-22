@@ -116,7 +116,7 @@
   `LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_ENABLED=false` opt a split-role
   worker out of the queue consumer (and nested DLQ retry) or integrity runner.
   `LANGFUSE_IN_APP_AGENT_DOCS_MCP_URL` sets the docs MCP server (default
-  `https://langfuse.com/api/mcp`, http/https only). Only its read-only tools,
+  `https://langfuse.com/api/mcp`). Only its read-only tools,
   listed in shared `mcpPolicy.ts`, are auto-approved.
   Shared lifecycle policy values are fixed constants, so web and worker cannot
   diverge.
