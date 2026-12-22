@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Plus } from "@langfuse/icons";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
 import preview from "../../../../../.storybook/preview";
 import { FilterValueInput } from "./FilterValueInput";
 
@@ -69,5 +69,24 @@ export const TestSubmitActionSubmits = meta.story({
     );
     await userEvent.click(action);
     await expect(args.onSubmit).toHaveBeenCalledWith("checkout");
+  },
+});
+
+export const TestImeConfirmEnterDoesNotSubmit = meta.story({
+  name: "(Test) An Enter that confirms an IME composition does not submit",
+  args: {
+    value: "東京",
+  },
+  play: async ({ args, canvasElement }) => {
+    const input = within(canvasElement).getByRole("textbox", {
+      name: "Filter value",
+    });
+    await fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    // Safari reports the confirming Enter with isComposing already false.
+    await fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    await expect(args.onSubmit).not.toHaveBeenCalled();
+
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await expect(args.onSubmit).toHaveBeenCalledWith("東京");
   },
 });

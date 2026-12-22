@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { useState, useMemo } from "react";
 import {
   Card,
@@ -14,6 +13,20 @@ import { SamplingDetailsHoverCard } from "../SamplingDetailsHoverCard";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 
 type DistributionTab = "score1" | "score2" | "all" | "matched";
+
+function resolveBooleanChartScore2Name(params: {
+  showSingleDistribution: boolean;
+  mode: "single" | "two";
+  score2: { name: string; source: string } | undefined;
+}): string | undefined {
+  if (params.showSingleDistribution) {
+    return undefined;
+  }
+  if (params.mode === "two" && params.score2) {
+    return `${params.score2.name} (${params.score2.source})`;
+  }
+  return undefined;
+}
 
 /**
  * DistributionBooleanCard - Distribution chart card for BOOLEAN scores
@@ -156,6 +169,23 @@ export function DistributionBooleanCard() {
 
   const hasData = distribution1Data.length > 0;
   const showTabs = mode === "two";
+  const showSingleDistribution =
+    activeTab === "score1" || activeTab === "score2";
+
+  const chartDistribution2 = showSingleDistribution
+    ? undefined
+    : distribution2Data;
+
+  const chartScore1Name =
+    activeTab === "score2" && score2
+      ? `${score2.name} (${score2.source})`
+      : `${score1.name} (${score1.source})`;
+
+  const chartScore2Name = resolveBooleanChartScore2Name({
+    showSingleDistribution,
+    mode,
+    score2,
+  });
 
   // Build full tab labels for title attribute (hover tooltip)
   const score1FullLabel =
@@ -210,24 +240,10 @@ export function DistributionBooleanCard() {
         {hasData ? (
           <ScoreDistributionBooleanChart
             distribution1={distribution1Data}
-            distribution2={
-              activeTab === "score1" || activeTab === "score2"
-                ? undefined
-                : distribution2Data
-            }
+            distribution2={chartDistribution2}
             categories={categories}
-            score1Name={
-              activeTab === "score2" && score2
-                ? `${score2.name} (${score2.source})`
-                : `${score1.name} (${score1.source})`
-            }
-            score2Name={
-              activeTab === "score1" || activeTab === "score2"
-                ? undefined
-                : mode === "two" && score2
-                  ? `${score2.name} (${score2.source})`
-                  : undefined
-            }
+            score1Name={chartScore1Name}
+            score2Name={chartScore2Name}
             colors={chartColors}
           />
         ) : (

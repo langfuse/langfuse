@@ -44,7 +44,7 @@ export const SCORE_OUTLIER_STRIP_METRICS = {
         minimumFractionDigits: 0,
         maximumFractionDigits: 0,
       }),
-    color: "hsl(var(--chart-4))",
+    color: "hsl(var(--chart-1))",
   },
   value: {
     shortLabel: "Value",
@@ -60,6 +60,6 @@ export const SCORE_OUTLIER_STRIP_METRICS = {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       }),
-    color: "hsl(var(--chart-1))",
+    color: "hsl(var(--chart-4))",
   },
 } satisfies Record<ScoreOutlierMetricKey, ScoreOutlierMetricDef>;

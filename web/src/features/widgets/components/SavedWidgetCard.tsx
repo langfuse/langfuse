@@ -242,6 +242,7 @@ export function SavedWidgetCard({
           dateRange={props.dateRange}
           filterState={props.filterState}
           readPath={props.readPath}
+          sync={props.chartSync}
           actions={actions}
         />
       ) : (

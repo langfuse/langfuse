@@ -1,4 +1,5 @@
 import { type IconComponent } from "@langfuse/icons";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 import { InputControl } from "../internal/InputControl/InputControl.pure";
 
 type FilterValueInputProps = {
@@ -42,6 +43,7 @@ export function FilterValueInput({
           aria-label={ariaLabel}
           onChange={(event) => onChange(event.currentTarget.value)}
           onKeyDown={(event) => {
+            if (commitsImeComposition(event.nativeEvent)) return;
             if (event.key === "Enter") {
               event.preventDefault();
               onSubmit(value);

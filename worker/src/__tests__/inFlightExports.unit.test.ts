@@ -58,14 +58,6 @@ describe("inFlightExports", () => {
     expect(getInFlightBlobExportCount()).toBe(0);
   });
 
-  it("logInFlightBlobExportsOnShutdown does not throw whether empty or populated", () => {
-    expect(() => logInFlightBlobExportsOnShutdown()).not.toThrow();
-
-    const h = registerInFlightBlobExport(makeEntry("traces"));
-    expect(() => logInFlightBlobExportsOnShutdown()).not.toThrow();
-    unregisterInFlightBlobExport(h);
-  });
-
   it("emits an aborted increment per in-flight export on shutdown", () => {
     // Empty registry: nothing to abort.
     logInFlightBlobExportsOnShutdown();
