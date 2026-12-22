@@ -300,7 +300,7 @@ the same PR.
    EventsQueryBuilder `export` field set), fetch the latest published docs and
    check for discrepancies:
    - https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage
-   - https://langfuse.com/docs/api-and-data-platform/features/blob-storage-export-fields
+   - https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage#export-field-reference
      Surface any mismatches in field names, types, nullability, or filter
      descriptions so they can be addressed in the docs repo.
 
@@ -353,4 +353,4 @@ the same PR.
   `LISTABLE_SCORE_TYPES` in `src/domain/scores.ts`, score data type enums)
   should be reviewed against the blob storage export field reference docs for
   consistency — fetch the latest page and surface any discrepancies:
-  https://langfuse.com/docs/api-and-data-platform/features/blob-storage-export-fields
+  https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage#export-field-reference

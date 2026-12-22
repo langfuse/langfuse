@@ -92,7 +92,7 @@ describe("sendRateLimitResponse", () => {
     replacementEndpoint:
       "GET /api/public/v2/observations?fromStartTime=<from>&toStartTime=<to>",
     docsUrl:
-      "https://langfuse.com/docs/api-and-data-platform/features/observations-api",
+      "https://langfuse.com/docs/api-and-data-platform/features/public-api#v2",
   };
   const rateLimitResult = {
     points: 10,
