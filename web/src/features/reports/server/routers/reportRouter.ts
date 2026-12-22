@@ -251,7 +251,7 @@ export const reportRouter = createTRPCRouter({
     const primaryDocPreviewByReportId = new Map<
       string,
       {
-        textBlocks: unknown;
+        firstTextBlock: unknown;
         includesChart: boolean;
         includesTable: boolean;
       }
@@ -263,56 +263,15 @@ export const reportRouter = createTRPCRouter({
           deleted: boolean;
           includesChart: boolean;
           includesTable: boolean;
-          textBlocks: unknown;
+          firstTextBlock: unknown;
         }>
       >`
         SELECT DISTINCT ON (report_id)
           report_id AS "reportId",
           deleted,
-          CASE
-            WHEN deleted THEN false
-            ELSE jsonb_path_exists(blocks, '$**.schema ? (@ == "chart@1")')
-          END AS "includesChart",
-          CASE
-            WHEN deleted THEN false
-            ELSE jsonb_path_exists(blocks, '$**.schema ? (@ == "table@1")')
-          END AS "includesTable",
-          CASE
-            WHEN deleted THEN '[]'::jsonb
-            ELSE COALESCE(
-              (
-                SELECT jsonb_agg(
-                  jsonb_build_object(
-                    'schema', 'text@1',
-                    'content',
-                    CASE
-                      WHEN jsonb_typeof(text_blocks.elem->'content') = 'array' THEN COALESCE(
-                        (
-                          SELECT jsonb_agg(nodes.node ORDER BY nodes.node_ord)
-                          FROM (
-                            SELECT n.node, n.node_ord
-                            FROM jsonb_array_elements(text_blocks.elem->'content') WITH ORDINALITY AS n(node, node_ord)
-                            ORDER BY n.node_ord
-                            LIMIT 6
-                          ) nodes
-                        ),
-                        '[]'::jsonb
-                      )
-                      ELSE '[]'::jsonb
-                    END
-                  )
-                  ORDER BY text_blocks.block_ord
-                )
-                FROM (
-                  SELECT b.elem, b.block_ord
-                  FROM jsonb_path_query(blocks, '$** ? (@.schema == "text@1")') WITH ORDINALITY AS b(elem, block_ord)
-                  ORDER BY b.block_ord
-                  LIMIT 4
-                ) text_blocks
-              ),
-              '[]'::jsonb
-            )
-          END AS "textBlocks"
+          CASE WHEN deleted THEN false ELSE jsonb_path_exists(blocks, '$**.schema ? (@ == "chart@1")') END AS "includesChart",
+          CASE WHEN deleted THEN false ELSE jsonb_path_exists(blocks, '$**.schema ? (@ == "table@1")') END AS "includesTable",
+          CASE WHEN deleted THEN NULL::jsonb ELSE jsonb_path_query_first(blocks, '$** ? (@.schema == "text@1")') END AS "firstTextBlock"
         FROM report_version_documents
         WHERE (report_id, document_id) IN (${Prisma.join(primaryDocumentPairs)})
         ORDER BY report_id, report_version DESC
@@ -320,7 +279,7 @@ export const reportRouter = createTRPCRouter({
       for (const doc of primaryDocs) {
         if (!doc.deleted) {
           primaryDocPreviewByReportId.set(doc.reportId, {
-            textBlocks: doc.textBlocks,
+            firstTextBlock: doc.firstTextBlock,
             includesChart: doc.includesChart,
             includesTable: doc.includesTable,
           });
@@ -343,7 +302,9 @@ export const reportRouter = createTRPCRouter({
       return {
         ...maskOwnerEmail(report, canReadProjectMembers),
         preview: extractReportPreview({
-          blocks: docPreview?.textBlocks ?? null,
+          blocks: docPreview?.firstTextBlock
+            ? [docPreview.firstTextBlock]
+            : null,
           includesChart: docPreview?.includesChart ?? false,
           includesTable: docPreview?.includesTable ?? false,
           layoutKind: meta.layoutKind,
