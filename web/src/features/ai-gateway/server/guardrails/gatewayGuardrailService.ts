@@ -117,7 +117,7 @@ const RESOLVE_GUARDRAIL_SCOPE = {
   LAST_TURN_AND_OUTPUT: "last_turn_and_output",
   ENTIRE_INPUT_AND_OUTPUT: "entire_input_and_output",
 } as const satisfies Record<
-  NonNullable<GatewayGuardrailRecord["scope"]>,
+  GatewayGuardrailRecord["scope"],
   GatewayCachedGuardrailScope
 >;
 
@@ -150,7 +150,7 @@ function resolveWriteTargetsAndScope(
   action: GatewayGuardrailRecord["action"],
   input: {
     targets?: readonly GatewayGuardrailTarget[];
-    scope?: NonNullable<GatewayGuardrailRecord["scope"]>;
+    scope?: GatewayGuardrailRecord["scope"];
   },
   existing?: {
     targets?: readonly GatewayGuardrailTarget[] | null;
@@ -169,7 +169,10 @@ function resolveWriteTargetsAndScope(
         ]
       : existingTargets);
   const targets = resolveSupportedGuardrailTargets(action, requestedTargets);
-  return { targets, scope: guardrailTargetsToLegacyScope(targets) };
+  return {
+    targets,
+    scope: guardrailTargetsToLegacyScope(targets) ?? ("LAST_TURN" as const),
+  };
 }
 
 const GATEWAY_MEMBER_ROLES = Object.values(Role).filter((role) =>
@@ -637,7 +640,7 @@ export class GatewayGuardrailService {
     params: {
       organizationId: string;
       name: string;
-      scope?: NonNullable<GatewayGuardrailRecord["scope"]>;
+      scope?: GatewayGuardrailRecord["scope"];
       targets?: GatewayGuardrailTarget[];
       assignments: GatewayGuardrailAssignmentInput[];
       session: OrgAuthedContext["session"];
@@ -783,7 +786,7 @@ export class GatewayGuardrailService {
       organizationId: string;
       id: string;
       name: string;
-      scope?: NonNullable<GatewayGuardrailRecord["scope"]>;
+      scope?: GatewayGuardrailRecord["scope"];
       targets?: GatewayGuardrailTarget[];
       assignments: GatewayGuardrailAssignmentInput[];
       session: OrgAuthedContext["session"];

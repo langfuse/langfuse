@@ -2854,19 +2854,14 @@ describe("aiGateway guardrails tRPC", () => {
         "MCP only",
       ]);
 
-      // Rolling-deploy compatibility: an older pod that only updates `scope`
-      // without touching `targets` must not have its edit undone by stale backfilled model targets.
+      // Legacy fallback: a row written with empty `targets` still resolves from `scope`.
       await prisma.gatewayGuardrail.update({
         where: { id: mixed.id },
-        data: { scope: "LAST_TURN_AND_OUTPUT" },
+        data: { scope: "LAST_TURN_AND_OUTPUT", targets: [] },
       });
       const reloaded = await ownerCaller.aiGateway.guardrails.list({ orgId });
       const reloadedMixed = reloaded.rows.find((g) => g.id === mixed.id);
-      expect(reloadedMixed?.targets).toEqual([
-        "LAST_TURN",
-        "OUTPUT",
-        "TOOL_CALL_ARGUMENTS",
-      ]);
+      expect(reloadedMixed?.targets).toEqual(["LAST_TURN", "OUTPUT"]);
     } finally {
       Object.assign(env, previousJwtEnv);
     }

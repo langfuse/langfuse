@@ -898,15 +898,11 @@ export function resolveGuardrailTargets(record: {
   targets?: readonly GatewayGuardrailTarget[] | null;
   scope?: GatewayGuardrailScope | null;
 }): GatewayGuardrailTarget[] {
-  if (record.scope != null) {
-    const mcpTargets = (record.targets ?? []).filter(isMcpGuardrailTarget);
-    return normalizeGuardrailTargets([
-      ...GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS[record.scope],
-      ...mcpTargets,
-    ]);
-  }
   if (record.targets && record.targets.length > 0) {
     return normalizeGuardrailTargets(record.targets);
+  }
+  if (record.scope != null) {
+    return guardrailScopeToTargets(record.scope);
   }
   return ["LAST_TURN"];
 }

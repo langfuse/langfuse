@@ -192,7 +192,7 @@ export class GatewayGuardrailRepository {
     name: string;
     type: GatewayGuardrailType;
     action: GatewayGuardrailAction;
-    scope: GatewayGuardrailScope | null;
+    scope: GatewayGuardrailScope;
     targets: GatewayGuardrailTarget[];
     redactionLabel?: string | null;
     config: Prisma.InputJsonValue;
@@ -265,7 +265,7 @@ export class GatewayGuardrailRepository {
     id: string;
     name: string;
     action: GatewayGuardrailAction;
-    scope: GatewayGuardrailScope | null;
+    scope: GatewayGuardrailScope;
     targets: GatewayGuardrailTarget[];
     redactionLabel?: string | null;
     config: Prisma.InputJsonValue;

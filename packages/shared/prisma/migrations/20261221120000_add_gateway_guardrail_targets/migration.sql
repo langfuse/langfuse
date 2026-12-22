@@ -11,8 +11,7 @@ EXCEPTION
 END $$;
 
 ALTER TABLE "gateway_guardrails"
-  ADD COLUMN IF NOT EXISTS "targets" "GatewayGuardrailTarget"[] NOT NULL DEFAULT ARRAY[]::"GatewayGuardrailTarget"[],
-  ALTER COLUMN "scope" DROP NOT NULL;
+  ADD COLUMN IF NOT EXISTS "targets" "GatewayGuardrailTarget"[] NOT NULL DEFAULT ARRAY[]::"GatewayGuardrailTarget"[];
 
 UPDATE "gateway_guardrails"
 SET "targets" = CASE "scope"

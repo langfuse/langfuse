@@ -588,8 +588,8 @@ model GatewayGuardrail {
   name                String
   type                GatewayGuardrailType         @default(REGEX)
   action              GatewayGuardrailAction
-  // Legacy single-enum model scope; null when a guardrail targets only MCP tool calls.
-  scope               GatewayGuardrailScope?       @default(LAST_TURN)
+  // Legacy single-enum model scope; ignored once targets is populated.
+  scope               GatewayGuardrailScope        @default(LAST_TURN)
   targets             GatewayGuardrailTarget[]     @default([])
   // For REGEX: { "presets": [...], "secretPrefixes": [...], "containsWords": [...], "customRegex": "..." };
   // For BEDROCK: { "guardrailId": "...", "guardrailVersion": "...", "region": "..." };
