@@ -12,10 +12,8 @@ import {
 } from "@langfuse/shared/src/server/auth/apiKeys";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
-import {
-  deleteApiKey,
-  updateApiKey,
-} from "@/src/features/apiKeys/server/apiKeyService";
+import { deleteApiKey } from "@/src/features/apiKeys/server/deleteApiKey";
+import { updateApiKey } from "@/src/features/apiKeys/server/updateApiKey";
 import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
 import { GATEWAY_ROLE } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
 

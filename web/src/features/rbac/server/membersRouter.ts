@@ -35,7 +35,7 @@ import { allMembersRoutes } from "@/src/features/rbac/server/allMembersRoutes";
 import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import { allInvitesRoutes } from "@/src/features/rbac/server/allInvitesRoutes";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
-import { deleteApiKeys } from "@/src/features/apiKeys/server/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { withTransaction } from "@/src/features/context/withTransaction";
 import { captureInviteRevoked } from "@/src/features/rbac/server/memberInviteEvents";
 import {
@@ -161,7 +161,6 @@ export const membersRouter = createTRPCRouter({
         await deleteApiKeys({
           ctx: txCtx,
           input: {
-            scope: "USER",
             userId: orgMembership.userId,
             orgId: input.orgId,
           },

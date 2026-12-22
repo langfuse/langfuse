@@ -16,7 +16,7 @@ import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import { api } from "@/src/utils/api";
 import { EditGatewayApiKeyDialogController } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/EditGatewayApiKeyDialogController/EditGatewayApiKeyDialogController";
 import { GatewayResetBudgetDialogController } from "@/src/features/ai-gateway/components/GatewayResetBudgetDialogController/GatewayResetBudgetDialogController";
-import { type GatewayApiKey, GatewayApiKeysTable } from "./GatewayApiKeysTable";
+import { GatewayApiKeysTable } from "./GatewayApiKeysTable";
 
 export function ConnectedGatewayApiKeysTable({
   organizationId,
@@ -112,7 +112,7 @@ export function ConnectedGatewayApiKeysTable({
   if (hasNoKeys && emptyState !== undefined) return emptyState;
 
   return (
-    <ConfirmationDialogController<GatewayApiKey>
+    <ConfirmationDialogController<string>
       title="Revoke gateway key"
       text="Requests using this key will immediately be rejected. This action cannot be undone."
       confirmLabel="Revoke key"
@@ -120,12 +120,8 @@ export function ConnectedGatewayApiKeysTable({
       loading={revoke.isPending}
       error={revoke.error?.message}
       onAfterDismiss={revoke.reset}
-      onConfirm={async (apiKey) => {
-        await revoke.mutateAsync({
-          orgId: organizationId,
-          id: apiKey.apiKey.id,
-          ...gatewayKeyOwner(apiKey),
-        });
+      onConfirm={async (apiKeyId) => {
+        await revoke.mutateAsync({ orgId: organizationId, id: apiKeyId });
         capture("ai_gateway:api_key_revoked", { orgId: organizationId });
         const remainingCount = (apiKeysQuery.data?.totalCount ?? 1) - 1;
         const lastPageIndex = Math.max(
@@ -203,11 +199,4 @@ export function ConnectedGatewayApiKeysTable({
       )}
     </ConfirmationDialogController>
   );
-}
-
-/** gatewayKeyOwner tells how a gateway key was issued and, for user keys, the user it is bound to */
-function gatewayKeyOwner(apiKey: GatewayApiKey) {
-  const { userId } = apiKey.apiKey;
-  if (userId === null) return { issuedAs: "serviceAccount" as const };
-  return { issuedAs: "user" as const, userId };
 }

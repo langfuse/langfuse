@@ -15,10 +15,7 @@ import {
 } from "@langfuse/shared/rbac";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import {
-  deleteApiKeys,
-  type DeleteApiKeysInput,
-} from "@/src/features/apiKeys/server/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import type { GatewayMetadata } from "@/src/features/ai-gateway/server/provider/registry";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -30,7 +27,7 @@ import { GATEWAY_ROLE } from "@/src/features/ai-gateway/fns/separateGatewayApiKe
 import { GatewayConfigRepository } from "@/src/features/ai-gateway/server/config/gatewayConfigRepository";
 import { GatewayApiKeyRepository } from "./gatewayApiKeyRepository";
 
-type GatewayApiKeyIssuedAs = GatewayKeyOwner["issuedAs"];
+type GatewayApiKeyIssuedAs = "user" | "serviceAccount";
 
 export class GatewayApiKeyService {
   private readonly repository: GatewayApiKeyRepository;
@@ -197,36 +194,28 @@ export class GatewayApiKeyService {
     return after;
   }
 
-  async revoke(
-    params: {
-      organizationId: string;
-      apiKeyId: string;
-      session: OrgAuthedContext["session"];
-    } & GatewayKeyOwner,
-  ): Promise<void> {
-    const [deleted] = await deleteApiKeys({
-      ctx: withPrisma(params.session, this.prisma),
-      input: gatewayKeySelection(params),
-    });
-    if (!deleted) {
+  async revoke(params: {
+    organizationId: string;
+    ownerUserId?: string;
+    apiKeyId: string;
+    session: OrgAuthedContext["session"];
+  }): Promise<void> {
+    const association = await this.repository.getGatewayApiKey(params);
+    if (!association) {
       throw new LangfuseNotFoundError("Gateway key not found");
     }
+    const [deleted] = await deleteApiKeys({
+      ctx: withPrisma(params.session, this.prisma),
+      input: {
+        id: params.apiKeyId,
+        isInAppAgentKey: false,
+        orgId: params.organizationId,
+      },
+    });
+    if (!deleted) {
+      throw new LangfuseNotFoundError("Gateway API key not found");
+    }
   }
-}
-
-/** gatewayKeySelection selects one of the organization's gateway keys under the scope it was issued as */
-function gatewayKeySelection(
-  params: { organizationId: string; apiKeyId: string } & GatewayKeyOwner,
-): DeleteApiKeysInput {
-  const key = {
-    orgId: params.organizationId,
-    id: params.apiKeyId,
-    isGatewayKey: true,
-  };
-  if (params.issuedAs === "user") {
-    return { scope: "USER", userId: params.userId, ...key };
-  }
-  return { scope: "ORGANIZATION", ...key };
 }
 
 /** gatewayApiKeyCreatorScopes lists the scopes a creator needs: service-account keys survive membership changes, so only gateway managers may issue them. */
@@ -258,8 +247,3 @@ function assertCreatorCanInvokeGateway(params: {
     );
   }
 }
-
-/** GatewayKeyOwner is how a gateway key was issued and, for user keys, the user it is bound to */
-export type GatewayKeyOwner =
-  | { issuedAs: "user"; userId: string }
-  | { issuedAs: "serviceAccount" };

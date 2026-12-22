@@ -2,7 +2,7 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { logger } from "@langfuse/shared/src/server";
 import { z } from "zod";
 
-import { deleteApiKeys } from "@/src/features/apiKeys/server/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { adminContext } from "@/src/features/auth/policy/contextResolver";
 
@@ -29,9 +29,10 @@ export async function handleDeleteApiKey(
   const [deleted] = await deleteApiKeys({
     ctx: withPrisma(adminContext()),
     input: {
-      scope: "ORGANIZATION",
       id: apiKeyId,
+      isInAppAgentKey: false,
       orgId: organizationId,
+      scope: "ORGANIZATION",
     },
   });
 

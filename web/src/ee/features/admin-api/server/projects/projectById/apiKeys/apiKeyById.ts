@@ -2,7 +2,7 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { logger } from "@langfuse/shared/src/server";
 import { z } from "zod";
 
-import { deleteApiKey } from "@/src/features/apiKeys/server/apiKeyService";
+import { deleteApiKey } from "@/src/features/apiKeys/server/deleteApiKey";
 import { type ServerContext } from "@/src/features/context/server";
 
 export const validateQueryParams = (
