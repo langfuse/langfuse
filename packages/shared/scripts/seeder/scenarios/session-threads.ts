@@ -341,6 +341,12 @@ const buildSessionJudgeTrace = (
     targetObservationId: null,
     targetSessionId: sessionId,
   });
+  const input = [
+    {
+      role: "user",
+      content: "Rate how well the support agent resolved this session.",
+    },
+  ];
   const output = {
     score: 1,
     reasoning: "The agent looked the order up and confirmed the redirect.",
@@ -359,7 +365,7 @@ const buildSessionJudgeTrace = (
     public: false,
     bookmarked: false,
     metadata: { scenario: "session-threads", ...executionMetadata },
-    input: null,
+    input: JSON.stringify(input),
     output: JSON.stringify(output),
     created_at: writtenAt,
     updated_at: writtenAt,
@@ -374,12 +380,7 @@ const buildSessionJudgeTrace = (
       name: "Test evaluator",
       startTime: timestamp,
       endTime: timestamp + 2000,
-      input: [
-        {
-          role: "user",
-          content: "Rate how well the support agent resolved this session.",
-        },
-      ],
+      input,
       output,
     }),
     environment,
