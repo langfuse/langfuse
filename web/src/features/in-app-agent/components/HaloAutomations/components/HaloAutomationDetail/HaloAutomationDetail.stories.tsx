@@ -1,7 +1,15 @@
+import { ArrowLeft } from "@langfuse/icons";
 import { type ComponentProps } from "react";
 import { expect, fn, userEvent } from "storybook/test";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import Page from "@/src/components/layouts/Page";
 import preview from "../../../../../../../.storybook/preview";
-import { HaloAutomationDetail } from "./HaloAutomationDetail";
+import {
+  getHaloAutomationStatus,
+  HaloAutomationDetail,
+} from "./HaloAutomationDetail";
+import { HaloAutomationDetailActions } from "./HaloAutomationDetailActions";
 
 const automation = {
   id: "daily-summary",
@@ -14,16 +22,74 @@ const automation = {
   isOwner: true,
 };
 
-const defaultArgs: ComponentProps<typeof HaloAutomationDetail> = {
+type StoryArgs = ComponentProps<typeof HaloAutomationDetail> & {
+  pauseToggle: ComponentProps<
+    typeof HaloAutomationDetailActions
+  >["pauseToggle"];
+  runNow: ComponentProps<typeof HaloAutomationDetailActions>["runNow"];
+  onBack: () => void;
+};
+
+function DetailPagePreview({
+  pauseToggle,
+  runNow,
+  onBack,
+  ...detailProps
+}: StoryArgs) {
+  const isDeleted = Boolean(detailProps.automation.deletedAt);
+  const isPaused = Boolean(detailProps.automation.pausedAt);
+  const canEdit =
+    detailProps.canManage && detailProps.automation.isOwner && !isDeleted;
+
+  return (
+    <Page
+      headerProps={{
+        title: detailProps.automation.name,
+        titleLeading: (
+          <IconButton
+            icon={ArrowLeft}
+            label="Back to automations"
+            variant="ghost"
+            size="sm"
+            onClick={onBack}
+          />
+        ),
+        titleBadges: (
+          <Badge {...getHaloAutomationStatus(detailProps.automation)} />
+        ),
+        actionButtonsRight: canEdit ? (
+          <HaloAutomationDetailActions
+            isPaused={isPaused}
+            pauseToggle={pauseToggle}
+            runNow={runNow}
+          />
+        ) : undefined,
+        breadcrumb: [
+          { name: "Halo", href: "/project/demo/halo" },
+          { name: "Automations", href: "/project/demo/halo/automations" },
+          { name: detailProps.automation.name },
+        ],
+      }}
+    >
+      <HaloAutomationDetail {...detailProps} />
+    </Page>
+  );
+}
+
+const defaultArgs: StoryArgs = {
   automation,
   canManage: true,
   save: { onSubmit: fn(), isSaving: false },
   pauseToggle: { onToggle: fn(), isPending: false },
   runNow: { confirm: fn(async () => {}), reset: fn() },
+  onBack: fn(),
   history: { data: { status: "success", data: [] }, onViewTranscript: fn() },
 };
 
-const meta = preview.meta({ component: HaloAutomationDetail });
+const meta = preview.meta({
+  component: DetailPagePreview,
+  parameters: { layout: "fullscreen" },
+});
 export default meta;
 
 export const OwnerWithWriteAccess = meta.story({
@@ -31,8 +97,16 @@ export const OwnerWithWriteAccess = meta.story({
   args: {
     ...defaultArgs,
     pauseToggle: { onToggle: fn(), isPending: false },
+    onBack: fn(),
   },
   play: async ({ args, canvas }) => {
+    const backButton = canvas.getByRole("button", {
+      name: "Back to automations",
+    });
+    await expect(backButton).toBeVisible();
+    await userEvent.click(backButton);
+    await expect(args.onBack).toHaveBeenCalledTimes(1);
+
     const pauseButton = canvas.getByRole("button", { name: "Pause" });
     await expect(pauseButton).toBeVisible();
     await userEvent.click(pauseButton);

@@ -13,6 +13,7 @@ export function ConnectedHaloAutomationCreatePage() {
     <ConnectedHaloAutomationsShell
       title="New Halo automation"
       nestedBreadcrumbName="New automation"
+      showBackToOverview
       layout="fixed"
     >
       {({ projectId, overviewHref }) => (
