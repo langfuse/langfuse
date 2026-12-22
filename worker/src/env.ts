@@ -361,8 +361,10 @@ const EnvSchema = z.object({
   LANGFUSE_IN_APP_AGENT_SKILLS_TAG: z.string().trim().min(1).optional(),
   // Docs MCP server for the in-app agent. An explicit empty value disables it;
   // removeEmptyEnvVariables keeps this key's empty value for that reason.
+  // Every tool on this server is auto-approved, so point it only at a
+  // read-only docs server.
   LANGFUSE_IN_APP_AGENT_DOCS_MCP_URL: z
-    .union([z.literal(""), z.url()])
+    .union([z.literal(""), z.url({ protocol: /^https?$/ })])
     .default("https://langfuse.com/api/mcp"),
   LANGFUSE_IN_APP_AGENT_SANDBOX_PROVIDER: z
     .enum(["dangerous-docker", "lambda-microvm"])
