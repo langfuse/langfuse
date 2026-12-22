@@ -8,7 +8,10 @@ import {
   useState,
 } from "react";
 
+import { BotMessageSquare, type IconComponent } from "@langfuse/icons";
+
 import { Button } from "@/src/components/design-system/Button/Button";
+import { KeyboardShortcut } from "@/src/components/design-system/KeyboardShortcut/KeyboardShortcut";
 import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { InAppAgentAskButton } from "@/src/features/in-app-agent/components/InAppAgentAskButton";
 import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
@@ -26,7 +29,19 @@ const HOME_STARTERS = IN_APP_AGENT_HOME_STARTER_GROUPS.flatMap(
   ({ starters }) => starters,
 );
 
-/** Home's Ask section: the question box in a tray, with the starter menus under it. */
+type ResultGroup = {
+  heading: string;
+  icon: IconComponent;
+  items: { id: string; name: string; url: string }[];
+};
+
+const RESULT_ROW =
+  "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm";
+
+/**
+ * Home's one box: it asks Halo and finds things by name, in a tray with the
+ * starter menus under it.
+ */
 export function InAppAgentHomeComposerView({
   request,
   onRequestChange,
@@ -34,6 +49,8 @@ export function InAppAgentHomeComposerView({
   askInputRef,
   onFieldGrowthChange,
   onStarterPick,
+  results,
+  onResultOpen,
 }: {
   request: string;
   onRequestChange: (request: string) => void;
@@ -46,8 +63,12 @@ export function InAppAgentHomeComposerView({
     starter: InAppAgentStarter,
     picked: { context: InAppAgentQuickActionContext; position: number },
   ) => void;
+  /** Things whose name matches the request; with them the box also searches. */
+  results?: ResultGroup[];
+  onResultOpen?: (url: string) => void;
 }) {
   const askFieldId = useId();
+  const resultsId = useId();
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
 
   const reportFieldGrowth = useCallback(() => {
@@ -79,7 +100,43 @@ export function InAppAgentHomeComposerView({
     : HOME_STARTERS.find((starter) => starter.id === previewedStarterId)
         ?.prompt;
 
+  // Row 0 asks Halo; the rows after it open a result.
+  const [activeRow, setActiveRow] = useState(0);
+  const [focused, setFocused] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const resultUrls = (results ?? []).flatMap(({ items }) =>
+    items.map((item) => item.url),
+  );
+  const showResults =
+    results !== undefined && focused && !dismissed && request.trim() !== "";
+  // In a question of several lines the arrows move the caret instead.
+  const arrowsPickRows = resultUrls.length > 0 && !request.includes("\n");
+  const pickedRow = arrowsPickRows ? Math.min(activeRow, resultUrls.length) : 0;
+  const rowId = (row: number) => `${resultsId}-${row}`;
+
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (showResults && !commitsImeComposition(event.nativeEvent)) {
+      if (
+        arrowsPickRows &&
+        (event.key === "ArrowDown" || event.key === "ArrowUp")
+      ) {
+        event.preventDefault();
+        const rows = resultUrls.length + 1;
+        const step = event.key === "ArrowDown" ? 1 : rows - 1;
+        setActiveRow((pickedRow + step) % rows);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setDismissed(true);
+        return;
+      }
+      if (event.key === "Enter" && !event.shiftKey && pickedRow > 0) {
+        event.preventDefault();
+        onResultOpen?.(resultUrls[pickedRow - 1]);
+        return;
+      }
+    }
     if (
       event.key === "Enter" &&
       !event.shiftKey &&
@@ -91,30 +148,24 @@ export function InAppAgentHomeComposerView({
   };
 
   return (
-    <section
-      aria-labelledby="home-ask-title"
-      className="flex w-full flex-col gap-7"
-    >
-      <h2 id="home-ask-title" className="text-center text-3xl font-bold">
-        What do you want to know?
-      </h2>
+    <section aria-label="Search or ask Halo" className="w-full">
       {/* The tray shows as a thin rim around the card and as the strip of
           starter menus under it. */}
-      <div className="bg-surface-section flex flex-col rounded-2xl p-1 shadow-xs">
-        {/* A label, so a click anywhere in the card lands in the field. */}
-        <label
-          htmlFor={askFieldId}
-          className="bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex cursor-text flex-col gap-1 rounded-xl border p-3.5 focus-within:ring-3"
-        >
-          <div className="pl-1.5">
-            <div className="relative">
+      <div className="bg-surface-section relative flex flex-col rounded-2xl p-1 shadow-xs">
+        <div className="relative">
+          {/* A label, so a click anywhere in the card lands in the field. */}
+          <label
+            htmlFor={askFieldId}
+            className="bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex cursor-text items-end gap-3 rounded-xl border p-3.5 pl-5 focus-within:ring-3"
+          >
+            <div className="relative min-w-0 flex-1 py-0.5">
               {/* A previewed prompt can be longer than the field, and a
                   placeholder cannot be cut off cleanly, so the preview is its
                   own clamped text. */}
               {promptPreview ? (
                 <p
                   aria-hidden
-                  className="text-foreground-tertiary pointer-events-none absolute inset-x-0 top-0 line-clamp-2 text-base"
+                  className="text-foreground-tertiary pointer-events-none absolute inset-x-0 top-0.5 line-clamp-1 text-base"
                 >
                   {promptPreview}
                 </p>
@@ -126,28 +177,120 @@ export function InAppAgentHomeComposerView({
                   askInputRef?.(field);
                 }}
                 id={askFieldId}
+                role="combobox"
                 aria-label="Question for Langfuse"
+                aria-autocomplete="list"
+                aria-expanded={showResults}
+                aria-controls={resultsId}
+                aria-activedescendant={
+                  showResults ? rowId(pickedRow) : undefined
+                }
                 autoComplete="off"
                 maxLength={IN_APP_AGENT_REQUEST_MAX_LENGTH}
-                placeholder={
-                  promptPreview
-                    ? undefined
-                    : "Ask about your traces, costs or scores…"
-                }
+                placeholder={promptPreview ? undefined : "Search or ask Halo"}
                 value={request}
                 onChange={(event) => {
                   onRequestChange(event.target.value);
+                  setActiveRow(0);
+                  setDismissed(false);
+                }}
+                onFocus={() => {
+                  setFocused(true);
+                }}
+                onBlur={() => {
+                  setFocused(false);
                 }}
                 onKeyDown={handleKeyDown}
-                className="ph-no-capture placeholder:text-foreground-tertiary block field-sizing-content max-h-42 min-h-12 w-full resize-none border-0 bg-transparent p-0 text-base outline-none focus:ring-0"
+                className="ph-no-capture placeholder:text-foreground-tertiary block field-sizing-content max-h-42 min-h-6 w-full resize-none border-0 bg-transparent p-0 text-base outline-none focus:ring-0"
               />
             </div>
-          </div>
-          <div className="flex justify-end">
             <InAppAgentAskButton disabled={!request.trim()} onClick={onAsk} />
-          </div>
-        </label>
-        <div className="text-muted-foreground flex flex-wrap items-center gap-1 px-1 pt-1.5 pb-0.5">
+          </label>
+          {showResults ? (
+            // Keeps focus in the field, so a click on a row is not a blur first.
+            <div
+              id={resultsId}
+              role="listbox"
+              aria-label="Results"
+              onMouseDown={(event) => {
+                event.preventDefault();
+              }}
+              className="bg-popover text-popover-foreground absolute -inset-x-1 top-full z-20 mt-1 flex flex-col rounded-xl border p-1 shadow-md"
+            >
+              <button
+                type="button"
+                id={rowId(0)}
+                role="option"
+                aria-selected={pickedRow === 0}
+                tabIndex={-1}
+                onClick={onAsk}
+                onMouseMove={() => {
+                  setActiveRow(0);
+                }}
+                className={RESULT_ROW + (pickedRow === 0 ? " bg-muted" : "")}
+              >
+                <BotMessageSquare size="base" color="muted" aria-hidden />
+                <span
+                  title={request.trim()}
+                  className="ph-no-capture min-w-0 flex-1 truncate"
+                >
+                  Ask Halo “{request.trim()}”
+                </span>
+                <KeyboardShortcut keys={["Enter"]} />
+              </button>
+              {(results ?? []).map((group, groupIndex) => {
+                const offset =
+                  1 +
+                  (results ?? [])
+                    .slice(0, groupIndex)
+                    .reduce((count, { items }) => count + items.length, 0);
+                return (
+                  <div
+                    key={group.heading}
+                    role="group"
+                    aria-label={group.heading}
+                    className="flex flex-col"
+                  >
+                    <span className="text-muted-foreground px-2 pt-2 pb-1 text-xs">
+                      {group.heading}
+                    </span>
+                    {group.items.map((item, itemIndex) => {
+                      const row = offset + itemIndex;
+                      return (
+                        <button
+                          key={item.url}
+                          type="button"
+                          id={rowId(row)}
+                          role="option"
+                          aria-selected={pickedRow === row}
+                          tabIndex={-1}
+                          onClick={() => {
+                            onResultOpen?.(item.url);
+                          }}
+                          onMouseMove={() => {
+                            setActiveRow(row);
+                          }}
+                          className={
+                            RESULT_ROW + (pickedRow === row ? " bg-muted" : "")
+                          }
+                        >
+                          <group.icon size="base" color="muted" aria-hidden />
+                          <span
+                            title={item.name}
+                            className="min-w-0 flex-1 truncate"
+                          >
+                            {item.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+        <div className="text-muted-foreground flex flex-wrap items-center gap-1 px-1 pt-0.5 pb-0">
           {IN_APP_AGENT_HOME_STARTER_GROUPS.map(({ context, starters }) => {
             const label = IN_APP_AGENT_QUICK_ACTION_CONTEXT_LABELS[context];
 

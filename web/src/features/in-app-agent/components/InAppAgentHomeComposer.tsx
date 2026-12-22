@@ -1,10 +1,12 @@
 "use client";
 
 import { useRef } from "react";
+import { useRouter } from "next/router";
 
 import { EnableAiFeaturesDialogController } from "@/src/features/ai-features/components/EnableAiFeaturesDialogController";
 import { InAppAgentHomeComposerView } from "@/src/features/in-app-agent/components/InAppAgentHomeComposerView";
 import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { useHomeSearchResults } from "@/src/features/in-app-agent/lib/useHomeSearchResults";
 import { useNewConversationRequest } from "@/src/features/in-app-agent/lib/useNewConversationRequest";
 import type {
   InAppAgentQuickActionContext,
@@ -21,14 +23,18 @@ function focusNextFrame(field: HTMLTextAreaElement) {
   });
 }
 
-/** Home's entry to Halo: asking here redirects to the conversation under Halo. */
+/**
+ * Home's entry to Halo and to things by name: asking redirects to the
+ * conversation under Halo, a picked result opens its page.
+ */
 export function InAppAgentHomeComposer({
   onFieldGrowthChange,
 }: {
   onFieldGrowthChange?: (growthPx: number) => void;
 }) {
   const { isAiFeaturesOff, setOpen, submit } = useInAppAiAgent();
-  const { organization } = useQueryProjectOrOrganization();
+  const { organization, project } = useQueryProjectOrOrganization();
+  const router = useRouter();
   const capture = usePostHogClientCapture();
   const fieldElementRef = useRef<HTMLTextAreaElement | null>(null);
   const pickedStarterRef = useRef<{
@@ -55,6 +61,8 @@ export function InAppAgentHomeComposer({
       }
     },
   });
+
+  const results = useHomeSearchResults(project?.id, request);
 
   const sendRequest = () => {
     send()
@@ -99,6 +107,10 @@ export function InAppAgentHomeComposer({
             fieldElementRef.current = field;
           }}
           onFieldGrowthChange={onFieldGrowthChange}
+          results={results}
+          onResultOpen={(url) => {
+            router.push(url).catch(() => undefined);
+          }}
           onStarterPick={(starter, { context, position }) => {
             pickedStarterRef.current = { starter, context, position };
             setRequest(starter.prompt);
