@@ -681,6 +681,20 @@ impl StreamCollector {
         });
     }
 
+    /// Text without a span, since it cannot be rewritten.
+    pub(in crate::guardrails) fn push_fixed(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        self.push_block(ResponseBlock {
+            text: text.to_owned(),
+            editable: false,
+            json_encoded: false,
+            deltas: Vec::new(),
+            leaves: Vec::new(),
+        });
+    }
+
     /// Attaches a duplicate summary field (e.g. `output_text`) to an already
     /// collected block with identical text so Bedrock sees one block and every
     /// copy is rewritten together.

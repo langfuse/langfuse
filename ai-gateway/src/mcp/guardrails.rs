@@ -4,11 +4,15 @@
 //! with declarative [`spec::Node`] schemas — matching how LLM formats declare
 //! their request/response fields in [`crate::capture`].
 //!
-//! - Request guardrails run on `params.arguments` strings before forwarding upstream.
-//! - Response guardrails run on `result.content[*]`, `result.structuredContent`,
-//!   `error.message`, and `error.data` for both buffered JSON and buffered SSE
-//!   responses, preserving non-text fields (images/audio) and `notifications/*`
-//!   frames intact.
+//! - Request guardrails run on every string and object key in `params` before
+//!   forwarding upstream, and in a client's answer to a server's question.
+//! - Response guardrails run on every string and object key in `result` and
+//!   `error`, for both buffered JSON and buffered SSE responses. `notifications/*`
+//!   frames stay intact.
+//! - Object keys, tool names and other protocol values cannot be redacted, so a
+//!   match there blocks.
+//! - `requestState` and base64 data (`data` of images and audio, `blob`) are
+//!   skipped, since the receiver needs them unchanged. JSON numbers are not text.
 
 use std::borrow::Cow;
 
@@ -44,81 +48,118 @@ use super::{
         json_mcp_response, mcp_http_error, resolution_error_response,
     },
     param_headers::{has_param_headers, sync_param_headers},
-    protocol::{JSONRPC_INVALID_PARAMS, ParsedMcpRequest, jsonrpc_error},
+    protocol::{
+        JSONRPC_INVALID_PARAMS, META_PROTOCOL_VERSION_KEY, ParsedMcpRequest, jsonrpc_error,
+    },
     proxy::{MAX_MCP_RESPONSE_BYTES, finish_with_error},
     sse::{SseRelayConfig, end_after_json_rpc_response, relay_sse_stream, upstream_sse_chunks},
     telemetry::McpTelemetrySession,
 };
 
-static MCP_TOOLS_CALL_REQUEST_NODE: spec::Node = spec::Object::new(&[(
-    "params",
-    spec::Object::new(&[("arguments", spec::strings(spec::LEAF))])
+// The trees name members only to treat them differently or to keep their
+// protocol names out of the scanned text; `open` objects read all others.
+
+static MCP_REQUEST_NODE: spec::Node = spec::Object::new(&[
+    (
+        "params",
+        spec::Object::new(&[
+            ("name", spec::FIXED),
+            ("arguments", spec::EVERYTHING),
+            (
+                "_meta",
+                spec::Object::new(&[
+                    ("progressToken", spec::FIXED),
+                    // Checked against the supported versions when the request is parsed.
+                    (META_PROTOCOL_VERSION_KEY, spec::OPAQUE),
+                ])
+                .open()
+                .node(),
+            ),
+            ("inputResponses", spec::EVERYTHING),
+            ("requestState", spec::OPAQUE),
+        ])
         .strict()
+        .open()
         .node(),
-)])
+    ),
+    // A client's answer to a question the server asked.
+    ("result", spec::EVERYTHING),
+    ("error", MCP_ERROR),
+])
 .strict()
 .node();
 
-static MCP_CONTENT_DEFAULT: spec::Object = spec::Object::new(&[("text", spec::text(spec::LEAF))]);
+const MCP_ERROR: spec::Node = spec::Object::new(&[
+    ("code", spec::EVERYTHING),
+    ("message", spec::EVERYTHING),
+    ("data", spec::EVERYTHING),
+])
+.strict()
+.open()
+.node();
 
-static MCP_CONTENT_ITEM: spec::Node = spec::Object::new(&[])
-    .strict()
-    .by(
-        "type",
-        &[
-            (
-                "text",
-                spec::Object::new(&[("text", spec::text(spec::LEAF))]),
-            ),
-            ("image", spec::Object::new(&[])),
-            ("audio", spec::Object::new(&[])),
-            (
+static MCP_CONTENT_ITEM: spec::Node = spec::Object::new(&[
+    ("type", spec::FIXED),
+    ("text", spec::EVERYTHING),
+    ("mimeType", spec::EVERYTHING),
+    ("name", spec::EVERYTHING),
+    ("title", spec::EVERYTHING),
+    ("description", spec::EVERYTHING),
+    ("uri", spec::EVERYTHING),
+    ("annotations", spec::EVERYTHING),
+    ("_meta", spec::EVERYTHING),
+])
+.strict()
+.open()
+.by(
+    "type",
+    &[
+        ("image", spec::Object::new(&[("data", spec::OPAQUE)])),
+        ("audio", spec::Object::new(&[("data", spec::OPAQUE)])),
+        (
+            "resource",
+            spec::Object::new(&[(
                 "resource",
-                spec::Object::new(&[(
-                    "resource",
-                    spec::Object::new(&[("text", spec::text(spec::LEAF))])
-                        .strict()
-                        .node(),
-                )]),
-            ),
-            (
-                "resource_link",
                 spec::Object::new(&[
-                    ("name", spec::text(spec::LEAF)),
-                    ("title", spec::text(spec::LEAF)),
-                    ("description", spec::text(spec::LEAF)),
-                ]),
-            ),
-        ],
-        Some(&MCP_CONTENT_DEFAULT),
-    )
-    .node();
+                    ("uri", spec::EVERYTHING),
+                    ("mimeType", spec::EVERYTHING),
+                    ("text", spec::EVERYTHING),
+                    ("blob", spec::OPAQUE),
+                    ("_meta", spec::EVERYTHING),
+                ])
+                .strict()
+                .open()
+                .node(),
+            )]),
+        ),
+    ],
+    None,
+)
+.node();
 
-static MCP_TOOLS_CALL_RESPONSE_NODE: spec::Node = spec::Object::new(&[
+static MCP_RESPONSE_NODE: spec::Node = spec::Object::new(&[
     (
         "result",
         spec::Object::new(&[
             ("content", spec::each(&MCP_CONTENT_ITEM)),
-            ("structuredContent", spec::strings(spec::LEAF)),
+            ("structuredContent", spec::EVERYTHING),
+            ("isError", spec::EVERYTHING),
+            ("_meta", spec::EVERYTHING),
+            ("resultType", spec::FIXED),
+            ("inputRequests", spec::EVERYTHING),
+            ("requestState", spec::OPAQUE),
         ])
         .strict()
+        .open()
         .node(),
     ),
-    (
-        "error",
-        spec::Object::new(&[
-            ("message", spec::text(spec::LEAF)),
-            ("data", spec::strings(spec::LEAF)),
-        ])
-        .strict()
-        .node(),
-    ),
+    ("error", MCP_ERROR),
 ])
 .strict()
 .node();
 
 const MCP_REQUEST_SPEC: PayloadSpec = PayloadSpec {
-    node: &MCP_TOOLS_CALL_REQUEST_NODE,
+    node: &MCP_REQUEST_NODE,
     format: ResponseFormat::Json,
     location: GuardrailLocation::Request,
     speaker: Speaker::User,
@@ -126,15 +167,19 @@ const MCP_REQUEST_SPEC: PayloadSpec = PayloadSpec {
 
 const fn mcp_response_spec(format: ResponseFormat) -> PayloadSpec {
     PayloadSpec {
-        node: &MCP_TOOLS_CALL_RESPONSE_NODE,
+        node: &MCP_RESPONSE_NODE,
         format,
         location: GuardrailLocation::Response,
         speaker: Speaker::Tool,
     }
 }
 
-pub(super) fn has_active_request_guardrails(method: &str, resolved: &McpResolvedContext) -> bool {
-    method == "tools/call" && resolved.guardrails().iter().any(Guardrail::is_active)
+pub(super) fn has_active_request_guardrails(
+    parsed: &ParsedMcpRequest,
+    resolved: &McpResolvedContext,
+) -> bool {
+    (parsed.method == "tools/call" || parsed.is_client_response)
+        && resolved.guardrails().iter().any(Guardrail::is_active)
 }
 
 pub(super) fn has_active_response_guardrails(
@@ -213,7 +258,16 @@ impl GuardrailCallContext<'_> {
         self.correlation
             .observation()
             .record_error(rejection.error_origin(), rejection.error_code());
-        let response = if self.parsed.is_notification() {
+        let response = if self.parsed.is_client_response {
+            // The id names the server's question, not a request of this client.
+            let body = jsonrpc_error(
+                &Value::Null,
+                JSONRPC_INVALID_PARAMS,
+                rejection.message(),
+                Some(json!({"type": rejection.error_type(), "code": rejection.error_code()})),
+            );
+            json_mcp_response(StatusCode::BAD_REQUEST, body, protocol_version)
+        } else if self.parsed.is_notification() {
             accepted_response(protocol_version, None)
         } else {
             let rpc_code = if rejection.error_origin() == ErrorOrigin::Client {
@@ -277,7 +331,8 @@ impl GuardrailCallContext<'_> {
             .map(|rejected| *rejected)
     }
 
-    /// Evaluates request guardrails on an MCP `tools/call` payload before forwarding
+    /// Evaluates request guardrails on an MCP `tools/call` payload, or on a client's
+    /// answer to a server's question, before forwarding
     /// upstream. Returns the possibly redacted body and matching request headers on
     /// allow or `Err(response)` when a guardrail blocks or capacity is exhausted.
     pub(super) async fn check_request(
@@ -285,7 +340,7 @@ impl GuardrailCallContext<'_> {
         forward_body: Bytes,
         telemetry_session: &mut McpTelemetrySession,
     ) -> Result<CheckedRequest<'_>, GuardrailRejected> {
-        if !has_active_request_guardrails(&self.parsed.method, self.resolved) {
+        if !has_active_request_guardrails(self.parsed, self.resolved) {
             return Ok(CheckedRequest {
                 body: forward_body,
                 headers: Cow::Borrowed(self.incoming_headers),

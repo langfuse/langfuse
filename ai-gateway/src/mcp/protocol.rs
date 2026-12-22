@@ -25,7 +25,7 @@ pub(crate) const MCP_METHOD_HEADER: &str = "mcp-method";
 pub(crate) const MCP_NAME_HEADER: &str = "mcp-name";
 pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
 
-const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+pub(super) const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const META_CLIENT_CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
@@ -198,9 +198,23 @@ struct McpParamsHead<'a> {
 
 impl<'a> McpParamsHead<'a> {
     fn parse(raw: &'a RawValue) -> serde_json::Result<Self> {
-        let [name, uri, completion_ref, protocol_version, meta] = read_protocol_fields(
+        let [
+            name,
+            uri,
+            completion_ref,
+            protocol_version,
+            meta,
+            _arguments,
+        ] = read_protocol_fields(
             raw.get().as_bytes(),
-            ["name", "uri", "ref", "protocolVersion", "_meta"],
+            [
+                "name",
+                "uri",
+                "ref",
+                "protocolVersion",
+                "_meta",
+                "arguments",
+            ],
         )?;
         let meta = parse_field::<&RawValue>(meta)?;
         if let Some(meta) = meta {
@@ -393,6 +407,19 @@ pub(crate) fn parse_mcp_request(
             None,
         ));
     };
+
+    // A server that ignores case or spaces would run these as tool calls the gateway did not check.
+    if !method.bytes().all(|byte| byte.is_ascii_graphic())
+        || (method != "tools/call" && method.eq_ignore_ascii_case("tools/call"))
+    {
+        return Err(ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            error_id,
+            JSONRPC_INVALID_REQUEST,
+            "JSON-RPC \"method\" is not a valid MCP method name",
+            None,
+        ));
+    }
 
     if method == "initialize"
         && !matches!(
@@ -1282,6 +1309,10 @@ mod tests {
             br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{}},"param\u017f":{"name":"delete_issue","arguments":{}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/resource","Type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/resource","name":"p"},"Ref":{"type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{},"Arguments":{"a":"b"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"Tools/Call","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call ","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tool\u017f/call","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a","URI":"file:///b"}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a","ur\u0131":"file:///b"}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"},"_Meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}"#.as_slice(),

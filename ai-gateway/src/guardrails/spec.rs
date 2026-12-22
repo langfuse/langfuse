@@ -29,10 +29,12 @@ pub(crate) enum Node {
 
 /// An object and the fields that lead to text, read in this order. A null field
 /// is absent; a `strict` object fails the read when the value, such as an array
-/// item, is anything else.
+/// item, is anything else. An `open` object also reads every member it does not
+/// name, keys included.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Object {
     strict: bool,
+    open: bool,
     index: &'static [&'static str],
     fields: &'static [(&'static str, Node)],
     by: Option<Switch>,
@@ -56,6 +58,11 @@ pub(crate) enum Shape {
     Parts { strict: bool },
     /// Every string anywhere below, such as a tool's input object.
     Strings,
+    /// Like `Strings`, plus every object key as `Fixed` text.
+    Everything,
+    /// A string the sender must get back unchanged, or that holds encoded bytes,
+    /// is skipped; any other value is read like `Everything`.
+    Opaque,
 }
 
 /// What a text is to the guardrails.
@@ -68,6 +75,9 @@ pub(crate) enum Emit {
     /// A standalone text. A `signable` one is read-only when its object carries
     /// a non-empty `Signature`, since rewriting it would invalidate the signature.
     Leaf { json: bool, signable: bool },
+    /// Text that cannot be rewritten, such as an object key, so a match that
+    /// would redact it blocks instead. Equal texts are read once.
+    Fixed,
     /// A copy of an earlier text, attached to the block with the same text.
     Copy,
     /// A provider signature: when non-empty, makes this object's `signable`
@@ -87,6 +97,7 @@ impl Object {
     pub(crate) const fn new(fields: &'static [(&'static str, Node)]) -> Self {
         Self {
             strict: false,
+            open: false,
             index: &[],
             fields,
             by: None,
@@ -99,6 +110,11 @@ impl Object {
             strict: true,
             ..self
         }
+    }
+
+    /// Also reads the members the tree does not name.
+    pub(crate) const fn open(self) -> Self {
+        Self { open: true, ..self }
     }
 
     /// Reads these integer fields as stream indices for the text below, `0` when absent.
@@ -175,6 +191,10 @@ pub(crate) const fn strict_parts(emit: Emit) -> Node {
 pub(crate) const fn strings(emit: Emit) -> Node {
     Node::Text(Shape::Strings, emit)
 }
+
+pub(crate) const EVERYTHING: Node = Node::Text(Shape::Everything, LEAF);
+pub(crate) const FIXED: Node = Node::Text(Shape::Everything, Emit::Fixed);
+pub(crate) const OPAQUE: Node = Node::Text(Shape::Opaque, LEAF);
 
 pub(crate) const LEAF: Emit = Emit::Leaf {
     json: false,
