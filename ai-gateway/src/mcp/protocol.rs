@@ -1,8 +1,13 @@
+use std::{borrow::Cow, collections::BTreeMap, fmt, ops::Range};
+
 use axum::{
     body::Bytes,
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
 };
-use serde::Deserialize;
+use serde::{
+    Deserialize,
+    de::{self, Deserializer, IgnoredAny, MapAccess, Visitor},
+};
 use serde_json::{Map, Value, json, value::RawValue};
 
 use crate::{
@@ -21,12 +26,13 @@ pub(crate) const MCP_NAME_HEADER: &str = "mcp-name";
 pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
 
 const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+const META_CLIENT_CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
 pub(crate) const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
 pub(crate) const JSONRPC_INVALID_PARAMS: i64 = -32602;
-const JSONRPC_INVALID_HEADER_METADATA: i64 = -32020;
-const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
+pub(super) const JSONRPC_INVALID_HEADER_METADATA: i64 = -32020;
+pub(super) const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
 
 const MAX_TRACE_HEADER_BYTES: usize = 8 * 1024;
 
@@ -34,6 +40,15 @@ const MAX_TRACE_HEADER_BYTES: usize = 8 * 1024;
 pub(crate) enum McpProtocolEra {
     Modern,
     Legacy,
+}
+
+impl McpProtocolEra {
+    pub(super) fn version(self) -> &'static str {
+        match self {
+            Self::Modern => MCP_PROTOCOL_VERSION,
+            Self::Legacy => MCP_LEGACY_PROTOCOL_VERSION,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -88,42 +103,120 @@ pub(crate) enum DeleteHeaderRejection {
     Protocol(ProtocolRejection),
 }
 
-fn deserialize_present_raw_value<'de, D>(deserializer: D) -> Result<Option<Box<RawValue>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Box::<RawValue>::deserialize(deserializer).map(Some)
-}
-
 const MAX_FORWARDED_CLIENT_CAPABILITIES_BYTES: usize = 64 * 1024;
 
-#[derive(Deserialize)]
+/// Reads the values of `fields` from a JSON object in one pass, without copying them.
+///
+/// Rejects fields that are repeated or spelled in another case, because an upstream that
+/// ignores case could act on a value the gateway never checked. Protocol keys are ASCII,
+/// so non-ASCII keys (which can also fold into them) are rejected.
+fn read_protocol_fields<'a, const N: usize>(
+    object: &'a [u8],
+    fields: [&str; N],
+) -> serde_json::Result<[Option<&'a RawValue>; N]> {
+    #[derive(Deserialize)]
+    struct Key<'a>(#[serde(borrow)] Cow<'a, str>);
+
+    struct FieldsVisitor<'a, const N: usize>([&'a str; N]);
+
+    impl<'de, const N: usize> Visitor<'de> for FieldsVisitor<'_, N> {
+        type Value = [Option<&'de RawValue>; N];
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a JSON object")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut values = [None; N];
+            while let Some(Key(key)) = map.next_key::<Key<'de>>()? {
+                let slot = self
+                    .0
+                    .iter()
+                    .zip(&mut values)
+                    .find(|(field, _)| field.eq_ignore_ascii_case(&key));
+                match slot {
+                    Some((field, value)) if *field == key && value.is_none() => {
+                        *value = Some(map.next_value()?);
+                    }
+                    None if key.is_ascii() => {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                    _ => return Err(de::Error::custom("ambiguous protocol field")),
+                }
+            }
+            Ok(values)
+        }
+    }
+
+    let mut deserializer = serde_json::Deserializer::from_slice(object);
+    let values = deserializer.deserialize_map(FieldsVisitor(fields))?;
+    deserializer.end()?;
+    Ok(values)
+}
+
+/// Parses an optional field, treating JSON `null` as absent.
+fn parse_field<'a, T: Deserialize<'a>>(
+    value: Option<&'a RawValue>,
+) -> serde_json::Result<Option<T>> {
+    value.map_or(Ok(None), |raw| serde_json::from_str(raw.get()))
+}
+
 struct JsonRpcEnvelope {
     jsonrpc: Option<Value>,
     id: Option<Value>,
     method: Option<Value>,
-    #[serde(default, deserialize_with = "deserialize_present_raw_value")]
     params: Option<Box<RawValue>>,
     result: Option<Box<RawValue>>,
     error: Option<Box<RawValue>>,
 }
 
-#[derive(Default, Deserialize)]
-struct McpParamsHead {
+impl JsonRpcEnvelope {
+    fn parse(raw: &[u8]) -> serde_json::Result<Self> {
+        let [jsonrpc, id, method, params, result, error] = read_protocol_fields(
+            raw,
+            ["jsonrpc", "id", "method", "params", "result", "error"],
+        )?;
+        Ok(Self {
+            jsonrpc: parse_field(jsonrpc)?,
+            id: parse_field(id)?,
+            method: parse_field(method)?,
+            params: params.map(ToOwned::to_owned),
+            result: parse_field(result)?,
+            error: parse_field(error)?,
+        })
+    }
+}
+
+#[derive(Default)]
+struct McpParamsHead<'a> {
     name: Option<Value>,
     uri: Option<Value>,
-    #[serde(rename = "ref")]
-    completion_ref: Option<Box<RawValue>>,
-    #[serde(rename = "protocolVersion")]
+    completion_ref: Option<&'a RawValue>,
     protocol_version: Option<Value>,
-    #[serde(rename = "_meta")]
     meta: Option<Map<String, Value>>,
 }
 
-#[derive(Deserialize)]
-struct CompletionRefHead {
-    #[serde(rename = "type")]
-    ref_type: Option<Value>,
+impl<'a> McpParamsHead<'a> {
+    fn parse(raw: &'a RawValue) -> serde_json::Result<Self> {
+        let [name, uri, completion_ref, protocol_version, meta] = read_protocol_fields(
+            raw.get().as_bytes(),
+            ["name", "uri", "ref", "protocolVersion", "_meta"],
+        )?;
+        let meta = parse_field::<&RawValue>(meta)?;
+        if let Some(meta) = meta {
+            read_protocol_fields(
+                meta.get().as_bytes(),
+                [META_PROTOCOL_VERSION_KEY, META_CLIENT_CAPABILITIES_KEY],
+            )?;
+        }
+        Ok(Self {
+            name: parse_field(name)?,
+            uri: parse_field(uri)?,
+            completion_ref: parse_field(completion_ref)?,
+            protocol_version: parse_field(protocol_version)?,
+            meta: parse_field(meta)?,
+        })
+    }
 }
 
 pub(crate) struct ParsedMcpRequest {
@@ -136,6 +229,7 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) protocol_version: Option<&'static str>,
     pub(crate) session_id: Option<String>,
     raw_body: Option<Bytes>,
+    initialize_version_span: Option<Range<usize>>,
     params_raw: Option<Box<RawValue>>,
     pub(crate) client_capabilities_json: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
@@ -165,6 +259,19 @@ impl ParsedMcpRequest {
 
     pub(crate) fn take_raw_body(&mut self) -> Bytes {
         self.raw_body.take().unwrap_or_default()
+    }
+
+    /// Splits an `initialize` body so upstream is asked for the version the
+    /// gateway supports. MCP lets a server answer with another version than
+    /// requested, so older clients can continue on it instead of failing to
+    /// connect. Returns `None` when the body can be forwarded unchanged.
+    pub(crate) fn rewrite_initialize_version(&self, raw_body: &Bytes) -> Option<Vec<Bytes>> {
+        let span = self.initialize_version_span.as_ref()?;
+        Some(vec![
+            raw_body.slice(..span.start),
+            Bytes::from_static(MCP_LEGACY_PROTOCOL_VERSION.as_bytes()),
+            raw_body.slice(span.end..),
+        ])
     }
 }
 
@@ -319,7 +426,7 @@ pub(crate) fn parse_mcp_request(
     let params_head = parse_params_head(envelope.params.as_deref(), error_id)?;
     let target_name = extract_target_name(&method, &params_head);
     let completion_ref_type =
-        extract_completion_ref_type(&method, params_head.completion_ref.as_deref(), error_id)?;
+        extract_completion_ref_type(&method, params_head.completion_ref, error_id)?;
     let params_meta = params_head.meta.as_ref();
     let params_protocol_version = params_head
         .protocol_version
@@ -335,9 +442,23 @@ pub(crate) fn parse_mcp_request(
         error_id,
     )?;
 
+    let initialize_version_span = match params_protocol_version {
+        Some(requested) if method == "initialize" && requested != MCP_LEGACY_PROTOCOL_VERSION => {
+            let span = find_initialize_version_span(&raw_body).ok_or_else(|| {
+                ProtocolRejection::unsupported_version(
+                    error_id,
+                    "Unsupported protocol version",
+                    Some(requested),
+                )
+            })?;
+            Some(span)
+        }
+        _ => None,
+    };
+
     let trace_headers = effective_trace_headers(headers, params_meta);
     let client_capabilities_json = params_meta
-        .and_then(|meta| meta.get("io.modelcontextprotocol/clientCapabilities"))
+        .and_then(|meta| meta.get(META_CLIENT_CAPABILITIES_KEY))
         .filter(|val| val.is_object())
         .and_then(|val| serde_json::to_string(val).ok())
         .filter(|raw| raw.len() <= MAX_FORWARDED_CLIENT_CAPABILITIES_BYTES)
@@ -353,6 +474,7 @@ pub(crate) fn parse_mcp_request(
         protocol_version,
         session_id,
         raw_body: Some(raw_body),
+        initialize_version_span,
         params_raw: envelope.params,
         client_capabilities_json,
         trace_headers,
@@ -384,7 +506,7 @@ fn parse_jsonrpc_envelope(raw_body: &[u8]) -> Result<JsonRpcEnvelope, ProtocolRe
             None,
         ));
     }
-    serde_json::from_slice::<JsonRpcEnvelope>(raw_body).map_err(|_| {
+    JsonRpcEnvelope::parse(raw_body).map_err(|_| {
         ProtocolRejection::jsonrpc(
             StatusCode::BAD_REQUEST,
             &Value::Null,
@@ -427,6 +549,7 @@ fn try_parse_legacy_client_response(
         protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
         session_id,
         raw_body: Some(raw_body.clone()),
+        initialize_version_span: None,
         params_raw: None,
         client_capabilities_json: None,
         trace_headers: HeaderMap::new(),
@@ -479,16 +602,6 @@ fn validate_protocol_and_metadata_headers(
                 JSONRPC_INVALID_HEADER_METADATA,
                 "Legacy initialize handshake cannot use MCP-Protocol-Version: 2026-07-28",
                 None,
-            ));
-        }
-        if method == "initialize"
-            && let Some(requested_version) = params_protocol_version
-            && requested_version != MCP_LEGACY_PROTOCOL_VERSION
-        {
-            return Err(ProtocolRejection::unsupported_version(
-                error_id,
-                "Unsupported protocol version",
-                Some(requested_version),
             ));
         }
         // Strip inbound Mcp-Session-Id on `initialize` to prevent session fixation;
@@ -607,6 +720,13 @@ fn method_capability_gate(
     }
 }
 
+pub(super) fn modern_probe_meta() -> Value {
+    json!({
+        META_PROTOCOL_VERSION_KEY: MCP_PROTOCOL_VERSION,
+        META_CLIENT_CAPABILITIES_KEY: {},
+    })
+}
+
 pub(crate) fn empty_list_result(field: &'static str, era: McpProtocolEra) -> Value {
     match era {
         McpProtocolEra::Modern => json!({
@@ -650,10 +770,16 @@ pub(crate) fn check_request_capabilities(
     CapabilityDecision::Forward(request.raw_body.take().unwrap_or_default())
 }
 
-/// Rewrites `params.name` in a JSON-RPC request body without copying the body:
-/// borrows the exact byte span of `params.name` via `&RawValue` and returns
-/// zero-copy `[prefix, encoded_name, suffix]` `Bytes` slices (strictly 1x peak memory).
-pub(crate) fn rewrite_tools_call_name(raw_body: &Bytes, new_tool_name: &str) -> Option<[Bytes; 3]> {
+/// Rewrites `params.name` (and optionally strips `2026-07-28`-only keys from
+/// `params._meta` when forwarding to a `2025-11-25` source) in a single pass
+/// using `&RawValue` byte spans, returning zero-copy `Bytes` slices so
+/// `params.arguments` (including large numbers) stays untouched at ~1x memory.
+pub(crate) fn rewrite_virtual_tools_call_body(
+    raw_body: &Bytes,
+    new_tool_name: &str,
+    strip_modern_meta: bool,
+) -> Option<Vec<Bytes>> {
+    const MODERN_META_KEYS: [&str; 2] = [META_PROTOCOL_VERSION_KEY, META_CLIENT_CAPABILITIES_KEY];
     #[derive(Deserialize)]
     struct Envelope<'a> {
         #[serde(borrow)]
@@ -663,23 +789,136 @@ pub(crate) fn rewrite_tools_call_name(raw_body: &Bytes, new_tool_name: &str) -> 
     struct Params<'a> {
         #[serde(borrow)]
         name: &'a RawValue,
+        #[serde(borrow, rename = "_meta")]
+        meta: Option<&'a RawValue>,
     }
 
     let envelope: Envelope<'_> = serde_json::from_slice(raw_body).ok()?;
     let params: Params<'_> = serde_json::from_str(envelope.params.get()).ok()?;
-    let name_bytes = params.name.get().as_bytes();
-    let start = (name_bytes.as_ptr() as usize).checked_sub(raw_body.as_ptr() as usize)?;
-    let end = start.checked_add(name_bytes.len())?;
-    if raw_body.get(start..end) != Some(name_bytes) {
-        return None;
+    let name_span = raw_value_byte_span(raw_body, params.name)?;
+    let encoded_name = Bytes::from(serde_json::to_string(new_tool_name).ok()?);
+
+    let mut edits: Vec<(usize, usize, Bytes)> = vec![(name_span.0, name_span.1, encoded_name)];
+    if strip_modern_meta && let Some(raw_meta) = params.meta {
+        // Decode only the keys. Re-encoding retained values can round numbers in custom metadata.
+        let mut meta_map: BTreeMap<String, &RawValue> =
+            serde_json::from_str(raw_meta.get()).ok()?;
+        let mut removed = false;
+        for key in MODERN_META_KEYS {
+            removed |= meta_map.remove(key).is_some();
+        }
+        if removed {
+            let meta_span = raw_value_byte_span(raw_body, raw_meta)?;
+            let replacement = Bytes::from(serde_json::to_vec(&meta_map).ok()?);
+            edits.push((meta_span.0, meta_span.1, replacement));
+        }
     }
 
-    let encoded_name = serde_json::to_string(new_tool_name).ok()?;
-    Some([
-        raw_body.slice(..start),
-        Bytes::from(encoded_name),
-        raw_body.slice(end..),
-    ])
+    edits.sort_unstable_by_key(|(start, _, _)| *start);
+    let mut chunks = Vec::with_capacity(edits.len() * 2 + 1);
+    let mut cursor = 0usize;
+    for (start, end, replacement) in edits {
+        if start < cursor {
+            return None;
+        }
+        chunks.push(raw_body.slice(cursor..start));
+        chunks.push(replacement);
+        cursor = end;
+    }
+    chunks.push(raw_body.slice(cursor..));
+    Some(chunks)
+}
+
+/// Locates the text between the quotes of `params.protocolVersion`.
+fn find_initialize_version_span(raw_body: &Bytes) -> Option<Range<usize>> {
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        params: Params<'a>,
+    }
+    #[derive(Deserialize)]
+    struct Params<'a> {
+        #[serde(borrow, rename = "protocolVersion")]
+        protocol_version: &'a RawValue,
+    }
+
+    let envelope: Envelope<'_> = serde_json::from_slice(raw_body).ok()?;
+    let (start, end) = raw_value_byte_span(raw_body, envelope.params.protocol_version)?;
+    Some(start + 1..end - 1)
+}
+
+fn raw_value_byte_span(raw_body: &Bytes, value: &RawValue) -> Option<(usize, usize)> {
+    let slice = value.get().as_bytes();
+    let start = (slice.as_ptr() as usize).checked_sub(raw_body.as_ptr() as usize)?;
+    let end = start.checked_add(slice.len())?;
+    (raw_body.get(start..end) == Some(slice)).then_some((start, end))
+}
+
+fn deserialize_present<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let _ = IgnoredAny::deserialize(deserializer)?;
+    Ok(true)
+}
+
+/// Splices `"resultType":"complete"` into a JSON-RPC `result` object using
+/// `&RawValue` byte offsets without building a `serde_json::Value` DOM,
+/// preserving large integers and high-precision decimals byte-for-byte.
+/// Returns `None` when the payload is an error, not a JSON-RPC result object,
+/// or already contains a `resultType` key (including `resultType: null`).
+pub(crate) fn insert_modern_result_type(raw_json: &[u8]) -> Option<Vec<u8>> {
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        result: Option<&'a RawValue>,
+        #[serde(borrow)]
+        error: Option<&'a RawValue>,
+    }
+    #[derive(Deserialize)]
+    struct ResultTypeProbe {
+        #[serde(
+            default,
+            rename = "resultType",
+            deserialize_with = "deserialize_present"
+        )]
+        has_result_type: bool,
+    }
+
+    if !raw_json.trim_ascii_start().starts_with(b"{") {
+        return None;
+    }
+    let envelope: Envelope<'_> = serde_json::from_slice(raw_json).ok()?;
+    if envelope.error.is_some_and(|err| err.get().trim() != "null") {
+        return None;
+    }
+    let raw_result = envelope.result?;
+    let result_str = raw_result.get();
+    if !result_str.starts_with('{') {
+        return None;
+    }
+    let probe: ResultTypeProbe = serde_json::from_str(result_str).ok()?;
+    if probe.has_result_type {
+        return None;
+    }
+    let result_bytes = result_str.as_bytes();
+    let start = (result_bytes.as_ptr() as usize).checked_sub(raw_json.as_ptr() as usize)?;
+    let end = start.checked_add(result_bytes.len())?;
+    if raw_json.get(start..end) != Some(result_bytes) {
+        return None;
+    }
+    let insert_pos = start.checked_add(1)?;
+    let after_brace = result_str.get(1..)?.trim_start();
+    let insertion: &[u8] = if after_brace.starts_with('}') {
+        br#""resultType":"complete""#
+    } else {
+        br#""resultType":"complete","#
+    };
+    let mut out = Vec::with_capacity(raw_json.len().saturating_add(insertion.len()));
+    out.extend_from_slice(raw_json.get(..insert_pos)?);
+    out.extend_from_slice(insertion);
+    out.extend_from_slice(raw_json.get(insert_pos..)?);
+    Some(out)
 }
 
 pub(crate) fn needs_capability_response_filtering(
@@ -874,10 +1113,10 @@ fn extract_tool_error_text(result: &Value) -> Option<String> {
         })
 }
 
-fn parse_params_head(
-    raw: Option<&RawValue>,
+fn parse_params_head<'a>(
+    raw: Option<&'a RawValue>,
     error_id: &Value,
-) -> Result<McpParamsHead, ProtocolRejection> {
+) -> Result<McpParamsHead<'a>, ProtocolRejection> {
     let Some(raw) = raw else {
         return Ok(McpParamsHead::default());
     };
@@ -893,7 +1132,7 @@ fn parse_params_head(
     if !raw.get().trim_start().starts_with('{') {
         return Err(invalid());
     }
-    serde_json::from_str::<McpParamsHead>(raw.get()).map_err(|_| invalid())
+    McpParamsHead::parse(raw).map_err(|_| invalid())
 }
 
 fn extract_completion_ref_type(
@@ -917,10 +1156,10 @@ fn extract_completion_ref_type(
     if !raw_ref.get().trim_start().starts_with('{') {
         return Err(invalid_ref());
     }
-    let parsed_ref: CompletionRefHead =
-        serde_json::from_str(raw_ref.get()).map_err(|_| invalid_ref())?;
-    let ref_type = parsed_ref
-        .ref_type
+    let ref_type = read_protocol_fields(raw_ref.get().as_bytes(), ["type"])
+        .and_then(|[ref_type]| parse_field::<Value>(ref_type))
+        .map_err(|_| invalid_ref())?;
+    let ref_type = ref_type
         .as_ref()
         .and_then(Value::as_str)
         .filter(|value| matches!(*value, "ref/prompt" | "ref/resource"))
@@ -928,7 +1167,7 @@ fn extract_completion_ref_type(
     Ok(Some(ref_type.to_owned()))
 }
 
-fn extract_target_name(method: &str, params: &McpParamsHead) -> Option<String> {
+fn extract_target_name(method: &str, params: &McpParamsHead<'_>) -> Option<String> {
     let raw = match method {
         "tools/call" | "prompts/get" => params.name.as_ref().and_then(Value::as_str),
         "resources/read" | "resources/subscribe" | "resources/unsubscribe" => {
@@ -1054,5 +1293,111 @@ mod tests {
             br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#,
         );
         assert!(parse_mcp_request(&headers, valid).is_ok());
+    }
+
+    #[test]
+    fn parse_mcp_request_rejects_case_folded_and_duplicate_protocol_keys() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+        headers.insert(
+            MCP_PROTOCOL_VERSION_HEADER,
+            HeaderValue::from_static(MCP_PROTOCOL_VERSION),
+        );
+
+        for invalid in [
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","Name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"Name":"delete_issue","name":"list_issues","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"Name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","\u004eame":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":null,"name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"ping","Method":"tools/call","params":{"name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{}},"Params":{"name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{}},"param\u017f":{"name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/resource","Type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/resource","name":"p"},"Ref":{"type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a","URI":"file:///b"}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a","ur\u0131":"file:///b"}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"},"_Meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/ProtocolVersion":"2025-11-25"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}"#.as_slice(),
+        ] {
+            let result = parse_mcp_request(&headers, Bytes::copy_from_slice(invalid));
+            assert!(
+                result.is_err(),
+                "expected rejection for {}",
+                std::str::from_utf8(invalid).unwrap()
+            );
+        }
+
+        // Legacy initialize also rejects non-canonical protocolVersion keys.
+        let mut legacy_headers = HeaderMap::new();
+        legacy_headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        legacy_headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+        let bad_init = Bytes::from_static(
+            br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","ProtocolVersion":"2026-07-28"}}"#,
+        );
+        assert!(parse_mcp_request(&legacy_headers, bad_init).is_err());
+
+        // Case-variant keys inside `params.arguments` belong to the tool schema and remain valid.
+        for valid in [
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{"Name":"Alice","Method":"GET","Params":{},"Type":"x"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":null,"arguments":{}}}"#.as_slice(),
+        ] {
+            let parsed = parse_mcp_request(&headers, Bytes::copy_from_slice(valid));
+            assert!(
+                parsed.is_ok(),
+                "expected acceptance for {}",
+                std::str::from_utf8(valid).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn insert_modern_result_type_preserves_big_numbers_and_handles_empty_or_existing_results() {
+        let legacy = br#"{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"big":12345678901234567890123,"dec":0.12345678901234567890},"content":[]}}"#;
+        let rewritten = insert_modern_result_type(legacy).unwrap();
+        let text = std::str::from_utf8(&rewritten).unwrap();
+        assert!(text.contains(r#""result":{"resultType":"complete","structuredContent""#));
+        assert!(text.contains("12345678901234567890123"));
+        assert!(text.contains("0.12345678901234567890"));
+
+        let empty = br#"{"jsonrpc":"2.0","id":2,"result":{}}"#;
+        assert_eq!(
+            insert_modern_result_type(empty).unwrap(),
+            br#"{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete"}}"#,
+        );
+
+        let already_modern =
+            br#"{"jsonrpc":"2.0","id":3,"result":{"resultType":"complete","content":[]}}"#;
+        assert!(insert_modern_result_type(already_modern).is_none());
+
+        let null_result_type =
+            br#"{"jsonrpc":"2.0","id":3,"result":{"resultType":null,"content":[]}}"#;
+        assert!(insert_modern_result_type(null_result_type).is_none());
+
+        let error_resp = br#"{"jsonrpc":"2.0","id":4,"error":{"code":-32000,"message":"boom"}}"#;
+        assert!(insert_modern_result_type(error_resp).is_none());
+
+        let with_modern_meta = Bytes::from_static(
+            br#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"src__run","arguments":{"big":9007199254740993},"_meta":{"progressToken":"p1","custom":{"id":12345678901234567890123,"ratio":0.12345678901234567890},"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"#,
+        );
+        let chunks = rewrite_virtual_tools_call_body(&with_modern_meta, "run", true).unwrap();
+        let stripped: Vec<u8> = chunks.iter().flat_map(|c| c.iter().copied()).collect();
+        let stripped_str = std::str::from_utf8(&stripped).unwrap();
+        assert!(stripped_str.contains("\"name\":\"run\""));
+        assert!(stripped_str.contains("9007199254740993"));
+        assert!(stripped_str.contains("\"progressToken\":\"p1\""));
+        assert!(stripped_str.contains("12345678901234567890123"));
+        assert!(stripped_str.contains("0.12345678901234567890"));
+        assert!(!stripped_str.contains("io.modelcontextprotocol/protocolVersion"));
+        assert!(!stripped_str.contains("io.modelcontextprotocol/clientCapabilities"));
     }
 }

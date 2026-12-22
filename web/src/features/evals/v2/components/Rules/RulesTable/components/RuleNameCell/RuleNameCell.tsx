@@ -13,7 +13,7 @@ export function RuleNameCell({
 }: {
   name: string;
   legacy: boolean;
-  /** A trace transcript rule evaluates whole traces; the badge tells it apart in the list. */
+  /** Trace and session transcript rules evaluate whole traces or sessions; the badge tells them apart in the list. */
   targetObject: EvalTargetObject;
   onUpgrade?: () => void;
 }) {
@@ -24,6 +24,9 @@ export function RuleNameCell({
       </span>
       {targetObject === EvalTargetObject.TRACE_TRANSCRIPT ? (
         <Badge color="outline" size="sm" text="Trace" />
+      ) : null}
+      {targetObject === EvalTargetObject.SESSION_TRANSCRIPT ? (
+        <Badge color="outline" size="sm" text="Session" />
       ) : null}
       {legacy ? (
         onUpgrade ? (

@@ -28,7 +28,12 @@ import { getSessionTranscriptThreads } from "@/src/features/sessions/components/
 import { ConnectedSessionMessagesView } from "../ConnectedSessionMessagesView/ConnectedSessionMessagesView";
 import { SessionTraceNavigationBar } from "./components/SessionTraceNavigationBar/SessionTraceNavigationBar";
 import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
-import { cn } from "@/src/utils/tailwind";
+
+function transcriptMessagesFrameClassName(embedded: boolean) {
+  return embedded
+    ? "flex min-h-0 flex-1 flex-col gap-3 px-3 pt-2"
+    : "flex min-h-0 flex-1 flex-col gap-3 p-4";
+}
 
 export function TraceMessagesView(
   props:
@@ -39,7 +44,16 @@ export function TraceMessagesView(
       },
 ) {
   if (props.variant === "loading") {
-    return <SessionConversationTimeline variant="loading" />;
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col">
+        <div className={transcriptMessagesFrameClassName(true)}>
+          <SessionConversationTimeline
+            variant="loading"
+            surface="single-trace"
+          />
+        </div>
+      </div>
+    );
   }
   return <ReadyTraceMessagesView onOpenObservation={props.onOpenObservation} />;
 }
@@ -168,13 +182,7 @@ function TranscriptMessagesView({
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col">
-      <div
-        className={cn(
-          "flex min-h-0 flex-1 flex-col gap-3",
-          // An embedded transcript keeps side padding and a little room on top.
-          embedded ? "px-3 pt-2" : "p-4",
-        )}
-      >
+      <div className={transcriptMessagesFrameClassName(embedded)}>
         {state.type === "transcript" && hiddenThreadCount > 0 && (
           <HiddenThreadsDivider
             count={hiddenThreadCount}

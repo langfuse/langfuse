@@ -72,7 +72,8 @@ function principalOrganization(
     rateLimitOverrides: org.cloudConfig?.rateLimitOverrides ?? [],
     projectIds: org.projects.map((project) => project.id),
     isIngestionSuspended: false,
-    accessAuditLogEnabled: org.accessAuditLogEnabled,
+    accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
+    supportAccess: org.supportAccess ?? false,
   };
 }
 
@@ -151,7 +152,7 @@ function kindFilter(kind: "organization" | "project") {
   return hasProjectKind;
 }
 
-type SignedInSession = Session & { user: SessionUser };
+type SignedInSession = Session & { user: SessionUser; principal: Principal };
 
 type SessionUser = NonNullable<Session["user"]>;
 

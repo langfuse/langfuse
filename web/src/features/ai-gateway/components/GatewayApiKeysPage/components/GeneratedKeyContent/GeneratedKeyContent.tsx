@@ -5,11 +5,13 @@ import { MaskedGatewayKey } from "./components/MaskedGatewayKey";
 
 type GeneratedKeyContentProps = {
   organizationId: string;
+  apiKeyId: string;
   secretKey: string;
 };
 
 export function GeneratedKeyContent({
   organizationId,
+  apiKeyId,
   secretKey,
 }: GeneratedKeyContentProps) {
   const capture = usePostHogClientCapture();
@@ -32,6 +34,7 @@ export function GeneratedKeyContent({
       <hr className="-mx-4" />
       <SetupInstructions
         organizationId={organizationId}
+        apiKeyId={apiKeyId}
         secretKey={{
           value: secretKey,
           onAfterCopy: handleAfterSecretCopy,
