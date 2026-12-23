@@ -864,7 +864,7 @@ describe("Topics definition persistence", () => {
     ).toBe(4);
   });
 
-  it("counts each retained summary by closed processing hour and billable state", async () => {
+  it("counts distinct facet summaries within each closed processing hour and state", async () => {
     const row = {
       ...summary,
       projectId: analyticsProjectId,
@@ -872,11 +872,18 @@ describe("Topics definition persistence", () => {
       unitStartTime: "2025-01-01T00:00:00.000Z",
       createdAt: "2025-06-01T12:15:00.000Z",
     };
-    const replaced = { ...row, traceId: randomUUID() };
     await writeTopicSummaries([
       row,
+      { ...row, facetId: "other-facet" },
       { ...row, facetVersion: 2 },
-      { ...row, facetVersion: 2, createdAt: "2025-06-01T12:45:00.000Z" },
+      { ...row, traceId: randomUUID() },
+      // A corrected source hour gives the same summary a different storage key.
+      // Both rows survive merges but count once in the same processing group.
+      {
+        ...row,
+        unitStartTime: "2025-01-01T01:00:00.000Z",
+        createdAt: "2025-06-01T12:45:00.000Z",
+      },
       {
         ...row,
         traceId: null,
@@ -886,7 +893,12 @@ describe("Topics definition persistence", () => {
       { ...row, traceId: randomUUID(), state: "insufficient_input" },
       { ...row, traceId: randomUUID(), state: "not_applicable" },
       { ...row, traceId: randomUUID(), state: "input_too_large" },
-      replaced,
+      {
+        ...row,
+        unitStartTime: "2025-01-01T02:00:00.000Z",
+        createdAt: "2025-06-01T13:00:00.000Z",
+        state: "empty_input",
+      },
       {
         ...row,
         traceId: randomUUID(),
@@ -894,16 +906,6 @@ describe("Topics definition persistence", () => {
         createdAt: new Date(Date.now() + 60_000).toISOString(),
       },
     ]);
-    // The replacement is in a separate part beyond the first cursor range.
-    await writeTopicSummaries([
-      {
-        ...replaced,
-        createdAt: "2025-06-01T13:00:00.000Z",
-        state: "empty_input",
-      },
-    ]);
-    // Out-of-order delivery must not restore the old group.
-    await writeTopicSummaries([{ ...replaced, triggerType: "snapshot" }]);
 
     const read = async (until: string) => {
       const result = await clickhouseClient().query({
@@ -929,7 +931,7 @@ describe("Topics definition persistence", () => {
     };
     const firstHour = [
       { ...base, unit_type: "session", trigger_type: "snapshot" },
-      { ...base, summary_count: 2, billable_summary_count: 2 },
+      { ...base, summary_count: 4, billable_summary_count: 4 },
       {
         ...base,
         processing_state: "input_too_large",

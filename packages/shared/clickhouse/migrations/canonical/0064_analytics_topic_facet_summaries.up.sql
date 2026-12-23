@@ -4,8 +4,8 @@
 ALTER TABLE topic_facet_summaries {CLICKHOUSE_CLUSTER_CLAUSE} ADD INDEX IF NOT EXISTS idx_created_at created_at TYPE minmax GRANULARITY 1 SETTINGS alter_sync = 2;
 ALTER TABLE topic_facet_summaries {CLICKHOUSE_CLUSTER_CLAUSE} MATERIALIZE INDEX IF EXISTS idx_created_at;
 
--- FINAL selects the surviving version before the closed-hour and cursor filters.
--- Reprocessing can move a summary between hours, so these are snapshot counts.
+-- Count a facet version once per source within each hourly group. Reprocessing
+-- in another group can count in both until the source parts merge.
 CREATE VIEW IF NOT EXISTS analytics_topic_facet_summaries {CLICKHOUSE_CLUSTER_CLAUSE} AS
 SELECT
     project_id,
@@ -13,10 +13,10 @@ SELECT
     unit_type,
     trigger_type,
     toString(s.processing_state) AS processing_state,
-    count() AS summary_count,
+    uniqCombined(facet_id, facet_version, unit_hash) AS summary_count,
     -- Match billable_events_topic_facet_summaries_mv's state exclusions, not
     -- its insert-time freshness check or the billing ledger's 24-hour lookback.
-    countIf(s.processing_state NOT IN ('empty_input', 'input_too_large')) AS billable_summary_count
-FROM topic_facet_summaries AS s FINAL
+    if(s.processing_state IN ('empty_input', 'input_too_large'), 0, summary_count) AS billable_summary_count
+FROM topic_facet_summaries AS s
 WHERE hour < toStartOfHour(now('UTC'))
 GROUP BY project_id, hour, unit_type, trigger_type, s.processing_state;
