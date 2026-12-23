@@ -4,7 +4,11 @@ import { VERSION } from "@/src/constants/VERSION";
 type SelfHostedPlan = Extract<Plan, "oss" | `self-hosted:${string}`>;
 
 export type SidebarVersionState =
-  | { deployment: "cloud" }
+  | {
+      deployment: "cloud";
+      /** Plan of the organization on screen; absent outside an organization. */
+      plan?: Plan;
+    }
   | {
       deployment: "self-hosted";
       plan: SelfHostedPlan;
@@ -53,9 +57,11 @@ export function describeVersionState(
     state.release.status === "update-available"
       ? state.release
       : null;
-  const versionText = `${version}${
-    selfHostedPlanLabel ? ` ${selfHostedPlanLabel.short}` : ""
-  }`;
+  const planText =
+    state.deployment === "cloud"
+      ? state.plan && planLabels[state.plan]
+      : selfHostedPlanLabel?.short;
+  const versionText = planText ? `${version} ${planText}` : version;
   return {
     selfHostedPlanLabel,
     backgroundMigrationStatus,

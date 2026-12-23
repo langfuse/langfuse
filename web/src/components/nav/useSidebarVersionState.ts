@@ -1,5 +1,8 @@
+import { isCloudPlan } from "@langfuse/shared";
 import { type SidebarVersionState } from "@/src/components/nav/versionState";
+import { env } from "@/src/env.mjs";
 import { usePlan } from "@/src/features/entitlements/hooks";
+import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { api } from "@/src/utils/api";
 
 /** Release, plan, and background-migration status shown next to the logo. */
@@ -9,6 +12,7 @@ export function useSidebarVersionState({
   isLangfuseCloud: boolean;
 }): SidebarVersionState {
   const plan = usePlan();
+  const { organization } = useQueryProjectOrOrganization();
 
   const backgroundMigrationStatus = api.backgroundMigrations.status.useQuery(
     undefined,
@@ -29,7 +33,11 @@ export function useSidebarVersionState({
     throwOnError: false,
   });
 
-  if (isLangfuseCloud) return { deployment: "cloud" };
+  if (isLangfuseCloud) {
+    const showPlan =
+      isCloudPlan(plan) && organization?.id !== env.NEXT_PUBLIC_DEMO_ORG_ID;
+    return { deployment: "cloud", plan: showPlan ? plan : undefined };
+  }
 
   const selfHostedPlan =
     plan === "self-hosted:pro" ||
