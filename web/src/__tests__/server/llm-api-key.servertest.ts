@@ -820,6 +820,14 @@ describe("llmApiKey.all RPC", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     try {
+      await expect(
+        createCallerForProjectRole("MEMBER").llmApiKey.discoveredModels({
+          projectId,
+          id: connection.id,
+        }),
+      ).rejects.toThrow("User does not have access to this resource or action");
+      expect(fetchMock).not.toHaveBeenCalled();
+
       const result = await caller.llmApiKey.discoveredModels({
         projectId,
         id: connection.id,

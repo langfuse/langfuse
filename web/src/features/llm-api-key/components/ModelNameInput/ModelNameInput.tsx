@@ -58,6 +58,7 @@ export function ModelNameInput({
       label={placeholder}
       shouldFilter={false}
       loop
+      vimBindings={false}
       className="h-auto min-w-0 flex-1 overflow-visible rounded-none bg-transparent"
     >
       <Popover open={isOpen} onOpenChange={setOpen}>
@@ -81,6 +82,13 @@ export function ModelNameInput({
             onBlur={() => {
               setOpen(false);
               onBlur();
+            }}
+            onKeyDown={(event) => {
+              // cmdk's root handles list keys even with no list open; outside
+              // the list, and for Home/End, the keys keep their text-field meaning.
+              if (!isOpen || event.key === "Home" || event.key === "End") {
+                event.stopPropagation();
+              }
             }}
             className="border-input bg-background placeholder:text-muted-foreground focus:border-foreground/40 focus:ring-foreground/10 flex h-7 w-full min-w-14 rounded-sm border px-2 py-1 text-sm focus:ring-3"
           />
