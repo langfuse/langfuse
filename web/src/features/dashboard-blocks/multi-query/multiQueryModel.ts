@@ -51,7 +51,66 @@ export type MultiQueryResult = {
   isPending: boolean;
   isError: boolean;
   error: string | null;
+  /** True when this slot streams ClickHouse progress instead of a one-shot fetch. */
+  usesBackendProgress?: boolean;
+  progress?: {
+    read_rows: number;
+    total_rows_to_read: number;
+    percent: number;
+  } | null;
 };
+
+const spinnerProgress = { type: "spinner" as const };
+
+export type MultiQueryLoadingProgress =
+  | typeof spinnerProgress
+  | { type: "indeterminate" }
+  | {
+      type: "determinate";
+      fraction: number;
+      read_rows: number;
+      total_rows_to_read: number;
+    };
+
+/** ClickHouse progress for the queries still running. A one-shot fetch keeps the spinner. */
+export function multiQueryLoadingProgress(
+  plan: MultiQueryPlan,
+  results: MultiQueryResult[],
+): MultiQueryLoadingProgress {
+  const pending = plan.queries.flatMap((_, index) => {
+    const result = results[index];
+    return !result || result.isPending ? [result] : [];
+  });
+  if (pending.length === 0) return spinnerProgress;
+  return loadingProgressFor(pending);
+}
+
+function loadingProgressFor(results: Array<MultiQueryResult | undefined>) {
+  const streaming = results.filter((result): result is MultiQueryResult =>
+    Boolean(result?.isPending && result.usesBackendProgress),
+  );
+  if (streaming.length === 0) return spinnerProgress;
+  if (streaming.some((result) => !result.progress))
+    return { type: "indeterminate" as const };
+  const read_rows = streaming.reduce(
+    (sum, result) => sum + (result.progress?.read_rows ?? 0),
+    0,
+  );
+  const total_rows_to_read = streaming.reduce(
+    (sum, result) => sum + (result.progress?.total_rows_to_read ?? 0),
+    0,
+  );
+  return {
+    type: "determinate" as const,
+    fraction:
+      total_rows_to_read > 0
+        ? Math.min(1, Math.max(0, read_rows / total_rows_to_read))
+        : 0,
+    read_rows,
+    total_rows_to_read,
+  };
+}
+
 export type MultiQueryValue = {
   seriesId: string;
   queryId: string;
