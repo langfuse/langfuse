@@ -150,6 +150,11 @@ function ScopeConversationPreview({
   );
 }
 
+/** A tab label at the line height of a labelled tab, without the native title a `label` prop adds: the hover card describes the tab. */
+function ScopeTabLabel({ children }: { children: string }) {
+  return <span className="leading-normal">{children}</span>;
+}
+
 /**
  * Reports pointer and keyboard focus on one scope tab. It wraps the trigger
  * because a disabled trigger takes no pointer events.
@@ -224,10 +229,9 @@ export function SampleScopeSwitcher({
                     scope={EvalTargetObject.EVENT}
                     onHighlight={setHighlightedScope}
                   >
-                    <Tabs.Trigger
-                      value={EvalTargetObject.EVENT}
-                      label="Observations"
-                    />
+                    <Tabs.Trigger value={EvalTargetObject.EVENT}>
+                      <ScopeTabLabel>Observations</ScopeTabLabel>
+                    </Tabs.Trigger>
                   </ScopeTabHighlight>
                   <ScopeTabHighlight
                     scope={EvalTargetObject.TRACE_TRANSCRIPT}
@@ -236,17 +240,17 @@ export function SampleScopeSwitcher({
                     {traceAvailable ? (
                       <Tabs.Trigger
                         value={EvalTargetObject.TRACE_TRANSCRIPT}
-                        label="Traces"
                         releaseStatus="beta"
-                      />
+                      >
+                        <ScopeTabLabel>Traces</ScopeTabLabel>
+                      </Tabs.Trigger>
                     ) : (
                       <Tabs.Trigger
                         value={EvalTargetObject.TRACE_TRANSCRIPT}
                         disabled
                         title="Coming soon"
                       >
-                        {/* The line height of a labelled tab, so both labels share a baseline. */}
-                        <span className="leading-normal">Traces</span>
+                        <ScopeTabLabel>Traces</ScopeTabLabel>
                         <FeatureReleaseStatus status="coming-soon" />
                       </Tabs.Trigger>
                     )}
@@ -258,9 +262,10 @@ export function SampleScopeSwitcher({
                     >
                       <Tabs.Trigger
                         value={EvalTargetObject.SESSION_TRANSCRIPT}
-                        label="Sessions"
                         releaseStatus="beta"
-                      />
+                      >
+                        <ScopeTabLabel>Sessions</ScopeTabLabel>
+                      </Tabs.Trigger>
                     </ScopeTabHighlight>
                   ) : null}
                 </Tabs.List>
