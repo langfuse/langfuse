@@ -3765,6 +3765,17 @@ interface ObservationIOReadOpts {
   startTime: Date;
 }
 
+/** `startTime` ± 1 s, inclusive at both ends: the primary-key pruning window of one observation. */
+function aroundStartTime(startTime: Date) {
+  return parseTimeWindow(
+    {
+      from: new Date(startTime.getTime() - 1000),
+      to: new Date(startTime.getTime() + 1000),
+    },
+    { maxSpanMs: 2_000, end: "inclusive" },
+  );
+}
+
 // The ±1s window around `startTime` only prunes the primary key
 // (project_id, toStartOfMinute(start_time), xxHash32(trace_id)); it is a
 // performance hint, never an authorization control.
@@ -3777,17 +3788,6 @@ interface ObservationIOReadOpts {
 // `select` wraps the field expression into the one selected column; `T` and
 // `A` are its value type and alias (`byteLength(field).as("len")` → a `len`
 // number), so the read's row types that column.
-/** `startTime` ± 1 s, `<=` at both ends: the primary-key pruning window of one observation. */
-function aroundStartTime(startTime: Date) {
-  return parseTimeWindow(
-    {
-      from: new Date(startTime.getTime() - 1000),
-      to: new Date(startTime.getTime() + 1000),
-    },
-    { maxSpanMs: 2_000, end: "inclusive" },
-  );
-}
-
 function observationIOFieldReadQuery<T, A extends string>(
   opts: ObservationIOReadOpts,
   select: (field: AliasableExpression<string>) => AliasedExpression<T, A>,
