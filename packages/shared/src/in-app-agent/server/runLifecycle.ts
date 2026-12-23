@@ -17,7 +17,10 @@ import {
   type InAppAgentQueuedMessage,
 } from "../queuedMessageEvents";
 import type { AgUiEvent } from "../schema";
-import { getInAppAgentTaskNotificationMarker } from "../taskNotifications";
+import {
+  getInAppAgentTaskNotificationMarker,
+  parseInAppAgentTaskNotification,
+} from "../taskNotifications";
 import type { InAppAgentToolInputs } from "../toolInputs";
 import {
   IN_APP_AGENT_AUTO_MODE_GRANT,
@@ -287,6 +290,76 @@ export async function queueMessageBehindActiveRun(params: {
       event: buildInAppAgentQueuedMessageEvent(params.message),
     });
     return true;
+  });
+}
+
+/**
+ * Queue a message behind a run that Halo started to report a background task.
+ * The sender could not have seen that run start, so the message waits for it
+ * instead of being rejected, and the caller gets that run's id. Any other
+ * active run, such as the run of a retried send, returns `otherRun` and stays a
+ * conflict for the caller.
+ */
+export async function queueMessageBehindTaskReportRun(params: {
+  prisma: PrismaClient;
+  projectId: string;
+  conversationId: string;
+  message: InAppAgentQueuedMessage;
+}): Promise<
+  { status: "queued"; runId: string } | { status: "noActiveRun" | "otherRun" }
+> {
+  return params.prisma.$transaction(async (tx) => {
+    await lockConversation(tx, params.projectId, params.conversationId);
+
+    const activeRun = await tx.inAppAgentRun.findFirst({
+      where: {
+        projectId: params.projectId,
+        conversationId: params.conversationId,
+        finishedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!activeRun) {
+      return { status: "noActiveRun" };
+    }
+
+    const runStarted = await tx.inAppAgentEvent.findFirst({
+      where: {
+        projectId: params.projectId,
+        conversationId: params.conversationId,
+        runId: activeRun.id,
+        type: EventType.RUN_STARTED,
+      },
+      orderBy: { sequenceNumber: "asc" },
+      select: { event: true },
+    });
+    if (!isTaskReportRunStarted(runStarted?.event)) {
+      return { status: "otherRun" };
+    }
+
+    await appendConversationEventInTransaction({
+      tx,
+      projectId: params.projectId,
+      conversationId: params.conversationId,
+      runId: activeRun.id,
+      event: buildInAppAgentQueuedMessageEvent(params.message),
+    });
+    return { status: "queued", runId: activeRun.id };
+  });
+}
+
+function isTaskReportRunStarted(event: unknown): boolean {
+  const input = (event as { input?: { messages?: unknown } } | undefined)
+    ?.input;
+  if (!Array.isArray(input?.messages)) {
+    return false;
+  }
+  return input.messages.some((message: unknown) => {
+    const content = (message as { content?: unknown } | null)?.content;
+    return (
+      typeof content === "string" &&
+      parseInAppAgentTaskNotification(content) !== null
+    );
   });
 }
 
