@@ -583,10 +583,15 @@ function TopicsWorkspaceContent({
       return { groups: [], unassigned: undefined };
     const { topics } = prepareTopicDisplay(groupFacet, "treemap");
     return {
-      groups: prepareTopicGroups(groupFacet, topics),
+      // The groups menu takes the colors of the view it sits over.
+      groups: prepareTopicGroups(
+        groupFacet,
+        topics,
+        resultsView === "scatter" ? "scatter" : "treemap",
+      ),
       unassigned: topics.find((topic) => topic.id === UNASSIGNED_TOPIC_ID),
     };
-  }, [groupFacet]);
+  }, [groupFacet, resultsView]);
   const { hiddenGroupIdsOf, ...groupView } = useTopicGroupView({
     projectId,
     mapKey: analysisId ?? selectedRule?.id ?? "default",
@@ -666,12 +671,6 @@ function TopicsWorkspaceContent({
       : undefined;
   const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
   const shownFacets = shownResults.data?.facets ?? [];
-  const facetKind = (facetId: string) => {
-    const stored = facets.data?.find((facet) => facet.id === facetId);
-    if (!stored) return "";
-    const version = Math.max(0, ...stored.versions.map((v) => v.version));
-    return stored.isBuiltIn ? "built-in" : `custom, v${version}`;
-  };
   const newFacetHref = `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`;
   const hasCurrentMap = analysisId
     ? analysisResults.data?.execution.status === "completed"
@@ -794,8 +793,23 @@ function TopicsWorkspaceContent({
           );
         const viewControls = (
           <>
+            {/* Handheld results pick their visualization from their own Visualize tab. */}
+            {!isHandheld && (
+              <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-sm whitespace-nowrap">
+                Visualize as
+                <TopicsResultsViewSelect
+                  value={resultsView}
+                  onValueChange={setResultsView}
+                />
+              </span>
+            )}
             {headerFacetId && (
-              <span className="text-muted-foreground flex shrink-0 items-center gap-2.5 text-sm whitespace-nowrap">
+              <span
+                className={cn(
+                  "text-muted-foreground flex shrink-0 items-center gap-2.5 text-sm whitespace-nowrap",
+                  !isHandheld && "pl-3",
+                )}
+              >
                 Analyze
                 <TopicsFacetTabs
                   facets={shownFacets}
@@ -807,49 +821,16 @@ function TopicsWorkspaceContent({
                       ? "The Sankey shows all facets. Pick its columns under Facets."
                       : undefined
                   }
-                  activeMenu={
-                    storedFacet
-                      ? {
-                          kind: facetKind(storedFacet.id),
-                          items: [
-                            {
-                              type: "item",
-                              id: "open",
-                              title: storedFacet.isBuiltIn
-                                ? "View facet and label display"
-                                : "Edit facet",
-                              onClick: () => {
-                                router
-                                  .push(
-                                    topicFacetHref(projectId, storedFacet.id),
-                                  )
-                                  .catch(() => undefined);
-                              },
-                            },
-                            ...(storedFacet.isBuiltIn && canWrite
-                              ? [
-                                  {
-                                    type: "item" as const,
-                                    id: "duplicate",
-                                    title: "Duplicate to customize",
-                                    onClick: () => {
-                                      router
-                                        .push(
-                                          `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${storedFacet.id}${selectedRule ? `&rule=${selectedRule.id}` : ""}`,
-                                        )
-                                        .catch(() => undefined);
-                                    },
-                                  },
-                                ]
-                              : []),
-                          ],
-                        }
-                      : undefined
-                  }
-                  onNewFacet={
+                  onCustomize={
                     canWrite
                       ? () => {
-                          router.push(newFacetHref).catch(() => undefined);
+                          router
+                            .push(
+                              storedFacet
+                                ? `${topicFacetHref(projectId, storedFacet.id)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`
+                                : newFacetHref,
+                            )
+                            .catch(() => undefined);
                         }
                       : undefined
                   }
@@ -873,16 +854,6 @@ function TopicsWorkspaceContent({
                     }}
                   />
                 )}
-              </span>
-            )}
-            {/* Handheld results pick their visualization from their own Visualize tab. */}
-            {!isHandheld && (
-              <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-sm whitespace-nowrap">
-                Visualize as
-                <TopicsResultsViewSelect
-                  value={resultsView}
-                  onValueChange={setResultsView}
-                />
               </span>
             )}
           </>

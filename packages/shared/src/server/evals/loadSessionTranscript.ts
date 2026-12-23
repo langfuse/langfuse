@@ -1,0 +1,159 @@
+import { serializeTranscriptInputs } from "../eventsDispatch/storage";
+import { normalizeIO } from "../normalized-io/parser";
+import type { FullEventsObservation } from "../queries/createGenerationsQuery";
+import { getObservationsWithIOForSessionFromEvents } from "../repositories/events";
+import { orderObservations } from "../transcript/ordering";
+import { assembleTranscript } from "../transcript/transcript";
+import type { Transcript } from "../transcript/types";
+
+/** A transcript whose current-turn messages carry their TOOL observation's status. */
+export type TranscriptWithToolStatus = Omit<Transcript, "threads"> & {
+  threads: Array<
+    Omit<Transcript["threads"][number], "currentTurn"> & {
+      currentTurn: Omit<
+        Transcript["threads"][number]["currentTurn"],
+        "messages"
+      > & {
+        messages: Array<
+          Transcript["threads"][number]["currentTurn"]["messages"][number] & {
+            level?: FullEventsObservation["level"];
+            statusMessage?: FullEventsObservation["statusMessage"];
+          }
+        >;
+      };
+    }
+  >;
+};
+
+export type SessionTranscriptUnavailableReason =
+  | "too_large"
+  | "too_many_observations"
+  | "no_messages";
+
+const unavailable = (
+  unavailableReason: SessionTranscriptUnavailableReason,
+) => ({ transcript: null, unavailableReason });
+
+/**
+ * Assemble one transcript from every observation of a session, the way a
+ * session evaluation reads it. Sessions the repository refuses to read, or
+ * whose stored envelope would exceed the transcript character limit, return
+ * an unavailable reason instead of a partial transcript.
+ */
+export async function loadSessionTranscript(session: {
+  projectId: string;
+  sessionId: string;
+  /** Session anchor; observations from one day before it onwards are read. */
+  timestamp: Date;
+}) {
+  const read = await getObservationsWithIOForSessionFromEvents(session);
+  if ("unavailableReason" in read) return unavailable(read.unavailableReason);
+  // The read may repeat an observation in several versions; everything below
+  // uses the one version these rows keep.
+  const observations = orderObservations(
+    read.observations.map(withStatusOnlyToolResult),
+  );
+  const transcript = assembleTranscript(observations);
+  if (
+    !transcript?.threads.some(
+      (thread) =>
+        thread.conversationHistory.length > 0 ||
+        thread.currentTurn.messages.length > 0,
+    )
+  )
+    return unavailable("no_messages");
+  const { tooLarge } = serializeTranscriptInputs({
+    transcript,
+    executionIssues: [],
+    traceContext: {
+      sessionId: session.sessionId,
+      traceTimestamp: session.timestamp.toISOString(),
+      environment: observations[0]?.environment ?? "default",
+      traceName: null,
+    },
+  });
+  if (tooLarge) return unavailable("too_large");
+  return {
+    transcript: withToolObservationStatus(transcript, observations),
+    unavailableReason: null,
+  };
+}
+
+/**
+ * Status-only executions still need a response row. Use normal assembly
+ * matching without recovering IDs from metadata or inventing calls.
+ */
+export function withStatusOnlyToolResult(
+  observation: FullEventsObservation,
+): FullEventsObservation {
+  if (
+    observation.type !== "TOOL" ||
+    !(
+      observation.level === "ERROR" ||
+      observation.level === "WARNING" ||
+      observation.statusMessage
+    ) ||
+    normalizeIO({
+      kind: "io",
+      io: {
+        input: undefined,
+        output: observation.output,
+        metadata: observation.metadata,
+      },
+    }).messages.some((message) => message.parts.length > 0)
+  )
+    return observation;
+  return {
+    ...observation,
+    output: {
+      type: "tool-result",
+      toolCallId: null,
+      toolName: observation.name,
+      output: null,
+      isError: observation.level === "ERROR",
+    },
+  };
+}
+
+/** Copy each TOOL observation's level and status message onto its messages. */
+export function withToolObservationStatus(
+  transcript: Transcript | null,
+  observations: readonly FullEventsObservation[],
+): TranscriptWithToolStatus | null {
+  if (!transcript) return null;
+  const tools = new Map(
+    observations
+      .filter(
+        (observation) =>
+          observation.type === "TOOL" &&
+          (observation.level !== undefined ||
+            observation.statusMessage !== undefined),
+      )
+      .map((observation) => [
+        `${observation.traceId}:${observation.id}`,
+        observation,
+      ]),
+  );
+  if (tools.size === 0) return transcript;
+  return {
+    ...transcript,
+    threads: transcript.threads.map((thread) => ({
+      ...thread,
+      currentTurn: {
+        ...thread.currentTurn,
+        messages: thread.currentTurn.messages.map((message) => {
+          // Observation IDs repeat across the traces of a session.
+          const observation = tools.get(
+            `${message.traceId}:${message.observationId}`,
+          );
+          if (!observation) return message;
+          return {
+            ...message,
+            level: observation.level,
+            statusMessage: observation.statusMessage,
+          };
+        }),
+      },
+    })),
+  };
+}

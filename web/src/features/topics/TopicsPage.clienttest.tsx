@@ -672,6 +672,16 @@ it.each([
   );
 });
 
+it("shows Customize facets only with topics:CUD", () => {
+  withSummaries();
+  state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
+  const view = renderTopicsPage();
+  expect(screen.getByRole("button", { name: "Customize facets" })).toBeTruthy();
+  state.canWrite = false;
+  view.rerender(<TopicsPage />);
+  expect(screen.queryByRole("button", { name: "Customize facets" })).toBeNull();
+});
+
 it("offers creating maps in the menu while onboarding hides the map picker", async () => {
   withSummaries();
   // Configured but off, and no summaries stored yet.

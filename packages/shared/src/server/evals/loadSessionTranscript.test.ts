@@ -1,13 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { TRANSCRIPT_MAX_CHARACTERS } from "@langfuse/shared/src/server";
-import type * as SharedServer from "@langfuse/shared/src/server";
-import { loadSessionTranscript } from "@/src/features/events/server/loadSessionTranscript";
 
 const mocks = vi.hoisted(() => ({ read: vi.fn() }));
-vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
-  ...(await importOriginal<typeof SharedServer>()),
+vi.mock("../repositories/events", () => ({
   getObservationsWithIOForSessionFromEvents: mocks.read,
 }));
+
+import { TRANSCRIPT_MAX_CHARACTERS } from "../eventsDispatch/storage";
+import { loadSessionTranscript } from "./loadSessionTranscript";
 
 const session = {
   projectId: "project",
