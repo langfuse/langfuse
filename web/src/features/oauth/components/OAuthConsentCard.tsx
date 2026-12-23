@@ -24,7 +24,7 @@ import {
   type PermissionLevel,
   presetLevel,
 } from "@/src/features/oauth/scopes";
-import { type ClientTrust } from "@/src/features/oauth/server/clients";
+import { type ClientTrust } from "@/src/features/oauth/server/consent";
 import { cn } from "@/src/utils/tailwind";
 
 type PermissionPreset = "none" | "read" | "write";

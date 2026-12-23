@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 
 import { ConnectedOAuthConsent } from "@/src/features/oauth/components/ConnectedOAuthConsent";
-import { type ConsentRequest } from "@/src/features/oauth/server/interaction";
+import { type ConsentRequest } from "@/src/features/oauth/server/consent";
 
 const { session, push } = vi.hoisted(() => ({
   session: {

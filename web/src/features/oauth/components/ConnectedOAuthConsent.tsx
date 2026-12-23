@@ -18,8 +18,8 @@ import {
 import {
   type ConsentDecision,
   type ConsentRequest,
-} from "@/src/features/oauth/server/interaction";
-import { type InteractionErrorCode } from "@/src/features/oauth/server/interactionRoute";
+} from "@/src/features/oauth/server/consent";
+import { type InteractionErrorCode } from "@/src/features/oauth/server/http";
 
 const ERROR_MESSAGES: Record<InteractionErrorCode, string> = {
   expired:

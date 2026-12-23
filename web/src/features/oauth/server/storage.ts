@@ -101,7 +101,7 @@ export async function createGrant(params: {
  * once, by the call that deleted it. The actor defaults to the user who
  * granted it, as when the client revokes it or reuses a token.
  */
-async function revokeGrant(
+export async function revokeGrant(
   grantId: string,
   actor?: { userId: string } | { apiKeyId: string },
 ): Promise<void> {
