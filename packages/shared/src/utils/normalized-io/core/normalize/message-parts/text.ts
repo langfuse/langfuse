@@ -1,6 +1,7 @@
 import { registeredProviders } from "../../../conventions";
 import type { JsonValue, NormalizedMessagePart } from "../../../types";
 import {
+  isRecord,
   omitKeys,
   optionalString,
   parseArray,
@@ -28,7 +29,7 @@ export function extractCitations(
  * checked the same way regardless of which of the three type strings matched. */
 export function normalizeTextPart(
   value: Record<string, unknown>,
-): NormalizedMessagePart {
+): NormalizedMessagePart | NormalizedMessagePart[] {
   const content = value.text ?? value.content;
   const text = optionalString(content) ?? "";
   if (value.thought === true) {
@@ -59,9 +60,20 @@ export function normalizeTextPart(
     };
   }
   const citations = extractCitations(value);
-  return {
+  const textPart: NormalizedMessagePart = {
     type: "text",
     text,
     ...(citations ? { providerMetadata: { citations } } : {}),
   };
+  // A block can carry a structured payload in `content` next to its `text`;
+  // keep it as a data part after the text instead of dropping it.
+  if (isNonEmptyStructuredValue(value.content)) {
+    return [textPart, { type: "data", value: toJsonValue(value.content) }];
+  }
+  return textPart;
+}
+
+function isNonEmptyStructuredValue(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  return isRecord(value) && Object.keys(value).length > 0;
 }
