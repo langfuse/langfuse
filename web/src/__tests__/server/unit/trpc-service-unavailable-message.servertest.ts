@@ -9,7 +9,6 @@ vi.mock("@langfuse/shared/src/server", async () => ({
   traceException: vi.fn(),
 }));
 
-import type { Session } from "next-auth";
 import { TRPCError } from "@trpc/server";
 import { traceException } from "@langfuse/shared/src/server";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
@@ -19,6 +18,7 @@ import {
   createTRPCRouter,
   protectedProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 describe("tRPC SERVICE_UNAVAILABLE over HTTP", () => {
   beforeEach(() => {
@@ -40,7 +40,7 @@ describe("tRPC SERVICE_UNAVAILABLE over HTTP", () => {
       router,
       createContext: () =>
         createInnerTRPCContext({
-          session: { user: { id: "user-1" } } as Session,
+          session: createSession(),
           headers: {},
         }),
       onError: reportTRPCError,

@@ -1,6 +1,6 @@
 {
   "name": "worker",
-  "version": "4.101.0",
+  "version": "4.104.0",
   "description": "",
   "license": "MIT",
   "private": true,
@@ -12,8 +12,11 @@
     "node": "26"
   },
   "scripts": {
-    "test": "vitest run",
-    "test:exclude-llm-connections": "vitest run --exclude '**/llmConnections.test.ts' --exclude '**/topicsLlmProviders.test.ts'",
+    "test": "node ../scripts/run-unit-tests.mjs test:vitest",
+    "test:unit": "node ../scripts/run-unit-tests.mjs --unit",
+    "test:vitest": "vitest run",
+    "test:exclude-llm-connections": "node ../scripts/run-unit-tests.mjs test:exclude-llm-connections:vitest",
+    "test:exclude-llm-connections:vitest": "vitest run --exclude '**/llmConnections.test.ts' --exclude '**/topicsLlmProviders.test.ts'",
     "test:llm-connections-only": "vitest run llmConnections.test.ts",
     "test:topics-llm-providers": "vitest run topicsLlmProviders.test.ts",
     "coverage": "vitest run --coverage",

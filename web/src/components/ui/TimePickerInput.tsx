@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import React from "react";
 
 import {
@@ -9,9 +8,10 @@ import {
   setDateByType,
 } from "./time-picker-utils";
 import { Input } from "@/src/components/ui/input";
-import { cn } from "@/src/utils/tailwind";
-
-interface TimePickerInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
+interface TimePickerInputProps extends Omit<
+  React.InputHTMLAttributes<HTMLInputElement>,
+  "className"
+> {
   picker: TimePickerType;
   date: Date | undefined;
   setDate: (date: Date | undefined) => void;
@@ -26,7 +26,6 @@ const TimePickerInput = React.forwardRef<
 >(
   (
     {
-      className,
       type = "tel",
       value,
       id,
@@ -103,10 +102,7 @@ const TimePickerInput = React.forwardRef<
         ref={ref}
         id={id || picker}
         name={name || picker}
-        className={cn(
-          "focus:bg-accent focus:text-accent-foreground size-7 min-w-0 p-0 text-center tabular-nums caret-transparent [&::-webkit-inner-spin-button]:appearance-none",
-          className,
-        )}
+        className="focus:bg-accent focus:text-accent-foreground size-7 min-w-0 p-0 text-center tabular-nums caret-transparent [&::-webkit-inner-spin-button]:appearance-none"
         value={value || calculatedValue}
         onChange={(e) => {
           e.preventDefault();

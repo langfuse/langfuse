@@ -7,11 +7,11 @@ use axum::{
 };
 use futures_util::future::join_all;
 use serde_json::{Map, Value, json, value::RawValue};
-use sha2::{Digest, Sha256};
 
 use crate::{
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuJob},
+    crypto::{digest_bytes, sha256},
     inference::{InferenceService, MemoryReservation},
     observability::Wait,
     resolution::{
@@ -29,18 +29,18 @@ use super::{
         upstream_credential_error_response,
     },
     legacy_session::{
-        EphemeralLegacyTarget, LegacyInitError, LegacySessionGuard, invalid_session_response,
-        is_legacy_protocol_rejection,
+        EphemeralLegacyTarget, MAX_FALLBACK_ERROR_BYTES, NegotiatedSource, NegotiationError,
+        invalid_session_response, is_genuine_protocol_mismatch,
     },
     protocol::{
-        JSONRPC_METHOD_NOT_FOUND, MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION,
-        MCP_SESSION_ID_HEADER, McpProtocolEra, ParsedMcpRequest, empty_list_result, jsonrpc_error,
-        jsonrpc_result, rewrite_tools_call_name,
+        JSONRPC_METHOD_NOT_FOUND, MCP_PROTOCOL_VERSION, MCP_SESSION_ID_HEADER, McpProtocolEra,
+        ParsedMcpRequest, empty_list_result, jsonrpc_error, jsonrpc_result,
     },
     proxy::{
-        ForwardMode, MAX_MCP_RESPONSE_BYTES, McpPostHeaders, UpstreamBody, build_mcp_post_headers,
-        delivery_deadline, forward_mcp_request, is_sse_content_type, missing_credential_response,
-        read_buffered_payload, send_upstream, tool_rejection_response, validate_upstream_url,
+        BufferedPayloadMode, ForwardMode, MAX_MCP_RESPONSE_BYTES, McpPostHeaders,
+        build_mcp_post_headers, delivery_deadline, forward_mcp_request, is_sse_content_type,
+        missing_credential_response, read_buffered_payload, send_upstream, tool_rejection_response,
+        validate_upstream_url,
     },
 };
 
@@ -48,20 +48,29 @@ use super::{
 // allowlisted tool picked in the UI falls within the same pagination bound.
 const MAX_VIRTUAL_TOOLS_LIST_PAGES: usize = 10;
 const MAX_VIRTUAL_CURSOR_BYTES: usize = 64 * 1024;
+const CAPACITY_ERROR: SourceToolsError = SourceToolsError::Http((
+    StatusCode::SERVICE_UNAVAILABLE,
+    "capacity",
+    "Gateway is at capacity",
+));
 
 type HttpErr = (StatusCode, &'static str, &'static str);
 
 enum SourceToolsError {
     AuthRejected(StatusCode),
-    NeedsLegacyFallback,
+    StaleProtocolCache,
     Http(HttpErr),
 }
 
-impl From<LegacyInitError> for SourceToolsError {
-    fn from(err: LegacyInitError) -> Self {
+impl From<NegotiationError> for SourceToolsError {
+    fn from(err: NegotiationError) -> Self {
         match err {
-            LegacyInitError::AuthRejected(status) => Self::AuthRejected(status),
-            LegacyInitError::Http(s, c, m) => Self::Http((s, c, m)),
+            NegotiationError::AuthRejected(status) => Self::AuthRejected(status),
+            // A single source's retry hint does not apply to an aggregated catalog.
+            NegotiationError::Backoff { message, .. } => {
+                Self::Http((StatusCode::BAD_GATEWAY, "upstream_error", message))
+            }
+            NegotiationError::Http(s, c, m) => Self::Http((s, c, m)),
         }
     }
 }
@@ -73,17 +82,12 @@ struct VirtualCtx<'a> {
     server: &'a McpVirtualServerTarget,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "entry point from proxy.rs carrying resolved virtual target, reservation, and correlation"
-)]
 pub(super) async fn handle_virtual_mcp_post(
     inference: &InferenceService,
     incoming_headers: &HeaderMap,
     resolved: &McpResolvedContext,
     virtual_server: &McpVirtualServerTarget,
     parsed: ParsedMcpRequest,
-    request_bytes: usize,
     reservation: MemoryReservation,
     correlation: &mut RequestCorrelation,
 ) -> Response {
@@ -93,14 +97,12 @@ pub(super) async fn handle_virtual_mcp_post(
         resolved,
         server: virtual_server,
     }
-    .handle_post(parsed, request_bytes, reservation, correlation)
+    .handle_post(parsed, reservation, correlation)
     .await
 }
 
 impl<'a> VirtualCtx<'a> {
     fn eligible_sources(&self) -> Vec<(&'a McpVirtualSourceTarget, Arc<HashSet<String>>)> {
-        let lower_virtual = self.server.name().to_lowercase();
-        let policy = self.resolved.tool_policy();
         self.server
             .sources()
             .iter()
@@ -111,7 +113,7 @@ impl<'a> VirtualCtx<'a> {
                     .iter()
                     .filter(|tool| {
                         let qualified = format!("{}__{tool}", source.server().name());
-                        policy.allows_tool(&lower_virtual, &qualified)
+                        self.is_tool_allowed(source, tool)
                             && self.server.find_source_for_tool(&qualified).is_some_and(
                                 |(owner, _)| owner.server().id() == source.server().id(),
                             )
@@ -121,6 +123,14 @@ impl<'a> VirtualCtx<'a> {
                 (!allowed.is_empty()).then(|| (source, Arc::new(allowed)))
             })
             .collect()
+    }
+
+    fn is_tool_allowed(&self, source: &McpVirtualSourceTarget, tool_name: &str) -> bool {
+        self.resolved.tool_policy().allows_virtual_tool(
+            self.server.name(),
+            source.server().name(),
+            tool_name,
+        )
     }
 
     fn has_missing_eligible_auth(&self) -> bool {
@@ -156,7 +166,6 @@ impl<'a> VirtualCtx<'a> {
     async fn handle_post(
         &self,
         parsed: ParsedMcpRequest,
-        request_bytes: usize,
         reservation: MemoryReservation,
         correlation: &mut RequestCorrelation,
     ) -> Response {
@@ -220,7 +229,7 @@ impl<'a> VirtualCtx<'a> {
                 .await
             }
             "tools/call" => {
-                self.handle_tools_call(parsed, request_bytes, reservation, correlation)
+                self.handle_tools_call(parsed, reservation, correlation)
                     .await
             }
             method => method_not_found(
@@ -427,7 +436,10 @@ impl<'a> VirtualCtx<'a> {
                 started,
                 max_execution_time,
             };
-            fetch_source_tools(&target, allowed, era, client_capabilities).await
+            let negotiated = target
+                .negotiate_for_virtual_source(era, self.resolved)
+                .await?;
+            fetch_source_tools(&target, allowed, negotiated, client_capabilities).await
         }))
         .await
     }
@@ -435,24 +447,9 @@ impl<'a> VirtualCtx<'a> {
     async fn handle_tools_call(
         &self,
         mut parsed: ParsedMcpRequest,
-        request_bytes: usize,
         reservation: MemoryReservation,
         correlation: &mut RequestCorrelation,
     ) -> Response {
-        if !self
-            .resolved
-            .tool_policy()
-            .allows_call(self.server.name(), parsed.target_name.as_deref())
-        {
-            return tool_rejection_response(
-                self.inference,
-                self.resolved,
-                &mut parsed,
-                ToolRejection::NotAllowed,
-                correlation,
-            );
-        }
-
         let Some((source, tool_name)) = parsed
             .target_name
             .as_deref()
@@ -466,6 +463,15 @@ impl<'a> VirtualCtx<'a> {
                 correlation,
             );
         };
+        if !self.is_tool_allowed(source, tool_name) {
+            return tool_rejection_response(
+                self.inference,
+                self.resolved,
+                &mut parsed,
+                ToolRejection::NotAllowed,
+                correlation,
+            );
+        }
         let tool_name = tool_name.to_owned();
 
         if source.server().credential_status() != McpCredentialStatus::Ready {
@@ -482,33 +488,6 @@ impl<'a> VirtualCtx<'a> {
             parsed.drop_params_raw();
         }
         let raw_body = parsed.take_raw_body();
-        let rewrite_name = tool_name.clone();
-        let (rewritten_body, reservation) = match self
-            .inference
-            .run_cpu(
-                CpuJob::ParseRequest,
-                CpuClass::Standard,
-                request_bytes,
-                move || {
-                    (
-                        rewrite_tools_call_name(&raw_body, &rewrite_name),
-                        reservation,
-                    )
-                },
-            )
-            .await
-        {
-            Ok((Some(chunks), reservation)) => (UpstreamBody::Spliced(chunks), reservation),
-            Ok((None, _)) => {
-                return mcp_http_error(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_request",
-                    "Could not rewrite tool name for virtual MCP server call",
-                    correlation,
-                );
-            }
-            Err(error) => return resolution_error_response(error, correlation),
-        };
 
         forward_mcp_request(
             self.inference,
@@ -516,7 +495,7 @@ impl<'a> VirtualCtx<'a> {
             self.resolved,
             source.server(),
             parsed,
-            rewritten_body,
+            raw_body,
             ForwardMode::VirtualToolCall {
                 upstream_tool_name: &tool_name,
             },
@@ -572,7 +551,7 @@ fn merge_source_tool_outcomes<'a>(
             Err(SourceToolsError::AuthRejected(status)) => {
                 first_auth.get_or_insert((*server, status));
             }
-            Err(SourceToolsError::NeedsLegacyFallback) => {
+            Err(SourceToolsError::StaleProtocolCache) => {
                 first_http.get_or_insert((
                     StatusCode::BAD_GATEWAY,
                     "upstream_protocol_error",
@@ -600,16 +579,35 @@ fn merge_source_tool_outcomes<'a>(
 async fn fetch_source_tools(
     target: &EphemeralLegacyTarget<'_>,
     allowed: Arc<HashSet<String>>,
-    client_era: McpProtocolEra,
+    mut negotiated: NegotiatedSource,
     client_capabilities: Option<&RawValue>,
 ) -> Result<SourceToolsBatch, SourceToolsError> {
-    let capacity_err = |_| {
-        SourceToolsError::Http((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "capacity",
-            "Gateway is at capacity",
-        ))
-    };
+    let mut result = fetch_tools_pages(target, &allowed, &negotiated, client_capabilities).await;
+    // Only the first page from a cached route can signal a stale version.
+    // Renegotiate once, without carrying a cursor or session across protocols.
+    if let Err(SourceToolsError::StaleProtocolCache) = result
+        && let Some(cache) = negotiated.cache.take()
+    {
+        cache.invalidate().await;
+        negotiated.close_session().await;
+        negotiated = target.discover_for_modern_client(Some(cache)).await?;
+        result = fetch_tools_pages(target, &allowed, &negotiated, client_capabilities).await;
+    }
+    if let Err(SourceToolsError::AuthRejected(_)) = result
+        && let Some(cache) = &negotiated.cache
+    {
+        cache.invalidate().await;
+    }
+    negotiated.close_session().await;
+    result
+}
+
+async fn fetch_tools_pages(
+    target: &EphemeralLegacyTarget<'_>,
+    allowed: &Arc<HashSet<String>>,
+    negotiated: &NegotiatedSource,
+    client_capabilities: Option<&RawValue>,
+) -> Result<SourceToolsBatch, SourceToolsError> {
     // Start retained permits at zero overhead; each per-page reservation holds
     // the request overhead while fetching and releases immediately after parse.
     let mut retained_reservation = MemoryReservation::from_budget(
@@ -617,9 +615,8 @@ async fn fetch_source_tools(
         0,
         "mcp_virtual_tools_list",
     )
-    .map_err(capacity_err)?;
+    .map_err(|_| CAPACITY_ERROR)?;
 
-    let (mut era, mut legacy_guard, mut used_fallback) = (client_era, None, false);
     let (mut collected, mut seen_names) = (Vec::new(), HashSet::new());
     let mut seen_cursors: HashSet<[u8; 32]> = HashSet::new();
     let mut retained_bytes = 0usize;
@@ -629,80 +626,35 @@ async fn fetch_source_tools(
         let mut page_reservation = target
             .inference
             .try_reserve_memory("mcp_virtual_tools_page")
-            .map_err(capacity_err)?;
-        let allow_fallback = page == 1 && !used_fallback;
-        let mut result = fetch_tools_page(
+            .map_err(|_| CAPACITY_ERROR)?;
+        let page_data = fetch_tools_page(
             target,
             page,
             cursor.as_deref(),
-            Arc::clone(&allowed),
-            era,
+            Arc::clone(allowed),
+            negotiated,
             client_capabilities,
-            legacy_guard.as_ref().map(LegacySessionGuard::session_id),
-            allow_fallback,
             &mut page_reservation,
         )
-        .await;
-
-        if matches!(result, Err(SourceToolsError::NeedsLegacyFallback)) && allow_fallback {
-            used_fallback = true;
-            legacy_guard = target.init_session(&mut page_reservation).await?;
-            era = McpProtocolEra::Legacy;
-            result = fetch_tools_page(
-                target,
-                page,
-                cursor.as_deref(),
-                Arc::clone(&allowed),
-                McpProtocolEra::Legacy,
-                None,
-                legacy_guard.as_ref().map(LegacySessionGuard::session_id),
-                false,
-                &mut page_reservation,
-            )
-            .await;
-        }
+        .await?;
         drop(page_reservation);
 
-        let page_data = match result {
-            Ok(data) => data,
-            Err(err) => {
-                if let Some(guard) = legacy_guard {
-                    guard.close().await;
-                }
-                return Err(err);
-            }
-        };
-
-        if let Err(err) = append_retained_tools(
+        append_retained_tools(
             page_data.tools,
             &mut seen_names,
             &mut collected,
             &mut retained_bytes,
             &mut retained_reservation,
-        ) {
-            if let Some(guard) = legacy_guard {
-                guard.close().await;
-            }
-            return Err(err);
-        }
+        )?;
         if collected.len() >= allowed.len() {
             break;
         }
-        match next_pagination_cursor(page_data.next_cursor, &mut seen_cursors) {
-            Ok(Some(next)) => cursor = Some(next),
-            Ok(None) => break,
-            Err(err) => {
-                if let Some(guard) = legacy_guard {
-                    guard.close().await;
-                }
-                return Err(err);
-            }
+        cursor = next_pagination_cursor(page_data.next_cursor, &mut seen_cursors)?;
+        if cursor.is_none() {
+            break;
         }
     }
 
-    if let Some(guard) = legacy_guard {
-        guard.close().await;
-    }
     Ok(SourceToolsBatch {
         tools: collected,
         reservation: retained_reservation,
@@ -724,7 +676,7 @@ fn next_pagination_cursor(
         )));
     }
     Ok(seen_cursors
-        .insert(Sha256::digest(next.as_bytes()).into())
+        .insert(digest_bytes(&sha256(next.as_bytes())))
         .then_some(next))
 }
 
@@ -749,13 +701,7 @@ fn append_retained_tools(
             }
             retained_reservation
                 .try_reserve_body(*retained_bytes, "mcp_virtual_tools_list")
-                .map_err(|_| {
-                    SourceToolsError::Http((
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "capacity",
-                        "Gateway is at capacity",
-                    ))
-                })?;
+                .map_err(|_| CAPACITY_ERROR)?;
             collected.push((tool, tool_bytes));
         }
     }
@@ -806,31 +752,17 @@ fn build_tools_list_request_body(
     Bytes::from(out)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "fetches one tools/list page with cursor, era, session, and shared memory reservation"
-)]
 async fn fetch_tools_page(
     target: &EphemeralLegacyTarget<'_>,
     page: usize,
     cursor: Option<&str>,
     allowed: Arc<HashSet<String>>,
-    era: McpProtocolEra,
+    negotiated: &NegotiatedSource,
     client_capabilities: Option<&RawValue>,
-    session_id: Option<&str>,
-    allow_fallback: bool,
     reservation: &mut MemoryReservation,
 ) -> Result<ToolsPage, SourceToolsError> {
-    let remaining = target
-        .max_execution_time
-        .saturating_sub(target.started.elapsed());
-    if remaining.is_zero() {
-        return Err(SourceToolsError::Http((
-            StatusCode::GATEWAY_TIMEOUT,
-            "upstream_timeout",
-            "Upstream MCP server timed out",
-        )));
-    }
+    let remaining = target.request_budget()?;
+    let era = negotiated.era;
 
     let caps_raw = client_capabilities.map_or("{}", RawValue::get);
     let estimated_body_len = 160
@@ -842,27 +774,17 @@ async fn fetch_tools_page(
         };
     reservation
         .try_reserve_body(estimated_body_len, "mcp_virtual_tools_page")
-        .map_err(|_| {
-            SourceToolsError::Http((
-                StatusCode::SERVICE_UNAVAILABLE,
-                "capacity",
-                "Gateway is at capacity",
-            ))
-        })?;
+        .map_err(|_| CAPACITY_ERROR)?;
 
     let body = build_tools_list_request_body(page, cursor, era, caps_raw);
-    let protocol_version = match era {
-        McpProtocolEra::Modern => MCP_PROTOCOL_VERSION,
-        McpProtocolEra::Legacy => MCP_LEGACY_PROTOCOL_VERSION,
-    };
     let headers = build_mcp_post_headers(
         target.incoming_headers,
         &McpPostHeaders {
             era,
-            protocol_version: Some(protocol_version),
+            protocol_version: Some(era.version()),
             method: Some("tools/list"),
             target_name: None,
-            session_id,
+            session_id: negotiated.session_id(),
             forward_mcp_params: false,
             inherit_accept: false,
         },
@@ -881,25 +803,26 @@ async fn fetch_tools_page(
     .map_err(SourceToolsError::Http)?;
 
     let status = resp.status();
-    if allow_fallback && matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND) {
-        return Err(classify_tools_list_fallback_error(target, status, resp, reservation).await);
+    let cached_era = (page == 1 && negotiated.from_cache).then_some(era);
+    if cached_era.is_some() && matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND) {
+        return Err(classify_stale_tools_list_error(target, era, status, resp, reservation).await);
     }
     target.check_status(
-        status,
+        &resp,
         "Upstream MCP server returned an error while listing tools",
     )?;
 
     let is_sse = is_sse_content_type(resp.headers());
     let expected_id = Value::from(page);
-    let read_budget = target
-        .max_execution_time
-        .saturating_sub(target.started.elapsed());
     let bytes = read_buffered_payload(
         target.inference,
         resp,
         is_sse,
-        Some(&expected_id),
-        read_budget,
+        BufferedPayloadMode::Required {
+            expected_id: Some(&expected_id),
+            max_bytes: MAX_MCP_RESPONSE_BYTES,
+        },
+        target.remaining(),
         reservation,
     )
     .await
@@ -912,7 +835,7 @@ async fn fetch_tools_page(
         expected_id,
         source_name,
         allowed,
-        allow_fallback,
+        cached_era,
         reservation,
     )
     .await
@@ -924,7 +847,7 @@ async fn parse_tools_page_on_cpu(
     expected_id: Value,
     source_name: String,
     allowed: Arc<HashSet<String>>,
-    allow_fallback: bool,
+    cached_era: Option<McpProtocolEra>,
     reservation: &mut MemoryReservation,
 ) -> Result<ToolsPage, SourceToolsError> {
     let page_len = bytes.len();
@@ -936,46 +859,43 @@ async fn parse_tools_page_on_cpu(
             page_len,
             move || {
                 let parsed =
-                    parse_tools_page(&bytes, &expected_id, &source_name, &allowed, allow_fallback);
+                    parse_tools_page(&bytes, &expected_id, &source_name, &allowed, cached_era);
                 (parsed, page_guard)
             },
         )
         .await
-        .map_err(|_| {
-            SourceToolsError::Http((
-                StatusCode::SERVICE_UNAVAILABLE,
-                "capacity",
-                "Gateway is at capacity",
-            ))
-        })?;
+        .map_err(|_| CAPACITY_ERROR)?;
     if let Some(page_guard) = page_guard {
         reservation.absorb(page_guard);
     }
     parsed
 }
 
-async fn classify_tools_list_fallback_error(
+async fn classify_stale_tools_list_error(
     target: &EphemeralLegacyTarget<'_>,
+    era: McpProtocolEra,
     status: StatusCode,
     resp: reqwest::Response,
     reservation: &mut MemoryReservation,
 ) -> SourceToolsError {
     let is_sse = is_sse_content_type(resp.headers());
-    let read_budget = target
-        .max_execution_time
-        .saturating_sub(target.started.elapsed());
-    let err_bytes = read_buffered_payload(
+    let err_bytes = match read_buffered_payload(
         target.inference,
         resp,
         is_sse,
-        None,
-        read_budget,
+        BufferedPayloadMode::OptionalError {
+            max_bytes: MAX_FALLBACK_ERROR_BYTES,
+        },
+        target.remaining(),
         reservation,
     )
     .await
-    .unwrap_or_default();
-    if is_legacy_protocol_rejection(status, &err_bytes) {
-        return SourceToolsError::NeedsLegacyFallback;
+    {
+        Ok(bytes) => bytes,
+        Err(err) => return SourceToolsError::Http(err),
+    };
+    if is_genuine_protocol_mismatch(era, status, &err_bytes) {
+        return SourceToolsError::StaleProtocolCache;
     }
     SourceToolsError::Http((
         StatusCode::BAD_GATEWAY,
@@ -1008,7 +928,7 @@ fn parse_tools_page(
     expected_id: &Value,
     source_name: &str,
     allowed_tools: &HashSet<String>,
-    allow_fallback: bool,
+    cached_era: Option<McpProtocolEra>,
 ) -> Result<ToolsPage, SourceToolsError> {
     let invalid = || {
         SourceToolsError::Http((
@@ -1020,8 +940,12 @@ fn parse_tools_page(
     let mut payload: Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
     let id_matches_or_null =
         payload.get("id") == Some(expected_id) || payload.get("id") == Some(&Value::Null);
-    if allow_fallback && id_matches_or_null && is_legacy_protocol_rejection(StatusCode::OK, bytes) {
-        return Err(SourceToolsError::NeedsLegacyFallback);
+    if let Some(era) = cached_era
+        && id_matches_or_null
+        && payload.get("error").is_some()
+        && is_genuine_protocol_mismatch(era, StatusCode::OK, bytes)
+    {
+        return Err(SourceToolsError::StaleProtocolCache);
     }
     if payload.get("id") != Some(expected_id) {
         return Err(invalid());

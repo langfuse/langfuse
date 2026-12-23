@@ -20,25 +20,45 @@ import { SessionToolTooltip } from "@/src/features/sessions/components/Connected
 import { getSessionToolStatus } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/fns/getSessionToolStatus";
 import { SessionToolStatusCountBadge } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionToolStatusCountBadge/SessionToolStatusCountBadge";
 
-export function SessionTranscriptContent({
-  result,
-  onOpenObservation,
-  scrollTarget,
-  threadIndex: selectedThreadIndex,
-  variant,
-  includeNestedThreads = false,
-}: {
-  includeNestedThreads?: boolean;
-  variant?: ComponentProps<typeof SessionTimelineContentMessage>["variant"];
-  threadIndex?: number;
-  result: Extract<SessionTraceTranscriptState, { state: "loaded" }>;
-  onOpenObservation?: (observationId: string) => void;
-  scrollTarget: {
-    observationId: string;
-    rowId?: string;
-    requestId: number;
-  } | null;
-}) {
+/** Space before a full message that follows another full message. */
+const sessionFullMessageGapClassName = "mt-4";
+
+type SessionMessageLayout = "session" | "single-trace";
+
+export function SessionTranscriptContent(
+  props:
+    | { variant: "loading" }
+    | {
+        includeNestedThreads?: boolean;
+        variant?: SessionMessageLayout;
+        threadIndex?: number;
+        result: Extract<SessionTraceTranscriptState, { state: "loaded" }>;
+        onOpenObservation?: (observationId: string) => void;
+        scrollTarget: {
+          observationId: string;
+          rowId?: string;
+          requestId: number;
+        } | null;
+      },
+) {
+  if (props.variant === "loading") {
+    return (
+      <div role="status" aria-label="Loading messages">
+        <SessionTimelineContentMessage variant="loading" role="user" />
+        <div className={sessionFullMessageGapClassName}>
+          <SessionTimelineContentMessage variant="loading" role="assistant" />
+        </div>
+      </div>
+    );
+  }
+  const {
+    result,
+    onOpenObservation,
+    scrollTarget,
+    threadIndex: selectedThreadIndex,
+    variant,
+    includeNestedThreads = false,
+  } = props;
   const rows = getSessionTranscriptRows(
     result.transcript,
     includeNestedThreads,
@@ -96,7 +116,7 @@ function SessionTranscriptThread({
   scrollTarget,
 }: {
   rows: ReturnType<typeof getSessionTranscriptRows>;
-  variant?: ComponentProps<typeof SessionTimelineContentMessage>["variant"];
+  variant?: SessionMessageLayout;
   onOpenObservation?: (observationId: string) => void;
   scrollTarget: {
     observationId: string;
@@ -137,7 +157,8 @@ function SessionTranscriptThread({
           (() => {
             const previousIsCompact = displayGroups[index - 1]!.isCompact;
             if (isCompact && previousIsCompact) return "mt-1";
-            if (!isCompact && !previousIsCompact) return "mt-4";
+            if (!isCompact && !previousIsCompact)
+              return sessionFullMessageGapClassName;
             return "mt-6";
           })(),
       )}
@@ -425,7 +446,7 @@ function SessionTranscriptMessage({
   expandRequestId,
 }: {
   message: DisplayMessage;
-  variant?: ComponentProps<typeof SessionTimelineContentMessage>["variant"];
+  variant?: SessionMessageLayout;
   trailingContent: ReactNode;
   onOpenObservation?: (observationId: string) => void;
   expandRequestId?: number;

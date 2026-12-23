@@ -319,7 +319,7 @@ function VersionSubmenu({
             <SidebarUserMenuSeparator />
             <SidebarUserMenuItem asChild>
               <Link
-                href="https://langfuse.com/docs/deployment/self-host#update"
+                href="https://langfuse.com/self-hosting/upgrade"
                 target="_blank"
               >
                 <HardDriveDownload

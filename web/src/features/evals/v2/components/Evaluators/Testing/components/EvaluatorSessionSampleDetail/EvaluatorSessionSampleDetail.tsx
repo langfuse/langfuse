@@ -49,17 +49,17 @@ const SESSION_UNAVAILABLE_COPY: Record<
 export function EvaluatorSessionSampleDetail({
   projectId,
   title,
-  sessionWindow,
+  timeRange,
   filter,
 }: {
   projectId: string;
   title: string;
-  sessionWindow: AbsoluteTimeRange;
+  timeRange: AbsoluteTimeRange | null;
   filter: FilterState;
 }) {
   const sessionSamples = useEvaluatorSessionSamples({
     projectId,
-    sessionWindow,
+    timeRange,
     filter,
   });
   const pickedSessionId = useEvaluatorSetupStore(
@@ -103,7 +103,7 @@ export function EvaluatorSessionSampleDetail({
     }
     if (sessionSamples.isSuccess && sessions.length === 0) {
       return (
-        <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-sm">
+        <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-base">
           No sessions in this time range.
         </div>
       );

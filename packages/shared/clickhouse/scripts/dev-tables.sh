@@ -171,7 +171,9 @@ SELECT
   uniqArray(arrayMap(s -> s.skillName, skills_available)) AS count_skills_available,
   uniqArray(arrayMap(s -> s.skillName, arrayFilter(s -> s.langfuseSkillId IS NOT NULL, skills_available))) AS count_langfuse_managed_skills_available,
   uniqArray(arrayMap(s -> s.skillName, skills_resource_loaded)) AS count_skills_loaded,
-  uniqArray(arrayMap(s -> s.skillName, arrayFilter(s -> s.langfuseSkillId IS NOT NULL, skills_resource_loaded))) AS count_langfuse_managed_skills_loaded
+  uniqArray(arrayMap(s -> s.skillName, arrayFilter(s -> s.langfuseSkillId IS NOT NULL, skills_resource_loaded))) AS count_langfuse_managed_skills_loaded,
+  -- AI gateway rows by type. GENERATION and EMBEDDING are model calls, TOOL and SPAN are MCP calls.
+  sumMapIf(map(type, toUInt64(1)), service_name = 'langfuse-ai-gateway') AS count_gateway_types
 FROM events_core
 WHERE toStartOfHour(start_time) <= toStartOfHour(subtractHours(now(), 1))
 GROUP BY project_id, hour;

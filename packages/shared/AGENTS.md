@@ -58,7 +58,11 @@
 - Queue payload schemas: `src/server/queues.ts`. `EvalJobExecutionEventSchema`
   is a union on `type`. Observation jobs carry `observationS3Path`.
   Trace-transcript jobs carry `traceId`, `revision`, and `transcriptS3Path`
-  (the object key returned when the envelope was stored).
+  (the object key returned when the envelope was stored). Session-transcript
+  jobs carry `sessionId` instead of `traceId`; nothing enqueues them yet, and
+  the worker fails them as unrecoverable.
+  `BlobStorageIntegrationProcessingQueue` jobs are a union on `name`: project
+  exports and organization audit log exports share the queue.
 - Queue helpers: `src/server/redis/*`
   `getShardIndex` from `src/server/redis/sharding.ts` is exported by the server
   barrel; hash the unit identity when a project can dominate traffic.
@@ -109,7 +113,7 @@
 ## Export Entry Points
 
 - `@langfuse/shared/topics`: client-safe Topics contracts and configuration schemas in `src/topics`.
-- `@langfuse/shared/topics/server`: persistence, model setup, queues and execution progress in `src/server/topics`. Before changing processing, storage or costs, read the [Topics worker guide](../../worker/src/features/topics/README.md).
+- `@langfuse/shared/topics/server`: persistence, model setup, queues and execution progress in `src/server/topics`. `queue.ts` enqueues refits and window assignment; their payloads are in `src/server/queues.ts`. Before changing processing, storage or costs, read the [Topics worker guide](../../worker/src/features/topics/README.md).
   - Save models, the first Topics rule and trace idle time through `setup.ts`; refresh readiness and processing caches only after the transaction commits. A project has up to five rules (`slices.ts`); analyses are one-off clustering runs over a tracing filter and never change a rule's map.
   - Check Topics management revisions under the same transaction lock as the write in `postgres.ts` or `execution-store.ts`. Pass the authenticated API key id for API-initiated snapshots, never a user id from the request.
   - Model saves preserve automatic-processing state. Use `setTopicsAutomaticProcessing` to toggle it or change rule sampling.
@@ -131,20 +135,21 @@
   `TOPICS_TEXT_VERSION`); the worker and the trace "Show topics
   transcript" dialog share it.
 
-- `src/server/eventsDispatch`: versioned trace transcript storage through the server barrel.
-  `createTraceTranscriptStorage()` returns the `TraceTranscriptStorage` interface
+- `src/server/eventsDispatch`: versioned trace and session transcript storage through the server barrel.
+  Names that cover both say "transcript"; only `TraceTranscriptReference` and `TRACE_TRANSCRIPT_PREFIX` are trace-only.
+  `createTranscriptStorage()` returns the `TranscriptStorage` interface
   with `put` and `get`, and one lazily initialized provider client across
   factory calls. `put` returns the object key when the envelope is stored.
   `get` reads that key. Topics and trace-transcript eval jobs carry it as `transcriptS3Path`; readers never rebuild it.
   Consumers
-  receive the storage object. The writer takes `TraceTranscriptData` with transcript,
+  receive the storage object. The writer takes `TranscriptData` with transcript,
   `executionIssues` (empty without a transcript) and required `traceContext`; session ID and trace name are nullable. The reader
   requires and returns both. Context timestamps
   stay ISO strings. The writer skips envelopes over `LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS` (default 1,000,000) UTF-16
   units; the reader validates the stored version and restores message dates, and
-  throws `UnsupportedTraceTranscriptVersionError` for a newer version, which
+  throws `UnsupportedTranscriptVersionError` for a newer version, which
   callers treat as retryable. Same-revision PUTs may overwrite.
-  Objects live under `TRACE_TRANSCRIPT_PREFIX` for `TRACE_TRANSCRIPT_RETENTION_MS` (three days). The worker events-dispatch transcript cleaner deletes expired objects; trace and project deletion do not.
+  Objects live under `TRACE_TRANSCRIPT_PREFIX`, or `SESSION_TRANSCRIPT_PREFIX` when `put` gets a session reference (same envelope), for `TRANSCRIPT_RETENTION_MS` (three days). The worker events-dispatch transcript cleaner deletes expired objects under both prefixes; trace and project deletion do not.
   `src/server/eventsDispatch/versions/v1.ts` freezes the complete envelope, including
   transcript and trace context, without importing live schemas; `serialization.ts` owns the typed
   transcript adapters and `storage-schema.ts` only probes the version. Compatible
@@ -250,6 +255,7 @@ the same PR.
 - Dev watch build: `pnpm --filter @langfuse/shared run dev`
 - Lint: `pnpm --filter @langfuse/shared run lint`
 - Lint fix: `pnpm --filter @langfuse/shared run lint:fix`
+- Use `*.unit.test.ts` with Vitest imports for service-independent Bun tests. Run them with `pnpm --filter @langfuse/shared run test:unit` after Prisma generation. Keep service and Vitest module-mock tests in `*.test.ts`.
 - Tests: `pnpm --filter @langfuse/shared run test`; Topics queue integration
   coverage requires Redis configured through the shared environment.
 - `pnpm --filter @langfuse/shared run typecheck` uses Bun incrementally.
@@ -279,7 +285,7 @@ the same PR.
    - Use `{CLICKHOUSE_CLUSTER_CLAUSE}` for every cluster-aware DDL clause.
    - Use `{CLICKHOUSE_REPLICATION_PREFIX}` only on table engines that should
      be replicated in clustered mode and plain in unclustered mode.
-   - Put literal `SETTINGS alter_sync = 2` on new column and index metadata ALTERs for tables that can be replicated. Unclustered deployments can use replicated tables too. Reserve mode-specific placeholders for SQL that actually differs between modes.
+   - Put `SETTINGS alter_sync = {CLICKHOUSE_REPLICA_SYNC}` on new column and index metadata ALTERs for tables that can be replicated, and `mutations_sync = {CLICKHOUSE_REPLICA_SYNC}` when a later step needs a mutation to finish. It renders `2` by default, or `3` (wait for active replicas only) with `CLICKHOUSE_MIGRATION_REPLICA_SYNC=3`. From migration 0064 on, the renderer rejects a literal `2` or `3`. Do not copy the literal `alter_sync = 2` from older migrations.
    - Run `src/server/clickhouse/prepareMigrations.test.ts`; it validates both
      rendered modes and protects the historical migration output.
    - Redefining views or materialized views follows strict patterns (no
@@ -292,10 +298,11 @@ the same PR.
 4. If the change affects columns, types, or nullability of tables read by blob
    storage export queries (`getTracesForBlobStorageExport`,
    `getObservationsForBlobStorageExport`, `getScoresForBlobStorageExport`,
-   `getEventsForBlobStorageExport`, or the EventsQueryBuilder `export` field
-   set), fetch the latest published docs and check for discrepancies:
+   `getEventsForBlobStorageExport`, `getAuditLogsForBlobStorageExport`, or the
+   EventsQueryBuilder `export` field set), fetch the latest published docs and
+   check for discrepancies:
    - https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage
-   - https://langfuse.com/docs/api-and-data-platform/features/blob-storage-export-fields
+   - https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage#export-field-reference
      Surface any mismatches in field names, types, nullability, or filter
      descriptions so they can be addressed in the docs repo.
 
@@ -348,4 +355,4 @@ the same PR.
   `LISTABLE_SCORE_TYPES` in `src/domain/scores.ts`, score data type enums)
   should be reviewed against the blob storage export field reference docs for
   consistency — fetch the latest page and surface any discrepancies:
-  https://langfuse.com/docs/api-and-data-platform/features/blob-storage-export-fields
+  https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage#export-field-reference

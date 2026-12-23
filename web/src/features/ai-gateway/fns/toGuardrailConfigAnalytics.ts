@@ -15,7 +15,7 @@ export function toGuardrailConfigAnalytics({
     GatewayGuardrailRow,
     | "type"
     | "action"
-    | "scope"
+    | "targets"
     | "secretPrefixes"
     | "containsWords"
     | "customRegex"
@@ -34,7 +34,7 @@ export function toGuardrailConfigAnalytics({
     guardrailType: guardrail.type,
     isExternal: guardrail.type !== "REGEX",
     action: guardrail.action,
-    scope: guardrail.scope,
+    targets: guardrail.targets,
     presets,
     presetCount: presets.length,
     customSecretPrefixCount: guardrail.secretPrefixes.length,

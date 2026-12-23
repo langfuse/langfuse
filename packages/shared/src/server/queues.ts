@@ -190,6 +190,13 @@ export const EvalJobExecutionEventSchema = z.union([
     transcriptS3Path: z.string(),
     ...evalJobExecutionFields,
   }),
+  z.object({
+    type: z.literal("session-transcript"),
+    sessionId: z.string(),
+    revision: z.string(),
+    transcriptS3Path: z.string(),
+    ...evalJobExecutionFields,
+  }),
   // Observation-based eval execution payload shared by LLM-as-judge and code eval queues.
   z.object({
     type: z.literal("observation").optional(),
@@ -205,6 +212,9 @@ export const MixpanelIntegrationProcessingEventSchema = z.object({
 });
 export const BlobStorageIntegrationProcessingEventSchema = z.object({
   projectId: z.string(),
+});
+export const BlobStorageIntegrationOrgProcessingEventSchema = z.object({
+  orgId: z.string(),
 });
 export const ExperimentCreateEventSchema = z.object({
   projectId: z.string(),
@@ -500,6 +510,9 @@ export type BatchActionProcessingEventType = z.infer<
 export type BlobStorageIntegrationProcessingEventType = z.infer<
   typeof BlobStorageIntegrationProcessingEventSchema
 >;
+export type BlobStorageIntegrationOrgProcessingEventType = z.infer<
+  typeof BlobStorageIntegrationOrgProcessingEventSchema
+>;
 export type DeadLetterRetryQueueEventType = z.infer<
   typeof DeadLetterRetryQueueEventSchema
 >;
@@ -515,6 +528,7 @@ export type RetryBaggage = z.infer<typeof RetryBaggage>;
 export enum QueueName {
   TopicsUpdate = "topics-update",
   TopicsSetup = "topics-setup",
+  TopicsWindowAssignment = "topic-assignment-queue",
   TraceUpsert = "trace-upsert", // Ingestion pipeline adds events on each Trace upsert
   TraceDelete = "trace-delete",
   ProjectDelete = "project-delete",
@@ -561,6 +575,7 @@ export enum QueueName {
 export enum QueueJobs {
   Topics = "topics",
   TopicsRuleRefit = "topics-rule-refit",
+  TopicsWindowAssignment = "topics-window-assignment",
   TopicsSetup = "topics-setup",
   TraceUpsert = "trace-upsert",
   TraceDelete = "trace-delete",
@@ -583,6 +598,7 @@ export enum QueueJobs {
   MixpanelIntegrationProcessingJob = "mixpanel-integration-processing-job",
   BlobStorageIntegrationJob = "blobstorage-integration-job",
   BlobStorageIntegrationProcessingJob = "blobstorage-integration-processing-job",
+  BlobStorageIntegrationOrgProcessingJob = "blobstorage-integration-org-processing-job",
   CoreDataS3ExportJob = "core-data-s3-export-job",
   MeteringDataPostgresExportJob = "metering-data-postgres-export-job",
   DataRetentionJob = "data-retention-job",
@@ -659,6 +675,18 @@ export type TQueueJobTypes = {
         name: QueueJobs.TopicsRuleRefit;
         payload: { projectId: string; runId: string };
       };
+  [QueueName.TopicsWindowAssignment]: {
+    timestamp: Date;
+    id: string;
+    name: QueueJobs.TopicsWindowAssignment;
+    // Progress is stored on the job: the stable cut and how far back from the window's end it is assigned.
+    payload: {
+      projectId: string;
+      runId: string;
+      sampleBound?: string | null;
+      through?: string;
+    };
+  };
   [QueueName.TopicsSetup]: {
     timestamp: Date;
     id: string;
@@ -810,12 +838,21 @@ export type TQueueJobTypes = {
     payload: CreateEvalQueueEventType;
     name: QueueJobs.CreateEvalJob;
   };
-  [QueueName.BlobStorageIntegrationProcessingQueue]: {
-    timestamp: Date;
-    id: string;
-    payload: BlobStorageIntegrationProcessingEventType;
-    name: QueueJobs.BlobStorageIntegrationProcessingJob;
-  };
+  // Project exports and organization audit log exports share the queue; the
+  // job name selects the handler.
+  [QueueName.BlobStorageIntegrationProcessingQueue]:
+    | {
+        timestamp: Date;
+        id: string;
+        payload: BlobStorageIntegrationProcessingEventType;
+        name: QueueJobs.BlobStorageIntegrationProcessingJob;
+      }
+    | {
+        timestamp: Date;
+        id: string;
+        payload: BlobStorageIntegrationOrgProcessingEventType;
+        name: QueueJobs.BlobStorageIntegrationOrgProcessingJob;
+      };
   [QueueName.DeadLetterRetryQueue]: {
     timestamp: Date;
     id: string;

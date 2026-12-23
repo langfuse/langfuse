@@ -124,8 +124,6 @@ export function AuthenticatedLayout({
   const { data: session } = useSession();
   useProjectCookie(router);
   const uiCustomization = useUiCustomization();
-  // Account-level entry: use the raw flag (same as account settings tabs), not
-  // project-scoped force-v3 suppression.
   const showV4Migration = useV4UpgradeUiFlag();
   const { organization: currentOrganization } = useQueryProjectOrOrganization();
 
@@ -345,7 +343,7 @@ function AppFrame({
     typeof router.query.projectId === "string"
       ? router.query.projectId
       : undefined;
-  const showLegacyUiBanner = useLegacyUiBannerVisible(routerProjectId);
+  const showLegacyUiBanner = useLegacyUiBannerVisible();
   const customerDataWarning = getCustomerDataWarning({
     email: user.email,
     isLangfuseCloud,

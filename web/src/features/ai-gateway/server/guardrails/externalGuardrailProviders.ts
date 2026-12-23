@@ -33,7 +33,7 @@ type GatewayExternalType = CachedExternalGuardrail["type"];
 /** The provider fields a cached guardrail carries besides the common ones. */
 type CachedExternalFields<T extends GatewayExternalType> = Omit<
   Extract<CachedExternalGuardrail, { type: T }>,
-  "id" | "name" | "type" | "action" | "scope" | "encrypted_credential"
+  "id" | "name" | "type" | "action" | "targets" | "encrypted_credential"
 >;
 
 export type ExternalGuardrailCredentialPrepParams = {
@@ -147,7 +147,7 @@ export async function resolveCachedExternalGuardrail(
 ): Promise<GatewayResolveGuardrails[number]> {
   if (guardrail.type === "bedrock") {
     const {
-      scope: _,
+      targets: _targets,
       encrypted_credential,
       encrypted_external_id,
       ...fields
@@ -166,7 +166,7 @@ export async function resolveCachedExternalGuardrail(
   }
   if (guardrail.type === "decision_model") {
     const {
-      scope: _,
+      targets: _targets,
       encrypted_credential,
       encrypted_extra_headers,
       ...fields
@@ -183,7 +183,7 @@ export async function resolveCachedExternalGuardrail(
         : {}),
     };
   }
-  const { scope: _, encrypted_credential, ...fields } = guardrail;
+  const { targets: _targets, encrypted_credential, ...fields } = guardrail;
   const provider = Object.values(EXTERNAL_GUARDRAIL_PROVIDERS).find(
     (candidate) => candidate.gatewayType === guardrail.type,
   );

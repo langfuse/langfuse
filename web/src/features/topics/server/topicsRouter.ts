@@ -99,6 +99,7 @@ import {
   resolveCrossFacetTraceConditions,
   traceFacetResults,
 } from "./currentResults";
+import { topicFacetFlows } from "./facetFlows";
 import {
   previewTopicAnalysis,
   requireTopicFacetVersions,
@@ -490,6 +491,26 @@ export const topicsRouter = createTRPCRouter({
   traces: topicsProcedure
     .input(tracesInput)
     .query(({ input }) => listTopicTraces(input)),
+  /** Traces per topic or group of each facet, and those shared by neighbouring facets. */
+  facetFlows: topicsProcedure
+    .input(
+      projectInput.extend({
+        /** A rule's live map or an analysis snapshot; omitted means every rule. */
+        ruleId: topicIdSchema.optional(),
+        analysisId: topicIdSchema.optional(),
+        /** Columns, in order. */
+        facetIds: z.array(topicIdSchema).min(1).max(5),
+        /** Show a facet's groups in place of their topics. */
+        grouped: z.boolean().default(true),
+        /** Topics or groups kept per facet; the rest fold into one node. */
+        maxNodes: z.number().int().min(2).max(20).default(5),
+        /** Per facet, the groups the user's view hides; their topics fold into Other. */
+        hiddenGroupIds: z
+          .record(topicIdSchema, z.array(z.string().max(1000)).max(1000))
+          .default({}),
+      }),
+    )
+    .query(({ input }) => topicFacetFlows(input)),
   /** Tracing table column: current topics for the visible page, loaded after the rows. */
   forTraces: topicsProcedure
     .input(

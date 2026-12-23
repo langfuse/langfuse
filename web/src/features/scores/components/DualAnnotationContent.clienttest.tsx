@@ -288,6 +288,46 @@ describe("unified annotation targets", () => {
     await waitFor(() => expect(row).toHaveFocus());
   });
 
+  it("scores from outside the form and selects a score with s", async () => {
+    mocks.create.mockResolvedValue({});
+    renderContent(
+      <>
+        <button type="button">Session transcript</button>
+        <input aria-label="Filter sessions" />
+        {content}
+      </>,
+    );
+    const outside = screen.getByRole("button", { name: "Session transcript" });
+    const filter = screen.getByRole("textbox", { name: "Filter sessions" });
+    const row = screen.getByRole("group", { name: "Quality" });
+    await waitFor(() => expect(row).toHaveFocus());
+
+    outside.focus();
+    fireEvent.keyDown(outside, { key: "ArrowDown" });
+    expect(outside).toHaveFocus();
+
+    fireEvent.keyDown(outside, { key: "2" });
+    await waitFor(() =>
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          configId: "quality",
+          value: 1,
+          stringValue: "True",
+        }),
+      ),
+    );
+
+    outside.focus();
+    fireEvent.keyDown(outside, { key: "s" });
+    expect(row).toHaveFocus();
+
+    filter.focus();
+    fireEvent.keyDown(filter, { key: "1" });
+    fireEvent.keyDown(filter, { key: "s" });
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(filter).toHaveFocus();
+  });
+
   it("focuses a loaded empty form unless its drawer is closing", async () => {
     localStorage.clear();
     mocks.configsLoading = true;

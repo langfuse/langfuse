@@ -1,4 +1,5 @@
 import type { McpFeatureModule } from "@/src/features/mcp/server/tools";
+import { topicSnapshotTaskKind } from "./snapshotTasks";
 
 import { topicManagementTools } from "./management";
 import {
@@ -30,4 +31,5 @@ export const topicsFeature = {
       handler: handleListTopicAssignments,
     },
   ],
+  taskKinds: [topicSnapshotTaskKind],
 } as const satisfies McpFeatureModule;

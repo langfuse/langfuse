@@ -178,7 +178,9 @@ overrides:
   # validation, bodyLimit chunk exhaustion, serveStatic double decoding,
   # mount() prefix stripping, CSS injection, and hyperlink-auditing CSRF.
   # Hono 4.13.23 fixes TrieRouter prototype pollution (CVE-2026-150301).
-  hono: 4.13.24
+  # Hono 4.13.26 validates the Host header in the AWS Lambda adapters
+  # (CVE-2026-154431).
+  hono: 4.13.26
   # CVE-2026-126204: MemoryStore.resetClient lets in-flight requests extend
   # the next window's limit, fixed in 8.7.2. @modelcontextprotocol/sdk declares
   # ^8.2.1, which the vulnerable 8.6.1 already satisfies.
@@ -220,7 +222,7 @@ overrides:
   # nodemailer imports (we pass a custom sendVerificationRequest); without this
   # pnpm auto-installs a second, unused nodemailer@7 instance for web.
   # Remove once next-auth allows nodemailer ^10.
-  "next-auth>nodemailer": "^10.4.1"
+  "next-auth>nodemailer": "^10.6.3"
   # CVE-2026-121707: Schema.TemplateLiteral ReDoS, fixed in 3.22.1.
   # @prisma/config pins effect to exactly 3.21.0 (3.20.0 at its latest 7.x
   # release), so only an override moves it within the same major.

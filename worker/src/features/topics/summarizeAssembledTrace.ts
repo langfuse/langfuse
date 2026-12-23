@@ -46,7 +46,7 @@ import {
 type FacetOutput = {
   summary: string;
   status: "applicable" | "not_applicable" | "insufficient_input";
-  label?: string;
+  label?: string | null;
 };
 const NO_USAGE: TopicModelUsage = {
   providedUsageDetails: {},
@@ -407,7 +407,7 @@ async function summarizeTraceFacets(params: {
                 ...output,
                 status: "insufficient_input",
                 summary: "",
-                ...(output.label !== undefined ? { label: "" } : {}),
+                ...(output.label !== undefined ? { label: null } : {}),
               },
             ];
           },
