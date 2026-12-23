@@ -134,7 +134,10 @@ function consentRefusal(interaction: Interaction): string | undefined {
 }
 
 /** answerOnce runs the step that answers a sign-in request, refusing any other answer to it, even a concurrent one. */
-async function answerOnce<T>(uid: string, answer: () => Promise<T>) {
+async function answerOnce(
+  uid: string,
+  answer: () => Promise<string>,
+): Promise<string> {
   const key = { kind: "Interaction", id: uid };
   const { count } = await prisma.oAuthFlowState.updateMany({
     where: { ...key, consumedAt: null },
@@ -154,11 +157,15 @@ async function answerOnce<T>(uid: string, answer: () => Promise<T>) {
   }
 }
 
-/** needsLogin tells whether the provider still has to sign the user in: its login prompt is up, or another account is signed in. Otherwise the prompt is consent. */
-function needsLogin(interaction: Interaction, userId: string): boolean {
+/**
+ * awaitsConsent tells whether the provider is asking this user for consent.
+ * Otherwise it still has to sign them in: its login prompt is up, or another
+ * account is signed in.
+ */
+function awaitsConsent(interaction: Interaction, userId: string): boolean {
   return (
-    interaction.prompt.name === "login" ||
-    interaction.session?.accountId !== userId
+    interaction.prompt.name === "consent" &&
+    interaction.session?.accountId === userId
   );
 }
 
@@ -177,7 +184,7 @@ export async function readConsentRequest(
   userId: string,
 ): Promise<ConsentRequest> {
   const { provider, interaction } = await loadInteraction(http, uid);
-  if (needsLogin(interaction, userId)) {
+  if (!awaitsConsent(interaction, userId)) {
     throw new InteractionMismatchError("Sign in again from the application");
   }
   const clientId = String(interaction.params.client_id);
@@ -203,7 +210,7 @@ export async function resumeInteraction(
   userId: string,
 ): Promise<string> {
   const { provider, interaction } = await loadInteraction(http, uid);
-  if (needsLogin(interaction, userId)) {
+  if (!awaitsConsent(interaction, userId)) {
     // A sign-in starts over: nothing an earlier answer held, such as another
     // account's consent, carries into it.
     return provider.interactionResult(
@@ -380,10 +387,7 @@ export async function decideInteraction(
   decision: ConsentDecision,
 ): Promise<string> {
   const { provider, interaction } = await loadInteraction(http, uid);
-  if (
-    interaction.prompt.name !== "consent" ||
-    interaction.session?.accountId !== userId
-  ) {
+  if (!awaitsConsent(interaction, userId)) {
     throw new ForbiddenError("This sign-in request is not awaiting consent");
   }
   if (!decision.approve) {
