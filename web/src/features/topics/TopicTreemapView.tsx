@@ -124,6 +124,9 @@ export function TopicTreemapView({
     dayVolume(listedTotal, COMPARE_WINDOW_DAYS - 1 - day),
   );
   const traces = useTraces(listQuery());
+  // A picked topic whose traces failed to load shows the trace list, which reports the error.
+  const showsTopicList =
+    listsTopics && !(selected !== undefined && traces.error !== null);
   function listQuery(): TopicTraceQuery | null {
     if (selected) return topicQuery(selected.id);
     if (listsTopics) return null;
@@ -132,6 +135,8 @@ export function TopicTreemapView({
   const isWide = useMediaQuery({ query: "(min-width: 1024px)" });
   // A picked topic of a grouped map opens its first trace in the peek, once its traces arrive.
   const awaitedTopicId = useRef<string | null>(null);
+  // A step past the loaded traces opens its trace once the next page arrives.
+  const awaitedStep = useRef<{ index: number; from: string } | null>(null);
   // A picked tile of a flat map, or Unassigned, lists its traces; picking it again clears it.
   function selectTopic(topicId: string) {
     if (topicId !== selectedTopicId)
@@ -141,6 +146,7 @@ export function TopicTreemapView({
         isUnassigned: topicId === UNASSIGNED_TOPIC_ID,
       });
     awaitedTopicId.current = null;
+    awaitedStep.current = null;
     setPick(topicId === selectedTopicId ? null : { topicId, openGroupId });
   }
   // The traces come from the injected hook, so the peek follows their arrival.
@@ -159,6 +165,7 @@ export function TopicTreemapView({
       return;
     }
     awaitedTopicId.current = topicId;
+    awaitedStep.current = null;
     capture("topics:topic_selected", {
       view: "treemap",
       surface,
@@ -171,14 +178,28 @@ export function TopicTreemapView({
   const peekIndex = selected
     ? traces.rows.findIndex((row) => row.traceId === peekId)
     : -1;
+  const { rows } = traces;
+  useEffect(() => {
+    const step = awaitedStep.current;
+    const row = step ? rows[step.index] : undefined;
+    if (!step || !row) return;
+    awaitedStep.current = null;
+    // Only while the trace the step started from is still open.
+    if (peekId === step.from) openPeek?.(row.traceId);
+  }, [rows, peekId, openPeek]);
   function stepTo(index: number) {
     const row = traces.rows[index];
     // The next page loads two steps before the end, so "next" rarely runs out; past the end it loads first.
     if (index >= traces.rows.length - 2 && traces.hasMore) traces.loadMore();
+    awaitedStep.current =
+      !row && traces.hasMore && typeof peekId === "string"
+        ? { index, from: peekId }
+        : null;
     if (row) openPeek?.(row.traceId);
   }
   function selectGroup(groupId: string | null) {
     awaitedTopicId.current = null;
+    awaitedStep.current = null;
     setPick(null);
     groupControls?.openGroup(groupId === openGroup?.id ? null : groupId);
   }
@@ -188,7 +209,7 @@ export function TopicTreemapView({
   }
   return (
     <>
-      {selected && listsTopics && peekHost && (
+      {selected && showsTopicList && peekHost && (
         // The peek opens as wide as this: 60% of the window, so the map and the topic list stay in view beside the trace.
         <div
           ref={peekHost.widthTargetRef}
@@ -245,7 +266,7 @@ export function TopicTreemapView({
           )
         }
         traces={
-          listsTopics ? (
+          showsTopicList ? (
             <section
               aria-label="Topics"
               ref={horizontal ? tracePanelRef : undefined}
