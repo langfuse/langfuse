@@ -30,7 +30,6 @@ import {
   getGatewayResource,
   getIssuer,
   getMcpResource,
-  hashOAuthCredential,
 } from "@/src/features/oauth/server/config";
 
 vi.mock("@/src/env.mjs", async (importOriginal) =>
@@ -83,6 +82,7 @@ describe("attacks on the authorization server", () => {
         { organizationId: orgId, access: "read" },
       );
       const { refresh } = tokenClient(client);
+      const { grantId } = await tokenRow(tokens.refresh_token);
 
       const responses = await Promise.all(
         Array.from({ length: 6 }, () => refresh(tokens.refresh_token)),
@@ -94,13 +94,9 @@ describe("attacks on the authorization server", () => {
       // grant before even the first answer is saved, which is safe too.
       expect(issued.length).toBeLessThanOrEqual(2);
 
-      // More than one retry is replay, which revokes everything issued.
-      const grantId = (
-        await prisma.oAuthToken.findFirst({
-          where: { id: hashOAuthCredential(tokens.access_token) },
-        })
-      )?.grantId;
-      expect(grantId).toBeUndefined();
+      // More than one retry is replay, which ends the grant and its tokens.
+      expect(await prisma.oAuthGrant.count({ where: { id: grantId } })).toBe(0);
+      expect(await prisma.oAuthToken.count({ where: { grantId } })).toBe(0);
       for (const body of issued) {
         expect((await refresh(body.refresh_token)).status).toBe(400);
         expect(

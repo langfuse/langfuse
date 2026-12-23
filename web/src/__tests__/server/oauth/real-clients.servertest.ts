@@ -53,7 +53,9 @@ describe("well-known clients, signing in with the documents they publish", () =>
       // Lists private_key_jwt first; none, the method this server allows, too.
       document: REAL_CLIENT_DOCUMENTS.chatGpt,
       redirectUri: "https://chatgpt.com/connector_platform_oauth_redirect",
-      view: { clientName: "ChatGPT", trust: "verified", local: false },
+      // The page forwards the code to chatgpt://, codex://, cursor:// or
+      // vscode:// when `state` starts with the matching prefix.
+      view: { clientName: "ChatGPT", trust: "unverified", local: false },
     },
     {
       // cursor.com's bot callback redirects the code to a grokbot:// app.
