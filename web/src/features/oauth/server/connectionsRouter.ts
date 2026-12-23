@@ -73,7 +73,6 @@ export const oauthConnectionsRouter = createTRPCRouter({
             client.registration === "CIMD"
               ? (URL.parse(client.clientId)?.host ?? null)
               : null,
-          verified: client.registration === "BUILT_IN",
           organization: organizationMembership.organization,
           permissions: permissionsOf([
             ...new Set(signIns.flatMap((g) => g.scopes)),

@@ -31,7 +31,6 @@ const columns = [
       [
         row.clientName,
         row.clientHost,
-        row.verified ? null : "unverified",
         row.signIns > 1 ? `${row.signIns} sign-ins` : null,
       ]
         .filter(Boolean)
