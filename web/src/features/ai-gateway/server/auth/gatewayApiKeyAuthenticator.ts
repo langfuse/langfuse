@@ -463,8 +463,9 @@ export class GatewayApiKeyAuthenticator {
       throw new GatewayControlPlaneError("Invalid gateway key", 401);
     }
 
-    // Leaving an organization deletes a user's OAuth tokens by cascade, which
-    // no cache eviction sees, so a cached token is checked to still exist.
+    // An OAuth token ends by deletion, when its grant is revoked or its user
+    // leaves the organization, and nothing evicts this cache then, so a
+    // cached token is checked to still exist.
     if (
       cached?.apiKeyId.startsWith(OAUTH_GRANT_KEY_PREFIX) &&
       !(await this.repository.oauthTokenExists(params.fastHashedSecretKey))
