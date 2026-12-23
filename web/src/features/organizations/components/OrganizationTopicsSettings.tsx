@@ -318,10 +318,6 @@ function OrganizationTopicsForm({
                 <Header title="Live map limits" />
                 <Card>
                   <div className="flex flex-col gap-5 p-4">
-                    <p className="text-muted-foreground text-sm">
-                      Live maps in every project sample at most this share of
-                      matching traces. Saved map rates stay unchanged.
-                    </p>
                     <Form.InputField
                       control={form.control}
                       name="maxSamplingRate"
@@ -330,7 +326,7 @@ function OrganizationTopicsForm({
                       inputMode="numeric"
                       step="any"
                       placeholder="No organization limit"
-                      description="Use a whole percentage from 1 to 100 for each live map. Leave blank for no limit."
+                      description="Live maps in every project sample at most this share of matching traces. Leave blank for no limit."
                     />
                   </div>
                 </Card>
