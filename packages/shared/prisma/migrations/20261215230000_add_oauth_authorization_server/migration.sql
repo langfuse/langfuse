@@ -10,8 +10,6 @@ CREATE TABLE "oauth_clients" (
     "client_id" TEXT NOT NULL,
     "registration" "OAuthClientRegistration" NOT NULL,
     "name" TEXT NOT NULL,
-    "redirect_uris" TEXT[],
-    "allowed_scopes" TEXT[],
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -69,6 +67,9 @@ CREATE INDEX "oauth_grants_org_membership_id_idx" ON "oauth_grants"("org_members
 
 -- CreateIndex
 CREATE INDEX "oauth_grants_client_id_idx" ON "oauth_grants"("client_id");
+
+-- CreateIndex
+CREATE INDEX "oauth_grants_expires_at_idx" ON "oauth_grants"("expires_at");
 
 -- CreateIndex
 CREATE INDEX "oauth_tokens_grant_id_idx" ON "oauth_tokens"("grant_id");
