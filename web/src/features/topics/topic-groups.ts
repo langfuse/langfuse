@@ -11,7 +11,11 @@ import {
   TOPIC_LABEL_COLORS,
   type TopicLabelColor,
 } from "@langfuse/shared/topics";
-import { groupColors } from "./topic-map-colors";
+import {
+  groupColors,
+  TREEMAP_COLORS,
+  treemapHueIndex,
+} from "./topic-map-colors";
 
 /** A group of leaf topics: a label of a categorical facet or a generated parent topic. */
 export type TopicGroup = {
@@ -42,6 +46,8 @@ export type TopicGroupDisplay = Omit<TopicGroup, "kind"> & {
 export function prepareTopicGroups(
   facet: Pick<Facet, "groups" | "topics">,
   topics: readonly TopicDisplay[],
+  /** Groups without a picked color cycle three hues on the treemap and all six on the scatter. */
+  view: "treemap" | "scatter" = "treemap",
 ): TopicGroupDisplay[] {
   if (facet.groups.length === 0) return [];
   const known = new Set(facet.groups.map((group) => group.id));
@@ -88,14 +94,23 @@ export function prepareTopicGroups(
         ]
       : ordered;
   // Automatic colors skip the picked ones while any other is left.
+  const palette: readonly TopicLabelColor[] =
+    view === "treemap" ? TREEMAP_COLORS : TOPIC_LABEL_COLORS;
   const picked = new Set(all.map((group) => group.labelColor));
-  const free = TOPIC_LABEL_COLORS.filter((color) => !picked.has(color));
-  const automatic = free.length > 0 ? free : TOPIC_LABEL_COLORS;
+  const unpicked = (colors: readonly TopicLabelColor[]) =>
+    colors.filter((color) => !picked.has(color));
+  const free = unpicked(palette);
+  // Under two free hues, every free label color joins so unpicked groups stay distinct.
+  const candidates = free.length >= 2 ? free : unpicked(TOPIC_LABEL_COLORS);
+  const automatic = candidates.length > 0 ? candidates : palette;
+  // Fewer than three hues alternate: a shifted run would start on the hue the last one ended on.
+  const shifted =
+    view === "treemap" && automatic.length === TREEMAP_COLORS.length;
+  const automaticColor = (index: number) =>
+    automatic[shifted ? treemapHueIndex(index) : index % automatic.length];
   let next = 0;
   return all.map(({ leaves, ...group }) => {
-    const colors = groupColors(
-      group.labelColor ?? automatic[next++ % automatic.length],
-    );
+    const colors = groupColors(group.labelColor ?? automaticColor(next++));
     return {
       ...group,
       color: colors.swatch,

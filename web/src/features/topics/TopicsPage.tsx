@@ -577,10 +577,15 @@ function TopicsWorkspaceContent({
       return { groups: [], unassigned: undefined };
     const { topics } = prepareTopicDisplay(groupFacet, "treemap");
     return {
-      groups: prepareTopicGroups(groupFacet, topics),
+      // The groups menu takes the colors of the view it sits over.
+      groups: prepareTopicGroups(
+        groupFacet,
+        topics,
+        resultsView === "scatter" ? "scatter" : "treemap",
+      ),
       unassigned: topics.find((topic) => topic.id === UNASSIGNED_TOPIC_ID),
     };
-  }, [groupFacet]);
+  }, [groupFacet, resultsView]);
   const { hiddenGroupIdsOf, ...groupView } = useTopicGroupView({
     projectId,
     mapKey: analysisId ?? selectedRule?.id ?? "default",

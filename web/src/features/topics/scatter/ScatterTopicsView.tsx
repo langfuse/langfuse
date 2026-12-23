@@ -84,7 +84,9 @@ export function ScatterTopicsView({
     return {
       flatTopics: display.topics,
       total: display.total,
-      groups: grouped ? prepareTopicGroups(facet, display.topics) : [],
+      groups: grouped
+        ? prepareTopicGroups(facet, display.topics, "scatter")
+        : [],
     };
   }, [facet, grouped]);
   const unassignedTopic = flatTopics.find(
