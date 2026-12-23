@@ -55,7 +55,7 @@ async function pruneExpiredFlowState(): Promise<void> {
     await prisma.$executeRaw`
       DELETE FROM oauth_flow_state WHERE (kind, id) IN (
         SELECT kind, id FROM oauth_flow_state
-        WHERE expires_at < ${new Date()}
+        WHERE expires_at < (${new Date()} AT TIME ZONE 'UTC')
         LIMIT ${FLOW_STATE_PRUNE_BATCH}
         FOR UPDATE SKIP LOCKED
       )`;
