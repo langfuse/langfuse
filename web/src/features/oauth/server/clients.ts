@@ -32,9 +32,9 @@ const BUILT_IN_CLIENTS: readonly BuiltInClient[] = [
  * published on their own domain, to the https callbacks known to end at their
  * own backend. A client is shown as verified only when the code goes to one
  * of these. Loopback callbacks reach any program on the device, and relays
- * reach wherever the request says, so neither ever is: vscode.dev/redirect
- * forwards to a target in `state`, Postman's callback to its desktop app, and
- * Google Antigravity's asks the user to paste the code into an app.
+ * hand the code on, so neither ever is: vscode.dev/redirect forwards to a
+ * target in `state`; Cursor's and Grok's callbacks, and Postman's, pass it to
+ * their desktop apps; Google Antigravity's asks the user to paste it into one.
  */
 const TRUSTED_CALLBACKS: ReadonlyMap<string, readonly string[]> = new Map([
   [
@@ -44,20 +44,6 @@ const TRUSTED_CALLBACKS: ReadonlyMap<string, readonly string[]> = new Map([
   [
     "https://chatgpt.com/oauth/client.json",
     ["https://chatgpt.com/connector_platform_oauth_redirect"],
-  ],
-  [
-    "https://grok.com/oauth/mcp-client.json",
-    [
-      "https://grok.com/connectors-oauth-exchange-code/",
-      "https://console.x.ai/connectors-oauth-exchange-code/",
-    ],
-  ],
-  [
-    "https://cursor.com/oauth/mcp-client.json",
-    [
-      "https://www.cursor.com/agents/mcp/oauth/callback",
-      "https://www.cursor.com/bot/mcp/oauth/callback",
-    ],
   ],
   [
     "https://www.perplexity.ai/.well-known/mcp-client.json",

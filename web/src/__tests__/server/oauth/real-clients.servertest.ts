@@ -56,9 +56,10 @@ describe("well-known clients, signing in with the documents they publish", () =>
       view: { clientName: "ChatGPT", trust: "verified", local: false },
     },
     {
+      // cursor.com's bot callback redirects the code to a grokbot:// app.
       document: REAL_CLIENT_DOCUMENTS.cursor,
-      redirectUri: "https://www.cursor.com/agents/mcp/oauth/callback",
-      view: { clientName: "Cursor", trust: "verified", local: false },
+      redirectUri: "https://www.cursor.com/bot/mcp/oauth/callback",
+      view: { clientName: "Cursor", trust: "unverified", local: false },
     },
     {
       // The same document's loopback callback is a local program.
