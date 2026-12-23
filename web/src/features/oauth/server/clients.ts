@@ -27,6 +27,22 @@ const BUILT_IN_CLIENTS: readonly BuiltInClient[] = [
   },
 ];
 
+/**
+ * TRUSTED_CLIENT_DOCUMENTS are the metadata document URLs of well-known
+ * clients, which publish them on their own domain. Such a client is shown as
+ * verified when the code goes to one of its https callbacks; a loopback
+ * callback reaches whatever program listens on this device, so it never is.
+ */
+const TRUSTED_CLIENT_DOCUMENTS: ReadonlySet<string> = new Set([
+  "https://claude.ai/oauth/mcp-oauth-client-metadata",
+  "https://chatgpt.com/oauth/client.json",
+  "https://vscode.dev/oauth/client-metadata.json",
+]);
+
+export function isTrustedClientDocument(clientId: string): boolean {
+  return TRUSTED_CLIENT_DOCUMENTS.has(clientId);
+}
+
 export function findBuiltInClient(clientId: string): BuiltInClient | undefined {
   return BUILT_IN_CLIENTS.find((client) => client.clientId === clientId);
 }
