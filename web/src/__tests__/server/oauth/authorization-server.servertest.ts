@@ -450,33 +450,63 @@ describe("OAuth authorization server", () => {
       const details = await stale.go(
         `/api/oauth/interaction/${stale.uid}/details`,
       );
-    const first = await answer();
-    expect(first.status).toBe(200);
-    expect((await first.json()).redirectTo).toMatch(
-      new RegExp(`^${getIssuer()}/`),
-    );
-    expect((await answer()).status).toBe(403);
-    expect(await grantsOfUser()).toBe(1);
-  });
       const answer = await decide(stale, {
         approve: true,
         organizationId: orgId,
         scopes: ["traces:read"],
       });
-      return appRouter.createCaller({
-        ...createInnerTRPCContext({ session, headers: {} }),
 
       expect(details.status).toBe(410);
       expect(answer.status).toBe(410);
       expect(await grantsIn(orgId)).toBe(0);
     });
+    const { tokens, exchange } = await approve(client, consent, {
+      organizationId: orgId,
+      access: "read",
+    });
+    expect((await (await exchange()).json()).error).toBe("invalid_grant");
+    expect(
+      await authenticateFor(tokens.access_token, getMcpResource()),
+    ).toMatchObject({ success: false });
+  });
 
+  it("lists the user's own connections, one per application and organization with what they may do, and lets only them disconnect one", async () => {
+    const { orgId, projectId, user } = await newMember();
+    const client = documentClient();
+    const signInWith = (scope: string) =>
+      signIn(
+        client,
+        { scope, resource: getMcpResource() },
+        { organizationId: orgId, access: "write" },
+      );
+    // Signing in again, say from another machine, adds a sign-in, not a row.
+    const tokens = [
+      await signInWith("traces:read"),
+      await signInWith("prompts:read prompts:write"),
+    ];
+
+    const callerFor = async (role: Role, userId?: string) => {
+      const id =
+        userId ??
+        (
+          await prisma.user.create({
+            data: { email: `oauth-${randomUUID()}@example.com` },
+          })
+        ).id;
+      if (!userId) {
+        await createOrgMembership(prisma, { orgId, userId: id, role });
+      }
+      const session = createSession({
+        user: { id },
+        organizations: [{ id: orgId, role, projects: [{ id: projectId }] }],
     it("refuses the consent once another Langfuse user is signed in", async () => {
       const { orgId } = await newMember();
       const consent = await openConsent(documentClient(), TRACES);
       const other = await prisma.user.create({
         data: { email: `oauth-${randomUUID()}@example.com` },
       });
+      return appRouter.createCaller({
+        ...createInnerTRPCContext({ session, headers: {} }),
       await createOrgMembership(prisma, {
         orgId,
         userId: other.id,
@@ -543,13 +573,9 @@ describe("OAuth authorization server", () => {
     expect((await admin.oauthConnections.list()).connections).toEqual([]);
     await expect(admin.oauthConnections.revoke(target)).rejects.toMatchObject({
       code: "NOT_FOUND",
-    });
-
-    await owner.oauthConnections.revoke(target);
-    for (const { access_token } of tokens) {
       );
-      expect(response.headers.get("location")).toBeNull();
-      return { status: response.status, body: await response.text() };
+      expect(location).toBeNull();
+      return { status, body };
     }
 
     it("lets a client sign in without registering, names its host, caps it at the MCP scopes and records it on approval", async () => {
