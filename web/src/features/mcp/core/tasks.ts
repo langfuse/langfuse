@@ -78,7 +78,6 @@ export interface McpTaskKind {
 
 /**
  * The tasks extension for one request, or none when no enabled feature has
- * task kinds. Its store checks this request's API key on every task request.
  */
 export function createMcpTasksExtension(
   context: ServerContext,
@@ -86,8 +85,6 @@ export function createMcpTasksExtension(
 ): TasksExtension | undefined {
   if (kinds.length === 0) return undefined;
   return new TasksExtension(new McpTaskKindStore(context, kinds), {
-    // Tasks are not bound to an SDK principal: API keys are not OAuth
-    // clients, and the store authorizes the key on every request instead.
     principal: () => undefined,
   });
 }
