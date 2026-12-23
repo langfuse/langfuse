@@ -1,10 +1,11 @@
 import { cn } from "@/src/utils/tailwind";
 import { PINCH_ZOOM_RATE } from "@/src/utils/panZoomGestures";
-import { type ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../.storybook/preview";
 import { TopicTreemapView } from "./TopicTreemapView";
 import { TopicGroupsMenu } from "./TopicGroupsMenu";
+import { type UseTopicTraces } from "./facet-topics";
 import {
   outcomeGroupsStory,
   resetTopicGroupView,
@@ -524,6 +525,132 @@ export const SelectGroup = meta.story({
     await expect(
       await canvas.findByRole("heading", { name: /^All topics/ }),
     ).toBeVisible();
+  },
+});
+
+/** Stands in for the page's trace peek: the banner slot sits above the view. */
+function GroupedTreemapWithPeek({
+  story = outcomeGroupsStory,
+  ...args
+}: ComponentProps<typeof TopicTreemapView> & {
+  story?: typeof outcomeGroupsStory;
+}) {
+  const [bannerSlot, setBannerSlot] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <div ref={setBannerSlot} />
+      <GroupedTreemap
+        {...args}
+        story={story}
+        peekHost={{ bannerSlot, widthTargetRef: () => undefined }}
+      />
+    </>
+  );
+}
+
+/** A topic row opens the topic's first trace; the banner over the peeked trace steps to the next one. */
+export const OpenTopicTrace = meta.story({
+  name: "(Test) A topic row opens the topic's first trace, and the banner steps to the next",
+  beforeEach: resetTopicGroupView,
+  args: { peekView: { ...defaultArgs.peekView, openPeek: fn() } },
+  // The peek is already on the topic's first trace, as after the row click.
+  parameters: {
+    nextjs: { router: { query: { peek: "interrupted-topic-0-trace-0" } } },
+  },
+  render: (args) => <GroupedTreemapWithPeek {...args} />,
+  play: async ({ canvas, args }) => {
+    const topic = await canvas.findByRole("button", {
+      name: "User stopped the generation",
+    });
+    await expect(
+      canvas.queryByRole("button", { name: "Next trace" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(topic);
+    await expect(topic).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() =>
+      expect(args.peekView.openPeek).toHaveBeenLastCalledWith(
+        "interrupted-topic-0-trace-0",
+      ),
+    );
+    await expect(canvas.getByText("1 of 48 traces")).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Previous trace" }),
+    ).toBeDisabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Next trace" }));
+    await expect(args.peekView.openPeek).toHaveBeenLastCalledWith(
+      "interrupted-topic-0-trace-1",
+    );
+  },
+});
+
+/** Traces arrive one per page, so the first "next" has to load its trace. */
+const onePerPageStory = {
+  ...outcomeGroupsStory,
+  useTraces: staticTopicTraces(outcomeGroupsStory.rows, 1),
+};
+
+/** A step past the loaded traces loads the next page and opens its trace. */
+export const StepPastLoadedTraces = meta.story({
+  name: "(Test) Next past the loaded traces loads the next page and opens its trace",
+  beforeEach: resetTopicGroupView,
+  args: { peekView: { ...defaultArgs.peekView, openPeek: fn() } },
+  parameters: {
+    nextjs: { router: { query: { peek: "interrupted-topic-0-trace-0" } } },
+  },
+  render: (args) => (
+    <GroupedTreemapWithPeek {...args} story={onePerPageStory} />
+  ),
+  play: async ({ canvas, args }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: "User stopped the generation",
+      }),
+    );
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Next trace" }),
+    );
+    await waitFor(() =>
+      expect(args.peekView.openPeek).toHaveBeenLastCalledWith(
+        "interrupted-topic-0-trace-1",
+      ),
+    );
+  },
+});
+
+/** Topic traces fail to load; every other list is empty. */
+const failingTopicTracesStory = {
+  ...outcomeGroupsStory,
+  useTraces: ((query) => ({
+    rows: [],
+    isLoading: false,
+    isLoadingMore: false,
+    error: query?.topicIds ? "Request failed" : null,
+    hasMore: false,
+    loadMore: () => undefined,
+  })) satisfies UseTopicTraces,
+};
+
+/** A picked topic whose traces fail to load shows the trace list with its error, not a silent topic list. */
+export const TopicTracesFail = meta.story({
+  name: "(Test) A picked topic whose traces fail to load shows the trace list",
+  beforeEach: resetTopicGroupView,
+  render: (args) => (
+    <GroupedTreemapWithPeek {...args} story={failingTopicTracesStory} />
+  ),
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: "User stopped the generation",
+      }),
+    );
+    await expect(
+      await canvas.findByRole("heading", {
+        name: /User stopped the generation/,
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("region", { name: "Topics" }),
+    ).not.toBeInTheDocument();
   },
 });
 

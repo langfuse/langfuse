@@ -334,6 +334,12 @@ function TopicsWorkspaceContent({
     true,
   );
   const [tracePanel, setTracePanel] = useState<HTMLElement | null>(null);
+  const [peekBannerSlot, setPeekBannerSlot] = useState<HTMLElement | null>(
+    null,
+  );
+  const [peekWidthTarget, setPeekWidthTarget] = useState<HTMLElement | null>(
+    null,
+  );
   const peekNavigation = usePeekNavigation({
     tableName: "topics-traces",
     isV4: true,
@@ -1098,7 +1104,14 @@ function TopicsWorkspaceContent({
                     {...peekNavigation}
                     itemType="TRACE"
                     projectId={projectId}
-                    defaultWidthTarget={tracePanel}
+                    banner={
+                      <div ref={setPeekBannerSlot} className="shrink-0" />
+                    }
+                    // A click on another topic swaps the trace instead of closing the peek first.
+                    peekEventOptions={{
+                      ignoredSelectors: ["[data-topic-peek-source]"],
+                    }}
+                    defaultWidthTarget={peekWidthTarget ?? tracePanel}
                     // v2 drops widths saved before the peek matched the list, so it opens beside the map.
                     widthStorageKey="topicsPeekViewWidthFraction-v2"
                   />
@@ -1154,6 +1167,10 @@ function TopicsWorkspaceContent({
                               !shownResults.error,
                           }}
                           tracePanelRef={setTracePanel}
+                          peekHost={{
+                            bannerSlot: peekBannerSlot,
+                            widthTargetRef: setPeekWidthTarget,
+                          }}
                           // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
                           // Ungrouped from the groups menu, the menu's Unassigned row still decides. The Sankey follows the toolbar switch.
                           showUnassigned={

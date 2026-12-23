@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useRouter } from "next/router";
 import { useMediaQuery } from "react-responsive";
 import { type DataTablePeekViewProps } from "@/src/components/table/peek";
 import { TopicsEmptyState } from "./TopicsEmptyState";
 import {
   type Facet,
+  type TopicPeekHost,
   type TopicTracingTarget,
   type TopicTraceQuery,
   type UseTopicTraces,
@@ -21,6 +24,7 @@ import {
   topicGroup,
   type TopicGroupControls,
 } from "./topic-groups";
+import { TopicTraceBanner } from "./TopicTraceBanner";
 import { TopicTraceList } from "./TopicTraceList";
 import { TopicsSplit } from "./TopicsSplit";
 import { facetLabelColors } from "./topic-status-badges";
@@ -31,6 +35,8 @@ type TopicTreemapViewProps = {
   projectId: string;
   facet: Facet;
   peekView: DataTablePeekViewProps;
+  /** The page's trace peek; with it, a picked topic's traces open under a banner that steps through them. */
+  peekHost?: TopicPeekHost;
   /** Treemap left, traces right on wide screens. */
   sideBySide?: boolean;
   /** Applied to the trace list only when side by side, so the peek matches its width. */
@@ -46,6 +52,7 @@ export function TopicTreemapView({
   projectId,
   facet,
   peekView,
+  peekHost,
   sideBySide = false,
   tracePanelRef,
   useTraces,
@@ -79,25 +86,33 @@ export function TopicTreemapView({
           ...(unassigned ? [unassigned] : []),
         ]
       : flatTopics;
-  // A picked tile lists its traces; picking it again clears it.
   const selected = topics.find((topic) => topic.id === selectedTopicId);
   const selectedGroup = topicGroup(groups, selected?.id);
-  // Unassigned belongs to no group, so picking it shows none selected.
-  const openGroup =
-    selected?.id === UNASSIGNED_TOPIC_ID
-      ? undefined
-      : groups.find((group) => group.id === openGroupId);
-  // No tile picked, a grouped map lists topics: the selected group's, or every group's.
-  const listsTopics = groups.length > 0 && !selected;
+  // Unassigned belongs to no group, so picking it shows none selected and lists its traces.
+  const unassignedPicked = selected?.id === UNASSIGNED_TOPIC_ID;
+  const openGroup = unassignedPicked
+    ? undefined
+    : groups.find((group) => group.id === openGroupId);
+  // A grouped map lists topics: the selected group's, or every group's.
+  const listsTopics = groups.length > 0 && !unassignedPicked;
   const listedTopics =
     openGroup?.topics ?? groups.flatMap((group) => group.topics);
   const traces = useTraces(listQuery());
+  // A picked topic with no traces loaded and an error shows the trace list, which reports it.
+  const tracesFailed =
+    selected !== undefined && traces.error !== null && traces.rows.length === 0;
+  const showsTopicList = listsTopics && !tracesFailed;
   function listQuery(): TopicTraceQuery | null {
     if (selected) return topicQuery(selected.id);
     if (listsTopics) return null;
     return showUnassigned ? {} : { assigned: true };
   }
   const isWide = useMediaQuery({ query: "(min-width: 1024px)" });
+  // A picked topic of a grouped map opens its first trace in the peek, once its traces arrive.
+  const awaitedTopicId = useRef<string | null>(null);
+  // A step past the loaded traces opens its trace once the next page arrives.
+  const awaitedStep = useRef<{ index: number; from: string } | null>(null);
+  // A picked tile of a flat map, or Unassigned, lists its traces; picking it again clears it.
   function selectTopic(topicId: string) {
     if (topicId !== selectedTopicId)
       capture("topics:topic_selected", {
@@ -105,9 +120,62 @@ export function TopicTreemapView({
         surface: "tile",
         isUnassigned: topicId === UNASSIGNED_TOPIC_ID,
       });
+    awaitedTopicId.current = null;
+    awaitedStep.current = null;
     setPick(topicId === selectedTopicId ? null : { topicId, openGroupId });
   }
+  // The traces come from the injected hook, so the peek follows their arrival.
+  const { openPeek } = peekView;
+  const firstTraceId = traces.rows[0]?.traceId;
+  const firstTraceTopicId = traces.rows[0]?.topicId;
+  useEffect(() => {
+    if (!firstTraceId || !awaitedTopicId.current) return;
+    if (firstTraceTopicId !== awaitedTopicId.current) return;
+    awaitedTopicId.current = null;
+    openPeek?.(firstTraceId);
+  }, [firstTraceId, firstTraceTopicId, openPeek]);
+  function openTopic(topicId: string, surface: "tile" | "row") {
+    if (topicId === selected?.id && firstTraceTopicId === topicId) {
+      awaitedStep.current = null;
+      if (firstTraceId) openPeek?.(firstTraceId);
+      return;
+    }
+    awaitedTopicId.current = topicId;
+    awaitedStep.current = null;
+    capture("topics:topic_selected", {
+      view: "treemap",
+      surface,
+      isUnassigned: false,
+    });
+    setPick({ topicId, openGroupId });
+  }
+  // The banner steps through the picked topic's loaded traces while one of them is peeked.
+  const peekId = useRouter().query.peek;
+  const peekIndex = selected
+    ? traces.rows.findIndex((row) => row.traceId === peekId)
+    : -1;
+  const { rows } = traces;
+  useEffect(() => {
+    const step = awaitedStep.current;
+    const row = step ? rows[step.index] : undefined;
+    if (!step || !row) return;
+    awaitedStep.current = null;
+    // Only while the trace the step started from is still open.
+    if (peekId === step.from) openPeek?.(row.traceId);
+  }, [rows, peekId, openPeek]);
+  function stepTo(index: number) {
+    const row = traces.rows[index];
+    // The next page loads two steps before the end, so "next" rarely runs out; past the end it loads first.
+    if (index >= traces.rows.length - 2 && traces.hasMore) traces.loadMore();
+    awaitedStep.current =
+      !row && traces.hasMore && typeof peekId === "string"
+        ? { index, from: peekId }
+        : null;
+    if (row) openPeek?.(row.traceId);
+  }
   function selectGroup(groupId: string | null) {
+    awaitedTopicId.current = null;
+    awaitedStep.current = null;
     setPick(null);
     groupControls?.openGroup(groupId === openGroup?.id ? null : groupId);
   }
@@ -116,99 +184,126 @@ export function TopicTreemapView({
     return <TopicsEmptyState />;
   }
   return (
-    <TopicsSplit
-      id="topics-treemap-split"
-      orientation={horizontal ? "horizontal" : "vertical"}
-      defaultTopicsSize={horizontal ? "60%" : "50%"}
-      topics={
-        groupControls && groups.length > 0 ? (
-          <TopicGroupTreemap
-            total={total}
-            groups={groups}
-            unassigned={unassigned}
-            controls={{
-              ...groupControls,
-              openGroupId: openGroup?.id ?? null,
-              openGroup: selectGroup,
-            }}
-            selectedTopicId={selected?.id ?? null}
-            onSelectTopic={selectTopic}
-          />
-        ) : (
-          <TopicTreemap
-            total={total}
-            topics={topics}
-            selectedTopicId={selected?.id ?? null}
-            onSelectTopic={selectTopic}
-          />
-        )
-      }
-      traces={
-        listsTopics ? (
-          <section
-            aria-label="Topics"
-            ref={horizontal ? tracePanelRef : undefined}
-            className="flex min-h-0 min-w-0 flex-1 flex-col"
-          >
-            <h3 className="flex min-w-0 shrink-0 items-baseline gap-2 px-4 pt-4 pb-2">
-              <span
-                className="min-w-0 truncate text-lg font-bold"
-                title={openGroup?.name}
-              >
-                {openGroup?.name ?? "All topics"}
-              </span>
-              <span className="text-muted-foreground relative -top-px shrink-0 font-mono text-xs whitespace-nowrap">
-                {topicCountLabel(listedTopics.length)}
-                <MetaDot />
-                {listedTopics
-                  .reduce((sum, topic) => sum + topic.count, 0)
-                  .toLocaleString()}{" "}
-                traces
-              </span>
-            </h3>
-            <TopicGroupTopicsTable
-              label={openGroup ? `Topics in ${openGroup.name}` : "All topics"}
-              topics={listedTopics}
-              groupOf={(topicId) => topicGroup(groups, topicId)}
-              showGroup={!openGroup}
-            />
-          </section>
-        ) : (
-          <TopicTraceList
-            key={selected?.id ?? "all"}
-            rowHeightKey="topicTracesTreemap"
-            projectId={projectId}
-            title={selected?.name ?? "All traces"}
-            description={
-              !selected || selected.id === UNASSIGNED_TOPIC_ID
-                ? undefined
-                : selected.description
-            }
-            swatchColor={selected?.color}
-            titleBadge={
-              selectedGroup && {
-                text: selectedGroup.name,
-                color: selectedGroup.badgeColor,
+    <>
+      {selected && showsTopicList && peekHost && (
+        // The peek opens as wide as this: 60% of the window, so the map and the topic list stay in view beside the trace.
+        <div
+          ref={peekHost.widthTargetRef}
+          aria-hidden
+          className="top-banner-offset pointer-events-none invisible fixed right-0 h-0 w-[60vw]"
+        />
+      )}
+      {selected &&
+        peekIndex >= 0 &&
+        peekHost?.bannerSlot &&
+        createPortal(
+          <TopicTraceBanner
+            topicName={selected.name}
+            topicColor={unassignedPicked ? undefined : selected.color}
+            groupName={selectedGroup?.name}
+            total={selected.count}
+            index={peekIndex}
+            loaded={traces.rows.length}
+            hasMore={traces.hasMore}
+            isLoadingMore={traces.isLoadingMore}
+            onStep={stepTo}
+          />,
+          peekHost.bannerSlot,
+        )}
+      <TopicsSplit
+        id="topics-treemap-split"
+        orientation={horizontal ? "horizontal" : "vertical"}
+        defaultTopicsSize={horizontal ? "60%" : "50%"}
+        topics={
+          groupControls && groups.length > 0 ? (
+            <TopicGroupTreemap
+              total={total}
+              groups={groups}
+              unassigned={unassigned}
+              controls={{
+                ...groupControls,
+                openGroupId: openGroup?.id ?? null,
+                openGroup: selectGroup,
+              }}
+              selectedTopicId={selected?.id ?? null}
+              onSelectTopic={(topicId) =>
+                topicId === UNASSIGNED_TOPIC_ID
+                  ? selectTopic(topicId)
+                  : openTopic(topicId, "tile")
               }
-            }
-            traces={traces}
-            totalCount={selected?.count ?? facet.counts.total}
-            shareOf={selected ? total : undefined}
-            tracingTopic={treemapTracingTarget(
-              facet,
-              selected?.id,
-              showUnassigned,
-            )}
-            topicColors={
-              new Map(topics.map((topic) => [topic.id, topic.color]))
-            }
-            labelColors={facetLabelColors(facet, groups)}
-            peekView={peekView}
-            tracePanelRef={horizontal ? tracePanelRef : undefined}
-          />
-        )
-      }
-    />
+            />
+          ) : (
+            <TopicTreemap
+              total={total}
+              topics={topics}
+              selectedTopicId={selected?.id ?? null}
+              onSelectTopic={selectTopic}
+            />
+          )
+        }
+        traces={
+          showsTopicList ? (
+            <section
+              aria-label="Topics"
+              ref={horizontal ? tracePanelRef : undefined}
+              className="flex min-h-0 min-w-0 flex-1 flex-col"
+            >
+              <h3 className="flex min-w-0 shrink-0 items-baseline gap-2 px-4 pt-4 pb-2">
+                <span
+                  className="min-w-0 truncate text-lg font-bold"
+                  title={openGroup?.name}
+                >
+                  {openGroup?.name ?? "All topics"}
+                </span>
+                <span className="text-muted-foreground relative -top-px shrink-0 font-mono text-xs whitespace-nowrap">
+                  {topicCountLabel(listedTopics.length)}
+                  <MetaDot />
+                  {listedTopics
+                    .reduce((sum, topic) => sum + topic.count, 0)
+                    .toLocaleString()}{" "}
+                  traces
+                </span>
+              </h3>
+              <TopicGroupTopicsTable
+                label={openGroup ? `Topics in ${openGroup.name}` : "All topics"}
+                topics={listedTopics}
+                groupOf={(topicId) => topicGroup(groups, topicId)}
+                showGroup={!openGroup}
+                selectedTopicId={selected?.id ?? null}
+                onSelectTopic={(topicId) => openTopic(topicId, "row")}
+              />
+            </section>
+          ) : (
+            <TopicTraceList
+              key={selected?.id ?? "all"}
+              rowHeightKey="topicTracesTreemap"
+              projectId={projectId}
+              title={selected?.name ?? "All traces"}
+              description={
+                !selected || selected.id === UNASSIGNED_TOPIC_ID
+                  ? undefined
+                  : selected.description
+              }
+              swatchColor={selected?.color}
+              traces={traces}
+              totalCount={selected?.count ?? facet.counts.total}
+              shareOf={selected ? total : undefined}
+              tracingTopic={treemapTracingTarget(
+                facet,
+                selected?.id,
+                showUnassigned,
+              )}
+              topicColors={
+                new Map(topics.map((topic) => [topic.id, topic.color]))
+              }
+              labelColors={facetLabelColors(facet, groups)}
+              peekView={peekView}
+              tracePanelRef={horizontal ? tracePanelRef : undefined}
+            />
+          )
+        }
+      />
+    </>
   );
 }
 
