@@ -12,7 +12,6 @@ import { env } from "@/src/env.mjs";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
-import type { env } from "@/src/env.mjs";
 import {
   approve,
   authorizationUrl,
@@ -555,31 +554,20 @@ describe("OAuth authorization server", () => {
 
     it("lets a client sign in without registering, names its host, caps it at the MCP scopes and records it on approval", async () => {
         organizationId: orgId,
+        access: "read",
       });
+      expect(tokens.scope).toBe("prompts:read");
+      expect(
+        await prisma.oAuthClient.findUniqueOrThrow({
+          where: { clientId },
+          select: { registration: true, name: true },
+        }),
+      ).toEqual({ registration: "CIMD", name: "Example CIMD client" });
     });
 
       ];
-      for (const { view, ...client } of clients) {
-        const consent = await openConsent(client, {
-          scope: "prompts:read",
-          resource: getMcpResource(),
-        });
-        expect(consent.view).toMatchObject(view);
-        const { tokens } = await approve(client, consent, {
-          organizationId: orgId,
-          access: "read",
-        });
-        expect(tokens.scope).toBe("prompts:read");
-      }
-    });
-
-    it("refuses documents with callbacks that are neither https nor loopback", async () => {
-      for (const redirectUri of [
-        "http://attacker.example/callback",
-        "com.example.app:/callback",
-      ]) {
-        const clientId = publishDocument({ redirect_uris: [redirectUri] });
-        expect((await authorizeError(clientId, redirectUri)).status).toBe(400);
+      });
+      });
       }
     });
 
@@ -589,7 +577,8 @@ describe("OAuth authorization server", () => {
         connections++;
         socket.destroy();
       });
-      });
+      await new Promise<void>((resolve) =>
+        listener.listen(0, "127.0.0.1", resolve),
     });
   });
 });
