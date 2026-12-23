@@ -35,13 +35,15 @@ use crate::{
     correlation::{GenerationIds, RequestCorrelation, UpstreamTarget},
     cpu::{CpuClass, CpuJob},
     observability::{RequestObservation, Wait},
-    resolution::{ModelPricing, ProviderConnection, ResolvedRequestContext, TargetRequestConfig},
+    resolution::{
+        ModelPricing, Provider, ProviderConnection, ResolvedRequestContext, TargetRequestConfig,
+    },
     transport,
 };
 
 /// Same per-member parse budget `capture` uses so adversarial JSON in
-/// `client_metadata` cannot allocate unbounded `Value` trees outside admission.
-const MAX_CLIENT_METADATA_BYTES: usize = 64 * 1024;
+/// caller metadata cannot allocate unbounded `Value` trees outside admission.
+pub(super) const MAX_CLIENT_METADATA_BYTES: usize = 64 * 1024;
 /// Base backoff for the first same-target retry (`250ms`, `500ms`, `1000ms`).
 const RETRY_BASE_DELAY_MS: u64 = 250;
 /// Short cap for both exponential backoff and `Retry-After` waits so retries do
@@ -383,7 +385,7 @@ impl ForwardAttempts {
     }
 
     /// Computes zero-copy chunked parameter edits once per candidate on the CPU
-    /// pool when `request_config` has parameter edits, so large bodies stay off
+    /// pool when the target needs parameter edits, so large bodies stay off
     /// async workers, untouched members (`messages`, `input`) stay zero-copy
     /// (~1x memory), and same-target retries reuse the result.
     async fn prepare_edited_body(
@@ -395,24 +397,34 @@ impl ForwardAttempts {
         if !self.route.supports_param_edits() {
             return Ok(None);
         }
-        let Some(config) = request_config.filter(|config| config.has_param_edits()) else {
+        let mut edits = request_config
+            .map(request_params::ParamEdits::from_config)
+            .unwrap_or_default();
+        let is_bedrock_messages = matches!(self.route, Route::AnthropicMessages)
+            && connection.provider() == Provider::Bedrock;
+        if edits.is_empty() && !is_bedrock_messages {
             return Ok(None);
-        };
+        }
         let base_body = self.body.base.clone();
         let body_len = base_body.len();
         let provider_model = connection.provider_model().to_owned();
-        let edits = request_params::ParamEdits::from_config(config);
-        let edited = self
-            .cpu
+        self.cpu
             .run(
                 CpuJob::ParseRequest,
                 CpuClass::for_context(context),
                 body_len,
-                move || request_params::apply_param_edits(&base_body, &provider_model, &edits),
+                move || {
+                    if is_bedrock_messages {
+                        edits.drop_json_user_id(&base_body);
+                    }
+                    if edits.is_empty() {
+                        return Ok(None);
+                    }
+                    request_params::apply_param_edits(&base_body, &provider_model, &edits).map(Some)
+                },
             )
             .await
-            .ok_or(ProviderError::Configuration)??;
-        Ok(Some(edited))
+            .ok_or(ProviderError::Configuration)?
     }
 
     fn build_request(

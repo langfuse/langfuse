@@ -2135,6 +2135,56 @@ async fn virtual_model_config_applies_header_overrides_before_bedrock_sigv4() {
 }
 
 #[tokio::test]
+async fn bedrock_messages_drop_only_a_json_user_id_and_fallbacks_keep_the_original() {
+    const CLAUDE_CODE: &str = r#"{ "model": "route:coding", "metadata": {"user_id":"{\"device_id\":\"d-1\",\"session_id\":\"s-1\"}"}, "messages": [] }"#;
+    const PLAIN: &str =
+        r#"{ "model": "route:coding", "metadata": {"user_id":"user-123"}, "messages": [] }"#;
+
+    let mut bedrock_step = anthropic_step("c1", "bedrock-claude", None);
+    let connection = &mut bedrock_step["targets"][0]["connection"];
+    connection["provider"] = json!("bedrock");
+    connection["base_url"] = json!("https://bedrock-runtime.us-east-1.amazonaws.com/anthropic/v1");
+    let steps = json!([bedrock_step, anthropic_step("c2", "anthropic-claude", None)]);
+
+    for (request, bedrock_body) in [
+        (
+            CLAUDE_CODE,
+            r#"{"model":"bedrock-claude","messages":[]}"#.to_owned(),
+        ),
+        (PLAIN, PLAIN.replace("route:coding", "bedrock-claude")),
+    ] {
+        let (sent, mut received) = tokio::sync::mpsc::channel(2);
+        let upstream = FakeServer::start(move |req| {
+            let sent = sent.clone();
+            async move {
+                sent.send(to_bytes(req.into_body(), 8192).await.unwrap())
+                    .await
+                    .unwrap();
+                Response::builder()
+                    .status(StatusCode::TOO_MANY_REQUESTS)
+                    .body(Body::empty())
+                    .unwrap()
+            }
+        })
+        .await;
+        forward_vm(
+            &provider(&upstream),
+            Route::AnthropicMessages,
+            steps.clone(),
+            request.as_bytes(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(received.recv().await.unwrap(), bedrock_body);
+        assert_eq!(
+            received.recv().await.unwrap(),
+            request.replace("route:coding", "anthropic-claude")
+        );
+    }
+}
+
+#[tokio::test]
 async fn virtual_model_config_retries_transient_statuses_and_clamps_timeouts() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
