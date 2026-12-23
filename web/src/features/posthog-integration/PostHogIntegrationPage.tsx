@@ -4,7 +4,7 @@ import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { PostHogStatusSection } from "@/src/features/posthog-integration/components/PostHogStatusSection";
+import { AnalyticsExportStatusSection } from "@/src/features/analytics-integrations/components/AnalyticsExportStatusSection";
 import {
   PostHogIntegrationForm,
   type PostHogIntegrationFormValues,
@@ -177,7 +177,7 @@ export default function PostHogIntegrationPage() {
         </>
       )}
       {state.data?.config && (
-        <PostHogStatusSection config={state.data.config} />
+        <AnalyticsExportStatusSection config={state.data.config} />
       )}
     </ContainerPage>
   );

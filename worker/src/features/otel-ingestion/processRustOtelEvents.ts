@@ -28,6 +28,7 @@ import {
   redis,
   SkillCacheService,
   traceException,
+  uploadMediaForTrace,
   type EventRecordInsertType,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
@@ -35,7 +36,7 @@ import { resolveSkillReferences } from "../../services/IngestionService/skillRef
 import { env, v4WritesToLegacyTables } from "../../env";
 import { fetchEvalRules, type EvalRules } from "../evaluation/fetchEvalRules";
 import { encodeOtelLookups, type OtelLookupResult } from "./encodeOtelLookups";
-import type { RustOtelWrites } from "./otelWrites";
+import { ClickhouseWriter, TableName } from "../../services/ClickhouseWriter";
 import {
   createEvalSchedulerDeps,
   scheduleEvals,
@@ -58,76 +59,36 @@ type EvalRuleResolution = {
 };
 
 type FinalizedEvent = FinalizedOtelBatch["events"][number];
-/**
- * Processes a native OTEL batch through service lookups, native completion,
- * evaluation scheduling, and the event write. Code in this file reaches
- * storage, queues and the events table only through `writes`.
- */
+
 export async function processRustOtelEvents(params: {
   batch: EarlyOtelBatch;
   context: OtelProcessingContext;
-  writes: RustOtelWrites;
 }): Promise<OtelMediaPresence> {
-  const { batch, context, writes } = params;
+  const { batch, context } = params;
   const { projectId } = context;
   const samplingRate = isEventsDispatchEnabled()
     ? resolveTraceDispatchSamplingRate(projectId)
     : Promise.resolve(0);
-  const finishProcess = startShadowStage(context.shadowTimings, "process");
   const prepared = await batch.process(context);
-  finishProcess?.();
   const processing = prepared.batch;
   try {
-    const finishServices = startShadowStage(context.shadowTimings, "services");
     const [mediaResults, lookups, rules] = await waitForServiceWork([
-      uploadRequestedMedia(
-        batch,
-        processing,
-        prepared.mediaRequests,
-        context,
-        writes,
-      ),
+      uploadRequestedMedia(batch, processing, prepared.mediaRequests, context),
       resolveLookups(prepared.lookupRequests, context),
       fetchSampledEvalRules(projectId, prepared.traceIds, samplingRate),
     ] as const);
-    finishServices?.();
     const finalized = await completeOrFinalizeBatch(
       processing,
       mediaResults,
       lookups,
       rules,
       projectId,
-      writes,
-      context.shadowTimings,
     );
-    await writeRecordsAndScheduleEvals(
-      processing,
-      finalized,
-      rules,
-      context,
-      writes,
-    );
+    await writeRecordsAndScheduleEvals(processing, finalized, rules, context);
     return prepared.mediaRequests.length > 0 ? "present" : "absent";
   } finally {
     await processing.dispose();
   }
-}
-
-function startShadowStage(
-  enabled: boolean | undefined,
-  stage: "process" | "services" | "lookups" | "complete",
-) {
-  if (!enabled) return;
-  const start = performance.now();
-  return () =>
-    recordDistribution(
-      "langfuse.ingestion.otel.stage_duration_ms",
-      performance.now() - start,
-      {
-        stage,
-        scope: "worker",
-      },
-    );
 }
 
 function fetchSampledEvalRules(
@@ -175,8 +136,6 @@ async function completeOrFinalizeBatch(
   lookups: OtelLookupResult[],
   { evalConfigs, sampledTraceIds }: EvalRuleResolution,
   projectId: string,
-  writes: RustOtelWrites,
-  shadowTimings?: boolean,
 ): Promise<FinalizedOtelBatch> {
   const overflowLimitBytes =
     env.LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED === "true"
@@ -191,7 +150,6 @@ async function completeOrFinalizeBatch(
   const traceActivityIds =
     sampledTraceIds.length > 0 ? sampledTraceIds : undefined;
   const encodedLookups = encodeOtelLookups(lookups);
-  const finishComplete = startShadowStage(shadowTimings, "complete");
   const completion = await processing.complete(
     mediaResults,
     encodedLookups,
@@ -199,7 +157,6 @@ async function completeOrFinalizeBatch(
     evaluationFilterColumns,
     traceActivityIds,
   );
-  finishComplete?.();
   if (completion.finalized) {
     return completion.finalized;
   }
@@ -208,7 +165,6 @@ async function completeOrFinalizeBatch(
     processing,
     completion.overflowRequests,
     projectId,
-    writes,
   );
   return processing.finalize(
     overflowResults,
@@ -221,7 +177,6 @@ async function uploadOverflowFields(
   processing: RustOtelBatch,
   requests: OtelOverflowRequest[],
   projectId: string,
-  writes: RustOtelWrites,
 ): Promise<OtelMediaResolution[]> {
   const overflowResults = new Array<OtelMediaResolution>(requests.length);
   // Fields from several observations can upload concurrently. Time each
@@ -245,7 +200,7 @@ async function uploadOverflowFields(
       const sha256Hash = request.sha256Hash;
       if (!sha256Hash) throw new Error("missing overflow media digest");
       const result = await otelMediaUploads.run(request.byteLength, async () =>
-        writes.uploadMedia({
+        uploadMediaForTrace({
           projectId,
           traceId: request.traceId,
           observationId: request.observationId,
@@ -359,12 +314,11 @@ async function writeRecordsAndScheduleEvals(
     evalConfigs,
   }: EvalRuleResolution,
   { projectId, fileKey }: OtelProcessingContext,
-  writes: RustOtelWrites,
 ): Promise<void> {
   const needsScheduler =
     evalConfigs.observationRules.length > 0 || sampledTraceIds.length > 0;
   const schedulerDeps = needsScheduler
-    ? createEvalSchedulerDeps(projectId, evalConfigs, writes.evalWrites())
+    ? createEvalSchedulerDeps(projectId, evalConfigs)
     : null;
   const filterRows = schedulerDeps
     ? parseEvaluationFilterRows(evaluationFilterRows)
@@ -398,7 +352,10 @@ async function writeRecordsAndScheduleEvals(
         : undefined;
 
       try {
-        writes.writeEvent(record);
+        ClickhouseWriter.getNativeInstance().addToQueue(
+          TableName.EventsFull,
+          record.event,
+        );
         if (
           traceActivity &&
           matchedRuleIds !== undefined &&
@@ -431,7 +388,6 @@ async function uploadRequestedMedia(
   processing: RustOtelBatch,
   mediaRequests: OtelMediaRequest[],
   { projectId, fileKey }: OtelProcessingContext,
-  writes: RustOtelWrites,
 ): Promise<OtelMediaResolution[]> {
   const mediaResults = new Array<OtelMediaResolution>(mediaRequests.length);
   const mediaStartedAt = Date.now();
@@ -464,7 +420,6 @@ async function uploadRequestedMedia(
         observationId: request.observationId,
         field,
         loadBody: () => processing.mediaBody(request.mediaIndex),
-        writes,
       });
       mediaBytesProcessed += result.byteLength;
       reference = request.reference.replace(
@@ -508,9 +463,8 @@ async function uploadRequestedMedia(
 
 async function resolveLookups(
   lookupRequests: OtelLookupRequest[],
-  { projectId, fileKey, shadowTimings }: OtelProcessingContext,
+  { projectId, fileKey }: OtelProcessingContext,
 ): Promise<OtelLookupResult[]> {
-  const finishLookups = startShadowStage(shadowTimings, "lookups");
   const prompts = new PromptService(prisma, redis);
   const skills = new SkillCacheService(prisma, redis);
   const lookups: OtelLookupResult[] = [];
@@ -570,6 +524,5 @@ async function resolveLookups(
       )),
     );
   }
-  finishLookups?.();
   return lookups;
 }

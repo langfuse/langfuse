@@ -296,7 +296,6 @@ const SENTIMENT: [string, number, ((subject: string) => string)[]][] = [
     0.2,
     [(s) => `Praise for ${s}`, (s) => `Thanks after fixed ${s}`],
   ],
-  ["Mixed", 0.1, [(s) => `Mixed feelings about ${s}`]],
   [
     "Neutral",
     0.4,
@@ -477,7 +476,7 @@ export const topicsGroupsScenario: ScenarioDefinition = {
     for (const [index, facet] of FACETS.entries()) {
       if (facet.kind !== "label") continue;
       const settings = {
-        clustering: { mode: "per_label", excludedLabels: [] },
+        clustering: { mode: "per_label" },
         display: { hiddenLabels: facet.hiddenLabels },
       };
       await prisma.facetEvaluatorOutputConfig.upsert({

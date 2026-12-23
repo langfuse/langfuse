@@ -1,7 +1,6 @@
 import {
   EvalTargetObject,
   eventsTableCols,
-  TopicsTargetObject,
   validateEvaluatorFiltersForTarget,
   type FilterState,
 } from "@langfuse/shared";
@@ -26,12 +25,17 @@ const SCORE_COLUMNS = new Set([
   "trace_score_booleans",
 ]);
 
+const testSampleByTarget = {
+  [EvalTargetObject.EVENT]: "observation",
+  [EvalTargetObject.TRACE_TRANSCRIPT]: "trace",
+  [EvalTargetObject.SESSION_TRANSCRIPT]: "session",
+} as const;
+
 function unsupportedFilterReason(
   filter: FilterState[number],
-  targetObject: typeof EvalTargetObject.EVENT | typeof TopicsTargetObject,
+  targetObject: keyof typeof testSampleByTarget,
 ) {
-  const sample = targetObject === TopicsTargetObject ? "trace" : "observation";
-  const suffix = `This filter will only be used to select a test ${sample}.`;
+  const suffix = `This filter will only be used to select a test ${testSampleByTarget[targetObject]}.`;
   if (MEASURE_COLUMNS.has(filter.column)) {
     return `Evaluation rules can't filter by latency, cost, or tokens at the moment. ${suffix}`;
   }
@@ -46,9 +50,7 @@ function unsupportedFilterReason(
 
 export function classifySampleFiltersForRule(
   filter: FilterState,
-  targetObject:
-    | typeof EvalTargetObject.EVENT
-    | typeof TopicsTargetObject = EvalTargetObject.EVENT,
+  targetObject: keyof typeof testSampleByTarget = EvalTargetObject.EVENT,
 ) {
   const validation = validateEvaluatorFiltersForTarget({
     targetObject,

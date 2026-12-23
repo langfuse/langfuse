@@ -14,7 +14,10 @@ import { type JudgeModel } from "@/src/features/evals/v2/judgeModel";
 import {
   TOPICS_MAX_EMBEDDING_DIMENSIONS,
   TOPICS_MIN_EMBEDDING_DIMENSIONS,
+  type TopicsModelSettings,
 } from "@langfuse/shared/topics";
+import { ManagedTopicModels } from "./ManagedTopicModels";
+import { topicModelsReady } from "./topic-setup-flow";
 import { samplingLabel } from "./topic-maps";
 
 type TopicsProcessingRule = {
@@ -68,6 +71,7 @@ type ConfigureTopicsDraft = {
 };
 
 type ConfigureTopicsDialogProps = {
+  managedModels?: TopicsModelSettings;
   providerGroups: Array<[string, string[]]>;
   embeddingProviderGroups?: Array<[string, string[]]>;
   draft: ConfigureTopicsDraft;
@@ -120,6 +124,7 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
   const {
     closeDialog,
     draft,
+    managedModels,
     canWrite = true,
     onConfigureProviders,
     onSave,
@@ -165,14 +170,15 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
     processingEnabled !== processingControl.enabled &&
     activeRules.length > 0;
   const confirmCopy = processingConfirmCopy(!processingEnabled, activeRules);
-  const modelsReady = Boolean(summary && embedding && clustering);
+  const selected = { summary, embedding, clustering };
+  const modelsReady = topicModelsReady(managedModels ?? selected);
+  const missingManagedModels = Boolean(managedModels && !modelsReady);
   const testsReady =
     !slotChecks ||
     (["summary", "embedding", "clustering"] as const).every(
       (slot) => slotChecks[slot]?.status === "ok",
     );
   const modelsPass = modelsReady && testsReady;
-  const selected = { summary, embedding, clustering };
   // With automatic processing off the server tests only changed slots.
   const changedSlotsPass = (["summary", "embedding", "clustering"] as const)
     .filter(
@@ -190,11 +196,14 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
     embedding !== null &&
     (embedding.model !== lockedEmbedding.model ||
       Number(dimensions) !== Number(draft.embeddingDimensions));
+  const localModelsValid = processingEnabled ? modelsPass : changedSlotsPass;
   const canSave =
     canWrite &&
     !saving &&
     !leavesLockedEmbedding &&
-    (processingEnabled ? modelsPass : changedSlotsPass);
+    (managedModels
+      ? modelsReady || (processingControl?.enabled && !processingEnabled)
+      : localModelsValid);
   const commitSlot = (
     slot: "summary" | "embedding" | "clustering",
     model: JudgeModel,
@@ -256,6 +265,7 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
             className="flex min-h-0 flex-1 flex-col"
             onSubmit={(event) => {
               event.preventDefault();
+              if (!canSave) return;
               if (confirmProcessing) openConfirm();
               else submit().catch(() => undefined);
             }}
@@ -271,6 +281,7 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
                   rules={draftRules}
                   canWrite={canWrite}
                   modelsReady={modelsReady}
+                  missingManagedModels={missingManagedModels}
                   onEnabledChange={(enabled) =>
                     setProcessingOverride(
                       enabled === processingControl.enabled ? null : enabled,
@@ -286,63 +297,69 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
                   shortLabel={paused.shortLabel}
                   pausedAgo={paused.pausedAgo}
                   message={paused.message}
-                  onConfigureProviders={onConfigureProviders}
+                  onConfigureProviders={
+                    managedModels ? undefined : onConfigureProviders
+                  }
                 />
               ) : null}
-              <SettingsSection
-                title="Models"
-                description="The connections and models used for summaries, embeddings, and clustering."
-              >
-                <ModelSlot
-                  name="summary"
-                  model={summary}
-                  disabled={!canWrite}
-                  check={slotChecks?.summary}
-                  connectionMissing={paused !== null}
-                  providerGroups={providerGroups}
-                  onConfigureProviders={onConfigureProviders}
-                  onSelect={(model) => {
-                    setSummary(model);
-                    commitSlot("summary", model);
-                  }}
-                />
-                <ModelSlot
-                  name="embedding"
-                  model={embedding}
-                  disabled={!canWrite}
-                  check={slotChecks?.embedding}
-                  dimensions={dimensions}
-                  onDimensionsChange={(value) => {
-                    setDimensions(value);
-                    if (embedding) commitSlot("embedding", embedding, value);
-                  }}
-                  providerGroups={embeddingProviderGroups}
-                  onConfigureProviders={onConfigureProviders}
-                  onSelect={(model) => {
-                    setEmbedding(model);
-                    commitSlot("embedding", model);
-                  }}
+              {managedModels ? (
+                <ManagedTopicModels models={managedModels} />
+              ) : (
+                <SettingsSection
+                  title="Models"
+                  description="The connections and models used for summaries, embeddings, and clustering."
                 >
-                  {lockedEmbedding && leavesLockedEmbedding ? (
-                    <EmbeddingLockedWarning
-                      model={lockedEmbedding.model}
-                      dimensions={draft.embeddingDimensions}
-                    />
-                  ) : null}
-                </ModelSlot>
-                <ModelSlot
-                  name="clustering"
-                  model={clustering}
-                  disabled={!canWrite}
-                  check={slotChecks?.clustering}
-                  providerGroups={providerGroups}
-                  onConfigureProviders={onConfigureProviders}
-                  onSelect={(model) => {
-                    setClustering(model);
-                    commitSlot("clustering", model);
-                  }}
-                />
-              </SettingsSection>
+                  <ModelSlot
+                    name="summary"
+                    model={summary}
+                    disabled={!canWrite}
+                    check={slotChecks?.summary}
+                    connectionMissing={paused !== null}
+                    providerGroups={providerGroups}
+                    onConfigureProviders={onConfigureProviders}
+                    onSelect={(model) => {
+                      setSummary(model);
+                      commitSlot("summary", model);
+                    }}
+                  />
+                  <ModelSlot
+                    name="embedding"
+                    model={embedding}
+                    disabled={!canWrite}
+                    check={slotChecks?.embedding}
+                    dimensions={dimensions}
+                    onDimensionsChange={(value) => {
+                      setDimensions(value);
+                      if (embedding) commitSlot("embedding", embedding, value);
+                    }}
+                    providerGroups={embeddingProviderGroups}
+                    onConfigureProviders={onConfigureProviders}
+                    onSelect={(model) => {
+                      setEmbedding(model);
+                      commitSlot("embedding", model);
+                    }}
+                  >
+                    {lockedEmbedding && leavesLockedEmbedding ? (
+                      <EmbeddingLockedWarning
+                        model={lockedEmbedding.model}
+                        dimensions={draft.embeddingDimensions}
+                      />
+                    ) : null}
+                  </ModelSlot>
+                  <ModelSlot
+                    name="clustering"
+                    model={clustering}
+                    disabled={!canWrite}
+                    check={slotChecks?.clustering}
+                    providerGroups={providerGroups}
+                    onConfigureProviders={onConfigureProviders}
+                    onSelect={(model) => {
+                      setClustering(model);
+                      commitSlot("clustering", model);
+                    }}
+                  />
+                </SettingsSection>
+              )}
               <SettingsSection
                 title="Trace readiness"
                 description="Set when a trace is ready to be summarized across the project."
@@ -355,6 +372,7 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
                       inputMode="numeric"
                       min={60}
                       max={3600}
+                      disabled={missingManagedModels}
                       value={idleSeconds}
                       onChange={(event) => setIdleSeconds(event.target.value)}
                     />
@@ -422,7 +440,7 @@ function ModelSlot({
 
   return (
     <div className="flex flex-col items-start gap-2 sm:flex-row">
-      <p className="flex shrink-0 items-center text-sm font-bold sm:h-8 sm:w-36">
+      <p className="flex shrink-0 items-center text-sm font-bold sm:h-7 sm:w-36">
         {copy.label}
       </p>
       <div className="flex w-full min-w-0 flex-1 flex-col gap-1">
@@ -501,7 +519,7 @@ function PausedNotice({
   shortLabel,
 }: {
   message: string;
-  onConfigureProviders: () => void;
+  onConfigureProviders?: () => void;
   pausedAgo: string;
   shortLabel: string;
 }) {
@@ -509,12 +527,16 @@ function PausedNotice({
     <Banner
       variant="warning"
       title="Topics paused"
-      actions={[
-        {
-          text: "Open LLM connections",
-          onClick: onConfigureProviders,
-        },
-      ]}
+      actions={
+        onConfigureProviders
+          ? [
+              {
+                text: "Open LLM connections",
+                onClick: onConfigureProviders,
+              },
+            ]
+          : undefined
+      }
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-bold">{shortLabel}</span>
@@ -594,6 +616,7 @@ function TopicsProcessingSection({
   rules,
   canWrite,
   modelsReady,
+  missingManagedModels,
   onEnabledChange,
   onRuleEnabledChange,
 }: {
@@ -601,6 +624,7 @@ function TopicsProcessingSection({
   rules: TopicsProcessingRule[];
   canWrite: boolean;
   modelsReady: boolean;
+  missingManagedModels: boolean;
   onEnabledChange: (enabled: boolean) => void;
   onRuleEnabledChange: (id: string, enabled: boolean) => void;
 }) {
@@ -633,7 +657,7 @@ function TopicsProcessingSection({
         />
       </div>
 
-      {!enabled && !modelsReady ? (
+      {!enabled && !modelsReady && !missingManagedModels ? (
         <p className="text-muted-foreground text-xs">
           Choose all three models below before turning Topics on.
         </p>
@@ -675,7 +699,7 @@ function TopicsProcessingSection({
               color="green"
               aria-label={`Toggle ${rule.name}`}
               checked={enabled && rule.enabled}
-              disabled={!canWrite || !enabled}
+              disabled={!canWrite || !enabled || missingManagedModels}
               onCheckedChange={(next) => onRuleEnabledChange(rule.id, next)}
             />
           </div>

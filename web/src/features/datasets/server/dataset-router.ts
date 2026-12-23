@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { z } from "zod";
 import { omit } from "lodash";
 import {
@@ -412,6 +411,8 @@ export const datasetRouter = createTRPCRouter({
     .input(
       z.object({
         projectId: z.string(),
+        // The command menu takes the first matches; full selectors don't need a sort.
+        recentFirst: z.boolean().default(true),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -424,7 +425,7 @@ export const datasetRouter = createTRPCRouter({
       return ctx.prisma.dataset.findMany({
         where: { projectId: input.projectId },
         select: { id: true, name: true },
-        orderBy: { updatedAt: "desc" },
+        orderBy: input.recentFirst ? { updatedAt: "desc" } : undefined,
       });
     }),
   allDatasets: protectedProjectProcedure
@@ -2278,18 +2279,22 @@ export const datasetRouter = createTRPCRouter({
           remoteExperimentUrl: input.url,
           remoteExperimentPayload: input.defaultPayload ?? {},
           remoteExperimentEnabled: input.enabled,
-          ...(input.signingEnabled === false
-            ? {
+          ...(() => {
+            if (input.signingEnabled === false) {
+              return {
                 remoteExperimentSecretKey: null,
                 remoteExperimentDisplaySecretKey: null,
-              }
-            : signingSecret.secretKey && signingSecret.displaySecretKey
-              ? {
-                  remoteExperimentSecretKey: signingSecret.secretKey,
-                  remoteExperimentDisplaySecretKey:
-                    signingSecret.displaySecretKey,
-                }
-              : {}),
+              };
+            }
+            if (signingSecret.secretKey && signingSecret.displaySecretKey) {
+              return {
+                remoteExperimentSecretKey: signingSecret.secretKey,
+                remoteExperimentDisplaySecretKey:
+                  signingSecret.displaySecretKey,
+              };
+            }
+            return {};
+          })(),
           remoteExperimentRequestHeaders: requestHeaders,
           remoteExperimentDisplayHeaders: displayHeaders,
         },

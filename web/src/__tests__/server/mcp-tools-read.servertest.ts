@@ -954,7 +954,7 @@ describe("MCP Read Tools", () => {
     });
   });
 
-  describe("listManagedEvaluatorTemplates tool", () => {
+  describe("listEvaluatorTemplates tool", () => {
     it("lists filtered managed templates without database state", async () => {
       verifyToolAnnotations(listManagedEvaluatorTemplatesTool, {
         readOnlyHint: true,

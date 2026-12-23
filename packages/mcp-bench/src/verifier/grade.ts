@@ -76,23 +76,31 @@ function finalTextFromTrajectory(trajectory: any): string | undefined {
 }
 
 /**
- * Tool calls per tool in the agent's ATIF trajectory. The job configs leave
- * the agents only the langfuse MCP tools, so these are the MCP calls.
+ * MCP tool calls per tool in the agent's ATIF trajectory. The job configs
+ * leave Claude Code and Codex only the langfuse MCP tools, so all their calls
+ * count. Halo also has tools of its own; its MCP tools are `langfuse_<tool>`,
+ * except its built-in `langfuse_askUserQuestions`.
  */
 function toolCalls(agentLogs: string): Record<string, number> {
   const file = walk(agentLogs).find((f) => f.endsWith("trajectory.json"));
   const counts: Record<string, number> = {};
   if (!file) return counts;
-  let steps: any[] = [];
+  let trajectory: any;
   try {
-    steps = JSON.parse(readFileSync(file, "utf8"))?.steps ?? [];
+    trajectory = JSON.parse(readFileSync(file, "utf8"));
   } catch {
     return counts;
   }
-  for (const step of Array.isArray(steps) ? steps : []) {
+  const steps: any[] = Array.isArray(trajectory?.steps) ? trajectory.steps : [];
+  const isMcpCall =
+    trajectory?.agent?.name === "halo"
+      ? (name: string) =>
+          name.startsWith("langfuse_") && name !== "langfuse_askUserQuestions"
+      : () => true;
+  for (const step of steps) {
     for (const call of Array.isArray(step?.tool_calls) ? step.tool_calls : []) {
       const name = String(call?.function_name ?? "unknown");
-      counts[name] = (counts[name] ?? 0) + 1;
+      if (isMcpCall(name)) counts[name] = (counts[name] ?? 0) + 1;
     }
   }
   return counts;

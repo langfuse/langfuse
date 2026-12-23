@@ -25,10 +25,13 @@ import * as opentelemetry from "@opentelemetry/api";
 import { type IncomingHttpHeaders } from "node:http";
 import {
   createScrubbedError,
+  deserializeTRPCInput,
   getTRPCErrorCodeFromHTTPStatusCode,
   isSignInRequiredError,
   signInRequiredError,
 } from "@/src/server/utils/trpc-utils";
+import { withAuthorizationContext } from "@/src/features/context/withAuthorizationContext";
+import { adminContext } from "@/src/features/auth/policy/contextResolver";
 type CreateContextOptions = {
   session: Session | null;
   headers: IncomingHttpHeaders;
@@ -143,7 +146,13 @@ const trpcBuilder = initTRPC
   .meta<TrpcMeta>();
 
 const t = trpcBuilder.create({
-  transformer: superjson,
+  transformer: {
+    input: {
+      serialize: superjson.serialize,
+      deserialize: deserializeTRPCInput,
+    },
+    output: superjson,
+  },
   errorFormatter({ shape, error }) {
     return {
       ...shape,
@@ -250,8 +259,13 @@ const withErrorHandling = t.middleware(async ({ ctx, next }) => {
       // Throw a new TRPC error with:
       // - The same error code as the original error
       // - Either the original error message OR "Internal error" if it's a 5xx error
+      // SERVICE_UNAVAILABLE is an intentional retryable outage (still logged
+      // and captured). Keep its message so the client is not told this is an
+      // unknown internal error. Other 5xx stay scrubbed.
       const { code, httpStatus } = resolveError(res.error);
-      const isSafeToExpose = httpStatus >= 400 && httpStatus < 500;
+      const isSafeToExpose =
+        (httpStatus >= 400 && httpStatus < 500) ||
+        code === "SERVICE_UNAVAILABLE";
       const errorMessage = isLangfuseCloud
         ? "We have been notified and are working on it."
         : "Please check error logs in your self-hosted deployment.";
@@ -336,14 +350,21 @@ export const publicProcedureWithoutTracing = t.procedure.use(withErrorHandling);
 
 /** Reusable middleware that enforces users are logged in before running the procedure. */
 const enforceUserIsAuthed = t.middleware(({ ctx, next }) => {
-  if (!ctx.session || !ctx.session.user) {
+  if (!ctx.session || !ctx.session.user || !ctx.session.principal) {
     throw signInRequiredError();
   }
   return next({
-    ctx: {
-      // infers the `session` as non-nullable
-      session: { ...ctx.session, user: ctx.session.user },
-    },
+    ctx: withAuthorizationContext(
+      {
+        // infers the `session` as non-nullable
+        session: {
+          ...ctx.session,
+          user: ctx.session.user,
+          principal: ctx.session.principal,
+        },
+      },
+      ctx.session,
+    ),
   });
 });
 
@@ -385,7 +406,7 @@ const enforceUserIsAuthedAndProjectMember = (
 ) =>
   t.middleware(async (opts) => {
     const { ctx, next } = opts;
-    if (!ctx.session || !ctx.session.user) {
+    if (!ctx.session || !ctx.session.user || !ctx.session.principal) {
       throw signInRequiredError();
     }
 
@@ -429,15 +450,19 @@ const enforceUserIsAuthedAndProjectMember = (
     );
 
     return next({
-      ctx: {
-        // infers the `session` as non-nullable
-        session: {
-          ...ctx.session,
-          user: ctx.session.user,
-          orgId: sessionProject.organization.id,
-          projectId: projectId,
+      ctx: withAuthorizationContext(
+        {
+          // infers the `session` as non-nullable
+          session: {
+            ...ctx.session,
+            user: ctx.session.user,
+            principal: ctx.session.principal,
+            orgId: sessionProject.organization.id,
+            projectId: projectId,
+          },
         },
-      },
+        ctx.session,
+      ),
     });
   });
 
@@ -471,7 +496,7 @@ const inputOrganizationSchema = z.object({
 
 const enforceIsAuthedAndOrgMember = t.middleware(async (opts) => {
   const { ctx, next } = opts;
-  if (!ctx.session || !ctx.session.user) {
+  if (!ctx.session || !ctx.session.user || !ctx.session.principal) {
     throw signInRequiredError();
   }
 
@@ -503,13 +528,17 @@ const enforceIsAuthedAndOrgMember = t.middleware(async (opts) => {
   });
 
   return next({
-    ctx: {
-      session: {
-        ...ctx.session,
-        user: ctx.session.user,
-        orgId: orgId,
+    ctx: withAuthorizationContext(
+      {
+        session: {
+          ...ctx.session,
+          user: ctx.session.user,
+          principal: ctx.session.principal,
+          orgId: orgId,
+        },
       },
-    },
+      ctx.session,
+    ),
   });
 });
 
@@ -794,7 +823,7 @@ const enforceAdminAuth = t.middleware(async (opts) => {
   }
 
   return next({
-    ctx,
+    ctx: withAuthorizationContext(ctx, adminContext()),
   });
 });
 
@@ -814,6 +843,7 @@ type TRPCContext = Awaited<ReturnType<typeof createTRPCContext>>;
 // After `enforceUserIsAuthed`: session & user are non-null
 export type AuthedSession = NonNullable<TRPCContext["session"]> & {
   user: NonNullable<NonNullable<TRPCContext["session"]>["user"]>;
+  principal: NonNullable<NonNullable<TRPCContext["session"]>["principal"]>;
 };
 // After `enforceUserIsAuthedAndProjectMember`: extra fields guaranteed
 export type ProjectAuthedContext = Omit<TRPCContext, "session"> & {

@@ -1,7 +1,7 @@
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import {
   SampleObservationSelectorBase,
   type SampleObservation,
@@ -58,11 +58,11 @@ export function TraceSampleSelectorContainer({
       matchingTooltip=""
       filterTitle="Filter traces"
       formatCount={(count) =>
-        `${compactNumberFormatter(count)} ${count === 1 ? "match" : "matches"}`
+        `${formatNumber(count, { notation: "compact" })} ${count === 1 ? "match" : "matches"}`
       }
       mapObservedOptions={preserveObservedOptions}
       samplePresentation="detail"
-      targetObject={TopicsTargetObject}
+      targetObject={EvalTargetObject.TRACE_TRANSCRIPT}
     />
   );
 }

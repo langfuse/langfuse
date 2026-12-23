@@ -26,6 +26,7 @@ import {
   type TokenContext,
   TokenRow,
   TokenSection,
+  isTailwindMapping,
   unassignedTokens,
   useTokenContexts,
 } from "./shared";
@@ -76,7 +77,8 @@ const SECTION_MATCHERS: Array<{
   },
   {
     id: "borders",
-    test: (n) => /^--(?:border|border-contrast|input|ring)$/.test(n),
+    test: (n) =>
+      /^--(?:border|border-hairline|border-contrast|input|ring)$/.test(n),
   },
   {
     id: "fills",
@@ -563,7 +565,7 @@ function renderSample(
         >
           {/* checked checkbox */}
           <span
-            className="flex size-4 items-center justify-center rounded-sm text-[10px] font-bold"
+            className="flex size-4 items-center justify-center rounded-xs text-[10px] font-bold"
             style={{
               background: color("--control-fill"),
               color: color("--background"),
@@ -578,7 +580,7 @@ function renderSample(
           </span>
           {/* unchecked checkbox */}
           <span
-            className="size-4 rounded-sm border"
+            className="size-4 rounded-xs border"
             style={{
               borderColor: color("--control-border"),
               outline:
@@ -763,7 +765,7 @@ const SECTION_SAMPLES: Partial<
 /** Tailwind color mappings from @theme inline (collapsed, low traffic). */
 function ColorMappingsSection({ ctx }: { ctx: TokenContext }) {
   const colorMappings = parsed.inlineTokens.filter(
-    (t) => t.name.startsWith("--color-") && t.value !== "initial",
+    (t) => isTailwindMapping(t.name) && t.value !== "initial",
   );
   const disabled = parsed.inlineTokens.filter((t) => t.value === "initial");
 

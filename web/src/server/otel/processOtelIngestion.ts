@@ -274,7 +274,10 @@ export async function processOtelIngestion(
   // At this point, we have the raw OpenTelemetry Span body. We upload the full batch to S3
   // and the OtelIngestionProcessor logic will handle processing in the worker container.
   try {
-    const job = await processor.publishToOtelIngestionQueue(resourceSpans);
+    const job = await processor.publishToOtelIngestionQueue(
+      resourceSpans,
+      decodedBodyBytes,
+    );
     return { kind: "ok", body: job };
   } catch (error) {
     markProjectIngestFailure(config.projectId, {

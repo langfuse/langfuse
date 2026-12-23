@@ -21,6 +21,11 @@ export type CommentDrawerControllerProps = {
   mode?: "read-write" | "read-only";
   count?: number;
   onCommentChange?: () => void | Promise<void>;
+  /**
+   * Node selected when the drawer opens. Keeps an explicit trace or session
+   * target while that node stays selected.
+   */
+  pinnedNodeId?: string | null;
   children: (control: {
     disabled: boolean;
     openDrawer: (state: CommentTarget) => void;
@@ -54,6 +59,7 @@ export function CommentDrawerController({
   mode = "read-write",
   count,
   onCommentChange,
+  pinnedNodeId,
 }: CommentDrawerControllerProps) {
   const router = useRouter();
   const onOpen = useReviewPanelOpen();
@@ -88,6 +94,7 @@ export function CommentDrawerController({
             actions.openComments({
               target,
               onCommentChange,
+              ...(pinnedNodeId !== undefined ? { pinnedNodeId } : {}),
               confirmDiscard: () =>
                 window.confirm("Discard your unsent comment?"),
             });

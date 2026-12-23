@@ -49,19 +49,28 @@ export type EmptyFeatureState = Exclude<
 export type FeatureEntry = {
   requires: "tracing";
   missing: FeatureMissing;
+  /** Shown when the project has no traces yet: sends the user to tracing setup. */
+  noTraces: {
+    title: string;
+    line: string;
+  };
   title: string;
   line: string;
-  /** Under step 1, "Send your first trace", e.g. "Sessions are built from traces." */
+  /** Under step 1, "Send your first trace", e.g. "Sessions group traces, so tracing comes first." */
   firstTraceLine: string;
-  /** Step 2, e.g. "Add a session id to your traces". */
+  /** Step 1 when traces exist without the id, e.g. "Add a session id to your traces". */
   addStepTitle: string;
-  /** Under step 2: what the coding agent does with the prompt. */
+  /** Under the add-id step: what the coding agent does with the prompt. */
   addStepLine: string;
-  /** Step 3, e.g. "Sessions appear here". */
+  /** Step 2, e.g. "Sessions appear here as soon as traces arrive with a session id". */
   appearStepTitle: string;
+  /** Under step 2: what the feature shows once matching traces arrive. */
+  appearStepLine: string;
+  /** Muted waiting status shown under step 2 once traces exist without the id. */
+  waitingText: string;
   errorTitle: string;
   prompt: PromptTemplate<Record<string, never>>;
-  /** Step 2's by-hand link: the docs' setup section. */
+  /** The by-hand link under the prompt: the docs' setup section. */
   guideText: string;
   guideHref: string;
   /** The feature's docs page, for "Learn more" at the end of the line. */

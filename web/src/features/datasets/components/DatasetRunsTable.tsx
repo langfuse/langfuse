@@ -6,11 +6,11 @@ import { createDropdownTableColumn } from "@/src/components/design-system/table/
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { api } from "@/src/utils/api";
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { useQueryParams, withDefault, NumberParam } from "use-query-params";
 import { type RouterOutput } from "@/src/utils/types";
 import { useEffect, useMemo, useState } from "react";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { DataTableToolbar } from "@/src/components/table/data-table-toolbar";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
@@ -337,7 +337,9 @@ function DatasetRunsTableInternal(
     {
       id: "select",
       accessorKey: "select",
-      size: 30,
+      size: 36,
+      headerClassName: "first:pl-3",
+      cellClassName: "first:pl-3",
       isFixedPosition: true,
       isPinnedLeft: true,
       header: ({ table }) => {
@@ -441,7 +443,7 @@ function DatasetRunsTableInternal(
       header: "Trace Cost (avg)",
       size: 130,
       enableHiding: true,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
       getValue: (value) =>
         value === null || value === undefined || runsMetrics.isPending
           ? { type: "loading" }
@@ -452,7 +454,7 @@ function DatasetRunsTableInternal(
       header: "Trace Cost (sum)",
       size: 130,
       enableHiding: true,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
       getValue: (value) =>
         value === null || value === undefined || runsMetrics.isPending
           ? { type: "loading" }
@@ -657,7 +659,7 @@ function DatasetRunsTableInternal(
           </div>
         </div>
       </ResizablePanel>
-      <ResizableHandle withHandle className="bg-border" />
+      <ResizableHandle />
       <ResizablePanel
         minSize="40%"
         className="flex h-full flex-1 flex-col overflow-hidden"

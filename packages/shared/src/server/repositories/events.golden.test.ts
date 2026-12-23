@@ -18,7 +18,7 @@ import { env } from "../../env";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   formatSql,
   normalizeCapturedQueries,
   resetCaptures,
@@ -48,7 +48,10 @@ import {
   getEventsForBlobStorageExportParquet,
   getEventsForBlobStorageExportRaw,
   getGatewayApiKeysLastUsedAtFromEvents,
+  getGatewayGuardrailFlaggedTimeSeriesFromEvents,
+  getGatewayMcpCallsTimeSeriesFromEvents,
   getGatewaySpendSinceFromEvents,
+  getSessionIdsFromEvents,
   getLastTraceTimestampsByProjectsFromEventsTable,
   getLatestSdkVersionInfoFromEvents,
   getObservationByIdFromEventsTable,
@@ -81,11 +84,14 @@ import {
   getTraceDeleteCursorPageFromEvents,
   getUsersFromEventsTable,
 } from "./events";
+import { agentScopeConditions } from "../../features/agentScope/server/agentScopeConditions";
 import { TRACE_AGGREGATION_SQL } from "./events-selects";
 import { getEventsStreamForEval } from "./events-stream";
 import { getEventsDispatchEventStream } from "./events-dispatch";
 import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/event-query-builder";
 import { buildEventsBlobExportStreamQuery } from "../queries/clickhouse-sql/events-stream-query";
+import { buildEventsBatchExportFormattedQuery } from "../queries/clickhouse-sql/events-batch-export-format";
+import { BatchExportFileFormat } from "../../features/batchExport/types";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { QueryCompileError } from "../query-ast/errors";
 import type { FilterState } from "../../types";
@@ -103,16 +109,6 @@ const FIXED_TO_TIMESTAMP = new Date("2026-01-02T00:00:00.000Z");
 const FIXED_PROMPT_NAMES = ["golden-prompt", "golden-prompt-b"];
 const FIXED_PROMPT_IDS = ["golden-prompt-id", "golden-prompt-id-b"];
 const FIXED_SESSION_IDS = ["golden-session", "golden-session-b"];
-
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
-}
 
 async function captureObservationById(
   args: Parameters<typeof getObservationByIdFromEventsTable>[0],
@@ -136,11 +132,10 @@ async function captureObservationIdentityById(
   }
 }
 
-describeWithClickhouse("golden: events point-reads & existence family", () => {
+describeGolden("golden: events point-reads & existence family", () => {
   const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
 
   beforeEach(() => {
-    resetCaptures();
     env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "events_only";
   });
   afterAll(() => {
@@ -185,6 +180,16 @@ describeWithClickhouse("golden: events point-reads & existence family", () => {
     await getAgentGraphDataFromEventsTable({
       projectId: FIXED_PROJECT_ID,
       traceId: FIXED_TRACE_ID,
+      minStartTime: FIXED_START_TIME,
+      maxStartTime: FIXED_AGENT_GRAPH_MAX,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getAgentGraphDataFromEventsTable target=session", async () => {
+    await getAgentGraphDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      sessionId: FIXED_SESSION_IDS[0],
       minStartTime: FIXED_START_TIME,
       maxStartTime: FIXED_AGENT_GRAPH_MAX,
     });
@@ -320,11 +325,10 @@ describeWithClickhouse("golden: events point-reads & existence family", () => {
   });
 });
 
-describeWithClickhouse("golden: events simple aggregates family", () => {
+describeGolden("golden: events simple aggregates family", () => {
   const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
 
   beforeEach(() => {
-    resetCaptures();
     env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "events_only";
   });
   afterEach(() => {
@@ -453,7 +457,7 @@ describeWithClickhouse("golden: events simple aggregates family", () => {
   });
 });
 
-describeWithClickhouse("golden: events IO payload reads family", () => {
+describeGolden("golden: events IO payload reads family", () => {
   const observations = [
     { id: FIXED_OBSERVATION_ID, traceId: FIXED_TRACE_ID },
     { id: "golden-span-b", traceId: FIXED_TRACE_ID },
@@ -471,10 +475,6 @@ describeWithClickhouse("golden: events IO payload reads family", () => {
     observationId: FIXED_OBSERVATION_ID,
     startTime: FIXED_START_TIME,
   };
-
-  beforeEach(() => {
-    resetCaptures();
-  });
 
   it("getObservationsBatchIOFromEventsTable truncated", async () => {
     await getObservationsBatchIOFromEventsTable(batchBase);
@@ -552,74 +552,88 @@ describeWithClickhouse("golden: events IO payload reads family", () => {
   });
 });
 
-describeWithClickhouse(
-  "golden: events metadata map and session resolution",
-  () => {
-    beforeEach(() => {
-      resetCaptures();
+describeGolden("golden: events metadata map and session resolution", () => {
+  it("getObservationsV2FromEventsTableForPublicApi fields=core+metadata expandMetadataKeys=set", async () => {
+    await getObservationsV2FromEventsTableForPublicApi({
+      projectId: FIXED_PROJECT_ID,
+      page: 1,
+      limit: 50,
+      fields: ["core", "metadata"],
+      expandMetadataKeys: ["golden-key"],
     });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
 
-    it("getObservationsV2FromEventsTableForPublicApi fields=core+metadata expandMetadataKeys=set", async () => {
-      await getObservationsV2FromEventsTableForPublicApi({
+  it("getObservationsV2FromEventsTableForPublicApi fields=basic+metrics+trace_context", async () => {
+    await getObservationsV2FromEventsTableForPublicApi({
+      projectId: FIXED_PROJECT_ID,
+      page: 1,
+      limit: 50,
+      fields: ["basic", "metrics", "trace_context"],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getObservationsV2FromEventsTableForPublicApi isRootObservation=true", async () => {
+    await getObservationsV2FromEventsTableForPublicApi({
+      projectId: FIXED_PROJECT_ID,
+      page: 1,
+      limit: 50,
+      fields: ["core"],
+      isRootObservation: true,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getEventsForAnalyticsIntegrations", async () => {
+    for await (const _ of getEventsForAnalyticsIntegrations(
+      FIXED_PROJECT_ID,
+      "golden-project-name",
+      FIXED_FROM_TIMESTAMP,
+      FIXED_START_TIME,
+    )) {
+      // The harness streams no rows.
+    }
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  const sessionIdFilters: [string, FilterState][] = [
+    ["empty", []],
+    [
+      "set",
+      [{ type: "string", column: "name", operator: "=", value: "golden-name" }],
+    ],
+  ];
+  it.each(sessionIdFilters)(
+    "getSessionIdsFromEvents filter=%s",
+    async (_name, filter) => {
+      await getSessionIdsFromEvents({
         projectId: FIXED_PROJECT_ID,
-        page: 1,
+        filter,
+        from: FIXED_START_TIME,
+        to: FIXED_TO_TIMESTAMP,
         limit: 50,
-        fields: ["core", "metadata"],
-        expandMetadataKeys: ["golden-key"],
       });
       expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
+    },
+  );
 
-    it("getObservationsV2FromEventsTableForPublicApi fields=basic+metrics+trace_context", async () => {
-      await getObservationsV2FromEventsTableForPublicApi({
-        projectId: FIXED_PROJECT_ID,
-        page: 1,
-        limit: 50,
-        fields: ["basic", "metrics", "trace_context"],
-      });
-      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
-
-    it("getObservationsV2FromEventsTableForPublicApi isRootObservation=true", async () => {
-      await getObservationsV2FromEventsTableForPublicApi({
-        projectId: FIXED_PROJECT_ID,
-        page: 1,
-        limit: 50,
-        fields: ["core"],
-        isRootObservation: true,
-      });
-      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
-
-    it("getEventsForAnalyticsIntegrations", async () => {
-      for await (const _ of getEventsForAnalyticsIntegrations(
-        FIXED_PROJECT_ID,
-        "golden-project-name",
-        FIXED_FROM_TIMESTAMP,
-        FIXED_START_TIME,
-      )) {
-        // The harness streams no rows.
-      }
-      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
-
-    it("getEventsDispatchEventStream", async () => {
-      for await (const _ of getEventsDispatchEventStream({
-        traces: [
-          {
-            projectId: FIXED_PROJECT_ID,
-            traceId: FIXED_TRACE_ID,
-            minStart: FIXED_FROM_TIMESTAMP.getTime(),
-            maxStart: FIXED_START_TIME.getTime(),
-          },
-        ],
-      })) {
-        // The harness streams no rows.
-      }
-      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
-  },
-);
+  it("getEventsDispatchEventStream", async () => {
+    for await (const _ of getEventsDispatchEventStream({
+      traces: [
+        {
+          projectId: FIXED_PROJECT_ID,
+          traceId: FIXED_TRACE_ID,
+          minStart: FIXED_FROM_TIMESTAMP.getTime(),
+          maxStart: FIXED_START_TIME.getTime(),
+        },
+      ],
+    })) {
+      // The harness streams no rows.
+    }
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+});
 
 type PublicApiObservationsOpts = Parameters<
   typeof getObservationsV2FromEventsTableForPublicApi
@@ -662,10 +676,7 @@ async function captureV2List(
   return normalizeCapturedQueries(capturedQueries);
 }
 
-describeWithClickhouse("golden: observations public API filters family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
+describeGolden("golden: observations public API filters family", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -1146,11 +1157,7 @@ describe("public traces metadata contains reads untruncated values", () => {
   );
 });
 
-describeWithClickhouse("golden: events trace aggregation family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: events trace aggregation family", () => {
   it("getTracesFromEventsTableForPublicApi fields=all", async () => {
     await getTracesFromEventsTableForPublicApi({
       projectId: FIXED_PROJECT_ID,
@@ -1191,11 +1198,7 @@ describeWithClickhouse("golden: events trace aggregation family", () => {
   });
 });
 
-describeWithClickhouse("golden: events export streams family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: events export streams family", () => {
   // The harness only records a stream's query once it is iterated.
   async function drain(rows: AsyncIterable<unknown>) {
     for await (const _ of rows) {
@@ -1407,11 +1410,7 @@ async function captureRowSelection(
 // The list/count reads below write no `e.is_deleted = 0`: only the streams add
 // it. The cases pin that so a predicate that adds the soft-delete conjunct
 // shows as a change.
-describeWithClickhouse("golden: events row-selection planner family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: events row-selection planner family", () => {
   it("planner filter=none", async () => {
     await captureRowSelection([]);
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
@@ -1723,7 +1722,23 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
       getObservationsCountFromEventsTable({
         projectId: FIXED_PROJECT_ID,
         filter: NATIVE_FILTER,
-        agentScope: { name: "Researcher" },
+        extraEventsConditions: agentScopeConditions({ name: "Researcher" }),
+      }),
+    ).rejects.toThrow(TypeError);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The run condition reads untruncated metadata values, so the read routes
+  // to events_full; its marker prefilter keeps the metadata skip indexes.
+  it.each([
+    ["run", { requireRun: true }],
+    ["name+run", { name: "Researcher", requireRun: true }],
+  ] as const)("planner select=count agentScope=%s", async (_name, scope) => {
+    await expect(
+      getObservationsCountFromEventsTable({
+        projectId: FIXED_PROJECT_ID,
+        filter: NATIVE_FILTER,
+        extraEventsConditions: agentScopeConditions(scope),
       }),
     ).rejects.toThrow(TypeError);
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
@@ -2190,11 +2205,7 @@ describe("events row-selection planner guards", () => {
 
 // Reads that build their own `FilterList` over the events column mapping,
 // outside the planner.
-describeWithClickhouse("golden: events column-mapping filter family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: events column-mapping filter family", () => {
   it("getEventsNumericStatsByFilterColumn filter=mappedColumns", async () => {
     await getEventsNumericStatsByFilterColumn(
       FIXED_PROJECT_ID,
@@ -2204,17 +2215,23 @@ describeWithClickhouse("golden: events column-mapping filter family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  // The value expression is the column's own SQL: one case per caller-reachable
+  // numeric column that renders more than a bare column reference.
+  it.each(["timeToFirstToken", "totalCost", "totalTokens"] as const)(
+    "getEventsNumericStatsByFilterColumn column=%s",
+    async (column) => {
+      await getEventsNumericStatsByFilterColumn(FIXED_PROJECT_ID, [], column);
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    },
+  );
+
   it("getUsersFromEventsTable filter=mappedColumns", async () => {
     await getUsersFromEventsTable(FIXED_PROJECT_ID, MAPPED_COLUMNS_FILTER);
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 });
 
-describeWithClickhouse("golden: events filtered streams family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: events filtered streams family", () => {
   async function drain(rows: AsyncIterable<unknown>) {
     for await (const _ of rows) {
       // The harness streams no rows.
@@ -2439,11 +2456,53 @@ describeWithClickhouse("golden: events filtered streams family", () => {
       expect(renderBlobExportStream({})).toMatchSnapshot();
     });
   });
+
+  // The file-writing wrapper around the export read, with `FORMAT` appended
+  // as the worker's `queryClickhouseExecRaw` call sends it. JSON and JSONL
+  // emit the same SQL, so one JSON case covers both.
+  //
+  // Mixed score names: `quality` is appended, `release` replaces that fixed
+  // column in place, `comments` is spliced right after the fixed columns
+  // (before `quality`, the JS path's slot for it), the two non-plain names
+  // are quoted, and the repeated `quality` is dropped.
+  const MIXED_SCORE_NAMES = [
+    "quality",
+    "release",
+    "comments",
+    "we`ird\\name",
+    "Answer Relevance",
+    "quality",
+  ];
+
+  it.each([
+    ["csv", "none", BatchExportFileFormat.CSV, []],
+    ["csv", "mixed", BatchExportFileFormat.CSV, MIXED_SCORE_NAMES],
+    ["json", "mixed", BatchExportFileFormat.JSON, MIXED_SCORE_NAMES],
+  ] as const)(
+    "buildEventsBatchExportFormattedQuery format=%s scores=%s",
+    async (_format, _scores, fileFormat, scoreNames) => {
+      const { query, params, format } = buildEventsBatchExportFormattedQuery({
+        projectId: FIXED_PROJECT_ID,
+        cutoffCreatedAt: FIXED_TO_TIMESTAMP,
+        filter: [],
+        rowLimit: 100,
+        scoreNames: [...scoreNames],
+        fileFormat,
+      });
+      expect(
+        normalizeCapturedQueries([
+          {
+            fn: "buildEventsBatchExportFormattedQuery",
+            query: `${query}\nFORMAT ${format}`,
+            params,
+          },
+        ]),
+      ).toMatchSnapshot();
+    },
+  );
 });
 
-describeWithClickhouse("golden: events AI gateway family", () => {
-  beforeEach(() => resetCaptures());
-
+describeGolden("golden: events AI gateway family", () => {
   // The subject column is the only SQL branch: the key id, the key owner's
   // metadata entry, or the ingestion project.
   it.each(["API_KEY", "USER", "ORGANIZATION"] as const)(
@@ -2456,6 +2515,76 @@ describeWithClickhouse("golden: events AI gateway family", () => {
           { id: "golden-subject", since: FIXED_FROM_TIMESTAMP },
           { id: "golden-subject-b", since: FIXED_START_TIME },
         ],
+      });
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    },
+  );
+
+  // The time series has two SQL branches: grouped per entity (an arrayJoin
+  // over the metadata names) and one combined count. Both bound start_time
+  // inclusively at either end.
+  it("getGatewayGuardrailFlaggedTimeSeriesFromEvents groupByGuardrail=true", async () => {
+    await getGatewayGuardrailFlaggedTimeSeriesFromEvents({
+      projectId: FIXED_PROJECT_ID,
+      fromTimestamp: FIXED_FROM_TIMESTAMP,
+      toTimestamp: FIXED_START_TIME,
+      granularity: "day",
+      guardrailIds: ["golden-guardrail", "golden-guardrail-b"],
+      groupByGuardrail: true,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getGatewayGuardrailFlaggedTimeSeriesFromEvents guardrailIds=set", async () => {
+    await getGatewayGuardrailFlaggedTimeSeriesFromEvents({
+      projectId: FIXED_PROJECT_ID,
+      fromTimestamp: FIXED_FROM_TIMESTAMP,
+      toTimestamp: FIXED_START_TIME,
+      granularity: "day",
+      guardrailIds: ["golden-guardrail", "golden-guardrail-b"],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getGatewayGuardrailFlaggedTimeSeriesFromEvents guardrailIds=unset", async () => {
+    await getGatewayGuardrailFlaggedTimeSeriesFromEvents({
+      projectId: FIXED_PROJECT_ID,
+      fromTimestamp: FIXED_FROM_TIMESTAMP,
+      toTimestamp: FIXED_START_TIME,
+      granularity: "day",
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The server type adds a required or an excluded virtual-server key.
+  it.each(["VIRTUAL", "REMOTE"] as const)(
+    "getGatewayMcpCallsTimeSeriesFromEvents selection=ids+groupByServer serverType=%s",
+    async (serverType) => {
+      await getGatewayMcpCallsTimeSeriesFromEvents({
+        projectId: FIXED_PROJECT_ID,
+        fromTimestamp: FIXED_FROM_TIMESTAMP,
+        toTimestamp: FIXED_START_TIME,
+        granularity: "day",
+        selection: {
+          kind: "ids",
+          serverIds: ["golden-server", "golden-server-b"],
+          serverType,
+          groupByServer: true,
+        },
+      });
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    },
+  );
+
+  it.each(["VIRTUAL", "REMOTE"] as const)(
+    "getGatewayMcpCallsTimeSeriesFromEvents selection=all serverType=%s",
+    async (serverType) => {
+      await getGatewayMcpCallsTimeSeriesFromEvents({
+        projectId: FIXED_PROJECT_ID,
+        fromTimestamp: FIXED_FROM_TIMESTAMP,
+        toTimestamp: FIXED_START_TIME,
+        granularity: "day",
+        selection: { kind: "all", serverType },
       });
       expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
     },

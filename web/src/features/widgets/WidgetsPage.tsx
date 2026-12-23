@@ -42,7 +42,7 @@ export default function WidgetsPage() {
               New text
             </ActionButton>
             <ActionButton
-              icon={<PlusIcon size="base" color="default" aria-hidden="true" />}
+              icon={<PlusIcon size="base" color="inherit" aria-hidden="true" />}
               hasAccess={hasCUDAccess}
               href={`/project/${projectId}/widgets/new`}
               trackingEventName="dashboard:new_widget_form_open"

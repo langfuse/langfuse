@@ -9,9 +9,10 @@ use crate::{
     resolution::ApiFormat,
 };
 
-const USER_ID_ATTRIBUTE: &str = "user.id";
+pub(super) const USER_ID_ATTRIBUTE: &str = "user.id";
 const GATEWAY_COST_SOURCE_METADATA_KEY: &str = "langfuse.gateway.cost.source";
 const GATEWAY_COST_SOURCE_CALCULATED: &str = "calculated";
+const GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY: &str = "langfuse.gateway.spend.uncharged_reason";
 
 pub(super) fn span(facts: InferenceFacts, context: &GenerationContext) -> Value {
     let full = facts.metadata.get("ingestion_mode").and_then(Value::as_str) == Some("full");
@@ -214,7 +215,7 @@ fn omit_content(
     true
 }
 
-fn reserved_metadata(key: &str) -> bool {
+pub(super) fn reserved_metadata(key: &str) -> bool {
     [
         "langfuse.gateway",
         "scope",
@@ -258,6 +259,12 @@ fn generation_metadata(facts: &InferenceFacts) -> Map<String, Value> {
     }
     metadata.extend(guardrail_metadata(facts));
     metadata.extend(group_spend_limit_metadata(facts));
+    if let Some(reason) = facts.spend_uncharged_reason {
+        metadata.insert(
+            GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY.into(),
+            json!(reason),
+        );
+    }
     metadata.extend(group_membership_metadata(facts));
     for (key, value) in [
         ("model.requested", &facts.inference.requested_model),
@@ -376,15 +383,12 @@ fn guardrail_action_rank(action: &str) -> u8 {
 /// an overall `.outcome` (`"block"` if blocked, `"redact"` if redacted, else `"log"`),
 /// so `ClickHouse` filters on `events_core.metadata_names` via `idx_metadata_names`
 /// without reading `metadata_values` or parsing JSON.
-fn guardrail_metadata(facts: &InferenceFacts) -> Map<String, Value> {
+pub(super) fn guardrail_metadata_from_values(
+    guardrails: &[Value],
+    is_guardrail_rejection: bool,
+) -> Map<String, Value> {
     let mut metadata = Map::new();
-    let Some(guardrails) = facts.metadata.get("guardrails").and_then(Value::as_array) else {
-        return metadata;
-    };
-    let mut blocked = facts
-        .rejection
-        .as_ref()
-        .is_some_and(|rejection| rejection.reason.starts_with("guardrail_"));
+    let mut blocked = is_guardrail_rejection;
     let mut redacted = false;
     let mut matched = false;
     for finding in guardrails {
@@ -421,6 +425,31 @@ fn guardrail_metadata(facts: &InferenceFacts) -> Map<String, Value> {
         metadata.insert("langfuse.gateway.guardrails.outcome".into(), json!(outcome));
     }
     metadata
+}
+
+pub(super) fn guardrail_match_message(guardrails: &[Value]) -> &'static str {
+    let has_request = guardrails
+        .iter()
+        .any(|finding| finding.get("location").and_then(Value::as_str) == Some("request"));
+    let has_response = guardrails
+        .iter()
+        .any(|finding| finding.get("location").and_then(Value::as_str) == Some("response"));
+    match (has_request, has_response) {
+        (true, true) => "Request and response matched a guardrail",
+        (false, true) => "Response matched a guardrail",
+        _ => "Request matched a guardrail",
+    }
+}
+
+fn guardrail_metadata(facts: &InferenceFacts) -> Map<String, Value> {
+    let Some(guardrails) = facts.metadata.get("guardrails").and_then(Value::as_array) else {
+        return Map::new();
+    };
+    let is_guardrail_rejection = facts
+        .rejection
+        .as_ref()
+        .is_some_and(|rejection| rejection.reason.starts_with("guardrail_"));
+    guardrail_metadata_from_values(guardrails, is_guardrail_rejection)
 }
 
 /// Facts about the provider's answer, or why there was none.
@@ -531,24 +560,14 @@ fn observation_status(facts: &InferenceFacts) -> (&'static str, Option<String>) 
         .and_then(Value::as_array)
         .filter(|guardrails| !guardrails.is_empty())
     {
-        let has_request = guardrails
-            .iter()
-            .any(|finding| finding.get("location").and_then(Value::as_str) == Some("request"));
-        let has_response = guardrails
-            .iter()
-            .any(|finding| finding.get("location").and_then(Value::as_str) == Some("response"));
-        let message = match (has_request, has_response) {
-            (true, true) => "Request and response matched a guardrail",
-            (false, true) => "Response matched a guardrail",
-            _ => "Request matched a guardrail",
-        };
+        let message = guardrail_match_message(guardrails);
         ("WARNING", Some(message.into()))
     } else {
         ("DEFAULT", None)
     }
 }
 
-fn attribute(key: &str, value: impl Into<String>) -> Value {
+pub(super) fn attribute(key: &str, value: impl Into<String>) -> Value {
     json!({"key": key, "value": {"stringValue": value.into()}})
 }
 
@@ -624,6 +643,7 @@ mod tests {
             client_disconnected: false,
             usage_estimated: false,
             charged_cost_details: None,
+            spend_uncharged_reason: None,
             rejection: None,
             inference: crate::capture::ProviderFacts::default(),
         };
@@ -1224,6 +1244,28 @@ mod tests {
         assert_eq!(
             cost_and_source("openrouter", json!({"input_tokens": 20, "cost": 0.25})),
             (Some(json!({"total": 0.25})), None)
+        );
+    }
+
+    #[test]
+    fn spend_uncharged_reason_is_recorded_and_cannot_be_forged_by_callers() {
+        let mut context = context();
+        context.metadata.insert(
+            GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY.into(),
+            json!("unpriced_cancelled"),
+        );
+        assert!(
+            metadata(&attributes(&span(facts(), &context)))
+                .get(GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY)
+                .is_none()
+        );
+
+        let mut uncharged = facts();
+        uncharged.spend_uncharged_reason = Some("unpriced_cancelled");
+        assert_eq!(
+            metadata(&attributes(&span(uncharged, &context)))
+                .get(GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY),
+            Some(&json!("unpriced_cancelled"))
         );
     }
 

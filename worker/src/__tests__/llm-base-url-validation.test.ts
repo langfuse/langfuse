@@ -34,15 +34,18 @@ describe("LLM base URL validation", () => {
     env.LANGFUSE_OUTBOUND_BLOCKED_IP_SEGMENTS = originalBlockedIpSegments;
   });
 
-  it("should reject localhost by default for self-hosted instances", async () => {
-    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+  it.each(["http://localhost:11434/v1", "https://service.internal./v1"])(
+    "should reject blocked hostname %s by default for self-hosted instances",
+    async (baseURL) => {
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
 
-    await expect(
-      validateLlmConnectionBaseURL("http://localhost:11434/v1"),
-    ).rejects.toThrow("Blocked hostname detected");
-  });
+      await expect(validateLlmConnectionBaseURL(baseURL)).rejects.toThrow(
+        "Blocked hostname detected",
+      );
+    },
+  );
 
-  it.each(["https://[::1]/v1", "https://10.0.0.1/v1"])(
+  it.each(["https://[::1]/v1", "https://[fec0::1]/v1", "https://10.0.0.1/v1"])(
     "should reject the private IP literal %s by default for self-hosted instances",
     async (baseURL) => {
       (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;

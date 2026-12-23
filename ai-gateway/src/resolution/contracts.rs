@@ -1,5 +1,8 @@
 use super::{ResolutionError, alibaba_cloud, bedrock, valid_token, vertex};
-use crate::aws_sigv4::{AwsSigV4Auth, AwsSigV4Credentials};
+use crate::{
+    aws_sigv4::{AwsSigV4Auth, AwsSigV4Credentials},
+    guardrails::{Guardrail, GuardrailLocation},
+};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{
@@ -323,6 +326,7 @@ const RESERVED_EXTRA_HEADERS: &[&str] = &[
     "content-length",
     "host",
     "keep-alive",
+    "langfuse-gateway-hop",
     "proxy-authorization",
     "proxy-connection",
     "te", // codespell:ignore
@@ -388,7 +392,7 @@ impl From<&str> for ProjectId {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct UserGroup {
     id: String,
     name: String,
@@ -403,8 +407,10 @@ impl UserGroup {
     }
 }
 
-#[derive(Deserialize)]
-pub struct RequestAttribution {
+/// Shared gateway attribution stamped on both inference and MCP resolve
+/// responses and propagated onto OTLP spans.
+#[derive(Clone, Deserialize)]
+pub struct GatewayAttribution {
     organization_id: OrganizationId,
     /// Absent only in [`IngestionMode::None`], which needs no ingestion project.
     project_id: Option<ProjectId>,
@@ -424,11 +430,11 @@ pub struct RequestAttribution {
     /// orgs without groups, and Web versions that predate the field.
     #[serde(default)]
     user_groups: Vec<UserGroup>,
+    #[serde(default)]
     key_metadata: BTreeMap<String, MetadataValue>,
-    provider_connection_id: String,
 }
 
-impl RequestAttribution {
+impl GatewayAttribution {
     pub fn organization_id(&self) -> &OrganizationId {
         &self.organization_id
     }
@@ -439,7 +445,7 @@ impl RequestAttribution {
         &self.key_id
     }
     pub fn user_id(&self) -> Option<&str> {
-        self.user_id.as_deref()
+        non_blank(self.user_id.as_deref())
     }
     pub fn key_name(&self) -> Option<&str> {
         non_blank(self.key_name.as_deref())
@@ -455,6 +461,51 @@ impl RequestAttribution {
     }
     pub fn key_metadata(&self) -> &BTreeMap<String, MetadataValue> {
         &self.key_metadata
+    }
+
+    pub(super) fn has_valid_identifiers(&self) -> bool {
+        ![self.organization_id.as_str(), self.key_id.as_str()]
+            .into_iter()
+            .chain(self.project_id.as_ref().map(ProjectId::as_str))
+            .chain(self.user_id.as_deref())
+            .any(|value| value.trim().is_empty())
+    }
+}
+
+#[derive(Deserialize)]
+pub struct RequestAttribution {
+    #[serde(flatten)]
+    gateway: GatewayAttribution,
+    provider_connection_id: String,
+}
+
+impl RequestAttribution {
+    pub fn organization_id(&self) -> &OrganizationId {
+        self.gateway.organization_id()
+    }
+    pub fn project_id(&self) -> Option<&ProjectId> {
+        self.gateway.project_id()
+    }
+    pub fn key_id(&self) -> &str {
+        self.gateway.key_id()
+    }
+    pub fn user_id(&self) -> Option<&str> {
+        self.gateway.user_id()
+    }
+    pub fn key_name(&self) -> Option<&str> {
+        self.gateway.key_name()
+    }
+    pub fn user_name(&self) -> Option<&str> {
+        self.gateway.user_name()
+    }
+    pub fn user_email(&self) -> Option<&str> {
+        self.gateway.user_email()
+    }
+    pub fn user_groups(&self) -> &[UserGroup] {
+        self.gateway.user_groups()
+    }
+    pub fn key_metadata(&self) -> &BTreeMap<String, MetadataValue> {
+        self.gateway.key_metadata()
     }
     pub fn provider_connection_id(&self) -> &str {
         &self.provider_connection_id
@@ -492,25 +543,29 @@ struct WireResolutionResponse {
     /// Empty when the key has no limits or its spend is not recorded.
     #[serde(default)]
     spend_limits: Vec<SpendLimit>,
+    /// Checked on requests in every ingestion mode; absent from Web versions without rate limits.
+    #[serde(default)]
+    rate_limits: Vec<crate::rate_limits::GatewayRateLimit>,
     /// Present on version 1 responses; absent when the key has no limits or the
     /// model has no prices.
     #[serde(default)]
     pricing: Option<ModelPricing>,
-    /// Checked on requests in every ingestion mode; absent from Web versions without guardrails.
+    /// Checked in every ingestion mode; absent from Web versions without guardrails.
+    /// `runs_on` names the checked sides on version 3; earlier versions list only
+    /// request guardrails here.
     #[serde(default)]
-    guardrails: Vec<crate::guardrails::Guardrail>,
-    /// Checked on provider responses in every ingestion mode; absent from Web
-    /// versions predating response guardrails.
+    guardrails: Vec<Guardrail>,
+    /// Guardrails for provider responses before version 3.
     #[serde(default)]
-    response_guardrails: Vec<crate::guardrails::Guardrail>,
+    response_guardrails: Vec<Guardrail>,
     /// Checked on incoming inference requests; unrestricted when omitted by older Web versions.
     #[serde(default)]
     request_limits: RequestPolicyLimits,
-    /// Present on version 2 responses: unified ordered routing steps for both
+    /// Present from version 2 responses on: unified ordered routing steps for both
     /// direct (1 step, 1 target) and virtual model (`route:<slug>`) requests.
     #[serde(default)]
     steps: Option<Vec<RoutingStep>>,
-    /// Present on version 2 responses for virtual model (`route:<slug>`) requests.
+    /// Present from version 2 responses on for virtual model (`route:<slug>`) requests.
     #[serde(default)]
     virtual_model: Option<VirtualModelInfo>,
 }
@@ -529,8 +584,8 @@ struct ResolutionResponse {
     ingestion_mode: IngestionMode,
     ingestion: Option<IngestionGrant>,
     spend_limits: Vec<SpendLimit>,
-    guardrails: Vec<crate::guardrails::Guardrail>,
-    response_guardrails: Vec<crate::guardrails::Guardrail>,
+    rate_limits: Vec<crate::rate_limits::GatewayRateLimit>,
+    guardrails: Vec<Guardrail>,
     request_limits: RequestPolicyLimits,
 }
 
@@ -546,12 +601,45 @@ pub(crate) struct VirtualModelInfo {
     pub slug: String,
 }
 
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct TargetHeaderConfig {
+    #[serde(default)]
+    pub set: BTreeMap<String, SecretString>,
+    #[serde(default)]
+    pub remove: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct TargetRequestConfig {
+    #[serde(default)]
+    pub override_params: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default)]
+    pub drop_params: Vec<String>,
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub retries: Option<u8>,
+    #[serde(default)]
+    pub headers: Option<TargetHeaderConfig>,
+}
+
+impl TargetRequestConfig {
+    pub(crate) fn has_param_edits(&self) -> bool {
+        self.override_params
+            .as_ref()
+            .is_some_and(|map| !map.is_empty())
+            || !self.drop_params.is_empty()
+    }
+}
+
 #[derive(Deserialize)]
 pub(crate) struct RoutingTarget {
     pub connection: ProviderConnection,
     #[serde(default)]
     pub pricing: Option<ModelPricing>,
     pub weight: u32,
+    #[serde(default)]
+    pub request_config: Option<TargetRequestConfig>,
 }
 
 #[derive(Deserialize)]
@@ -627,15 +715,6 @@ impl RoutingPlan {
                 .fallback_steps
                 .iter()
                 .any(|step| step.targets.len() > 1)
-    }
-
-    pub(crate) fn has_non_empty_step_from(&self, step_index: usize) -> bool {
-        if step_index == 0 {
-            return true;
-        }
-        self.fallback_steps
-            .get(step_index - 1..)
-            .is_some_and(|rest| rest.iter().any(|step| !step.targets.is_empty()))
     }
 
     pub(crate) fn step_strategy_and_weights(
@@ -765,7 +844,7 @@ pub(crate) struct ModelPricing {
 /// A validated v1 execution. Construction is restricted to successful resolution.
 pub struct ResolvedRequestContext(ResolutionResponse);
 
-fn non_blank(value: Option<&str>) -> Option<&str> {
+pub(super) fn non_blank(value: Option<&str>) -> Option<&str> {
     value.filter(|value| !value.trim().is_empty())
 }
 
@@ -807,17 +886,17 @@ impl ResolvedRequestContext {
     pub(crate) fn spend_limits(&self) -> &[SpendLimit] {
         &self.0.spend_limits
     }
+    pub(crate) fn rate_limits(&self) -> &[crate::rate_limits::GatewayRateLimit] {
+        &self.0.rate_limits
+    }
     pub(crate) fn pricing(&self) -> Option<&ModelPricing> {
         match &self.0.target {
             ResolvedTarget::Direct { pricing, .. } => pricing.as_ref(),
             ResolvedTarget::Virtual(plan) => plan.primary_target().pricing.as_ref(),
         }
     }
-    pub(crate) fn guardrails(&self) -> &[crate::guardrails::Guardrail] {
+    pub(crate) fn guardrails(&self) -> &[Guardrail] {
         &self.0.guardrails
-    }
-    pub(crate) fn response_guardrails(&self) -> &[crate::guardrails::Guardrail] {
-        &self.0.response_guardrails
     }
     pub(crate) fn request_limits(&self) -> RequestPolicyLimits {
         self.0.request_limits
@@ -836,11 +915,7 @@ impl ResolvedRequestContext {
         self.routing_plan()?.target(step_index, target_index)
     }
     pub(crate) fn has_active_guardrails(&self) -> bool {
-        self.0
-            .guardrails
-            .iter()
-            .chain(&self.0.response_guardrails)
-            .any(crate::guardrails::Guardrail::is_active)
+        self.0.guardrails.iter().any(Guardrail::is_active)
     }
     /// The project and grant telemetry is delivered with. Resolution guarantees both
     /// in every mode but [`IngestionMode::None`], which never delivers.
@@ -848,10 +923,7 @@ impl ResolvedRequestContext {
         if self.0.ingestion_mode == IngestionMode::None {
             return None;
         }
-        Some((
-            self.0.attribution.project_id.as_ref()?,
-            self.0.ingestion.as_ref()?,
-        ))
+        Some((self.0.attribution.project_id()?, self.0.ingestion.as_ref()?))
     }
 }
 
@@ -868,7 +940,11 @@ struct IngestionClaims {
     project_id: ProjectId,
 }
 
-fn ingestion_claims_match(token: &str, attribution: &RequestAttribution) -> bool {
+fn ingestion_claims_match_tenant(
+    token: &str,
+    organization_id: &OrganizationId,
+    project_id: Option<&ProjectId>,
+) -> bool {
     let mut segments = token.split('.');
     let (Some(_header), Some(payload), Some(_signature), None) = (
         segments.next(),
@@ -883,17 +959,17 @@ fn ingestion_claims_match(token: &str, attribution: &RequestAttribution) -> bool
         .ok()
         .and_then(|bytes| serde_json::from_slice::<IngestionClaims>(&bytes).ok())
         .is_some_and(|claims| {
-            claims.organization_id == attribution.organization_id
-                && Some(&claims.project_id) == attribution.project_id.as_ref()
+            claims.organization_id == *organization_id && Some(&claims.project_id) == project_id
         })
 }
 
 /// A grant must be valid and bound to the attributed tenant whenever it is sent;
 /// only [`IngestionMode::None`] may omit it.
-fn valid_ingestion(
+pub(super) fn valid_ingestion_for_tenant(
     ingestion: Option<&IngestionGrant>,
     ingestion_mode: IngestionMode,
-    attribution: &RequestAttribution,
+    organization_id: &OrganizationId,
+    project_id: Option<&ProjectId>,
     now: u64,
 ) -> bool {
     match ingestion {
@@ -901,10 +977,25 @@ fn valid_ingestion(
         Some(grant) => {
             let token = grant.access_token.expose_secret();
             valid_token(token)
-                && ingestion_claims_match(token, attribution)
+                && ingestion_claims_match_tenant(token, organization_id, project_id)
                 && grant.expires_at > now
         }
     }
+}
+
+fn valid_ingestion(
+    ingestion: Option<&IngestionGrant>,
+    ingestion_mode: IngestionMode,
+    attribution: &RequestAttribution,
+    now: u64,
+) -> bool {
+    valid_ingestion_for_tenant(
+        ingestion,
+        ingestion_mode,
+        attribution.organization_id(),
+        attribution.project_id(),
+        now,
+    )
 }
 
 fn valid_connection_credential(connection: &ProviderConnection) -> bool {
@@ -952,7 +1043,7 @@ pub(super) fn decode(
                 pricing: wire.pricing,
             }
         }
-        2 => {
+        2 | 3 => {
             let steps = wire.steps.ok_or(ResolutionError::InvalidResponse)?;
             let primary = steps
                 .first()
@@ -961,6 +1052,17 @@ pub(super) fn decode(
             if !valid_provider_connection(&primary.connection, expected_format) {
                 return Err(ResolutionError::InvalidResponse);
             }
+            // Keep the primary-only hard failure so a misconfigured fallback
+            // connection never breaks requests while the primary is healthy.
+            let steps: Vec<RoutingStep> = steps
+                .into_iter()
+                .filter_map(|mut step| {
+                    step.targets.retain(|target| {
+                        valid_provider_connection(&target.connection, expected_format)
+                    });
+                    (!step.targets.is_empty()).then_some(step)
+                })
+                .collect();
             if let Some(virtual_model) = wire.virtual_model {
                 let plan = RoutingPlan::from_wire(virtual_model, steps)
                     .ok_or(ResolutionError::InvalidResponse)?;
@@ -983,26 +1085,33 @@ pub(super) fn decode(
         }
         _ => return Err(ResolutionError::InvalidResponse),
     };
+    let mut guardrails = wire.guardrails;
+    if wire.version < 3 {
+        for guardrail in &mut guardrails {
+            guardrail.runs_on = vec![GuardrailLocation::Request];
+        }
+    }
+    guardrails.extend(
+        wire.response_guardrails
+            .into_iter()
+            .map(|guardrail| Guardrail {
+                runs_on: vec![GuardrailLocation::Response],
+                ..guardrail
+            }),
+    );
     let attribution = &wire.attribution;
     if !valid_ingestion(
         wire.ingestion.as_ref(),
         wire.ingestion_mode,
         attribution,
         now,
-    ) || !wire
-        .guardrails
-        .iter()
-        .chain(&wire.response_guardrails)
-        .all(crate::guardrails::Guardrail::is_valid_from_resolve)
-        || [
-            attribution.organization_id.as_str(),
-            attribution.key_id.as_str(),
-            attribution.provider_connection_id.as_str(),
-        ]
-        .into_iter()
-        .chain(attribution.project_id.as_ref().map(ProjectId::as_str))
-        .chain(attribution.user_id.as_deref())
-        .any(|value| value.trim().is_empty())
+    ) || !guardrails.iter().all(Guardrail::is_valid_from_resolve)
+        || !wire
+            .rate_limits
+            .iter()
+            .all(crate::rate_limits::GatewayRateLimit::is_valid)
+        || !attribution.gateway.has_valid_identifiers()
+        || attribution.provider_connection_id.trim().is_empty()
     {
         return Err(ResolutionError::InvalidResponse);
     }
@@ -1012,8 +1121,8 @@ pub(super) fn decode(
         ingestion_mode: wire.ingestion_mode,
         ingestion: wire.ingestion,
         spend_limits: wire.spend_limits,
-        guardrails: wire.guardrails,
-        response_guardrails: wire.response_guardrails,
+        rate_limits: wire.rate_limits,
+        guardrails,
         request_limits: wire.request_limits,
     }))
 }

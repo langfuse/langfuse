@@ -1,5 +1,6 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
 /* eslint-disable @repo/no-null-render */
+import { CountChip } from "@/src/components/design-system/CountChip/CountChip";
 import { type ReactNode } from "react";
 import Link from "next/link";
 import {
@@ -37,8 +38,8 @@ import {
   type MigrationActionState,
   type MigrationCountState,
 } from "@/src/features/v4-migration/migrationData";
-import { numberFormatter } from "@/src/utils/numbers";
-import { formatCompactRelativeTime } from "@/src/utils/dates";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatCompactRelativeTime } from "@/src/fns/formatting/formatCompactRelativeTime";
 import { encodeFiltersGeneric, type FilterState } from "@langfuse/shared";
 import {
   getApiMigrationGuidance,
@@ -117,10 +118,7 @@ function Section({
           )}
         >
           {title}
-          {typeof count === "number" && (
-            // Same count-badge recipe as the "My Views" table button.
-            <span className="bg-input rounded-sm px-1 text-xs">{count}</span>
-          )}
+          {typeof count === "number" && <CountChip value={count} />}
         </span>
         <span className="flex-1" />
         {meta && <span className="text-muted-foreground text-xs">{meta}</span>}
@@ -895,7 +893,10 @@ function V4MigrationApisSection({
                         className="text-muted-foreground text-sm whitespace-nowrap"
                         title={`Last seen at ${row.lastSeen}`}
                       >
-                        {numberFormatter(roundedCount, 0)}{" "}
+                        {formatNumber(roundedCount, {
+                          minimumFractionDigits: 0,
+                          maximumFractionDigits: 0,
+                        })}{" "}
                         {roundedCount === 1 ? "call" : "calls"} · last seen{" "}
                         {formatCompactRelativeTime(new Date(row.lastSeen))}
                       </span>
@@ -946,7 +947,10 @@ function V4MigrationApisSection({
                               </div>
                               <div className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 pl-5 sm:pl-0">
                                 <span>
-                                  {numberFormatter(callerCount, 0)}{" "}
+                                  {formatNumber(callerCount, {
+                                    minimumFractionDigits: 0,
+                                    maximumFractionDigits: 0,
+                                  })}{" "}
                                   {callerCount === 1 ? "call" : "calls"} · last
                                   seen{" "}
                                   {formatCompactRelativeTime(
@@ -1170,10 +1174,7 @@ export function V4MigrationChecklist({
   onNavigate,
   defaultOpen,
 }: {
-  migrationData: Omit<
-    ReturnType<typeof useProjectV4MigrationData>,
-    "forceV3Experience"
-  >;
+  migrationData: ReturnType<typeof useProjectV4MigrationData>;
   evidenceProjectId?: string;
   assistant: Parameters<typeof V4MigrationEvalsSection>[0]["assistant"];
   evalsUrl?: string;

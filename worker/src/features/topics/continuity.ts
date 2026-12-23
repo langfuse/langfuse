@@ -1,5 +1,10 @@
 import type { TopicDefinition } from "@langfuse/shared/topics";
-import { classifyTopic, normalizeVector } from "./classifier";
+import {
+  type TopicEmbedding,
+  classifyTopic,
+  createTopicClassifier,
+  normalizeVector,
+} from "./classifier";
 import { createEventLoopYielder } from "./event-loop";
 
 type Membership = {
@@ -281,6 +286,17 @@ type ClaimPrototype = { id: string; centroid: number[]; radius: number };
 const MAX_CLAIM_MISSES = 3;
 /** A carried topic's consecutive fit misses and the largest share of rows it held. */
 export type ClaimTopicState = { misses: number; peakShare: number };
+/** Per-refit topic transition counts produced by the claim rule. */
+export type ClaimCarryCounts = {
+  /** Previous topics kept unchanged (same geometry). */
+  carried: number;
+  /** Novel fit topics added to the map. */
+  added: number;
+  /** Previous topics updated in place by a drifted fit topic. */
+  driftSuccessors: number;
+  /** Previous topics retired after repeated misses and halved share. */
+  retired: number;
+};
 type Classification = ReturnType<typeof classifyTopic>;
 
 /**
@@ -299,7 +315,7 @@ type Classification = ReturnType<typeof classifyTopic>;
  * Returns the candidates and each carried topic's state for the next refit, keyed by stable topic ID.
  */
 export async function carryClaimedTopics(
-  embeddings: number[][],
+  embeddings: TopicEmbedding[],
   fitTopics: readonly ClaimPrototype[],
   previousTopics: readonly TopicDefinition[],
   previousState: Record<string, ClaimTopicState>,
@@ -326,14 +342,17 @@ export async function carryClaimedTopics(
   const members = new Map<string, number>();
   for (const id of [...claims.map(({ topicId }) => topicId), ...fitIds])
     if (id !== null) members.set(id, (members.get(id) ?? 0) + 1);
-  const shareOf = (id: string) => (members.get(id) ?? 0) / claims.length;
+  // No rows, as for a label that left the window: every topic counts a miss at share 0.
+  const shareOf = (id: string) =>
+    claims.length > 0 ? (members.get(id) ?? 0) / claims.length : 0;
   const state: Record<string, ClaimTopicState> = {};
   for (const { topicVersionId, topicId } of previousTopics) {
     const successor = successors.get(topicVersionId);
     const share = shareOf(successor?.id ?? topicVersionId);
     const before = previousState[topicId];
     const found =
-      !!successor || support(topicVersionId) >= 0.001 * claims.length;
+      !!successor ||
+      (claims.length > 0 && support(topicVersionId) >= 0.001 * claims.length);
     const next = {
       misses: found ? 0 : (before?.misses ?? 0) + 1,
       peakShare: Math.max(before?.peakShare ?? share, share),
@@ -343,16 +362,17 @@ export async function carryClaimedTopics(
   }
   // New topics start tracking at their own share, so a burst that ends at once can be retired.
   for (const { id } of added) state[id] = { misses: 0, peakShare: shareOf(id) };
+  const retainedPrevious = previousTopics.filter(
+    ({ topicId }) => topicId in state,
+  );
   const candidates = [
-    ...previousTopics
-      .filter(({ topicId }) => topicId in state)
-      .map((topic) =>
-        continuePreviousTopic(
-          topic,
-          successors.get(topic.topicVersionId),
-          newVersionId,
-        ),
+    ...retainedPrevious.map((topic) =>
+      continuePreviousTopic(
+        topic,
+        successors.get(topic.topicVersionId),
+        newVersionId,
       ),
+    ),
     ...added.map((topic) => ({
       topicVersionId: topic.id,
       topicId: topic.id,
@@ -361,21 +381,29 @@ export async function carryClaimedTopics(
       metadata: { continuity: { status: "new", rule: "claim" } },
     })),
   ];
-  return { candidates, state };
+  const counts: ClaimCarryCounts = {
+    carried: retainedPrevious.length - successors.size,
+    added: added.length,
+    driftSuccessors: successors.size,
+    retired: previousTopics.length - retainedPrevious.length,
+  };
+  return { candidates, state, counts };
 }
 
 /** Every row's previous topic (within its radius) and fit topic. */
 async function classifyRows(
-  embeddings: number[][],
+  embeddings: TopicEmbedding[],
   previous: ClaimPrototype[],
   fit: ClaimPrototype[],
 ) {
   const claims: Classification[] = [];
   const fitIds: (string | null)[] = [];
   const yieldIfNeeded = createEventLoopYielder();
+  const classifyPrevious = createTopicClassifier(previous).classify;
+  const classifyFit = createTopicClassifier(fit).classify;
   for (const embedding of embeddings) {
-    claims.push(classifyTopic(embedding, previous));
-    fitIds.push(classifyTopic(embedding, fit).topicId);
+    claims.push(classifyPrevious(embedding));
+    fitIds.push(classifyFit(embedding).topicId);
     const pause = yieldIfNeeded();
     if (pause) await pause;
   }
@@ -499,7 +527,11 @@ function continuePreviousTopic(
       topicId,
       centroid: successor.centroid,
       radius: successor.radius,
-      metadata: { continuity: { status: "continued", rule: "claim" } },
+      metadata: {
+        continuity: { status: "continued", rule: "claim" },
+        // A merged leaf stays marked, so the merge judge never merges it again.
+        ...(metadata.merge !== undefined && { merge: metadata.merge }),
+      },
     };
   // A topic whose naming failed is named again, which needs a new version of the same topic.
   const { namingFailure, ...rest } = metadata;
@@ -524,20 +556,153 @@ function quantile(values: number[], q: number) {
   );
 }
 
+export type CollapsedFit = {
+  rule: "few_topics" | "dominant_share";
+  topics: number;
+  largestShare: number;
+};
+
+/** Bump when the collapse rules change: maps judged by an older check refit fresh once before they are carried. */
+export const COLLAPSE_CHECK_VERSION = 2;
+
 /**
- * A fit that collapsed: at least 500 summaries, at most 5 topics, the largest holding at least half of the
- * clustered summaries. Seen in small fits, where excess of mass picks parents over real topics; such a map is
- * not carried by the claim rule, so the next refit fits fresh.
+ * A fit that collapsed, by the rule that fired:
+ * - few_topics: at least 500 summaries, at most 5 topics, the largest holding at least half of the clustered
+ *   summaries. Seen in small fits, where excess of mass picks parents over real topics.
+ * - dominant_share: one topic holds at least 75% of the clustered summaries at any topic count, from 500 summaries
+ *   (100 in a label partition). Under the claim rule such a catch-all would be locked in: its sub-groups count as
+ *   claimed, and the map has too many topics for the granularity rebase.
+ * A collapsed map is not carried by the claim rule, so the next refit fits fresh.
  */
-export function isCollapsedFit(labels: readonly number[]) {
+export function collapsedFit(
+  labels: readonly number[],
+  partition = false,
+): CollapsedFit | null {
   const sizes = new Map<number, number>();
   for (const label of labels)
     if (label >= 0) sizes.set(label, (sizes.get(label) ?? 0) + 1);
+  if (sizes.size === 0) return null;
   const clustered = [...sizes.values()].reduce((sum, size) => sum + size, 0);
-  return (
+  const largestShare = Math.max(...sizes.values()) / clustered;
+  const flagged = (rule: CollapsedFit["rule"]) => ({
+    rule,
+    topics: sizes.size,
+    largestShare,
+  });
+  if (
+    !partition &&
     labels.length >= 500 &&
-    sizes.size > 0 &&
     sizes.size <= 5 &&
-    Math.max(...sizes.values()) >= clustered / 2
-  );
+    largestShare >= 0.5
+  )
+    return flagged("few_topics");
+  if (labels.length >= (partition ? 100 : 500) && largestShare >= 0.75)
+    return flagged("dominant_share");
+  return null;
+}
+
+const CLAIM_REBASE_GROWTH_FACTOR = 2;
+// A carried map well under the fresh fit's topics froze coarser than its data, e.g. a small map that collapsed.
+const CLAIM_REBASE_TOPIC_RATIO = 0.6;
+const CLAIM_REBASE_MIN_TOPIC_GAP = 3;
+
+/** The fresh fit a carried map's granularity and numeric pipeline rest on. */
+export type ClaimBase = {
+  cohort: number;
+  runId: string;
+  numericVersion: string;
+};
+
+export type ClaimRebaseReason =
+  | "cohort_growth"
+  | "numeric_version_changed"
+  | "missing_base"
+  | "invalid_claim_base"
+  | "granularity_lag"
+  | "collapse_unchecked";
+
+function readClaimBase(value: unknown): ClaimBase | null {
+  if (!value || typeof value !== "object") return null;
+  const { cohort, runId, numericVersion } = value as Record<string, unknown>;
+  if (
+    typeof cohort !== "number" ||
+    !Number.isFinite(cohort) ||
+    cohort <= 0 ||
+    typeof runId !== "string" ||
+    runId.length === 0 ||
+    typeof numericVersion !== "string" ||
+    numericVersion.length === 0
+  )
+    return null;
+  return { cohort, runId, numericVersion };
+}
+
+/** Decides whether an eligible previous map keeps carrying or rebases to a fresh fit. */
+export function evaluateClaimBase(input: {
+  previousRunId: string;
+  previousConfig: Record<string, unknown>;
+  fittedRows: number;
+  numericVersion: string;
+  previousTopics: number;
+  /** Null when the fresh fit used other cluster settings, so its topic count isn't comparable. */
+  freshTopics: number | null;
+}):
+  | { carry: true; base: ClaimBase }
+  | {
+      carry: false;
+      reason: ClaimRebaseReason;
+      previousBase: ClaimBase | null;
+    } {
+  const {
+    previousRunId,
+    previousConfig,
+    fittedRows,
+    numericVersion,
+    previousTopics,
+    freshTopics,
+  } = input;
+  // A map judged by an older collapse check (e.g. a legacy catch-all) refits fresh once, so the current check sees it.
+  if (previousConfig.collapseCheck !== COLLAPSE_CHECK_VERSION)
+    return {
+      carry: false,
+      reason: "collapse_unchecked",
+      previousBase: readClaimBase(previousConfig.claimBase),
+    };
+  let base: ClaimBase | null;
+  if (previousConfig.claimBase === undefined) {
+    // Carried maps saved before claimBase existed have an unknown base and rebase once.
+    if (previousConfig.claimState != null)
+      return { carry: false, reason: "missing_base", previousBase: null };
+    const previousNumericVersion = previousConfig.numericVersion;
+    base =
+      typeof previousNumericVersion === "string" &&
+      previousNumericVersion.length > 0 &&
+      Number.isFinite(fittedRows) &&
+      fittedRows > 0
+        ? {
+            cohort: fittedRows,
+            runId: previousRunId,
+            numericVersion: previousNumericVersion,
+          }
+        : null;
+  } else {
+    base = readClaimBase(previousConfig.claimBase);
+  }
+  if (!base)
+    return { carry: false, reason: "invalid_claim_base", previousBase: null };
+  if (base.numericVersion !== numericVersion)
+    return {
+      carry: false,
+      reason: "numeric_version_changed",
+      previousBase: base,
+    };
+  if (fittedRows >= CLAIM_REBASE_GROWTH_FACTOR * base.cohort)
+    return { carry: false, reason: "cohort_growth", previousBase: base };
+  if (
+    freshTopics !== null &&
+    previousTopics < CLAIM_REBASE_TOPIC_RATIO * freshTopics &&
+    freshTopics - previousTopics >= CLAIM_REBASE_MIN_TOPIC_GAP
+  )
+    return { carry: false, reason: "granularity_lag", previousBase: base };
+  return { carry: true, base };
 }

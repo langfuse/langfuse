@@ -23,7 +23,7 @@ import {
   logger,
 } from "@langfuse/shared/src/server";
 import {
-  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- wraps the legacy events export read so ClickHouse writes the file
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- the query-AST export file query, exported from the legacy builder barrel
   buildEventsBatchExportFormattedQuery,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildEventsBlobExportStreamQuery,
@@ -65,7 +65,10 @@ const EVENTS_EXPORT_CLICKHOUSE_CONFIGS = {
   },
 };
 
-/** The events export read and the distinct score names it projects. */
+/**
+ * The events export read, its input with defaults applied, and the distinct
+ * score names it projects.
+ */
 const buildEventsExportRead = async (props: EventsExportStreamProps) => {
   const {
     projectId,
@@ -76,14 +79,16 @@ const buildEventsExportRead = async (props: EventsExportStreamProps) => {
     rowLimit = env.BATCH_EXPORT_ROW_LIMIT,
   } = props;
 
-  const { query, params, startTimeFrom } = buildEventsBlobExportStreamQuery({
+  const input = {
     projectId,
     cutoffCreatedAt,
     filter,
     searchQuery,
     searchType,
     rowLimit,
-  });
+  };
+  const { query, params, startTimeFrom } =
+    buildEventsBlobExportStreamQuery(input);
 
   // Same service as the values read below: a missing name is silently dropped.
   const distinctScoreNames = await getDistinctScoreNames({
@@ -94,7 +99,7 @@ const buildEventsExportRead = async (props: EventsExportStreamProps) => {
     preferredClickhouseService: "EventsReadOnly",
   });
 
-  return { query, params, distinctScoreNames };
+  return { input, query, params, distinctScoreNames };
 };
 
 /**
@@ -106,12 +111,10 @@ export const getEventsExportFileStream = async (
     fileFormat: BatchExportFileFormat;
   },
 ): Promise<Readable> => {
-  const { query, params, distinctScoreNames } =
-    await buildEventsExportRead(props);
+  const { input, distinctScoreNames } = await buildEventsExportRead(props);
 
   const formatted = buildEventsBatchExportFormattedQuery({
-    query,
-    params,
+    ...input,
     scoreNames: distinctScoreNames,
     fileFormat: props.fileFormat,
   });

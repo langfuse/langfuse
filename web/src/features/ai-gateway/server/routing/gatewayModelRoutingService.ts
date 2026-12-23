@@ -4,7 +4,7 @@ import {
   type GatewayModelAccessPolicyMatcherInput,
 } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 
@@ -107,7 +107,7 @@ function findImplicitConnection<Connection extends GatewayRouteConnection>(
     if (connection.provider !== provider) continue;
     if (!firstProviderConnection) firstProviderConnection = connection;
     const slug = formatGatewayModelSlug(connection.name, model);
-    if (!matchesGatewayModelPatterns(keyAllowedModels, slug)) continue;
+    if (!matchesGatewayPatterns(keyAllowedModels, slug)) continue;
     const verdict = policyMatcher.evaluate(slug);
     if (verdict === "allowed") return connection;
     if (verdict === "needs_price" && !firstNeedsPriceConnection) {

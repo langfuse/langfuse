@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG } from "../vocab";
  * Deterministic fixture — count of events per hour, broken down by model.
  * Small on purpose: `ChartViewPanel` just hands `data` to the shared
  * `chart-library`, so a couple of buckets/series are enough to render a real
- * line chart.
+ * bar chart.
  */
 const MODELS = [
   { name: "gpt-4o", base: 12 },
@@ -42,15 +42,17 @@ const DATA: DataPoint[] = HOURS.flatMap((hour, hourIndex) =>
  */
 const meta = preview.meta({
   component: ChartViewPanel,
+  decorators: [
+    (Story) => (
+      <div className="flex h-[420px] flex-col">
+        <Story />
+      </div>
+    ),
+  ],
   args: {
     config: DEFAULT_CONFIG,
     data: DATA,
     onConfigChange: fn(),
-    // In production the panel fills a bounded-height flex ancestor (`flex-1`
-    // inside `EventsChartView`); standalone it needs an explicit height. Give it
-    // one through the component's own `className` prop rather than a layout
-    // decorator (Storybook guide: render the component as it is).
-    className: "h-[420px]",
   },
 });
 

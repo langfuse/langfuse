@@ -752,10 +752,10 @@ describe("RateLimitService", () => {
   it("should apply public-api-v2-metrics rate limits by cloud plan", async () => {
     const cases = [
       { plan: "cloud:hobby" as const, points: 100, durationInSec: 86400 },
-      { plan: "cloud:core" as const, points: 100, durationInSec: 3600 },
-      { plan: "cloud:pro" as const, points: 500, durationInSec: 3600 },
-      { plan: "cloud:team" as const, points: 500, durationInSec: 3600 },
-      { plan: "cloud:enterprise" as const, points: 500, durationInSec: 3600 },
+      { plan: "cloud:core" as const, points: 200, durationInSec: 3600 },
+      { plan: "cloud:pro" as const, points: 1000, durationInSec: 3600 },
+      { plan: "cloud:team" as const, points: 1000, durationInSec: 3600 },
+      { plan: "cloud:enterprise" as const, points: 1000, durationInSec: 3600 },
     ];
 
     const rateLimitService = RateLimitService.getInstance(redis as Redis);

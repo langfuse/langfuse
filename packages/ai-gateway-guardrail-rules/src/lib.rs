@@ -810,42 +810,44 @@ pub fn compile_set<S: AsRef<str>>(patterns: &[S]) -> Result<meta::Regex, String>
         .map_err(|error| describe(&error))
 }
 
-/// Compiles one rule with leftmost-first capture support for span extraction,
-/// using the same ASCII-only translation as [`validate`].
+#[cfg(feature = "gateway")]
+fn hir_has_match_group(hir: &Hir) -> bool {
+    match hir.kind() {
+        hir::HirKind::Capture(cap) => {
+            cap.name.as_deref() == Some(MATCH_CAPTURE_GROUP_NAME) || hir_has_match_group(&cap.sub)
+        }
+        hir::HirKind::Repetition(rep) => hir_has_match_group(&rep.sub),
+        hir::HirKind::Concat(subs) | hir::HirKind::Alternation(subs) => {
+            subs.iter().any(hir_has_match_group)
+        }
+        hir::HirKind::Empty
+        | hir::HirKind::Literal(_)
+        | hir::HirKind::Class(_)
+        | hir::HirKind::Look(_) => false,
+    }
+}
+
+/// Compiles one rule with leftmost-first span extraction, using the same
+/// ASCII-only translation as [`validate`]. Explicit capture states are only
+/// compiled when the pattern defines `__lf_match`, avoiding capture overhead on
+/// ordinary rules.
 #[cfg(feature = "gateway")]
 pub fn compile_captures(pattern: &str) -> Result<meta::Regex, String> {
     let hir = check_pattern(pattern).map_err(|error| error.message)?;
+    let which_captures = if hir_has_match_group(&hir) {
+        WhichCaptures::All
+    } else {
+        WhichCaptures::Implicit
+    };
     meta::Builder::new()
         .configure(
             meta::Config::new()
                 .match_kind(MatchKind::LeftmostFirst)
                 .utf8_empty(false)
-                .which_captures(WhichCaptures::All)
+                .which_captures(which_captures)
                 .nfa_size_limit(None),
         )
         .build_from_hir(&hir)
-        .map_err(|error| describe(&error))
-}
-
-/// Compiles rules into one multi-pattern regex with leftmost-first capture
-/// support for single-pass detection and redaction span extraction, using the
-/// same ASCII-only translation as [`validate`]. Size limits are enforced in
-/// the control plane via [`validate`], not here.
-#[cfg(feature = "gateway")]
-pub fn compile_captures_set<S: AsRef<str>>(patterns: &[S]) -> Result<meta::Regex, String> {
-    let hirs: Vec<Hir> = patterns
-        .iter()
-        .map(|pattern| check_pattern(pattern.as_ref()).map_err(|error| error.message))
-        .collect::<Result<_, _>>()?;
-    meta::Builder::new()
-        .configure(
-            meta::Config::new()
-                .match_kind(MatchKind::LeftmostFirst)
-                .utf8_empty(false)
-                .which_captures(WhichCaptures::All)
-                .nfa_size_limit(None),
-        )
-        .build_many_from_hir(&hirs)
         .map_err(|error| describe(&error))
 }
 

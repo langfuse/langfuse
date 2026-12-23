@@ -89,6 +89,7 @@ const apiKey = (
         rateLimitOverrides: [],
         isIngestionSuspended: false,
         accessAuditLogEnabled,
+        supportAccess: false,
       },
     ],
     boundResource,

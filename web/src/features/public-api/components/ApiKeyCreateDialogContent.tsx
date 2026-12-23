@@ -4,8 +4,8 @@ import { ArrowUpRight } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 
 import { type SystemRole } from "@langfuse/shared/src/db";
-import { getSystemRoles } from "@langfuse/shared/rbac";
 
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Button } from "@/src/components/ui/button";
 import {
   DialogBody,
@@ -22,12 +22,16 @@ import {
   SelectContent,
   SelectTrigger,
 } from "@/src/components/ui/select";
-import { withoutGatewayRole } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
 import { ApiKeyExpirationInput } from "@/src/features/apiKey/components/ApiKeyExpirationInput/ApiKeyExpirationInput";
 import type { ApiKeyExpirationPreset } from "@/src/features/apiKey/constants/apiKeyExpirationOptions";
-import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
 import { resolveApiKeyExpiration } from "@/src/features/apiKey/fns/resolveApiKeyExpiration";
 import { ApiKeyDetailContent } from "@/src/features/public-api/components/ApiKeyDetailContent";
+import { FUTURE_EXPIRATION_ERROR } from "@/src/features/public-api/constants/apiKeyCreateErrors";
+import { apiKeyPermissionPopupDisplay } from "@/src/features/apiKey/fns/apiKeyPermissionPopupDisplay";
+import { apiKeyResourceKinds } from "@/src/features/apiKey/fns/apiKeyResourceKinds";
+import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
+import { apiKeyRoleGrowthNote } from "@/src/features/apiKey/constants/apiKeyRoleGrowthNote";
+import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
 import { rolePermissionCountLabel } from "@/src/features/rbac/components/RolePermissionList";
 import { RolePermissionPopup } from "@/src/features/rbac/components/RolePermissionPopup";
 import { RoleSelectItem } from "@/src/features/rbac/components/RoleSelectItem";
@@ -35,9 +39,6 @@ import { RoleSelectItem } from "@/src/features/rbac/components/RoleSelectItem";
 type ApiKeyScope = "project" | "organization";
 
 const DEFAULT_ROLE: SystemRole = "MEMBER";
-
-/** apiKeyRoleOrder lists the roles shown first in the picker; the rest follow in catalog order. */
-const apiKeyRoleOrder: SystemRole[] = ["OWNER", "ADMIN", "VIEWER", "MEMBER"];
 
 /** ApiKeyCreateValues is the resolved create-form payload the button forwards to the create mutation. */
 export type ApiKeyCreateValues = {
@@ -52,6 +53,10 @@ export type ApiKeyCreateDialogContentProps =
       type: "form";
       onSubmit: (values: ApiKeyCreateValues) => void;
       isPending?: boolean;
+      expirationError?: string | null;
+      nameError?: string | null;
+      formError?: string | null;
+      onClearErrors?: () => void;
     }
   | (DistributiveOmit<
       React.ComponentProps<typeof ApiKeyDetailContent>,
@@ -95,16 +100,13 @@ function ApiKeyCreateForm({
   scope,
   onSubmit,
   isPending,
+  expirationError,
+  nameError,
+  formError,
+  onClearErrors,
 }: Extract<ApiKeyCreateDialogContentProps, { type: "form" }>) {
-  const roles = sortApiKeyRoles(
-    withoutGatewayRole(
-      getSystemRoles({
-        owner: scope,
-        principal: "apiKey",
-        legacy: false,
-      }),
-    ),
-  );
+  const roles = apiKeyRolesOfferedForScope(scope);
+  const resourceKinds = apiKeyResourceKinds(scope);
   const { data: session } = useSession();
   const roleSelectionEnabled =
     (scope === "project"
@@ -116,14 +118,19 @@ function ApiKeyCreateForm({
   const [expiryPreset, setExpiryPreset] =
     useState<ApiKeyExpirationPreset>("never");
   const [customExpiry, setCustomExpiry] = useState("");
+  const [localExpirationError, setLocalExpirationError] = useState<
+    string | null
+  >(null);
   const [roleSelectOpen, setRoleSelectOpen] = useState(false);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [permissionsRole, setPermissionsRole] = useState<SystemRole | null>(
     null,
   );
 
-  const expiresAt = resolveApiKeyExpiration(expiryPreset, customExpiry);
-  const submitDisabled = name.trim() === "" || expiresAt === undefined;
+  const submitDisabled =
+    name.trim() === "" ||
+    (expiryPreset === "custom" && customExpiry.trim() === "");
+  const activeExpirationError = localExpirationError ?? expirationError ?? null;
 
   const openPermissions = (target: SystemRole) => {
     setRoleSelectOpen(false);
@@ -131,8 +138,37 @@ function ApiKeyCreateForm({
     setPermissionsOpen(true);
   };
 
+  const handleNameChange = (value: string) => {
+    setName(value);
+    onClearErrors?.();
+  };
+
+  const handleExpiryPresetChange = (value: ApiKeyExpirationPreset) => {
+    setExpiryPreset(value);
+    setLocalExpirationError(null);
+    onClearErrors?.();
+  };
+
+  const handleCustomExpiryChange = (value: string) => {
+    setCustomExpiry(value);
+    setLocalExpirationError(null);
+    onClearErrors?.();
+  };
+
   const submit = () => {
-    if (submitDisabled) return;
+    if (isPending || submitDisabled) return;
+
+    const expiresAt = resolveApiKeyExpiration(
+      expiryPreset,
+      customExpiry,
+      new Date(),
+    );
+    if (expiresAt === undefined) {
+      setLocalExpirationError(FUTURE_EXPIRATION_ERROR);
+      return;
+    }
+
+    setLocalExpirationError(null);
     onSubmit({
       name: name.trim(),
       ...(roleSelectionEnabled ? { role } : {}),
@@ -144,7 +180,12 @@ function ApiKeyCreateForm({
   const SelectedRoleIcon = selectedRole.Icon;
 
   return (
-    <DialogContent closeOnInteractionOutside>
+    <DialogContent
+      closeOnInteractionOutside={!isPending}
+      onEscapeKeyDown={(event) => {
+        if (isPending) event.preventDefault();
+      }}
+    >
       <DialogHeader>
         <DialogTitle>Create API key</DialogTitle>
       </DialogHeader>
@@ -156,19 +197,23 @@ function ApiKeyCreateForm({
               id="apiKeyName"
               placeholder="e.g. Production server"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              aria-invalid={nameError ? true : undefined}
+              aria-describedby={nameError ? "apiKeyName-error" : undefined}
+              onChange={(e) => handleNameChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") submit();
               }}
             />
+            <FormError id="apiKeyName-error" message={nameError} announce />
           </div>
 
           <ApiKeyExpirationInput
             id="apiKeyExpiry"
             expiryPreset={expiryPreset}
             customExpiry={customExpiry}
-            onExpiryPresetChange={setExpiryPreset}
-            onCustomExpiryChange={setCustomExpiry}
+            error={activeExpirationError}
+            onExpiryPresetChange={handleExpiryPresetChange}
+            onCustomExpiryChange={handleCustomExpiryChange}
           />
 
           {roleSelectionEnabled && (
@@ -178,7 +223,10 @@ function ApiKeyCreateForm({
                 open={roleSelectOpen}
                 onOpenChange={setRoleSelectOpen}
                 value={role}
-                onValueChange={(value) => setRole(value as SystemRole)}
+                onValueChange={(value) => {
+                  setRole(value as SystemRole);
+                  onClearErrors?.();
+                }}
               >
                 <SelectTrigger className="h-auto" disableValueLineClamp>
                   <div className="flex items-start gap-2 text-left">
@@ -203,22 +251,27 @@ function ApiKeyCreateForm({
                   ))}
                 </SelectContent>
               </Select>
-              <button
-                type="button"
-                onClick={() => {
-                  setPermissionsRole(role);
-                  setPermissionsOpen(true);
-                }}
-                className="text-muted-foreground hover:text-foreground ml-1 w-fit text-xs"
-              >
-                View{" "}
-                <span className="inline-flex items-center gap-0.5 underline">
-                  {rolePermissionCountLabel(role)}
-                  <ArrowUpRight size="sm" />
-                </span>
-              </button>
+              <p className="text-muted-foreground ml-1 text-xs">
+                {apiKeyRoleGrowthNote}{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPermissionsRole(role);
+                    setPermissionsOpen(true);
+                  }}
+                  className="hover:text-foreground"
+                >
+                  View{" "}
+                  <span className="inline-flex items-center gap-0.5 underline">
+                    {rolePermissionCountLabel(role, resourceKinds)}
+                    <ArrowUpRight size="sm" />
+                  </span>
+                </button>
+              </p>
             </div>
           )}
+
+          <FormError message={formError} announce />
         </div>
 
         {roleSelectionEnabled && (
@@ -226,7 +279,8 @@ function ApiKeyCreateForm({
             open={permissionsOpen}
             onOpenChange={setPermissionsOpen}
             role={permissionsRole}
-            display={apiKeyRoleDisplay}
+            display={(target) => apiKeyPermissionPopupDisplay(target, scope)}
+            resourceKinds={resourceKinds}
           />
         )}
       </DialogBody>
@@ -237,14 +291,4 @@ function ApiKeyCreateForm({
       </DialogFooter>
     </DialogContent>
   );
-}
-
-/** sortApiKeyRoles puts apiKeyRoleOrder roles first, keeping catalog order for the rest. */
-function sortApiKeyRoles(roles: SystemRole[]): SystemRole[] {
-  const rank = (role: SystemRole) => {
-    const index = apiKeyRoleOrder.indexOf(role);
-    if (index === -1) return apiKeyRoleOrder.length;
-    return index;
-  };
-  return [...roles].sort((a, b) => rank(a) - rank(b));
 }

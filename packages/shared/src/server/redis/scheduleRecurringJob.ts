@@ -48,11 +48,13 @@ export const scheduleRecurringJob = async (
      * here, since each legacy pattern was a separate schedule.
      */
     previousPatterns?: string[];
+    /** Timezone the pattern is evaluated in; defaults to the host's. */
+    tz?: string;
     /** Template data stored on the scheduler and passed to every iteration. */
     data?: Record<string, unknown>;
   },
 ): Promise<void> => {
-  const { jobName, pattern, previousPatterns = [], data } = opts;
+  const { jobName, pattern, previousPatterns = [], tz, data } = opts;
   const legacyPatterns = new Set([pattern, ...previousPatterns]);
 
   try {
@@ -102,7 +104,7 @@ export const scheduleRecurringJob = async (
   try {
     await queue.upsertJobScheduler(
       jobName,
-      { pattern },
+      { pattern, tz },
       { name: jobName, data: data ?? {} },
     );
   } catch (err) {

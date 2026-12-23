@@ -1,5 +1,6 @@
 /* eslint-disable @repo/no-style-props */
-import { ItemBadge, type LangfuseItemType } from "@/src/components/ItemBadge";
+import { LangfuseEntityBadge } from "@/src/components/design-system/LangfuseEntityBadge/LangfuseEntityBadge.pure";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import { useExtractVariables } from "@/src/features/evals/hooks/useExtractVariables";
 import { type VariableMapping } from "@/src/features/evals/utils/evaluator-form-utils";
 import { cn } from "@/src/utils/tailwind";
@@ -236,7 +237,7 @@ export const EvaluationPromptPreview = ({
               target="_blank"
               rel="noopener noreferrer"
             >
-              <ItemBadge
+              <LangfuseEntityBadge
                 type={targetLink.badgeType as LangfuseItemType}
                 showLabel
               />

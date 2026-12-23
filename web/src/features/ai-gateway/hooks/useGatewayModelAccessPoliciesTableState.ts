@@ -1,4 +1,7 @@
-import { useGatewayOrgTableControls } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableControls";
+import {
+  keepPreviousOrgTableData,
+  useGatewayOrgTableControls,
+} from "@/src/features/ai-gateway/hooks/useGatewayOrgTableControls";
 import { getGatewayModelAccessPoliciesTableStore } from "@/src/features/ai-gateway/stores/gatewayModelAccessPoliciesTableStores";
 import { api } from "@/src/utils/api";
 
@@ -15,16 +18,7 @@ export function useGatewayModelAccessPoliciesTableState(
       page: controls.pagination.state.pageIndex,
       limit: controls.pagination.state.pageSize,
     },
-    {
-      placeholderData: (previousData, previousQuery) => {
-        const previousInput = previousQuery?.queryKey[1] as
-          | { input?: { orgId?: string } }
-          | undefined;
-        return previousInput?.input?.orgId === organizationId
-          ? previousData
-          : undefined;
-      },
-    },
+    { placeholderData: keepPreviousOrgTableData(organizationId) },
   );
 
   return {
@@ -34,7 +28,6 @@ export function useGatewayModelAccessPoliciesTableState(
     clearSelection: controls.clearSelection,
     clampPageAfterDelete: (deletedCount: number) =>
       controls.clampPageAfterDelete(policies.data?.totalCount, deletedCount),
-    toggleRow: controls.toggleRow,
     search: controls.search,
     pagination: controls.pagination,
   };

@@ -11,16 +11,15 @@ import { ConnectedSessionDetailPage } from "./ConnectedSessionDetailPage/Connect
 export default function SessionDetailPage() {
   const route = useReadyRouteParams(["projectId", "sessionId"]);
   const { isV4 } = useReadPath();
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId: route.ready ? route.params.projectId : "" },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId: route.ready ? route.params.projectId : "",
+  });
 
   if (!route.ready) return <RouteParamsPendingFallback />;
 
   const { projectId, sessionId } = route.params;
 
-  if (isV4 && unifiedTraceSessionViewEnabled) {
+  if (isV4 && sessionTimelineEnabled) {
     return (
       <ConnectedSessionDetailPage projectId={projectId} sessionId={sessionId} />
     );

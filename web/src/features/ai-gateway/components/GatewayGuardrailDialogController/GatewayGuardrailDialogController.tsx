@@ -42,7 +42,6 @@ import {
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
   isExternalGuardrailType,
   resolveSupportedGuardrailAction,
-  resolveSupportedGuardrailScope,
   type GatewayGuardrailTemplateKind,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
@@ -178,7 +177,7 @@ export function GatewayGuardrailDialogController({
                 type,
                 name: values.name,
                 action: resolveSupportedGuardrailAction(type, values.action),
-                scope: values.scope,
+                targets: values.runsOn,
                 config,
                 ...(GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type]
                   .usesGatewayConnection
@@ -209,7 +208,7 @@ export function GatewayGuardrailDialogController({
                 type,
                 name: values.name,
                 action: resolveSupportedGuardrailAction(type, values.action),
-                scope: values.scope,
+                targets: values.runsOn,
                 config,
                 ...(GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type]
                   .usesGatewayConnection
@@ -421,7 +420,7 @@ function GuardrailDialogContent({
                     selectedTemplate.guardrailType
                   ].defaultAction,
               ),
-              scope: "LAST_TURN",
+              runsOn: ["LAST_TURN"],
               redactionLabel: GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL,
               targets: [EVERYONE_TARGET_OPTION],
             }}
@@ -482,7 +481,7 @@ function GuardrailDialogContent({
                 }
               : undefined,
           action: initialAction,
-          scope: guardrail.scope,
+          runsOn: guardrail.targets,
           redactionLabel:
             guardrail.redactionLabel ??
             GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL,
@@ -501,30 +500,14 @@ function GuardrailDialogContent({
 function toRegexActionInput(
   values: Pick<
     GatewayGuardrailFormValues,
-    "action" | "scope" | "redactionLabel"
+    "action" | "runsOn" | "redactionLabel"
   >,
 ) {
   const action = resolveSupportedGuardrailAction("REGEX", values.action);
-  if (action === "REDACT") {
-    return {
-      action,
-      scope: values.scope,
-      redactionLabel: values.redactionLabel,
-    };
-  }
-  if (action === "BLOCK") {
-    const scope = resolveSupportedGuardrailScope(
-      "BLOCK",
-      values.scope ?? "LAST_TURN",
-    );
-    return {
-      action,
-      scope: scope as "LAST_TURN" | "OUTPUT" | "LAST_TURN_AND_OUTPUT",
-    };
-  }
   return {
     action,
-    scope: values.scope,
+    targets: values.runsOn,
+    ...(action === "REDACT" ? { redactionLabel: values.redactionLabel } : {}),
   };
 }
 

@@ -166,3 +166,54 @@ export const IncompatibleModelFormat = meta.story({
     },
   },
 });
+
+export const WithRequestConfiguration = meta.story({
+  args: {
+    mode: "edit",
+    initialValues: {
+      slug: "coding-agent",
+      steps: [
+        {
+          strategy: "weighted",
+          targets: [
+            {
+              connectionId: "conn-anthropic",
+              model: "claude-sonnet-4-5",
+              weight: 100,
+              config: {
+                overrideParams: {
+                  max_tokens: 8192,
+                  output_config: { effort: "medium" },
+                },
+                timeoutMs: 30000,
+                retries: 1,
+                headers: {
+                  set: {
+                    "anthropic-beta": {
+                      secret: false,
+                      value: "context-1m-2025-08-07",
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+        {
+          strategy: "weighted",
+          targets: [
+            {
+              connectionId: "conn-openrouter",
+              model: "anthropic/claude-sonnet-4-5",
+              weight: 100,
+              config: {
+                dropParams: ["thinking", "output_config"],
+                headers: { remove: ["anthropic-beta"] },
+              },
+            },
+          ],
+        },
+      ],
+    },
+  },
+});

@@ -1,6 +1,7 @@
 import { operatorSelectValue } from "@/src/utils/filterOperators/operatorSelectValue";
 import { parseOperatorSelectValue } from "@/src/utils/filterOperators/parseOperatorSelectValue";
 import { textAndNumericOperatorOptions } from "@/src/utils/filterOperators/textAndNumericOperatorOptions";
+import { draftAfterOperatorChange } from "./fns/draftAfterOperatorChange.pure";
 import { type ReactNode } from "react";
 import { Plus, X } from "@langfuse/icons";
 import {
@@ -17,6 +18,8 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { defaultFilter } from "cmdk";
 import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
 import { ControlledMultiSelectTagInput } from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
+
+export { filterMatchesColumn } from "./fns/filterMatchesColumn.pure";
 
 type Option = {
   value: string;
@@ -189,7 +192,7 @@ export function ControlledFilterBuilderEditor({
   return (
     <fieldset
       disabled={disabled}
-      className="ph-no-capture @container/filter-editor grid min-w-0 grid-cols-[min(25%,9rem)_fit-content(20%)_6rem_minmax(0,1fr)_2rem] gap-y-2"
+      className="ph-no-capture @container/filter-editor grid min-w-0 grid-cols-[min(25%,9rem)_fit-content(20%)_6rem_minmax(0,1fr)_1.75rem] gap-y-2"
     >
       {draft.map((filter, index) => (
         <FilterRow
@@ -287,12 +290,27 @@ function FilterRowField({
   return <div className={className}>{children}</div>;
 }
 
-function operatorNeedsNoValue(operator: FilterDraft["operator"]) {
+function operatorNeedsNoValue(operator: string | undefined) {
   return (
     operator === "is not empty" ||
     operator === "is set" ||
-    operator === "is not set"
+    operator === "is not set" ||
+    operator === "is null" ||
+    operator === "is not null"
   );
+}
+
+function operatorsForColumn(
+  columnType: keyof typeof filterOperators,
+  nullable: boolean | undefined,
+  operatorsFor: (type: keyof typeof filterOperators) => readonly string[],
+) {
+  const base = [...operatorsFor(columnType)];
+  if (nullable !== true || columnType === "null") return base;
+  for (const operator of operatorsFor("null")) {
+    if (!base.includes(operator)) base.push(operator);
+  }
+  return base;
 }
 
 function FilterRow({
@@ -351,10 +369,12 @@ function FilterRow({
   const numericObjectValues =
     column?.type === "stringObject" && column.numericValues;
   const operators = column
-    ? getOperators(column.type).map((operator) => ({
-        value: operator,
-        label: operator,
-      }))
+    ? operatorsForColumn(column.type, column.nullable, getOperators).map(
+        (operator) => ({
+          value: operator,
+          label: operator,
+        }),
+      )
     : [];
   const operatorOptions = numericObjectValues
     ? textAndNumericOperatorOptions(
@@ -412,22 +432,26 @@ function FilterRow({
     if (!operatorOptions.some((option) => option.value === value)) return;
     const { numeric, operator: selectedOperator } =
       parseOperatorSelectValue(value);
-    let type = filter.type;
-    if (numericObjectValues) {
-      type = numeric ? "numberObject" : "stringObject";
-    }
-    const operatorType = type ?? column?.type;
-    if (!operatorType) return;
-    const operator = getOperators(operatorType).find(
-      (operator) => operator === selectedOperator,
+    const next = draftAfterOperatorChange({
+      filterType: filter.type,
+      filterValue: filter.value,
+      columnType: column?.type,
+      columnNullable: column?.nullable,
+      selectedOperator,
+      numeric,
+      numericObjectValues: numericObjectValues === true,
+      operatorsFor: getOperators,
+    });
+    if (!next) return;
+    const operator = getOperators(next.type).find(
+      (operator) => operator === next.operator,
     );
     if (!operator) return;
-    const previousValue = type === filter.type ? filter.value : undefined;
     updateRow({
       ...filter,
-      type,
+      type: next.type,
       operator,
-      value: operatorNeedsNoValue(operator) ? "" : previousValue,
+      value: next.value,
     });
   };
 
@@ -436,8 +460,8 @@ function FilterRow({
       <div
         className={
           layout === "indented"
-            ? "col-span-full grid min-w-0 grid-cols-[3rem_minmax(7rem,1fr)_minmax(0,2fr)_2rem] items-center gap-2"
-            : "col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-2 @min-[32rem]/filter-editor:grid-cols-subgrid @min-[32rem]/filter-editor:gap-0"
+            ? "col-span-full grid min-w-0 grid-cols-[3rem_minmax(7rem,1fr)_minmax(0,2fr)_1.75rem] items-center gap-2"
+            : "col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.75rem] items-center gap-2 @min-[32rem]/filter-editor:grid-cols-subgrid @min-[32rem]/filter-editor:gap-0"
         }
       >
         {layout === "indented" && (
@@ -579,23 +603,26 @@ function FilterRow({
             onValueChange={changeOperator}
           />
         </FilterRowField>
-        {!column ? (
+        {!column && (
           <FilterRowField width="value" layout={layout}>
             <Input aria-label="Value" disabled />
           </FilterRowField>
-        ) : (
-          <FilterValueFields
-            layout={layout}
-            filter={filter}
-            column={column}
-            picker={pickerState("value")}
-            onValueChange={(value) => updateRow({ ...filter, value })}
-          />
         )}
+        {column &&
+          filter.type !== "null" &&
+          !operatorNeedsNoValue(filter.operator) && (
+            <FilterValueFields
+              layout={layout}
+              filter={filter}
+              column={column}
+              picker={pickerState("value")}
+              onValueChange={(value) => updateRow({ ...filter, value })}
+            />
+          )}
         <button
           type="button"
           aria-label={`Remove filter ${index + 1}`}
-          className={`hover:bg-accent focus-visible:ring-ring row-start-1 grid size-8 cursor-pointer place-items-center rounded-sm focus-visible:ring-2 ${layout === "indented" ? "col-start-4" : "col-start-3 @min-[32rem]/filter-editor:col-start-5"}`}
+          className={`hover:bg-accent focus-visible:ring-ring row-start-1 grid size-7 cursor-pointer place-items-center rounded-sm focus-visible:ring-2 ${layout === "indented" ? "col-start-4" : "col-start-3 @min-[32rem]/filter-editor:col-start-5"}`}
           onClick={onRemove}
         >
           <X size="base" color="default" />

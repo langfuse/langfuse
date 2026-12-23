@@ -1,9 +1,9 @@
 import {
+  EvalTargetObject,
   coerceLegacyEmptyMetadataFilters,
   EvalTemplateType,
   mapEventEvalFilterColumnIdToField,
   evalFilterEmptyEqualsNullColumns,
-  TopicsTargetObject,
   traceTranscriptFilterDefinition,
   validateEvaluatorFiltersForTarget,
   type FilterState,
@@ -16,7 +16,7 @@ import {
   recordDistribution,
   recordIncrement,
 } from "@langfuse/shared/src/server";
-import { isTopicsProcessingActive } from "@langfuse/shared/topics/server";
+import { getTopicsProcessingSampling } from "@langfuse/shared/topics/server";
 import {
   getDeterministicSamplingValue,
   shouldSampleEvaluation,
@@ -39,16 +39,16 @@ export async function prepareTraceDispatchRules(
     rule.assignments.every(
       (assignment) => assignment.evaluator.type === EvalTemplateType.FACET,
     );
-  const [topicsActive, traceEvalsActive] = await Promise.all([
+  const [topicsSampling, traceEvalsActive] = await Promise.all([
     rules.some(needsTopics)
-      ? isTopicsProcessingActive(projectId).catch((error) => {
+      ? getTopicsProcessingSampling(projectId).catch((error) => {
           logger.warn("Failed to check Topics availability for trace rules", {
             projectId,
             error,
           });
-          return false;
+          return 0;
         })
-      : false,
+      : 0,
     rules.some((rule) => !needsTopics(rule))
       ? isTraceEvalsProcessingActive(projectId).catch((error) => {
           logger.warn(
@@ -62,12 +62,13 @@ export async function prepareTraceDispatchRules(
 
   return rules.flatMap((rule) => {
     // Facet-only rules belong to Topics; every other rule runs trace evals.
-    const active = needsTopics(rule) ? topicsActive : traceEvalsActive;
+    const topics = needsTopics(rule);
+    const active = topics ? topicsSampling > 0 : traceEvalsActive;
     if (rule.projectId !== projectId || !active) {
       return [];
     }
     const validation = validateEvaluatorFiltersForTarget({
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       filter: coerceLegacyEmptyMetadataFilters(rule.filter),
     });
     if (!validation.isValid) {
@@ -79,11 +80,14 @@ export async function prepareTraceDispatchRules(
       return [];
     }
 
+    // Trace evals can admit traces beyond the Topics sample, so cap Topics
+    // rules again here, before recording rule IDs.
+    const sampling = Number(rule.sampling);
     return [
       {
         id: rule.id,
         projectId,
-        sampling: Number(rule.sampling),
+        sampling: topics ? Math.min(sampling, topicsSampling) : sampling,
         filter: validation.validatedFilters.map((filter) => {
           const column = traceTranscriptFilterDefinition.columns.find(
             (column) =>
