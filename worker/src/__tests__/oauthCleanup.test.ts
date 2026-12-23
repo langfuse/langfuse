@@ -32,8 +32,6 @@ async function connection(expiresAt: Date) {
       clientId: `https://client.example/${randomUUID()}/client.json`,
       registration: "CIMD",
       name: "Example client",
-      redirectUris: ["http://127.0.0.1/callback"],
-      allowedScopes: ["traces:read"],
     },
   });
   return prisma.oAuthGrant.create({
