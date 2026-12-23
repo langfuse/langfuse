@@ -16,7 +16,12 @@ import {
 } from "./ConfigureTopicsDialog";
 import { type ConfigureTopicsSettingsInput } from "./useTopicSettings";
 import { topicsSetupPayload } from "./topics-setup";
-import { resolveTopicModelSlot, topicModelsFor } from "./topic-setup-flow";
+import {
+  resolveTopicModelSlot,
+  resolveTopicModels,
+  topicModelsFor,
+  topicModelsReady,
+} from "./topic-setup-flow";
 
 type ConfigureTopicsDialogControllerProps = {
   projectId: string;
@@ -84,7 +89,10 @@ function ConfigureTopicsSettings({
   // Fetched on every open: the first summary can be embedded while the page
   // stays open. The server still rejects a change, so a failed read only hides
   // the warning.
-  const hasEmbeddings = api.topics.hasCurrentEmbeddings.useQuery({ projectId });
+  const hasEmbeddings = api.topics.hasCurrentEmbeddings.useQuery(
+    { projectId },
+    { enabled: !stored.managedByOrganization },
+  );
   const utils = api.useUtils();
   const providerGroups = connections.map<[string, string[]]>((connection) => [
     connection.provider,
@@ -108,7 +116,7 @@ function ConfigureTopicsSettings({
     embeddingDimensions: String(stored.embeddingDimensions),
     clustering: stored.clustering,
     idleSeconds: String((traceIdleMs ?? 600_000) / 1000),
-    hasEmbeddings: hasEmbeddings.data ?? false,
+    hasEmbeddings: !stored.managedByOrganization && Boolean(hasEmbeddings.data),
     automaticProcessing: stored.enabled ?? false,
   };
   const paused = stored.blockMessage
@@ -195,34 +203,22 @@ function ConfigureTopicsSettings({
     setSaveError(null);
     const parsedDimensions =
       topicsModelSettingsSchema.shape.embeddingDimensions.safeParse(
-        Number(value.embeddingDimensions),
+        stored.managedByOrganization
+          ? stored.embeddingDimensions
+          : Number(value.embeddingDimensions),
       );
     if (!parsedDimensions.success)
       throw new Error(
         parsedDimensions.error.issues[0]?.message ??
           "Check the embedding dimensions.",
       );
-    const summary = resolveTopicModelSlot(value.summary, connections, "chat");
-    const embedding = resolveTopicModelSlot(
-      value.embedding,
-      connections,
-      "embedding",
-      stored.embedding,
-    );
-    const clustering = resolveTopicModelSlot(
-      value.clustering,
-      connections,
-      "chat",
-    );
+    const models = resolveTopicModels(stored, value, connections);
     const { processing } = value;
     const turnOn = Boolean(processing?.enabled && !stored.enabled);
     const turnOff = Boolean(
       processing && !processing.enabled && stored.enabled,
     );
-    if (
-      (processing?.enabled ?? stored.enabled) &&
-      (!summary || !embedding || !clustering)
-    )
+    if ((processing?.enabled ?? stored.enabled) && !topicModelsReady(models))
       throw new Error("Choose a model from a connection in this project.");
     let processingWritten = false;
     try {
@@ -230,14 +226,14 @@ function ConfigureTopicsSettings({
       if (turnOff) {
         await setAutomaticProcessing.mutateAsync({ projectId, enabled: false });
         processingWritten = true;
+        // A missing organization connection must never prevent a project pause.
+        if (stored.managedByOrganization && !topicModelsReady(models)) return;
       }
       await save.mutateAsync({
         projectId,
         ...topicsSetupPayload(value, {
-          summary,
-          embedding,
+          ...models,
           embeddingDimensions: parsedDimensions.data,
-          clustering,
         }),
       });
       // Map changes land before Topics turns on, so no map runs that the user paused.
@@ -266,6 +262,7 @@ function ConfigureTopicsSettings({
 
   return (
     <ConfigureTopicsDialog
+      managedModels={stored.managedByOrganization ? stored : undefined}
       providerGroups={providerGroups}
       embeddingProviderGroups={embeddingGroups}
       draft={draft}
@@ -278,7 +275,7 @@ function ConfigureTopicsSettings({
       }
       saveError={saveError}
       slotChecks={checks}
-      onSlotCommit={commitSlot}
+      onSlotCommit={stored.managedByOrganization ? undefined : commitSlot}
       onConfigureProviders={() => {
         window.open(
           `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/project/${projectId}/settings/llm-connections`,
@@ -295,7 +292,7 @@ function ConfigureTopicsSettings({
                 id: rule.id,
                 name: rule.name,
                 enabled: rule.enabled !== false,
-                sampling: rule.sampling,
+                sampling: Math.min(rule.sampling, stored.maxSamplingRate ?? 1),
                 facetCount: rule.facetIds.length,
               })),
             }
