@@ -1,11 +1,14 @@
 import { useState } from "react";
 
+import { type FilterState } from "@langfuse/shared";
+
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import Header from "@/src/components/layouts/header";
+import { apiKeySearchRegistry } from "@/src/features/apiKeys/apiKeySearchRegistry";
 import { ConnectedServiceAccountApiKeyTable } from "@/src/features/apiKeys/components/ServiceAccountApiKeyTable/ConnectedServiceAccountApiKeyTable";
 import { CreateApiKeyButton } from "@/src/features/public-api/components/CreateApiKeyButton";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
+import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
 
 /** ApiKeysSettings is the organization settings page for API keys */
 export function ApiKeysSettings({
@@ -17,7 +20,8 @@ export function ApiKeysSettings({
     organizationId: organization.id,
     scope: "organization:CRUD_apiKeys",
   });
-  const search = useSearch();
+  const [filter, setFilter] = useState<FilterState>([]);
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
 
   if (!hasAccess) return <AccessDenied />;
 
@@ -31,12 +35,16 @@ export function ApiKeysSettings({
         }}
       />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="w-full max-w-xs min-w-0">
-          <SearchInput
-            value={search.draft}
-            placeholder="Search by name"
-            onChange={search.onChange}
-            onSubmit={search.onSubmit}
+        <div className="min-w-0 flex-1">
+          <TableSearchBar
+            key={organization.id}
+            tableName="api-keys"
+            registry={apiKeySearchRegistry}
+            filterState={filter}
+            setFilterState={setFilter}
+            observed={undefined}
+            isV4={false}
+            search={{ query: searchQuery, setQuery: setSearchQuery }}
           />
         </div>
         <CreateApiKeyButton entityId={organization.id} scope="organization" />
@@ -56,7 +64,8 @@ export function ApiKeysSettings({
           key={organization.id}
           orgId={organization.id}
           orgName={organization.name}
-          searchQuery={search.query}
+          filter={filter}
+          searchQuery={searchQuery}
           hasWriteAccess={hasAccess}
         />
       </section>
@@ -74,23 +83,4 @@ function AccessDenied() {
       </Banner>
     </div>
   );
-}
-
-/** useSearch commits the search on submit, and at once when it is cleared */
-function useSearch() {
-  const [draft, setDraft] = useState("");
-  const [query, setQuery] = useState("");
-
-  return {
-    draft,
-    query,
-    onChange: (value: string) => {
-      setDraft(value);
-      if (value === "") setQuery("");
-    },
-    onSubmit: (value: string) => {
-      setDraft(value);
-      setQuery(value);
-    },
-  };
 }
