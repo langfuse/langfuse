@@ -9,14 +9,6 @@ const STEPS: Record<string, number> = {
   ArrowUp: -1,
 };
 
-/** Selected text color per level: writes stand out in amber. Other values look like "read". */
-const LEVEL_STYLES: Record<string, string> = {
-  none: "text-foreground",
-  read: "text-foreground",
-  allow: "text-foreground",
-  write: "text-dark-yellow",
-};
-
 type Option<T extends string> = { value: T; label: string; disabled?: boolean };
 
 type PermissionLevelPickerProps<T extends string> = {
@@ -45,8 +37,7 @@ export function PermissionLevelPicker<T extends string>({
     event.preventDefault();
     // Move to the next enabled option, wrapping around.
     for (let offset = 1; offset < options.length; offset++) {
-      const next =
-        (index + step * offset + options.length * offset) % options.length;
+      const next = (index + step * offset + options.length) % options.length;
       const option = options[next];
       if (option && !option.disabled) {
         onValueChange(option.value);
@@ -81,7 +72,11 @@ export function PermissionLevelPicker<T extends string>({
             className={cn(
               "focus-visible:ring-ring h-6 rounded-[5px] px-2 text-xs disabled:cursor-not-allowed whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-hidden disabled:opacity-40",
               checked && "bg-background ring-border font-bold shadow-sm ring-1",
-              checked && (LEVEL_STYLES[option.value] ?? LEVEL_STYLES.read),
+              // A selected write stands out in amber.
+              checked &&
+                (option.value === "write"
+                  ? "text-dark-yellow"
+                  : "text-foreground"),
               !checked && "text-muted-foreground hover:text-foreground",
             )}
           >
