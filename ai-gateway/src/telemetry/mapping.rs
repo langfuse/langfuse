@@ -97,7 +97,7 @@ pub(super) fn span(facts: InferenceFacts, context: &GenerationContext) -> Value 
         "status": { "code": if level == "ERROR" { 2 } else { 0 } },
     });
     if let Some(span) = span.as_object_mut() {
-        if let Some(parent) = &context.parent_span_id {
+        if let Some(parent) = context.span_parent_id() {
             span.insert("parentSpanId".into(), json!(parent));
         }
         if !context.trace_state.is_empty() {
@@ -1061,6 +1061,32 @@ mod tests {
                 .get("langfuse.gateway.user_id_source")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn subagents_join_the_turn_trace_without_becoming_a_trace_root() {
+        let request = |headers: &[(&'static str, &'static str)]| {
+            let mut map = axum::http::HeaderMap::new();
+            for (name, value) in headers {
+                map.insert(*name, value.parse().unwrap());
+            }
+            let mut facts = facts();
+            facts.metadata["key_name"] = json!("checkout-agent");
+            span(facts, &GenerationContext::from_headers(&map))
+        };
+        let session = ("x-claude-code-session-id", "session");
+        let prompt = ("x-claude-code-prompt-id", "prompt");
+        let agent = ("x-claude-code-agent-id", "subagent");
+
+        let main = request(&[session, prompt]);
+        let subagent = request(&[session, prompt, agent]);
+        assert_eq!(subagent["traceId"], main["traceId"]);
+        assert!(main.get("parentSpanId").is_none());
+        assert!(subagent["parentSpanId"].is_string());
+        assert_eq!(attributes(&subagent)["user.id"], "checkout-agent");
+
+        // Without a prompt ID the subagent request is alone in its trace.
+        assert!(request(&[session, agent]).get("parentSpanId").is_none());
     }
 
     #[test]

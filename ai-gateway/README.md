@@ -714,6 +714,10 @@ Claude Code sends `x-claude-code-prompt-id` to a custom base URL only when
 `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is set. Without it and without a `traceparent`,
 each Claude Code request starts its own trace.
 
+A subagent's generations join the turn's trace with a `parentSpanId` that matches no span.
+They show up at the top level of the trace, but only the main agent's requests set the
+trace's input and output.
+
 Original identifiers remain searchable in generation metadata under `agent.*`.
 This includes `agent.name`, `agent.project_id`, `agent.session_id`,
 `agent.thread_id`, `agent.turn_id`, `agent.id`, `agent.parent_id`, and
