@@ -231,9 +231,10 @@ fn coding_agent_headers_group_sessions_and_turns() {
                 ("x-claude-code-session-id", "claude-session"),
                 ("x-claude-code-agent-id", "subagent"),
                 ("x-claude-code-parent-agent-id", "parent"),
+                ("x-claude-code-prompt-id", "claude-prompt"),
             ],
             "claude-session",
-            None,
+            Some("claude-prompt"),
         ),
         (
             "codex",
@@ -443,6 +444,14 @@ fn codex_subagents_and_mcp_calls_join_the_root_turn() {
         assert_eq!(joined.trace_id, main.trace_id);
         assert_eq!(joined.attributes["session.id"], "codex:main");
     }
+    // Only the main agent may set the trace's input and output.
+    assert!(subagent.span_parent_id().is_some());
+    assert!(main.span_parent_id().is_none());
+
+    let subagent_mcp =
+        context(json!({"session_id": "main", "thread_id": "child", "turn_id": "child-turn"}));
+    assert_ne!(subagent_mcp.trace_id, main.trace_id);
+    assert_eq!(subagent_mcp.attributes["session.id"], "codex:main");
     assert_eq!(subagent.metadata["agent.thread_id"], "child");
     assert_eq!(subagent.metadata["agent.turn_id"], "child-turn");
 }

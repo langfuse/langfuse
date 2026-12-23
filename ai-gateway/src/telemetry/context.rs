@@ -14,6 +14,7 @@ const MAX_HEADER_BYTES: usize = 8 * 1024;
 const MAX_FIELD_BYTES: usize = 1024;
 const MAX_USER_AGENT_BYTES: usize = 256;
 const MAX_ENTRIES: usize = 64;
+const SPAN_ID_HEX_LEN: usize = 16;
 const MAX_AGENT_HEADER_BYTES: usize = 8 * 1024;
 const MAX_AGENT_METADATA_BYTES: usize = 4 * 1024;
 /// Codex's body blob additionally carries its tool inventory, so it is bounded separately.
@@ -91,11 +92,12 @@ const SCALARS: [(&str, &str, &str); 4] = [
 const ENVIRONMENT_ATTRIBUTE: &str = "langfuse.environment";
 /// Matches the SDKs' environment rule; ingestion stores `default` when none is set.
 const MAX_ENVIRONMENT_BYTES: usize = 40;
-const AGENT_HEADERS: [&str; 13] = [
+const AGENT_HEADERS: [&str; 14] = [
     "user-agent",
     "x-claude-code-session-id",
     "x-claude-code-agent-id",
     "x-claude-code-parent-agent-id",
+    "x-claude-code-prompt-id",
     "x-codex-turn-metadata",
     "x-opencode-project",
     "x-opencode-session",
@@ -125,6 +127,9 @@ pub(super) struct GenerationContext {
     pub trace_id: String,
     pub observation_id: String,
     pub parent_span_id: Option<String>,
+    /// Set for a subagent request inside its turn's trace. Ingestion copies input and output
+    /// from root spans to the trace, so a subagent must not be a root.
+    pub subagent_parent_id: Option<String>,
     pub trace_state: String,
     pub attributes: Map<String, Value>,
     pub metadata: Map<String, Value>,
@@ -132,6 +137,12 @@ pub(super) struct GenerationContext {
 }
 
 impl GenerationContext {
+    pub(super) fn span_parent_id(&self) -> Option<&str> {
+        self.parent_span_id
+            .as_deref()
+            .or(self.subagent_parent_id.as_deref())
+    }
+
     pub(super) fn with_new_observation_id(&self) -> Self {
         let mut next = self.clone();
         next.observation_id = AwsLcIdGenerator.new_span_id().to_string();
@@ -152,6 +163,7 @@ impl GenerationContext {
             trace_id: AwsLcIdGenerator.new_trace_id().to_string(),
             observation_id: AwsLcIdGenerator.new_span_id().to_string(),
             parent_span_id: None,
+            subagent_parent_id: None,
             trace_state: String::new(),
             attributes: Map::new(),
             metadata: Map::new(),
@@ -282,6 +294,10 @@ impl GenerationContext {
             && let Some(turn_id) = &agent.turn_id
         {
             self.trace_id = agent_trace_id(agent.name, agent.session_id.as_deref(), turn_id);
+            // The spawning request is unknown, so the parent is a stable ID no span has.
+            self.subagent_parent_id = agent
+                .is_subagent
+                .then(|| self.trace_id[..SPAN_ID_HEX_LEN].to_owned());
         }
     }
 }
@@ -290,6 +306,7 @@ struct AgentContext {
     name: &'static str,
     session_id: Option<String>,
     turn_id: Option<String>,
+    is_subagent: bool,
     metadata: Vec<(String, Value)>,
 }
 
@@ -316,17 +333,24 @@ impl AgentContext {
         let session_id = agent_header(headers, "x-claude-code-session-id");
         let agent_id = agent_header(headers, "x-claude-code-agent-id");
         let parent_agent_id = agent_header(headers, "x-claude-code-parent-agent-id");
-        if session_id.is_none() && agent_id.is_none() && parent_agent_id.is_none() {
+        let turn_id = agent_header(headers, "x-claude-code-prompt-id");
+        if session_id.is_none()
+            && agent_id.is_none()
+            && parent_agent_id.is_none()
+            && turn_id.is_none()
+        {
             return None;
         }
         let mut metadata = Vec::new();
         push_metadata(&mut metadata, "agent.session_id", session_id.as_ref());
         push_metadata(&mut metadata, "agent.id", agent_id.as_ref());
         push_metadata(&mut metadata, "agent.parent_id", parent_agent_id.as_ref());
+        push_metadata(&mut metadata, "agent.turn_id", turn_id.as_ref());
         Some(Self {
             name: "claude-code",
             session_id,
-            turn_id: None,
+            turn_id,
+            is_subagent: agent_id.is_some(),
             metadata,
         })
     }
@@ -362,6 +386,7 @@ impl AgentContext {
         let session_id = agent_json_field(&fields, "session_id");
         let thread_id = agent_json_field(&fields, "thread_id");
         let turn_id = agent_json_field(&fields, "turn_id");
+        let root_turn_id = agent_json_field(&fields, "root_turn_id");
         if session_id.is_none() && thread_id.is_none() && turn_id.is_none() {
             return None;
         }
@@ -390,8 +415,12 @@ impl AgentContext {
             name: "codex",
             // A subagent has its own thread and turn but shares the main agent's session and
             // root turn.
+            is_subagent: session_id.is_some()
+                && session_id != thread_id
+                && root_turn_id.is_some()
+                && root_turn_id != turn_id,
             session_id: session_id.or(thread_id),
-            turn_id: agent_json_field(&fields, "root_turn_id").or(turn_id),
+            turn_id: root_turn_id.or(turn_id),
             metadata,
         })
     }
@@ -424,6 +453,7 @@ impl AgentContext {
             name: "opencode",
             session_id,
             turn_id,
+            is_subagent: false,
             metadata,
         })
     }
@@ -444,6 +474,7 @@ impl AgentContext {
             name: "pi",
             session_id,
             turn_id: None,
+            is_subagent: false,
             metadata,
         })
     }
