@@ -12,16 +12,14 @@ const meta = preview.meta({
 export const NoMcpServersAdmin = meta.story({
   args: {
     variant: "noMcpServers",
-    canManageGateway: true,
-    mcpGatewayHref: "/organization/org-1/ai-gateway/mcp",
+    onAddServer: fn(),
     docsHref: GATEWAY_MCP_DOCS_URL,
   },
 });
 
 export const NoMcpServersMember = meta.story({
   args: {
-    variant: "noMcpServers",
-    canManageGateway: false,
+    variant: "noMcpServersReadOnly",
     mcpGatewayHref: "/organization/org-1/ai-gateway/mcp",
     docsHref: GATEWAY_MCP_DOCS_URL,
   },

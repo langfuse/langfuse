@@ -3,12 +3,12 @@ import {
   resolveGatewayAnalyticsView,
 } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/fns/resolveGatewayAnalyticsView";
 import { useGatewayAnalyticsLabels } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsLabels";
+import { useGatewayOverviewMcpServersQuery } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayOverviewMcpServersQuery";
 import { useHasGatewayUsageHistory } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useHasGatewayUsageHistory";
 import { GATEWAY_OVERVIEW_TABS } from "@/src/features/ai-gateway/constants/gatewayOverviewTabs";
 import { useGatewayOverviewTab } from "@/src/features/ai-gateway/hooks/useGatewayOverviewTab";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useHasGatewayConnections } from "@/src/features/ai-gateway/hooks/useHasGatewayConnections";
-import { api } from "@/src/utils/api";
 
 /** What the Overview analytics show: a notice, an empty state, or the dashboard. */
 export function useGatewayAnalyticsView(
@@ -22,13 +22,7 @@ export function useGatewayAnalyticsView(
     useGatewayAnalyticsLabels(organizationId);
   const canQueryAnalytics =
     isIngestionConfigured === true && isRecording !== false;
-  const mcpServersQuery = api.aiGateway.mcp.list.useQuery(
-    { orgId: organizationId, page: 0, limit: 1 },
-    {
-      enabled: isMcpTab && canQueryAnalytics,
-      meta: { silentAllErrors: true },
-    },
-  );
+  const mcpServersQuery = useGatewayOverviewMcpServersQuery(organizationId);
   const hasConnections = useHasGatewayConnections(organizationId);
   const hasUpstream = isMcpTab
     ? getHasMcpServers(mcpServersQuery)

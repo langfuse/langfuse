@@ -8,6 +8,7 @@ import { GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES } from "@/src/features/ai-gateway
 import { GATEWAY_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgets";
 import { GATEWAY_MCP_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayMcpAnalyticsWidgets";
 import { useGatewayAnalyticsView } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsView";
+import { useGatewayOverviewMcpServersQuery } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayOverviewMcpServersQuery";
 import {
   GATEWAY_ANALYTICS_DOCS_URL,
   GATEWAY_FIRST_REQUEST_DOCS_URL,
@@ -16,6 +17,7 @@ import {
 import { CreateGatewayApiKeyDialogController } from "@/src/features/ai-gateway/components/CreateGatewayApiKeyDialogController/CreateGatewayApiKeyDialogController";
 import { GatewayBudgetExceededBanner } from "@/src/features/ai-gateway/components/GatewayBudgetExceededBanner/GatewayBudgetExceededBanner";
 import { ConnectedGatewayCreateFirstKeyPlaceholder } from "@/src/features/ai-gateway/components/GatewayCreateFirstKeyPlaceholder/ConnectedGatewayCreateFirstKeyPlaceholder";
+import { GatewayMcpServerDialogController } from "@/src/features/ai-gateway/components/GatewayMcpServerDialogController/GatewayMcpServerDialogController";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import { ProviderDialogController } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/ProviderDialogController";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -45,23 +47,15 @@ export function GatewayAnalyticsPage({
   organizationId: string;
 }) {
   const { canManageGateway } = useGatewaySettingsAccess(organizationId);
-  // Both dialogs sit above the view switch, so they stay open when the view changes.
+  // The dialogs sit above the view switch, so they stay open when the view changes.
   return (
     <CreateGatewayApiKeyDialogController organizationId={organizationId}>
       {({ openDialog }) =>
         canManageGateway ? (
-          <ProviderDialogController
+          <ManagedGatewayAnalyticsContent
             organizationId={organizationId}
-            surface="overview"
-          >
-            {({ openAddDialog }) => (
-              <GatewayAnalyticsContent
-                organizationId={organizationId}
-                onCreateKey={openDialog}
-                onAddConnection={openAddDialog}
-              />
-            )}
-          </ProviderDialogController>
+            onCreateKey={openDialog}
+          />
         ) : (
           <GatewayAnalyticsContent
             organizationId={organizationId}
@@ -73,15 +67,52 @@ export function GatewayAnalyticsPage({
   );
 }
 
+/** Adds the dialogs only managers can use. */
+function ManagedGatewayAnalyticsContent({
+  organizationId,
+  onCreateKey,
+}: {
+  organizationId: string;
+  onCreateKey: () => void;
+}) {
+  const mcpServersQuery = useGatewayOverviewMcpServersQuery(organizationId);
+
+  return (
+    <ProviderDialogController
+      organizationId={organizationId}
+      surface="overview"
+    >
+      {({ openAddDialog }) => (
+        <GatewayMcpServerDialogController
+          organizationId={organizationId}
+          gatewayBaseUrl={mcpServersQuery.data?.gatewayBaseUrl}
+        >
+          {({ openDialog }) => (
+            <GatewayAnalyticsContent
+              organizationId={organizationId}
+              onCreateKey={onCreateKey}
+              onAddConnection={openAddDialog}
+              onAddMcpServer={openDialog}
+            />
+          )}
+        </GatewayMcpServerDialogController>
+      )}
+    </ProviderDialogController>
+  );
+}
+
 function GatewayAnalyticsContent({
   organizationId,
   onCreateKey,
   onAddConnection,
+  onAddMcpServer,
 }: {
   organizationId: string;
   onCreateKey: () => void;
   /** Only managers can add connections. */
   onAddConnection?: () => void;
+  /** Only managers can add MCP servers. */
+  onAddMcpServer?: () => void;
 }) {
   const { canManageGateway, showMcp } =
     useGatewaySettingsAccess(organizationId);
@@ -118,14 +149,9 @@ function GatewayAnalyticsContent({
     return (
       <div className="flex flex-col gap-4">
         {exceededBanner}
-        <GatewayAnalyticsMcpEmptyState
-          variant="noMcpServers"
-          canManageGateway={canManageGateway}
-          mcpGatewayHref={buildGatewayPagePath(
-            organizationId,
-            GATEWAY_PAGE_SLUGS.mcp,
-          )}
-          docsHref={GATEWAY_MCP_DOCS_URL}
+        <NoMcpServersPlaceholder
+          organizationId={organizationId}
+          onAddMcpServer={onAddMcpServer}
         />
       </div>
     );
@@ -192,6 +218,35 @@ function NoConnectionsPlaceholder({
       variant="noConnections"
       onAddConnection={onAddConnection}
       docsHref={GATEWAY_FIRST_REQUEST_DOCS_URL}
+    />
+  );
+}
+
+function NoMcpServersPlaceholder({
+  organizationId,
+  onAddMcpServer,
+}: {
+  organizationId: string;
+  onAddMcpServer?: () => void;
+}) {
+  if (!onAddMcpServer) {
+    return (
+      <GatewayAnalyticsMcpEmptyState
+        variant="noMcpServersReadOnly"
+        mcpGatewayHref={buildGatewayPagePath(
+          organizationId,
+          GATEWAY_PAGE_SLUGS.mcp,
+        )}
+        docsHref={GATEWAY_MCP_DOCS_URL}
+      />
+    );
+  }
+
+  return (
+    <GatewayAnalyticsMcpEmptyState
+      variant="noMcpServers"
+      onAddServer={onAddMcpServer}
+      docsHref={GATEWAY_MCP_DOCS_URL}
     />
   );
 }
