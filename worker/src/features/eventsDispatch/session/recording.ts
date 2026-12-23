@@ -1,16 +1,10 @@
-import { randomUUID } from "node:crypto";
 import {
   getTracingReadinessSettings,
   logger,
   recordIncrement,
-  redis,
 } from "@langfuse/shared/src/server";
-import {
-  DispatchMaps,
-  evalScript,
-  RECORD_SCRIPT,
-  REDIS_BATCH_SIZE,
-} from "../readiness";
+import { DispatchMaps } from "../readiness";
+import { type ActivityRecording, recordActivity } from "../recording";
 import { sessionDispatchConfig } from "./config";
 
 const sessionMaps = new DispatchMaps("session-dispatch", sessionDispatchConfig);
@@ -64,124 +58,29 @@ async function resolveSessionIdleMs(projectId: string): Promise<number> {
   );
 }
 
-function recordTrackingVolume(
-  stage: "admitted" | "recorded",
-  updates: Iterable<{ eventUpdateCount: number; serializedEventBytes: number }>,
-): void {
-  let events = 0;
-  let bytes = 0;
-  for (const update of updates) {
-    events += update.eventUpdateCount;
-    bytes += update.serializedEventBytes;
-  }
-  recordIncrement("langfuse.session_dispatch.event_updates", events, { stage });
-  recordIncrement("langfuse.session_dispatch.serialized_event_bytes", bytes, {
-    stage,
-  });
-}
+const sessionRecording: ActivityRecording<SessionSpanActivity> = {
+  maps: sessionMaps,
+  idOf: (span) => span.sessionId,
+  resolveIdleMs: resolveSessionIdleMs,
+  metrics: {
+    eventUpdates: "langfuse.session_dispatch.event_updates",
+    serializedEventBytes: "langfuse.session_dispatch.serialized_event_bytes",
+    tracked: "langfuse.session_dispatch.tracked_sessions",
+    expired: "langfuse.session_dispatch.expired_sessions",
+  },
+  errors: {
+    missingRedis: "Session rule recording requires Redis",
+    invalidIdleMs: "Session idle time must be a positive integer",
+  },
+};
 
 /**
  * Accepted spans of admitted sessions, flushed once per ingestion batch.
  * Merges batch activity into Redis bounds, pending, and due; no resampling.
  */
-export async function recordSessionActivity(
+export function recordSessionActivity(
   projectId: string,
   activity: readonly SessionSpanActivity[],
 ): Promise<void> {
-  // Aggregate this batch locally; Lua merges it with other batches and workers.
-  const updatesBySession = new Map<
-    string,
-    {
-      minStart: number;
-      maxStart: number;
-      eventUpdateCount: number;
-      serializedEventBytes: number;
-      rules: Set<string>;
-    }
-  >();
-  for (const span of activity) {
-    const start = Date.parse(span.spanStartTimeISO);
-    if (!Number.isFinite(start)) continue;
-    const previous = updatesBySession.get(span.sessionId);
-    if (previous) {
-      previous.minStart = Math.min(previous.minStart, start);
-      previous.maxStart = Math.max(previous.maxStart, start);
-      previous.eventUpdateCount++;
-      previous.serializedEventBytes += span.serializedEventBytes;
-      for (const ruleId of span.ruleIds) previous.rules.add(ruleId);
-    } else {
-      updatesBySession.set(span.sessionId, {
-        minStart: start,
-        maxStart: start,
-        eventUpdateCount: 1,
-        serializedEventBytes: span.serializedEventBytes,
-        rules: new Set(span.ruleIds),
-      });
-    }
-  }
-  if (updatesBySession.size === 0) return;
-  recordTrackingVolume("admitted", updatesBySession.values());
-  if (!redis) throw new Error("Session rule recording requires Redis");
-
-  const idleMs = await resolveSessionIdleMs(projectId);
-  if (!Number.isSafeInteger(idleMs) || idleMs <= 0)
-    throw new Error("Session idle time must be a positive integer");
-
-  const shards = new Map<
-    number,
-    {
-      member: string;
-      minStart: number;
-      maxStart: number;
-      eventUpdateCount: number;
-      serializedEventBytes: number;
-      rules: Set<string>;
-    }[]
-  >();
-  for (const [sessionId, update] of updatesBySession) {
-    const member = JSON.stringify([projectId, sessionId]);
-    const shard = getSessionDispatchShard(member);
-    const entries = shards.get(shard) ?? [];
-    entries.push({ member, ...update });
-    shards.set(shard, entries);
-  }
-
-  for (const [shard, entries] of shards) {
-    const { pending, due } = getSessionRecordingKeys(shard);
-    for (let offset = 0; offset < entries.length; offset += REDIS_BATCH_SIZE) {
-      const chunk = entries.slice(offset, offset + REDIS_BATCH_SIZE);
-      const keys = [
-        pending,
-        due,
-        ...chunk.map(({ member }) =>
-          getSessionRecordingBoundsKey(shard, member),
-        ),
-      ];
-      const args = [
-        idleMs,
-        sessionDispatchConfig.boundsTtlMs,
-        sessionDispatchConfig.pendingTtlMs,
-        ...chunk.flatMap(
-          ({ member, minStart, maxStart, rules, serializedEventBytes }) => [
-            member,
-            minStart,
-            maxStart,
-            randomUUID(),
-            JSON.stringify([...rules]),
-            serializedEventBytes,
-          ],
-        ),
-      ];
-      const expired = Number(await evalScript(RECORD_SCRIPT, keys, args));
-      // Count each acknowledged chunk, even if a later chunk fails.
-      recordTrackingVolume("recorded", chunk);
-      recordIncrement(
-        "langfuse.session_dispatch.tracked_sessions",
-        chunk.length,
-      );
-      recordIncrement("langfuse.session_dispatch.expired_sessions", expired, {
-        source: "ingestion",
-      });
-    }
-  }
+  return recordActivity(sessionRecording, projectId, activity);
 }

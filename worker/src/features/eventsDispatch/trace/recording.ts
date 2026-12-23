@@ -5,12 +5,8 @@ import {
   recordIncrement,
   redis,
 } from "@langfuse/shared/src/server";
-import {
-  DispatchMaps,
-  evalScript,
-  RECORD_SCRIPT,
-  REDIS_BATCH_SIZE,
-} from "../readiness";
+import { DispatchMaps, evalScript, REDIS_BATCH_SIZE } from "../readiness";
+import { type ActivityRecording, recordActivity } from "../recording";
 import { traceDispatchConfig } from "../config";
 
 const traceMaps = new DispatchMaps("trace-dispatch", traceDispatchConfig);
@@ -121,118 +117,28 @@ export type TraceSpanActivity = {
   serializedEventBytes: number;
 };
 
-function recordTrackingVolume(
-  stage: "admitted" | "recorded",
-  updates: Iterable<{ eventUpdateCount: number; serializedEventBytes: number }>,
-): void {
-  let events = 0;
-  let bytes = 0;
-  for (const update of updates) {
-    events += update.eventUpdateCount;
-    bytes += update.serializedEventBytes;
-  }
-  recordIncrement("langfuse.trace_dispatch.event_updates", events, { stage });
-  recordIncrement("langfuse.trace_dispatch.serialized_event_bytes", bytes, {
-    stage,
-  });
-}
+const traceRecording: ActivityRecording<TraceSpanActivity> = {
+  maps: traceMaps,
+  idOf: (span) => span.traceId,
+  resolveIdleMs: resolveTraceIdleMs,
+  metrics: {
+    eventUpdates: "langfuse.trace_dispatch.event_updates",
+    serializedEventBytes: "langfuse.trace_dispatch.serialized_event_bytes",
+    tracked: "langfuse.trace_dispatch.tracked_traces",
+    expired: "langfuse.trace_dispatch.expired_traces",
+  },
+  errors: {
+    missingRedis: "Trace rule recording requires Redis",
+    invalidIdleMs: "Trace idle time must be a positive integer",
+  },
+};
 
 /** Merge batch activity into Redis bounds, pending, and due; no resampling. */
-export async function recordTraceActivity(
+export function recordTraceActivity(
   projectId: string,
   activity: readonly TraceSpanActivity[],
 ): Promise<void> {
-  // Aggregate this batch locally; Lua merges it with other batches and workers.
-  const updatesByTrace = new Map<
-    string,
-    {
-      minStart: number;
-      maxStart: number;
-      eventUpdateCount: number;
-      serializedEventBytes: number;
-      rules: Set<string>;
-    }
-  >();
-  for (const span of activity) {
-    const start = Date.parse(span.spanStartTimeISO);
-    if (!Number.isFinite(start)) continue;
-    const previous = updatesByTrace.get(span.traceId);
-    if (previous) {
-      previous.minStart = Math.min(previous.minStart, start);
-      previous.maxStart = Math.max(previous.maxStart, start);
-      previous.eventUpdateCount++;
-      previous.serializedEventBytes += span.serializedEventBytes;
-      for (const ruleId of span.ruleIds) previous.rules.add(ruleId);
-    } else {
-      updatesByTrace.set(span.traceId, {
-        minStart: start,
-        maxStart: start,
-        eventUpdateCount: 1,
-        serializedEventBytes: span.serializedEventBytes,
-        rules: new Set(span.ruleIds),
-      });
-    }
-  }
-  if (updatesByTrace.size === 0) return;
-  recordTrackingVolume("admitted", updatesByTrace.values());
-  if (!redis) throw new Error("Trace rule recording requires Redis");
-
-  const idleMs = await resolveTraceIdleMs(projectId);
-  if (!Number.isSafeInteger(idleMs) || idleMs <= 0)
-    throw new Error("Trace idle time must be a positive integer");
-
-  const shards = new Map<
-    number,
-    {
-      member: string;
-      minStart: number;
-      maxStart: number;
-      eventUpdateCount: number;
-      serializedEventBytes: number;
-      rules: Set<string>;
-    }[]
-  >();
-  for (const [traceId, update] of updatesByTrace) {
-    const member = JSON.stringify([projectId, traceId]);
-    const shard = getTraceDispatchShard(member);
-    const entries = shards.get(shard) ?? [];
-    entries.push({ member, ...update });
-    shards.set(shard, entries);
-  }
-
-  for (const [shard, entries] of shards) {
-    const { pending, due } = getRecordingKeys(shard);
-    for (let offset = 0; offset < entries.length; offset += REDIS_BATCH_SIZE) {
-      const chunk = entries.slice(offset, offset + REDIS_BATCH_SIZE);
-      const keys = [
-        pending,
-        due,
-        ...chunk.map(({ member }) => getRecordingBoundsKey(shard, member)),
-      ];
-      const args = [
-        idleMs,
-        traceDispatchConfig.boundsTtlMs,
-        traceDispatchConfig.pendingTtlMs,
-        ...chunk.flatMap(
-          ({ member, minStart, maxStart, rules, serializedEventBytes }) => [
-            member,
-            minStart,
-            maxStart,
-            randomUUID(),
-            JSON.stringify([...rules]),
-            serializedEventBytes,
-          ],
-        ),
-      ];
-      const expired = Number(await evalScript(RECORD_SCRIPT, keys, args));
-      // Count each acknowledged chunk, even if a later chunk fails.
-      recordTrackingVolume("recorded", chunk);
-      recordIncrement("langfuse.trace_dispatch.tracked_traces", chunk.length);
-      recordIncrement("langfuse.trace_dispatch.expired_traces", expired, {
-        source: "ingestion",
-      });
-    }
-  }
+  return recordActivity(traceRecording, projectId, activity);
 }
 
 /**
