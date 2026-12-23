@@ -2970,7 +2970,7 @@ async fn start_virtual_support_stack() -> VirtualTestStack {
                     "disabled_capabilities": [], "tools": ["search_issues"],
                 },
             ]);
-            let excludes = if key == "lg_deny_sentry" { json!(["support-tools:sentry__*"]) } else { json!([]) };
+            let excludes = if key == "lg_deny_sentry" { json!(["sentry:*"]) } else { json!([]) };
             json_ok(&virtual_resolve_payload(
                 "support-tools",
                 &json!("Use these read-only tools to triage tickets."),
@@ -3037,6 +3037,8 @@ async fn virtual_mcp_server_discovers_lists_routes_and_enforces_allowlist_and_au
     assert_virtual_tool_list(&list, &["linear__list_issues", "sentry__search_issues"]);
     let filtered = list_tools("lg_deny_sentry", 3).await;
     assert_virtual_tool_list(&filtered, &["linear__list_issues"]);
+    let blocked = send("lg_deny_sentry", MODERN, json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "sentry__search_issues", "arguments": {}}}).to_string()).await;
+    assert_eq!(blocked["error"]["data"]["code"], "mcp_tool_not_allowed");
 
     // 3. tools/call rewrites name, preserves big ints, sets unprefixed Mcp-Name, and rejects unpicked tools.
     let call = send("lg_ready", "2026-07-28", r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"linear__list_issues","arguments":{"amount":20000000000000000000001}}}"#.to_owned()).await;

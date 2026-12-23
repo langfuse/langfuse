@@ -5,6 +5,8 @@ export type GatewayPatternNouns = {
   itemPlural: string;
   sourceSingular: string;
   supportVirtualModels?: boolean;
+  /** True when patterns without a source only match item names (MCP tools). */
+  matchItemNameOnly?: boolean;
 };
 
 /**
@@ -13,12 +15,13 @@ export type GatewayPatternNouns = {
  */
 export function describeGatewayWordMatch(
   pattern: string,
-  { itemSingular, sourceSingular }: GatewayPatternNouns,
+  { itemSingular, sourceSingular, matchItemNameOnly }: GatewayPatternNouns,
 ): string | null {
   const match = CONTAINS_WORD_RE.exec(pattern);
   if (!match) return null;
-  const scope = match[1]
-    ? itemSingular
-    : `${sourceSingular} or ${itemSingular}`;
+  const scope =
+    match[1] || matchItemNameOnly
+      ? itemSingular
+      : `${sourceSingular} or ${itemSingular}`;
   return `${scope} name contains "${match[2]}"`;
 }

@@ -218,13 +218,15 @@ export class GatewayMcpResolveService {
     }
 
     const { server } = resolvedServer;
-    const virtualSources =
-      server.type === "VIRTUAL" ? server.sources : undefined;
+    const sourceServerNames =
+      server.type === "VIRTUAL"
+        ? server.sources.map((source) => source.serverName)
+        : [];
     const matchingToolPolicies = context.mcpAccessPolicies.flatMap((policy) => {
       const narrowed = filterGatewayPolicyForServer(
         policy,
         server.name,
-        virtualSources,
+        sourceServerNames,
       );
       return narrowed ? [narrowed] : [];
     });

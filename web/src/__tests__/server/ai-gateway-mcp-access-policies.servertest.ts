@@ -431,7 +431,7 @@ describe("AI Gateway MCP access policies", () => {
     });
     const overlapError = /cannot be added to the same virtual server/;
 
-    // Rejects names that differ only by case or a trailing `_`, since `docs__*` would match both.
+    // Rejects names that differ only by case or a trailing `_`, since their tools can be ambiguous.
     for (const other of [docsUpper, docsTrailing]) {
       await expect(
         adminCaller.aiGateway.mcp.createVirtual({
@@ -493,7 +493,7 @@ describe("AI Gateway MCP access policies", () => {
     expect(virtualList.typeCount).toBe(1);
     expect(virtualList.organizationCount).toBe(3);
 
-    // Access policy catalog immediately exposes `<source>__<tool>` for virtual servers.
+    // Access policy catalog immediately exposes virtual server tools under the names policies match.
     const catalog = await adminCaller.aiGateway.mcpAccessPolicies.listCatalog({
       orgId,
     });
@@ -502,10 +502,10 @@ describe("AI Gateway MCP access policies", () => {
     );
     expect(virtualEntry).toMatchObject({
       toolsLoaded: true,
-      tools: [
-        "linear__list_issues",
-        "linear__get_issue",
-        "sentry__search_issues",
+      tools: ["list_issues", "get_issue", "search_issues"],
+      virtualSources: [
+        { serverName: "linear", tools: ["list_issues", "get_issue"] },
+        { serverName: "sentry", tools: ["search_issues"] },
       ],
     });
 
@@ -518,11 +518,11 @@ describe("AI Gateway MCP access policies", () => {
     const adminKey = await createGatewayKey(orgId, admin.id);
     const resolveService = new GatewayMcpResolveService(prisma);
 
-    // Source-server excludes (including colon-free globs) carry over onto matching virtual server tools.
+    // Source-server excludes are passed on, so the gateway can apply them to virtual server tools.
     await adminCaller.aiGateway.mcpAccessPolicies.create({
       orgId,
       name: "No Linear get",
-      patterns: ["*", "-linear*get*"],
+      patterns: ["*", "-linear:*get*"],
       assignments: [{ scope: "API_KEY", apiKeyId: adminKey.id }],
     });
 
@@ -532,7 +532,7 @@ describe("AI Gateway MCP access policies", () => {
       requestBytes: 64,
     });
     expect(resolved.tool_policies).toEqual([
-      { includes: ["*"], excludes: ["support-tools:linear__get_issue"] },
+      { includes: ["*"], excludes: ["linear:*get*"] },
     ]);
     expect(resolved.server.type).toBe("virtual");
     if (resolved.server.type === "virtual") {
