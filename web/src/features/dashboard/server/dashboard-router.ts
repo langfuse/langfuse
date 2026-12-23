@@ -34,7 +34,6 @@ import {
   type TypedQuery,
 } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
-import { dashboardFiltersForStorage } from "@/src/features/dashboard/lib/dashboardFieldLabels";
 import {
   paginationZod,
   orderBy,
@@ -632,7 +631,7 @@ export const dashboardRouter = createTRPCRouter({
       const dashboard = await DashboardService.updateDashboardFilters(
         input.dashboardId,
         input.projectId,
-        dashboardFiltersForStorage(input.filters),
+        input.filters,
         ctx.session.user.id,
       );
 

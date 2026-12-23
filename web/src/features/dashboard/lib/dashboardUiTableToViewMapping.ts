@@ -1,10 +1,6 @@
 import type { z } from "zod";
 import { singleFilterList } from "@langfuse/shared";
 import {
-  dashboardFieldLabelAliases,
-  dashboardFieldLabels,
-} from "./dashboardFieldLabels";
-import {
   isNumericMetadataFilter,
   mappedViewFilters,
   type MappedViewFilter,
@@ -71,28 +67,20 @@ const defineField = (
 
 const traceTagsField = defineField(
   "tags",
-  sourceSpec(dashboardFieldLabels.tags, {
-    uiTableId: "traceTags",
-    aliases: dashboardFieldLabelAliases.tags,
-  }),
+  sourceSpec("Trace Tags", { uiTableId: "traceTags", aliases: ["Tags"] }),
 );
 
 const userField = defineField(
   "userId",
-  sourceSpec(dashboardFieldLabels.user, {
-    uiTableId: "user",
-    aliases: dashboardFieldLabelAliases.user,
-  }),
-  sourceSpec(dashboardFieldLabelAliases.user[0], { uiTableId: "userId" }),
+  sourceSpec("User ID", { uiTableId: "userId", aliases: ["user", "User"] }),
 );
 
 const sessionField = defineField(
   "sessionId",
-  sourceSpec(dashboardFieldLabels.session, {
-    uiTableId: "session",
-    aliases: dashboardFieldLabelAliases.session,
+  sourceSpec("Session ID", {
+    uiTableId: "sessionId",
+    aliases: ["session", "Session"],
   }),
-  sourceSpec(dashboardFieldLabelAliases.session[0], { uiTableId: "sessionId" }),
 );
 
 const evaluatorFilterDefinitions = [
@@ -245,7 +233,10 @@ const viewFilterDefinitions: Record<
     ),
     defineField(
       "dataType",
-      sourceSpec("Scores Data Type", { uiTableId: "scoreDataType" }),
+      sourceSpec("Score Data Type", {
+        uiTableId: "scoreDataType",
+        aliases: ["Scores Data Type"],
+      }),
     ),
     traceTagsField,
     defineField(
@@ -285,7 +276,10 @@ const viewFilterDefinitions: Record<
     ),
     defineField(
       "dataType",
-      sourceSpec("Scores Data Type", { uiTableId: "scoreDataType" }),
+      sourceSpec("Score Data Type", {
+        uiTableId: "scoreDataType",
+        aliases: ["Scores Data Type"],
+      }),
     ),
     traceTagsField,
     defineField(
@@ -325,7 +319,10 @@ const viewFilterDefinitions: Record<
     ),
     defineField(
       "dataType",
-      sourceSpec("Scores Data Type", { uiTableId: "scoreDataType" }),
+      sourceSpec("Score Data Type", {
+        uiTableId: "scoreDataType",
+        aliases: ["Scores Data Type"],
+      }),
     ),
     traceTagsField,
     defineField(
@@ -565,15 +562,20 @@ export const displayNameForFilterColumn = (column: string): string =>
       mapping.viewName === column || matchesFilterMapping(mapping, column),
   )?.uiTableName ?? column;
 
+/** displayNameForViewField is the filter name of a view field, if dashboards can filter by it. */
+export const displayNameForViewField = (
+  view: z.infer<typeof views>,
+  field: string,
+): string | undefined =>
+  currentWidgetFilterMappings[view].find(({ viewName }) => viewName === field)
+    ?.uiTableName;
+
 export const mapViewFilterToUiTableFilter = (
   view: z.infer<typeof views>,
   filters: z.infer<typeof FilterArray>,
 ): z.infer<typeof FilterArray> => {
   return filters.map((filter) => {
-    const definition = currentWidgetFilterMappings[view].find(
-      (mapping) => mapping.viewName === filter.column,
-    );
-
-    return definition ? { ...filter, column: definition.uiTableName } : filter;
+    const name = displayNameForViewField(view, filter.column);
+    return name ? { ...filter, column: name } : filter;
   });
 };

@@ -3,6 +3,7 @@ import {
   omitFilterFacets,
   type FilterConfig,
 } from "@/src/features/filters/lib/filter-config";
+import { getEventsFilterName } from "@/src/features/events/config/eventsFilterNames";
 import { renderFilterIcon } from "@/src/components/ItemBadge";
 import { renderLevelIcon } from "@/src/components/ObservationLevelTag";
 
@@ -88,19 +89,19 @@ export const observationEventsFilterConfig: FilterConfig = {
     {
       type: "boolean" as const,
       column: "isRootObservation",
-      label: "Is Root Observation",
+      label: getEventsFilterName("isRootObservation"),
       tooltip:
         "A root observation is top-level in a trace or marked as an app root by the SDK. Filter to 'True' to see root-level observations.",
     },
     {
       type: "categorical" as const,
       column: "name",
-      label: getEventsColumnName("name"),
+      label: getEventsFilterName("name"),
     },
     {
       type: "categorical" as const,
       column: "type",
-      label: getEventsColumnName("type"),
+      label: getEventsFilterName("type"),
       help: {
         description:
           "Observation types classify the work captured within a trace, such as generations, spans, tools, chains, and agents.",
@@ -111,62 +112,60 @@ export const observationEventsFilterConfig: FilterConfig = {
     {
       type: "categorical" as const,
       column: "environment",
-      label: getEventsColumnName("environment"),
+      label: getEventsFilterName("environment"),
     },
     {
       type: "categorical" as const,
       column: "traceName",
-      label: getEventsColumnName("traceName"),
+      label: getEventsFilterName("traceName"),
     },
     {
       type: "stringKeyValue" as const,
       column: "metadata",
-      label: getEventsColumnName("metadata"),
+      label: getEventsFilterName("metadata"),
     },
     {
       // Tags are a primary, user-defined filter — keep them near the identity
       // facets at the top of the sidebar rather than buried mid-list (LFE-10494).
       type: "categorical" as const,
       column: "traceTags",
-      label: getEventsColumnName("traceTags"),
+      label: getEventsFilterName("traceTags"),
     },
     {
       type: "categorical" as const,
       column: "sessionId",
-      label: getEventsColumnName("sessionId"),
+      label: getEventsFilterName("sessionId"),
     },
     {
       type: "categorical" as const,
       column: "userId",
-      label: getEventsColumnName("userId"),
+      label: getEventsFilterName("userId"),
     },
     {
       type: "string" as const,
       column: "traceId",
-      label: getEventsColumnName("traceId"),
+      label: getEventsFilterName("traceId"),
     },
     {
-      // Display name comes from eventsTableCols so the sidebar and table
-      // column stay aligned. Column id stays `level`.
       type: "categorical" as const,
       column: "level",
-      label: getEventsColumnName("level"),
+      label: getEventsFilterName("level"),
       renderIcon: renderLevelIcon,
     },
     {
       type: "categorical" as const,
       column: "providedModelName",
-      label: getEventsColumnName("providedModelName"),
+      label: getEventsFilterName("providedModelName"),
     },
     {
       type: "categorical" as const,
       column: "promptName",
-      label: getEventsColumnName("promptName"),
+      label: getEventsFilterName("promptName"),
     },
     {
       type: "numeric" as const,
       column: "latency",
-      label: getEventsColumnName("latency"),
+      label: getEventsFilterName("latency"),
       min: 0,
       max: 60,
       unit: "s",
@@ -179,62 +178,62 @@ export const observationEventsFilterConfig: FilterConfig = {
     {
       type: "categorical" as const,
       column: "modelId",
-      label: getEventsColumnName("modelId"),
+      label: getEventsFilterName("modelId"),
     },
     {
       type: "categorical" as const,
       column: "version",
-      label: getEventsColumnName("version"),
+      label: getEventsFilterName("version"),
     },
     {
       type: "categorical" as const,
       column: "release",
-      label: getEventsColumnName("release"),
+      label: getEventsFilterName("release"),
     },
     {
       type: "string" as const,
       column: "statusMessage",
-      label: getEventsColumnName("statusMessage"),
+      label: getEventsFilterName("statusMessage"),
     },
     {
       type: "categorical" as const,
       column: "ingestionApiKey",
-      label: getEventsColumnName("ingestionApiKey"),
+      label: getEventsFilterName("ingestionApiKey"),
     },
     {
       type: "categorical" as const,
       column: "ingestionSdkName",
-      label: getEventsColumnName("ingestionSdkName"),
+      label: getEventsFilterName("ingestionSdkName"),
     },
     {
       type: "categorical" as const,
       column: "ingestionSdkVersion",
-      label: getEventsColumnName("ingestionSdkVersion"),
+      label: getEventsFilterName("ingestionSdkVersion"),
     },
     {
       type: "categorical" as const,
       column: "ingestionSource",
-      label: getEventsColumnName("ingestionSource"),
+      label: getEventsFilterName("ingestionSource"),
     },
     {
       type: "categorical" as const,
       column: "experimentDatasetId",
-      label: getEventsColumnName("experimentDatasetId"),
+      label: getEventsFilterName("experimentDatasetId"),
     },
     {
       type: "categorical" as const,
       column: "experimentId",
-      label: getEventsColumnName("experimentId"),
+      label: getEventsFilterName("experimentId"),
     },
     {
       type: "categorical" as const,
       column: "experimentName",
-      label: getEventsColumnName("experimentName"),
+      label: getEventsFilterName("experimentName"),
     },
     {
       type: "numeric" as const,
       column: "timeToFirstToken",
-      label: getEventsColumnName("timeToFirstToken"),
+      label: getEventsFilterName("timeToFirstToken"),
       min: 0,
       max: 60,
       unit: "s",
@@ -242,35 +241,35 @@ export const observationEventsFilterConfig: FilterConfig = {
     {
       type: "numeric" as const,
       column: "inputTokens",
-      label: getEventsColumnName("inputTokens"),
+      label: getEventsFilterName("inputTokens"),
       min: 0,
       max: 1000000,
     },
     {
       type: "numeric" as const,
       column: "cachedInputTokens",
-      label: getEventsColumnName("cachedInputTokens"),
+      label: getEventsFilterName("cachedInputTokens"),
       min: 0,
       max: 1000000,
     },
     {
       type: "numeric" as const,
       column: "outputTokens",
-      label: getEventsColumnName("outputTokens"),
+      label: getEventsFilterName("outputTokens"),
       min: 0,
       max: 1000000,
     },
     {
       type: "numeric" as const,
       column: "totalTokens",
-      label: getEventsColumnName("totalTokens"),
+      label: getEventsFilterName("totalTokens"),
       min: 0,
       max: 1000000,
     },
     {
       type: "numeric" as const,
       column: "inputCost",
-      label: getEventsColumnName("inputCost"),
+      label: getEventsFilterName("inputCost"),
       min: 0,
       max: 100,
       unit: "$",
@@ -278,7 +277,7 @@ export const observationEventsFilterConfig: FilterConfig = {
     {
       type: "numeric" as const,
       column: "cachedInputCost",
-      label: getEventsColumnName("cachedInputCost"),
+      label: getEventsFilterName("cachedInputCost"),
       min: 0,
       max: 100,
       unit: "$",
@@ -286,7 +285,7 @@ export const observationEventsFilterConfig: FilterConfig = {
     {
       type: "numeric" as const,
       column: "outputCost",
-      label: getEventsColumnName("outputCost"),
+      label: getEventsFilterName("outputCost"),
       min: 0,
       max: 100,
       unit: "$",
@@ -294,7 +293,7 @@ export const observationEventsFilterConfig: FilterConfig = {
     {
       type: "numeric" as const,
       column: "totalCost",
-      label: getEventsColumnName("totalCost"),
+      label: getEventsFilterName("totalCost"),
       min: 0,
       max: 100,
       unit: "$",
@@ -302,34 +301,34 @@ export const observationEventsFilterConfig: FilterConfig = {
     {
       type: "categorical" as const,
       column: "toolNames",
-      label: "Tool Names (Available)",
+      label: getEventsFilterName("toolNames"),
     },
     {
       type: "categorical" as const,
       column: "calledToolNames",
-      label: "Tool Names (Called)",
+      label: getEventsFilterName("calledToolNames"),
     },
     {
       type: "categorical" as const,
       column: "skillNamesAvailable",
-      label: "Skill Names (Available)",
+      label: getEventsFilterName("skillNamesAvailable"),
     },
     {
       type: "categorical" as const,
       column: "skillsNamesLoaded",
-      label: "Skill Names (Loaded)",
+      label: getEventsFilterName("skillsNamesLoaded"),
     },
     {
       type: "numeric" as const,
       column: "toolDefinitions",
-      label: "Available Tools",
+      label: getEventsFilterName("toolDefinitions"),
       min: 0,
       max: 25,
     },
     {
       type: "numeric" as const,
       column: "toolCalls",
-      label: "Tool Calls",
+      label: getEventsFilterName("toolCalls"),
       min: 0,
       max: 25,
     },
@@ -346,14 +345,14 @@ export const observationEventsFilterConfig: FilterConfig = {
     {
       type: "numeric" as const,
       column: "commentCount",
-      label: "Comment Count",
+      label: getEventsFilterName("commentCount"),
       min: 0,
       max: 100,
     },
     {
       type: "string" as const,
       column: "commentContent",
-      label: "Comment Content",
+      label: getEventsFilterName("commentContent"),
     },
   ],
 };

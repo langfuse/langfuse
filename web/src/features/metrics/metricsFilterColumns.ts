@@ -4,10 +4,6 @@ import {
 } from "@langfuse/shared";
 import { type ViewVersion, type views } from "@langfuse/shared/query";
 
-import {
-  dashboardFieldLabelAliases,
-  dashboardFieldLabels,
-} from "@/src/features/dashboard/lib/dashboardFieldLabels";
 import { viewLowersNumericMetadata } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 
 import { type z } from "zod";
@@ -147,29 +143,17 @@ const getMetricsFilterColumnSpecs = ({
     // actually resolves them to a real dimension.
     {
       column: {
-        name: dashboardFieldLabels.tags,
-        id: "tags",
+        name: "Trace Tags",
+        id: "traceTags",
         type: "arrayOptions",
         options: tagsOptions,
         internal: "internalValue",
-        aliases: [...dashboardFieldLabelAliases.tags],
+        aliases: ["Tags"],
       },
       customSelect: true,
     },
-    suggestString(
-      dashboardFieldLabels.user,
-      "user",
-      userOptions,
-      [...dashboardFieldLabelAliases.user],
-      true,
-    ),
-    suggestString(
-      dashboardFieldLabels.session,
-      "session",
-      sessionOptions,
-      [...dashboardFieldLabelAliases.session],
-      true,
-    ),
+    suggestString("User ID", "userId", userOptions, ["User"], true),
+    suggestString("Session ID", "sessionId", sessionOptions, ["Session"], true),
     {
       column: {
         name: "Metadata",
@@ -211,7 +195,7 @@ const getMetricsFilterColumnSpecs = ({
       {
         column: {
           name: "Observation Name",
-          id: "observationName",
+          id: "name",
           type: "stringOptions",
           options: observationNameOptions,
           internal: "internalValue",

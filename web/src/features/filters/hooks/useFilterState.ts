@@ -31,10 +31,6 @@ import { evalExecutionsFilterCols } from "@/src/server/api/definitions/evalExecu
 import { experimentsTableCols } from "@/src/features/experiments/components/table/filter-config";
 import { experimentItemsTableCols } from "@/src/features/experiments/config/experiment-items-filter-config";
 import { usePeekTableState } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
-import {
-  dashboardFieldLabelAliases,
-  dashboardFieldLabels,
-} from "@/src/features/dashboard/lib/dashboardFieldLabels";
 import { useEffect, useRef, useState } from "react";
 import Router from "next/router";
 import { useRouter } from "next/compat/router";
@@ -305,19 +301,19 @@ const tableCols = {
     { id: "traceName", name: "Trace Name" },
     {
       id: "tags",
-      name: dashboardFieldLabels.tags,
-      aliases: dashboardFieldLabelAliases.tags,
+      name: "Trace Tags",
+      aliases: ["Tags"],
     },
     { id: "release", name: "Release" },
     {
       id: "user",
-      name: dashboardFieldLabels.user,
-      aliases: dashboardFieldLabelAliases.user,
+      name: "User ID",
+      aliases: ["User"],
     },
     {
       id: "session",
-      name: dashboardFieldLabels.session,
-      aliases: dashboardFieldLabelAliases.session,
+      name: "Session ID",
+      aliases: ["Session"],
     },
     { id: "version", name: "Version" },
   ],
@@ -325,14 +321,14 @@ const tableCols = {
     { id: "traceName", name: "Trace Name" },
     {
       id: "tags",
-      name: dashboardFieldLabels.tags,
-      aliases: dashboardFieldLabelAliases.tags,
+      name: "Trace Tags",
+      aliases: ["Tags"],
     },
     { id: "release", name: "Release" },
     {
       id: "user",
-      name: dashboardFieldLabels.user,
-      aliases: dashboardFieldLabelAliases.user,
+      name: "User ID",
+      aliases: ["User"],
     },
     { id: "version", name: "Version" },
   ],

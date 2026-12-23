@@ -9,7 +9,6 @@ import {
   LangfuseNotFoundError,
 } from "@langfuse/shared";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { dashboardFiltersForStorage } from "@/src/features/dashboard/lib/dashboardFieldLabels";
 import {
   DashboardSchema,
   type DashboardPlacementSchema,
@@ -181,7 +180,7 @@ export async function createPublicDashboard(params: {
     params.input.description,
     undefined,
     definition,
-    params.input.filters && dashboardFiltersForStorage(params.input.filters),
+    params.input.filters,
   );
   const result = toApiDashboard(dashboard);
   await auditLog({
@@ -237,7 +236,7 @@ export async function updatePublicDashboard(params: {
     dashboard = await DashboardService.updateDashboardFilters(
       dashboard.id,
       params.projectId,
-      dashboardFiltersForStorage(params.input.filters),
+      params.input.filters,
     );
   const result = toApiDashboard(dashboard);
   await auditLog({

@@ -45,6 +45,7 @@ export const dashboardColumnDefinitions: UiColumnMappings = [
     clickhouseSelect: "data_type",
     uiTableId: "scoreDataType",
     uiTableName: "Scores Data Type",
+    aliases: ["Score Data Type"],
   },
   {
     clickhouseTableName: "scores",

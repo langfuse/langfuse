@@ -1,8 +1,4 @@
 import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
-import {
-  dashboardFieldLabelAliases,
-  dashboardFieldLabels,
-} from "@/src/features/dashboard/lib/dashboardFieldLabels";
 import { isEqual } from "lodash";
 /* eslint-disable react/no-unstable-nested-components */
 import { useRouter } from "next/router";
@@ -249,19 +245,19 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
       internal: "internalValue",
     },
     {
-      name: dashboardFieldLabels.tags,
+      name: "Trace Tags",
       id: "tags",
       type: "arrayOptions",
       options: tagsOptions,
       internal: "internalValue",
-      aliases: [...dashboardFieldLabelAliases.tags],
+      aliases: ["Tags"],
     },
     {
-      name: dashboardFieldLabels.user,
+      name: "User ID",
       id: "user",
       type: "string",
       internal: "internalValue",
-      aliases: [...dashboardFieldLabelAliases.user],
+      aliases: ["User"],
     },
     {
       name: "Release",
