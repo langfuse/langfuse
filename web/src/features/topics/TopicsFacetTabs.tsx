@@ -12,14 +12,18 @@ export function TopicsFacetTabs({
   onSelectFacet,
   activeMenu,
   onNewFacet,
+  inactiveReason,
 }: TopicsFacetTabsProps) {
   const selected = facets.find((facet) => facet.facetId === selectedFacet);
   return (
     <div className="ph-no-capture flex items-center gap-1 text-sm">
-      <Tabs value={selectedFacet} onValueChange={onSelectFacet}>
+      <Tabs
+        value={inactiveReason ? "" : selectedFacet}
+        onValueChange={onSelectFacet}
+      >
         <Tabs.List variant="inset" size="sm" aria-label="Topics facets">
           {facets.map((facet) =>
-            activeMenu && facet.facetId === selectedFacet ? (
+            activeMenu && !inactiveReason && facet.facetId === selectedFacet ? (
               <Tabs.Trigger key={facet.facetId} value={facet.facetId}>
                 <DropdownMenu
                   title={`${facet.name} (${activeMenu.kind})`}
@@ -40,8 +44,20 @@ export function TopicsFacetTabs({
               <Tabs.Trigger
                 key={facet.facetId}
                 value={facet.facetId}
-                label={facet.name}
-              />
+                disabled={
+                  inactiveReason ? { disabledReason: inactiveReason } : false
+                }
+              >
+                <span className="inline-flex items-center gap-1">
+                  {facet.name}
+                  {/* Holds the menu chevron's space, so the toolbar doesn't shift. */}
+                  {activeMenu && facet.facetId === selectedFacet && (
+                    <span className="invisible inline-flex">
+                      <ChevronDown size="sm" aria-hidden />
+                    </span>
+                  )}
+                </span>
+              </Tabs.Trigger>
             ),
           )}
         </Tabs.List>
@@ -66,4 +82,6 @@ type TopicsFacetTabsProps = {
   /** Actions for the selected facet, opened from its tab. */
   activeMenu?: { kind: string; items: DropdownMenuItemDefinition[] };
   onNewFacet?: () => void;
+  /** Shows the tabs with none selected and none selectable, e.g. while a view shows every facet. */
+  inactiveReason?: string;
 };

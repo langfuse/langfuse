@@ -581,9 +581,10 @@ function TopicsWorkspaceContent({
       unassigned: topics.find((topic) => topic.id === UNASSIGNED_TOPIC_ID),
     };
   }, [groupFacet]);
-  const groupView = useTopicGroupView({
+  const { hiddenGroupIdsOf, ...groupView } = useTopicGroupView({
     projectId,
-    viewKey: `${analysisId ?? selectedRule?.id ?? "default"}:${selectedFacetId ?? ""}`,
+    mapKey: analysisId ?? selectedRule?.id ?? "default",
+    facetId: selectedFacetId ?? "",
     groups: facetGroups.groups,
   });
   const groupKind = (groupId: string) =>
@@ -767,9 +768,13 @@ function TopicsWorkspaceContent({
             Unassigned
           </label>
         );
-        // Grouped facets move the Unassigned switch into the groups menu; the handheld list is never grouped.
+        // Grouped facets move the Unassigned switch into the groups menu; the handheld list is never grouped,
+        // and the Sankey picks its grouping across facets itself.
         const viewOptions =
-          facetGroups.groups.length > 0 && groupFacet && !isHandheld ? (
+          facetGroups.groups.length > 0 &&
+          groupFacet &&
+          !isHandheld &&
+          resultsView !== "sankey" ? (
             <TopicGroupsMenu
               groups={facetGroups.groups}
               total={groupFacet.counts.total}
@@ -789,6 +794,12 @@ function TopicsWorkspaceContent({
                   facets={shownFacets}
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
+                  // The Sankey shows every facet at once and picks its columns itself.
+                  inactiveReason={
+                    resultsView === "sankey"
+                      ? "The Sankey shows all facets. Pick its columns under Facets."
+                      : undefined
+                  }
                   activeMenu={
                     storedFacet
                       ? {
@@ -1172,12 +1183,15 @@ function TopicsWorkspaceContent({
                           }}
                           tracePanelRef={setTracePanel}
                           // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
-                          // Ungrouped from the groups menu, the menu's Unassigned row still decides.
+                          // Ungrouped from the groups menu, the menu's Unassigned row still decides. The Sankey follows the toolbar switch.
                           showUnassigned={
-                            facetGroups.groups.length > 0 && !isHandheld
+                            facetGroups.groups.length > 0 &&
+                            !isHandheld &&
+                            resultsView !== "sankey"
                               ? groupView.grouped || groupView.showUnassigned
                               : showUnassigned
                           }
+                          hiddenGroupIdsOf={hiddenGroupIdsOf}
                           groupControls={
                             facetGroups.groups.length > 0 && groupView.grouped
                               ? groupControls
