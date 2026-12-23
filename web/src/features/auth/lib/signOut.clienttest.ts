@@ -60,4 +60,22 @@ describe("signOutCleanly", () => {
       callbackUrl: "/auth/sign-in",
     });
   });
+
+  it("preserves an auth callbackPath with its query params and falls back for non-auth paths", async () => {
+    await signOutCleanly({
+      callbackPath:
+        "/auth/sign-up?targetPath=%2Forganization%2Forg-1&email=invited%40example.com",
+    });
+
+    expect(signOutMock).toHaveBeenLastCalledWith({
+      callbackUrl:
+        "/auth/sign-up?targetPath=%2Forganization%2Forg-1&email=invited%40example.com",
+    });
+
+    await signOutCleanly({ callbackPath: "/organization/org-1" });
+
+    expect(signOutMock).toHaveBeenLastCalledWith({
+      callbackUrl: "/auth/sign-in",
+    });
+  });
 });

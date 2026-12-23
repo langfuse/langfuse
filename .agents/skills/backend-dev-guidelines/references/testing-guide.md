@@ -31,7 +31,7 @@ Complete guide to testing Langfuse backend services across web, worker, and shar
 | **Integration** | Test HTTP endpoints, validate status codes and response shapes                   |
 | **tRPC**        | Use `createInnerTRPCContext` and `appRouter.createCaller`, test auth/permissions |
 | **Service**     | Test individual functions with isolated data, always cleanup                     |
-| **Worker**      | Use vitest, test streams with async iteration, test filtering logic              |
+| **Worker**      | Test streams with async iteration and test filtering logic                       |
 
 ### Test Data Management
 
@@ -56,10 +56,13 @@ const projectId = "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a";
 
 ## Test Types Overview
 
-Langfuse uses multiple testing strategies for different layers:
+Use `*.unit.test.ts` for pure logic. Keep `vitest` imports for filtered and FIPS
+runs. Tests that need services, native addons or module mocks stay on Vitest.
 
 | Test Type   | Framework | Location                                 | Purpose                             |
 | ----------- | --------- | ---------------------------------------- | ----------------------------------- |
+| Server unit | Bun       | `web/src/__tests__/server/unit/`          | Pure server logic                   |
+| Other unit  | Bun       | `worker/src/` or `packages/shared/src/`    | Pure worker and shared logic        |
 | Integration | Vitest    | `web/src/__tests__/server/`              | Full API endpoint testing           |
 | tRPC        | Vitest    | `web/src/__tests__/server/`              | tRPC procedure testing with auth    |
 | Service     | Vitest    | `web/src/__tests__/server/repositories/` | Repository/service function testing |
@@ -392,8 +395,6 @@ describe("automations trpc", () => {
 
 ## Worker Tests (Queue Processing)
 
-Test queue processors and stream functions using vitest.
-
 **File location:** `worker/src/__tests__/batchExport.test.ts`
 
 ```typescript
@@ -516,7 +517,6 @@ describe("batch export test suite", () => {
 
 **Key Points:**
 
-- Uses vitest (not Jest) for worker tests
 - Tests stream functions with async iteration
 - Creates isolated test data per test
 - Use unique project IDs to avoid interference
@@ -525,14 +525,12 @@ describe("batch export test suite", () => {
 
 ## Running Tests
 
-Use the nearest package `AGENTS.md` as the source of truth for current test
-commands.
-
-Common targeted forms:
+Run `pnpm run test:unit` for Bun or target a file with Vitest.
 
 - Web server tests: `pnpm --filter web run test <file-or-pattern>`
 - Web client tests: `pnpm --filter web run test-client <file-or-pattern>`
 - Worker tests: `pnpm --filter worker run test <file-or-pattern>`
+- Shared tests: `pnpm --filter @langfuse/shared run test <file-or-pattern>`
 
 ---
 

@@ -1,7 +1,7 @@
 import { type SystemRole } from "@langfuse/shared/src/db";
 import { getSystemRoles } from "@langfuse/shared/rbac";
 
-import { withoutGatewayRole } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
+import { withoutGatewayRole } from "@/src/features/ai-gateway/fns/withoutGatewayRole";
 
 /** apiKeyRoleOrder lists the roles shown first in the picker; the rest follow in catalog order. */
 const apiKeyRoleOrder: SystemRole[] = ["OWNER", "ADMIN", "VIEWER", "MEMBER"];

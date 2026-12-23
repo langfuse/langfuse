@@ -70,7 +70,7 @@ type TableCardFilterBase = {
 
 export type TableCardProps<TData extends object> = Omit<
   TableProps<TData>,
-  "columns"
+  "columns" | "emptyState"
 > & {
   columns: LangfuseColumnDef<TData>[];
   columnOrderKey?: string;

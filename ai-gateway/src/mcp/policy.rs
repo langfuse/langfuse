@@ -10,29 +10,34 @@ struct McpToolPolicy {
 }
 
 impl McpToolPolicy {
-    fn is_unrestricted_for(&self, lower_server_name: &str) -> bool {
-        if !self.excludes.is_empty() {
-            return false;
-        }
-        self.includes.iter().any(|pattern| {
-            is_all_wildcards(pattern)
-                || pattern
-                    .split_once(':')
-                    .is_some_and(|(server_part, tool_part)| {
-                        is_all_wildcards(tool_part) && matches_glob(server_part, lower_server_name)
-                    })
-        })
+    fn is_unrestricted_for(&self, lower_server: &str) -> bool {
+        self.excludes.is_empty()
+            && self.includes.iter().any(|entry| {
+                let (server_glob, tool_glob) = split_entry(entry);
+                is_all_wildcards(tool_glob) && matches_glob(server_glob, lower_server)
+            })
     }
 
-    fn matches_slug(&self, lower_slug: &str) -> bool {
+    fn allows(&self, lower_server: &str, lower_source: Option<&str>, lower_tool: &str) -> bool {
         self.includes
             .iter()
-            .any(|pattern| matches_glob(pattern, lower_slug))
-            && !self
-                .excludes
-                .iter()
-                .any(|pattern| matches_glob(pattern, lower_slug))
+            .any(|entry| matches_entry(entry, lower_server, lower_tool))
+            && !self.excludes.iter().any(|entry| {
+                matches_entry(entry, lower_server, lower_tool)
+                    || lower_source.is_some_and(|source| matches_entry(entry, source, lower_tool))
+            })
     }
+}
+
+/// Splits an entry at its first `:` into a server and a tool glob. Without `:`
+/// the entry only checks the tool name, on any server.
+fn split_entry(entry: &str) -> (&str, &str) {
+    entry.split_once(':').unwrap_or(("*", entry))
+}
+
+fn matches_entry(entry: &str, lower_server: &str, lower_tool: &str) -> bool {
+    let (server_glob, tool_glob) = split_entry(entry);
+    matches_glob(server_glob, lower_server) && matches_glob(tool_glob, lower_tool)
 }
 
 /// Union of matching `MCP_ACCESS` policies returned by Web `/mcp/resolve` (`[]` denies all).
@@ -48,9 +53,30 @@ impl McpToolPolicySet {
             .any(|policy| policy.is_unrestricted_for(&lower_server))
     }
 
-    pub(crate) fn allows_tool(&self, lower_server_name: &str, tool_name: &str) -> bool {
-        let lower_slug = format!("{lower_server_name}:{}", tool_name.to_lowercase());
-        self.0.iter().any(|policy| policy.matches_slug(&lower_slug))
+    fn allows_tool(&self, lower_server: &str, tool_name: &str) -> bool {
+        let lower_tool = tool_name.to_lowercase();
+        self.0
+            .iter()
+            .any(|policy| policy.allows(lower_server, None, &lower_tool))
+    }
+
+    /// `tool_name` is the source server's own name for the tool, without the
+    /// `<source>__` prefix. Excludes for the source server also apply here, so a
+    /// blocked tool cannot be reached through a virtual server.
+    pub(crate) fn allows_virtual_tool(
+        &self,
+        virtual_server: &str,
+        source_server: &str,
+        tool_name: &str,
+    ) -> bool {
+        let (lower_server, lower_source, lower_tool) = (
+            virtual_server.to_lowercase(),
+            source_server.to_lowercase(),
+            tool_name.to_lowercase(),
+        );
+        self.0
+            .iter()
+            .any(|policy| policy.allows(&lower_server, Some(&lower_source), &lower_tool))
     }
 
     /// Evaluates a `tools/call` target name; fails closed when a restricted policy
@@ -142,5 +168,41 @@ mod tests {
         assert!(policy_set.allows_call("linear", Some("list_issues")));
         assert!(!policy_set.allows_call("linear", Some("create_issue")));
         assert!(!policy_set.allows_call("notion", Some("search")));
+    }
+
+    fn policy(includes: &[&str], excludes: &[&str]) -> McpToolPolicySet {
+        let owned = |entries: &[&str]| entries.iter().map(|&entry| entry.to_owned()).collect();
+        McpToolPolicySet(vec![McpToolPolicy {
+            includes: owned(includes),
+            excludes: owned(excludes),
+        }])
+    }
+
+    #[test]
+    fn entries_check_server_and_tool_name_separately() {
+        let by_tool = policy(&["*search*"], &[]);
+        assert!(by_tool.allows_call("github", Some("search_code")));
+        assert!(!by_tool.allows_call("elasticsearch", Some("drop_index")));
+
+        let blocked = policy(&["*"], &["git*", "delete_*", "*:drop_*"]);
+        assert!(blocked.allows_call("github", Some("list_issues")));
+        assert!(blocked.allows_call("github", Some("ns:drop_table")));
+        for tool in ["git_push", "Delete_repo", "drop_table"] {
+            assert!(!blocked.allows_call("github", Some(tool)), "{tool}");
+        }
+    }
+
+    #[test]
+    fn virtual_tools_match_without_prefix_and_keep_source_excludes() {
+        let by_name = policy(&["bundle:create_*"], &[]);
+        assert!(by_name.allows_virtual_tool("bundle", "linear", "create_issue"));
+        assert!(!by_name.allows_virtual_tool("bundle", "linear", "list__issues"));
+
+        let source_exclude = policy(&["*"], &["linear:create_issue"]);
+        assert!(!source_exclude.allows_virtual_tool("bundle", "Linear", "create_issue"));
+        assert!(source_exclude.allows_virtual_tool("bundle", "jira", "create_issue"));
+
+        // Allowing the source server alone does not grant access to the virtual server.
+        assert!(!policy(&["linear:*"], &[]).allows_virtual_tool("bundle", "linear", "get"));
     }
 }

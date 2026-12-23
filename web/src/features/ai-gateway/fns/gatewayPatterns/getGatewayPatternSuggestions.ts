@@ -48,6 +48,8 @@ type GetGatewayPatternSuggestionsOptions = {
   /** Marks low-signal items skipped when choosing empty-state wildcard prefixes. */
   isIgnoredExampleItem?: (name: string) => boolean;
   maxEmptyExamples?: number;
+  /** See `toTypedGatewayPattern`. */
+  matchItemNameOnly?: boolean;
 };
 
 /**
@@ -112,7 +114,7 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
     ];
   }
 
-  const typedPattern = toTypedGatewayPattern(trimmed);
+  const typedPattern = toTypedGatewayPattern(trimmed, options);
   if (typedPattern === null) return [];
   if (typedPattern === "*" && canSuggestAll) {
     return [{ kind: "all", pattern: null }];
@@ -120,6 +122,13 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
 
   const needle = term.toLowerCase();
   const hasWildcard = term.includes("*");
+  const wordPatterns =
+    hasWildcard || term.includes(":")
+      ? []
+      : [
+          typedPattern,
+          ...(options.matchItemNameOnly ? [] : [`${prefix}*:*${term}*`]),
+        ];
   const allMatch: GatewayPatternSuggestion<TMeta>[] =
     canSuggestAll &&
     !prefix &&
@@ -180,6 +189,7 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
     : buildTypedSyntaxSuggestions(
         term,
         prefix,
+        wordPatterns,
         sources,
         suggestableItems,
         matchingItems,
@@ -193,8 +203,25 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
     .slice(0, MAX_ITEM_SUGGESTIONS)
     .map(toItemSuggestion);
 
+  // Enter picks the first option: an exact name, then the word itself, then partial matches.
+  // A name shared by several items is not exact, so Enter does not pick just one of them.
+  const isSharedItemName = exactItems.length > 1;
+  const exactSources = sources.filter(
+    ({ pattern }) => pattern.toLowerCase() === `${prefix}${needle}:*`,
+  );
+  const exactMatches = exactItems.length > 0 ? exactItems : exactSources;
+  const itemNamePatterns =
+    needle !== options.allSearchText &&
+    (allMatch.length > 0 || sources.length > 0 || isSharedItemName)
+      ? wordPatterns.map((pattern) => ({ kind: "pattern" as const, pattern }))
+      : [];
+  const leadingMatches = options.matchItemNameOnly
+    ? [...(isSharedItemName ? [] : exactMatches), ...itemNamePatterns]
+    : [];
+
   const matches = dedupeSuggestions(
     [
+      ...leadingMatches,
       ...allMatch,
       ...sources,
       ...virtualPrefixMatches,
@@ -208,15 +235,11 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
   if (term.endsWith(":") && matches.length > 0) {
     return matches;
   }
-  const typed: GatewayPatternSuggestion<TMeta> = {
-    kind: "typed-pattern",
-    pattern: typedPattern,
-  };
-  if (hasWildcard) return [typed, ...matches];
-  const hasTyped = matches.some(
-    (s) => s.pattern?.toLowerCase() === typedPattern.toLowerCase(),
+  const typed = (wordPatterns.length > 0 ? wordPatterns : [typedPattern]).map(
+    (pattern) => ({ kind: "typed-pattern" as const, pattern }),
   );
-  return hasTyped ? matches : [...matches, typed];
+  if (hasWildcard) return [...typed, ...matches];
+  return dedupeSuggestions([...matches, ...typed], null);
 }
 
 function matchSources(sourceNames: readonly string[], needle: string) {
@@ -285,6 +308,7 @@ function buildEmptySuggestions<TMeta>(
 function buildTypedSyntaxSuggestions<TMeta>(
   term: string,
   prefix: string,
+  wordPatterns: readonly string[],
   sources: readonly { pattern: string }[],
   suggestableItems: readonly GatewayPatternCatalogItem<TMeta>[],
   matchingItems: readonly GatewayPatternCatalogItem<TMeta>[],
@@ -303,6 +327,13 @@ function buildTypedSyntaxSuggestions<TMeta>(
             pattern: `${EXCLUDE_PREFIX}${pattern}`,
           }));
 
+  // A single match stays ahead of the word patterns so Enter does not widen it.
+  if (sources.length > 0 || matchingItems.length >= 2) {
+    suggestions.push(
+      ...wordPatterns.map((pattern) => ({ kind: "pattern" as const, pattern })),
+    );
+  }
+
   const wildcard = buildTypedWildcard(
     term,
     sources.length > 0,
@@ -311,7 +342,9 @@ function buildTypedSyntaxSuggestions<TMeta>(
   );
   if (wildcard === null) return suggestions;
 
-  suggestions.push({ kind: "pattern", pattern: `${prefix}${wildcard}` });
+  if (wordPatterns.length === 0) {
+    suggestions.push({ kind: "pattern", pattern: `${prefix}${wildcard}` });
+  }
   if (
     activePatterns !== null &&
     sources.length === 0 &&
@@ -356,7 +389,9 @@ function buildTypedWildcard<TMeta>(
   if (matchingItems.length === 0) return null;
   const colonIndex = term.indexOf(":");
   if (colonIndex === -1) {
-    return !hasSourceMatch && matchingItems.length >= 2 ? `*${term}*` : null;
+    return !hasSourceMatch && matchingItems.length >= 2
+      ? toTypedGatewayPattern(term, options)
+      : null;
   }
 
   const lowerTerm = term.toLowerCase();

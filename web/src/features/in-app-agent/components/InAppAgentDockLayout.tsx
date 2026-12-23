@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type RefCallback,
 } from "react";
+import { useRouter } from "next/router";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import {
@@ -27,6 +28,7 @@ import {
   useInAppAiAgent,
   useIsInAppAgentLauncherVisible,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { isHaloChatPathname } from "@/src/features/in-app-agent/fns/isHaloChatPathname";
 import type { InAppAgentLayoutMode } from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
@@ -291,12 +293,15 @@ const InAppAgentWindowHost = memo(function InAppAgentWindowHost({
  * window survives route changes.
  */
 export function InAppAgentDockLayout({ children }: PropsWithChildren) {
+  const router = useRouter();
   const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
+  const isHaloChatRoute = isHaloChatPathname(router?.pathname ?? "");
+  const isOverlayAllowed = isInAppAgentLauncherVisible && !isHaloChatRoute;
   const { open, layoutMode } = useInAppAiAgent();
   const isHandheld = useIsHandheld();
-  // Null while the window is closed or shown as the phone drawer.
+  // Null while the window is closed, suppressed on Halo chat routes, or shown as the phone drawer.
   const inlineLayoutMode =
-    isInAppAgentLauncherVisible && open && !isHandheld ? layoutMode : null;
+    isOverlayAllowed && open && !isHandheld ? layoutMode : null;
   const isDocked = inlineLayoutMode === "dock-right";
   const isFullPage = inlineLayoutMode === "full";
 
@@ -345,8 +350,8 @@ export function InAppAgentDockLayout({ children }: PropsWithChildren) {
         >
           {children}
         </div>
-        {/* Mount only when launcher entry points show. */}
-        {isInAppAgentLauncherVisible ? (
+        {/* Mount only when launcher entry points show and the route isn't a full-page Halo chat. */}
+        {isOverlayAllowed ? (
           <InAppAgentWindowHost
             inlineLayoutMode={inlineLayoutMode}
             isHandheld={isHandheld}

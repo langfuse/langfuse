@@ -2,12 +2,18 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ClipboardPen, Clock, Plus, Trash2 } from "@langfuse/icons";
+import { Clock, Plus, Trash2 } from "@langfuse/icons";
 
+import { Button } from "@/src/components/design-system/Button/Button";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
-import { ConversationActivityIndicator } from "../../../ConversationActivityIndicator";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { cn } from "@/src/utils/tailwind";
+import {
+  ConversationActivityIndicator,
+  getConversationActivityLabel,
+} from "../../../ConversationActivityIndicator";
 import { type InAppAgentActivityState } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 
 type HaloSecondaryNavConversation = {
@@ -61,9 +67,7 @@ type HaloSecondaryNavProps = {
 };
 
 const NAV_ROW_CLASS =
-  "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring flex h-8 min-w-0 items-center gap-2 rounded-sm px-2 text-sm outline-hidden transition-colors focus-visible:ring-2 aria-[current=page]:font-bold";
-
-const NEW_CHAT_BUTTON_CLASS = `${NAV_ROW_CLASS} w-full cursor-pointer text-left`;
+  "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring flex h-8 min-w-0 items-center gap-2 rounded-sm px-2 text-sm outline-hidden transition-colors focus-visible:ring-2";
 
 const SECTION_HEADING_CLASS = "text-sidebar-foreground/70 text-xs font-bold";
 
@@ -105,9 +109,19 @@ export function HaloSecondaryNav({
 
     if (chatsSection.isAiFeaturesOff) {
       return (
-        <p className="text-muted-foreground px-2 py-1.5 text-xs">
-          Enable AI features to start and view chats.
-        </p>
+        <div className="flex flex-col gap-2 px-2 py-1.5">
+          <p className="text-muted-foreground text-xs">
+            Enable AI features to start and view chats.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            shouldFill
+            icon={Plus}
+            text="Enable AI features"
+            onClick={chatsSection.onEnableAiFeatures}
+          />
+        </div>
       );
     }
 
@@ -138,91 +152,88 @@ export function HaloSecondaryNav({
             0,
             effectiveChatListExpanded ? undefined : COLLAPSED_CHAT_COUNT,
           )
-          .map((conversation) => (
-            <li
-              key={conversation.id}
-              className="group relative flex min-w-0 items-center rounded-sm"
-            >
-              {chatsSection.onSelectConversation ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    chatsSection.onSelectConversation?.(conversation.id);
-                    onNavigate?.();
-                  }}
-                  aria-current={conversation.isActive ? "page" : undefined}
-                  className={`${NAV_ROW_CLASS} flex-1 cursor-pointer pr-7 text-left`}
+          .map((conversation) => {
+            const rowContent = (
+              <>
+                <span
+                  className="min-w-0 flex-1 truncate"
+                  title={conversation.title}
                 >
-                  <span
-                    className="min-w-0 flex-1 truncate"
-                    title={conversation.title}
-                  >
-                    {conversation.title}
+                  {conversation.title}
+                </span>
+                {conversation.activityState ? (
+                  <span className="sr-only">
+                    {getConversationActivityLabel(conversation.activityState)}
                   </span>
-                  {conversation.activityState ? (
+                ) : null}
+              </>
+            );
+            const rowClassName = cn(
+              NAV_ROW_CLASS,
+              "flex-1 pr-7",
+              conversation.activityState && "pointer-coarse:pr-13",
+            );
+
+            return (
+              <li
+                key={conversation.id}
+                className="group relative flex min-w-0 items-center rounded-sm"
+              >
+                {chatsSection.onSelectConversation ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      chatsSection.onSelectConversation?.(conversation.id);
+                      onNavigate?.();
+                    }}
+                    aria-current={conversation.isActive ? "page" : undefined}
+                    className={cn(rowClassName, "cursor-pointer text-left")}
+                  >
+                    {rowContent}
+                  </button>
+                ) : (
+                  <Link
+                    href={conversation.href}
+                    onClick={onNavigate}
+                    aria-current={conversation.isActive ? "page" : undefined}
+                    className={rowClassName}
+                  >
+                    {rowContent}
+                  </Link>
+                )}
+                <div className="peer absolute right-1 opacity-100 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100">
+                  <IconButton
+                    icon={Trash2}
+                    size="sm"
+                    variant="ghost"
+                    label={`Delete ${conversation.title}`}
+                    onClick={() => {
+                      chatsSection.onDeleteConversation({
+                        id: conversation.id,
+                        title: conversation.title,
+                      });
+                    }}
+                  />
+                </div>
+                {conversation.activityState ? (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-7 flex size-6 items-center justify-center transition-opacity pointer-fine:right-1 pointer-fine:group-hover:opacity-0 pointer-fine:peer-focus-within:opacity-0"
+                  >
                     <ConversationActivityIndicator
                       state={conversation.activityState}
                     />
-                  ) : null}
-                </button>
-              ) : (
-                <Link
-                  href={conversation.href}
-                  onClick={onNavigate}
-                  aria-current={conversation.isActive ? "page" : undefined}
-                  className={`${NAV_ROW_CLASS} flex-1 pr-7`}
-                >
-                  <span
-                    className="min-w-0 flex-1 truncate"
-                    title={conversation.title}
-                  >
-                    {conversation.title}
-                  </span>
-                  {conversation.activityState ? (
-                    <ConversationActivityIndicator
-                      state={conversation.activityState}
-                    />
-                  ) : null}
-                </Link>
-              )}
-              <div className="absolute right-1 opacity-100 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100">
-                <IconButton
-                  icon={Trash2}
-                  size="sm"
-                  variant="ghost"
-                  label={`Delete ${conversation.title}`}
-                  onClick={() => {
-                    chatsSection.onDeleteConversation({
-                      id: conversation.id,
-                      title: conversation.title,
-                    });
-                  }}
-                />
-              </div>
-            </li>
-          ))}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
       </ul>
     );
   };
 
   const renderReportsList = () => {
-    if (!reportsSection) {
-      return null;
-    }
-
-    if (reportsSection.isLoading && reportsSection.reports.length === 0) {
-      return (
-        <div
-          className="flex items-center px-2 py-1.5"
-          role="status"
-          aria-label="Loading reports"
-        >
-          <Spinner size="sm" />
-        </div>
-      );
-    }
-
-    if (reportsSection.reports.length === 0) {
+    if (!reportsSection || reportsSection.reports.length === 0) {
       return null;
     }
 
@@ -236,7 +247,6 @@ export function HaloSecondaryNav({
               aria-current={report.isActive ? "page" : undefined}
               className={NAV_ROW_CLASS}
             >
-              <ClipboardPen size="base" color="muted" aria-hidden />
               <span className="min-w-0 flex-1 truncate" title={report.title}>
                 {report.title}
               </span>
@@ -248,59 +258,47 @@ export function HaloSecondaryNav({
   };
 
   const renderNewChatAction = () => {
-    if (!chatsSection) {
+    if (!chatsSection || chatsSection.isAiFeaturesOff) {
       return null;
     }
 
-    if (chatsSection.isAiFeaturesOff) {
-      return (
-        <button
-          type="button"
-          onClick={chatsSection.onEnableAiFeatures}
-          className={NEW_CHAT_BUTTON_CLASS}
-        >
-          <Plus size="base" color="muted" aria-hidden />
-          <span className="truncate" title="Enable AI features">
-            Enable AI features
-          </span>
-        </button>
-      );
-    }
-
-    if (chatsSection.onSelectNewChat) {
-      return (
-        <button
-          type="button"
-          onClick={() => {
-            chatsSection.onSelectNewChat?.();
-            onNavigate?.();
-          }}
-          className={NEW_CHAT_BUTTON_CLASS}
-        >
-          <Plus size="base" color="muted" aria-hidden />
-          <span className="truncate" title="New chat">
-            New chat
-          </span>
-        </button>
-      );
-    }
-
     return (
-      <Link
-        href={chatsSection.newChatHref}
-        onClick={onNavigate}
-        className={NEW_CHAT_BUTTON_CLASS}
-      >
-        <Plus size="base" color="muted" aria-hidden />
-        <span className="truncate" title="New chat">
-          New chat
-        </span>
-      </Link>
+      <Tooltip label="New chat" hoverableContent={false}>
+        {({ getTriggerProps }) =>
+          chatsSection.onSelectNewChat ? (
+            <IconButton
+              {...getTriggerProps()}
+              icon={Plus}
+              size="sm"
+              variant="ghost"
+              label="New chat"
+              onClick={() => {
+                chatsSection.onSelectNewChat?.();
+                onNavigate?.();
+              }}
+            />
+          ) : (
+            <Link
+              {...getTriggerProps()}
+              href={chatsSection.newChatHref}
+              onClick={onNavigate}
+              aria-label="New chat"
+              className="hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10 inline-flex size-6 items-center justify-center rounded-sm transition-colors focus-visible:ring-3 focus-visible:inset-ring focus-visible:outline-hidden"
+            >
+              <Plus size="base" color="default" aria-hidden />
+            </Link>
+          )
+        }
+      </Tooltip>
     );
   };
 
-  const hasBottomSections =
-    reportsSection !== null || automationsSection !== null;
+  const showReportsSection =
+    reportsSection !== null &&
+    !reportsSection.isLoading &&
+    reportsSection.reports.length > 0;
+  const showAutomationsSection = automationsSection !== null;
+  const hasBottomSections = showReportsSection || showAutomationsSection;
 
   return (
     <nav
@@ -309,10 +307,9 @@ export function HaloSecondaryNav({
     >
       {chatsSection !== null ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="shrink-0 pb-5">{renderNewChatAction()}</div>
-
-          <div className={`${SECTION_HEADING_CLASS} shrink-0 px-2 pt-1 pb-1.5`}>
-            Recent chats
+          <div className="flex min-h-7 shrink-0 items-center justify-between gap-2 pr-1 pb-1 pl-2">
+            <span className={SECTION_HEADING_CLASS}>Recent chats</span>
+            {renderNewChatAction()}
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto pb-2">
@@ -337,32 +334,36 @@ export function HaloSecondaryNav({
 
       {hasBottomSections ? (
         <div className="flex shrink-0 flex-col gap-2 pt-2">
-          {reportsSection !== null ? (
-            <div className="flex flex-col gap-0.5">
-              <div className="flex items-center justify-between gap-2 px-2 pb-1">
+          {showReportsSection ? (
+            <div className="flex flex-col">
+              <div className="flex items-center justify-between gap-2 px-2 pb-0.5">
                 <span className={SECTION_HEADING_CLASS}>Reports</span>
                 <FeatureReleaseStatus status="internal" />
               </div>
 
               {renderReportsList()}
 
-              <Link
-                href={reportsSection.viewAllHref}
-                onClick={onNavigate}
-                aria-current={
-                  reportsSection.isViewAllActive ? "page" : undefined
-                }
-                className={`${NAV_ROW_CLASS} text-muted-foreground`}
-              >
-                <ArrowRight size="base" color="muted" aria-hidden />
-                <span className="truncate" title="View all reports">
+              <div className="flex items-center px-2">
+                <Link
+                  href={reportsSection.viewAllHref}
+                  onClick={onNavigate}
+                  aria-current={
+                    reportsSection.isViewAllActive ? "page" : undefined
+                  }
+                  title="View all reports"
+                  className="text-muted-foreground hover:text-sidebar-foreground aria-[current=page]:text-sidebar-foreground focus-visible:ring-sidebar-ring truncate rounded-sm text-xs outline-hidden transition-colors hover:underline focus-visible:ring-2 aria-[current=page]:underline"
+                >
                   View all reports
-                </span>
-              </Link>
+                </Link>
+              </div>
             </div>
           ) : null}
 
-          {automationsSection !== null ? (
+          {showReportsSection && showAutomationsSection ? (
+            <hr className="border-border mx-2" />
+          ) : null}
+
+          {showAutomationsSection ? (
             <Link
               href={automationsSection.href}
               onClick={onNavigate}

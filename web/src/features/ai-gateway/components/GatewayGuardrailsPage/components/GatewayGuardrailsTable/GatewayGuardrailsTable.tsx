@@ -12,11 +12,11 @@ import {
   GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS,
   GATEWAY_GUARDRAIL_ACTION_LABELS,
   GATEWAY_GUARDRAIL_FLAGGED_DATE_RANGE,
-  GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS,
-  GATEWAY_GUARDRAIL_SCOPE_LABELS,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import { createGatewayAppliesToColumn } from "@/src/features/ai-gateway/fns/createGatewayAppliesToColumn";
 import { createGatewayTableRowClickHandler } from "@/src/features/ai-gateway/fns/createGatewayTableRowClickHandler";
+import { formatGuardrailTargetsDescription } from "@/src/features/ai-gateway/fns/formatGuardrailTargetsDescription";
+import { formatGuardrailTargetsLabel } from "@/src/features/ai-gateway/fns/formatGuardrailTargetsLabel";
 import {
   buildGatewayTracesHref,
   type GatewayTracesTarget,
@@ -78,12 +78,12 @@ const guardrailColumn = createTableColumn<
 });
 
 const runsOnColumn = createTextTableColumn<GatewayGuardrailRow>({
-  accessorFn: (row) => GATEWAY_GUARDRAIL_SCOPE_LABELS[row.scope],
+  accessorFn: (row) => formatGuardrailTargetsLabel(row.targets),
   id: "runsOn",
   header: "Runs on",
   tooltip: (context) =>
-    GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS[context.row.original.scope],
-  size: 150,
+    formatGuardrailTargetsDescription(context.row.original.targets),
+  size: 180,
   hideBelowMd: true,
   enableResizing: false,
 });

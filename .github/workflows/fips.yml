@@ -1,0 +1,70 @@
+name: FIPS compatibility
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fips-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  previous:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      sha: ${{ steps.lookup.outputs.sha }}
+    steps:
+      - name: Find the last completed scheduled run
+        id: lookup
+        if: github.event_name == 'schedule' && github.run_attempt == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A cancelled run may never have started the suites.
+          if sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/fips.yml/runs?event=schedule&branch=main&status=completed&per_page=1" \
+            --jq '.workflow_runs[0] | select(.conclusion == "success" or .conclusion == "failure") | .head_sha // empty') &&
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No verified previous run. Running all FIPS suites."
+          fi
+
+  tests:
+    needs: previous
+    if: needs.previous.outputs.sha != github.sha
+    permissions:
+      contents: read
+    uses: ./.github/workflows/_tests-fips.yml
+    secrets:
+      DOCKERHUB_USERNAME_READ: ${{ secrets.DOCKERHUB_USERNAME_READ }}
+      DOCKERHUB_TOKEN_READ: ${{ secrets.DOCKERHUB_TOKEN_READ }}
+
+  notify-slack-on-failure:
+    needs: [previous, tests]
+    # A timeout cancels the job without cancelling the workflow.
+    if: >-
+      !cancelled() &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Notify Slack
+        uses: ./.github/actions/notify-slack-failure
+        with:
+          message: >-
+            ❌ FIPS failed on ${{ github.ref_name }}.
+            ${{ needs.previous.outputs.sha && format('{0}/{1}/compare/{2}...{3}', github.server_url, github.repository, needs.previous.outputs.sha, github.sha) || format('{0}/{1}/commit/{2}', github.server_url, github.repository, github.sha) }}
+          severity: CI
+          webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}

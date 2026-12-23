@@ -64,7 +64,8 @@ export type BlobStorageTestUploadResult =
   | { outcome: "transient"; error: unknown };
 
 type TestUploadParams = {
-  projectId: string;
+  // Unset for an organization's audit log export.
+  projectId?: string;
   orgId: string;
   config: BlobStorageTestUploadConfig;
   stored: BlobStorageTestUploadStoredRow | null;
@@ -247,18 +248,19 @@ function createTestStorageService(
 async function uploadTestFile(
   storageService: StorageService,
   params: {
-    projectId: string;
+    projectId?: string;
+    orgId: string;
     config: BlobStorageTestUploadConfig;
     signs: boolean;
   },
 ) {
-  const { projectId, config } = params;
+  const { projectId, orgId, config } = params;
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const testFile = {
     fileName: `${config.prefix || ""}langfuse-validation-test-${timestamp}.txt`,
     fileType: "text/plain",
     data: `Langfuse blob storage validation test
-Project ID: ${projectId}
+${projectId ? `Project ID: ${projectId}` : `Organization ID: ${orgId}`}
 Timestamp: ${new Date().toISOString()}
 Configuration: ${config.type} storage
 This file can be safely deleted.`,
@@ -305,6 +307,7 @@ async function checkAndUpload(params: TestUploadParams) {
   const signs = !isKeylessGcs && !usesRoleAuth(params.config);
   const uploaded = await uploadTestFile(storageService, {
     projectId: params.projectId,
+    orgId: params.orgId,
     config: params.config,
     signs,
   });

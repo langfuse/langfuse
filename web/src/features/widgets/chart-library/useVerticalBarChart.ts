@@ -16,7 +16,8 @@ export function useVerticalBarChart({
   colorBarsByCategory = false,
   legendPosition,
   zeroBaseline = false,
-}: ChartProps) {
+  yScale = "linear",
+}: ChartProps & { yScale?: "linear" | "symlog" }) {
   const categoryBars = useMemo(
     () => (colorBarsByCategory ? prepareCategoryBars(data) : null),
     [colorBarsByCategory, data],
@@ -39,6 +40,7 @@ export function useVerticalBarChart({
     valueFormatter: formatValue,
     hideXAxisLabels,
     zeroBaseline,
+    yScale,
     legend:
       colorBarsByCategory && legendPosition !== "none"
         ? {

@@ -4,10 +4,8 @@ import {
   withTransaction as withClientTransaction,
 } from "@langfuse/shared/src/server";
 
-import {
-  type PrismaContext,
-  withPrisma,
-} from "@/src/features/context/withPrisma";
+import { type PrismaContext } from "@/src/features/context/prisma";
+import { withPrisma } from "@/src/features/context/withPrisma";
 
 /** withTransaction runs fn with ctx routed through a transaction, joining ctx's transaction when it is in one */
 export function withTransaction<C extends PrismaContext, Result>(

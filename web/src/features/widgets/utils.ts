@@ -30,6 +30,8 @@ export type WidgetChartConfig = {
     column: string;
     order: "ASC" | "DESC";
   };
+  /** Saved axis. Absent is linear. The card can still override it for the session. */
+  yScale?: "linear" | "log";
 };
 
 type PivotSortMetric = {

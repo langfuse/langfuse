@@ -120,6 +120,15 @@ function SingleTraceLoadingStory() {
   );
 }
 
+export const Loading = meta.story({
+  name: "Loading",
+  render: () => (
+    <div className="bg-card h-[320px] w-[640px] border-l">
+      <SessionConversationTimeline variant="loading" surface="session" />
+    </div>
+  ),
+});
+
 export const StableSingleTraceLoading = meta.story({
   name: "(Test) Loading status clears",
   render: () => <SingleTraceLoadingStory />,
