@@ -1,8 +1,7 @@
 /** @vitest-environment node */
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { createServer, type Server as HttpServer } from "node:http";
+import { createHash, randomUUID } from "node:crypto";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
-import type { NextApiRequest, NextApiResponse } from "next";
+import type { NextApiRequest } from "next";
 
 import { Role, UnauthorizedError } from "@langfuse/shared";
 import {
@@ -14,11 +13,28 @@ import { prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
-import type { env } from "@/src/env.mjs";
+import {
+  approve,
+  authenticateFor,
+  bearer,
+  browser,
+  documentClient,
+  gatewayClient,
+  initializeMcp,
+  newMember,
+  openConsent,
+  postJson,
+  publishDocument,
+  resolveAtGateway,
+  signInAs,
+  toServer,
+  tokenClient,
+  useOAuthServer,
+} from "@/src/__tests__/server/oauth/harness";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { GatewayMcpResolveService } from "@/src/features/ai-gateway/server/mcp/resolve/gatewayMcpResolveService";
 import { type GatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
-import { authenticator } from "@/src/features/apiKey/authenticator";
+import { GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
 import {
   getGatewayResource,
   getIssuer,
@@ -26,369 +42,20 @@ import {
   getMcpResourceMetadataUrl,
   hashOAuthCredential,
 } from "@/src/features/oauth/server/config";
-import {
-  GATEWAY_SCOPE,
-  groupScopes,
-  presetLevel,
-  scopesForLevels,
-} from "@/src/features/oauth/scopes";
 import { REFRESH_RETRY_GRACE_MS } from "@/src/features/oauth/server/prismaAdapter";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { authorize } from "@/src/features/rbac/authorize";
-import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
-import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
-import detailsRoute from "@/src/pages/api/oauth/interaction/[uid]/details";
-import interactionRoute from "@/src/pages/api/oauth/interaction/[uid]/index";
-import mcpRoute from "@/src/pages/api/public/mcp/index";
-import protectedResourceRoute from "@/src/pages/api/well-known/oauth-protected-resource";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
-const { mockGetServerAuthSession } = vi.hoisted(() => ({
-  mockGetServerAuthSession: vi.fn(),
-}));
+vi.mock("@/src/env.mjs", async (importOriginal) =>
+  (await import("./mocks")).withOAuthServerEnv(
+    await importOriginal<{ env: object }>(),
+  ),
+);
+vi.mock("@/src/server/auth", async () => (await import("./mocks")).authModule);
 
-vi.mock("@/src/server/auth", () => ({
-  getServerAuthSession: (...args: unknown[]) =>
-    mockGetServerAuthSession(...args),
-}));
-
-vi.mock("@/src/env.mjs", async (importOriginal) => {
-  const actual = await importOriginal<{ env: typeof env }>();
-  return {
-    ...actual,
-    env: {
-      ...actual.env,
-      LANGFUSE_OAUTH_SERVER_ENABLED: "true",
-      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
-      LANGFUSE_AI_GATEWAY_ENABLED: "true",
-      // So role changes and revocation show without waiting for a cache.
-      LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "false",
-    },
-  };
-});
-
-type Route = (req: NextApiRequest, res: NextApiResponse) => unknown;
-
-const INTERACTION_STEPS: Record<string, Route> = {
-  "": interactionRoute,
-  "/details": detailsRoute,
-  "/decision": decisionRoute,
-};
-
-const JSON_ROUTES: Record<string, Route> = {
-  "/api/public/mcp": mcpRoute,
-  "/api/well-known/oauth-protected-resource": protectedResourceRoute,
-};
-
-function jsonRouteFor(
-  pathname: string,
-): { route: Route; query: Record<string, string> } | null {
-  return pathname in JSON_ROUTES
-    ? { route: JSON_ROUTES[pathname], query: {} }
-    : null;
-}
-
-// Client metadata documents, which the provider fetches with the global fetch;
-// served for https://client.example, everything else passes through.
-const documents = new Map<string, Record<string, unknown>>();
-const realFetch = globalThis.fetch;
-
-beforeAll(() => {
-  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-    const url = String(input instanceof Request ? input.url : input);
-    const document = documents.get(url);
-    if (document) {
-      return Promise.resolve(
-        new Response(JSON.stringify(document), {
-          status: 200,
-          headers: {
-            "content-type": "application/json",
-            "cache-control": "max-age=60",
-          },
-        }),
-      );
-    }
-    return realFetch(input, init);
-  });
-});
-
-afterAll(() => {
-  vi.mocked(globalThis.fetch).mockRestore();
-});
-
-/** publishDocument serves a client metadata document at a new URL, which is the client's ID. */
-function publishDocument(metadata: Record<string, unknown> = {}): string {
-  const clientId = `https://client.example/${randomUUID()}/client.json`;
-  documents.set(clientId, {
-    client_id: clientId,
-    client_name: "Example CIMD client",
-    // Like Claude Code's: OAuth-only, so no application_type.
-    redirect_uris: ["http://127.0.0.1/callback"],
-    ...metadata,
-  });
-  return clientId;
-}
-
-// Serves the routes as Next.js would: interaction steps and JSON routes with a
-// parsed body, everything else under /api/oauth unparsed.
-let server: HttpServer;
-let baseUrl: string;
-
-beforeAll(async () => {
-  server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
-    const nextRes = Object.assign(res, {
-      status: (code: number) => {
-        res.statusCode = code;
-        return nextRes;
-      },
-      json: (body: unknown) => {
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify(body));
-        return nextRes;
-      },
-      redirect: (status: number, location: string) => {
-        res.writeHead(status, { Location: location }).end();
-        return nextRes;
-      },
-    }) as unknown as NextApiResponse;
-
-    const interaction = url.pathname.match(
-      /^\/api\/oauth\/interaction\/([^/]+)(|\/details|\/decision)$/,
-    );
-    const jsonRoute = interaction
-      ? {
-          route: INTERACTION_STEPS[interaction[2]],
-          query: { uid: interaction[1] },
-        }
-      : jsonRouteFor(url.pathname);
-    if (jsonRoute) {
-      let raw = "";
-      for await (const chunk of req) raw += chunk;
-      const nextReq = req as unknown as NextApiRequest;
-      nextReq.query = {
-        ...Object.fromEntries(
-          [...new Set(url.searchParams.keys())].map((key) => {
-            const values = url.searchParams.getAll(key);
-            return [key, values.length > 1 ? values : values[0]];
-          }),
-        ),
-        ...jsonRoute.query,
-      };
-      nextReq.body = raw ? JSON.parse(raw) : undefined;
-      await jsonRoute.route(nextReq, nextRes);
-      return;
-    }
-    const nextReq = req as unknown as NextApiRequest;
-    nextReq.query = {
-      ...Object.fromEntries(url.searchParams),
-      oidc: url.pathname.replace(/^\/api\/oauth\//, "").split("/"),
-    };
-    await oidcRoute(nextReq, nextRes);
-  });
-  await new Promise<void>((resolve) => server.listen(0, resolve));
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-});
-
-afterAll(async () => {
-  await new Promise((resolve) => server.close(resolve));
-});
-
-/** browser follows the authorization flow like a browser: it keeps cookies and returns redirects instead of following them. URLs on the issuer reach the test server. */
-function browser() {
-  const cookies = new Map<string, string>();
-  return async (path: string, init: RequestInit = {}) => {
-    const local = path.startsWith(getIssuer())
-      ? path.slice(getIssuer().length)
-      : path;
-    const response = await fetch(new URL(local, baseUrl), {
-      ...init,
-      redirect: "manual",
-      headers: {
-        ...init.headers,
-        cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join("; "),
-      },
-    });
-    for (const header of response.headers.getSetCookie()) {
-      const [pair] = header.split(";");
-      const [name, value] = pair.split("=");
-      if (header.toLowerCase().includes("expires=thu, 01 jan 1970")) {
-        cookies.delete(name);
-      } else {
-        cookies.set(name, value);
-      }
-    }
-    return response;
-  };
-}
-
-const postJson = (body: Record<string, unknown>): RequestInit => ({
-  method: "POST",
-  headers: {
-    "content-type": "application/json",
-    origin: new URL(getIssuer()).origin,
-  },
-  body: JSON.stringify(body),
-});
-
-const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
-
-type TestClient = { clientId: string; redirectUri: string };
-
-/** documentClient is an MCP client known by its metadata document. */
-function documentClient(): TestClient {
-  return {
-    clientId: publishDocument(),
-    redirectUri: "http://127.0.0.1/callback",
-  };
-}
-
-/** gatewayClient is the built-in AI gateway helper, on its default port. */
-const gatewayClient: TestClient = {
-  clientId: "langfuse-ai-gateway",
-  redirectUri: "http://127.0.0.1:8976/callback",
-};
-
-/** newMember creates a project in a new organization and a member of it, who is the signed-in user. */
-async function newMember(role: Role = Role.MEMBER) {
-  const { orgId, projectId } = await createOrgProjectAndApiKey();
-  const user = await prisma.user.create({
-    data: { email: `oauth-${randomUUID()}@example.com`, name: "OAuth User" },
-  });
-  await createOrgMembership(prisma, { orgId, userId: user.id, role });
-  mockGetServerAuthSession.mockResolvedValue(
-    createSession({ user: { id: user.id } }),
-  );
-  return { orgId, projectId, user };
-}
-
-/** tokenClient sends token and revocation requests as the public client. */
-function tokenClient({ clientId }: TestClient) {
-  const post = (path: string, params: Record<string, string>) =>
-    fetch(`${baseUrl}/api/oauth/${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ ...params, client_id: clientId }),
-    });
-  return {
-    token: (params: Record<string, string>) => post("token", params),
-    revoke: (token: string) => post("revoke", { token }),
-  };
-}
-
-/** openConsent has the signed-in user start authorizing a client, up to the consent page. */
-async function openConsent(
-  client: TestClient,
-  {
-    scope,
-    resource,
-    headers,
-  }: { scope: string; resource?: string; headers?: Record<string, string> },
-) {
-  const verifier = randomBytes(32).toString("base64url");
-  const go = browser();
-  let response = await go(
-    `/api/oauth/authorize?${new URLSearchParams({
-      client_id: client.clientId,
-      redirect_uri: client.redirectUri,
-      response_type: "code",
-      scope,
-      ...(resource ? { resource } : {}),
-      state: "state-1",
-      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
-      code_challenge_method: "S256",
-    })}`,
-    { headers },
-  );
-  // The provider hands the request over; signing in resumes it and it comes
-  // back for consent, which the consent page shows.
-  let location = response.headers.get("location")!;
-  expect(location).toMatch(/^\/api\/oauth\/interaction\//);
-  response = await go(location);
-  response = await go(response.headers.get("location")!);
-  location = response.headers.get("location")!;
-  const uid = location.split("/").pop()!;
-  response = await go(location);
-  expect(response.headers.get("location")).toBe(`/oauth/consent/${uid}`);
-  const view = await (await go(`/api/oauth/interaction/${uid}/details`)).json();
-  return { go, uid, view, verifier };
-}
-
-/** scopesForPreset is what the consent page grants when the user sets every resource to one level. */
-const scopesForPreset = (scopes: string[], preset: "read" | "write") => {
-  const groups = groupScopes(scopes);
-  return scopesForLevels(
-    groups,
-    Object.fromEntries(groups.map((g) => [g.key, presetLevel(g, preset)])),
-  );
-};
-
-/** approve answers the consent and exchanges the code, as the client. */
-async function approve(
-  client: TestClient,
-  consent: Awaited<ReturnType<typeof openConsent>>,
-  decision: { organizationId: string; access: "read" | "write" },
-) {
-  const { go, uid, verifier, view } = consent;
-  const { redirectTo } = await (
-    await go(
-      `/api/oauth/interaction/${uid}/decision`,
-      postJson({
-        approve: true,
-        organizationId: decision.organizationId,
-        scopes: scopesForPreset(view.scopes, decision.access),
-      }),
-    )
-  ).json();
-  const callback = new URL((await go(redirectTo)).headers.get("location")!);
-  expect(`${callback.origin}${callback.pathname}`).toBe(client.redirectUri);
-  expect(callback.searchParams.get("state")).toBe("state-1");
-  expect(callback.searchParams.get("iss")).toBe(getIssuer());
-  const exchange = () =>
-    tokenClient(client).token({
-      grant_type: "authorization_code",
-      code: callback.searchParams.get("code")!,
-      redirect_uri: client.redirectUri,
-      code_verifier: verifier,
-    });
-  const tokens = await (await exchange()).json();
-  expect(tokens.token_type).toBe("Bearer");
-  return { tokens, exchange };
-}
-
-/** authenticateFor authenticates a token as the API serving `resource` would; without one, as the public API does. */
-const authenticateFor = (token: string, resource?: string) =>
-  authenticator.authenticate({
-    headers: bearer(token),
-    oauthResource: resource,
-  });
-
-const resolveAtGateway = (token: string) =>
-  new GatewayApiKeyAuthenticator(prisma).authenticateKey({
-    fastHashedSecretKey: hashOAuthCredential(token),
-    apiFormat: "anthropic.messages",
-  });
-
-const initializeMcp = (headers: Record<string, string> = {}) =>
-  fetch(`${baseUrl}/api/public/mcp`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      ...headers,
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: {
-        protocolVersion: "2025-06-18",
-        capabilities: {},
-        clientInfo: { name: "oauth-test", version: "1.0.0" },
-      },
-    }),
-  });
+useOAuthServer();
 
 describe("OAuth authorization server", () => {
   it("issues organization-bound MCP tokens within the resource's scopes and the picked access level, stores only their hashes and rotates refresh tokens", async () => {
@@ -640,7 +307,7 @@ describe("OAuth authorization server", () => {
     ).toContain('Bearer error="invalid_token"');
 
     const resourceMetadata = (path: string) =>
-      fetch(`${baseUrl}/api/well-known/oauth-protected-resource${path}`);
+      fetch(toServer(`/api/well-known/oauth-protected-resource${path}`));
     for (const path of ["", "?path=api&path=public&path=mcp"]) {
       expect(await (await resourceMetadata(path)).json()).toMatchObject({
         resource: getMcpResource(),
@@ -656,7 +323,7 @@ describe("OAuth authorization server", () => {
     expect((await resourceMetadata("?path=api&path=public")).status).toBe(404);
 
     const metadata = await (
-      await fetch(`${baseUrl}/api/oauth/.well-known/openid-configuration`)
+      await fetch(toServer("/api/oauth/.well-known/openid-configuration"))
     ).json();
     expect(metadata).toMatchObject({
       issuer: getIssuer(),
@@ -676,7 +343,7 @@ describe("OAuth authorization server", () => {
     }
     expect(
       (
-        await fetch(`${baseUrl}/api/oauth/register`, {
+        await fetch(toServer("/api/oauth/register"), {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ redirect_uris: ["http://127.0.0.1/cb"] }),
@@ -690,10 +357,11 @@ describe("OAuth authorization server", () => {
     const client = documentClient();
     const { go, uid } = await openConsent(client, { scope: "traces:read" });
 
-    mockGetServerAuthSession.mockResolvedValueOnce(null);
-    const signedOut = await fetch(`${baseUrl}/api/oauth/interaction/${uid}`, {
+    signInAs(null);
+    const signedOut = await fetch(toServer(`/api/oauth/interaction/${uid}`), {
       redirect: "manual",
     });
+    signInAs(user.id);
     expect(signedOut.headers.get("location")).toBe(
       `/auth/sign-in?targetPath=${encodeURIComponent(`/api/oauth/interaction/${uid}`)}`,
     );
@@ -871,15 +539,17 @@ describe("OAuth authorization server", () => {
     /** authorizeError starts an authorization for a client and returns the error page, as invalid clients are not redirected. */
     async function authorizeError(clientId: string, redirectUri: string) {
       const response = await fetch(
-        `${baseUrl}/api/oauth/authorize?${new URLSearchParams({
-          client_id: clientId,
-          redirect_uri: redirectUri,
-          response_type: "code",
-          scope: "prompts:read",
-          resource: getMcpResource(),
-          code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-          code_challenge_method: "S256",
-        })}`,
+        toServer(
+          `/api/oauth/authorize?${new URLSearchParams({
+            client_id: clientId,
+            redirect_uri: redirectUri,
+            response_type: "code",
+            scope: "prompts:read",
+            resource: getMcpResource(),
+            code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            code_challenge_method: "S256",
+          })}`,
+        ),
         { redirect: "manual" },
       );
       expect(response.headers.get("location")).toBeNull();
@@ -921,98 +591,6 @@ describe("OAuth authorization server", () => {
       ).toEqual({ registration: "CIMD", name: "Example CIMD client" });
     });
 
-    it("signs in ChatGPT and Claude Code with the documents they publish, verifying only well-known clients on callbacks that end at their own backend", async () => {
-      const { orgId } = await newMember();
-      /** serveAt publishes a document at a client's real URL. */
-      const serveAt = (clientId: string, metadata: Record<string, unknown>) => {
-        documents.set(clientId, { client_id: clientId, ...metadata });
-        return clientId;
-      };
-      const grantTypes = ["authorization_code", "refresh_token"];
-      const clients = [
-        {
-          // ChatGPT lists none and private_key_jwt; none is the one this server allows.
-          clientId: serveAt("https://chatgpt.com/oauth/client.json", {
-            client_name: "ChatGPT",
-            client_uri: "https://chatgpt.com/",
-            redirect_uris: [
-              "https://chatgpt.com/connector_platform_oauth_redirect",
-            ],
-            token_endpoint_auth_method: "private_key_jwt",
-            token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
-            token_endpoint_auth_signing_alg: "RS256",
-            jwks_uri: "https://chatgpt.com/oauth/jwks.json",
-            grant_types: grantTypes,
-            response_types: ["code"],
-          }),
-          redirectUri: "https://chatgpt.com/connector_platform_oauth_redirect",
-          view: { clientName: "ChatGPT", verified: true, local: false },
-        },
-        {
-          // Claude Code registers port-less loopback callbacks and listens on
-          // any port; any program on the device could claim to be it.
-          clientId: serveAt(
-            "https://claude.ai/oauth/claude-code-client-metadata",
-            {
-              client_name: "Claude Code",
-              redirect_uris: [
-                "http://localhost/callback",
-                "http://127.0.0.1/callback",
-              ],
-              application_type: "native",
-              grant_types: grantTypes,
-              response_types: ["code"],
-              token_endpoint_auth_method: "none",
-            },
-          ),
-          redirectUri: "http://localhost:3118/callback",
-          view: { clientName: "Claude Code", verified: false, local: true },
-        },
-        {
-          // vscode.dev/redirect relays the code to a target named in state,
-          // a loopback port included, so it is not the client's own backend.
-          clientId: serveAt("https://vscode.dev/oauth/client-metadata.json", {
-            client_name: "Visual Studio Code",
-            redirect_uris: [
-              "http://127.0.0.1:33418/",
-              "https://vscode.dev/redirect",
-            ],
-            application_type: "native",
-            grant_types: grantTypes,
-            response_types: ["code"],
-            token_endpoint_auth_method: "none",
-          }),
-          redirectUri: "https://vscode.dev/redirect",
-          view: {
-            clientName: "Visual Studio Code",
-            verified: false,
-            local: false,
-          },
-        },
-        {
-          // Anyone can publish a document for a web client; Langfuse does not know who.
-          clientId: publishDocument({
-            client_name: "Some web tool",
-            redirect_uris: ["https://tool.example/callback"],
-          }),
-          redirectUri: "https://tool.example/callback",
-          view: { clientName: "Some web tool", verified: false, local: false },
-        },
-      ];
-      for (const { view, ...client } of clients) {
-        const consent = await openConsent(client, {
-          scope: "prompts:read",
-          resource: getMcpResource(),
-        });
-        expect(consent.view).toMatchObject(view);
-        const { tokens } = await approve(client, consent, {
-          organizationId: orgId,
-          access: "read",
-        });
-        expect(tokens.scope).toBe("prompts:read");
-      }
-    });
-
     it("refuses documents with callbacks that are neither https nor loopback", async () => {
       for (const redirectUri of [
         "http://attacker.example/callback",
@@ -1045,9 +623,7 @@ describe("OAuth authorization server", () => {
     });
 
     it("refuses documents whose client_id is another URL or that carry a secret", async () => {
-      const mismatched = publishDocument();
-      documents.set(mismatched, {
-        ...documents.get(mismatched),
+      const mismatched = publishDocument({
         client_id: "https://client.example/other/client.json",
       });
       expect(

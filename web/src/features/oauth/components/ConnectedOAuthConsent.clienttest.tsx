@@ -1,0 +1,216 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+
+import { ConnectedOAuthConsent } from "@/src/features/oauth/components/ConnectedOAuthConsent";
+import { type ConsentRequest } from "@/src/features/oauth/server/interaction";
+
+const { session, push } = vi.hoisted(() => ({
+  session: {
+    organizations: [] as { id: string; name: string }[],
+  },
+  push: vi.fn(),
+}));
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    status: "authenticated",
+    data: {
+      user: {
+        email: "ada@example.com",
+        organizations: session.organizations,
+      },
+    },
+  }),
+}));
+
+vi.mock("next/router", () => ({ useRouter: () => ({ push }) }));
+
+const ONE_ORG = [{ id: "org-1", name: "Acme" }];
+
+const REQUEST: ConsentRequest = {
+  clientName: "Claude Code",
+  verified: false,
+  local: true,
+  clientHost: "claude.ai",
+  redirectTarget: "localhost:33218",
+  scopes: ["prompts:read", "prompts:write", "traces:read"],
+};
+
+/** answer stubs the consent API: the request details, then the decision. */
+function answer({
+  details = { status: 200, body: REQUEST as unknown },
+  decision = {
+    status: 200,
+    body: { redirectTo: "/api/oauth/auth/resume" } as unknown,
+  },
+} = {}) {
+  const decisions: unknown[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const step = String(input).endsWith("/decision") ? decision : details;
+    if (init?.body) decisions.push(JSON.parse(String(init.body)));
+    return new Response(JSON.stringify(step.body), { status: step.status });
+  });
+  return decisions;
+}
+
+function renderConsent() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ConnectedOAuthConsent uid="uid-1" />
+    </QueryClientProvider>,
+  );
+}
+
+const authorizeButton = () =>
+  screen.findByRole("button", { name: /^Authorize / });
+
+beforeEach(() => {
+  session.organizations = ONE_ORG;
+  push.mockReset();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("OAuth consent page", () => {
+  it.each([
+    {
+      who: "a verified client",
+      view: {
+        clientName: "ChatGPT",
+        verified: true,
+        local: false,
+        clientHost: "chatgpt.com",
+      },
+      says: "Continue only if you started this sign-in from ChatGPT.",
+      badge: "Verified",
+    },
+    {
+      who: "a client on this device",
+      view: { verified: false, local: true },
+      says: "This app identifies itself as Claude Code. Continue only if you started this sign-in from Claude Code.",
+      badge: "Unverified",
+    },
+    {
+      who: "an unknown web client",
+      view: {
+        clientName: "Some tool",
+        verified: false,
+        local: false,
+        clientHost: "tool.example",
+      },
+      says: "Langfuse has not verified Some tool (published by tool.example). Continue only if you trust it and started this sign-in from it.",
+      badge: "Unverified",
+    },
+  ])("tells the user who is asking for $who", async ({ view, says, badge }) => {
+    answer({ details: { status: 200, body: { ...REQUEST, ...view } } });
+    renderConsent();
+
+    const warning = await screen.findByText(
+      (_, element) => element?.tagName === "P" && element.textContent === says,
+    );
+    expect(warning).toHaveClass("ph-no-capture");
+    expect(screen.getByText(badge)).toBeInTheDocument();
+    // Untrusted names and the user's email stay out of session replays.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveClass(
+      "ph-no-capture",
+    );
+    expect(
+      screen.getByText("ada@example.com").closest(".ph-no-capture"),
+    ).not.toBeNull();
+  });
+
+  it("starts at read access and sends exactly the scopes the user picks", async () => {
+    const decisions = answer();
+    renderConsent();
+
+    fireEvent.click(await authorizeButton());
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith("/api/oauth/auth/resume"),
+    );
+
+    // Once answered the page waits to navigate; a fresh one picks again.
+    cleanup();
+    renderConsent();
+    await authorizeButton();
+    fireEvent.click(screen.getByRole("radio", { name: "Read and write" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+    fireEvent.click(
+      within(
+        screen.getByRole("radiogroup", { name: "Traces and sessions access" }),
+      ).getByRole("radio", { name: "None" }),
+    );
+    fireEvent.click(await authorizeButton());
+    await waitFor(() => expect(decisions).toHaveLength(2));
+
+    // Scopes go in display order; what matters is which ones.
+    const sorted = (decisions as { scopes: string[] }[]).map((d) => ({
+      ...d,
+      scopes: [...d.scopes].sort(),
+    }));
+    expect(sorted).toEqual([
+      {
+        approve: true,
+        organizationId: "org-1",
+        scopes: ["prompts:read", "traces:read"],
+      },
+      {
+        approve: true,
+        organizationId: "org-1",
+        scopes: ["prompts:read", "prompts:write"],
+      },
+    ]);
+  });
+
+  it("blocks authorizing until an organization is picked and something is granted", async () => {
+    session.organizations = [...ONE_ORG, { id: "org-2", name: "Globex" }];
+    answer();
+    renderConsent();
+    expect(await authorizeButton()).toBeDisabled();
+    expect(
+      screen.getByText("Select an organization to continue"),
+    ).toBeInTheDocument();
+
+    cleanup();
+    session.organizations = ONE_ORG;
+    renderConsent();
+    const single = await authorizeButton();
+    expect(single).toBeEnabled();
+    for (const group of screen.getAllByRole("radiogroup", {
+      name: /access$/,
+    })) {
+      const none = within(group).queryByRole("radio", { name: "None" });
+      if (none) fireEvent.click(none);
+    }
+    expect(single).toBeDisabled();
+    expect(
+      screen.getByText("Grant at least one permission"),
+    ).toBeInTheDocument();
+  });
+
+  it("explains an expired request and a refused decision", async () => {
+    answer({ details: { status: 410, body: { error: "expired" } } });
+    renderConsent();
+    expect(await screen.findByText("Request expired")).toBeInTheDocument();
+
+    cleanup();
+    vi.restoreAllMocks();
+    answer({ decision: { status: 403, body: { error: "forbidden" } } });
+    renderConsent();
+    fireEvent.click(await authorizeButton());
+    expect(
+      await screen.findByText(
+        "You do not have access to that. Pick another organization.",
+      ),
+    ).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+});
