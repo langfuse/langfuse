@@ -8668,6 +8668,72 @@
     ]
   },
   {
+    "id": "83738c8b-50fe-4313-a700-260b8f76f740",
+    "modelName": "gpt-6.2-cyber",
+    "matchPattern": "(?i)^(openai/)?(gpt-6.2-cyber)$",
+    "createdAt": "2026-12-23T00:00:00.000Z",
+    "updatedAt": "2026-12-23T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "83738c8b-50fe-4313-a700-260b8f76f740_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 40e-6,
+          "input_cached_tokens": 2e-6,
+          "input_cache_read": 2e-6,
+          "cache_read_input_tokens": 2e-6,
+          "input_cache_creation": 50e-6,
+          "cache_write_tokens": 50e-6,
+          "input_cache_write_tokens": 50e-6,
+          "input_cache_write_30m_tokens": 50e-6,
+          "input_cache_write_12h_tokens": 100e-6,
+          "output": 200e-6,
+          "output_reasoning_tokens": 200e-6,
+          "output_reasoning": 200e-6,
+          "reasoning_tokens": 200e-6
+        }
+      },
+      {
+        "id": "c0582da6-2100-40bd-b813-1b4359c3fd78",
+        "name": "Large Context (>272K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 80e-6,
+          "input_cached_tokens": 4e-6,
+          "input_cache_read": 4e-6,
+          "cache_read_input_tokens": 4e-6,
+          "input_cache_creation": 100e-6,
+          "cache_write_tokens": 100e-6,
+          "input_cache_write_tokens": 100e-6,
+          "input_cache_write_30m_tokens": 100e-6,
+          "input_cache_write_12h_tokens": 200e-6,
+          "output": 300e-6,
+          "output_reasoning_tokens": 300e-6,
+          "output_reasoning": 300e-6,
+          "reasoning_tokens": 300e-6
+        }
+      }
+    ]
+  },
+  {
     "id": "2a17ca9a-5cfd-47ca-b4b5-b04978ff77bb",
     "modelName": "gpt-6-sol",
     "matchPattern": "(?i)^(openai/)?(gpt-6-sol)$",
