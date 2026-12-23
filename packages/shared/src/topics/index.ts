@@ -232,8 +232,12 @@ export const topicRuleSettingsSchema = topicRuleConfigSchema.extend({
 export const TOPICS_MAX_RULES = 5;
 /** Name of the map the first Topics setup creates. */
 export const DEFAULT_TOPIC_RULE_NAME = "Default";
-/** Largest random cohort a fit selects; larger fits cannot finish within the fit deadline yet. */
-export const TOPICS_SLICE_MAX_TRACES = 10_000;
+/** Largest cohort a fit selects; larger fits cannot finish within the fit deadline yet. */
+export const TOPICS_SLICE_MAX_TRACES = 20_000;
+/** Maximum number of trace references returned alongside a map preview's counts. */
+export const TOPICS_PREVIEW_MAX_EXAMPLES = 10;
+/** Longest map preview window; each preview scans every observation in it. */
+export const TOPICS_PREVIEW_MAX_DAYS = 7;
 /** An analysis needs this many summarized traces before it can cluster. */
 export const TOPICS_ANALYSIS_MIN_TRACES = 100;
 /** Fewer than TOPICS_ANALYSIS_MIN_TRACES, down to this, cluster in small-sample mode. */
@@ -442,6 +446,18 @@ export type TopicFacetOutputDefinition = z.infer<
   typeof topicFacetOutputDefinitionSchema
 >;
 
+/** The category hues a label can take, by token name, in the order groups take them automatically. */
+export const TOPIC_LABEL_COLORS = [
+  "violet",
+  "blue",
+  "amber",
+  "pink",
+  "green",
+  "teal",
+] as const;
+export const topicLabelColorSchema = z.enum(TOPIC_LABEL_COLORS);
+export type TopicLabelColor = z.infer<typeof topicLabelColorSchema>;
+
 /** How maps are built from a facet's summaries and how views show them; unversioned. */
 export const topicFacetOutputConfigSchema = z.object({
   clustering: z
@@ -453,12 +469,25 @@ export const topicFacetOutputConfigSchema = z.object({
     .object({
       /** Hidden in views until picked. */
       hiddenLabels: z.array(topicLabelValueSchema).default([]),
+      /** Picked color per label; labels without one take an automatic color. */
+      labelColors: z
+        .record(topicLabelValueSchema, topicLabelColorSchema)
+        .optional(),
     })
     .default({ hiddenLabels: [] }),
 });
 export type TopicFacetOutputConfig = z.infer<
   typeof topicFacetOutputConfigSchema
 >;
+/** A label's picked color; own entries only, so a label named like an object member has none. */
+export const topicLabelColor = (
+  { labelColors }: TopicFacetOutputConfig["display"],
+  label: string,
+): TopicLabelColor | undefined =>
+  labelColors && Object.hasOwn(labelColors, label)
+    ? labelColors[label]
+    : undefined;
+
 export const DEFAULT_TOPIC_FACET_OUTPUT_CONFIG =
   topicFacetOutputConfigSchema.parse({});
 
@@ -658,7 +687,6 @@ export interface TopicExecution {
 }
 
 export * from "./cost-estimate";
-export * from "./facet-labels";
 
 /** A project's re-summarize of recent traces after built-in facet updates, as the update notice shows it. */
 export type TopicFacetBackfill = {

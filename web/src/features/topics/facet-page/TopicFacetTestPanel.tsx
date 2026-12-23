@@ -17,7 +17,8 @@ import { env } from "@/src/env.mjs";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { api, type RouterOutputs } from "@/src/utils/api";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { MAX_FACET_PROMPT_LENGTH } from "./topic-facet-draft";
 
 const DAY_MS = 86_400_000;
 const NO_LEADING_COLUMNS: Parameters<
@@ -36,6 +37,7 @@ export function TopicFacetTestPanel({
   outputDefinition,
   outputError,
   canRun,
+  onTestStarted,
 }: {
   projectId: string;
   prompt: string;
@@ -43,6 +45,7 @@ export function TopicFacetTestPanel({
   /** Why the labels cannot be tested yet, or null. */
   outputError: string | null;
   canRun: boolean;
+  onTestStarted: () => void;
 }) {
   const [timeRange] = useState(() => {
     const to = new Date();
@@ -66,6 +69,7 @@ export function TopicFacetTestPanel({
 
   const run = async () => {
     if (!selected?.traceId) return;
+    onTestStarted();
     const started = Date.now();
     const value: TestResult = await testFacet
       .mutateAsync({
@@ -124,7 +128,7 @@ export function TopicFacetTestPanel({
           matchingDescription=""
           matchingTooltip=""
           formatCount={(count) =>
-            `${compactNumberFormatter(count)} ${count === 1 ? "match" : "matches"}`
+            `${formatNumber(count, { notation: "compact" })} ${count === 1 ? "match" : "matches"}`
           }
           mapObservedOptions={preserveObservedOptions}
           samplePresentation="detail"
@@ -273,6 +277,8 @@ function testDisabledReason(
 ): string | null {
   if (!canRun) return "You need edit access to Topics to run tests.";
   if (prompt.trim().length < 10) return "Write the instructions first.";
+  if (prompt.trim().length > MAX_FACET_PROMPT_LENGTH)
+    return "Shorten the instructions first.";
   if (outputError) return outputError;
   if (!selected) return "Pick a matching trace first.";
   return null;

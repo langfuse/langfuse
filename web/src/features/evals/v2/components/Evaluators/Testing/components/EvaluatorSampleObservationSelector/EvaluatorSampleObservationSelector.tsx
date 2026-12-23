@@ -6,7 +6,7 @@ import { EvalTargetObject, type FilterState } from "@langfuse/shared";
 import { Radio } from "@/src/components/design-system/Radio/Radio";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import {
   SampleObservationSelectorBase,
@@ -110,7 +110,7 @@ export function EvaluatorSampleObservationSelector({
       matchingDescription="Select an observation to test the evaluator and verify the variable mapping."
       matchingTooltip="Observations matching the current filters and global time range."
       formatCount={(count) =>
-        `${compactNumberFormatter(count)} ${count === 1 ? "match" : "matches"}`
+        `${formatNumber(count, { notation: "compact" })} ${count === 1 ? "match" : "matches"}`
       }
       mapObservedOptions={preserveObservedOptions}
       samplePresentation={traceEvalsAvailable ? "detail" : "table"}

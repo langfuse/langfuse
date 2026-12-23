@@ -93,6 +93,9 @@ export const TestIncludeOutput = meta.story({
       await body.findByRole("menuitemcheckbox", { name: "Include output" }),
     );
     await expect(onIncludeOutputChange).toHaveBeenCalledWith(true);
-    await expect(body.getByRole("menu", { name: "Playground" })).toBeVisible();
+    // The menu unmounts when it closes; toBeVisible would race its fade-in.
+    await expect(
+      body.getByRole("menu", { name: "Playground" }),
+    ).toBeInTheDocument();
   },
 });

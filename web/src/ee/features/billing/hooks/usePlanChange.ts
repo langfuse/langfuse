@@ -118,6 +118,7 @@ export function usePlanChange(
         waitForUpgrade(target.plan);
         return;
       }
+      // oxlint-disable-next-line typescript/no-deprecated -- Plan change triggers a full page reload.
       showSuccessToast({
         operation: "billing_plan.change",
         title: "Plan changed successfully",
@@ -139,6 +140,7 @@ export function usePlanChange(
   const keep = api.cloudBilling.clearPlanSwitchSchedule.useMutation({
     onSuccess: () => {
       settle();
+      // oxlint-disable-next-line typescript/no-deprecated -- Clearing scheduled plan switch triggers a full page reload.
       showSuccessToast({
         operation: "billing_plan.keep",
         title: "Kept current plan",
@@ -159,6 +161,7 @@ export function usePlanChange(
   const reactivate = api.cloudBilling.reactivateStripeSubscription.useMutation({
     onSuccess: () => {
       settle();
+      // oxlint-disable-next-line typescript/no-deprecated -- Subscription reactivation triggers a full page reload.
       showSuccessToast({
         operation: "subscription.reactivate",
         title: "Subscription reactivated",

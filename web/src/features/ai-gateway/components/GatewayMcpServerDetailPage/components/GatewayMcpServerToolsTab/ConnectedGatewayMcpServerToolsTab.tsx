@@ -14,6 +14,8 @@ export type ConnectedGatewayMcpServerToolsTabProps = {
   queryError: string | null;
   isToolsCapabilityDisabled: boolean;
   canManage: boolean;
+  accessPoliciesHref?: string;
+  requiredAuthMode?: "oauth" | "api_key" | null;
 };
 
 export function ConnectedGatewayMcpServerToolsTab({
@@ -24,6 +26,8 @@ export function ConnectedGatewayMcpServerToolsTab({
   queryError,
   isToolsCapabilityDisabled,
   canManage,
+  accessPoliciesHref,
+  requiredAuthMode = null,
 }: ConnectedGatewayMcpServerToolsTabProps) {
   const utils = api.useUtils();
   const refreshMutation = api.aiGateway.mcp.refreshTools.useMutation({
@@ -57,6 +61,8 @@ export function ConnectedGatewayMcpServerToolsTab({
       error={error}
       isToolsCapabilityDisabled={isToolsCapabilityDisabled}
       canManage={canManage}
+      accessPoliciesHref={accessPoliciesHref}
+      requiredAuthMode={requiredAuthMode}
       isRefreshing={refreshMutation.isPending}
       onRefresh={handleRefresh}
     />

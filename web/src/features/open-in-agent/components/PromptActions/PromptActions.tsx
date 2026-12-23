@@ -2,7 +2,7 @@ import { Check, Copy } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import type { AgentTool } from "../../types";
-import { OpenInAgentButton } from "../OpenInAgentButton/OpenInAgentButton";
+import { OpenInAgentButton } from "@/src/components/design-system/OpenInAgentButton/OpenInAgentButton";
 
 type PromptActionsProps = {
   prompt: string;
@@ -10,26 +10,32 @@ type PromptActionsProps = {
   rememberedTool: AgentTool | null;
   onCopy: () => void;
   onOpenIn: (tool: AgentTool, href: string) => void;
+  primaryAction?: "copy" | "agent";
 };
 
-/** A prompt's actions: Copy first, Open in beside it. */
+/** A prompt's actions: Open in beside Copy. */
 export function PromptActions({
   prompt,
   isCopied,
   rememberedTool,
   onCopy,
   onOpenIn,
+  primaryAction = "copy",
 }: PromptActionsProps) {
+  const isAgentPrimary = primaryAction === "agent";
+
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <OpenInAgentButton
         prompt={prompt}
         rememberedTool={rememberedTool}
         onOpenIn={onOpenIn}
+        variant={isAgentPrimary ? "primary" : "secondary"}
       />
       <Button
         text={isCopied ? "Copied" : "Copy prompt"}
         icon={isCopied ? Check : Copy}
+        variant={isAgentPrimary ? "outline" : "primary"}
         size="sm"
         onClick={onCopy}
       />

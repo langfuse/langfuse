@@ -30,7 +30,7 @@ export const eventsTableTraceNameSelectSql =
  *
  * Blob storage export deliberately does NOT use this: its published contract
  * types `trace_name` as a plain string
- * (https://langfuse.com/docs/api-and-data-platform/features/blob-storage-export-fields),
+ * (https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage#export-field-reference),
  * and its raw JSONL / Parquet paths never pass through JS, so normalizing only
  * the enriched path would make the three export formats disagree.
  */
@@ -349,11 +349,12 @@ const eventsTableColsDefinition = [
     nullable: true,
   },
   {
-    name: "Tokens per second",
+    name: "Output tokens per second",
     id: "tokensPerSecond",
     type: "number",
-    internal: `(${sumMapValuesWhereKeyContainsSql("usage_details", "output")} / (date_diff('millisecond', start_time, end_time) / 1000))`,
+    internal: `(${sumMapValuesWhereKeyContainsSql("usage_details", "output")} / (nullIf(greatest(date_diff('millisecond', start_time, end_time), 0), 0) / 1000))`,
     nullable: true,
+    aliases: ["Tokens per second"],
   },
   {
     name: "Input",

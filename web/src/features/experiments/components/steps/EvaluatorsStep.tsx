@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import React from "react";
 import { FormItem, FormLabel, FormMessage } from "@/src/components/ui/form";
 import {
@@ -15,6 +15,67 @@ import {
 import { type EvaluatorsStepProps } from "@/src/features/experiments/types/stepProps";
 import { StepHeader } from "@/src/features/experiments/components/shared/StepHeader";
 import { ExperimentEvaluatorAssignments } from "@/src/features/experiments/components/ExperimentEvaluatorAssignments/ExperimentEvaluatorAssignments";
+
+function EvaluatorSelectorContent({
+  projectId,
+  datasetId,
+  datasetVersion,
+  evaluatorAssignmentsRef,
+  evaluatorState,
+  hasEvalReadAccess,
+  hasEvalWriteAccess,
+}: {
+  projectId: string;
+  datasetId: string | null;
+  datasetVersion: Date | undefined;
+  evaluatorAssignmentsRef: EvaluatorsStepProps["evaluatorAssignmentsRef"];
+  evaluatorState: EvaluatorsStepProps["evaluatorState"];
+  hasEvalReadAccess: boolean;
+  hasEvalWriteAccess: boolean;
+}) {
+  if (!hasEvalReadAccess || !datasetId) {
+    return (
+      <p className="text-muted-foreground text-sm">
+        {!hasEvalReadAccess
+          ? "You don't have permission to manage evaluators"
+          : "Please select a dataset first to configure evaluators"}
+      </p>
+    );
+  }
+
+  if (evaluatorState.version === "v2") {
+    if (evaluatorState.isLoadingAssignments) {
+      return <div className="bg-skeleton h-20 w-full rounded-md" />;
+    }
+
+    return (
+      <ExperimentEvaluatorAssignments
+        ref={evaluatorAssignmentsRef}
+        showSaveButton={false}
+        projectId={projectId}
+        datasetId={datasetId}
+        datasetVersion={datasetVersion}
+        evaluatorOptions={evaluatorState.evaluatorOptions}
+        initialAssignments={evaluatorState.selectedAssignments}
+        search={evaluatorState.search}
+        onSearchChange={evaluatorState.onSearchChange}
+        onSaveAssignments={evaluatorState.onSaveAssignments}
+        disabled={!hasEvalWriteAccess || evaluatorState.isUpdating}
+      />
+    );
+  }
+
+  return (
+    <TemplateSelector
+      projectId={projectId}
+      datasetId={datasetId!}
+      evalTemplates={evaluatorState.evalTemplates}
+      onConfigureTemplate={evaluatorState.handleConfigureEvaluator}
+      onSelectEvaluator={evaluatorState.handleSelectEvaluator}
+      disabled={!hasEvalWriteAccess}
+    />
+  );
+}
 
 export const EvaluatorsStep: React.FC<EvaluatorsStepProps> = ({
   projectId,
@@ -48,42 +109,15 @@ export const EvaluatorsStep: React.FC<EvaluatorsStepProps> = ({
         {evaluatorState.version === "legacy" ? (
           <FormLabel>Evaluators</FormLabel>
         ) : null}
-        {hasEvalReadAccess && datasetId ? (
-          evaluatorState.version === "v2" ? (
-            evaluatorState.isLoadingAssignments ? (
-              <div className="bg-skeleton h-20 w-full rounded-md" />
-            ) : (
-              <ExperimentEvaluatorAssignments
-                ref={evaluatorAssignmentsRef}
-                showSaveButton={false}
-                projectId={projectId}
-                datasetId={datasetId}
-                datasetVersion={datasetVersion}
-                evaluatorOptions={evaluatorState.evaluatorOptions}
-                initialAssignments={evaluatorState.selectedAssignments}
-                search={evaluatorState.search}
-                onSearchChange={evaluatorState.onSearchChange}
-                onSaveAssignments={evaluatorState.onSaveAssignments}
-                disabled={!hasEvalWriteAccess || evaluatorState.isUpdating}
-              />
-            )
-          ) : (
-            <TemplateSelector
-              projectId={projectId}
-              datasetId={datasetId!}
-              evalTemplates={evaluatorState.evalTemplates}
-              onConfigureTemplate={evaluatorState.handleConfigureEvaluator}
-              onSelectEvaluator={evaluatorState.handleSelectEvaluator}
-              disabled={!hasEvalWriteAccess}
-            />
-          )
-        ) : (
-          <p className="text-muted-foreground text-sm">
-            {!hasEvalReadAccess
-              ? "You don't have permission to manage evaluators"
-              : "Please select a dataset first to configure evaluators"}
-          </p>
-        )}
+        <EvaluatorSelectorContent
+          projectId={projectId}
+          datasetId={datasetId}
+          datasetVersion={datasetVersion}
+          evaluatorAssignmentsRef={evaluatorAssignmentsRef}
+          evaluatorState={evaluatorState}
+          hasEvalReadAccess={hasEvalReadAccess}
+          hasEvalWriteAccess={hasEvalWriteAccess}
+        />
         <FormMessage />
       </FormItem>
 

@@ -1,9 +1,11 @@
 //! Virtual model target ordering and fallback classification.
 use axum::http::{HeaderMap, StatusCode};
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
-use crate::resolution::{RoutingPlan, RoutingStrategy};
+use crate::{
+    crypto::sha256,
+    resolution::{RoutingPlan, RoutingStrategy},
+};
 
 struct StepRoutingContext<'a> {
     virtual_model_id: &'a str,
@@ -81,6 +83,18 @@ pub(crate) fn should_fallback_status(status: StatusCode) -> bool {
         )
 }
 
+/// Whether an upstream HTTP response status is transient and worth retrying on
+/// the same target (`408`, `429`, `5xx`). Non-transient fallback codes such as
+/// `401`/`402`/`403` skip same-target retries and immediately advance to the
+/// next step.
+pub(crate) fn should_retry_same_target_status(status: StatusCode) -> bool {
+    status.is_server_error()
+        || matches!(
+            status,
+            StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS
+        )
+}
+
 #[expect(
     clippy::cast_precision_loss,
     reason = "step weights are small integers so u64 to f64 is exact"
@@ -104,9 +118,9 @@ fn pick_weighted_start(weights: &[u32], sample: f64) -> usize {
 /// Deterministic SHA-256 hash normalized into `[0.0, 1.0]` (`u32 / u32::MAX`),
 /// matching Langfuse's `isInSample` trace sampling hash.
 fn normalized_hash(seed: &str) -> f64 {
-    let digest = Sha256::digest(seed.as_bytes());
+    let digest = sha256(seed.as_bytes());
     let mut bytes = [0u8; 4];
-    for (slot, byte) in bytes.iter_mut().zip(digest.iter().copied()) {
+    for (slot, byte) in bytes.iter_mut().zip(digest.as_ref().iter().copied()) {
         *slot = byte;
     }
     let hash_int = u32::from_be_bytes(bytes);

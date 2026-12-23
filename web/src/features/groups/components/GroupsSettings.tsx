@@ -5,6 +5,7 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { type TableProps } from "@/src/components/design-system/table/Table";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
@@ -405,7 +406,7 @@ function RenameGroupDialog({
               autoFocus
               onChange={(event) => setName(event.target.value)}
             />
-            {error && <p className="text-destructive text-sm">{error}</p>}
+            <FormError message={error} announce />
           </div>
         </Dialog.Body>
       </form>

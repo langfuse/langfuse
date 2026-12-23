@@ -3,7 +3,7 @@ import {
   type TestModelMatchInput,
   type UpsertModelRequest,
 } from "@/src/features/models/validation";
-import { api } from "@/src/utils/api";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 
 /**
  * Saving resolves without waiting for the refetch. Project lists include
@@ -31,9 +31,11 @@ export function useUpsertModelDefinition(owner: ModelOwner) {
   const { onProjectSuccess, onOrganizationSuccess } = useInvalidateModelLists();
   const projectMutation = api.models.upsert.useMutation({
     onSuccess: onProjectSuccess,
+    onError: (error) => reportTrpcErrorWithoutToast(error, "models"),
   });
   const organizationMutation = api.organizationModels.upsert.useMutation({
     onSuccess: onOrganizationSuccess,
+    onError: (error) => reportTrpcErrorWithoutToast(error, "models"),
   });
 
   return {

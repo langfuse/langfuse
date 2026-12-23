@@ -21,8 +21,9 @@ import {
   WebhookDefaultHeaders,
   WebhookProtectedHeaders,
 } from "@langfuse/shared";
-import { api, reportNonTrpcError } from "@/src/utils/api";
-import { useState } from "react";
+import { api, reportNonTrpcError, reportTrpcError } from "@/src/utils/api";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
+import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
   DialogBody,
@@ -40,7 +41,7 @@ import {
 import { WebhookSecretRender } from "../WebhookSecretRender";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { areDestinationUrlsEquivalent } from "@/src/features/automations/destinationUrl";
 import { cn } from "@/src/utils/tailwind";
 
@@ -302,31 +303,57 @@ const RegenerateWebhookSecretButton = ({
   const [regeneratedSecret, setRegeneratedSecret] = useState<string | null>(
     null,
   );
+  const [regenerateError, setRegenerateError] = useState<string | null>(null);
+  const popoverSessionRef = useRef(0);
+  const pendingSessionRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      popoverSessionRef.current += 1;
+    };
+  }, []);
 
   const utils = api.useUtils();
   const regenerateSecretMutation =
     api.automations.regenerateWebhookSecret.useMutation({
       onSuccess: (data) => {
-        showSuccessToast({
-          operation: "webhook_secret.regenerate",
-          title: "Webhook Secret Regenerated",
-          description: "Your webhook secret has been successfully regenerated.",
-        });
+        setRegenerateError(null);
         setRegeneratedSecret(data.webhookSecret);
         setShowRegenerateDialog(true);
         utils.automations.invalidate();
+      },
+      onError: (error) => {
+        const isInlineVisible =
+          pendingSessionRef.current === popoverSessionRef.current;
+        reportTrpcError(error, "automations", {
+          showToast: !isInlineVisible,
+        });
+        if (isInlineVisible) {
+          setRegenerateError(
+            formatActionError(
+              error,
+              "Couldn't regenerate webhook secret. Try again.",
+            ),
+          );
+        }
       },
     });
 
   // Function to regenerate webhook secret
   const handleRegenerateSecret = async () => {
     if (!action?.id) return;
+    setRegenerateError(null);
+    const requestSession = popoverSessionRef.current;
+    pendingSessionRef.current = requestSession;
     try {
       await regenerateSecretMutation.mutateAsync({
         projectId,
         actionId: action.id,
       });
-      setShowConfirmPopover(false);
+      if (popoverSessionRef.current === requestSession) {
+        popoverSessionRef.current += 1;
+        setShowConfirmPopover(false);
+      }
     } catch (error) {
       reportNonTrpcError(error, "automations");
     }
@@ -334,7 +361,16 @@ const RegenerateWebhookSecretButton = ({
 
   return (
     <>
-      <Popover open={showConfirmPopover} onOpenChange={setShowConfirmPopover}>
+      <Popover
+        open={showConfirmPopover}
+        onOpenChange={(open) => {
+          setShowConfirmPopover(open);
+          if (!open) {
+            popoverSessionRef.current += 1;
+            setRegenerateError(null);
+          }
+        }}
+      >
         <PopoverTrigger asChild>
           <Button
             type="button"
@@ -360,11 +396,18 @@ const RegenerateWebhookSecretButton = ({
             a new one. Any existing integrations using the old secret will stop
             working until updated.
           </p>
+          <div className={regenerateError ? "mb-3" : undefined}>
+            <FormError message={regenerateError} announce />
+          </div>
           <div className="flex justify-end space-x-4">
             <Button
               type="button"
               variant="outline"
-              onClick={() => setShowConfirmPopover(false)}
+              onClick={() => {
+                popoverSessionRef.current += 1;
+                setRegenerateError(null);
+                setShowConfirmPopover(false);
+              }}
               disabled={regenerateSecretMutation.isPending}
             >
               Cancel

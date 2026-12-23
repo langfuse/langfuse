@@ -1,8 +1,15 @@
-// Disabled; see README.md.
+// Enabled; see README.md.
 //
 // Fails unless the installed Node has every fix that build.sh patches in. Each
 // check calls the affected API directly and needs no network or certificates.
 //
+// - CVE-2026-143945 (JSON.parse): the input comes from nodejs/node#67287, an
+//   unclosed array nested 10,000 deep. A vulnerable V8 throws the expected
+//   SyntaxError but leaves the input string corrupted, so splitting it
+//   afterwards returns a non-array (Red Hat's 26.15.0 prints `false 3`), and
+//   the process can abort later. The V8 version string cannot tell: Node
+//   26.15.1 only bumped the embedder suffix. The check runs in a child process
+//   so a crash counts as vulnerable instead of ending this script.
 // - CVE-2026-111497 (Brotli): the input and expected error come from Node
 //   v24.22.1 test/parallel/test-zlib-invalid-input.js: a block switch in a
 //   stream that declares a single block type. A fixed decoder reports
@@ -19,6 +26,7 @@
 // - CVE-2026-105482 (DNS): resolver methods must reject names containing null
 //   bytes instead of truncating them at the first one.
 "use strict";
+const { spawnSync } = require("node:child_process");
 const dns = require("node:dns");
 const tls = require("node:tls");
 const zlib = require("node:zlib");
@@ -26,6 +34,32 @@ const zlib = require("node:zlib");
 const results = [];
 const check = (name, ok, detail) => results.push({ name, ok, detail });
 const describe = (e) => (e ? `${e.code} (errno ${e.errno})` : "no error");
+
+function checkJsonParse() {
+  const script = `
+    const input = "[1,\\n".repeat(10000) + "1]";
+    let error = "none";
+    try {
+      JSON.parse(input);
+    } catch (e) {
+      error = e.name;
+    }
+    const parts = input.split("\\n");
+    process.stdout.write(\`\${error} \${Array.isArray(parts)} \${parts.length}\`);
+  `;
+  const child = spawnSync(process.execPath, ["-e", script], {
+    encoding: "utf8",
+    timeout: 30000,
+  });
+  const expected = "SyntaxError true 10001";
+  check(
+    "JSON.parse failure on deep nesting leaves its input intact",
+    child.status === 0 && child.stdout === expected,
+    `${JSON.stringify(child.stdout)}, ${
+      child.signal ? `signal ${child.signal}` : `exit ${child.status}`
+    }`,
+  );
+}
 
 function checkTls() {
   const nonCanonical = [
@@ -141,6 +175,7 @@ async function checkBrotli() {
 }
 
 (async () => {
+  checkJsonParse();
   checkTls();
   await checkDns();
   await checkBrotli();

@@ -90,6 +90,22 @@ beforeEach(() => {
 });
 
 describe("session trace data", () => {
+  it("reports an unauthorized session events query separately from not-found", () => {
+    mocks.query.mockReturnValue({
+      data: undefined,
+      isFetching: false,
+      isError: true,
+      error: { data: { code: "UNAUTHORIZED" } },
+    });
+
+    const { result } = renderHook(() =>
+      useSessionTraceData({ projectId: "project", sessionId: "session" }),
+    );
+
+    expect(result.current.isUnauthorized).toBe(true);
+    expect(result.current.isNotFound).toBe(false);
+  });
+
   it("adapts each trace once and preserves the session cap metadata", () => {
     const { result } = renderHook(() =>
       useSessionTraceData({ projectId: "project", sessionId: "session" }),

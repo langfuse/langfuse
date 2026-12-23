@@ -103,14 +103,18 @@ import {
 } from "../queries/clickhouse-sql/query-fragments";
 import { compileClickhouseQuery } from "../query-ast/compile";
 import { queryClickhouseAst } from "../query-ast/exec";
-import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
+import {
+  SKIP_SCORES_DEDUP_REASON,
+  shouldSkipScoresDedup,
+} from "../clickhouse/queryOptions";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import {
   limitBy,
   literal,
   mapKeys,
   notEmpty,
-  useFinal,
+  dedup,
+  withoutDedup,
 } from "../query-ast/extensions";
 import { scoresTableCols } from "../../tableDefinitions/scoresTable";
 import { promptGenerationEvents } from "./prompt-events";
@@ -478,7 +482,11 @@ const scoresForExperimentItemsQuery = (
         .onRef("e.trace_id", "=", "s.trace_id")
         .onRef("e.project_id", "=", "s.project_id"),
     )
-    .$if(!skipDedup, useFinal(["scores"]))
+    .$call(
+      skipDedup
+        ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)
+        : dedup(["scores"], "final"),
+    )
     .select((eb) => [
       "s.id as id",
       "s.timestamp as timestamp",
@@ -1478,11 +1486,13 @@ const getScoresUiGeneric = async <T>(props: {
     props.select === "rows" ||
     scoresFilter.some((f) => f.clickhouseTable === "traces");
 
+  // Skip-dedup projects read both tables without FINAL.
+  const final = shouldSkipScoresDedup(projectId) ? "" : "FINAL";
   const query = `
       SELECT
           ${select}
-      FROM scores s ${shouldSkipScoresDedup(projectId) ? "" : "FINAL"}
-      ${performTracesJoin ? "LEFT JOIN traces t ON s.trace_id = t.id AND t.project_id = s.project_id" : ""}
+      FROM scores s ${final}
+      ${performTracesJoin ? `LEFT JOIN traces t ${final} ON s.trace_id = t.id AND t.project_id = s.project_id` : ""}
       WHERE s.project_id = {projectId: String}
       AND s.data_type IN ({dataTypes: Array(String)})
       ${scoresFilterRes?.query ? `AND ${scoresFilterRes.query}` : ""}
@@ -2381,7 +2391,11 @@ const aggregatedScoresForPromptsFromEventsQuery = (
       ),
     )
     .selectFrom("scores as s")
-    .$if(!skipDedup, useFinal(["scores"]))
+    .$call(
+      skipDedup
+        ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)
+        : dedup(["scores"], "final"),
+    )
     .innerJoin("prompt_events as e", (join) => {
       const base = join
         .onRef("s.project_id", "=", "e.project_id")

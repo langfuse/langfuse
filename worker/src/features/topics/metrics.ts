@@ -43,8 +43,6 @@ type TopicErrorReason =
   | "unknown";
 
 export type TopicClaimSkipReason =
-  | "flag_off"
-  | "not_allowlisted"
   | "single_topic"
   | "incompatible"
   | "provisional"
@@ -146,13 +144,22 @@ function topicErrorOwner(
 // Statuses with their own operational meaning; exact codes are on the span.
 const COUNTED_HTTP_STATUSES = new Set([400, 401, 403, 429]);
 
+/** Which feature a model call serves: the merge judge and parent topics run on the naming model. */
+export type TopicModelCallKind =
+  | "summary"
+  | "embedding"
+  | "naming"
+  | "merge_judge"
+  | "hierarchy";
+
 /** Provider usage is counted per call, before local validation or persistence. */
 export function recordTopicTokenUsage(
   stage: "summary" | "embedding" | "naming",
   usage: { input?: number; output?: number },
+  call: TopicModelCallKind = stage,
 ): void {
   for (const [direction, tokens] of Object.entries(usage)) {
-    const tags = { stage, direction };
+    const tags = { stage, call, direction };
     if (
       typeof tokens === "number" &&
       Number.isSafeInteger(tokens) &&
@@ -168,13 +175,19 @@ export function recordTopicModelCall(
   stage: "summary" | "embedding" | "naming",
   adapter: string,
   outcome: { httpStatus?: number; reason?: string },
+  call: TopicModelCallKind = stage,
 ): void {
   const { httpStatus = 0, reason } = outcome;
   let status = reason ?? "ok";
   if (COUNTED_HTTP_STATUSES.has(httpStatus)) status = String(httpStatus);
   else if (httpStatus >= 400 && httpStatus < 500) status = "4xx";
   else if (httpStatus >= 500 && httpStatus < 600) status = "5xx";
-  recordIncrement("langfuse.topics.llm_calls", 1, { stage, adapter, status });
+  recordIncrement("langfuse.topics.llm_calls", 1, {
+    stage,
+    call,
+    adapter,
+    status,
+  });
   if (reason === "context_length_exceeded") {
     recordIncrement("langfuse.topics.context_length_exceeded", 1, {
       stage,
@@ -188,9 +201,11 @@ export function recordTopicRequestBytes(
   stage: "summary" | "embedding" | "naming",
   adapter: string,
   bytes: number,
+  call: TopicModelCallKind = stage,
 ): void {
   recordDistribution("langfuse.topics.llm_request_bytes", bytes, {
     stage,
+    call,
     adapter,
     unit: "bytes",
   });

@@ -1,9 +1,8 @@
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { GatewayVirtualModelDialogController } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/GatewayVirtualModelDialogController";
+import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
 import { useGatewayVirtualModelsTableState } from "@/src/features/ai-gateway/hooks/useGatewayVirtualModelsTableState";
 import { useInvalidateGatewayVirtualModels } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayVirtualModels";
-import type { GatewayVirtualModelRow } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import {
   api,
   reportNonTrpcError,
@@ -66,7 +65,7 @@ export function GatewayVirtualModelsTab({
             <div className="flex h-full min-h-0 flex-col gap-3">
               <div className="min-h-0 flex-1">
                 <GatewayVirtualModelsTable
-                  data={toTableData(virtualModels, rows)}
+                  data={toAsyncTableData(virtualModels, rows)}
                   search={table.search}
                   pagination={{
                     mode: "offset",
@@ -88,13 +87,4 @@ export function GatewayVirtualModelsTab({
       )}
     </GatewayVirtualModelDialogController>
   );
-}
-
-function toTableData(
-  query: ReturnType<typeof useGatewayVirtualModelsTableState>["virtualModels"],
-  rows: GatewayVirtualModelRow[] | undefined,
-): AsyncTableData<GatewayVirtualModelRow[]> {
-  if (query.isPending) return { status: "loading" };
-  if (query.isError) return { status: "error", error: query.error.message };
-  return { status: "success", data: rows ?? [] };
 }

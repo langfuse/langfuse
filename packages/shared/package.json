@@ -267,6 +267,10 @@
       "import": "./dist/src/in-app-agent/server/systemPrompt.js",
       "require": "./dist/src/in-app-agent/server/systemPrompt.js"
     },
+    "./in-app-agent/server/sandboxEnvironment": {
+      "import": "./dist/src/in-app-agent/server/sandboxEnvironment.js",
+      "require": "./dist/src/in-app-agent/server/sandboxEnvironment.js"
+    },
     "./in-app-agent/server/modelProvider": {
       "import": "./dist/src/in-app-agent/server/modelProvider.js",
       "require": "./dist/src/in-app-agent/server/modelProvider.js"
@@ -286,11 +290,13 @@
   },
   "scripts": {
     "build": "tsc",
-    "typecheck": "dotenv -e ../../.env -- tsc --noEmit --incremental --tsBuildInfoFile .tsbuildinfo",
+    "typecheck": "dotenv -e ../../.env -- pnpm dlx bun@1.5.0 --no-env-file check --no-script --incremental -p tsconfig.typecheck.json",
     "dev": "tsc --watch",
     "lint": "oxlint --max-warnings 0",
     "lint:fix": "oxlint --fix .",
-    "test": "dotenv -e ../../.env -- vitest run",
+    "test": "node ../../scripts/run-unit-tests.mjs test:vitest",
+    "test:unit": "node ../../scripts/run-unit-tests.mjs --unit",
+    "test:vitest": "dotenv -e ../../.env -- vitest run",
     "db:migrate": "DISABLE_ERD=false dotenv -e ../../.env -- npx prisma migrate dev",
     "db:push": "DISABLE_ERD=false dotenv -e ../../.env -- npx prisma db push",
     "db:reset": "dotenv -e ../../.env -- pnpm exec prisma migrate reset",
@@ -366,7 +372,7 @@
     "lodash": "^4.18.1",
     "lossless-json": "^4.1.1",
     "lru-cache": "^11.2.7",
-    "nodemailer": "^10.4.1",
+    "nodemailer": "^10.6.3",
     "oci-common": "^2.140.0",
     "oci-objectstorage": "^2.140.0",
     "safe-regex2": "^5.0.0",

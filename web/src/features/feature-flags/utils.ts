@@ -32,6 +32,10 @@ export const isReportsEnabled = (session: Session | null | undefined) =>
   isInternalViewEnabled(session) &&
   session?.user?.featureFlags.reports === true;
 
+export const isHaloAutomationsEnabled = (session: Session | null | undefined) =>
+  isInternalViewEnabled(session) &&
+  session?.user?.featureFlags.haloAutomations === true;
+
 export const parseFlags = (
   dbFlags: string[],
   context: FeaturePreviewAvailabilityContext & {
@@ -65,9 +69,7 @@ export const parseFlags = (
         (defaultFlag) => defaultFlag === flag,
       ) &&
       isFeaturePreviewFlag(flag) &&
-      isFeaturePreviewAvailable(flag, context) &&
-      (flag !== "unifiedTraceSessionView" ||
-        (parsedFlags.sessionViewV2 && parsedFlags.sessionViewV2Timeline))
+      isFeaturePreviewAvailable(flag, context)
     ) {
       parsedFlags[flag] = true;
       return;

@@ -1,6 +1,6 @@
 import { type Status } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { type RouterOutputs } from "@/src/utils/api";
-import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
   type TopicExecution,
   type TopicExecutionStatus,
@@ -50,7 +50,7 @@ export function createsSummaries(input: { analysis: { summarize?: unknown } }) {
 export function formatTopicCost(cost: number | null | undefined) {
   if (cost === undefined) return "Loading…";
   if (cost === null) return "Unavailable";
-  return `~${costFormatter(cost)}`;
+  return `~${formatUsd(cost, { style: "adaptive" })}`;
 }
 
 export function formatTopicRunCost(costs: TopicRunCost | null | undefined) {

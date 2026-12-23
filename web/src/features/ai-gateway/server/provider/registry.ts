@@ -22,30 +22,25 @@ import {
   getVertexAccessToken,
   vertexOpenAICompatibleBaseUrl,
 } from "@/src/features/ai-gateway/server/provider/vertex";
+import { GatewayResolveRateLimitsSchema } from "@/src/features/ai-gateway/types/gatewayRateLimit";
+import {
+  GATEWAY_PROVIDER_IDS,
+  GATEWAY_PROVIDER_NAMES,
+} from "@/src/features/ai-gateway/constants/gatewayProviders";
 import {
   GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS,
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
-import { GatewayVirtualModelStepStrategySchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import {
+  GatewayVirtualModelStepStrategySchema,
+  GatewayVirtualModelStoredConfigSchema,
+} from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 export { gatewayApiFormats };
 
-export const gatewayProviders = [
-  "OPENAI",
-  "ANTHROPIC",
-  "BEDROCK",
-  "OPENROUTER",
-  "XAI",
-  "VERCEL",
-  "AZURE",
-  "GOOGLE_AI_STUDIO",
-  "VERTEX",
-  "ALIBABA_CLOUD",
-] as const;
-
 export type GatewayApiFormat = (typeof gatewayApiFormats)[number];
-export type GatewayProviderName = (typeof gatewayProviders)[number];
+export type GatewayProviderName = (typeof GATEWAY_PROVIDER_NAMES)[number];
 
 export const GatewayApiFormatSchema = z.enum(gatewayApiFormats);
 const metadataValueSchema = z.union([z.string(), z.number(), z.boolean()]);
@@ -61,19 +56,7 @@ export const GatewayProviderConfigSchema = z.union([
 ]);
 export type GatewayProviderConfig = z.infer<typeof GatewayProviderConfigSchema>;
 
-const gatewayProviderIds = [
-  "openai",
-  "anthropic",
-  "bedrock",
-  "openrouter",
-  "xai",
-  "vercel",
-  "azure",
-  "google_ai_studio",
-  "vertex",
-  "alibaba_cloud",
-] as const;
-export type GatewayProviderId = (typeof gatewayProviderIds)[number];
+export type GatewayProviderId = (typeof GATEWAY_PROVIDER_IDS)[number];
 
 /** Also the cached shape, so resolve passes the request's limits through unchanged. */
 export const GatewayResolveSpendLimitsSchema = z.array(
@@ -229,7 +212,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         type: z.literal("decision_model"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayCachedGuardrailScopeSchema.optional(),
-        provider: z.enum(gatewayProviderIds),
+        provider: z.enum(GATEWAY_PROVIDER_IDS),
         base_url: z.url(),
         model: z.string(),
         questions: z.array(GatewayDecisionModelWireQuestionSchema).min(1),
@@ -300,7 +283,7 @@ const GatewayResolveGuardrailsSchema = z.array(
         scope: GatewayResolveGuardrailScopeSchema.optional(),
         // Sent empty so gateways predating external guardrails decode and skip it.
         patterns: z.tuple([]),
-        provider: z.enum(gatewayProviderIds),
+        provider: z.enum(GATEWAY_PROVIDER_IDS),
         base_url: z.url(),
         model: z.string(),
         questions: z.array(GatewayDecisionModelWireQuestionSchema).min(1),
@@ -325,7 +308,7 @@ const GatewayResolveConnectionSchema = z
   .object({
     id: z.string(),
     name: z.string(),
-    provider: z.enum(gatewayProviderIds),
+    provider: z.enum(GATEWAY_PROVIDER_IDS),
     provider_model: z.string(),
     api_format: GatewayApiFormatSchema,
     base_url: z.url(),
@@ -392,21 +375,41 @@ const GatewayResolveVirtualModelSchema = z
   })
   .strict();
 
+const GatewayResolveTargetRequestConfigSchema = z
+  .object({
+    override_params: GatewayVirtualModelStoredConfigSchema.shape.overrideParams,
+    drop_params: GatewayVirtualModelStoredConfigSchema.shape.dropParams,
+    timeout_ms: GatewayVirtualModelStoredConfigSchema.shape.timeoutMs,
+    retries: GatewayVirtualModelStoredConfigSchema.shape.retries,
+    headers: z
+      .object({
+        set: z.record(z.string(), z.string()).optional(),
+        remove: z.array(z.string()).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type GatewayResolveTargetRequestConfig = z.infer<
+  typeof GatewayResolveTargetRequestConfigSchema
+>;
+
+const GatewayResolveTargetSchema = z
+  .object({
+    connection: GatewayResolveConnectionSchema,
+    pricing: GatewayResolvePricingSchema,
+    weight: z.number().int().min(1),
+    request_config: GatewayResolveTargetRequestConfigSchema.optional(),
+  })
+  .strict();
+
 const GatewayResolveStepsSchema = z
   .array(
     z
       .object({
         strategy: GatewayVirtualModelStepStrategySchema,
         targets: z
-          .array(
-            z
-              .object({
-                connection: GatewayResolveConnectionSchema,
-                pricing: GatewayResolvePricingSchema,
-                weight: z.number().int().min(1),
-              })
-              .strict(),
-          )
+          .array(GatewayResolveTargetSchema)
           .min(1)
           .max(GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS),
       })
@@ -453,6 +456,9 @@ const gatewayResolveResponseBaseFields = {
   ...gatewayResolveIngestionFields,
   // Empty in "none" mode, where spend is not recorded.
   spend_limits: GatewayResolveSpendLimitsSchema,
+  // Checked by the gateway on requests in every ingestion mode, including "none".
+  // Gateways predating rate_limits ignore this field, so deploy the gateway first.
+  rate_limits: GatewayResolveRateLimitsSchema,
   // Checked by the gateway on requests in every ingestion mode. A gateway
   // without guardrail support ignores this field, so deploy the gateway first.
   guardrails: GatewayResolveGuardrailsSchema,
@@ -486,7 +492,8 @@ const GatewayResolveResponseV2Schema = z
     version: z.literal(2),
     ...gatewayResolveResponseBaseFields,
     // Unified ordered routing steps for both direct (1 step, 1 target) and
-    // virtual model (`route:<slug>`) requests.
+    // virtual model (`route:<slug>`) requests, with optional per-target
+    // `request_config` ignored by older gateway pods.
     steps: GatewayResolveStepsSchema,
     // Present only for virtual model (`route:<slug>`) requests.
     virtual_model: GatewayResolveVirtualModelSchema.optional(),
@@ -513,7 +520,7 @@ export const GatewayModelsResponseSchema = z
       z
         .object({
           id: z.string(),
-          provider: z.enum(gatewayProviders),
+          provider: z.enum(GATEWAY_PROVIDER_NAMES),
           canonicalSlug: z.string(),
           displayName: z.string(),
           createdAt: z.iso.datetime(),
@@ -527,12 +534,13 @@ type ProviderDefinition = {
   baseUrl: string;
   modelsPath: string;
   authType: "bearer" | "x-api-key";
-  // How a new key is checked: a one-token call to a model, or a GET that
-  // fails only for a bad key when a model call could fail for a valid one.
-  // `usable` rejects keys the GET reports as unusable despite a 2xx.
-  credentialCheck:
-    | { model: string }
-    | { path: string; usable?: (body: unknown) => boolean };
+  // How a new key is checked: a GET that fails only for a bad key without
+  // depending on a specific model. `usable` rejects keys or responses the
+  // GET reports as unusable despite a 2xx.
+  credentialCheck: {
+    path: string;
+    usable?: (body: unknown) => boolean;
+  };
   apiFormats: readonly GatewayApiFormat[];
 };
 
@@ -548,7 +556,7 @@ const PROVIDER_REGISTRY: Record<HostedGatewayProviderName, ProviderDefinition> =
       baseUrl: "https://api.openai.com/v1",
       modelsPath: "/models",
       authType: "bearer",
-      credentialCheck: { model: "gpt-4o-mini" },
+      credentialCheck: { path: "/models", usable: isModelListResponse },
       apiFormats: [
         "openai.responses",
         "openai.chat-completions",
@@ -560,7 +568,7 @@ const PROVIDER_REGISTRY: Record<HostedGatewayProviderName, ProviderDefinition> =
       baseUrl: "https://api.anthropic.com/v1",
       modelsPath: "/models",
       authType: "x-api-key",
-      credentialCheck: { model: "claude-haiku-4-5-20251001" },
+      credentialCheck: { path: "/models", usable: isModelListResponse },
       apiFormats: ["anthropic.messages"],
     },
     // OpenRouter takes a Bearer key on every format, including Anthropic Messages.
@@ -724,6 +732,16 @@ export async function getGatewayUpstreamSecret(params: {
     });
   }
   return params.credential;
+}
+
+const modelListSchema = z.object({
+  data: z.array(z.unknown()),
+});
+
+// Rejects non-API 2xx responses (e.g. HTML from a misconfigured custom base URL)
+// while accepting both OpenAI- and Anthropic-shaped `/models` responses.
+function isModelListResponse(body: unknown): boolean {
+  return modelListSchema.safeParse(body).success;
 }
 
 const xaiApiKeySchema = z.object({

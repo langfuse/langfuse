@@ -29,10 +29,9 @@ export const TablePeekViewObservationDetail = (
   const router = useRouter();
   const utils = api.useUtils();
   const { projectId } = props;
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const { isV4 } = useReadPath();
 
   const peekObservationId = router.query.peek as string | undefined;
@@ -58,7 +57,7 @@ export const TablePeekViewObservationDetail = (
   const sessionId = trace.data?.sessionId;
   const { canSelectSession, isSessionScope, showScopeToggle } =
     resolveTraceScope({
-      unifiedTraceSessionViewEnabled,
+      sessionTimelineEnabled,
       isV4,
       isProjectMember,
       sessionId,
@@ -153,6 +152,7 @@ export const TablePeekViewObservationDetail = (
           {(traceActions) => (
             <TraceDetailBody
               trace={trace.data}
+              rootIOStatus={trace.rootIOStatus}
               context="peek"
               keySuffix={peekObservationId}
               truncatedAtObservations={trace.truncatedAtObservations}

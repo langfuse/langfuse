@@ -80,6 +80,7 @@ const meta = preview.meta({
     error: null,
     isToolsCapabilityDisabled: false,
     canManage: true,
+    accessPoliciesHref: "/organization/org-demo/ai-gateway/mcp?tab=policies",
     isRefreshing: false,
     onRefresh: fn(),
   },
@@ -133,9 +134,26 @@ export const Empty = meta.story({
   },
 });
 
+export const RequiresOAuthAuthentication = meta.story({
+  args: {
+    tools: [],
+    canManage: false,
+    requiredAuthMode: "oauth",
+  },
+});
+
+export const RequiresApiKeyAuthentication = meta.story({
+  args: {
+    tools: [],
+    canManage: false,
+    requiredAuthMode: "api_key",
+  },
+});
+
 export const ReadOnlyMember = meta.story({
   args: {
     canManage: false,
+    accessPoliciesHref: undefined,
   },
 });
 

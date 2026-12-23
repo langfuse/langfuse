@@ -11,6 +11,7 @@ import {
 } from "@/src/features/topics/prepare-topic-display";
 import {
   prepareTopicGroups,
+  type TopicGroup,
   useTopicGroupView,
 } from "@/src/features/topics/topic-groups";
 
@@ -24,7 +25,13 @@ type StoryTopic = Omit<Facet["topics"][number], "groupId"> & {
 export function storyFacet(
   facet: Omit<
     Facet,
-    "counts" | "window" | "usableCount" | "awaitingCount" | "groups" | "topics"
+    | "counts"
+    | "window"
+    | "usableCount"
+    | "awaitingCount"
+    | "groups"
+    | "topics"
+    | "labelColors"
   > & { groups?: Facet["groups"]; topics: StoryTopic[] },
   rows: readonly StoryRow[],
 ): Facet {
@@ -33,6 +40,11 @@ export function storyFacet(
   return {
     ...facet,
     groups: facet.groups ?? [],
+    labelColors: Object.fromEntries(
+      (facet.groups ?? []).flatMap((group) =>
+        group.labelColor ? [[group.name, group.labelColor]] : [],
+      ),
+    ),
     topics: facet.topics.map((topic) => ({
       ...topic,
       groupId: topic.groupId ?? null,
@@ -92,6 +104,7 @@ type StoryGroupSpec = {
   name: string;
   kind: "label" | "parent";
   collapsedByDefault?: boolean;
+  labelColor?: TopicGroup["labelColor"];
   /** Where the group's cluster sits on the story map. */
   center: [number, number];
   topics: { name: string; count: number }[];
@@ -122,15 +135,17 @@ function groupedStoryFacet({
       runId: "run",
       groupId: group.id,
       name: topic.name,
-      description: "",
+      description: `Traces about “${topic.name}”: what the user asked for, what the assistant tried, and where the run ended.`,
       count: topic.count,
     })),
   );
-  const rows = [
-    ...topics.flatMap((topic) =>
-      Array.from({ length: topic.count }, (_, index) => ({
+  const mappedRows = [
+    ...topics.flatMap((topic) => {
+      const group = groups.find((group) => group.id === topic.groupId);
+      return Array.from({ length: topic.count }, (_, index) => ({
         traceId: `${topic.id}-trace-${index}`,
         summary: `${topic.name} ${index + 1}`,
+        ...(group?.kind === "label" ? { labels: [group.name] } : {}),
         topicId: topic.id,
         topicName: topic.name,
         outcome: "assigned" as const,
@@ -138,8 +153,8 @@ function groupedStoryFacet({
         unitStartTime: new Date(
           Date.parse("2026-10-08") - index * 7 * 60_000,
         ).toISOString(),
-      })),
-    ),
+      }));
+    }),
     ...Array.from({ length: unassignedCount }, (_, index) => ({
       traceId: `unassigned-trace-${index}`,
       summary: `Request ${index + 1} that fit no topic`,
@@ -163,6 +178,7 @@ function groupedStoryFacet({
         description: "",
         kind: group.kind,
         collapsedByDefault: group.collapsedByDefault ?? false,
+        labelColor: group.labelColor,
       })),
       topics,
       map: {
@@ -176,10 +192,10 @@ function groupedStoryFacet({
         })),
       },
     },
-    rows,
+    mappedRows,
   );
   let seed = 0;
-  const points = rows.map((row) => {
+  const points = mappedRows.map((row) => {
     seed += 1;
     const groupIndex = groups.findIndex((group) =>
       row.topicId?.startsWith(`${group.id}-topic-`),
@@ -204,19 +220,10 @@ function groupedStoryFacet({
     reason: null,
     missingSummaryCount: 0,
     unpositionedCount: 0,
-    points: points.map(
-      ({ traceId, summary, unitStartTime, topicId, outcome, x, y }) => ({
-        traceId,
-        summary,
-        unitStartTime,
-        topicId,
-        outcome,
-        x,
-        y,
-      }),
-    ),
+    points,
   };
-  return { facet, rows, map };
+  const rows: StoryRow[] = mappedRows;
+  return { facet, rows, map, useTraces: staticTopicTraces(rows) };
 }
 
 /** Sentiment with user-defined labels; Neutral is collapsed by default. */
@@ -229,6 +236,7 @@ export const sentimentGroupsStory = groupedStoryFacet({
       id: "negative",
       name: "Negative",
       kind: "label",
+      labelColor: "pink",
       center: [40, -10],
       topics: [
         { name: "Frustration with repeated failed edits", count: 74 },
@@ -246,6 +254,7 @@ export const sentimentGroupsStory = groupedStoryFacet({
       id: "positive",
       name: "Positive",
       kind: "label",
+      labelColor: "green",
       center: [-40, 20],
       topics: [
         { name: "Thanks after a successful fix", count: 41 },
@@ -258,6 +267,7 @@ export const sentimentGroupsStory = groupedStoryFacet({
       id: "neutral",
       name: "Neutral",
       kind: "label",
+      labelColor: "blue",
       collapsedByDefault: true,
       center: [0, 45],
       topics: [
@@ -368,6 +378,131 @@ export const outcomeGroupsStory = groupedStoryFacet({
     topics: topics.map(([topicName, count]) => ({ name: topicName, count })),
   })),
 });
+
+/**
+ * Categorized facet with short, medium, and very long labels plus non-complete
+ * status rows leading the trace list for badge truncation, wrapping, and tooltip review.
+ */
+export const statusAndLabelBadgesStory = (() => {
+  const shortLabel = "OK";
+  const mediumLabel = "Billing escalation";
+  const longLabel =
+    "Escalated enterprise compliance & multi-region webhook retry failure";
+  const reviewLabel = "Needs human supervisor review";
+  const base = groupedStoryFacet({
+    facetId: "triage-status",
+    name: "Triage outcome",
+    unassignedCount: 6,
+    groups: [
+      {
+        id: "escalated-long",
+        name: longLabel,
+        kind: "label",
+        center: [42, -16],
+        topics: [
+          { name: "Webhook TLS handshake retries", count: 24 },
+          { name: "Cross-region audit export delays", count: 16 },
+        ],
+      },
+      {
+        id: "billing-medium",
+        name: mediumLabel,
+        kind: "label",
+        center: [-40, -14],
+        topics: [
+          { name: "Invoice line-item discrepancy", count: 22 },
+          { name: "Duplicate seat renewal charge", count: 14 },
+        ],
+      },
+      {
+        id: "ok-short",
+        name: shortLabel,
+        kind: "label",
+        center: [-32, 34],
+        topics: [
+          { name: "API key rotation walkthrough", count: 28 },
+          { name: "SDK setup confirmation", count: 19 },
+        ],
+      },
+      {
+        id: "supervisor-review",
+        name: reviewLabel,
+        kind: "label",
+        center: [34, 34],
+        topics: [{ name: "Custom retention policy exception", count: 12 }],
+      },
+    ],
+  });
+  const status = (outcome: string, summary = ""): StoryRow => ({
+    traceId: `trace-${outcome.replaceAll("_", "-")}`,
+    outcome,
+    summary,
+    topicId: null,
+    topicName: null,
+    facetVersion: 1,
+    unitStartTime: base.rows[0].unitStartTime,
+  });
+  // Lead with one example per label, reusing the traces already in the map.
+  const remaining = [...base.rows];
+  function example(topicId: string, summary: string): StoryRow {
+    const index = remaining.findIndex((row) => row.topicId === topicId);
+    if (index < 0) throw new Error(`Missing story topic: ${topicId}`);
+    const [row] = remaining.splice(index, 1);
+    return { ...row, summary };
+  }
+  const rows = [
+    example(
+      "escalated-long-topic-0",
+      `${longLabel}: Customer reported repeated EU-to-US webhook retries failing compliance SLA checks across three workspaces.`,
+    ),
+    example(
+      "ok-short-topic-0",
+      `${shortLabel}: Verified new project API key and confirmed traces appear in the dashboard.`,
+    ),
+    example(
+      "billing-medium-topic-0",
+      `${mediumLabel}: Requested credit memo for duplicate enterprise seats billed after workspace merge.`,
+    ),
+    example(
+      "supervisor-review-topic-0",
+      "Enterprise admin asked for a 90-day custom PII retention exception before migrating production traffic.",
+    ),
+    status(
+      "not_applicable",
+      "Scheduled health-check ping succeeded with no user conversation.",
+    ),
+    status("insufficient_input", "No applicable summary."),
+    status("input_too_large"),
+    status("empty_input", "Empty input"),
+    status("invalid_output"),
+    status("failed"),
+    status(
+      "awaiting_map",
+      "Fresh trace summarized minutes ago; awaiting the next scheduled topic map run without a status badge.",
+    ),
+    {
+      ...status(
+        "outlier",
+        "One-off procurement questionnaire about SOC 2 Type II invoice formatting.",
+      ),
+      labels: [mediumLabel],
+    },
+    {
+      ...example(
+        "ok-short-topic-1",
+        "Ordinary completed trace without a categorical label remains badge-free.",
+      ),
+      labels: undefined,
+    },
+    ...remaining,
+  ];
+  return {
+    ...base,
+    rows,
+    facet: storyFacet(base.facet, rows),
+    useTraces: staticTopicTraces(rows),
+  };
+})();
 
 /** Clears the per-user group view, so each story starts from the facet's defaults. */
 export function resetTopicGroupView() {

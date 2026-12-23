@@ -27,6 +27,13 @@ import { DefaultHead } from "@/src/components/layouts/default-head/DefaultHead";
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/router";
 
+import {
+  sanitizeAgentsTelemetryPayload,
+  sanitizeAgentsTelemetryPersistence,
+  sanitizeAgentsTelemetryUrl,
+} from "@/src/features/posthog-analytics/agentsTelemetryPrivacy";
+import { stripFacetCreationPageProperties } from "@/src/features/topics/topicsAnalytics";
+import { stopReplayForAgentNavigation } from "@/src/utils/sentryAgentPrivacy";
 import posthog from "posthog-js";
 import { PostHogProvider } from "posthog-js/react";
 import prexit from "prexit";
@@ -50,6 +57,7 @@ import "streamdown/styles.css";
 // See also: https://issues.chromium.org/issues/41407169
 if (typeof window !== "undefined") {
   installStaleChunkReloadListener();
+  installFriendlyZodErrorMap();
 
   const originalRemoveChild = Element.prototype.removeChild;
   const originalInsertBefore = Element.prototype.insertBefore;
@@ -87,10 +95,12 @@ import { ResilientSessionProvider } from "@/src/features/auth/components/Resilie
 import { DetailPageListsProvider } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { env } from "@/src/env.mjs";
 import { ThemeProvider } from "@/src/features/theming/ThemeProvider";
+import { CodeHighlightingProvider } from "@/src/context/CodeHighlightingContext/CodeHighlightingProvider";
 import { MarkdownRenderCharacterLimitProvider } from "@/src/components/MarkdownRenderCharacterLimitProvider/MarkdownRenderCharacterLimitProvider";
 import { SupportDrawerProvider } from "@/src/features/support-chat/SupportDrawerProvider";
 import { V4MigrationPanelProvider } from "@/src/features/v4-migration/V4MigrationPanelProvider";
 import { installStaleChunkReloadListener } from "@/src/features/version-update/reloadOnStaleChunk";
+import { installFriendlyZodErrorMap } from "@/src/features/form-validation/friendlyZodErrorMap";
 import { InAppAiAgentProvider } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { ScoreCacheProvider } from "@/src/features/scores/contexts/ScoreCacheProvider";
@@ -125,7 +135,15 @@ if (typeof window !== "undefined" && postHogClientConfig) {
     ui_host: "https://eu.posthog.com",
     // Enable debug mode in development
     loaded: (posthog) => {
+      sanitizeAgentsTelemetryPersistence(posthog);
       if (process.env.NODE_ENV === "development") posthog.debug();
+    },
+    before_send(event) {
+      sanitizeAgentsTelemetryPersistence(posthog);
+      // Compressed recorder snapshots are redacted before compression via its URL hook.
+      return sanitizeAgentsTelemetryPayload(
+        stripFacetCreationPageProperties(event),
+      );
     },
     disable_session_recording: !isPostHogSessionRecordingEnabled,
     session_recording: {
@@ -137,6 +155,8 @@ if (typeof window !== "undefined" && postHogClientConfig) {
       // the surrounding UI without capturing customer input/output values.
       blockClass: "ph-no-capture",
       maskCapturedNetworkRequestFn(request) {
+        if (request.name)
+          request.name = sanitizeAgentsTelemetryUrl(request.name);
         request.requestBody = request.requestBody ? "REDACTED" : undefined;
         request.responseBody = request.responseBody ? "REDACTED" : undefined;
         return request;
@@ -157,6 +177,16 @@ const MyApp: AppType<{ session: Session | null }> = ({
   const skipAppLayout =
     "skipAppLayout" in Component && Component.skipAppLayout === true;
   const authBasePath = `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/auth`;
+
+  // External router lifecycle: stop before history or DOM recording can see the URL.
+  useEffect(() => {
+    router.events.on("routeChangeStart", stopReplayForAgentNavigation);
+    router.events.on("beforeHistoryChange", stopReplayForAgentNavigation);
+    return () => {
+      router.events.off("routeChangeStart", stopReplayForAgentNavigation);
+      router.events.off("beforeHistoryChange", stopReplayForAgentNavigation);
+    };
+  }, [router.events]);
 
   useEffect(() => {
     // PostHog (cloud.langfuse.com)
@@ -219,21 +249,23 @@ const MyApp: AppType<{ session: Session | null }> = ({
                           enableSystem
                           disableTransitionOnChange
                         >
-                          <ScoreCacheProvider>
-                            <CorrectionCacheProvider>
-                              <SupportDrawerProvider>
-                                <V4MigrationPanelProvider>
-                                  <InAppAiAgentProvider defaultOpen={false}>
-                                    {skipAppLayout ? (
-                                      page
-                                    ) : (
-                                      <AppLayout>{page}</AppLayout>
-                                    )}
-                                  </InAppAiAgentProvider>
-                                </V4MigrationPanelProvider>
-                              </SupportDrawerProvider>
-                            </CorrectionCacheProvider>
-                          </ScoreCacheProvider>
+                          <CodeHighlightingProvider>
+                            <ScoreCacheProvider>
+                              <CorrectionCacheProvider>
+                                <SupportDrawerProvider>
+                                  <V4MigrationPanelProvider>
+                                    <InAppAiAgentProvider defaultOpen={false}>
+                                      {skipAppLayout ? (
+                                        page
+                                      ) : (
+                                        <AppLayout>{page}</AppLayout>
+                                      )}
+                                    </InAppAiAgentProvider>
+                                  </V4MigrationPanelProvider>
+                                </SupportDrawerProvider>
+                              </CorrectionCacheProvider>
+                            </ScoreCacheProvider>
+                          </CodeHighlightingProvider>
                         </ThemeProvider>
                       </MarkdownRenderCharacterLimitProvider>
                     </DetailPageListsProvider>

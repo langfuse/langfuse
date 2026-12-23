@@ -5,13 +5,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 PROMPT_FILE="${REPO_ROOT}/packages/shared/src/in-app-agent/server/systemPrompt.ts"
 PROMPT_NAME="in-app-agent-system-prompt"
-REGIONS=(STAGING EU US JP HIPAA)
+REGIONS=(STAGING EU US JP HIPAA IN)
 BASE_URLS=(
   "https://staging.langfuse.com"
   "https://cloud.langfuse.com"
   "https://us.cloud.langfuse.com"
   "https://jp.cloud.langfuse.com"
   "https://hipaa.cloud.langfuse.com"
+  "https://in.cloud.langfuse.com"
 )
 
 if [[ ! -f "${PROMPT_FILE}" ]]; then

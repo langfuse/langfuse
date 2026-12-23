@@ -20,7 +20,7 @@ export const [getReportTool, handleGetReport] = defineHaloOnlyTool({
       const { layout, ...report } = await getReportOverview({
         reportId,
         projectId,
-        ownerId: userId,
+        viewerId: userId,
       });
       return { ...report, layout: formatReportLayout(layout) };
     }),
