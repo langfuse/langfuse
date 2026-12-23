@@ -72,25 +72,25 @@ export type MultiQueryLoadingProgress =
       total_rows_to_read: number;
     };
 
-/** ClickHouse progress for the queries still running. A one-shot fetch keeps the spinner. */
+/**
+ * ClickHouse progress for a chart that is still loading. The fraction is the
+ * mean of each streaming query's monotonic percent, including a query that
+ * already finished, so a revised row estimate or a completed query cannot
+ * rewind the bar. A one-shot fetch keeps the spinner.
+ */
 export function multiQueryLoadingProgress(
   plan: MultiQueryPlan,
   results: MultiQueryResult[],
 ): MultiQueryLoadingProgress {
-  const pending = plan.queries.flatMap((_, index) => {
-    const result = results[index];
-    return !result || result.isPending ? [result] : [];
-  });
-  if (pending.length === 0) return spinnerProgress;
-  return loadingProgressFor(pending);
-}
-
-function loadingProgressFor(results: Array<MultiQueryResult | undefined>) {
-  const streaming = results.filter((result): result is MultiQueryResult =>
-    Boolean(result?.isPending && result.usesBackendProgress),
+  const slots = plan.queries.map((_, index) => results[index]);
+  if (slots.every((result) => result && !result.isPending))
+    return spinnerProgress;
+  const streaming = slots.filter((result): result is MultiQueryResult =>
+    Boolean(result?.usesBackendProgress),
   );
-  if (streaming.length === 0) return spinnerProgress;
-  if (streaming.some((result) => !result.progress))
+  const pending = streaming.filter((result) => result.isPending);
+  if (pending.length === 0) return spinnerProgress;
+  if (pending.some((result) => !result.progress))
     return { type: "indeterminate" as const };
   const read_rows = streaming.reduce(
     (sum, result) => sum + (result.progress?.read_rows ?? 0),
@@ -100,12 +100,14 @@ function loadingProgressFor(results: Array<MultiQueryResult | undefined>) {
     (sum, result) => sum + (result.progress?.total_rows_to_read ?? 0),
     0,
   );
+  const fraction =
+    streaming.reduce((sum, result) => {
+      const percent = result.progress?.percent ?? 1;
+      return sum + Math.min(1, Math.max(0, percent));
+    }, 0) / streaming.length;
   return {
-    type: "determinate" as const,
-    fraction:
-      total_rows_to_read > 0
-        ? Math.min(1, Math.max(0, read_rows / total_rows_to_read))
-        : 0,
+    type: "determinate",
+    fraction,
     read_rows,
     total_rows_to_read,
   };

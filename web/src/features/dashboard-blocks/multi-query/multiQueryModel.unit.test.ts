@@ -692,6 +692,47 @@ it("shows ClickHouse progress while a streaming multi-query chart is loading", (
   expect(
     multiQueryLoadingProgress(plan, [
       {
+        ...pending,
+        usesBackendProgress: true,
+        progress: { ...progress, total_rows_to_read: 200, percent: 0.5 },
+      },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.5,
+    read_rows: 40,
+    total_rows_to_read: 200,
+  });
+  expect(
+    multiQueryLoadingProgress(both, [
+      {
+        data: [],
+        isPending: false,
+        isError: false,
+        error: null,
+        usesBackendProgress: true,
+        progress: {
+          ...progress,
+          read_rows: 100,
+          total_rows_to_read: 100,
+          percent: 1,
+        },
+      },
+      {
+        ...pending,
+        usesBackendProgress: true,
+        progress: { ...progress, read_rows: 10, percent: 0.2 },
+      },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.6,
+    read_rows: 110,
+    total_rows_to_read: 200,
+  });
+  expect(
+    multiQueryLoadingProgress(plan, [
+      {
         data: [],
         isPending: false,
         isError: false,
