@@ -2,7 +2,7 @@ import { InternalServerError } from "@langfuse/shared";
 import { type ApiAccessScope } from "@langfuse/shared/src/server";
 
 import { type Principal } from "@/src/features/auth/policy/types";
-import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/config";
+import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/utils";
 
 /** toApiAccessScope maps an authenticated principal and its resolved target onto the legacy ApiAccessScope. */
 // Legacy compatibility; delete once the migration retires ApiAccessScope.

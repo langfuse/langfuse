@@ -23,7 +23,7 @@ import {
 } from "@/src/__tests__/server/oauth/harness";
 import { MCP_TOOLS } from "@/src/features/mcp/server/tools";
 import { apiScopeActions, MCP_SCOPES } from "@/src/features/oauth/scopes";
-import { getMcpResource } from "@/src/features/oauth/server/config";
+import { getMcpResource } from "@/src/features/oauth/server/utils";
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { authorizeProject } from "@/src/features/rbac/authorize";
 

@@ -27,7 +27,7 @@ import {
   GATEWAY_DEFAULT_SPEND_LIMIT_ID_SEPARATOR,
   GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES,
 } from "./gatewayDefaultSpendLimits";
-import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/config";
+import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/utils";
 
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "./gatewayOrganizationSpendLimitScope";
 import { GatewaySpendLimitRepository } from "./gatewaySpendLimitRepository";

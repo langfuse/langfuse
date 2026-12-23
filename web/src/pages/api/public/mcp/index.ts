@@ -55,7 +55,7 @@ import {
   getMcpResourceMetadataUrl,
   isOAuthServerEnabled,
   presentsOAuthAccessToken,
-} from "@/src/features/oauth/server/config";
+} from "@/src/features/oauth/server/utils";
 import { MCP_SCOPES } from "@/src/features/oauth/scopes";
 import { prisma } from "@langfuse/shared/src/db";
 import { authorizeHaloAutomationTools } from "@langfuse/shared/in-app-agent/server/automationExecution";

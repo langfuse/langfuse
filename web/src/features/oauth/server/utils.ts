@@ -1,13 +1,17 @@
 import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { env } from "@/src/env.mjs";
+import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 
 export const OAUTH_MOUNT_PATH = "/api/oauth";
 
 /** The paths of the protected resources below the issuer. */
-const MCP_RESOURCE_PATH = "/api/public/mcp";
-const GATEWAY_RESOURCE_PATH = "/ai-gateway";
+export const MCP_RESOURCE_PATH = "/api/public/mcp";
+export const GATEWAY_RESOURCE_PATH = "/ai-gateway";
+
+/** OAUTH_GRANT_KEY_PREFIX names a grant where an API key id is expected, as in rate limits and the gateway's resolve context. */
+export const OAUTH_GRANT_KEY_PREFIX = "oauth-grant:";
 
 /**
  * hashOAuthCredential is how tokens and codes are stored: the salted SHA-256
@@ -16,6 +20,16 @@ const GATEWAY_RESOURCE_PATH = "/ai-gateway";
  */
 export function hashOAuthCredential(value: string): string {
   return createShaHash(value, env.SALT);
+}
+
+export function isOAuthAccessToken(token: string): boolean {
+  return token.startsWith(ACCESS_TOKEN_PREFIX);
+}
+
+/** presentsOAuthAccessToken tells whether an Authorization header carries an OAuth access token, so errors can answer in OAuth terms. */
+export function presentsOAuthAccessToken(header: string | undefined): boolean {
+  const credential = parseAuthorizationHeader(header);
+  return credential.kind === "bearer" && isOAuthAccessToken(credential.token);
 }
 
 export function isOAuthServerEnabled(): boolean {
@@ -34,6 +48,15 @@ export function getMcpResource(): string {
 /** getGatewayResource is the audience of tokens for the AI gateway, wherever it is deployed. */
 export function getGatewayResource(): string {
   return `${getIssuer()}${GATEWAY_RESOURCE_PATH}`;
+}
+
+/**
+ * getMcpResourceMetadataUrl is where the 401 challenge points MCP clients
+ * (RFC 9728 §5.1): below the issuer, so it is served under a base path too.
+ * Without one it is also the RFC's default location.
+ */
+export function getMcpResourceMetadataUrl(): string {
+  return `${getIssuer()}/.well-known/oauth-protected-resource${MCP_RESOURCE_PATH}`;
 }
 
 export function withBasePath(path: string): string {

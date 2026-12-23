@@ -15,7 +15,7 @@ import { unauthorizedError } from "@/src/features/auth/policy/types";
 import { type Policy } from "@/src/features/rbac/types";
 
 import { apiScopeActions } from "../scopes";
-import { hashOAuthCredential, isOAuthServerEnabled } from "./config";
+import { hashOAuthCredential, isOAuthServerEnabled } from "./utils";
 
 const scopeRoleId = CustomRoleId("oauth-scopes");
 

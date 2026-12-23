@@ -10,7 +10,7 @@ import type {
 import { OrganizationId } from "@langfuse/shared/rbac";
 
 import { authorize } from "@/src/features/rbac/authorize";
-import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/config";
+import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/utils";
 import {
   getPoliciesForApiKey,
   getPoliciesForUser,
