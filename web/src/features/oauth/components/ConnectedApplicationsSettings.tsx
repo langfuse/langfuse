@@ -1,9 +1,11 @@
 import { Trash } from "@langfuse/icons";
-import { type ComponentProps } from "react";
 
 import Header from "@/src/components/layouts/header";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { Table } from "@/src/components/design-system/table/Table";
+import {
+  type AsyncTableData,
+  Table,
+} from "@/src/components/design-system/table/Table";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { api, type RouterOutputs } from "@/src/utils/api";
@@ -11,13 +13,13 @@ import { api, type RouterOutputs } from "@/src/utils/api";
 type Connection =
   RouterOutputs["oauthConnections"]["list"]["connections"][number];
 
-const LEVEL_LABELS: Record<Connection["permissions"][number]["level"], string> =
-  { read: "read", write: "read and write", allow: "" };
+const LEVEL_LABELS = { read: "read", write: "read and write" } as const;
 
+/** describePermissions reads e.g. "Prompts: read and write, AI gateway"; a resource without levels shows its name only. */
 const describePermissions = (row: Connection) =>
   row.permissions
     .map(({ label, level }) =>
-      LEVEL_LABELS[level] ? `${label}: ${LEVEL_LABELS[level]}` : label,
+      level === "allow" ? label : `${label}: ${LEVEL_LABELS[level]}`,
     )
     .join(", ");
 
@@ -70,7 +72,7 @@ const columns = [
 function tableData(list: {
   data?: { connections: Connection[] };
   error: { message: string } | null;
-}): ComponentProps<typeof Table<Connection>>["data"] {
+}): AsyncTableData<Connection[]> {
   if (list.data) return { status: "success", data: list.data.connections };
   if (list.error) return { status: "error", error: list.error.message };
   return { status: "loading" };

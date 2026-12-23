@@ -1,14 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { Form } from "@/src/components/design-system/Form/Form";
-import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { env } from "@/src/env.mjs";
+import { AccessPicker } from "@/src/features/oauth/components/AccessPicker";
+import { ClientTrustNotice } from "@/src/features/oauth/components/ClientTrustNotice";
 import { OAuthConsentCard } from "@/src/features/oauth/components/OAuthConsentCard";
 import { OAuthConsentError } from "@/src/features/oauth/components/OAuthConsentError";
+import { OrganizationPicker } from "@/src/features/oauth/components/OrganizationPicker";
+import { PermissionList } from "@/src/features/oauth/components/PermissionList";
+import { offersAccessChoice } from "@/src/features/oauth/components/permissionLevels";
 import {
   GATEWAY_SCOPE,
   groupScopes,
@@ -105,33 +109,32 @@ function ConsentForm({
   const session = useSession();
   const router = useRouter();
   const [pickedOrganizationId, setOrganizationId] = useState("");
-  const groups = useMemo(() => groupScopes(request.scopes), [request.scopes]);
+  const groups = groupScopes(request.scopes);
   // Read access by default: the user opts in to writes.
   const [levels, setLevels] = useState(() =>
     Object.fromEntries(groups.map((g) => [g.key, presetLevel(g, "read")])),
   );
   const [pending, setPending] = useState<"approve" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const forGateway = request.scopes.includes(GATEWAY_SCOPE);
   const scopes = scopesForLevels(groups, levels);
 
-  const organizationOptions = (session.data?.user?.organizations ?? []).map(
+  const organizations = (session.data?.user?.organizations ?? []).map(
     (organization) => ({ value: organization.id, label: organization.name }),
   );
   // With a single organization there is nothing to pick.
   const organizationId =
     pickedOrganizationId ||
-    (organizationOptions.length === 1 ? organizationOptions[0]!.value : "");
+    (organizations.length === 1 ? organizations[0]!.value : "");
   const blockedReason = whyBlocked(organizationId, scopes);
 
-  const decide = async (approve: boolean) => {
-    setPending(approve ? "approve" : "deny");
+  const answer = async (decision: ConsentDecision) => {
+    setPending(decision.approve ? "approve" : "deny");
     setError(null);
     try {
       const { redirectTo } = await callInteraction<{ redirectTo: string }>(
         uid,
         "decision",
-        approve ? { approve, organizationId, scopes } : { approve: false },
+        decision,
       );
       await router.push(redirectTo);
     } catch (decisionError) {
@@ -145,46 +148,66 @@ function ConsentForm({
   };
 
   return (
-    <OAuthConsentCard
-      clientName={request.clientName}
-      trust={request.trust}
-      local={request.local}
-      clientHost={request.clientHost}
-      redirectTarget={request.redirectTarget}
-      userEmail={session.data?.user?.email ?? null}
-      groups={groups}
-      levels={levels}
-      onLevelsChange={setLevels}
-      onDecide={decide}
-      pending={pending}
-      blockedReason={blockedReason}
-      error={error}
-    >
-      <Form.Field
-        label="Organization"
-        description={
-          forGateway
-            ? "Gateway requests use this organization's models and count towards your budget there."
-            : undefined
-        }
-      >
-        {(field) => (
-          // The closed select shows the picked organization's name.
-          <div className="ph-no-capture">
-            <SelectInput
-              id={field.id}
-              aria-describedby={field.inputDescribedById}
-              value={organizationId}
-              onValueChange={setOrganizationId}
-              options={organizationOptions}
-              noCapture
-              placeholder="Select an organization"
-              search={{ placeholder: "Search organizations" }}
-              emptyMessage="You have no organizations"
+    <OAuthConsentCard>
+      <OAuthConsentCard.Header
+        clientName={request.clientName}
+        clientHost={request.clientHost}
+        trust={request.trust}
+        userEmail={session.data?.user?.email ?? null}
+      />
+      <OAuthConsentCard.Panel>
+        <OAuthConsentCard.Body>
+          {request.trust === "verified" ? null : (
+            <ClientTrustNotice
+              trust={request.trust}
+              local={request.local}
+              clientName={request.clientName}
+              clientHost={request.clientHost}
             />
-          </div>
-        )}
-      </Form.Field>
+          )}
+          <OrganizationPicker
+            organizations={organizations}
+            value={organizationId}
+            onValueChange={setOrganizationId}
+            description={
+              request.scopes.includes(GATEWAY_SCOPE)
+                ? "Gateway requests use this organization's models and count towards your budget there."
+                : undefined
+            }
+          />
+          {offersAccessChoice(groups) ? (
+            <AccessPicker
+              groups={groups}
+              levels={levels}
+              onLevelsChange={setLevels}
+            />
+          ) : null}
+        </OAuthConsentCard.Body>
+        <PermissionList
+          groups={groups}
+          levels={levels}
+          onLevelsChange={setLevels}
+          disabled={pending !== null}
+        />
+        <OAuthConsentCard.Footer>
+          <Form.Error message={error} announce />
+          {request.trust === "verified" ? (
+            <ClientTrustNotice.Verified clientName={request.clientName} />
+          ) : null}
+          <OAuthConsentCard.RedirectNotice
+            redirectTarget={request.redirectTarget}
+          />
+          <OAuthConsentCard.Actions
+            clientName={request.clientName}
+            pending={pending}
+            blockedReason={blockedReason}
+            onAuthorize={() =>
+              answer({ approve: true, organizationId, scopes })
+            }
+            onCancel={() => answer({ approve: false })}
+          />
+        </OAuthConsentCard.Footer>
+      </OAuthConsentCard.Panel>
     </OAuthConsentCard>
   );
 }
