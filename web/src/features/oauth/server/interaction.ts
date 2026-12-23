@@ -13,7 +13,7 @@ import { GATEWAY_SCOPE, MCP_SCOPES } from "../scopes";
 import {
   clientDisplayName,
   findBuiltInClient,
-  isTrustedCallback,
+  isVerifiedClient,
 } from "./clients";
 import { consentPagePath } from "./config";
 import { createGrant } from "./grants";
@@ -23,7 +23,7 @@ type Http = { req: IncomingMessage; res: ServerResponse };
 
 export type ConsentRequest = {
   clientName: string;
-  /** True for a well-known client receiving the code at a callback known to end at its own backend. */
+  /** True for Langfuse's own clients, and for a well-known client receiving the code at a callback known to end at its own backend. */
   verified: boolean;
   /** True when the code goes to a program on this device, which can claim to be any client. */
   local: boolean;
@@ -128,7 +128,7 @@ export async function readConsentRequest(
   const local = URL.parse(redirectUri)?.protocol !== "https:";
   return {
     clientName: clientDisplayName(client?.clientName ?? clientId),
-    verified: isTrustedCallback(clientId, redirectUri),
+    verified: isVerifiedClient(clientId, redirectUri),
     local,
     clientHost: isDocument ? new URL(clientId).host : null,
     redirectTarget: describeRedirectTarget(interaction.params.redirect_uri),
