@@ -462,6 +462,13 @@ export async function cancelBackgroundRun(params: {
   if (result.cancelledImmediately) {
     await removeInAppAgentRunJob(params.runId);
   }
+  if (result.followUpRunId) {
+    await enqueueInAppAgentRun({
+      prisma: params.prisma,
+      projectId: params.projectId,
+      runId: result.followUpRunId,
+    });
+  }
 
   return result;
 }

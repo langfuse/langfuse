@@ -344,12 +344,28 @@ export async function queueMessageBehindTaskReportRun(params: {
   });
 }
 
+/**
+ * Whether Halo started this run, or the approval chain it continues, to report
+ * a background task.
+ */
 async function isTaskReportRun(
   tx: InAppAgentTx,
   run: { projectId: string; conversationId: string; runId: string },
 ): Promise<boolean> {
+  const row = await tx.inAppAgentRun.findUnique({
+    where: { id_projectId: { id: run.runId, projectId: run.projectId } },
+    select: { request: true },
+  });
+  const rootRunId = row
+    ? resolveInAppAgentRootRunId(row.request, run.runId)
+    : run.runId;
   const runStarted = await tx.inAppAgentEvent.findFirst({
-    where: { ...run, type: EventType.RUN_STARTED },
+    where: {
+      projectId: run.projectId,
+      conversationId: run.conversationId,
+      runId: rootRunId,
+      type: EventType.RUN_STARTED,
+    },
     orderBy: { sequenceNumber: "asc" },
     select: { event: true },
   });
@@ -796,6 +812,8 @@ export type CancelRunResult = {
   cancelledImmediately: boolean;
   status: InAppAgentRunStatus | null;
   errorCode?: InAppAgentRunErrorCode;
+  /** A queued follow-up the cancel started; enqueue it after this returns. */
+  followUpRunId?: string | null;
 };
 
 export type ImmediateCancel = {
@@ -881,13 +899,26 @@ export async function requestRunCancellation(params: {
       return { cancelledImmediately: false, status: null };
     }
 
-    return cancelRunInTransaction({
+    const cancelled = await cancelRunInTransaction({
       tx,
       projectId: params.projectId,
       conversationId: params.conversationId,
       runId: params.runId,
       runStatus: parsedStatus.data,
     });
+    if (!cancelled.cancelledImmediately) {
+      return cancelled;
+    }
+    // A RUNNING run hands its queue on when its worker settles it.
+    return {
+      ...cancelled,
+      followUpRunId: await startNextQueuedMessageInTransaction({
+        tx,
+        projectId: params.projectId,
+        conversationId: params.conversationId,
+        finishedRunId: params.runId,
+      }),
+    };
   });
 
   // A RUNNING run is only signalled here; the worker writes its own terminal
