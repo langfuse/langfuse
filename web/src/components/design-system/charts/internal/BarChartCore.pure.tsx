@@ -51,6 +51,8 @@ export type SingleBarChartCoreProps = {
   legend?: { items: ChartLegendItem[] };
   tooltipHeading?: (label: string) => string;
   tooltipValueLabel?: string;
+  /** Opens the records behind the bar at this index. Absent bars keep copy-on-click. */
+  onSelect?: (index: number) => void;
   barSpacing: "default" | "histogram";
 };
 
@@ -74,6 +76,8 @@ export type MultiSeriesBarChartCoreProps = {
    * ignore it.
    */
   onTimeRangeSelect?: (range: { from: Date; to: Date }) => void;
+  /** Opens the records behind one segment. A drag-to-zoom still wins over the click. */
+  onSelect?: (selection: { key: string; seriesId: string }) => void;
   /** In-progress window shared by charts that receive the same object. */
   timeRangeSync?: ChartTimeRangeSync;
   /** A line drawn over the bars on the same value axis, one value per data key. */
@@ -134,6 +138,7 @@ function SingleBarChart({
   legend,
   tooltipHeading,
   tooltipValueLabel,
+  onSelect,
   barSpacing,
 }: SingleBarChartCoreProps) {
   const firstColor = data[0]?.color ?? color;
@@ -312,8 +317,11 @@ function SingleBarChart({
                             value: valueFormatter(datum.value ?? 0),
                             heading: tooltipHeading?.(datum.label),
                             color: hasDistinctColors ? barColor : undefined,
-                            hint: "Click to copy",
-                            copyLabel: datum.label,
+                            hint: onSelect ? "Click to view" : "Click to copy",
+                            copyLabel: onSelect ? undefined : datum.label,
+                            onActivate: onSelect
+                              ? () => onSelect(index)
+                              : undefined,
                           };
                           const { onPointerLeave, ...referenceProps } =
                             getReferenceProps(tooltipData);
@@ -322,8 +330,9 @@ function SingleBarChart({
                             role: "graphics-symbol" as const,
                             tabIndex: 0,
                             "aria-label": `${datum.label}: ${valueFormatter(datum.value ?? 0)}`,
-                            className:
-                              "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
+                            className: onSelect
+                              ? "cursor-pointer outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2"
+                              : "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
                             style: {
                               transitionDuration: CHART_TRANSITION_DURATION,
                             },
@@ -344,6 +353,9 @@ function SingleBarChart({
                                       height={plot.height}
                                       fill="transparent"
                                       aria-hidden="true"
+                                      className={
+                                        onSelect ? "cursor-pointer" : undefined
+                                      }
                                       {...referenceProps}
                                     />
                                   ) : null}
@@ -402,6 +414,7 @@ function MultiSeriesBarChart({
   hideXAxisLabels = false,
   sync,
   onTimeRangeSelect,
+  onSelect,
   timeRangeSync,
   legend,
   line,
@@ -409,10 +422,15 @@ function MultiSeriesBarChart({
 }: MultiSeriesBarChartCoreProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number>();
   const hideTooltipRef = useRef<() => void>(() => {});
+  // Set once a press becomes a horizontal zoom, and cleared on the next press.
+  // pointerup clears the zoom hook's own flag before click, so this one is
+  // what stops that click from also opening the records.
+  const barSelectDraggedRef = useRef(false);
   const timeRangeSelection = useChartTimeRangeSelect(
     onTimeRangeSelect,
     timeRangeSync,
     () => {
+      barSelectDraggedRef.current = true;
       hideTooltipRef.current();
       setHoveredIndex(undefined);
       sync?.onActiveKeyChange(undefined);
@@ -787,6 +805,9 @@ function MultiSeriesBarChart({
                                     type: "items",
                                     index,
                                     heading: tooltipFormatter(datum.key),
+                                    hint: onSelect
+                                      ? "Click to view"
+                                      : undefined,
                                     anchor: {
                                       type: "point",
                                       x: left + x.bandwidth() / 2,
@@ -957,24 +978,79 @@ function MultiSeriesBarChart({
                                     colorStrength === 100
                                       ? item.color
                                       : `color-mix(in srgb, ${item.color} ${colorStrength}%, hsl(var(--background)))`;
+                                  let segmentCursor: string | undefined;
+                                  if (onSelect)
+                                    segmentCursor = "cursor-pointer";
+                                  else if (canSelectTime)
+                                    segmentCursor = "cursor-crosshair";
+                                  let segmentPointerStyle:
+                                    | {
+                                        cursor: "pointer";
+                                        touchAction?: "pan-y";
+                                      }
+                                    | typeof timeRangeSelectionPointerStyle
+                                    | undefined;
+                                  if (onSelect && canSelectTime)
+                                    segmentPointerStyle = {
+                                      cursor: "pointer",
+                                      touchAction: "pan-y",
+                                    };
+                                  else if (onSelect)
+                                    segmentPointerStyle = { cursor: "pointer" };
+                                  else if (canSelectTime)
+                                    segmentPointerStyle =
+                                      timeRangeSelectionPointerStyle;
                                   const sharedBarProps = {
                                     fill,
                                     role: "graphics-symbol" as const,
                                     tabIndex: 0,
                                     "aria-label": `${item.label}: ${valueFormatter(value)}`,
-                                    className: canSelectTime
-                                      ? "cursor-crosshair outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2"
-                                      : "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
+                                    className: [
+                                      segmentCursor,
+                                      "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" "),
                                     style: {
                                       transitionDuration:
                                         CHART_TRANSITION_DURATION,
-                                      ...(canSelectTime
-                                        ? timeRangeSelectionPointerStyle
-                                        : {}),
+                                      ...segmentPointerStyle,
                                     },
                                     ...referenceProps,
-                                    onPointerDown: canSelectTime
-                                      ? timeRangeSelection.onPointerDown
+                                    onPointerDown: (
+                                      event: React.PointerEvent<SVGElement>,
+                                    ) => {
+                                      barSelectDraggedRef.current = false;
+                                      if (canSelectTime)
+                                        timeRangeSelection.onPointerDown(event);
+                                    },
+                                    onClick: onSelect
+                                      ? () => {
+                                          if (barSelectDraggedRef.current)
+                                            return;
+                                          if (item.id === LINE_ID) return;
+                                          onSelect({
+                                            key: datum.key,
+                                            seriesId: item.id,
+                                          });
+                                        }
+                                      : undefined,
+                                    onKeyDown: onSelect
+                                      ? (
+                                          event: React.KeyboardEvent<SVGElement>,
+                                        ) => {
+                                          if (
+                                            event.key !== "Enter" &&
+                                            event.key !== " "
+                                          )
+                                            return;
+                                          event.preventDefault();
+                                          if (item.id === LINE_ID) return;
+                                          onSelect({
+                                            key: datum.key,
+                                            seriesId: item.id,
+                                          });
+                                        }
                                       : undefined,
                                     onPointerEnter: (
                                       event: React.PointerEvent<SVGElement>,

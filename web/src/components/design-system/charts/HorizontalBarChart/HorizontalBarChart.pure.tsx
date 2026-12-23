@@ -74,9 +74,12 @@ export function HorizontalBarChart({
   data,
   valueFormatter = (value) => value.toLocaleString(),
   color = "hsl(var(--chart-fill-1))",
+  onSelect,
 }: {
   data: BarChartDatum[];
   valueFormatter?: (value: number) => string;
+  /** Opens the records behind the bar at this index. Absent bars keep copy-on-click. */
+  onSelect?: (index: number) => void;
   color?: string;
 }) {
   const {
@@ -238,8 +241,9 @@ export function HorizontalBarChart({
                       color: hasDistinctColors
                         ? (datum.color ?? color)
                         : undefined,
-                      hint: "Click to copy",
-                      copyLabel: datum.label,
+                      hint: onSelect ? "Click to view" : "Click to copy",
+                      copyLabel: onSelect ? undefined : datum.label,
+                      onActivate: onSelect ? () => onSelect(index) : undefined,
                     };
                     const {
                       onPointerLeave: _onPointerLeave,
@@ -291,6 +295,7 @@ export function HorizontalBarChart({
                           height={rowHeight}
                           fill="transparent"
                           aria-hidden="true"
+                          className={onSelect ? "cursor-pointer" : undefined}
                           {...referenceProps}
                         />
                         <path
@@ -322,7 +327,11 @@ export function HorizontalBarChart({
                           role="graphics-symbol"
                           tabIndex={0}
                           aria-label={`${datum.label}: ${formattedValue}`}
-                          className="outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2"
+                          className={
+                            onSelect
+                              ? "cursor-pointer outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2"
+                              : "outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2"
+                          }
                           {...referenceProps}
                         />
                         <text

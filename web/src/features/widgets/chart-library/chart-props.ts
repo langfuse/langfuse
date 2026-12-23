@@ -99,6 +99,16 @@ export type MetricFormatterFunction = (
   options: FormatMetricOptions,
 ) => FormattedMetric;
 
+/** What a clicked dashboard bar stands for. Dimension text is the chart label. */
+export type WidgetBarSelection = {
+  /** Categorical bar. Absent when that bar is the chart's empty bucket. */
+  dimension?: string;
+  /** Time-series bucket key, the chart's `time_dimension`. */
+  time?: string;
+  /** Time-series breakdown label. `"n/a"` is the empty bucket. */
+  seriesId?: string;
+};
+
 export interface ChartProps {
   data: DataPoint[];
   config?: {
@@ -163,6 +173,11 @@ export interface ChartProps {
   compactYAxis?: boolean;
   /** yBounds keeps the value axis inside these limits, so the padding around a flat series stops at them. Consumed by LINE_TIME_SERIES. */
   yBounds?: { min?: number; max?: number };
+  /**
+   * Bar charts call this instead of copying the label. Line, area, pie, and
+   * histogram ignore it.
+   */
+  onBarSelect?: (selection: WidgetBarSelection) => void;
   /**
    * Give each bar of a categorical (entity) axis its own palette colour, plus a
    * legend below the plot that names it. Off by default: a dashboard bar chart

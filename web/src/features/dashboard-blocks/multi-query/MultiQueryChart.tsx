@@ -1,4 +1,7 @@
 import { withAgentFilter } from "@/src/features/agents/lib/agentLinks";
+import { useRouter } from "next/router";
+import { buildBarObservationsHref } from "@/src/features/dashboard/lib/buildBarObservationsHref";
+import { type MultiQueryValue } from "./multiQueryModel";
 import { useDashboardAgentScope } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import Link from "next/link";
 import { DownloadIcon, TableIcon, ListIcon } from "@langfuse/icons";
@@ -43,6 +46,7 @@ export function MultiQueryChart({
   yScale,
   ...context
 }: ChartProps) {
+  const router = useRouter();
   const agentScope = useDashboardAgentScope();
   const callerMenu = actions?.menu ?? [];
   const active = singleChart(config);
@@ -53,6 +57,41 @@ export function MultiQueryChart({
   );
   // Filters that do not reach every query, e.g. a query's own environment filter winning over the dashboard's.
   const scopeNotes = runtime.plan?.warnings ?? [];
+  const barChart =
+    active.display.chartType === "HORIZONTAL_BAR" ||
+    active.display.chartType === "VERTICAL_BAR" ||
+    active.display.chartType === "BAR_TIME_SERIES";
+  const openBar = (row: MultiQueryValue) => {
+    if (context.readPath !== "v4" || !barChart) return;
+    const planned = runtime.plan?.queries.find(
+      (item) => item.source.id === row.queryId,
+    );
+    if (!planned) return;
+    const view = getWidgetQueryView(planned.source.view);
+    if (agentScope && view !== "observations") return;
+    const href = buildBarObservationsHref({
+      projectId: context.projectId,
+      view,
+      filters: planned.query.filters,
+      dateRange: runtime.dateRange,
+      tableVersion: "v4",
+      dimensions: row.dimensions,
+      time: row.time,
+      bucketTimes: runtime.result.bucketTimes,
+    });
+    if (!href) return;
+    capture("dashboard:block_interaction", {
+      blockKind: "multiQuery",
+      action: "bar_open_records",
+      isV4: true,
+      chartType: active.display.chartType,
+      hasTimeBucket: row.time !== null,
+      breakdownCount: Object.keys(row.dimensions).length,
+    });
+    router.push(
+      withAgentFilter(href, view === "observations" ? agentScope : undefined),
+    );
+  };
   const plot = (
     <MultiQueryResultView
       key={active.id}
@@ -60,6 +99,7 @@ export function MultiQueryChart({
       runtime={runtime}
       sync={context.sync}
       yScale={yScale}
+      onBarSelect={context.readPath === "v4" && barChart ? openBar : undefined}
     />
   );
   return (

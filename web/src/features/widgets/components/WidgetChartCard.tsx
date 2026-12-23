@@ -33,6 +33,7 @@ type WidgetChartCardProps = Pick<
     | "colorBarsByCategory"
     | "zeroBaseline"
     | "line"
+    | "onBarSelect"
   > & {
     chartConfig?: Parameters<typeof usePreparedWidgetChart>[0]["chartConfig"];
     sortState?: OrderByState | null;

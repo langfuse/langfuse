@@ -65,11 +65,16 @@ const formatMultiQueryValue = (
     ? "—"
     : toFullMetricString(multiQueryFormatter(unit)(value, { style: "full" }));
 
+const barRowSelectable = (row: MultiQueryValue) =>
+  !isFormulaSeriesId(row.seriesId) &&
+  (row.time !== null || Object.keys(row.dimensions).length > 0);
+
 export function prepareMultiQueryUnitVisualization(
   config: MultiQueryTab,
   series: MultiQuerySeries[],
   rows: MultiQueryValue[],
   prepared: { visualization: Visualization; confirmation?: Visualization },
+  onBarSelect?: (row: MultiQueryValue) => void,
 ): Visualization {
   const unit = series[0]?.unit;
   if (config.display.chartType === "NUMBER") {
@@ -112,11 +117,7 @@ export function prepareMultiQueryUnitVisualization(
     };
   const content = prepared.visualization;
   const byId = new Map(series.map((series) => [series.id, series]));
-  if (
-    content.type === "line" ||
-    content.type === "area" ||
-    content.type === "stacked-bar"
-  )
+  if (content.type === "line" || content.type === "area")
     return {
       ...content,
       legend: { visibility: "hidden" },
@@ -125,15 +126,38 @@ export function prepareMultiQueryUnitVisualization(
         return original
           ? {
               ...item,
-              color:
-                content.type === "stacked-bar"
-                  ? original.fillColor
-                  : original.color,
+              color: original.color,
               fillColor: original.fillColor,
             }
           : item;
       }),
     };
+  if (content.type === "stacked-bar") {
+    const colored = {
+      ...content,
+      legend: { visibility: "hidden" as const },
+      series: content.series.map((item) => {
+        const original = byId.get(item.id);
+        return original
+          ? {
+              ...item,
+              color: original.fillColor,
+              fillColor: original.fillColor,
+            }
+          : item;
+      }),
+    };
+    if (!onBarSelect || !rows.some(barRowSelectable)) return colored;
+    return {
+      ...colored,
+      onSelect: ({ key, seriesId }: { key: string; seriesId: string }) => {
+        const row = rows.find(
+          (item) => item.seriesId === seriesId && (item.time ?? "") === key,
+        );
+        if (row && barRowSelectable(row)) onBarSelect(row);
+      },
+    };
+  }
   const seriesOrder = new Map(
     series.map((series, index) => [series.id, index]),
   );
@@ -168,6 +192,14 @@ export function prepareMultiQueryUnitVisualization(
           : {}),
       })),
       ...(content.type === "bar" ? { legend: undefined } : {}),
+      ...(onBarSelect && ordered.some(barRowSelectable)
+        ? {
+            onSelect: (index: number) => {
+              const row = ordered[index];
+              if (row && barRowSelectable(row)) onBarSelect(row);
+            },
+          }
+        : {}),
     };
   }
   if (content.type === "pie" && content.variant !== "loading")

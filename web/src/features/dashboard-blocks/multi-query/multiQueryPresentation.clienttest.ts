@@ -223,6 +223,122 @@ it("shows the empty population when a comparison contains only zero record count
   expect(view).toMatchObject({ type: "empty", message: "0 matching records" });
 });
 
+it("selects the ranked bar, not the neighbour the sort displaced", () => {
+  const config = createMultiQueryTab();
+  const series = ["Support", "Search"].map((label) => ({
+    id: label,
+    label,
+    unit: "integer",
+    aggregation: "count",
+    color: "blue",
+    fillColor: "blue",
+  }));
+  const rows = [
+    {
+      seriesId: "Support",
+      queryId: "Support",
+      queryLabel: "Support",
+      metricId: "count",
+      metricLabel: "Count",
+      value: 1,
+      time: null,
+      dimensions: { traceName: "support" },
+      unit: "integer",
+    },
+    {
+      seriesId: "Search",
+      queryId: "Search",
+      queryLabel: "Search",
+      metricId: "count",
+      metricLabel: "Count",
+      value: 4,
+      time: null,
+      dimensions: { traceName: "search" },
+      unit: "integer",
+    },
+  ];
+  let selected: MultiQueryValue | undefined;
+  const view = prepareMultiQueryUnitVisualization(
+    config,
+    series,
+    rows,
+    {
+      visualization: {
+        type: "horizontal-bar",
+        data: [],
+        color: "blue",
+        valueFormatter: String,
+      },
+    },
+    (row) => {
+      selected = row;
+    },
+  );
+  if (view.type !== "horizontal-bar")
+    throw new Error("expected horizontal bars");
+  view.onSelect?.(0);
+  expect(selected?.dimensions).toEqual({ traceName: "search" });
+});
+
+it("selects the stacked segment's own bucket and series", () => {
+  const config = createMultiQueryTab();
+  const series = ["alpha", "beta"].map((id) => ({
+    id,
+    label: id,
+    unit: "integer",
+    aggregation: "count",
+    color: "blue",
+    fillColor: "blue",
+  }));
+  const rows: MultiQueryValue[] = [
+    {
+      seriesId: "alpha",
+      queryId: "alpha",
+      queryLabel: "alpha",
+      metricId: "count",
+      metricLabel: "Count",
+      value: 1,
+      time: "2026-07-01T00:00:00.000Z",
+      dimensions: { userId: "ann" },
+      unit: "integer",
+    },
+    {
+      seriesId: "beta",
+      queryId: "beta",
+      queryLabel: "beta",
+      metricId: "count",
+      metricLabel: "Count",
+      value: 2,
+      time: "2026-07-02T00:00:00.000Z",
+      dimensions: { userId: "ben" },
+      unit: "integer",
+    },
+  ];
+  let selected: MultiQueryValue | undefined;
+  const view = prepareMultiQueryUnitVisualization(
+    config,
+    series,
+    rows,
+    {
+      visualization: {
+        type: "stacked-bar",
+        data: [],
+        series: series.map((item) => ({
+          id: item.id,
+          label: item.label,
+          color: item.color,
+        })),
+      },
+    },
+    (row) => {
+      selected = row;
+    },
+  );
+  if (view.type !== "stacked-bar") throw new Error("expected stacked bars");
+  view.onSelect?.({ key: "2026-07-02T00:00:00.000Z", seriesId: "beta" });
+  expect(selected?.dimensions).toEqual({ userId: "ben" });
+});
+
 it.each(["bar", "horizontal-bar"] as const)(
   "keeps a value from each independent query when the %s chart requests one row per series",
   (type) => {

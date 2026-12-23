@@ -37,6 +37,7 @@ export function useVerticalBarChartTimeSeries({
   sync,
   missingValue = "gap",
   hideXAxisLabels = false,
+  onBarSelect,
 }: ChartProps) {
   const dimensions = useMemo(() => getUniqueDimensions(data), [data]);
   const groupedData = useMemo(
@@ -162,6 +163,12 @@ export function useVerticalBarChartTimeSeries({
       : undefined,
     onTimeRangeSelect: sync?.onTimeRangeSelect,
     timeRangeSync: sync?.timeRangeSync,
+    ...(onBarSelect
+      ? {
+          onSelect: ({ key, seriesId }: { key: string; seriesId: string }) =>
+            onBarSelect({ time: key, seriesId }),
+        }
+      : {}),
   } satisfies ComponentProps<typeof StackedBarChart>;
   return {
     visualization: {
