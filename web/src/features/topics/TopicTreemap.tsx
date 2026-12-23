@@ -80,7 +80,11 @@ const PADDING_PX = { large: 24, medium: 24, small: 16, tiny: 0 };
 const NAME_LINE_PX = { large: 28, medium: 20, small: 16, tiny: 16 };
 const NAME_CHAR_PX = { large: 10, medium: 7.6, small: 6.8, tiny: 6.8 };
 const COUNT_PX = { large: 36, medium: 28, small: 20, tiny: 0 };
-/** A medium tile needs this width to fit the trace count beside its share. */
+/** Caption line height, approximate character width and the gap above the caption (px). */
+const CAPTION_LINE_PX = 18;
+const CAPTION_CHAR_PX = 6.4;
+const CAPTION_GAP_PX = 2;
+/** Medium tiles narrower than this show the share without the trace count. */
 const MEDIUM_CAPTION_MIN_WIDTH = 176;
 const NAME_CLAMP = [
   "line-clamp-1",
@@ -91,14 +95,14 @@ const NAME_CLAMP = [
   "line-clamp-6",
 ];
 
-const NAME_SIZE: Record<TileTier, string> = {
+export const NAME_SIZE: Record<TileTier, string> = {
   large: "text-lg",
   medium: "text-sm",
   small: "text-xs",
   tiny: "",
 };
 
-const COUNT_SIZE: Record<TileTier, string> = {
+export const COUNT_SIZE: Record<TileTier, string> = {
   large: "text-3xl",
   medium: "text-xl",
   small: "text-sm",
@@ -112,9 +116,10 @@ export function tileTier(width: number, height: number): TileTier {
   return "tiny";
 }
 
-/** The name comes first: the share row shows only when the full name still fits above it. */
+/** The name comes first: the share shows only when the full name still fits above it, the caption only when it fits above both. */
 function tileLabelLayout(
   name: string,
+  caption: string | null,
   rect: { width: number; height: number },
   tier: TileTier,
 ) {
@@ -128,8 +133,20 @@ function tileLabelLayout(
   const withCount = lines(COUNT_PX[tier]);
   const countFits = tier !== "tiny" && needed <= withCount;
   const available = countFits ? withCount : lines(0);
+  const captionPerLine = Math.max(
+    1,
+    Math.floor(contentWidth / CAPTION_CHAR_PX),
+  );
+  const captionLines = Math.min(
+    2,
+    Math.ceil((caption?.length ?? 0) / captionPerLine),
+  );
+  const withCaption = lines(
+    COUNT_PX[tier] + CAPTION_GAP_PX + captionLines * CAPTION_LINE_PX,
+  );
   return {
     showCount: countFits,
+    showCaption: countFits && captionLines > 0 && needed <= withCaption,
     nameLines: Math.min(
       NAME_CLAMP.length,
       Math.max(1, Math.min(needed, available)),
@@ -177,7 +194,12 @@ function TopicTileButton({
     (tier === "medium" &&
       (topic.id === UNASSIGNED_TOPIC_ID ||
         rect.width >= MEDIUM_CAPTION_MIN_WIDTH));
-  const { showCount, nameLines } = tileLabelLayout(topic.name, rect, tier);
+  const { showCount, showCaption, nameLines } = tileLabelLayout(
+    topic.name,
+    showShare ? caption : null,
+    rect,
+    tier,
+  );
   return (
     <button
       {...triggerProps}
@@ -213,20 +235,13 @@ function TopicTileButton({
         </span>
       )}
       {showCount && (
-        <span className="flex items-end justify-between gap-2">
-          {showShare && (
-            <span className="line-clamp-2 min-w-0 text-xs opacity-80">
-              {caption}
-            </span>
-          )}
-          <span
-            className={cn(
-              "ml-auto shrink-0 font-bold tabular-nums",
-              COUNT_SIZE[tier],
-            )}
-          >
+        <span className="flex shrink-0 flex-col gap-0.5">
+          <span className={cn("font-bold tabular-nums", COUNT_SIZE[tier])}>
             {primaryValue}
           </span>
+          {showCaption && (
+            <span className="line-clamp-2 text-xs opacity-80">{caption}</span>
+          )}
         </span>
       )}
     </button>
