@@ -11,6 +11,8 @@ import { prisma } from "@langfuse/shared/src/db";
 import { env } from "@/src/env.mjs";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import type { env } from "@/src/env.mjs";
 import {
   approve,
   authorizationUrl,
@@ -44,6 +46,8 @@ import {
   hashOAuthCredential,
 } from "@/src/features/oauth/server/utils";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
+import { appRouter } from "@/src/server/api/root";
+import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
 vi.mock("@/src/env.mjs", async (importOriginal) =>
   (await import("./mocks")).withOAuthServerEnv(
@@ -447,11 +451,21 @@ describe("OAuth authorization server", () => {
       const details = await stale.go(
         `/api/oauth/interaction/${stale.uid}/details`,
       );
+    const first = await answer();
+    expect(first.status).toBe(200);
+    expect((await first.json()).redirectTo).toMatch(
+      new RegExp(`^${getIssuer()}/`),
+    );
+    expect((await answer()).status).toBe(403);
+    expect(await grantsOfUser()).toBe(1);
+  });
       const answer = await decide(stale, {
         approve: true,
         organizationId: orgId,
         scopes: ["traces:read"],
       });
+      return appRouter.createCaller({
+        ...createInnerTRPCContext({ session, headers: {} }),
 
       expect(details.status).toBe(410);
       expect(answer.status).toBe(410);
@@ -501,6 +515,81 @@ describe("OAuth authorization server", () => {
 
       expect(answer.status).toBe(500);
       expect(await grantsIn(orgId)).toBe(0);
+    });
+  });
+        prisma,
+      });
+    };
+
+    const owner = await callerFor(Role.MEMBER, user.id);
+    const mine = await owner.oauthConnections.list();
+    expect(mine.connections).toHaveLength(1);
+    const [connection] = mine.connections;
+    expect(connection).toMatchObject({
+      clientName: "Example CIMD client",
+      organization: { id: orgId },
+      signIns: 2,
+      permissions: [
+        { label: "Traces and sessions", level: "read" },
+        { label: "Prompts", level: "write" },
+      ],
+    });
+    const target = {
+      applicationId: connection.applicationId,
+      organizationId: orgId,
+    };
+
+    // Connections belong to the user: not even an admin sees or revokes them.
+    const admin = await callerFor(Role.ADMIN);
+    expect((await admin.oauthConnections.list()).connections).toEqual([]);
+    await expect(admin.oauthConnections.revoke(target)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    await owner.oauthConnections.revoke(target);
+    for (const { access_token } of tokens) {
+      );
+      expect(response.headers.get("location")).toBeNull();
+      return { status: response.status, body: await response.text() };
+    }
+
+    it("lets a client sign in without registering, names its host, caps it at the MCP scopes and records it on approval", async () => {
+        organizationId: orgId,
+      });
+    });
+
+      ];
+      for (const { view, ...client } of clients) {
+        const consent = await openConsent(client, {
+          scope: "prompts:read",
+          resource: getMcpResource(),
+        });
+        expect(consent.view).toMatchObject(view);
+        const { tokens } = await approve(client, consent, {
+          organizationId: orgId,
+          access: "read",
+        });
+        expect(tokens.scope).toBe("prompts:read");
+      }
+    });
+
+    it("refuses documents with callbacks that are neither https nor loopback", async () => {
+      for (const redirectUri of [
+        "http://attacker.example/callback",
+        "com.example.app:/callback",
+      ]) {
+        const clientId = publishDocument({ redirect_uris: [redirectUri] });
+        expect((await authorizeError(clientId, redirectUri)).status).toBe(400);
+      }
+    });
+
+    it("does not connect to internal addresses to fetch a document", async () => {
+      let connections = 0;
+      const listener = createNetServer((socket) => {
+        connections++;
+        socket.destroy();
+      });
+      });
     });
   });
 });
