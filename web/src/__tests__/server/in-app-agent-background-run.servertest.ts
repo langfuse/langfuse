@@ -29,7 +29,10 @@ import {
   createInAppAgentRunId,
 } from "@/src/features/in-app-agent/ids";
 import { ensureOwnedConversation } from "@langfuse/shared/in-app-agent/server/persistence";
-import { deliverTaskNotificationInTransaction } from "@langfuse/shared/in-app-agent/server/runLifecycle";
+import {
+  deliverTaskNotificationInTransaction,
+  startNextQueuedMessageInTransaction,
+} from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import {
   IN_APP_AGENT_HEARTBEAT_STALE_MS,
   IN_APP_AGENT_QUEUE_TIMEOUT_MS,
@@ -482,7 +485,7 @@ describe("in-app agent background runs", () => {
     ).toBe(1);
   });
 
-  it("queues a submit that races a task report run behind that run", async () => {
+  it("queues a submit that races a task report run and starts it even if the report is stopped", async () => {
     const { caller, projectId, userId } = await createCaller();
     const conversation = await createConversation({ projectId, userId });
     const delivered = await prisma.$transaction((tx) =>
@@ -530,6 +533,31 @@ describe("in-app agent background runs", () => {
         where: { projectId, conversationId: conversation.id },
       }),
     ).toBe(1);
+
+    // The user stops the report turn they did not start; their send still runs.
+    const nextRunId = await prisma.$transaction(async (tx) => {
+      await tx.inAppAgentRun.update({
+        where: { id_projectId: { id: delivered.runId, projectId } },
+        data: {
+          status: InAppAgentRunStatus.CANCELLED,
+          errorCode: InAppAgentRunErrorCode.CANCELLED,
+          finishedAt: new Date(),
+        },
+      });
+      return startNextQueuedMessageInTransaction({
+        tx,
+        projectId,
+        conversationId: conversation.id,
+        finishedRunId: delivered.runId,
+      });
+    });
+    expect(nextRunId).toEqual(expect.any(String));
+    const afterStop = await caller.getConversation({
+      projectId,
+      conversationId: conversation.id,
+    });
+    expect(afterStop.queuedMessages).toEqual([]);
+    expect(afterStop.latestRun?.id).toBe(nextRunId);
   });
 
   it("rejects a submit that exceeds the organization's active-run ceiling", async () => {

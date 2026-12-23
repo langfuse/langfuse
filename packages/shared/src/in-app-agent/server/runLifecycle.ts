@@ -323,17 +323,13 @@ export async function queueMessageBehindTaskReportRun(params: {
       return { status: "noActiveRun" };
     }
 
-    const runStarted = await tx.inAppAgentEvent.findFirst({
-      where: {
+    if (
+      !(await isTaskReportRun(tx, {
         projectId: params.projectId,
         conversationId: params.conversationId,
         runId: activeRun.id,
-        type: EventType.RUN_STARTED,
-      },
-      orderBy: { sequenceNumber: "asc" },
-      select: { event: true },
-    });
-    if (!isTaskReportRunStarted(runStarted?.event)) {
+      }))
+    ) {
       return { status: "otherRun" };
     }
 
@@ -348,9 +344,18 @@ export async function queueMessageBehindTaskReportRun(params: {
   });
 }
 
-function isTaskReportRunStarted(event: unknown): boolean {
-  const input = (event as { input?: { messages?: unknown } } | undefined)
-    ?.input;
+async function isTaskReportRun(
+  tx: InAppAgentTx,
+  run: { projectId: string; conversationId: string; runId: string },
+): Promise<boolean> {
+  const runStarted = await tx.inAppAgentEvent.findFirst({
+    where: { ...run, type: EventType.RUN_STARTED },
+    orderBy: { sequenceNumber: "asc" },
+    select: { event: true },
+  });
+  const input = (
+    runStarted?.event as { input?: { messages?: unknown } } | undefined
+  )?.input;
   if (!Array.isArray(input?.messages)) {
     return false;
   }
@@ -408,8 +413,11 @@ export async function removeQueuedMessage(params: {
 
 /**
  * Turn the oldest queued follow-up into the next run. Call under the
- * conversation lock in the transaction that marked `finishedRunId` SUCCEEDED,
- * and enqueue the returned run after it commits.
+ * conversation lock in the transaction that settled `finishedRunId`, and
+ * enqueue the returned run after it commits. Only a cleanly succeeded run
+ * starts the queue, except a run Halo started to report a background task:
+ * the user did not start that turn, so stopping or failing it must not hold
+ * their messages back.
  */
 export async function startNextQueuedMessageInTransaction(params: {
   tx: InAppAgentTx;
@@ -423,16 +431,26 @@ export async function startNextQueuedMessageInTransaction(params: {
     },
     select: {
       model: true,
+      status: true,
       triggeredByUserId: true,
       errorCode: true,
       conversation: { select: { deletedAt: true } },
     },
   });
-  // A truncated turn keeps the queue waiting, like a stopped one.
+  if (!finishedRun?.triggeredByUserId || finishedRun.conversation.deletedAt) {
+    return null;
+  }
+  const succeededCleanly =
+    finishedRun.status === InAppAgentRunStatus.SUCCEEDED &&
+    !finishedRun.errorCode;
+  // A truncated, stopped or failed turn keeps the queue waiting.
   if (
-    !finishedRun?.triggeredByUserId ||
-    finishedRun.errorCode ||
-    finishedRun.conversation.deletedAt
+    !succeededCleanly &&
+    !(await isTaskReportRun(params.tx, {
+      projectId: params.projectId,
+      conversationId: params.conversationId,
+      runId: params.finishedRunId,
+    }))
   ) {
     return null;
   }

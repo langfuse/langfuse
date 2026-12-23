@@ -536,13 +536,13 @@ export async function executeInAppAgentRun(
 
     // ---- Run the loop; persistence via onEvent, no consumer for the SSE text. ----
     const pendingPersistedEvents: AgUiEvent[] = [];
-    const flushPersistedRunEvents = (
+    // The next queued follow-up starts in the transaction that settles this
+    // run, so a watching browser never sees the conversation idle.
+    const flushPersistedRunEvents = async (
       finish?: Parameters<typeof flushPendingRunEvents>[0]["finish"],
-      onSucceededInTransaction?: Parameters<
-        typeof flushPendingRunEvents
-      >[0]["onSucceededInTransaction"],
-    ) =>
-      flushPendingRunEvents({
+    ) => {
+      let queuedRunId: string | null = null;
+      await flushPendingRunEvents({
         prisma,
         projectId,
         conversationId: conversation.id,
@@ -550,8 +550,21 @@ export async function executeInAppAgentRun(
         automationRunId,
         pendingEvents: pendingPersistedEvents,
         finish,
-        onSucceededInTransaction,
+        onSettledInTransaction: automationRunId
+          ? undefined
+          : async (tx) => {
+              queuedRunId = await startNextQueuedMessageInTransaction({
+                tx,
+                projectId,
+                conversationId: conversation.id,
+                finishedRunId: runId,
+              });
+            },
       });
+      if (queuedRunId) {
+        await enqueueQueuedFollowUpRun(projectId, queuedRunId);
+      }
+    };
 
     let interruptRequest: InAppAgentToolApprovalRequest | undefined;
     let turnTail: TurnTail = {
@@ -681,27 +694,11 @@ export async function executeInAppAgentRun(
             });
           }
 
-          // The next queued follow-up starts in the transaction that settles
-          // this run, so a watching browser never sees the conversation idle.
-          const queued: { runId: string | null } = { runId: null };
           await flushPersistedRunEvents(
             interruptRequest
               ? { status: InAppAgentRunStatus.AWAITING_APPROVAL }
               : resolveCompletedRunFinish(outcome),
-            automationRunId
-              ? undefined
-              : async (tx) => {
-                  queued.runId = await startNextQueuedMessageInTransaction({
-                    tx,
-                    projectId,
-                    conversationId: conversation.id,
-                    finishedRunId: runId,
-                  });
-                },
           );
-          if (queued.runId) {
-            await enqueueQueuedFollowUpRun(projectId, queued.runId);
-          }
         },
         onAbort: async () => {
           const reason = abortController.signal.reason as AbortReason;
