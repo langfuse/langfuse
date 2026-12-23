@@ -984,7 +984,7 @@ function buildDatasetItemsAtVersionQuery(
   const filterCondition = tableColumnsToSqlFilterAndPrefix(
     filter,
     datasetItemsFilterCols,
-    "dataset_item_events",
+    "dataset_items",
   );
 
   const searchCondition = postgresSearchCondition({
@@ -1050,7 +1050,7 @@ function buildDatasetItemsCountQuery(
   const filterCondition = tableColumnsToSqlFilterAndPrefix(
     filter,
     datasetItemsFilterCols,
-    "dataset_item_events",
+    "dataset_items",
   );
 
   const searchCondition = postgresSearchCondition({
@@ -1414,7 +1414,7 @@ async function countDatasetItemVariableMatchesInternal(params: {
   const filterCondition = tableColumnsToSqlFilterAndPrefix(
     params.filterState,
     datasetItemsFilterCols,
-    "dataset_item_events",
+    "dataset_items",
   );
 
   const versionCondition = params.version
