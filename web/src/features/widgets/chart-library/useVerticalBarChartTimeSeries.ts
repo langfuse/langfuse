@@ -37,6 +37,7 @@ export function useVerticalBarChartTimeSeries({
   sync,
   missingValue = "gap",
   hideXAxisLabels = false,
+  utcLabels = false,
   onBarSelect,
   onBarCanSelect,
 }: ChartProps) {
@@ -61,9 +62,10 @@ export function useVerticalBarChartTimeSeries({
         undefined,
         {
           hideCategoryTickLabels: hideXAxisLabels,
+          utcLabels,
         },
       ),
-    [groupedData, hideXAxisLabels],
+    [groupedData, hideXAxisLabels, utcLabels],
   );
   const formatValue = useMemo(
     () => (value: number) =>

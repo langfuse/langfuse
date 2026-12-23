@@ -16,7 +16,7 @@ import { ChartTooltip } from "@/src/components/design-system/charts/internal/Cha
 import { estimateChartLabelWidth } from "@/src/components/design-system/charts/internal/fns/estimateChartLabelWidth.pure";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients.pure";
 
-const MIN_ROW_PX = 14;
+const MIN_ROW_PX = 24;
 const CHARACTER_WIDTH = 7;
 const MAX_GRIDLINE_TO_VALUE_GAP = 24;
 const SCROLL_FADE_SIZE = "calc(var(--spacing) * 8)";

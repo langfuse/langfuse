@@ -20,7 +20,11 @@ import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { type useMultiQueryWidget } from "./useMultiQueryWidget";
 import { isFormulaSeriesId } from "./multiQueryFormulas";
-import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
+import {
+  type MultiQueryLoadingProgress,
+  type MultiQuerySeries,
+  type MultiQueryValue,
+} from "./multiQueryModel";
 import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
 
 const unitLabel = (unit: string | undefined) =>
@@ -49,6 +53,8 @@ type MultiQueryRuntime = Pick<
 > & {
   /** Absent where the result cannot be fetched again: errors offer no retry. */
   refresh?: () => void;
+  /** Absent for a saved result that is not streaming. */
+  loadingProgress?: MultiQueryLoadingProgress;
 };
 
 export function MultiQueryResultView({
@@ -198,7 +204,11 @@ export function MultiQueryResultView({
     if (failure)
       return { type: "error", message: failure, onRetry: runtime.refresh };
     if (result.pending && result.values.length === 0) {
-      if (!heldChart) return { type: "loading", progress: { type: "spinner" } };
+      if (!heldChart)
+        return {
+          type: "loading",
+          progress: runtime.loadingProgress ?? { type: "spinner" },
+        };
       // A table keeps its rows. Only a chart falls through to the unit chart.
       if (!showTable) return undefined;
     }
