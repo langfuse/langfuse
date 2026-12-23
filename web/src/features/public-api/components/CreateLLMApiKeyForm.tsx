@@ -594,18 +594,25 @@ export function CreateLLMApiKeyForm({
     name: "extraHeaders",
   });
 
-  // Suggests the saved connection's listed models once a model name field is focused.
+  // Suggests the saved connection's listed models once a model name field is
+  // focused. They are listed for the saved base URL and key, so a changed one
+  // hides them.
   const [wantsModelSuggestions, setWantsModelSuggestions] = useState(false);
-  const discoveredModels = useDiscoveredModels({
+  const usesSavedEndpoint =
+    form.watch("baseURL") === form.formState.defaultValues?.baseURL &&
+    form.watch("secretKey") === form.formState.defaultValues?.secretKey;
+  const canSuggestModels =
+    mode === "update" &&
+    existingKey !== undefined &&
+    existingKey.adapter === currentAdapter &&
+    canDiscoverModels(existingKey) &&
+    usesSavedEndpoint;
+  const listedModels = useDiscoveredModels({
     owner,
     connectionId: existingKey?.id,
-    enabled:
-      wantsModelSuggestions &&
-      mode === "update" &&
-      existingKey !== undefined &&
-      existingKey.adapter === currentAdapter &&
-      canDiscoverModels(existingKey),
+    enabled: wantsModelSuggestions && canSuggestModels,
   });
+  const discoveredModels = canSuggestModels ? listedModels : [];
   const customModelValues = form
     .watch("customModels")
     .map((model) => model.value);
