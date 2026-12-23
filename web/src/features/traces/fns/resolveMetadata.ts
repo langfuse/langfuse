@@ -1,27 +1,14 @@
 /* eslint-disable @repo/export-rules */
-import { EvalExecutionMetadataKey } from "@langfuse/shared";
-
-const readId = (value: unknown): string | null =>
-  typeof value === "string" && value !== "" ? value : null;
-
-const parseMetadata = (metadata: unknown): unknown => {
-  if (typeof metadata !== "string") return metadata;
+export const resolveEvalExecutionMetadata = (
+  parsedMetadata: unknown,
+): string | null => {
   try {
-    return JSON.parse(metadata);
+    if (typeof parsedMetadata !== "object" || parsedMetadata === null)
+      return null;
+    return (parsedMetadata as Record<string, unknown>)[
+      "target_trace_id"
+    ] as string;
   } catch {
     return null;
   }
-};
-
-export const resolveEvalExecutionMetadata = (
-  metadata: unknown,
-): { targetTraceId: string | null; targetSessionId: string | null } => {
-  const parsedMetadata = parseMetadata(metadata);
-  if (typeof parsedMetadata !== "object" || parsedMetadata === null)
-    return { targetTraceId: null, targetSessionId: null };
-  const record = parsedMetadata as Record<string, unknown>;
-  return {
-    targetTraceId: readId(record[EvalExecutionMetadataKey.TARGET_TRACE_ID]),
-    targetSessionId: readId(record[EvalExecutionMetadataKey.TARGET_SESSION_ID]),
-  };
 };

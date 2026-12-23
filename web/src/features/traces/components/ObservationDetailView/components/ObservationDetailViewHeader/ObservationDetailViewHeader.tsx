@@ -50,7 +50,7 @@ import {
 } from "./costSource";
 import { type AggregatedTraceMetrics } from "@/src/features/traces/fns/aggregateTraceMetrics";
 import { resolveEvaluatorIdMetadata } from "@/src/features/traces/fns/resolveEvaluatorIdMetadata";
-import { resolveEvalExecutionMetadata } from "@/src/features/traces/fns/resolveMetadata";
+import { resolveTargetSessionIdMetadata } from "@/src/features/traces/fns/resolveTargetSessionIdMetadata";
 import { api } from "@/src/utils/api";
 import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
 import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
@@ -113,7 +113,7 @@ export const ObservationDetailViewHeader = memo(
     const evaluatorId = resolveEvaluatorIdMetadata(
       observationWithIO?.metadata ?? observation.metadata,
     );
-    const { targetSessionId } = resolveEvalExecutionMetadata(metadata);
+    const targetSessionId = resolveTargetSessionIdMetadata(metadata);
     const isEvaluatorExecution =
       observation.environment === LangfuseInternalTraceEnvironment.LLMJudge ||
       observation.environment === LangfuseInternalTraceEnvironment.CodeEval;
