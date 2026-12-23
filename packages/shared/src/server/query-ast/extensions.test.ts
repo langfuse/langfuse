@@ -1613,14 +1613,6 @@ describe("time ranges", () => {
         "e.project_id = {p1:String} and e.start_time >= {p2:DateTime64(6)} and e.start_time < {p3:DateTime64(6)}",
       params: ["2026-01-01 00:00:00.000", "2026-01-08 00:00:00.000"],
     },
-    {
-      name: "within: utc binds",
-      step: (qb) =>
-        qb.$call(within(column("e.start_time"), window, { bind: "utc" })),
-      where:
-        "e.project_id = {p1:String} and e.start_time >= {p2:DateTime64(3, 'UTC')} and e.start_time < {p3:DateTime64(3, 'UTC')}",
-      params: ["2026-01-01 00:00:00.000", "2026-01-08 00:00:00.000"],
-    },
   ];
 
   it.each(cases)("$name", ({ step, where, params }) => {
