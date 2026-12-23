@@ -7,11 +7,17 @@ import { type RouterOutputs } from "@/src/utils/api";
 /** Columns and links as the server counts them. */
 export type TopicFlows = RouterOutputs["topics"]["facetFlows"];
 
+type TopicFlowNode = TopicFlows["columns"][number]["nodes"][number];
+
+const isColored = (node: TopicFlowNode) =>
+  node.kind === "topic" || node.kind === "group";
+
 const idOf = (facetId: string, key: string) => facetId + ":" + key;
 
 /**
  * One column per facet. Bars are its topics or groups, bands the traces two neighbouring bars share.
- * Shares are taken of every trace, also when unassigned is hidden.
+ * Other and Unassigned are drawn no taller than the column's largest topic, and every column fills
+ * the same height, so the topics stay readable. Counts stay true.
  */
 export function topicFanOut(flows: TopicFlows, showUnassigned: boolean) {
   const slots = new Map<string, number>();
@@ -21,27 +27,39 @@ export function topicFanOut(flows: TopicFlows, showUnassigned: boolean) {
   );
   const nodes = flows.columns.flatMap((column, index) => {
     let rank = 0;
-    return column.nodes
-      .filter(
-        (node) =>
-          node.count > 0 && (showUnassigned || node.kind !== "unassigned"),
-      )
-      .map((node): FanOutNode => {
-        const id = idOf(column.facetId, node.key);
-        const colored = node.kind === "topic" || node.kind === "group";
-        if (colored) {
-          slots.set(id, rank);
-          rank += 1;
-        }
-        return {
-          id,
-          name: node.name,
-          kind: colored ? "agent" : "other",
-          column: index,
-          value: node.count,
-          columnCount: whole,
-        };
-      });
+    const shown = column.nodes.filter(
+      (node) =>
+        node.count > 0 && (showUnassigned || node.kind !== "unassigned"),
+    );
+    const largest = Math.max(
+      0,
+      ...shown.filter(isColored).map((node) => node.count),
+    );
+    const sizeOf = (node: TopicFlowNode) =>
+      isColored(node) || largest === 0
+        ? node.count
+        : Math.min(node.count, largest);
+    const total = shown.reduce((sum, node) => sum + sizeOf(node), 0);
+    return shown.map((node): FanOutNode => {
+      const id = idOf(column.facetId, node.key);
+      const colored = isColored(node);
+      if (colored) {
+        slots.set(id, rank);
+        rank += 1;
+      }
+      return {
+        id,
+        name:
+          node.kind === "other"
+            ? `${node.name} (${node.topicIds.length} ${node.topicIds.length === 1 ? "topic" : "topics"})`
+            : node.name,
+        kind: colored ? "agent" : "other",
+        column: index,
+        value: node.count,
+        drawnValue: (sizeOf(node) / total) * whole,
+        columnCount: whole,
+      };
+    });
   });
   const drawn = new Set(nodes.map((node) => node.id));
   const links = flows.links.flatMap((link): FanOutLink[] => {

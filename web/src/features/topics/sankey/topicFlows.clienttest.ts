@@ -25,4 +25,38 @@ describe("topicFanOut", () => {
     expect(assigned.slots.get("sentiment:neutral")).toBe(0);
     expect(assigned.slots.has("intent:other")).toBe(false);
   });
+
+  it("draws Other no taller than the largest topic and keeps its true count", () => {
+    const { nodes } = topicFanOut(
+      {
+        columns: [
+          {
+            facetId: "intent",
+            name: "Intent",
+            nodes: [
+              {
+                key: "billing",
+                name: "Billing",
+                kind: "topic",
+                topicIds: ["billing"],
+                count: 100,
+              },
+              {
+                key: "other",
+                name: "Other",
+                kind: "other",
+                topicIds: ["a", "b"],
+                count: 900,
+              },
+            ],
+          },
+        ],
+        links: [],
+      },
+      true,
+    );
+
+    expect(nodes.map((node) => node.value)).toEqual([100, 900]);
+    expect(nodes.map((node) => node.drawnValue)).toEqual([500, 500]);
+  });
 });

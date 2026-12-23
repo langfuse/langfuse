@@ -4,6 +4,10 @@ import { topicFanOut, type TopicFlows } from "./topicFlows";
 
 const noLink = () => null;
 
+/** Height per bar of the fullest column, so ten topics plus Other keep readable bars. */
+const ROW = 66;
+const MIN_HEIGHT = 612;
+
 /** Traces across the facets of a map: a column per facet, a band per pair of topics a trace carries. */
 export function TopicSankey({
   flows,
@@ -16,6 +20,7 @@ export function TopicSankey({
     () => topicFanOut(flows, showUnassigned),
     [flows, showUnassigned],
   );
+  const rows = Math.max(0, ...flows.columns.map((each) => each.nodes.length));
   return (
     <AgentFanOut
       nodes={chart.nodes}
@@ -25,6 +30,7 @@ export function TopicSankey({
       colorSlotOf={(id) => chart.slots.get(id) ?? 0}
       label="Topic flows"
       spread
+      height={Math.max(MIN_HEIGHT, rows * ROW)}
       hrefOf={noLink}
       tracesHrefOf={noLink}
     />

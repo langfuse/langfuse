@@ -209,6 +209,8 @@ function CurrentFacet({
     if (view === "sankey")
       return (
         <TopicSankeyView
+          // Picked columns belong to one map.
+          key={scope.analysisId ?? scope.ruleId}
           projectId={projectId}
           scope={scope}
           facets={allFacets.map((each) => ({
