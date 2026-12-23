@@ -6,6 +6,7 @@ import { filterGatewayPolicyForServer } from "@/src/features/ai-gateway/fns/gate
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
+import { resolveCachedGuardrails } from "@/src/features/ai-gateway/server/guardrails/resolveCachedGuardrails";
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
 import {
   GatewayMcpOAuthService,
@@ -17,6 +18,7 @@ import {
 } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import {
   GatewayResolveBaseAttributionSchema,
+  GatewayResolveGuardrailsSchema,
   gatewayResolveIngestionFields,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { enforceGatewayRateLimits } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
@@ -134,6 +136,7 @@ export const GatewayMcpResolveResponseSchema = z
       GatewayMcpVirtualServerWireSchema,
     ]),
     tool_policies: z.array(GatewayMcpToolPolicyWireSchema),
+    guardrails: GatewayResolveGuardrailsSchema,
     attribution: GatewayResolveBaseAttributionSchema,
     // Lets the gateway exclude this wait from its overhead metric.
     login_provider_wait_ms: z.number().int().nonnegative().optional(),
@@ -248,27 +251,34 @@ export class GatewayMcpResolveService {
       loginProviderWaitMs = Math.max(loginProviderWaitMs, waitMs);
     };
 
-    const wireServer =
+    const [wireServer, guardrails] = await Promise.all([
       server.type === "REMOTE"
-        ? await this.buildRemoteServerWire({
+        ? this.buildRemoteServerWire({
             organizationId: context.organizationId,
             userId: context.userId,
             server,
             loadedUserCredential: resolvedServer.userCredential,
             onLoginProviderWait,
           })
-        : await this.buildVirtualServerWire({
+        : this.buildVirtualServerWire({
             organizationId: context.organizationId,
             userId: context.userId,
             server,
             preloadedSources: resolvedServer.resolvedSources,
             onLoginProviderWait,
-          });
+          }),
+      resolveCachedGuardrails(
+        context.guardrails,
+        context.organizationId,
+        "mcp",
+      ),
+    ]);
 
     return {
       version: 1,
       server: wireServer,
       tool_policies: matchingToolPolicies,
+      guardrails,
       attribution: buildGatewayResolveBaseAttribution(
         context,
         ingestionProjectId,

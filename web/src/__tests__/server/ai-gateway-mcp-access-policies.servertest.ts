@@ -15,6 +15,8 @@ import {
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { env } from "@/src/env.mjs";
+import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
+import { resolveCachedGuardrails } from "@/src/features/ai-gateway/server/guardrails/resolveCachedGuardrails";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { GatewayMcpResolveService } from "@/src/features/ai-gateway/server/mcp/resolve/gatewayMcpResolveService";
 import { appRouter } from "@/src/server/api/root";
@@ -959,5 +961,91 @@ describe("AI Gateway MCP access policies", () => {
       apiKeyId: serviceAccountKey.id,
     });
     expect(hiddenKeySetup.mcpServers).toEqual([]);
+  });
+
+  it("persists guardrail targets and splits model vs MCP guardrails across resolve services", async () => {
+    const { orgId, admin, adminCaller } = await setupOrgWithServers(["docs"]);
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: admin.id,
+      role: Role.OWNER,
+    });
+    const key = await createGatewayKey(orgId, admin.id);
+    const createGuardrail = (
+      params: Pick<
+        Parameters<typeof adminCaller.aiGateway.guardrails.create>[0],
+        "name" | "targets"
+      > & { action: "BLOCK" | "LOG" | "REDACT" },
+    ) =>
+      adminCaller.aiGateway.guardrails.create({
+        orgId,
+        type: "REGEX",
+        presets: ["email"],
+        assignments: [{ scope: "ORGANIZATION" }],
+        ...params,
+      });
+
+    await expect(
+      createGuardrail({
+        name: "Invalid block entire input",
+        action: "BLOCK",
+        targets: ["ENTIRE_INPUT", "TOOL_CALL_ARGUMENTS"],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    await createGuardrail({
+      name: "Model only",
+      action: "BLOCK",
+      targets: ["LAST_TURN", "OUTPUT"],
+    });
+    await createGuardrail({
+      name: "MCP only",
+      action: "REDACT",
+      targets: ["TOOL_CALL_ARGUMENTS", "TOOL_CALL_RESULTS"],
+    });
+    const mixed = await createGuardrail({
+      name: "Mixed rule",
+      action: "LOG",
+      targets: ["ENTIRE_INPUT", "TOOL_CALL_ARGUMENTS"],
+    });
+    expect(mixed.targets).toEqual(["ENTIRE_INPUT", "TOOL_CALL_ARGUMENTS"]);
+
+    const cached = await new GatewayGuardrailService(prisma).resolveForKey({
+      organizationId: orgId,
+      apiKeyId: key.id,
+      userId: admin.id,
+    });
+    const modelResolved = await resolveCachedGuardrails(cached, orgId, "model");
+    expect(modelResolved).toMatchObject([
+      { name: "Mixed rule", scope: "entire_input", runs_on: ["request"] },
+      {
+        name: "Model only",
+        scope: "last_turn",
+        runs_on: ["request", "response"],
+      },
+    ]);
+
+    const mcpResolved = await new GatewayMcpResolveService(prisma).resolve({
+      fastHashedSecretKey: key.fastHashedSecretKey,
+      serverName: "docs",
+      requestBytes: 64,
+    });
+    expect(mcpResolved).toMatchObject({
+      guardrails: [
+        { name: "MCP only", runs_on: ["request", "response"] },
+        { name: "Mixed rule", runs_on: ["request"] },
+      ],
+    });
+
+    // Rows written before `targets` existed still resolve from `scope`.
+    await prisma.gatewayGuardrail.update({
+      where: { id: mixed.id },
+      data: { scope: "LAST_TURN_AND_OUTPUT", targets: [] },
+    });
+    const { rows } = await adminCaller.aiGateway.guardrails.list({ orgId });
+    expect(rows.find(({ id }) => id === mixed.id)?.targets).toEqual([
+      "LAST_TURN",
+      "OUTPUT",
+    ]);
   });
 });
