@@ -51,7 +51,7 @@ import {
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { TypeSafeUpstreamCards } from "@/src/features/llm-api-key/components/TypeSafeUpstreamCards/TypeSafeUpstreamCards";
 import { AnthropicModelFamilyCheckbox } from "@/src/features/llm-api-key/components/AnthropicModelFamilyCheckbox/AnthropicModelFamilyCheckbox";
-import { ModelNameInput } from "@/src/features/llm-api-key/components/ModelNameInput/ModelNameInput";
+import { ModelNameSelect } from "@/src/features/llm-api-key/components/ModelNameSelect/ModelNameSelect";
 import { canDiscoverModels } from "@/src/features/llm-api-key/availableModels";
 import { useDiscoveredModels } from "@/src/features/llm-api-key/useDiscoveredModels";
 import { BedrockRoleSetupInstructions } from "@/src/features/llm-api-key/components/BedrockRoleSetupInstructions/BedrockRoleSetupInstructions";
@@ -595,8 +595,8 @@ export function CreateLLMApiKeyForm({
   });
 
   // Suggests the saved connection's listed models once a model name field is
-  // focused. They are listed for the saved base URL and key, so a changed one
-  // hides them.
+  // opened. They are listed for the saved base URL and key, so changing
+  // either returns the fields to plain text inputs.
   const [wantsModelSuggestions, setWantsModelSuggestions] = useState(false);
   const usesSavedEndpoint =
     form.watch("baseURL") === form.formState.defaultValues?.baseURL &&
@@ -607,12 +607,11 @@ export function CreateLLMApiKeyForm({
     existingKey.adapter === currentAdapter &&
     canDiscoverModels(existingKey) &&
     usesSavedEndpoint;
-  const listedModels = useDiscoveredModels({
+  const discoveredModels = useDiscoveredModels({
     owner,
     connectionId: existingKey?.id,
     enabled: wantsModelSuggestions && canSuggestModels,
   });
-  const discoveredModels = canSuggestModels ? listedModels : [];
   const customModelValues = form
     .watch("customModels")
     .map((model) => model.value);
@@ -645,28 +644,35 @@ export function CreateLLMApiKeyForm({
 
           {fields.map((customModel, index) => (
             <span key={customModel.id} className="flex flex-row space-x-2">
-              <FormField
-                control={form.control}
-                name={`customModels.${index}.value`}
-                render={({ field }) => (
-                  <ModelNameInput
-                    ref={field.ref}
-                    name={field.name}
-                    value={field.value}
-                    onChange={field.onChange}
-                    onBlur={field.onBlur}
-                    onFocus={() => setWantsModelSuggestions(true)}
-                    placeholder={`Custom model name ${index + 1}`}
-                    suggestions={discoveredModels.filter(
-                      (model) =>
-                        !customModelValues.some(
-                          (value, valueIndex) =>
-                            valueIndex !== index && value === model,
-                        ),
-                    )}
-                  />
-                )}
-              />
+              {canSuggestModels ? (
+                <FormField
+                  control={form.control}
+                  name={`customModels.${index}.value`}
+                  render={({ field }) => (
+                    <ModelNameSelect
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      onOpen={() => setWantsModelSuggestions(true)}
+                      placeholder={`Custom model name ${index + 1}`}
+                      isLoadingSuggestions={discoveredModels.isLoading}
+                      suggestions={discoveredModels.models.filter(
+                        (model) =>
+                          !customModelValues.some(
+                            (value, valueIndex) =>
+                              valueIndex !== index && value === model,
+                          ),
+                      )}
+                    />
+                  )}
+                />
+              ) : (
+                <Input
+                  {...form.register(`customModels.${index}.value`)}
+                  placeholder={`Custom model name ${index + 1}`}
+                />
+              )}
               {currentAdapter === LLMAdapter.Bedrock && (
                 <FormField
                   control={form.control}
