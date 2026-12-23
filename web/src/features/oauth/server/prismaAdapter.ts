@@ -41,6 +41,9 @@ const mayRetry = (token: { consumedAt: Date | null; retriedAt: Date | null }) =>
   token.retriedAt === null &&
   token.consumedAt > retryGraceStart();
 
+/** withoutJti drops the token or code itself, which is never stored; find() puts it back as jti. */
+const withoutJti = ({ jti: _jti, ...rest }: AdapterPayload) => rest;
+
 /**
  * PrismaOidcAdapter stores the authorization server's state in typed tables:
  * grants and tokens, keyed by a hash of the token, and short-lived flow state,
@@ -65,76 +68,94 @@ export class PrismaOidcAdapter implements Adapter {
         "OAuth clients are built in or known by their metadata document",
       );
     }
-    if (this.model === "Grant") {
-      const resources = (payload.resources ?? {}) as Record<string, string>;
-      // The consent decision created the row, with its organization membership.
-      await prisma.oAuthGrant.update({
-        where: { id },
-        data: {
-          payload: payload as Prisma.InputJsonValue,
-          resources: Object.keys(resources),
-          scopes: [
-            ...new Set(Object.values(resources).flatMap((s) => s.split(" "))),
-          ].filter(Boolean),
-          expiresAt,
-        },
-      });
-      return;
-    }
-    // The token itself is never stored; find() puts it back as jti.
-    const { jti: _jti, ...rest } = payload;
+    if (this.model === "Grant") return this.upsertGrant(id, payload, expiresAt);
     if (isTokenModel(this.model)) {
-      const data = {
-        type: TOKEN_TYPES[this.model],
-        grantId: payload.grantId as string,
-        resource: typeof payload.aud === "string" ? payload.aud : null,
-        scopes: (payload.scope ?? "").split(" ").filter(Boolean),
-        payload: rest as Prisma.InputJsonValue,
-        expiresAt,
-      };
-      await prisma.oAuthToken
-        .upsert({
-          where: { id: tokenRecordId(id) },
-          create: { id: tokenRecordId(id), ...data },
-          update: data,
-        })
-        .catch((error: unknown) => {
-          // The grant ended, say by a disconnect, while the token was issued.
-          if (isForeignKeyViolation(error)) {
-            throw new errors.InvalidGrant("grant is no longer valid");
-          }
-          throw error;
-        });
-      if (this.model === "RefreshToken") {
-        // Each refresh drops the grant's expired tokens and its refresh
-        // tokens used over a day ago, so a connection that refreshes for
-        // months keeps a bounded number of rows.
-        await prisma.$transaction([
-          prisma.oAuthGrant.updateMany({
-            where: { id: data.grantId },
-            data: { lastUsedAt: new Date() },
-          }),
-          prisma.oAuthToken.deleteMany({
-            where: {
-              grantId: data.grantId,
-              OR: [
-                { expiresAt: { lt: new Date() } },
-                {
-                  consumedAt: {
-                    lt: new Date(Date.now() - USED_REFRESH_TOKEN_RETENTION_MS),
-                  },
-                },
-              ],
-            },
-          }),
-        ]);
-      }
-      return;
+      return this.upsertToken(this.model, id, payload, expiresAt);
     }
+    return this.upsertFlowState(id, payload, expiresAt);
+  }
+
+  private async upsertGrant(
+    id: string,
+    payload: AdapterPayload,
+    expiresAt: Date,
+  ): Promise<void> {
+    const resources = (payload.resources ?? {}) as Record<string, string>;
+    // The consent decision created the row, with its organization membership.
+    await prisma.oAuthGrant.update({
+      where: { id },
+      data: {
+        payload: payload as Prisma.InputJsonValue,
+        resources: Object.keys(resources),
+        scopes: [
+          ...new Set(Object.values(resources).flatMap((s) => s.split(" "))),
+        ].filter(Boolean),
+        expiresAt,
+      },
+    });
+  }
+
+  private async upsertToken(
+    model: TokenModel,
+    id: string,
+    payload: AdapterPayload,
+    expiresAt: Date,
+  ): Promise<void> {
+    const data = {
+      type: TOKEN_TYPES[model],
+      grantId: payload.grantId as string,
+      resource: typeof payload.aud === "string" ? payload.aud : null,
+      scopes: (payload.scope ?? "").split(" ").filter(Boolean),
+      payload: withoutJti(payload) as Prisma.InputJsonValue,
+      expiresAt,
+    };
+    await prisma.oAuthToken
+      .upsert({
+        where: { id: tokenRecordId(id) },
+        create: { id: tokenRecordId(id), ...data },
+        update: data,
+      })
+      .catch((error: unknown) => {
+        // The grant ended, say by a disconnect, while the token was issued.
+        if (isForeignKeyViolation(error)) {
+          throw new errors.InvalidGrant("grant is no longer valid");
+        }
+        throw error;
+      });
+    if (model !== "RefreshToken") return;
+    // Each refresh drops the grant's expired tokens and its refresh tokens
+    // used over a day ago, so a connection that refreshes for months keeps a
+    // bounded number of rows.
+    await prisma.$transaction([
+      prisma.oAuthGrant.updateMany({
+        where: { id: data.grantId },
+        data: { lastUsedAt: new Date() },
+      }),
+      prisma.oAuthToken.deleteMany({
+        where: {
+          grantId: data.grantId,
+          OR: [
+            { expiresAt: { lt: new Date() } },
+            {
+              consumedAt: {
+                lt: new Date(Date.now() - USED_REFRESH_TOKEN_RETENTION_MS),
+              },
+            },
+          ],
+        },
+      }),
+    ]);
+  }
+
+  private async upsertFlowState(
+    id: string,
+    payload: AdapterPayload,
+    expiresAt: Date,
+  ): Promise<void> {
     const data = {
       uid: payload.uid ?? null,
       payload: (this.model === "AuthorizationCode"
-        ? rest
+        ? withoutJti(payload)
         : payload) as Prisma.InputJsonValue,
       expiresAt,
     };

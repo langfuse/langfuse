@@ -104,8 +104,8 @@ async function loadInteraction({ req, res }: Http, uid: string) {
 }
 
 /** describeRedirectTarget names where the code goes: the host of a web callback, or the whole app-scheme URI, which a scheme alone wouldn't identify. */
-function describeRedirectTarget(redirectUri: unknown): string {
-  const url = URL.parse(String(redirectUri));
+function describeRedirectTarget(redirectUri: string): string {
+  const url = URL.parse(redirectUri);
   if (!url) return "an unknown address";
   return url.protocol === "http:" || url.protocol === "https:"
     ? url.host
@@ -123,15 +123,15 @@ export async function readConsentRequest(
   }
   const clientId = String(interaction.params.client_id);
   const client = await provider.Client.find(clientId);
-  const isDocument = Boolean(client?.clientIdMetadataDocument);
   const redirectUri = String(interaction.params.redirect_uri);
-  const local = URL.parse(redirectUri)?.protocol !== "https:";
   return {
     clientName: clientDisplayName(client?.clientName ?? clientId),
     verified: isVerifiedClient(clientId, redirectUri),
-    local,
-    clientHost: isDocument ? new URL(clientId).host : null,
-    redirectTarget: describeRedirectTarget(interaction.params.redirect_uri),
+    local: URL.parse(redirectUri)?.protocol !== "https:",
+    clientHost: client?.clientIdMetadataDocument
+      ? new URL(clientId).host
+      : null,
+    redirectTarget: describeRedirectTarget(redirectUri),
     scopes: requestedScopes(interaction).scopes,
   };
 }
@@ -214,6 +214,19 @@ async function clientRowId(client: {
   return row.id;
 }
 
+/** keptResourceScopes narrows the requested scopes, per API, to those the user kept, leaving out APIs with none left. */
+function keptResourceScopes(
+  requested: Record<string, string[]>,
+  kept: string[],
+): Record<string, string[]> {
+  const result: Record<string, string[]> = {};
+  for (const [resource, scopes] of Object.entries(requested)) {
+    const granted = scopes.filter((scope) => kept.includes(scope));
+    if (granted.length > 0) result[resource] = granted;
+  }
+  return result;
+}
+
 /**
  * decideInteraction records the user's answer. Approving binds the grant to
  * the user's membership in the picked organization, with the requested scopes
@@ -248,14 +261,7 @@ export async function decideInteraction(
   }
 
   const requested = requestedScopes(interaction).resourceScopes;
-  const resourceScopes = Object.fromEntries(
-    Object.entries(requested)
-      .map(([resource, scopes]) => [
-        resource,
-        scopes.filter((scope) => decision.scopes.includes(scope)),
-      ])
-      .filter(([, scopes]) => scopes.length > 0),
-  ) as Record<string, string[]>;
+  const resourceScopes = keptResourceScopes(requested, decision.scopes);
   const scopes = [...new Set(Object.values(resourceScopes).flat())];
   if (scopes.length === 0) {
     throw new ForbiddenError("Pick at least one permission to grant");
