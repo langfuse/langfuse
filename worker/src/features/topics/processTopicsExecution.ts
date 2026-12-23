@@ -204,6 +204,7 @@ async function assignSummaries(
       return metrics.measure("assignment", async () => {
         let assignedCount = 0;
         const sources = new Set<string>();
+        const topicByTrace = new Map<string, string | null>();
         // Keep classification scratch bounded; one insert per batch keeps parts large.
         for (let start = 0; start < summaries.length; start += 10_000) {
           const batch = summaries.slice(start, start + 10_000);
@@ -229,8 +230,11 @@ async function assignSummaries(
             () => writeTopicAssignments(rows),
             "storage",
           );
-          for (const row of rows)
+          for (const row of rows) {
             sources.add(JSON.stringify([row.traceId, row.sessionId]));
+            if (row.traceId !== null)
+              topicByTrace.set(row.traceId, row.topicId);
+          }
           assignedCount += rows.filter((row) => row.topicId !== null).length;
           await yieldToEventLoop();
         }
@@ -259,6 +263,7 @@ async function assignSummaries(
         progress.counts.outlier = summaries.length - assignedCount;
         metrics.result("assignment", "assigned", progress.counts.assigned);
         metrics.result("assignment", "outlier", progress.counts.outlier);
+        return topicByTrace;
       });
     },
   );
@@ -519,12 +524,35 @@ function largestTopicShare(groups: readonly { count: number }[]): number {
   return assigned > 0 ? largest / assigned : 0;
 }
 
+/** Where the traces that had a topic on the previous map are now, by stable topic ID. */
+function countTraceMoves(
+  summaries: readonly TopicClusteringSummary[],
+  previousTopicByTrace: ReadonlyMap<string, string>,
+  topicByTrace: ReadonlyMap<string, string | null>,
+) {
+  const counts = { kept: 0, moved: 0, unassigned: 0 };
+  for (const { traceId } of summaries) {
+    const before = previousTopicByTrace.get(traceId ?? "");
+    if (before === undefined) continue;
+    const now = topicByTrace.get(traceId!) ?? null;
+    if (now === null) counts.unassigned++;
+    else if (now === before) counts.kept++;
+    else counts.moved++;
+  }
+  return counts;
+}
+
 function recordRefitMapMetrics(
   metrics: TopicMetrics,
   input: TopicRefitMapMetrics,
 ): void {
   metrics.refitMap(input);
+  const traces = (result: "kept" | "moved" | "unassigned") =>
+    input.traceMoves.reduce((sum, counts) => sum + counts[result], 0);
   getCurrentSpan()?.setAttributes({
+    "langfuse.topics.refit.traces_kept": traces("kept"),
+    "langfuse.topics.refit.traces_moved": traces("moved"),
+    "langfuse.topics.refit.traces_unassigned": traces("unassigned"),
     "langfuse.topics.refit.topic_count": input.topicCount,
     "langfuse.topics.refit.fresh_topic_count": input.freshTopicCount,
     "langfuse.topics.refit.largest_topic_share": input.largestTopicShare,
@@ -631,22 +659,21 @@ async function clusterFacet(
       scope.embeddingConfig.embeddingDimensions,
     );
     // A refit continues the previous map's layout, so traces still in the window keep their place.
-    const previousCoordinates = new Map(
-      previous
-        ? (
-            await readTopicMapAssignments(
-              scope.projectId,
-              { facetId: facet.facetId, version: facet.version },
-              previous.id,
-              topicTimeRangeSchema.parse(previous.config.timeRange),
-            )
-          ).flatMap((row) =>
-            row.traceId !== null && row.coordinates
-              ? [[row.traceId, row.coordinates] as const]
-              : [],
-          )
-        : [],
-    );
+    const previousCoordinates = new Map<string, [number, number]>();
+    const previousTopicByTrace = new Map<string, string>();
+    if (previous)
+      for (const row of await readTopicMapAssignments(
+        scope.projectId,
+        { facetId: facet.facetId, version: facet.version },
+        previous.id,
+        topicTimeRangeSchema.parse(previous.config.timeRange),
+      )) {
+        if (row.traceId === null) continue;
+        if (row.coordinates)
+          previousCoordinates.set(row.traceId, row.coordinates);
+        if (row.topicId !== null)
+          previousTopicByTrace.set(row.traceId, row.topicId);
+      }
     // Below a single-topic partition's size the previous positions may be its placeholder disc, not a layout.
     const previousLayout = (rows: TopicClusteringSummary[]) => {
       const layout = rows.map(
@@ -910,6 +937,11 @@ async function clusterFacet(
       perLabel,
       collapsed: collapsedFits,
     };
+    const traceMoves = (topicByTrace: Map<string, string | null>) =>
+      resolved.map(({ unit, claim }) => ({
+        claim,
+        ...countTraceMoves(unit.summaries, previousTopicByTrace, topicByTrace),
+      }));
     run = {
       ...run,
       config: {
@@ -934,7 +966,7 @@ async function clusterFacet(
       absentTopics.length === 0
     ) {
       metrics.result("clustering", "no_topics");
-      await assignSummaries(
+      const topicByTrace = await assignSummaries(
         metrics,
         scope,
         facet,
@@ -954,6 +986,7 @@ async function clusterFacet(
           freshTopicCount: 0,
           topicCount: 0,
           largestTopicShare: 0,
+          traceMoves: traceMoves(topicByTrace),
         });
       progress.outcome = "no_topics";
       return;
@@ -1441,7 +1474,7 @@ async function clusterFacet(
       topics,
     });
     // Readback returns the persisted classifier precision before creating any memberships.
-    await assignSummaries(
+    const topicByTrace = await assignSummaries(
       metrics,
       scope,
       facet,
@@ -1482,6 +1515,7 @@ async function clusterFacet(
         topicCount: run.topics.filter((topic) => topic.type !== "parent")
           .length,
         largestTopicShare: largestTopicShare(evidence),
+        traceMoves: traceMoves(topicByTrace),
       });
     progress.outcome = "published";
     progress.error = run.error;
