@@ -4,6 +4,7 @@ import {
   type ForbiddenError,
   type InternalServerError,
   type ServiceUnavailableError,
+  UnauthorizedError,
 } from "@langfuse/shared";
 
 import { env } from "@/src/env.mjs";
@@ -53,7 +54,9 @@ export class Authenticator {
       if (oauth.success) return oauth;
       // Secret keys created before the sk-lf- prefix was required have none.
       const apiKey = await this.authenticateApiKey(credential, params);
-      return apiKey.success ? apiKey : oauth;
+      return apiKey.success || !(apiKey.error instanceof UnauthorizedError)
+        ? apiKey
+        : oauth;
     }
     return this.authenticateApiKey(credential, params);
   }
