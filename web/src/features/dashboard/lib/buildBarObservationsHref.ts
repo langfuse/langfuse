@@ -84,10 +84,17 @@ function barBucketRange(
 ): { from: Date; to: Date } | null {
   const start = parseChartTimestamp(time);
   if (!start) return null;
-  const starts = bucketTimes
-    .map((value) => parseChartTimestamp(value))
-    .filter((value): value is Date => value !== null)
-    .sort((a, b) => a.getTime() - b.getTime());
+  // A breakdown emits one point per series at the same instant. The next
+  // distinct start is the bucket end; a repeated timestamp is not a new bucket.
+  const seen = new Set<number>();
+  const starts: Date[] = [];
+  for (const value of bucketTimes) {
+    const parsed = parseChartTimestamp(value);
+    if (!parsed || seen.has(parsed.getTime())) continue;
+    seen.add(parsed.getTime());
+    starts.push(parsed);
+  }
+  starts.sort((a, b) => a.getTime() - b.getTime());
   const index = starts.findIndex(
     (value) => value.getTime() === start.getTime(),
   );
@@ -98,7 +105,7 @@ function barBucketRange(
     const step = start.getTime() - previous.getTime();
     if (step > 0) end = new Date(start.getTime() + step);
   }
-  if (!end) return dashboard ?? null;
+  if (!end || end.getTime() <= start.getTime()) return dashboard ?? null;
   if (!dashboard) return { from: start, to: end };
   const from = new Date(Math.max(start.getTime(), dashboard.from.getTime()));
   const to = new Date(Math.min(end.getTime(), dashboard.to.getTime()));

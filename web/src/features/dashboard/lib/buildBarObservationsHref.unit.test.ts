@@ -195,6 +195,40 @@ describe("buildBarObservationsHref", () => {
     expect(clamped.dateRange).toBe(
       `${WEEK.from.getTime()}-${new Date("2026-07-02T00:00:00.000Z").getTime()}`,
     );
+
+    // One point per series shares an instant. The next copy is not the next bucket.
+    const repeated = decodeHref(
+      buildBarObservationsHref({
+        ...base,
+        dimensions: { providedModelName: "gpt-4o" },
+        time: DAY,
+        bucketTimes: [DAY, DAY, NEXT_DAY, NEXT_DAY],
+      }) ?? "",
+    );
+    expect(repeated.dateRange).toBe(
+      `${new Date(DAY).getTime()}-${new Date(NEXT_DAY).getTime()}`,
+    );
+    expect(repeated.filters).toEqual([
+      {
+        column: "providedModelName",
+        type: "stringOptions",
+        operator: "any of",
+        value: ["gpt-4o"],
+      },
+    ]);
+    const dayMs = new Date(NEXT_DAY).getTime() - new Date(DAY).getTime();
+    expect(
+      decodeHref(
+        buildBarObservationsHref({
+          ...base,
+          dimensions: {},
+          time: NEXT_DAY,
+          bucketTimes: [DAY, DAY, NEXT_DAY, NEXT_DAY],
+        }) ?? "",
+      ).dateRange,
+    ).toBe(
+      `${new Date(NEXT_DAY).getTime()}-${new Date(NEXT_DAY).getTime() + dayMs}`,
+    );
   });
 
   it("does not link a bar the v4 observations table cannot describe", () => {
