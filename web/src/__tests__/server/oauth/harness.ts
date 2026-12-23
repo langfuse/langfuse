@@ -62,7 +62,6 @@ const JSON_ROUTES: Record<string, Route> = {
   "/api/well-known/oauth-protected-resource": protectedResourceRoute,
 };
 
-/** rewriteWellKnown applies next.config.mjs's discovery rewrites, which the e2e suite checks on the real server. */
 /** rewriteWellKnown applies next.config.mjs's discovery rewrites, which the e2e suite checks on the real server. Like Next.js, it picks the route and leaves `req.url` as requested. */
 function rewriteWellKnown(url: URL): URL {
   const discovery = url.pathname.match(
