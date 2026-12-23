@@ -10,7 +10,7 @@ import {
   formatMetricTokens,
   hasBreakdown,
 } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import {
   labeledTopicName,
   traceTopicColor,

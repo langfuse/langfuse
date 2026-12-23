@@ -1,6 +1,6 @@
 import type {
   GatewayGuardrailAction,
-  GatewayGuardrailScope,
+  GatewayGuardrailTarget,
   GatewayGuardrailType,
   Prisma,
   PrismaClient,
@@ -18,7 +18,10 @@ import {
   toGatewayTargetAssignmentCreateData,
 } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { GatewayTeamRepository } from "@/src/features/ai-gateway/server/team/gatewayTeamRepository";
-import type { GatewayGuardrailAssignmentInput } from "@/src/features/ai-gateway/types/gatewayGuardrail";
+import {
+  guardrailTargetsToLegacyScope,
+  type GatewayGuardrailAssignmentInput,
+} from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
 const GUARDRAIL_SELECT = {
   id: true,
@@ -27,6 +30,7 @@ const GUARDRAIL_SELECT = {
   type: true,
   action: true,
   scope: true,
+  targets: true,
   redactionLabel: true,
   config: true,
   createdBy: true,
@@ -74,6 +78,7 @@ export class GatewayGuardrailRepository {
         type: true,
         action: true,
         scope: true,
+        targets: true,
         redactionLabel: true,
         config: true,
         encryptedCredential: true,
@@ -140,7 +145,7 @@ export class GatewayGuardrailRepository {
         type: "DECISION_MODEL",
         ...(params.excludeId ? { id: { not: params.excludeId } } : {}),
       },
-      select: { id: true, scope: true, config: true },
+      select: { id: true, scope: true, targets: true, config: true },
     });
   }
 
@@ -189,7 +194,7 @@ export class GatewayGuardrailRepository {
     name: string;
     type: GatewayGuardrailType;
     action: GatewayGuardrailAction;
-    scope: GatewayGuardrailScope;
+    targets: GatewayGuardrailTarget[];
     redactionLabel?: string | null;
     config: Prisma.InputJsonValue;
     encryptedCredential?: string | null;
@@ -203,7 +208,8 @@ export class GatewayGuardrailRepository {
         name: params.name,
         type: params.type,
         action: params.action,
-        scope: params.scope,
+        scope: guardrailTargetsToLegacyScope(params.targets),
+        targets: params.targets,
         redactionLabel: params.redactionLabel ?? null,
         config: params.config,
         ...(params.encryptedCredential !== undefined
@@ -260,7 +266,7 @@ export class GatewayGuardrailRepository {
     id: string;
     name: string;
     action: GatewayGuardrailAction;
-    scope: GatewayGuardrailScope;
+    targets: GatewayGuardrailTarget[];
     redactionLabel?: string | null;
     config: Prisma.InputJsonValue;
     encryptedCredential?: string;
@@ -275,7 +281,8 @@ export class GatewayGuardrailRepository {
       data: {
         name: params.name,
         action: params.action,
-        scope: params.scope,
+        scope: guardrailTargetsToLegacyScope(params.targets),
+        targets: params.targets,
         redactionLabel: params.redactionLabel ?? null,
         config: params.config,
         ...(params.encryptedCredential !== undefined

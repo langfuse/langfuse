@@ -214,7 +214,7 @@ When none of 1–4 fits, the read is a **raw-SQL read**: it imports `queryClickh
 
 ### Recipes in this README compile
 
-Every `ts` code block here is a `// #region <name>` of `query-ast-readme.types.assert.ts`, which `tsc` checks; the block's free variables (`db`, `from`, `input`, …) are parameters of the function around the region. `query-ast-readme.test.ts` fails when a block, after its `<!-- region: <name> -->` marker, is not its region verbatim (dedented). To change a recipe, edit the region, run `pnpm exec oxfmt --write` on the file, and copy the region here.
+Every `ts` code block here is a `// #region <name>` of `query-ast-readme.types.assert.ts`, which `tsc` checks; the block's free variables (`db`, `from`, `input`, …) are parameters of the function around the region. `query-ast-readme.unit.test.ts` fails when a block, after its `<!-- region: <name> -->` marker, is not its region verbatim (dedented). To change a recipe, edit the region, run `pnpm exec oxfmt --write` on the file, and copy the region here.
 
 ### Recipes
 
@@ -527,7 +527,7 @@ and it is where tenancy is enforced:
    name (if not) — so `scores AS traces` joined to `traces AS t` still scopes
    both. It then identity-stamps the tree (`WeakSet`); a copied
    `langfuseTenancy` property is not a valid stamp.
-   Only inner and left joins take the scope in their ON clause; a right or full join on a tenanted table must be scoped in WHERE or behind a subquery, else it throws `UnscopedRelationError`. Every other join type throws it: a cross join, since ClickHouse has no `CROSS JOIN … ON`, and lateral, apply and USING joins, which are not ClickHouse SQL.
+   Each scope goes in the clause that filters only that table, so the rows a join null-extends it in (`project_id = ''`) stay (`filteringClause`, DR-012): an inner or left join's table in its own ON; the FROM table or a right join's table in WHERE, or, when a later join null-extends it, in the ON of the first later inner or right join (`from a right join b` scopes `a` in the ON, `b` in WHERE). A full join's ON filters neither side, so a full join's table, or one a full join null-extends first, throws `UnscopedRelationError`; read it through a subquery, which tenancy scopes in its own WHERE. Every other join type throws it: a cross join, since ClickHouse has no `CROSS JOIN … ON`, and lateral, apply and USING joins, which are not ClickHouse SQL.
    A select with more than one FROM item (`selectFrom([a, b])`) throws it too: ClickHouse reads `from a, b` as a cross join, so write an inner join with an explicit ON condition.
 4. `ClickHouseQueryCompiler` refuses to emit SQL unless that identity stamp is
    present, so `qb.compile()` without the plugin also fails. Value binds take

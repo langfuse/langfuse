@@ -8,7 +8,7 @@ import { InputControl } from "../InputControl/InputControl.pure";
 
 const triggerPadding = {
   field: "py-2 pl-3",
-  compact: "pl-1.5",
+  compact: "pl-0.75",
 } as const;
 
 type SelectControlProps = Pick<

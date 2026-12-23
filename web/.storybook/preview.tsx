@@ -16,6 +16,7 @@ import { ClipboardProvider } from "../src/context/ClipboardContext/ClipboardProv
 import { installFriendlyZodErrorMap } from "../src/features/form-validation/friendlyZodErrorMap";
 import { LayerProvider } from "../src/context/LayerContext/LayerContext";
 import { ThemeProvider } from "../src/features/theming/ThemeProvider";
+import { CodeHighlightingProvider } from "../src/context/CodeHighlightingContext/CodeHighlightingProvider";
 import { fontVariables } from "../src/styles/fonts";
 import { cn } from "../src/utils/tailwind";
 import "./storybook.css";
@@ -66,7 +67,9 @@ function StorybookThemeProvider({
         className={cn(fontVariables, "bg-background text-foreground")}
         style={{ height: fullHeight ? "100vh" : "auto" }}
       >
-        <div>{children}</div>
+        <CodeHighlightingProvider>
+          <div>{children}</div>
+        </CodeHighlightingProvider>
       </div>
     </ThemeProvider>
   );

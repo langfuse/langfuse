@@ -20,7 +20,8 @@ pub(crate) use contracts::{
 #[cfg(test)]
 pub(crate) use contracts::{RoutingStep, VirtualModelInfo};
 pub(crate) use mcp_contracts::{
-    McpAuthType, McpCapability, McpCredentialStatus, McpResolvedContext, McpServerTarget,
+    McpAuthType, McpCapability, McpCredentialStatus, McpRemoteServerTarget, McpResolvedContext,
+    McpServerTarget, McpVirtualServerTarget, McpVirtualSourceTarget,
 };
 use reqwest::{
     Client, Method, Url,
@@ -59,10 +60,9 @@ const RESOLVE_VERSION_HEADER: &str = "langfuse-gateway-resolve-version";
 /// Highest `/resolve` response schema version this gateway can decode.
 /// Web uses this header to negotiate newer schemas while continuing to serve
 /// version 1 to older gateway pods during rolling deploys.
-const RESOLVE_PROTOCOL_VERSION: &str = "2";
+const RESOLVE_PROTOCOL_VERSION: &str = "3";
 const ERROR_CODE_HEADER: &str = "langfuse-gateway-error-code";
 const RATE_LIMIT_ERROR_CODE: &str = "rate_limit_exceeded";
-const MCP_NOT_ENABLED_ERROR_CODE: &str = "mcp_not_enabled";
 const MCP_SERVER_NOT_ALLOWED_ERROR_CODE: &str = "mcp_server_not_allowed";
 const MCP_SERVER_NOT_FOUND_ERROR_CODE: &str = "mcp_server_not_found";
 const MODEL_DISCOVERY_UNAVAILABLE_ERROR_CODE: &str = "model_discovery_unavailable";
@@ -76,6 +76,13 @@ const MAX_RATE_LIMIT_MESSAGE_BYTES: usize = 1024;
 // socket the balancer is closing, which would fail without a retry.
 const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(50);
 const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Copy)]
+struct RequestAuth<'a> {
+    gateway_key: &'a str,
+    timestamp: u64,
+    request_id: &'a str,
+}
 
 #[derive(Clone, Copy)]
 struct ControlPlaneLimits {
@@ -172,6 +179,12 @@ impl ControlPlaneConfig {
         let mut url = self.web_url.clone();
         url.set_path(&format!("{}{path}", url.path().trim_end_matches('/')));
         url
+    }
+
+    /// Whether the Web URL uses HTTPS.
+    #[must_use]
+    pub fn is_https(&self) -> bool {
+        self.web_url.scheme() == "https"
     }
 
     /// Whether the Web URL is plain HTTP off loopback, so provider API keys, the service
@@ -303,10 +316,14 @@ impl ControlPlaneClient {
             .append_pair("api_format", api_format.as_str());
         let mut request = self.authenticated_request(
             Method::GET,
+            MODELS_PATH,
             endpoint,
-            gateway_key,
-            timestamp.as_secs(),
-            request_id,
+            &[],
+            RequestAuth {
+                gateway_key,
+                timestamp: timestamp.as_secs(),
+                request_id,
+            },
         )?;
         if let Some(hops) = incoming_hops {
             request = request.header(crate::http::GATEWAY_HOP_HEADER, hops);
@@ -332,16 +349,15 @@ impl ControlPlaneClient {
             .map_err(|_| ResolutionError::Unavailable)?;
         let body = serde_json::to_vec(&serde_json::json!({ "limits": limits }))
             .map_err(|_| ResolutionError::Configuration)?;
-        let request = self
-            .authenticated_request(
-                Method::POST,
-                self.config.endpoint(SPEND_LIMIT_ALERTS_PATH),
+        let request = self.authenticated_json_post(
+            SPEND_LIMIT_ALERTS_PATH,
+            body,
+            RequestAuth {
                 gateway_key,
-                timestamp.as_secs(),
+                timestamp: timestamp.as_secs(),
                 request_id,
-            )?
-            .header(CONTENT_TYPE, "application/json")
-            .body(body);
+            },
+        )?;
         self.execute_retrying_once(request, self.config.resolve_limits)
             .await
             .map(drop)
@@ -375,16 +391,15 @@ impl ControlPlaneClient {
             "countingStartedAt": counting_started_at,
         }))
         .map_err(|_| ResolutionError::Configuration)?;
-        let request = self
-            .authenticated_request(
-                Method::POST,
-                self.config.endpoint(SPEND_LIMIT_USAGE_PATH),
+        let request = self.authenticated_json_post(
+            SPEND_LIMIT_USAGE_PATH,
+            body,
+            RequestAuth {
                 gateway_key,
-                timestamp.as_secs(),
+                timestamp: timestamp.as_secs(),
                 request_id,
-            )?
-            .header(CONTENT_TYPE, "application/json")
-            .body(body);
+            },
+        )?;
         let retry = request.try_clone();
         let limits = self.config.spend_usage_limits;
         // Only reads, so a timed-out or failed attempt is retried once, unlike resolve.
@@ -426,16 +441,15 @@ impl ControlPlaneClient {
             "requestBytes": request_bytes,
         }))
         .map_err(|_| ResolutionError::Configuration)?;
-        let request = self
-            .authenticated_request(
-                Method::POST,
-                self.config.endpoint(MCP_RESOLVE_PATH),
+        let request = self.authenticated_json_post(
+            MCP_RESOLVE_PATH,
+            body,
+            RequestAuth {
                 gateway_key,
-                timestamp.as_secs(),
+                timestamp: timestamp.as_secs(),
                 request_id,
-            )?
-            .header(CONTENT_TYPE, "application/json")
-            .body(body);
+            },
+        )?;
         let body = self
             .execute_retrying_once(request, self.config.resolve_limits)
             .await?;
@@ -459,16 +473,16 @@ impl ControlPlaneClient {
         }))
         .map_err(|_| ResolutionError::Configuration)?;
         let request = self
-            .authenticated_request(
-                Method::POST,
-                self.config.endpoint(RESOLVE_PATH),
-                gateway_key,
-                timestamp.as_secs(),
-                request_id,
+            .authenticated_json_post(
+                RESOLVE_PATH,
+                body,
+                RequestAuth {
+                    gateway_key,
+                    timestamp: timestamp.as_secs(),
+                    request_id,
+                },
             )?
-            .header(CONTENT_TYPE, "application/json")
-            .header(RESOLVE_VERSION_HEADER, RESOLVE_PROTOCOL_VERSION)
-            .body(body);
+            .header(RESOLVE_VERSION_HEADER, RESOLVE_PROTOCOL_VERSION);
         let body = self
             .execute_retrying_once(request, self.config.resolve_limits)
             .await?;
@@ -479,33 +493,54 @@ impl ControlPlaneClient {
         )
     }
 
+    fn authenticated_json_post(
+        &self,
+        route_path: &str,
+        body: Vec<u8>,
+        auth: RequestAuth<'_>,
+    ) -> Result<RequestBuilder, ResolutionError> {
+        let request = self.authenticated_request(
+            Method::POST,
+            route_path,
+            self.config.endpoint(route_path),
+            &body,
+            auth,
+        )?;
+        Ok(request.header(CONTENT_TYPE, "application/json").body(body))
+    }
+
     fn authenticated_request(
         &self,
         method: Method,
+        route_path: &str,
         endpoint: Url,
-        gateway_key: &str,
-        timestamp: u64,
-        request_id: &str,
+        body: &[u8],
+        auth: RequestAuth<'_>,
     ) -> Result<RequestBuilder, ResolutionError> {
-        if gateway_key.len() > 8192 || !valid_token(gateway_key) {
+        if auth.gateway_key.len() > 8192 || !valid_token(auth.gateway_key) {
             return Err(ResolutionError::InvalidCredential);
         }
-        let mut credential = HeaderValue::from_str(&format!("Bearer {gateway_key}"))
+        let mut credential = HeaderValue::try_from(format!("Bearer {}", auth.gateway_key))
             .map_err(|_| ResolutionError::InvalidCredential)?;
         credential.set_sensitive(true);
-        let mut signature = HeaderValue::from_str(&signing::authorization(
+        let signature = signing::authorization_header(
             self.config.service_key.expose_secret(),
-            gateway_key,
-            timestamp,
-        ))
+            &signing::RequestSignatureInput {
+                method: &method,
+                path: route_path,
+                query: endpoint.query(),
+                credential: auth.gateway_key,
+                body,
+                timestamp: auth.timestamp,
+            },
+        )
         .map_err(|_| ResolutionError::Configuration)?;
-        signature.set_sensitive(true);
         Ok(self
             .client
             .request(method, endpoint)
             .header(AUTHORIZATION, credential)
             .header("langfuse-gateway-authorization", signature)
-            .header(REQUEST_ID_HEADER, request_id))
+            .header(REQUEST_ID_HEADER, auth.request_id))
     }
 
     async fn execute(
@@ -606,13 +641,6 @@ async fn read_response(
             .is_some_and(|value| value == "model_not_allowed") =>
         {
             return Err(ResolutionError::ModelNotAllowed);
-        }
-        403 if response
-            .headers()
-            .get(ERROR_CODE_HEADER)
-            .is_some_and(|value| value == MCP_NOT_ENABLED_ERROR_CODE) =>
-        {
-            return Err(ResolutionError::McpNotEnabled);
         }
         403 if response
             .headers()
@@ -883,8 +911,6 @@ pub enum ResolutionError {
     FastModeNotAllowed,
     #[error("no eligible connection")]
     NoRoute,
-    #[error("MCP gateway is not enabled")]
-    McpNotEnabled,
     #[error("MCP server is not allowed")]
     McpServerNotAllowed,
     #[error("MCP server not found")]

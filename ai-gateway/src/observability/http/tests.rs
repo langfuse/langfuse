@@ -1,4 +1,5 @@
 use super::*;
+use crate::observability::request::Summary;
 use crate::{
     config::RequestLimits,
     inference::InferenceService,
@@ -896,5 +897,255 @@ async fn server_span_records_whether_guardrails_were_evaluated() {
             .find(|span| span.span_kind == SpanKind::Server)
             .unwrap();
         assert_attribute(server, "gateway.has_guardrails", expected);
+    }
+}
+
+fn mcp_request() -> HttpRequest<Body> {
+    HttpRequest::post("/mcp/docs")
+        .header("authorization", "Bearer gateway-secret")
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2026-07-28")
+        .body(Body::from(
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#,
+        ))
+        .unwrap()
+}
+
+fn mcp_resolve_payload(upstream_url: &str) -> Value {
+    serde_json::json!({
+        "version": 1,
+        "server": {
+            "type": "remote",
+            "id": "mcp-srv-1",
+            "name": "docs",
+            "url": upstream_url,
+            "auth_type": "none",
+            "disabled_capabilities": [],
+        },
+        "tool_policies": [{ "includes": ["*"], "excludes": [] }],
+        "attribution": {
+            "organization_id": "org-1",
+            "project_id": "proj-1",
+            "key_id": "key-1",
+            "user_groups": [],
+        },
+        "ingestion_mode": "none",
+        "ingestion": null,
+    })
+}
+
+fn json_response(payload: &Value) -> Response {
+    Response::builder()
+        .header("content-type", "application/json")
+        .body(Body::from(payload.to_string()))
+        .unwrap()
+}
+
+async fn start_mcp_test_upstream() -> FakeServer {
+    FakeServer::start(|request| async move {
+        match request.uri().path() {
+            "/ok" => Response::builder()
+                .status(200)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}"#,
+                ))
+                .unwrap(),
+            "/err-json" => Response::builder()
+                .status(500)
+                .header("content-type", "application/json")
+                .body(Body::from("upstream boom"))
+                .unwrap(),
+            "/err-sse" => Response::builder()
+                .status(500)
+                .header("content-type", "text/event-stream")
+                .body(Body::from("data: upstream boom\n\n"))
+                .unwrap(),
+            "/redirect" => Response::builder()
+                .status(302)
+                .header("location", "https://example.com/mcp")
+                .body(Body::empty())
+                .unwrap(),
+            _ => Response::builder().status(404).body(Body::empty()).unwrap(),
+        }
+    })
+    .await
+}
+
+/// The gateway accepts requests only while the returned server future is alive.
+async fn start_mcp_gateway(service: InferenceService) -> (Router, impl Future) {
+    let lifecycle = GatewayLifecycleState::default();
+    let router = crate::http::router(Some(service), lifecycle.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut serving = Box::pin(crate::server::serve(
+        listener,
+        router.clone(),
+        lifecycle,
+        std::future::pending(),
+        Duration::from_secs(1),
+    ));
+    assert!(futures_util::poll!(serving.as_mut()).is_pending());
+    (router, serving)
+}
+
+async fn observe_mcp_request(router: Router) -> (StatusCode, Summary) {
+    let observation = RequestObservation::default();
+    let mut request = mcp_request();
+    request.extensions_mut().insert(observation.clone());
+    let response = router.oneshot(request).await.unwrap();
+    let status = response.status();
+    axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    (status, observation.summary())
+}
+
+async fn assert_mcp_case(
+    upstream_url: &str,
+    target_url: &str,
+    memory_budget_bytes: usize,
+    expected_status: u16,
+    expected_error: Option<(&'static str, &'static str)>,
+    expect_provider_wait: bool,
+) {
+    let web_url = target_url.to_owned();
+    let web = FakeServer::start(move |_| {
+        let web_url = web_url.clone();
+        async move { json_response(&mcp_resolve_payload(&web_url)) }
+    })
+    .await;
+    let service = InferenceService::for_test(
+        web.control_plane(),
+        ProviderTransport::for_test(upstream_url.to_owned(), ProviderLimits::default()),
+    )
+    .with_request_limits(RequestLimits {
+        memory_budget_bytes,
+        ..RequestLimits::default()
+    });
+    let recording = Recording::start();
+    let (raw_router, _serving) = start_mcp_gateway(service).await;
+    let app = instrument(raw_router.clone());
+
+    let response = app.oneshot(mcp_request()).await.unwrap();
+    assert_eq!(response.status().as_u16(), expected_status, "{target_url}");
+    axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let spans = recording.exporter.get_finished_spans().unwrap();
+    let server = spans
+        .iter()
+        .find(|span| span.span_kind == SpanKind::Server)
+        .unwrap();
+    match expected_error {
+        Some((origin, reason)) => {
+            assert_attribute(server, "error.origin", origin);
+            assert_attribute(server, "error.type", reason);
+        }
+        None => assert!(
+            !server
+                .attributes
+                .iter()
+                .any(|attribute| attribute.key.as_str() == "error.origin"),
+            "unexpected error.origin on 200 MCP span"
+        ),
+    }
+
+    let (status, summary) = observe_mcp_request(raw_router).await;
+    assert_eq!(status.as_u16(), expected_status, "{target_url}");
+    assert_eq!(
+        summary.provider_headers.is_some(),
+        expect_provider_wait,
+        "provider_headers for {target_url}"
+    );
+}
+
+#[tokio::test]
+async fn mcp_responses_record_error_origin_and_provider_wait() {
+    let budget = RequestLimits::default().memory_budget_bytes;
+    let upstream = start_mcp_test_upstream().await;
+    for (target_url, memory_budget_bytes, expected_status, expected_error, expect_provider_wait) in [
+        (format!("{}/ok", upstream.url), budget, 200, None, true),
+        (
+            format!("{}/err-json", upstream.url),
+            budget,
+            500,
+            Some(("provider", "provider_5xx")),
+            true,
+        ),
+        (
+            format!("{}/err-sse", upstream.url),
+            budget,
+            500,
+            Some(("provider", "provider_5xx")),
+            true,
+        ),
+        (
+            format!("{}/redirect", upstream.url),
+            budget,
+            502,
+            Some(("provider", "upstream_redirect")),
+            true,
+        ),
+        (
+            "http://169.254.169.254/mcp".to_owned(),
+            budget,
+            502,
+            Some(("provider_transport", "blocked_upstream_url")),
+            false,
+        ),
+        (
+            format!("{}/ok", upstream.url),
+            0,
+            503,
+            Some(("gateway", "capacity")),
+            false,
+        ),
+    ] {
+        assert_mcp_case(
+            &upstream.url,
+            &target_url,
+            memory_budget_bytes,
+            expected_status,
+            expected_error,
+            expect_provider_wait,
+        )
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn mcp_overhead_excludes_the_login_provider_wait_reported_by_web() {
+    let upstream = start_mcp_test_upstream().await;
+    let target_url = format!("{}/ok", upstream.url);
+    // Web omits the field when it called no login provider, and before it reports waits.
+    for (reported_ms, expected_wait) in [
+        (None, Duration::ZERO),
+        (Some(600), Duration::from_millis(600)),
+    ] {
+        let target_url = target_url.clone();
+        let web = FakeServer::start(move |_| {
+            let mut response = mcp_resolve_payload(&target_url);
+            if let Some(wait) = reported_ms {
+                response["login_provider_wait_ms"] = Value::from(wait);
+            }
+            async move { json_response(&response) }
+        })
+        .await;
+        let service = InferenceService::for_test(
+            web.control_plane(),
+            ProviderTransport::for_test(upstream.url.clone(), ProviderLimits::default()),
+        );
+        let (router, _serving) = start_mcp_gateway(service).await;
+        let (status, summary) = observe_mcp_request(router).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let own_work = Duration::from_millis(5);
+        let elapsed = own_work
+            + summary.request_body.unwrap()
+            + summary.provider_headers.unwrap()
+            + expected_wait;
+        assert_eq!(summary.overhead(elapsed), Some(own_work));
+        assert_eq!(summary.overhead(expected_wait), Some(Duration::ZERO));
     }
 }

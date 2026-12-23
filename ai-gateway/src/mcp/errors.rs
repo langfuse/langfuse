@@ -14,7 +14,7 @@ use crate::{
     inference::MemoryReservation,
     observability::ErrorOrigin,
     resolution::{
-        McpAuthType, McpCapability, McpCredentialStatus, McpServerTarget, ResolutionError,
+        McpAuthType, McpCapability, McpCredentialStatus, McpRemoteServerTarget, ResolutionError,
     },
     transport,
 };
@@ -26,7 +26,7 @@ use super::protocol::{
 };
 
 const MCP_WWW_AUTHENTICATE_BEARER: &str = r#"Bearer realm="langfuse-ai-gateway""#;
-const JSONRPC_INTERNAL_ERROR: i64 = -32603;
+pub(super) const JSONRPC_INTERNAL_ERROR: i64 = -32603;
 
 #[derive(Clone, Copy)]
 pub(super) enum CredentialErrorReason {
@@ -35,7 +35,7 @@ pub(super) enum CredentialErrorReason {
 }
 
 pub(super) struct UpstreamCredentialContext<'a> {
-    pub(super) server: &'a McpServerTarget,
+    pub(super) server: &'a McpRemoteServerTarget,
     pub(super) request_id: &'a Value,
     pub(super) method: &'a str,
     pub(super) era: McpProtocolEra,
@@ -150,6 +150,23 @@ pub(super) fn resolution_error_response(
     http_error_response(&InferenceHttpError::Resolution(error), correlation)
 }
 
+fn mcp_http_error_origin(code: &str) -> ErrorOrigin {
+    match code {
+        "upstream_timeout"
+        | "upstream_transport_error"
+        | "upstream_read_error"
+        | "invalid_upstream_url"
+        | "blocked_upstream_url" => ErrorOrigin::ProviderTransport,
+        "upstream_redirect"
+        | "upstream_error"
+        | "invalid_upstream_response"
+        | "upstream_response_too_large"
+        | "upstream_protocol_error" => ErrorOrigin::Provider,
+        "invalid_request" => ErrorOrigin::Client,
+        _ => ErrorOrigin::Gateway,
+    }
+}
+
 pub(super) fn mcp_http_error(
     status: StatusCode,
     code: &'static str,
@@ -158,7 +175,7 @@ pub(super) fn mcp_http_error(
 ) -> Response {
     correlation
         .observation()
-        .record_error(ErrorOrigin::Gateway, code);
+        .record_error(mcp_http_error_origin(code), code);
     json_http_error(status, code, message)
 }
 
@@ -286,7 +303,7 @@ pub(super) fn upstream_rejected_reason(status: StatusCode) -> &'static str {
 }
 
 fn describe_credential_failure(
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
     reason: CredentialErrorReason,
 ) -> CredentialFailureDetails {
     match reason {
@@ -297,7 +314,12 @@ fn describe_credential_failure(
     }
 }
 
-fn describe_missing_credential(server: &McpServerTarget) -> CredentialFailureDetails {
+pub(super) fn missing_credential_instruction_hint(server: &McpRemoteServerTarget) -> String {
+    let details = describe_missing_credential(server);
+    format_credential_hint(&details.base_message, server.setup_url())
+}
+
+fn describe_missing_credential(server: &McpRemoteServerTarget) -> CredentialFailureDetails {
     let is_oauth = matches!(
         server.auth_type(),
         McpAuthType::OauthUser | McpAuthType::OauthClientCredentials
@@ -365,7 +387,7 @@ fn describe_missing_credential(server: &McpServerTarget) -> CredentialFailureDet
 }
 
 fn describe_rejected_credential(
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
     status: StatusCode,
 ) -> CredentialFailureDetails {
     let status_code = status.as_u16();
@@ -496,7 +518,7 @@ fn build_upstream_credential_body(
     )
 }
 
-fn enabled_capabilities_map(server: &McpServerTarget) -> serde_json::Map<String, Value> {
+fn enabled_capabilities_map(server: &McpRemoteServerTarget) -> serde_json::Map<String, Value> {
     let mut capabilities = serde_json::Map::new();
     for cap in McpCapability::ALL {
         if !server.is_disabled(cap) {
@@ -506,56 +528,125 @@ fn enabled_capabilities_map(server: &McpServerTarget) -> serde_json::Map<String,
     capabilities
 }
 
-fn build_unauthenticated_discover_result(server: &McpServerTarget, instructions: &str) -> Value {
-    json!({
-        "resultType": "complete",
-        "supportedVersions": SUPPORTED_MCP_PROTOCOL_VERSIONS,
-        "capabilities": Value::Object(enabled_capabilities_map(server)),
-        "_meta": {
+pub(super) fn build_discover_result(
+    server_name: &str,
+    capabilities: serde_json::Map<String, Value>,
+    instructions: Option<&str>,
+) -> Value {
+    let mut result = serde_json::Map::new();
+    result.insert("resultType".into(), json!("complete"));
+    result.insert("ttlMs".into(), json!(0));
+    result.insert("cacheScope".into(), json!("private"));
+    result.insert(
+        "supportedVersions".into(),
+        json!(SUPPORTED_MCP_PROTOCOL_VERSIONS),
+    );
+    result.insert("capabilities".into(), Value::Object(capabilities));
+    result.insert(
+        "_meta".into(),
+        json!({
             "io.modelcontextprotocol/serverInfo": {
-                "name": server.name(),
+                "name": server_name,
                 "version": "1.0.0",
             },
-        },
-        "instructions": instructions,
-        "ttlMs": 0,
-        "cacheScope": "private",
-    })
+        }),
+    );
+    if let Some(instructions) = instructions {
+        result.insert(
+            "instructions".into(),
+            Value::String(instructions.to_owned()),
+        );
+    }
+    Value::Object(result)
 }
 
-fn build_unauthenticated_initialize_result(server: &McpServerTarget, instructions: &str) -> Value {
-    json!({
-        "protocolVersion": MCP_LEGACY_PROTOCOL_VERSION,
-        "capabilities": Value::Object(enabled_capabilities_map(server)),
-        "serverInfo": {
-            "name": server.name(),
+pub(super) fn build_initialize_result(
+    server_name: &str,
+    capabilities: serde_json::Map<String, Value>,
+    instructions: Option<&str>,
+) -> Value {
+    let mut result = serde_json::Map::new();
+    result.insert("protocolVersion".into(), json!(MCP_LEGACY_PROTOCOL_VERSION));
+    result.insert("capabilities".into(), Value::Object(capabilities));
+    result.insert(
+        "serverInfo".into(),
+        json!({
+            "name": server_name,
             "version": "1.0.0",
-        },
-        "instructions": instructions,
-    })
+        }),
+    );
+    if let Some(instructions) = instructions {
+        result.insert(
+            "instructions".into(),
+            Value::String(instructions.to_owned()),
+        );
+    }
+    Value::Object(result)
 }
 
-pub(super) fn tool_not_allowed_error_response(
+fn build_unauthenticated_discover_result(
+    server: &McpRemoteServerTarget,
+    instructions: &str,
+) -> Value {
+    build_discover_result(
+        server.name(),
+        enabled_capabilities_map(server),
+        Some(instructions),
+    )
+}
+
+fn build_unauthenticated_initialize_result(
+    server: &McpRemoteServerTarget,
+    instructions: &str,
+) -> Value {
+    build_initialize_result(
+        server.name(),
+        enabled_capabilities_map(server),
+        Some(instructions),
+    )
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ToolRejection {
+    NotAllowed,
+    NotFound,
+}
+
+pub(super) fn tool_rejection_error_response(
+    rejection: ToolRejection,
     server_name: &str,
     request_id: &Value,
     tool_name: &str,
     protocol_version: Option<&'static str>,
     correlation: &RequestCorrelation,
 ) -> (String, Response) {
-    let message = if tool_name.is_empty() {
-        "Tool call is not allowed by your MCP access policy".to_owned()
-    } else {
-        format!("Tool '{tool_name}' is not allowed by your MCP access policy")
+    let (code, message) = match rejection {
+        ToolRejection::NotAllowed => (
+            "mcp_tool_not_allowed",
+            if tool_name.is_empty() {
+                "Tool call is not allowed by your MCP access policy".to_owned()
+            } else {
+                format!("Tool '{tool_name}' is not allowed by your MCP access policy")
+            },
+        ),
+        ToolRejection::NotFound => (
+            "mcp_tool_not_found",
+            if tool_name.is_empty() {
+                format!("Tool is not available on virtual MCP server '{server_name}'")
+            } else {
+                format!("Tool '{tool_name}' is not available on virtual MCP server '{server_name}'")
+            },
+        ),
     };
     correlation
         .observation()
-        .record_error(ErrorOrigin::Client, "mcp_tool_not_allowed");
+        .record_error(ErrorOrigin::Client, code);
     let body = jsonrpc_error(
         request_id,
         JSONRPC_INVALID_PARAMS,
         &message,
         Some(json!({
-            "code": "mcp_tool_not_allowed",
+            "code": code,
             "server": server_name,
             "tool": tool_name,
         })),
@@ -570,5 +661,44 @@ fn format_credential_hint(base: &str, setup_url: Option<&str>) -> String {
     match setup_url {
         Some(url) => format!("{base}: {url}"),
         None => format!("{base}."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mcp_http_error_origin;
+    use crate::observability::ErrorOrigin;
+
+    #[test]
+    fn mcp_http_error_origin_splits_upstream_from_gateway_errors() {
+        for code in [
+            "upstream_timeout",
+            "upstream_transport_error",
+            "upstream_read_error",
+            "invalid_upstream_url",
+            "blocked_upstream_url",
+        ] {
+            assert_eq!(
+                mcp_http_error_origin(code),
+                ErrorOrigin::ProviderTransport,
+                "{code}"
+            );
+        }
+        for code in [
+            "upstream_redirect",
+            "upstream_error",
+            "invalid_upstream_response",
+            "upstream_response_too_large",
+            "upstream_protocol_error",
+        ] {
+            assert_eq!(mcp_http_error_origin(code), ErrorOrigin::Provider, "{code}");
+        }
+        assert_eq!(
+            mcp_http_error_origin("invalid_request"),
+            ErrorOrigin::Client
+        );
+        for code in ["capacity", "serialization_error", "unknown_internal_error"] {
+            assert_eq!(mcp_http_error_origin(code), ErrorOrigin::Gateway, "{code}");
+        }
     }
 }

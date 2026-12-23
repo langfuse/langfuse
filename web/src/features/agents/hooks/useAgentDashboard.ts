@@ -326,11 +326,11 @@ export function useAgentDashboard(
       config: RUN_SERIES_COLORS,
       line: traces.isSuccess
         ? {
-            label: "Named traces",
+            label: "Traces",
             color: TRACES_LINE_COLOR,
             data: (traces.data ?? []).map((row) => ({
               time_dimension: String(row.time_dimension),
-              dimension: "Named traces",
+              dimension: "Traces",
               metric: Number(row.uniq_traceId ?? 0),
             })),
           }

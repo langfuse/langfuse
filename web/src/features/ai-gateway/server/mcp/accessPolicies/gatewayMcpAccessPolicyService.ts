@@ -7,6 +7,7 @@ import {
   GATEWAY_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayAccessPolicies";
 import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
+import { parseStoredVirtualSources } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
 import {
   type GatewayPolicyBulkTarget,
@@ -97,19 +98,50 @@ export class GatewayMcpAccessPolicyService {
     const servers = await this.prisma.gatewayMcpServer.findMany({
       where: { organizationId: params.organizationId },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, authType: true, updatedAt: true },
+      select: {
+        id: true,
+        type: true,
+        name: true,
+        authType: true,
+        updatedAt: true,
+        virtualSources: true,
+      },
     });
+    const remoteNameById = new Map(
+      servers
+        .filter((server) => server.type === "REMOTE")
+        .map((server) => [server.id, server.name]),
+    );
     const cachedByServer = await Promise.all(
       servers.map((server) =>
-        this.toolCatalog.readCachedToolNames({
-          organizationId: params.organizationId,
-          userId: params.userId,
-          server,
-        }),
+        server.type === "VIRTUAL"
+          ? null
+          : this.toolCatalog.readCachedToolNames({
+              organizationId: params.organizationId,
+              userId: params.userId,
+              server,
+            }),
       ),
     );
     return {
       servers: servers.map((server, index) => {
+        if (server.type === "VIRTUAL") {
+          const virtualSources = parseStoredVirtualSources(
+            server.virtualSources,
+          ).flatMap(({ serverId, tools }) => {
+            const serverName = remoteNameById.get(serverId);
+            return serverName ? [{ serverName, tools }] : [];
+          });
+          return {
+            id: server.id,
+            name: server.name,
+            tools: [...new Set(virtualSources.flatMap(({ tools }) => tools))],
+            virtualSources,
+            toolsLoaded: true,
+            toolsUnavailable: false,
+            unavailableReason: null,
+          };
+        }
         const cached = cachedByServer[index] ?? null;
         return {
           id: server.id,

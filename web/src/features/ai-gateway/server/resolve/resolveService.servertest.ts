@@ -103,7 +103,7 @@ type ResolvePrismaOverrides = {
   apiKey?: unknown;
   roleAssignments?: unknown[];
   policies?: unknown[];
-  guardrails?: unknown[];
+  guardrails?: object[];
   guardrailConnections?: unknown[];
   groupMemberships?: unknown[];
   virtualModels?: unknown[];
@@ -149,7 +149,14 @@ function createResolvePrisma(overrides: ResolvePrismaOverrides = {}) {
       findFirst: () => Promise.resolve(apiKey === undefined ? row() : apiKey),
     },
     gatewayGuardrail: {
-      findMany: () => Promise.resolve([...(guardrails ?? [])]),
+      findMany: () =>
+        Promise.resolve(
+          (guardrails ?? []).map((guardrail) => ({
+            scope: "LAST_TURN",
+            targets: [],
+            ...guardrail,
+          })),
+        ),
     },
     gatewayPolicy: {
       findMany: () =>

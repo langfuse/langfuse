@@ -1,6 +1,6 @@
 /**
  * The ```ts recipes of the query-AST README, one `// #region <name>` each.
- * `tsc` checks that they compile; `query-ast-readme.test.ts` checks that each
+ * `tsc` checks that they compile; `query-ast-readme.unit.test.ts` checks that each
  * README block, after its `<!-- region: <name> -->` marker, is its region
  * verbatim. A recipe's free variables (`db`, `from`, `input`, …) are the
  * parameters of the function around its region. Never called at runtime.

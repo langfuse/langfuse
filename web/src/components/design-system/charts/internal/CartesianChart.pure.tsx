@@ -397,8 +397,8 @@ function CartesianChartContent({
       aria-label={ariaLabel}
       className={
         overflow === "hidden"
-          ? "block overflow-hidden"
-          : "block overflow-visible"
+          ? "block overflow-hidden select-none"
+          : "block overflow-visible select-none"
       }
     >
       <ChartGrid

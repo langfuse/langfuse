@@ -66,13 +66,13 @@ import {
   getCachedInputCost,
   getCachedInputMetric,
 } from "@langfuse/shared";
-import { formatIntervalSeconds } from "@/src/utils/dates";
 import { buildEventsTableTracePath } from "@/src/features/events/lib/eventsTablePaths";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createDurationTableColumn } from "@/src/components/design-system/table/columns/createDurationTableColumn";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
-import { createItemBadgeTableColumn } from "@/src/components/design-system/table/columns/createItemBadgeTableColumn";
+import { createLangfuseEntityBadgeTableColumn } from "@/src/components/design-system/table/columns/createLangfuseEntityBadgeTableColumn.pure";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
@@ -105,11 +105,10 @@ import {
 } from "@/src/components/table/hooks/usePaginationWindowPin";
 import {
   type TableDateRange,
-  TABLE_AGGREGATION_OPTIONS,
   rangeToString,
 } from "@/src/utils/date-range-utils";
 import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
-import { TimeRangePicker } from "@/src/components/date-picker";
+import { TableTimeRangePicker } from "@/src/components/table/TableTimeRangePicker";
 import { DataTableRefreshButton } from "@/src/components/table/DataTableRefreshButton";
 import { MobileFiltersSheet } from "@/src/features/events/components/MobileFiltersSheet";
 import { useIsMobile } from "@/src/hooks/use-mobile";
@@ -1513,7 +1512,7 @@ export default function ObservationsEventsTable({
       enableHiding: true,
       enableSorting,
     }),
-    createItemBadgeTableColumn<EventsTableRow>({
+    createLangfuseEntityBadgeTableColumn<EventsTableRow>({
       accessorKey: "type",
       header: getEventsColumnName("type"),
       size: 50,
@@ -1906,7 +1905,7 @@ export default function ObservationsEventsTable({
       size: 100,
       headerTooltip: {
         description: "Track changes via the version tag.",
-        href: "https://langfuse.com/docs/experimentation",
+        href: "https://langfuse.com/docs/observability/features/releases-and-versioning",
       },
       enableHiding: true,
       enableSorting,
@@ -2346,12 +2345,10 @@ export default function ObservationsEventsTable({
               headerControls={
                 showToolbar && (
                   <div className="flex min-w-0 flex-wrap items-center gap-1">
-                    <TimeRangePicker
+                    <TableTimeRangePicker
                       compact
                       timeRange={timeRange}
-                      onTimeRangeChange={setTimeRange}
-                      timeRangePresets={TABLE_AGGREGATION_OPTIONS}
-                      className="my-0"
+                      setTimeRange={setTimeRange}
                     />
                     <DataTableRefreshButton
                       compact

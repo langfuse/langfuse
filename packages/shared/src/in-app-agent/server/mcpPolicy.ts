@@ -97,10 +97,19 @@ export const IN_APP_AGENT_SANDBOX_TOOL_NAMES = new Set([
   "bash",
 ]);
 
-// Runtime-owned tools never suspend; documentation tools are approved by prefix.
+// Read-only tools of the Langfuse docs MCP server. Any other tool on the docs
+// server, such as submitFeedback or one added later, needs approval.
+const IN_APP_AGENT_AUTO_APPROVED_DOCS_TOOL_NAMES = [
+  "langfuseDocs_searchLangfuseDocs",
+  "langfuseDocs_getLangfuseDocsPage",
+  "langfuseDocs_getLangfuseOverview",
+] as const;
+
+// Runtime-owned tools and the read-only docs tools never suspend.
 const IN_APP_AGENT_LOCAL_AUTO_APPROVED_TOOL_NAMES = new Set<string>([
   ...IN_APP_AGENT_AUTO_APPROVED_EXTERNAL_TOOL_NAMES,
   ...IN_APP_AGENT_SANDBOX_TOOL_NAMES,
+  ...IN_APP_AGENT_AUTO_APPROVED_DOCS_TOOL_NAMES,
 ]);
 
 export function isMcpToolName(
@@ -361,10 +370,7 @@ export function getInAppAgentToolApprovalSource(params: {
     return "human";
   }
 
-  if (
-    params.toolName.startsWith("langfuseDocs_") ||
-    IN_APP_AGENT_LOCAL_AUTO_APPROVED_TOOL_NAMES.has(params.toolName)
-  ) {
+  if (IN_APP_AGENT_LOCAL_AUTO_APPROVED_TOOL_NAMES.has(params.toolName)) {
     return "auto";
   }
 

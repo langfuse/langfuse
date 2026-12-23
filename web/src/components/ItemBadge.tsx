@@ -1,110 +1,16 @@
 /* eslint-disable @repo/component-file-structure */
 import type React from "react";
-import {
-  CircleDot,
-  ClipboardPen,
-  Database,
-  Fan,
-  ListTree,
-  MoveHorizontal,
-  User,
-  FileText,
-  FlaskConical,
-  ListTodo,
-  WandSparkles,
-  TestTubeDiagonal,
-  Clock,
-  Bot,
-  Wrench,
-  Link,
-  Search,
-  Layers3,
-  ShieldCheck,
-  type IconSize,
-} from "@langfuse/icons";
+import { ListTree } from "@langfuse/icons";
 import { cva } from "class-variance-authority";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { type ObservationType } from "@langfuse/shared";
 import { cn } from "@/src/utils/tailwind";
+import {
+  iconMap,
+  iconVariants,
+  type LangfuseItemType,
+} from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 
-export type LangfuseItemType =
-  | ObservationType
-  | "TRACE"
-  | "SESSION"
-  | "USER"
-  | "QUEUE_ITEM"
-  | "DATASET"
-  | "DATASET_RUN"
-  | "DATASET_ITEM"
-  | "ANNOTATION_QUEUE"
-  | "PROMPT"
-  | "EVALUATOR"
-  | "RUNNING_EVALUATOR"
-  | "EXPERIMENT";
-
-const iconMap = {
-  TRACE: ListTree,
-  GENERATION: Fan,
-  EVENT: CircleDot,
-  SPAN: MoveHorizontal,
-  AGENT: Bot,
-  TOOL: Wrench,
-  CHAIN: Link,
-  RETRIEVER: Search,
-  EMBEDDING: Layers3,
-  GUARDRAIL: ShieldCheck,
-  SESSION: Clock,
-  USER: User,
-  QUEUE_ITEM: ClipboardPen,
-  DATASET: Database,
-  DATASET_RUN: FlaskConical,
-  DATASET_ITEM: TestTubeDiagonal,
-  ANNOTATION_QUEUE: ListTodo,
-  PROMPT: FileText,
-  RUNNING_EVALUATOR: Bot,
-  EVALUATOR: WandSparkles,
-  EXPERIMENT: FlaskConical,
-} as const;
-
-const iconVariants = cva("", {
-  variants: {
-    type: {
-      TRACE: "text-observation-trace-line",
-      GENERATION: "text-observation-generation-line",
-      EVENT: "text-observation-event-line",
-      SPAN: "text-observation-span-line",
-      AGENT: "text-observation-agent-line",
-      TOOL: "text-observation-tool-line",
-      CHAIN: "text-observation-chain-line",
-      RETRIEVER: "text-observation-retriever-line",
-      EMBEDDING: "text-observation-embedding-line",
-      GUARDRAIL: "text-observation-guardrail-line",
-      SESSION: "text-primary-accent",
-      USER: "text-primary-accent",
-      QUEUE_ITEM: "text-primary-accent",
-      DATASET: "text-primary-accent",
-      DATASET_RUN: "text-primary-accent",
-      DATASET_ITEM: "text-primary-accent",
-      ANNOTATION_QUEUE: "text-primary-accent",
-      PROMPT: "text-primary-accent",
-      EVALUATOR: "text-observation-evaluator-line",
-      RUNNING_EVALUATOR: "text-primary-accent",
-      EXPERIMENT: "text-primary-accent",
-    },
-  },
-});
-
-/** The type icon alone, no badge chrome. */
-export function ItemTypeIcon({
-  type,
-  size,
-}: {
-  type: LangfuseItemType;
-  size: IconSize;
-}) {
-  const Icon = iconMap[type];
-  return <Icon size={size} __rawClassName={iconVariants({ type })} />;
-}
+import { getLangfuseEntityTypeLabels } from "@/src/fns/getLangfuseEntityTypeLabels.pure";
 
 const tileVariants = cva("", {
   variants: {
@@ -137,7 +43,7 @@ const tileVariants = cva("", {
 /** The type icon on a filled square in the type's colour; anchors headers. */
 export function ItemTypeTile({ type }: { type: LangfuseItemType }) {
   const Icon = iconMap[type] || ListTree;
-  const { displayLabel } = getItemTypeLabels(type);
+  const { displayLabel } = getLangfuseEntityTypeLabels(type);
   return (
     <Tooltip label={displayLabel}>
       {({ getTriggerProps }) => (
@@ -162,62 +68,4 @@ export function renderFilterIcon(value: string): React.ReactNode {
   const Icon = iconMap[type];
   if (!Icon) return null;
   return <Icon size="base" __rawClassName={cn(iconVariants({ type }))} />;
-}
-
-/**
- * `"DATASET_RUN"` -> `{ label: "Dataset_run", displayLabel: "Dataset run" }`.
- * `label` titles the element, `displayLabel` is what the user reads.
- */
-function getItemTypeLabels(type: LangfuseItemType) {
-  const label =
-    String(type).charAt(0).toUpperCase() + String(type).slice(1).toLowerCase();
-  return { label, displayLabel: label.replace(/_/g, " ") };
-}
-
-/** Outline chip chrome for the type badge. */
-const itemBadgeClassName =
-  "inline-flex h-5.25 items-center gap-1.5 rounded-sm border border-border pr-1.5 pl-2 text-xs leading-none font-normal text-foreground-secondary transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2";
-
-export function ItemBadge({
-  type,
-  showLabel = false,
-  isSmall = false,
-}: {
-  type: LangfuseItemType;
-  showLabel?: boolean;
-  isSmall?: boolean;
-}) {
-  const Icon = iconMap[type] || ListTree;
-
-  const { label, displayLabel } = getItemTypeLabels(type);
-
-  return (
-    <div
-      title={label}
-      className={cn(
-        itemBadgeClassName,
-        "flex max-w-fit items-center gap-1 overflow-hidden whitespace-nowrap",
-        // Icon-only: square box, `max-w-none` so the width is not capped at the icon.
-        showLabel
-          ? "px-1"
-          : cn(
-              "max-w-none justify-center border-transparent p-0",
-              isSmall ? "size-4" : "size-6",
-            ),
-        isSmall && showLabel && "h-4",
-      )}
-    >
-      {!showLabel && (
-        <Icon
-          size={isSmall ? "sm" : "base"}
-          __rawClassName={iconVariants({ type })}
-        />
-      )}
-      {showLabel && (
-        <span className="truncate" title={displayLabel}>
-          {displayLabel}
-        </span>
-      )}
-    </div>
-  );
 }

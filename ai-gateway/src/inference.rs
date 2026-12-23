@@ -36,6 +36,7 @@ pub struct InferenceService {
     redis: Option<Arc<crate::redis_store::GatewayRedis>>,
     rate_limits: crate::rate_limits::RateLimits,
     spend_limits: crate::spend::SpendLimits,
+    mcp_protocol_cache: Option<Arc<crate::mcp::protocol_cache::McpProtocolCache>>,
     cpu: CpuWork,
 }
 
@@ -52,7 +53,6 @@ pub(crate) fn resolution_origin(error: &ResolutionError) -> (ErrorOrigin, &'stat
         R::ReasoningLevelNotAllowed => (ErrorOrigin::Client, "reasoning_level_not_allowed"),
         R::FastModeNotAllowed => (ErrorOrigin::Client, "fast_mode_not_allowed"),
         R::NoRoute => (ErrorOrigin::Client, "no_route"),
-        R::McpNotEnabled => (ErrorOrigin::Client, "mcp_not_enabled"),
         R::McpServerNotAllowed => (ErrorOrigin::Client, "mcp_server_not_allowed"),
         R::McpServerNotFound => (ErrorOrigin::Client, "mcp_server_not_found"),
         R::RateLimited(limit) => (ErrorOrigin::Client, rate_limited_reason(limit.kind())),
@@ -172,6 +172,27 @@ impl MemoryReservation {
         })
     }
 
+    /// Splits `bytes` already-held permits out into an independent reservation
+    /// so a blocking task can own them across cancellation and return them via
+    /// [`Self::absorb`].
+    pub(crate) fn split_off(&mut self, bytes: usize) -> Option<Self> {
+        let split = self.bytes.split(bytes)?;
+        Some(Self {
+            bytes: split,
+            overhead: 0,
+            budget: Arc::clone(&self.budget),
+        })
+    }
+
+    /// Transfers all already-held memory permits from `other` into `self`
+    /// without acquiring additional budget or double-counting.
+    pub(crate) fn absorb(&mut self, mut other: Self) {
+        let permits = other.bytes.num_permits();
+        if let Some(transferred) = other.bytes.split(permits) {
+            self.bytes.merge(transferred);
+        }
+    }
+
     fn try_acquire(&mut self, bytes: usize, phase: &'static str) -> Result<(), ResolutionError> {
         let reserved = u32::try_from(bytes)
             .ok()
@@ -246,6 +267,11 @@ impl InferenceService {
             telemetry: Some(telemetry),
             rate_limits: crate::rate_limits::RateLimits::new(redis.clone()),
             spend_limits: crate::spend::SpendLimits::new(redis.clone(), control_plane),
+            mcp_protocol_cache: redis.as_ref().map(|redis| {
+                Arc::new(crate::mcp::protocol_cache::McpProtocolCache::new(
+                    Arc::clone(redis),
+                ))
+            }),
             redis,
             cpu,
         })
@@ -292,6 +318,10 @@ impl InferenceService {
 
     pub fn telemetry(&self) -> Option<crate::telemetry::Telemetry> {
         self.telemetry.clone()
+    }
+
+    pub(crate) fn guardrails(&self) -> &crate::guardrails::Guardrails {
+        &self.guardrails
     }
 
     pub(crate) fn mcp_client(&self) -> &reqwest_middleware::ClientWithMiddleware {
@@ -367,6 +397,20 @@ impl InferenceService {
             .run(job, class, input_bytes, work)
             .await
             .ok_or(ResolutionError::Busy)
+    }
+
+    pub(crate) fn memory_budget(&self) -> Arc<Semaphore> {
+        Arc::clone(&self.memory_budget)
+    }
+
+    pub(crate) fn mcp_protocol_cache(
+        &self,
+    ) -> Option<&Arc<crate::mcp::protocol_cache::McpProtocolCache>> {
+        self.mcp_protocol_cache.as_ref()
+    }
+
+    pub(crate) fn cpu(&self) -> CpuWork {
+        self.cpu.clone()
     }
 
     pub(crate) fn max_request_bytes(&self) -> usize {
@@ -667,6 +711,7 @@ impl InferenceService {
             redis: None,
             rate_limits: crate::rate_limits::RateLimits::default(),
             spend_limits: crate::spend::SpendLimits::default(),
+            mcp_protocol_cache: None,
             cpu,
         }
     }

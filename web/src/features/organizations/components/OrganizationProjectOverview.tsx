@@ -25,7 +25,7 @@ import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { type Session } from "next-auth";
 import { V4MigrationProjectChip } from "@/src/features/v4-migration/V4MigrationProjectChip";
 import { api } from "@/src/utils/api";
-import { formatCompactRelativeTime } from "@/src/utils/dates";
+import { formatCompactRelativeTime } from "@/src/fns/formatting/formatCompactRelativeTime";
 import { useV4UpgradeUiEnabled } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { useAccountV4MigrationData } from "@/src/features/v4-migration/hooks/useV4MigrationData";
 import { getProjectMigrationReadiness } from "@/src/features/v4-migration/migrationData";
@@ -202,11 +202,9 @@ const OrganizationProjectTiles = ({
                 <div className="flex min-h-5 items-start justify-between gap-2">
                   <House size="base" color="muted" aria-hidden="true" />
                   {!project.deletedAt &&
-                    (migrationReadiness === "action-needed" ||
-                      migrationReadiness === "partner-managed") && (
+                    migrationReadiness === "action-needed" && (
                       <V4MigrationProjectChip
                         project={{ id: project.id, name: project.name }}
-                        readiness={migrationReadiness}
                       />
                     )}
                 </div>
@@ -470,6 +468,11 @@ export const OrganizationProjectOverview = () => {
       <ErrorPage
         title="Organization not found"
         message="This organization does not exist or you do not have access to it."
+        showSwitchAccount
+        additionalButton={{
+          label: "Go to home",
+          href: "/",
+        }}
       />
     );
   }

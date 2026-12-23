@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 "use client";
 
-import { useId, useMemo, useState, type PointerEvent } from "react";
+import { useId, useMemo, useRef, useState, type PointerEvent } from "react";
 import { scaleLinear, scalePoint, scaleUtc } from "d3-scale";
 import { area, line } from "d3-shape";
 
@@ -10,9 +10,22 @@ import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart.pure";
 import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine.pure";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
+import {
+  getValueDomain,
+  type ValueBounds,
+} from "@/src/components/design-system/charts/internal/fns/getValueDomain.pure";
+import { createLogYAxis } from "@/src/components/design-system/charts/internal/fns/createLogYAxis.pure";
 import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth.pure";
 import { ChartLegend } from "@/src/components/design-system/charts/internal/ChartLegend.pure";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip.pure";
+import { TimeRangeSelectionBand } from "@/src/components/design-system/charts/internal/TimeRangeSelectionBand.pure";
+import { TimeRangeSelectionTarget } from "@/src/components/design-system/charts/internal/TimeRangeSelectionTarget.pure";
+import type { TimeExtent } from "@/src/components/design-system/charts/internal/timeRangeSelectionMath.pure";
+import {
+  timeRangeSelectionPointerStyle,
+  useChartTimeRangeSelect,
+  type ChartTimeRangeSync,
+} from "@/src/components/design-system/charts/internal/useChartTimeRangeSelect.pure";
 
 type LineChartValues = {
   values: Record<string, number | null>;
@@ -73,6 +86,20 @@ type CommonLineChartProps = {
   legend?: LineChartLegend;
   /** compactYAxis shrinks the y-axis gutter to fit short tick labels. */
   compactYAxis?: boolean;
+  /** yBounds keeps the value axis inside these limits, so the padding around a flat series stops at them. */
+  yBounds?: ValueBounds;
+  /** `"linear"` is the ordinary axis. `"symlog"` compresses wide ranges. */
+  yScale?: "linear" | "symlog";
+  /**
+   * Commits a horizontal drag on a time-series plot. Charts without this
+   * prop do not select.
+   */
+  onTimeRangeSelect?: (range: { from: Date; to: Date }) => void;
+  /**
+   * In-progress window shared by charts that receive the same object, the
+   * same way `sync` shares the hover key.
+   */
+  timeRangeSync?: ChartTimeRangeSync;
 };
 
 type LineChartProps = CommonLineChartProps &
@@ -427,6 +454,8 @@ function LineChartContent(
     thresholds = [],
     ariaLabel = areaVariant ? "Area chart" : "Line chart",
     sync,
+    onTimeRangeSelect,
+    timeRangeSync,
     onActiveSeriesChange,
     width,
     height,
@@ -434,9 +463,23 @@ function LineChartContent(
     measuredPlot,
     maxYTicks,
     plotForTicks,
+    yBounds,
+    yScale: yScaleMode = "linear",
   } = props;
   const [hoveredIndex, setHoveredIndex] = useState<number>();
   const [hoveredSeriesId, setHoveredSeriesId] = useState<string>();
+  const hideTooltipRef = useRef<() => void>(() => {});
+  const timeRangeSelection = useChartTimeRangeSelect(
+    onTimeRangeSelect,
+    timeRangeSync,
+    () => {
+      hideTooltipRef.current();
+      setHoveredIndex(undefined);
+      setHoveredSeriesId(undefined);
+      onActiveSeriesChange(undefined);
+      sync?.onActiveKeyChange(undefined);
+    },
+  );
   const areaGradientId = useId();
   const showXAxisLabels =
     xAxis.type !== "category" || xAxis.labels !== "hidden";
@@ -465,7 +508,7 @@ function LineChartContent(
       return offsets;
     });
   }, [areaStacked, data, series]);
-  const yScale = useMemo(() => {
+  const { scale: yScale, ticks: yTicks } = useMemo(() => {
     const values = areaStacked
       ? stackedValues.flatMap((offsets) =>
           [...offsets.values()].flatMap(({ base, top }) => [base, top]),
@@ -479,27 +522,20 @@ function LineChartContent(
           }),
         );
     values.push(...thresholds.map((threshold) => threshold.value));
-    let min = Math.min(...values);
-    let max = Math.max(...values);
-    if (!Number.isFinite(min) || !Number.isFinite(max)) {
-      min = 0;
-      max = 1;
-    } else if (min === max) {
-      const padding = Math.max(Math.abs(min) * 0.1, 1);
-      min -= padding;
-      max += padding;
+    const options = { includeZero: areaVariant === true, bounds: yBounds };
+    const range = [
+      measuredPlot.top + plotHeight - yRangePadding,
+      measuredPlot.top + yRangePadding,
+    ];
+    if (yScaleMode === "symlog") {
+      const { scale, ticks } = createLogYAxis(values, maxYTicks, options);
+      return { scale: scale.range(range), ticks };
     }
-    if (areaVariant) {
-      min = Math.min(0, min);
-      max = Math.max(0, max);
-    } else if (min < 0) max = Math.max(0, max);
-    return scaleLinear()
-      .domain([min, max])
+    const scale = scaleLinear()
+      .domain(getValueDomain(values, options))
       .nice(maxYTicks)
-      .range([
-        measuredPlot.top + plotHeight - yRangePadding,
-        measuredPlot.top + yRangePadding,
-      ]);
+      .range(range);
+    return { scale, ticks: scale.ticks(maxYTicks) };
   }, [
     data,
     areaVariant,
@@ -510,10 +546,11 @@ function LineChartContent(
     plotHeight,
     series,
     thresholds,
+    yBounds,
+    yScaleMode,
     yRangePadding,
   ]);
 
-  const yTicks = yScale.ticks(maxYTicks);
   const tickPlot = plotForTicks(yTicks.map(valueFormatter));
   // The plot ends a dot's radius before the chart's right edge, so the last point's dot fits.
   const plotWidth = Math.max(0, tickPlot.width - MAX_VISIBLE_POINT_RADIUS);
@@ -543,6 +580,24 @@ function LineChartContent(
       .domain([new Date(min), new Date(max)])
       .range([LEFT_MARGIN, LEFT_MARGIN + plotWidth]);
   }, [LEFT_MARGIN, data, plotWidth]);
+  const hasTimeSpan =
+    xAxis.type === "time" &&
+    plotWidth > 0 &&
+    plotHeight > 0 &&
+    data.some(
+      (datum) => datum.x instanceof Date && Number.isFinite(datum.x.getTime()),
+    ) &&
+    timeScale.domain()[1]!.getTime() > timeScale.domain()[0]!.getTime();
+  const timeExtent: TimeExtent | null = hasTimeSpan
+    ? {
+        startMs: timeScale.domain()[0]!.getTime(),
+        endMs: timeScale.domain()[1]!.getTime(),
+        startX: timeScale.range()[0]!,
+        endX: timeScale.range()[1]!,
+      }
+    : null;
+  timeRangeSelection.extentRef.current = timeExtent;
+  const canSelectTime = timeExtent !== null && timeRangeSelection.armed;
   const getX = (datum: NormalizedDatum) =>
     datum.x instanceof Date
       ? timeScale(datum.x)
@@ -642,8 +697,14 @@ function LineChartContent(
             ),
           };
         });
-  const activeKey =
-    hoveredIndex === undefined ? sync?.activeKey : data[hoveredIndex]?.key;
+  const rangeSelectionActive =
+    timeRangeSelection.dragActiveRef.current ||
+    timeRangeSelection.selection !== null;
+  const activeKey = (() => {
+    if (rangeSelectionActive) return undefined;
+    if (hoveredIndex === undefined) return sync?.activeKey;
+    return data[hoveredIndex]?.key;
+  })();
   const activeDatum = data.find((datum) => datum.key === activeKey);
   const formatXAxisTick = (datum: NormalizedDatum) => {
     if (xAxis.type === "time" && datum.x instanceof Date) {
@@ -797,322 +858,357 @@ function LineChartContent(
 
   return (
     <ChartTooltip placementStrategy="chart-bottom">
-      {({ activeIndex, getReferenceProps }) => (
-        <CartesianChart
-          width={width}
-          height={height}
-          ariaLabel={ariaLabel}
-          plot={plot}
-          yTicks={yTicks}
-          y={yScale}
-          valueFormatter={valueFormatter}
-          categoryBoundaries={xAxis.type === "category"}
-          zeroY={
-            yScale.domain()[1] >= 0 &&
-            data.some((datum) =>
-              series.some((item) => (datum.values[item.id] ?? 0) < 0),
-            )
-              ? yScale(0)
-              : undefined
-          }
-          activeX={activeXAxisTick}
-          activeLine="children"
-          xAxis={
-            showXAxisLabels
-              ? {
-                  ticks: xTicks,
-                  showCategoryTicks: xAxis.type === "category",
-                }
-              : undefined
-          }
-        >
-          {thresholds.map((threshold, index) => {
-            const y = yScale(threshold.value);
-            const regions = getThresholdRegions(
-              threshold,
-              y,
-              TOP_MARGIN,
-              plotHeight,
-            );
-            return (
-              <g key={`${threshold.value}-${index}`}>
-                {regions.map(([regionY, regionHeight], regionIndex) => (
-                  <rect
-                    key={regionIndex}
-                    x={LEFT_MARGIN}
-                    y={regionY}
-                    width={plotWidth}
-                    height={Math.max(0, regionHeight)}
-                    fill={threshold.fillColor ?? threshold.color}
-                    opacity={0.14}
-                  />
-                ))}
-                <line
-                  x1={LEFT_MARGIN}
-                  x2={LEFT_MARGIN + plotWidth}
-                  y1={y}
-                  y2={y}
-                  stroke={threshold.color}
-                  strokeWidth={1.5}
-                  strokeDasharray={
-                    threshold.lineStyle === "dashed" ? "4 4" : undefined
+      {({ activeIndex, getReferenceProps, hideTooltip }) => {
+        hideTooltipRef.current = hideTooltip;
+        const plotRect = {
+          left: LEFT_MARGIN,
+          top: TOP_MARGIN,
+          width: plotWidth,
+          height: plotHeight,
+        };
+        return (
+          <CartesianChart
+            width={width}
+            height={height}
+            ariaLabel={ariaLabel}
+            plot={plot}
+            yTicks={yTicks}
+            y={yScale}
+            valueFormatter={valueFormatter}
+            categoryBoundaries={xAxis.type === "category"}
+            zeroY={
+              yScale.domain()[1] >= 0 &&
+              data.some((datum) =>
+                series.some((item) => (datum.values[item.id] ?? 0) < 0),
+              )
+                ? yScale(0)
+                : undefined
+            }
+            activeX={activeXAxisTick}
+            activeLine="children"
+            xAxis={
+              showXAxisLabels
+                ? {
+                    ticks: xTicks,
+                    showCategoryTicks: xAxis.type === "category",
                   }
-                />
-                {threshold.label ? (
-                  <text
-                    x={LEFT_MARGIN + plotWidth - 4}
-                    y={y - 4}
-                    textAnchor="end"
-                    fill={threshold.color}
-                    fontSize={11}
-                  >
-                    {threshold.label}
-                  </text>
-                ) : null}
-              </g>
-            );
-          })}
+                : undefined
+            }
+          >
+            {canSelectTime ? (
+              <TimeRangeSelectionTarget
+                plot={plotRect}
+                onPointerDown={timeRangeSelection.onPointerDown}
+              />
+            ) : null}
+            {thresholds.map((threshold, index) => {
+              const y = yScale(threshold.value);
+              const regions = getThresholdRegions(
+                threshold,
+                y,
+                TOP_MARGIN,
+                plotHeight,
+              );
+              return (
+                <g key={`${threshold.value}-${index}`}>
+                  {regions.map(([regionY, regionHeight], regionIndex) => (
+                    <rect
+                      key={regionIndex}
+                      x={LEFT_MARGIN}
+                      y={regionY}
+                      width={plotWidth}
+                      height={Math.max(0, regionHeight)}
+                      fill={threshold.fillColor ?? threshold.color}
+                      opacity={0.14}
+                    />
+                  ))}
+                  <line
+                    x1={LEFT_MARGIN}
+                    x2={LEFT_MARGIN + plotWidth}
+                    y1={y}
+                    y2={y}
+                    stroke={threshold.color}
+                    strokeWidth={1.5}
+                    strokeDasharray={
+                      threshold.lineStyle === "dashed" ? "4 4" : undefined
+                    }
+                  />
+                  {threshold.label ? (
+                    <text
+                      x={LEFT_MARGIN + plotWidth - 4}
+                      y={y - 4}
+                      textAnchor="end"
+                      fill={threshold.color}
+                      fontSize={11}
+                    >
+                      {threshold.label}
+                    </text>
+                  ) : null}
+                </g>
+              );
+            })}
 
-          {areaVariant ? null : activeLine}
+            {areaVariant ? null : activeLine}
 
-          {seriesLayers.map(
-            (
-              { item, path, fillPath, runs, dimmed, emphasized },
-              seriesIndex,
-            ) => (
+            {seriesLayers.map(
+              (
+                { item, path, fillPath, runs, dimmed, emphasized },
+                seriesIndex,
+              ) => (
+                <g
+                  key={item.id}
+                  className="transition-opacity"
+                  style={{ transitionDuration: CHART_TRANSITION_DURATION }}
+                  opacity={areaVariant || !dimmed ? 1 : 0.2}
+                >
+                  {areaVariant ? (
+                    <>
+                      <defs>
+                        <clipPath id={`${areaGradientId}-clip-${seriesIndex}`}>
+                          {runs.map(([start, end]) => (
+                            <rect
+                              key={start}
+                              x={start}
+                              y={0}
+                              width={end - start}
+                              height={height}
+                            />
+                          ))}
+                        </clipPath>
+                        <linearGradient
+                          id={`${areaGradientId}-${seriesIndex}`}
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop
+                            offset="0"
+                            stopColor={`color-mix(in srgb, ${item.fillColor ?? item.color} ${dimmed ? 15 : 75}%, hsl(var(--background)))`}
+                          />
+                          <stop
+                            offset="1"
+                            stopColor={`color-mix(in srgb, ${item.fillColor ?? item.color} ${dimmed ? 5 : 25}%, hsl(var(--background)))`}
+                          />
+                        </linearGradient>
+                      </defs>
+                      <path
+                        d={fillPath ?? undefined}
+                        fill={`url(#${areaGradientId}-${seriesIndex})`}
+                        pointerEvents="none"
+                      />
+                    </>
+                  ) : null}
+                  <path
+                    d={path ?? undefined}
+                    fill="none"
+                    stroke={item.color}
+                    strokeOpacity={areaVariant && dimmed ? 0.2 : undefined}
+                    strokeWidth={emphasized ? 3 : 2}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    clipPath={
+                      areaVariant
+                        ? `url(#${areaGradientId}-clip-${seriesIndex})`
+                        : undefined
+                    }
+                  />
+                </g>
+              ),
+            )}
+
+            {/* Area fills would cover the line, so it sits above them and below the dots. */}
+            {areaVariant ? activeLine : null}
+
+            {seriesLayers.map(({ item, seriesData, dimmed }) => (
               <g
                 key={item.id}
                 className="transition-opacity"
                 style={{ transitionDuration: CHART_TRANSITION_DURATION }}
                 opacity={areaVariant || !dimmed ? 1 : 0.2}
               >
-                {areaVariant ? (
-                  <>
-                    <defs>
-                      <clipPath id={`${areaGradientId}-clip-${seriesIndex}`}>
-                        {runs.map(([start, end]) => (
-                          <rect
-                            key={start}
-                            x={start}
-                            y={0}
-                            width={end - start}
-                            height={height}
-                          />
-                        ))}
-                      </clipPath>
-                      <linearGradient
-                        id={`${areaGradientId}-${seriesIndex}`}
-                        x1="0"
-                        y1="0"
-                        x2="0"
-                        y2="1"
-                      >
-                        <stop
-                          offset="0"
-                          stopColor={`color-mix(in srgb, ${item.fillColor ?? item.color} ${dimmed ? 15 : 75}%, hsl(var(--background)))`}
-                        />
-                        <stop
-                          offset="1"
-                          stopColor={`color-mix(in srgb, ${item.fillColor ?? item.color} ${dimmed ? 5 : 25}%, hsl(var(--background)))`}
-                        />
-                      </linearGradient>
-                    </defs>
-                    <path
-                      d={fillPath ?? undefined}
-                      fill={`url(#${areaGradientId}-${seriesIndex})`}
-                      pointerEvents="none"
-                    />
-                  </>
-                ) : null}
-                <path
-                  d={path ?? undefined}
-                  fill="none"
-                  stroke={item.color}
-                  strokeOpacity={areaVariant && dimmed ? 0.2 : undefined}
-                  strokeWidth={emphasized ? 3 : 2}
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                  clipPath={
-                    areaVariant
-                      ? `url(#${areaGradientId}-clip-${seriesIndex})`
-                      : undefined
-                  }
-                />
-              </g>
-            ),
-          )}
-
-          {/* Area fills would cover the line, so it sits above them and below the dots. */}
-          {areaVariant ? activeLine : null}
-
-          {seriesLayers.map(({ item, seriesData, dimmed }) => (
-            <g
-              key={item.id}
-              className="transition-opacity"
-              style={{ transitionDuration: CHART_TRANSITION_DURATION }}
-              opacity={areaVariant || !dimmed ? 1 : 0.2}
-            >
-              {seriesData.map((datum, index) => {
-                const value = datum.values.__current;
-                if (typeof value !== "number") return null;
-                const previous = seriesData[index - 1]?.values.__current;
-                const next = seriesData[index + 1]?.values.__current;
-                const isolated = previous == null && next == null;
-                const active = activeIndex === index;
-                const activeForSeries =
-                  active &&
-                  (activeSeriesId === undefined || activeSeriesId === item.id);
-                if (!showDataPointDots && !isolated && !activeForSeries)
-                  return null;
-                return (
-                  <circle
-                    key={datum.key}
-                    data-active-data-point={activeForSeries ? "" : undefined}
-                    cx={getX(datum)}
-                    cy={yScale(value)}
-                    r={activeForSeries ? 4 : 3}
-                    fill={item.color}
-                    pointerEvents="none"
-                  />
-                );
-              })}
-            </g>
-          ))}
-
-          {data.map((datum, index) => {
-            const currentX = getX(datum);
-            const left =
-              index === 0
-                ? LEFT_MARGIN
-                : (getX(data[index - 1] ?? datum) + currentX) / 2;
-            const right =
-              index === data.length - 1
-                ? LEFT_MARGIN + plotWidth
-                : (currentX + getX(data[index + 1] ?? datum)) / 2;
-            const values = series
-              .flatMap((item) => {
-                const value = datum.values[item.id];
-                return typeof value === "number" ? [{ item, value }] : [];
-              })
-              .sort((left, right) => right.value - left.value);
-            const first = values[0];
-            const heading = formatXTooltip(datum);
-            const swatchColor = (item: LineChartSeries) =>
-              areaVariant ? (item.fillColor ?? item.color) : item.color;
-            const tooltipItems = values.map(({ item, value }) => ({
-              id: item.id,
-              label: item.label,
-              value: valueFormatter(value),
-              color: hasDistinctColors ? swatchColor(item) : undefined,
-            }));
-            const referenceProps = getReferenceProps(
-              first
-                ? {
-                    type: "items",
-                    index,
-                    heading,
-                    anchor:
-                      values.length === 1
-                        ? {
-                            type: "point" as const,
-                            x: currentX,
-                            y: yScale(
-                              stackedValues[index]?.get(first.item.id)?.top ??
-                                first.value,
-                            ),
-                          }
-                        : { type: "chart-column" as const, x: currentX },
-                    emphasizedItemId:
-                      series.find((item) => item.emphasis === "emphasized")
-                        ?.id ??
-                      (!hasConfiguredEmphasis ? hoveredSeriesId : undefined),
-                    items: tooltipItems,
-                  }
-                : {
-                    type: "empty",
-                    index,
-                    heading,
-                    anchor: {
-                      type: "chart-column",
-                      x: currentX,
-                    },
-                  },
-            );
-            return (
-              <g key={datum.key}>
-                <rect
-                  x={left}
-                  y={TOP_MARGIN}
-                  width={Math.max(1, right - left)}
-                  height={plotHeight}
-                  fill="transparent"
-                  {...referenceProps}
-                  onPointerEnter={(event) => {
-                    setHoveredIndex(index);
-                    sync?.onActiveKeyChange(datum.key);
-                    referenceProps.onPointerEnter(event);
-                    if (!areaVariant) findNearestSeries(event, index);
-                  }}
-                  onPointerMove={(event) => {
-                    setHoveredIndex(index);
-                    sync?.onActiveKeyChange(datum.key);
-                    referenceProps.onPointerMove(event);
-                    if (!areaVariant) findNearestSeries(event, index);
-                  }}
-                  onPointerLeave={() => {
-                    setHoveredIndex(undefined);
-                    setHoveredSeriesId(undefined);
-                    onActiveSeriesChange(undefined);
-                    sync?.onActiveKeyChange(undefined);
-                    referenceProps.onPointerLeave();
-                  }}
-                />
-                {values.map(({ item, value }) => {
-                  const pointY = yScale(
-                    stackedValues[index]?.get(item.id)?.top ?? value,
-                  );
-                  const focusReferenceProps = getReferenceProps({
-                    type: "items",
-                    index,
-                    heading,
-                    anchor: { type: "point", x: currentX, y: pointY },
-                    emphasizedItemId: item.id,
-                    items: tooltipItems,
-                  });
+                {seriesData.map((datum, index) => {
+                  const value = datum.values.__current;
+                  if (typeof value !== "number") return null;
+                  const previous = seriesData[index - 1]?.values.__current;
+                  const next = seriesData[index + 1]?.values.__current;
+                  const isolated = previous == null && next == null;
+                  const active = activeIndex === index;
+                  const activeForSeries =
+                    active &&
+                    (activeSeriesId === undefined ||
+                      activeSeriesId === item.id);
+                  if (!showDataPointDots && !isolated && !activeForSeries)
+                    return null;
                   return (
                     <circle
-                      key={item.id}
-                      cx={currentX}
-                      cy={pointY}
-                      r={6}
-                      fill="transparent"
+                      key={datum.key}
+                      data-active-data-point={activeForSeries ? "" : undefined}
+                      cx={getX(datum)}
+                      cy={yScale(value)}
+                      r={activeForSeries ? 4 : 3}
+                      fill={item.color}
                       pointerEvents="none"
-                      tabIndex={0}
-                      role="graphics-symbol"
-                      aria-label={`${heading}: ${item.label} ${valueFormatter(value)}`}
-                      {...focusReferenceProps}
-                      onFocus={(event) => {
-                        setHoveredIndex(index);
-                        setHoveredSeriesId(item.id);
-                        if (!hasConfiguredEmphasis)
-                          onActiveSeriesChange(item.id);
-                        focusReferenceProps.onFocus(event);
-                      }}
-                      onBlur={() => {
-                        setHoveredIndex(undefined);
-                        setHoveredSeriesId(undefined);
-                        if (!hasConfiguredEmphasis)
-                          onActiveSeriesChange(undefined);
-                        focusReferenceProps.onBlur();
-                      }}
                     />
                   );
                 })}
               </g>
-            );
-          })}
-        </CartesianChart>
-      )}
+            ))}
+
+            {data.map((datum, index) => {
+              const currentX = getX(datum);
+              const left =
+                index === 0
+                  ? LEFT_MARGIN
+                  : (getX(data[index - 1] ?? datum) + currentX) / 2;
+              const right =
+                index === data.length - 1
+                  ? LEFT_MARGIN + plotWidth
+                  : (currentX + getX(data[index + 1] ?? datum)) / 2;
+              const values = series
+                .flatMap((item) => {
+                  const value = datum.values[item.id];
+                  return typeof value === "number" ? [{ item, value }] : [];
+                })
+                .sort((left, right) => right.value - left.value);
+              const first = values[0];
+              const heading = formatXTooltip(datum);
+              const swatchColor = (item: LineChartSeries) =>
+                areaVariant ? (item.fillColor ?? item.color) : item.color;
+              const tooltipItems = values.map(({ item, value }) => ({
+                id: item.id,
+                label: item.label,
+                value: valueFormatter(value),
+                color: hasDistinctColors ? swatchColor(item) : undefined,
+              }));
+              const referenceProps = getReferenceProps(
+                first
+                  ? {
+                      type: "items",
+                      index,
+                      heading,
+                      anchor:
+                        values.length === 1
+                          ? {
+                              type: "point" as const,
+                              x: currentX,
+                              y: yScale(
+                                stackedValues[index]?.get(first.item.id)?.top ??
+                                  first.value,
+                              ),
+                            }
+                          : { type: "chart-column" as const, x: currentX },
+                      emphasizedItemId:
+                        series.find((item) => item.emphasis === "emphasized")
+                          ?.id ??
+                        (!hasConfiguredEmphasis ? hoveredSeriesId : undefined),
+                      items: tooltipItems,
+                    }
+                  : {
+                      type: "empty",
+                      index,
+                      heading,
+                      anchor: {
+                        type: "chart-column",
+                        x: currentX,
+                      },
+                    },
+              );
+              return (
+                <g key={datum.key}>
+                  <rect
+                    x={left}
+                    y={TOP_MARGIN}
+                    width={Math.max(1, right - left)}
+                    height={plotHeight}
+                    fill="transparent"
+                    className={canSelectTime ? "cursor-crosshair" : undefined}
+                    style={
+                      canSelectTime ? timeRangeSelectionPointerStyle : undefined
+                    }
+                    {...referenceProps}
+                    onPointerDown={
+                      canSelectTime
+                        ? timeRangeSelection.onPointerDown
+                        : undefined
+                    }
+                    onPointerEnter={(event) => {
+                      if (rangeSelectionActive) return;
+                      setHoveredIndex(index);
+                      sync?.onActiveKeyChange(datum.key);
+                      referenceProps.onPointerEnter(event);
+                      if (!areaVariant) findNearestSeries(event, index);
+                    }}
+                    onPointerMove={(event) => {
+                      if (rangeSelectionActive) return;
+                      setHoveredIndex(index);
+                      sync?.onActiveKeyChange(datum.key);
+                      referenceProps.onPointerMove(event);
+                      if (!areaVariant) findNearestSeries(event, index);
+                    }}
+                    onPointerLeave={() => {
+                      if (timeRangeSelection.dragActiveRef.current) return;
+                      setHoveredIndex(undefined);
+                      setHoveredSeriesId(undefined);
+                      onActiveSeriesChange(undefined);
+                      sync?.onActiveKeyChange(undefined);
+                      referenceProps.onPointerLeave();
+                    }}
+                  />
+                  {values.map(({ item, value }) => {
+                    const pointY = yScale(
+                      stackedValues[index]?.get(item.id)?.top ?? value,
+                    );
+                    const focusReferenceProps = getReferenceProps({
+                      type: "items",
+                      index,
+                      heading,
+                      anchor: { type: "point", x: currentX, y: pointY },
+                      emphasizedItemId: item.id,
+                      items: tooltipItems,
+                    });
+                    return (
+                      <circle
+                        key={item.id}
+                        cx={currentX}
+                        cy={pointY}
+                        r={6}
+                        fill="transparent"
+                        pointerEvents="none"
+                        tabIndex={0}
+                        role="graphics-symbol"
+                        aria-label={`${heading}: ${item.label} ${valueFormatter(value)}`}
+                        {...focusReferenceProps}
+                        onFocus={(event) => {
+                          setHoveredIndex(index);
+                          setHoveredSeriesId(item.id);
+                          if (!hasConfiguredEmphasis)
+                            onActiveSeriesChange(item.id);
+                          focusReferenceProps.onFocus(event);
+                        }}
+                        onBlur={() => {
+                          setHoveredIndex(undefined);
+                          setHoveredSeriesId(undefined);
+                          if (!hasConfiguredEmphasis)
+                            onActiveSeriesChange(undefined);
+                          focusReferenceProps.onBlur();
+                        }}
+                      />
+                    );
+                  })}
+                </g>
+              );
+            })}
+            {timeExtent && timeRangeSelection.selection ? (
+              <TimeRangeSelectionBand
+                selection={timeRangeSelection.selection}
+                extent={timeExtent}
+                plot={plotRect}
+              />
+            ) : null}
+          </CartesianChart>
+        );
+      }}
     </ChartTooltip>
   );
 }
