@@ -283,7 +283,7 @@ the same PR.
    - Use `{CLICKHOUSE_CLUSTER_CLAUSE}` for every cluster-aware DDL clause.
    - Use `{CLICKHOUSE_REPLICATION_PREFIX}` only on table engines that should
      be replicated in clustered mode and plain in unclustered mode.
-   - Put literal `SETTINGS alter_sync = 2` on new column and index metadata ALTERs for tables that can be replicated. Unclustered deployments can use replicated tables too. Reserve mode-specific placeholders for SQL that actually differs between modes.
+   - Put `SETTINGS alter_sync = {CLICKHOUSE_REPLICA_SYNC}` on new column and index metadata ALTERs for tables that can be replicated, and `mutations_sync = {CLICKHOUSE_REPLICA_SYNC}` when a later step needs a mutation to finish. It renders `2` by default, or `3` (wait for active replicas only) with `CLICKHOUSE_MIGRATION_REPLICA_SYNC=3`. From migration 0064 on, the renderer rejects a literal `2` or `3`. Do not copy the literal `alter_sync = 2` from older migrations.
    - Run `src/server/clickhouse/prepareMigrations.test.ts`; it validates both
      rendered modes and protects the historical migration output.
    - Redefining views or materialized views follows strict patterns (no

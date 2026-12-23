@@ -109,13 +109,17 @@ describe("matchesGatewayPatterns", () => {
       itemPlural: "tools",
       itemSingular: "tool",
       sourceSingular: "server",
+      ...options,
     };
     const describeToolPattern = (pattern: string) =>
       describeGatewayPattern(pattern, nouns);
-    expect([include, exclude, "*search*"].map(describeToolPattern)).toEqual([
+    expect(
+      [include, exclude, "*search*", "-search*"].map(describeToolPattern),
+    ).toEqual([
       'Include tools whose tool name contains "search"',
       'Exclude tools whose tool name contains "search"',
-      'Include tools whose server or tool name contains "search"',
+      'Include tools whose tool name contains "search"',
+      "Exclude tools matching search* from any server",
     ]);
 
     const suggest = (

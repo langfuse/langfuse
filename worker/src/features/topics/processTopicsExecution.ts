@@ -1936,15 +1936,16 @@ async function refitCohort({
 
 /**
  * The map a refit continues, so its topics keep their IDs and names: the rule's
- * published map of the facet. Another rule's map and another facet version are not continued.
+ * published map of the facet. Another rule's map, facet version or embedding model and size are not continued.
  */
 async function continuedMap(
   projectId: string,
   ruleId: string,
   facet: TopicFacetVersion,
+  embeddingConfig: TopicEmbeddingConfig,
 ): Promise<TopicRun | null> {
   const own = await getTopicRuleMap(projectId, ruleId, facet.facetId);
-  return own?.facetVersion === facet.version ? own : null;
+  return own && compatibleMap(embeddingConfig, facet, own) ? own : null;
 }
 
 /**
@@ -2046,7 +2047,12 @@ export async function processTopicRuleRefit({
           embeddingConfig,
           scheduled: topicTimeRangeSchema.parse(run.config.timeRange),
         });
-        const previous = await continuedMap(projectId, ruleId, facet);
+        const previous = await continuedMap(
+          projectId,
+          ruleId,
+          facet,
+          embeddingConfig,
+        );
         countSummaries(progress, summaries);
         progress.counts.requested = summaries.length;
         await clusterFacet(

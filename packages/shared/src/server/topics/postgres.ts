@@ -14,6 +14,7 @@ import {
   topicRuleSettingsSchema,
   topicTimeRangeSchema,
   sameTopicGeometry,
+  type OrganizationTopicsSettings,
   type TopicFacet,
   type TopicFacetOutputDefinition,
   type TopicFacetOutputConfig,
@@ -35,6 +36,7 @@ import { liveOpenRunWhere } from "./open-runs";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { EvalTargetObject } from "../../features/evals/types";
 import { topicRuleWhere } from "./processing-gate";
+import { getProjectTopicsPolicy } from "./organization-settings";
 import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
 import { recordIncrement } from "../instrumentation";
@@ -585,6 +587,23 @@ export async function getTopicRule(
   return row ? topicRule(row) : null;
 }
 
+/** A stored rate above the cap stays valid, so other edits of the map still save. */
+export function validateTopicRuleSampling(
+  policy: Pick<OrganizationTopicsSettings, "maxSamplingRate">,
+  sampling: number | undefined,
+  storedSampling?: number,
+) {
+  if (
+    sampling !== undefined &&
+    sampling !== storedSampling &&
+    policy.maxSamplingRate !== null &&
+    sampling > policy.maxSamplingRate
+  )
+    throw new InvalidRequestError(
+      `Your organization limits live map sampling to ${Math.round(policy.maxSamplingRate * 100)}%.`,
+    );
+}
+
 /**
  * A project has at most TOPICS_MAX_RULES Topics rules. Postgres has no
  * constraint for this, so writers hold this per-project lock while they count
@@ -662,13 +681,23 @@ export async function writeTopicRule(
     );
   const ruleId = existing?.id;
   const name = input.name?.trim() || existing?.name || DEFAULT_TOPIC_RULE_NAME;
-  // A write without sampling or a filter keeps the rule's stored rate and filter.
+  // Setup does not send sampling. New rules default to the organization's
+  // maximum; existing rates remain stored and are capped at dispatch.
+  const policy = await getProjectTopicsPolicy(input.projectId, tx);
   const config = topicRuleSettingsSchema.parse({
     ...input,
     sampling:
-      input.sampling ?? (existing ? Number(existing.sampling) : undefined),
+      input.sampling ??
+      (existing
+        ? Number(existing.sampling)
+        : (policy.maxSamplingRate ?? undefined)),
     filter: input.filter ?? existing?.filter ?? [],
   });
+  validateTopicRuleSampling(
+    policy,
+    input.sampling,
+    existing && Number(existing.sampling),
+  );
   const data = {
     name,
     filter: JSON.parse(JSON.stringify(config.filter)) as Prisma.InputJsonValue,

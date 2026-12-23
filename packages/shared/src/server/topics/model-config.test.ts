@@ -410,7 +410,7 @@ describe("getEnabledTopicsModels", () => {
     };
     const row = {
       projectId: "complete",
-      project: { orgId: "organization" },
+      project: { orgId: "organization", organization: { topicConfig: null } },
       enabled: true,
       summaryLlmApiKey: { provider: "openai" },
       summaryModel: "gpt-6-luna",
@@ -505,7 +505,7 @@ describe("checkUnsetTopicModelParams", () => {
     mocks.configs.mockResolvedValue([
       {
         projectId: "project",
-        project: { orgId: "organization" },
+        project: { orgId: "organization", organization: { topicConfig: null } },
         enabled: true,
         summaryLlmApiKey: { provider: "mistral" },
         summaryModel: "mistral-large-latest",

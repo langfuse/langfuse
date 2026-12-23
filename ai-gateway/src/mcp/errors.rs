@@ -26,7 +26,7 @@ use super::protocol::{
 };
 
 const MCP_WWW_AUTHENTICATE_BEARER: &str = r#"Bearer realm="langfuse-ai-gateway""#;
-const JSONRPC_INTERNAL_ERROR: i64 = -32603;
+pub(super) const JSONRPC_INTERNAL_ERROR: i64 = -32603;
 
 #[derive(Clone, Copy)]
 pub(super) enum CredentialErrorReason {
