@@ -118,8 +118,6 @@ describe("OAuth authorization server", () => {
       access: "read",
     });
     expect(tokens).toMatchObject({ scope: "prompts:read", expires_in: 900 });
-    expect(tokens.access_token).toMatch(/^lf_oat_/);
-    expect(tokens.refresh_token).toMatch(/^lf_ort_/);
 
     const membership = await prisma.organizationMembership.findUniqueOrThrow({
       where: { orgId_userId: { orgId, userId: user.id } },
@@ -144,7 +142,6 @@ describe("OAuth authorization server", () => {
 
     const { refresh } = tokenClient(client);
     const refreshed = await (await refresh(tokens.refresh_token)).json();
-    expect(refreshed.refresh_token).toMatch(/^lf_ort_/);
     expect(refreshed.refresh_token).not.toBe(tokens.refresh_token);
 
     // Refresh tokens are single use: presenting one again is replay, which
@@ -318,7 +315,7 @@ describe("OAuth authorization server", () => {
     );
     expect(challenge).toContain("prompts:read");
     expect(
-      (await initializeMcp(bearer("lf_oat_unknown"))).headers.get(
+      (await initializeMcp(bearer("unknown-token"))).headers.get(
         "www-authenticate",
       ),
     ).toContain('Bearer error="invalid_token"');

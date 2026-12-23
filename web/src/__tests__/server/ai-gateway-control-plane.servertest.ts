@@ -5445,7 +5445,7 @@ describe("AI gateway control plane", () => {
         name: "Gateway tool",
       },
     });
-    const accessToken = `lf_oat_${randomUUID()}`;
+    const accessToken = randomUUID();
     await prisma.oAuthGrant.create({
       data: {
         id: randomUUID(),

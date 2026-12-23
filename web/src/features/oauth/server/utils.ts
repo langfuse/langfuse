@@ -1,3 +1,4 @@
+import { publicKeyPrefix, secretKeyPrefix } from "@langfuse/shared";
 import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { env } from "@/src/env.mjs";
@@ -23,7 +24,9 @@ export function hashOAuthCredential(value: string): string {
 }
 
 export function isOAuthAccessToken(token: string): boolean {
-  return token.startsWith(ACCESS_TOKEN_PREFIX);
+  return (
+    !token.startsWith(publicKeyPrefix) && !token.startsWith(secretKeyPrefix)
+  );
 }
 
 /** presentsOAuthAccessToken tells whether an Authorization header carries an OAuth access token, so errors can answer in OAuth terms. */
