@@ -47,6 +47,7 @@ function mountAtOAuthPath(
 /** Serves the OAuth 2.1 authorization server under /api/oauth, and its metadata at the well-known URLs that rewrite here. */
 export default oauthApiRoute(async (req, res) => {
   if ((req.url ?? "").length > MAX_URL_LENGTH) {
+    res.setHeader("Cache-Control", "no-store");
     res.status(414).json({ error: "uri_too_long" });
     return;
   }
