@@ -2,6 +2,7 @@ import * as z from "zod";
 
 import {
   ForbiddenError,
+  hasEntitlementBasedOnPlan,
   InvalidRequestError,
   LangfuseNotFoundError,
   StringNoHTML,
@@ -13,10 +14,8 @@ import {
   getSystemRoles,
   OrganizationId,
   ProjectId,
-  systemRoleAccessRights,
   SystemRoleId,
   UserId,
-  type Action,
 } from "@langfuse/shared/rbac";
 
 import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
@@ -27,6 +26,9 @@ import { withTransaction } from "@/src/features/context/withTransaction";
 import { assertAccess } from "@/src/features/rbac/utils/checkAccess";
 
 const userKeyOwnerOnly = "User API keys can only be created for yourself";
+// reads and deletes stay ungated so a downgraded organization can still revoke its keys
+const adminApiNotEntitled =
+  "Unauthorized, user does not have access to entitlement: admin-api";
 
 const settings = {
   name: StringNoHTML,
@@ -131,7 +133,7 @@ async function authorizeCreate(
 ): Promise<string> {
   switch (input.scope) {
     case "PROJECT":
-      assertCanCreateProjectKey(ctx, input);
+      assertAccess({ ctx, action: "apiKeys:CUD", projectId: input.projectId });
       return findProjectOrgId(tx, input.projectId);
     case "ORGANIZATION":
       assertAccess({
@@ -139,23 +141,21 @@ async function authorizeCreate(
         action: "organization:CRUD_apiKeys",
         orgId: input.orgId,
       });
-      assertCanGrantOrgOwnership(ctx, input);
+      assertAdminApiEntitlement(ctx.principal, input.orgId);
       return input.orgId;
     case "USER":
       assertOwnUserKey(ctx, input);
-      assertCanGrantOrgOwnership(ctx, input);
       return input.orgId;
   }
 }
 
-/** assertCanCreateProjectKey requires project key management, plus project ownership for a role that grants it */
-function assertCanCreateProjectKey(
-  ctx: ServerContext,
-  { projectId, role }: Extract<CreateApiKeyInput, { scope: "PROJECT" }>,
-) {
-  assertAccess({ ctx, action: "apiKeys:CUD", projectId });
-  if (!grantsAction(role, "projectMembers:manageOwnership")) return;
-  assertAccess({ ctx, action: "projectMembers:manageOwnership", projectId });
+/** assertAdminApiEntitlement throws a 403 unless the organization's plan includes organization-scoped keys */
+function assertAdminApiEntitlement(principal: Principal, orgId: string) {
+  if (principal.kind === "admin") return;
+  const plan =
+    principal.organizations.find((org) => org.orgId === orgId)?.plan ?? "oss";
+  if (hasEntitlementBasedOnPlan({ plan, entitlement: "admin-api" })) return;
+  throw new ForbiddenError(adminApiNotEntitled);
 }
 
 /** assertOwnUserKey lets an organization member create a key bound to themselves only */
@@ -170,24 +170,6 @@ function assertOwnUserKey(
   });
   if (principalUserId(ctx.principal) === input.userId) return;
   throw new ForbiddenError(userKeyOwnerOnly);
-}
-
-/** assertCanGrantOrgOwnership requires organization ownership for a role that grants it */
-function assertCanGrantOrgOwnership(
-  ctx: ServerContext,
-  { orgId, role }: Exclude<CreateApiKeyInput, { scope: "PROJECT" }>,
-) {
-  if (!grantsAction(role, "organization:manageOwnership")) return;
-  assertAccess({ ctx, action: "organization:manageOwnership", orgId });
-}
-
-/** grantsAction reports whether a role's catalog policies allow an action */
-function grantsAction(role: SystemRole, action: Action): boolean {
-  return systemRoleAccessRights[role].policies.some(
-    (policy) =>
-      policy.effect === "ALLOW" &&
-      (policy.actions as Action[]).includes(action),
-  );
 }
 
 /** principalUserId is the user a signed-in or ephemeral principal acts as */

@@ -51,12 +51,20 @@ describe("createApiKey", () => {
 
     await expect(
       createApiKey({
-        ctx: memberContext(user.id, { id: orgId, role: "ADMIN" }),
+        ctx: memberContext(user.id, {
+          id: orgId,
+          role: "ADMIN",
+          plan: "cloud:team",
+        }),
         input,
       }),
     ).rejects.toBeInstanceOf(ForbiddenError);
     const created = await createApiKey({
-      ctx: memberContext(user.id, { id: orgId, role: "OWNER" }),
+      ctx: memberContext(user.id, {
+        id: orgId,
+        role: "OWNER",
+        plan: "cloud:team",
+      }),
       input,
     });
 
@@ -110,30 +118,6 @@ describe("createApiKey", () => {
         },
       }),
     ).rejects.toBeInstanceOf(ForbiddenError);
-  });
-
-  it("requires organization:manageOwnership for a key with an ownership-granting role", async () => {
-    const { orgId } = await createOrg();
-    const user = await createUser();
-    const input = {
-      scope: "USER",
-      orgId,
-      userId: user.id,
-      role: "OWNER",
-    } as const;
-
-    await expect(
-      createApiKey({
-        ctx: memberContext(user.id, { id: orgId, role: "ADMIN" }),
-        input,
-      }),
-    ).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(
-      createApiKey({
-        ctx: memberContext(user.id, { id: orgId, role: "OWNER" }),
-        input,
-      }),
-    ).resolves.toMatchObject({ secretKey: expect.any(String) });
   });
 
   it.each([

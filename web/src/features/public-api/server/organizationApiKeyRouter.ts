@@ -1,6 +1,5 @@
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { throwIfNoOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
-import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
@@ -102,17 +101,9 @@ export const organizationApiKeysRouter = createTRPCRouter({
           path: ["name"],
         }),
     )
-    .mutation(async ({ input, ctx }) => {
-      // Issuing organization-scoped keys is a paid feature. Reads and deletes
-      // stay ungated so a downgraded organization can still revoke keys that
-      // were issued while it was entitled.
-      throwIfNoEntitlement({
-        entitlement: "admin-api",
-        sessionUser: ctx.session.user,
-        orgId: input.orgId,
-      });
-      return createApiKey({ ctx, input: { ...input, scope: "ORGANIZATION" } });
-    }),
+    .mutation(({ input, ctx }) =>
+      createApiKey({ ctx, input: { ...input, scope: "ORGANIZATION" } }),
+    ),
   updateName: protectedOrganizationProcedure
     .input(
       z.object({
