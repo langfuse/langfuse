@@ -57,11 +57,11 @@ export function describeVersionState(
     state.release.status === "update-available"
       ? state.release
       : null;
-  const planText =
+  const planLabel =
     state.deployment === "cloud"
       ? state.plan && planLabels[state.plan]
       : selfHostedPlanLabel?.short;
-  const versionText = planText ? `${version} ${planText}` : version;
+  const versionText = planLabel ? `${version} ${planLabel}` : version;
   return {
     selfHostedPlanLabel,
     backgroundMigrationStatus,
