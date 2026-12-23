@@ -40,6 +40,7 @@ import {
 } from "@/src/components/ui/jsonViewPreference";
 
 import { DETAIL_TABS, type DetailTab } from "../constants/detailTabs";
+import { useLatched } from "@/src/hooks/useLatched";
 export type { DetailTab } from "../constants/detailTabs";
 const DEFAULT_TAB: DetailTab = "preview";
 
@@ -97,6 +98,12 @@ interface SelectionProviderProps {
   defaultObservationId: string | null;
   isMobile: boolean;
   expandDetailOnMount: boolean;
+  /**
+   * The URL already names the next observation while the previous trace is
+   * still on screen. Keep that observation selected until the next trace's
+   * data replaces it, so the detail pane does not flash empty.
+   */
+  holdSelection?: boolean;
 }
 
 export function SelectionProvider({
@@ -104,12 +111,17 @@ export function SelectionProvider({
   defaultObservationId,
   isMobile,
   expandDetailOnMount,
+  holdSelection = false,
 }: SelectionProviderProps) {
   // An observation sample keeps its URL selection; tree, timeline and graph clicks do not change it.
   const selectionLocked = useTracePresentation().presentation === "observation";
   const [currentObservationId, setCurrentObservationId] = useQueryParam(
     "observation",
     StringParam,
+  );
+  const displayedObservationId = useLatched(
+    currentObservationId ?? null,
+    holdSelection,
   );
   const previousObservationId = useRef(currentObservationId ?? null);
   const pendingObservationId = useRef<string | null | undefined>(undefined);
@@ -297,7 +309,7 @@ export function SelectionProvider({
   const value = useMemo<SelectionContextValue>(
     () => ({
       defaultObservationId,
-      selectedNodeId: currentObservationId ?? defaultObservationId,
+      selectedNodeId: displayedObservationId ?? defaultObservationId,
       selectionLocked,
       setSelectedNodeId,
       selectNode,
@@ -325,7 +337,7 @@ export function SelectionProvider({
       setViewPref,
     }),
     [
-      currentObservationId,
+      displayedObservationId,
       defaultObservationId,
       selectionLocked,
       setSelectedNodeId,

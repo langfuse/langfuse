@@ -300,6 +300,7 @@ export function Trace(props: TraceProps | TraceLoadingProps) {
         defaultObservationId={defaultObservationId}
         isMobile={isMobile}
         expandDetailOnMount={desktopLayout.expandDetailOnMount}
+        holdSelection={props.isLoading !== true && props.isPlaceholderData}
       >
         {props.isLoading === true ? (
           <TraceLoading desktopLayout={desktopLayout} header={props.header} />
