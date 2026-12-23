@@ -146,6 +146,7 @@ export async function testEvaluatorOnTrace(params: {
     ...params,
     targetType: "trace",
     targetTraceId: params.traceId,
+    targetSessionId: null,
     threads: transcript.threads,
     variableMapping,
     startedAt,
@@ -193,6 +194,7 @@ export async function testEvaluatorOnSession(params: {
     ...params,
     targetType: "session",
     targetTraceId: null,
+    targetSessionId: params.sessionId,
     threads: transcript.threads,
     variableMapping,
     startedAt,
@@ -230,6 +232,7 @@ async function runTranscriptEvaluatorTest(params: {
   definition: NormalizedEvaluatorDefinition;
   targetType: "trace" | "session";
   targetTraceId: string | null;
+  targetSessionId: string | null;
   threads: Transcript["threads"];
   variableMapping: ReturnType<typeof resolveTranscriptTestVariableMapping>;
   startedAt: number;
@@ -246,6 +249,7 @@ async function runTranscriptEvaluatorTest(params: {
       params.includeEvaluatorLink === false ? null : params.evaluatorId,
     targetTraceId: params.targetTraceId,
     targetObservationId: null,
+    targetSessionId: params.targetSessionId,
   });
   const result = await runEvaluatorTest({
     ...params,

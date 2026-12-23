@@ -353,6 +353,7 @@ describe("testEvaluator", () => {
     expect(call.trace.metadata).toEqual({
       evaluator_id: "evaluator-1",
       evaluator_test: "true",
+      target_session_id: "session-1",
     });
   });
 
