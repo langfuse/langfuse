@@ -5,8 +5,8 @@
  * The SDK's `TasksExtension` serves the protocol: `tasks/get`, `tasks/update`
  * and `tasks/cancel`, advertising the extension, and refusing task results to
  * requests that did not declare it. This module gives it a store. The work a
- * task stands for is a durable record its feature already keeps (a Halo run, a
- * batch job), so the store keeps nothing: a task id names its kind, its project
+ * task stands for is a durable record its feature already keeps (a batch
+ * action, a topic snapshot), so the store keeps nothing: a task id names its kind, its project
  * and the feature's own reference, and every read asks the kind for the task's
  * current state.
  *
@@ -51,7 +51,7 @@ export type McpTaskState = {
   | { status: "cancelled" }
 );
 
-/** One kind of task, such as a Halo turn: how to read and stop it. */
+/** One kind of task, such as a batch evaluation: how to read and stop it. */
 export interface McpTaskKind {
   /** Prefixes the kind's task ids; lowercase letters only. */
   name: string;

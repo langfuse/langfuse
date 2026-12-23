@@ -69,7 +69,7 @@ The `halo` toolset (`server/halo/`) lets external clients delegate an investigat
 - The key must hold every action Halo could take as its user without asking (the `approval: "none"` scopes in `IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES`), so a restricted key cannot read more through Halo than it can directly.
 - MCP turns carry `run_source: mcp` in their trace metadata and count against Halo's usual run limits.
 
-### Task tools
+## Task tools
 
 The SDK's `TasksExtension` serves the tasks protocol; `core/tasks.ts` gives it a store. A feature lists its `McpTaskKind`s in `taskKinds`, and the tool that starts the work answers with `await createTaskResult({ context, request, kind, ref })` when that returns a handle, else with its usual result. A task id encodes the kind, the project and the feature's own reference, so the work's durable record is the task's only store; every task request is authorized against the request's API key.
 
