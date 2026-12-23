@@ -354,7 +354,10 @@ db.selectFrom("traces as t")
     count().as("n"),
   ])
   .groupBy((eb) => [
-    groupingSets([[eb.ref("t.id"), eb.ref("t.environment")], [eb.ref("t.id")]]),
+    groupingSets([
+      [eb.ref("t.id"), eb.ref("t.environment")],
+      [eb.ref("t.id")],
+    ]),
   ]);
 // … group by grouping sets ((t.id, t.environment), (t.id))
 ```
@@ -396,7 +399,10 @@ db.selectFrom("events as e").select((eb) => [
 ```ts
 db.selectFrom("topic_facet_summaries as s")
   .$call(
-    withoutDedup(["topic_facet_summaries"], "example: reads every row version"),
+    withoutDedup(
+      ["topic_facet_summaries"],
+      "example: reads every row version",
+    ),
   )
   .select("s.trace_id")
   .where((eb) =>
@@ -443,7 +449,9 @@ const { predicate, search } = fromFilterState({
 const query = getClickhouseKysely()
   .selectFrom("events as e")
   .select((eb) =>
-    eventsRowFieldSelects(orderedFieldKeys(["id", "traceId", "startTime"]))(eb),
+    eventsRowFieldSelects(orderedFieldKeys(["id", "traceId", "startTime"]))(
+      eb,
+    ),
   )
   .where((eb) => lowerEventsPredicate(eb, predicate))
   .$if(search !== undefined, (qb) =>
@@ -471,17 +479,17 @@ need a fork. Instead each ClickHouse-only construct rides as an extra field or a
 special-cased node, and the compiler/transformer are overridden to emit and
 preserve it:
 
-| Clause             | How it lands                                                                                                                                                                                                                                                                                                                                                                            | Fork? |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| ARRAY JOIN         | Plugin attaches `ArrayJoinNode` as an extra field on `SelectQueryNode`. `ClickHouseOperationNodeTransformer` preserves it. `ClickHouseQueryCompiler.visitSelectQuery` emits it after JOINs / before WHERE.                                                                                                                                                                              | no    |
-| LIMIT BY           | Plugin attaches `LimitByNode` the same way. Compiler emits it after ORDER BY / before LIMIT.                                                                                                                                                                                                                                                                                            | no    |
-| WITH FILL          | `$call(withFill({ from, to, step }))` attaches `WithFillNode` the same way. Compiler emits it right after ORDER BY, so it fills the last ORDER BY item; without an ORDER BY the compile throws.                                                                                                                                                                                         | no    |
-| parametric agg     | `quantile` / `histogram` build a `ParametricAggregateNode`: `quantile(0.95)(x)`, the parameters inlined constants. Its name is an `IdentifierNode`, checked like any identifier. No plugin.                                                                                                                                                                                             | no    |
-| FINAL              | `dedup(tables, "final" \| "latest")` and `withoutDedup(tables, reason)` attach a `DedupNode` field, which `dedupChoice.ts` checks. `dedup.ts` lowers a `final` entry by wrapping each FROM/JOIN item of the table in `FinalTableNode`, and a `latest` entry into a subquery. Compiler emits `final` after the wrapped expression (`scores as s final`) and nothing for the `DedupNode`. | no    |
-| metadata subscript | Helper builds an `ArrayIndexNode` over the `metadataMap` `FunctionNode`, indexed by a string key expression (a bound value or a `literal(...)`). Transformer + compiler special-case the node. No plugin.                                                                                                                                                                               | no    |
-| tuple subcolumn    | `tupleArrayField` builds a `TupleSubcolumnNode` over the `q.col` `ReferenceNode` and the field name; `arraySize` builds one with the field `size0`. Compiler emits `q.col.field`. Transformer walks `q.col` as an ordinary reference, so every pass counts it as a read of `col` (routing, tenancy, physical-name checks). No plugin.                                                   | no    |
+| Clause             | How it lands                                                                                                                                                                                                                                                                                                                                                                                                         | Fork? |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| ARRAY JOIN         | Plugin attaches `ArrayJoinNode` as an extra field on `SelectQueryNode`. `ClickHouseOperationNodeTransformer` preserves it. `ClickHouseQueryCompiler.visitSelectQuery` emits it after JOINs / before WHERE.                                                                                                                                                                                                           | no    |
+| LIMIT BY           | Plugin attaches `LimitByNode` the same way. Compiler emits it after ORDER BY / before LIMIT.                                                                                                                                                                                                                                                                                                                         | no    |
+| WITH FILL          | `$call(withFill({ from, to, step }))` attaches `WithFillNode` the same way. Compiler emits it right after ORDER BY, so it fills the last ORDER BY item; without an ORDER BY the compile throws.                                                                                                                                                                                                                      | no    |
+| parametric agg     | `quantile` / `histogram` build a `ParametricAggregateNode`: `quantile(0.95)(x)`, the parameters inlined constants. Its name is an `IdentifierNode`, checked like any identifier. No plugin.                                                                                                                                                                                                                          | no    |
+| FINAL              | `dedup(tables, "final" \| "latest")` and `withoutDedup(tables, reason)` attach a `DedupNode` field, which `dedupChoice.ts` checks. `dedup.ts` lowers a `final` entry by wrapping each FROM/JOIN item of the table in `FinalTableNode`, and a `latest` entry into a subquery. Compiler emits `final` after the wrapped expression (`scores as s final`) and nothing for the `DedupNode`.                              | no    |
+| metadata subscript | Helper builds an `ArrayIndexNode` over the `metadataMap` `FunctionNode`, indexed by a string key expression (a bound value or a `literal(...)`). Transformer + compiler special-case the node. No plugin.                                                                                                                                                                                                            | no    |
+| tuple subcolumn    | `tupleArrayField` builds a `TupleSubcolumnNode` over the `q.col` `ReferenceNode` and the field name; `arraySize` builds one with the field `size0`. Compiler emits `q.col.field`. Transformer walks `q.col` as an ordinary reference, so every pass counts it as a read of `col` (routing, tenancy, physical-name checks). No plugin.                                                                                | no    |
 | GROUPING SETS      | `groupingSets` builds a `GroupingSetsNode` over the key expressions of each set; `rollup` / `cube` build one with `form: "rollup"` / `"cube"` over one key list. Compiler emits `grouping sets ((a, b), (a))`, `rollup(a, b)` or `cube(a, b)`, and throws unless it is the one GROUP BY item. Transformer walks every key, so every pass reads it like a plain GROUP BY key. No plugin. | no    |
-| Virtual view       | Plugin rewrites `selectFrom(viewName)` into a WITH CTE. Outer types only expose the view's selected columns.                                                                                                                                                                                                                                                                            | no    |
+| Virtual view       | Plugin rewrites `selectFrom(viewName)` into a WITH CTE. Outer types only expose the view's selected columns.                                                                                                                                                                                                                                                                                                         | no    |
 
 These are real node objects whose children are traced Kysely
 `FunctionNode`/`ColumnNode`/`ValueNode`/`IdentifierNode` values — not `RawNode`
