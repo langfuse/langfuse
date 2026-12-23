@@ -28,6 +28,7 @@ import { WorkerManager } from "./queues/workerManager";
 import {
   CoreDataS3ExportQueue,
   DataRetentionQueue,
+  OAuthCleanupQueue,
   MeteringDataPostgresExportQueue,
   PostHogIntegrationQueue,
   MixpanelIntegrationQueue,
@@ -89,6 +90,7 @@ import {
   dataRetentionProcessingProcessor,
   dataRetentionProcessor,
 } from "./queues/dataRetentionQueue";
+import { oauthCleanupProcessor } from "./queues/oauthCleanupQueue";
 import { batchActionQueueProcessor } from "./queues/batchActionQueue";
 import { scoreDeleteProcessor } from "./queues/scoreDelete";
 import { DlqRetryService } from "./services/dlq/dlqRetryService";
@@ -707,6 +709,15 @@ if (env.QUEUE_CONSUMER_BLOB_STORAGE_INTEGRATION_QUEUE_IS_ENABLED === "true") {
       maxStalledCount: 3,
     },
   );
+}
+
+if (env.QUEUE_CONSUMER_OAUTH_CLEANUP_QUEUE_IS_ENABLED === "true") {
+  // Instantiate the queue to trigger scheduled jobs
+  OAuthCleanupQueue.getInstance();
+
+  WorkerManager.register(QueueName.OAuthCleanupQueue, oauthCleanupProcessor, {
+    concurrency: 1,
+  });
 }
 
 if (env.QUEUE_CONSUMER_DATA_RETENTION_QUEUE_IS_ENABLED === "true") {
