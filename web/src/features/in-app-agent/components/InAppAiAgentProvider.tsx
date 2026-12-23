@@ -1836,10 +1836,12 @@ function InAppAiAgentProviderInner({
       } catch (error) {
         if (getTrpcErrorCode(error) === "CONFLICT") {
           // Already answered or replaced, for example in another tab. Load the
-          // conversation so its buttons do not stay behind.
-          backgroundSessionRef.current
-            ?.hydrateAndAttach()
-            .catch(() => undefined);
+          // conversation so its buttons do not stay behind. One that is no
+          // longer selected loads again when the user returns to it.
+          const currentSession = backgroundSessionRef.current;
+          if (currentSession?.conversationId === params.conversationId) {
+            currentSession.hydrateAndAttach().catch(() => undefined);
+          }
           return false;
         }
         setError(getInAppAgentError(error));
