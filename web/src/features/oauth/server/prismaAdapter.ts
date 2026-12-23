@@ -42,12 +42,6 @@ const mayRetry = (token: { consumedAt: Date | null; retriedAt: Date | null }) =>
 const withoutJti = ({ jti: _jti, ...rest }: AdapterPayload) => rest;
 
 /**
- * PrismaOidcAdapter stores the authorization server's state in typed tables:
- * grants and tokens, keyed by a hash of the token, and short-lived flow state,
- * where authorization codes are hashed too. Clients are built in or known by
- * their metadata document; nothing registers a client through it.
- */
-/**
  * endFirstRotation ends what the first use of a retried refresh token issued,
  * which the client never received, so the retry leaves one live token chain.
  * Its access tokens are deleted; its refresh token is kept as used, so whoever
@@ -81,21 +75,28 @@ async function endFirstRotation(
   const accessTokens = issued
     .filter((token) => token.type === "ACCESS")
     .map((token) => token.id);
+  const refreshTokens = issued
+    .filter((token) => token.type === "REFRESH")
+    .map((token) => token.id);
   const now = new Date();
-  await tx.oAuthToken.deleteMany({ where: { id: { in: accessTokens } } });
-  await tx.oAuthToken.updateMany({
-    where: {
-      id: {
-        in: issued
-          .filter((token) => token.type === "REFRESH")
-          .map((token) => token.id),
-      },
-    },
+  // Only unused: if one was used since it was read, the answer did arrive.
+  const { count } = await tx.oAuthToken.updateMany({
+    where: { id: { in: refreshTokens }, consumedAt: null },
     data: { consumedAt: now, retriedAt: now },
   });
+  if (count < refreshTokens.length) {
+    return { grantId, replayed: true, endedAccessTokens: [] };
+  }
+  await tx.oAuthToken.deleteMany({ where: { id: { in: accessTokens } } });
   return { grantId, replayed: false, endedAccessTokens: accessTokens };
 }
 
+/**
+ * PrismaOidcAdapter stores the authorization server's state in typed tables:
+ * grants and tokens, keyed by a hash of the token, and short-lived flow state,
+ * where authorization codes are hashed too. Clients are built in or known by
+ * their metadata document; nothing registers a client through it.
+ */
 export class PrismaOidcAdapter implements Adapter {
   constructor(private readonly model: string) {}
 
