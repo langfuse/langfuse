@@ -10,7 +10,10 @@ import {
   type AnnotationPanelData,
 } from "@/src/features/scores/types";
 import { useRef, type ReactNode } from "react";
-import { getAnnotationTargetType } from "@/src/features/scores/lib/annotationAnalytics";
+import {
+  getAnnotationTargetType,
+  type AnnotationEntryPoint,
+} from "@/src/features/scores/lib/annotationAnalytics";
 import { type ScoreDomain } from "@langfuse/shared";
 import { type WithStringifiedMetadata } from "@/src/utils/clientSideDomainTypes";
 import { AnnotationPanelContent } from "./AnnotationPanelContent";
@@ -23,7 +26,10 @@ import { useIsMobile } from "@/src/hooks/use-mobile";
 export type AnnotateDrawerControllerProps<Target extends ScoreTarget> = {
   children: (control: {
     disabled: boolean;
-    openDrawer: (payload: AnnotateDrawerPayload<Target>) => void;
+    openDrawer: (
+      payload: AnnotateDrawerPayload<Target>,
+      entryPoint?: AnnotationEntryPoint,
+    ) => void;
   }) => ReactNode;
   projectId: string;
 };
@@ -83,13 +89,13 @@ export function AnnotateDrawerController<Target extends ScoreTarget>({
       {({ openDrawer }) =>
         children({
           disabled,
-          openDrawer: (payload) => {
+          openDrawer: (payload, entryPoint = "annotate_button") => {
             if (disabled) return;
 
             capture("annotation:entry_click", {
               ...payload.analyticsData,
               targetType: getAnnotationTargetType(payload.scoreTarget),
-              entryPoint: "annotate_button",
+              entryPoint,
             });
             triggerRef.current =
               document.activeElement instanceof HTMLElement
