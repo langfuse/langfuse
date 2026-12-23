@@ -371,6 +371,30 @@ export function OAuthConsentCard({
 
       <div className="bg-card flex max-h-[calc(100vh-17rem)] flex-col overflow-hidden rounded-lg border shadow-sm">
         <div className="flex shrink-0 flex-col gap-4 p-4">
+          {verified ? null : (
+            <Callout
+              variant="warning"
+              align="top"
+              icon={TriangleAlert}
+              actions={[]}
+            >
+              {local ? (
+                <p className="ph-no-capture">
+                  This app identifies itself as{" "}
+                  <span className="font-bold">{clientName}</span>. Continue only
+                  if you started this sign-in from{" "}
+                  <span className="font-bold">{clientName}</span>.
+                </p>
+              ) : (
+                <p className="ph-no-capture">
+                  Langfuse has not verified{" "}
+                  <span className="font-bold">{clientName}</span>
+                  {clientHost ? ` (published by ${clientHost})` : ""}. Continue
+                  only if you trust it and started this sign-in from it.
+                </p>
+              )}
+            </Callout>
+          )}
           {children}
           {canPickAccess ? (
             <Form.Field
@@ -441,30 +465,7 @@ export function OAuthConsentCard({
               Continue only if you started this sign-in from{" "}
               <span className="text-foreground font-bold">{clientName}</span>.
             </p>
-          ) : (
-            <Callout
-              variant="warning"
-              align="top"
-              icon={TriangleAlert}
-              actions={[]}
-            >
-              {local ? (
-                <p className="ph-no-capture">
-                  This app identifies itself as{" "}
-                  <span className="font-bold">{clientName}</span>. Continue only
-                  if you started this sign-in from{" "}
-                  <span className="font-bold">{clientName}</span>.
-                </p>
-              ) : (
-                <p className="ph-no-capture">
-                  Langfuse has not verified{" "}
-                  <span className="font-bold">{clientName}</span>
-                  {clientHost ? ` (published by ${clientHost})` : ""}. Continue
-                  only if you trust it and started this sign-in from it.
-                </p>
-              )}
-            </Callout>
-          )}
+          ) : null}
           <p className="text-muted-foreground text-xs">
             Once you authorize, you will be redirected to{" "}
             <span className="text-foreground ph-no-capture font-bold break-all">
