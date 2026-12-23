@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { FilterState } from "@langfuse/shared";
 import type { ListEntry } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import {
-  observationNavigationGroup,
+  stepsBetweenTraces,
   traceGroupedNeighbors,
 } from "@/src/features/navigate-detail-pages/detailNavigationNeighbors";
 
@@ -53,11 +53,10 @@ describe("traceGroupedNeighbors", () => {
   });
 });
 
-describe("observationNavigationGroup", () => {
-  it("groups by trace unless the list is already root observations", () => {
-    expect(observationNavigationGroup("trace-a", [])).toBe("trace-a");
-    expect(observationNavigationGroup("trace-a", rootFilter)).toBeUndefined();
-    expect(observationNavigationGroup("", [])).toBeUndefined();
-    expect(observationNavigationGroup(null, [])).toBeUndefined();
+describe("stepsBetweenTraces", () => {
+  it("steps between traces unless the list is already root observations", () => {
+    expect(stepsBetweenTraces([])).toBe(true);
+    expect(stepsBetweenTraces(rootFilter)).toBe(false);
+    expect(stepsBetweenTraces([{ ...rootFilter[0], value: false }])).toBe(true);
   });
 });

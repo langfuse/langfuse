@@ -58,12 +58,3 @@ export function stepsBetweenTraces(filters: FilterState): boolean {
   );
   return !rootsOnly;
 }
-
-/** Trace id to step by, or none when each row is already a root observation. */
-export function observationNavigationGroup(
-  traceId: string | null | undefined,
-  filters: FilterState,
-): string | undefined {
-  if (!traceId || !stepsBetweenTraces(filters)) return undefined;
-  return traceId;
-}
