@@ -8,7 +8,10 @@ import type { FilterCondition, FilterState } from "../../types";
 import type { EvalFilterDefinition } from "./filterFields";
 import { eventFilterDefinition } from "./spanFilters";
 import { experimentEvalFilterColumns } from "./experimentFilters";
-import { traceTranscriptFilterDefinition } from "./traceTranscriptFilters";
+import {
+  sessionTranscriptFilterDefinition,
+  traceTranscriptFilterDefinition,
+} from "./traceTranscriptFilters";
 import { COMPATIBLE_FILTER_TYPES } from "../../server/clickhouse/filterTypeCompatibility";
 import {
   EvalTargetObject,
@@ -46,7 +49,7 @@ const TARGET_LABELS: Record<EvalTargetObjectType, string> = {
   [EvalTargetObject.DATASET]: "legacy dataset",
 };
 
-const getFilterDefinitionForTarget = (
+export const getFilterDefinitionForTarget = (
   targetObject: EvalTargetObjectType,
 ): EvalFilterDefinition => {
   switch (targetObject) {
@@ -57,7 +60,7 @@ const getFilterDefinitionForTarget = (
     case EvalTargetObject.TRACE_TRANSCRIPT:
       return traceTranscriptFilterDefinition;
     case EvalTargetObject.SESSION_TRANSCRIPT:
-      return { columns: [] };
+      return sessionTranscriptFilterDefinition;
     case EvalTargetObject.EVENT:
       return eventFilterDefinition;
     case EvalTargetObject.EXPERIMENT:

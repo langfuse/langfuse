@@ -152,6 +152,7 @@ export const TablePeekViewObservationDetail = (
           {(traceActions) => (
             <TraceDetailBody
               trace={trace.data}
+              rootIOStatus={trace.rootIOStatus}
               context="peek"
               keySuffix={peekObservationId}
               truncatedAtObservations={trace.truncatedAtObservations}

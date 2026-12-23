@@ -2,6 +2,7 @@
 import { DataTable } from "@/src/components/table/data-table";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { api, type RouterInputs } from "@/src/utils/api";
+import { useRouter } from "next/router";
 import { safeExtract } from "@/src/utils/map-utils";
 import { useQueryParams, withDefault, NumberParam } from "use-query-params";
 import { type RouterOutput } from "@/src/utils/types";
@@ -14,14 +15,10 @@ import {
   useCompactRows,
   useRowHeightLocalStorage,
 } from "@/src/components/table/data-table-row-height-switch";
-import { ClipboardPen, Lock } from "@langfuse/icons";
-import { Button } from "@/src/components/ui/button";
 import { cn } from "@/src/utils/tailwind";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
-import Link from "next/link";
-import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { DeleteAnnotationQueueButton } from "@/src/features/annotation-queues/components/DeleteAnnotationQueueButton";
 import { getScoreDataTypeIcon } from "@/src/features/scores/lib/scoreColumns";
 import { type OrderByState, type ScoreConfigDataType } from "@langfuse/shared";
@@ -76,6 +73,7 @@ function AnnotationQueueScoreConfigs({
 }
 
 export function AnnotationQueuesTable({ projectId }: { projectId: string }) {
+  const router = useRouter();
   const [rowHeight, setRowHeight, rowHeights] = useRowHeightLocalStorage(
     "annotationQueues",
     "s",
@@ -101,11 +99,6 @@ export function AnnotationQueuesTable({ projectId }: { projectId: string }) {
     page: paginationState.pageIndex,
     limit: paginationState.pageSize,
     orderBy: toQueueOrderBy(orderByState),
-  });
-
-  const hasAccess = useHasProjectAccess({
-    projectId: projectId,
-    scope: "annotationQueues:CUD",
   });
 
   const columns: LangfuseColumnDef<RowData>[] = [
@@ -175,30 +168,6 @@ export function AnnotationQueuesTable({ projectId }: { projectId: string }) {
       enableHiding: true,
       enableSorting: true,
       size: 150,
-    },
-    {
-      accessorKey: "processAction",
-      header: "Process",
-      id: "processAction",
-      isFixedPosition: true,
-      cell: ({ row }) => {
-        const key: RowData["key"] = row.getValue("key");
-        return !hasAccess ? (
-          <Button size="sm" disabled>
-            <Lock size="base" __rawClassName="mr-1" />
-            <span className="text-xs">Process queue</span>
-          </Button>
-        ) : (
-          <Button size="sm" asChild>
-            <Link
-              href={`/project/${projectId}/annotation-queues/${key.id}/items`}
-            >
-              <ClipboardPen size="base" __rawClassName="mr-1" />
-              <span className="text-xs">Process queue</span>
-            </Link>
-          </Button>
-        );
-      },
     },
     {
       accessorKey: "actions",
@@ -277,6 +246,18 @@ export function AnnotationQueuesTable({ projectId }: { projectId: string }) {
                   ),
                 }
         }
+        onRowClick={(row, event) => {
+          const queueUrl = `/project/${projectId}/annotation-queues/${row.key.id}`;
+          if (event && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            window.open(
+              `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}${queueUrl}`,
+              "_blank",
+            );
+            return;
+          }
+          router.push(queueUrl);
+        }}
         pagination={{
           totalCount: queues.data?.totalCount ?? null,
           onChange: setPaginationState,

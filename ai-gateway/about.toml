@@ -8,6 +8,7 @@ accepted = [
     "BSD-3-Clause",
     "BSL-1.0",
     "ISC",
+    "OpenSSL",
     "Unicode-3.0",
 ]
 targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]

@@ -1,6 +1,5 @@
 /* eslint-disable @repo/component-file-structure */
 /* eslint-disable @repo/no-style-props */
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
@@ -18,7 +17,8 @@ import { RainbowButton } from "@/src/components/magicui/RainbowButton";
 import { Separator } from "@/src/components/ui/separator";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { cn } from "@/src/utils/tailwind";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import {
   getCustomInstrumentationSectionState,
   getMigratedKeySeries,
@@ -74,22 +74,36 @@ const LANGFUSE_ASSISTANT_URL = "https://langfuse.com/docs/langfuse-assistant";
 // the steps as they apply to Langfuse Cloud projects.
 const WALKTHROUGH_VIDEO_URL = "https://www.youtube.com/watch?v=g3YbbqVGt4g";
 
-// Copies the agent migration prompt to the clipboard with toast + analytics;
-// shared by the panel/modal header CTA and the status page.
+// Copies the agent migration prompt to the clipboard with in-place feedback +
+// analytics; shared by the panel/modal header CTA and the status page.
 export function useCopyMigrationPrompt() {
   const capture = usePostHogClientCapture();
+  const { copy, copyStatus, isCopied } = useCopyToClipboard({
+    successDuration: 2_000,
+  });
 
-  return async () => {
-    // Falls back to a hidden textarea on non-secure contexts (plain-HTTP
-    // self-hosted) where navigator.clipboard is unavailable.
-    await copyTextToClipboard(V4_CODING_AGENT_PROMPT);
-    capture("v4_migration:coding_agent_prompt_copied");
-    showSuccessToast({
-      operation: "prompt.copy",
-      title: "Prompt copied",
-      description: "Paste it into Cursor, Codex, or another coding agent.",
-    });
+  const copyPrompt = async () => {
+    try {
+      // Falls back to a hidden textarea on non-secure contexts (plain-HTTP
+      // self-hosted) where navigator.clipboard is unavailable.
+      await copy(V4_CODING_AGENT_PROMPT);
+      capture("v4_migration:coding_agent_prompt_copied");
+    } catch {
+      // Clipboard failure is reflected inline via copyStatus.
+    }
   };
+
+  return { copyPrompt, copyStatus, isCopied };
+}
+
+function getCodeBlockCopyLabel(
+  copyLabel: string,
+  isCopied: boolean,
+  isFailed: boolean,
+): string {
+  if (isCopied) return "Copied";
+  if (isFailed) return "Couldn't copy";
+  return copyLabel;
 }
 
 function CodeBlockWithCopy({
@@ -107,49 +121,58 @@ function CodeBlockWithCopy({
   scrollable?: boolean;
   className?: string;
 }) {
-  const [copied, setCopied] = useState(false);
-  const copiedTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The timeout is an external system: clear it so a panel closed right
-  // after copying cannot fire a state update on an unmounted component.
-  useEffect(
-    () => () => {
-      if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
-    },
-    [],
+  const { copy, copyStatus, isCopied } = useCopyToClipboard({
+    successDuration: 2_000,
+  });
+  const buttonLabel = getCodeBlockCopyLabel(
+    copyLabel,
+    isCopied,
+    copyStatus.kind === "failed",
   );
 
   return (
-    <div className={cn("bg-muted/50 relative rounded-md border", className)}>
-      {/* The button anchors to the outer wrapper so it stays in the corner
-          while the content scrolls. */}
-      <div className={cn("p-3", scrollable && "max-h-32 overflow-y-auto")}>
-        <code className="text-muted-foreground font-mono text-[10px] leading-4 break-words whitespace-pre-wrap">
-          {text}
-        </code>
+    <div className={cn("flex flex-col gap-1", className)}>
+      <div className="bg-muted/50 relative rounded-md border">
+        {/* The button anchors to the outer wrapper so it stays in the corner
+            while the content scrolls. */}
+        <div className={cn("p-3", scrollable && "max-h-32 overflow-y-auto")}>
+          <code className="text-muted-foreground font-mono text-[10px] leading-4 break-words whitespace-pre-wrap">
+            {text}
+          </code>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={async () => {
+            try {
+              // Falls back to a hidden textarea on non-secure contexts
+              // (plain-HTTP self-hosted) where navigator.clipboard is
+              // unavailable.
+              await copy(text);
+              onCopy?.();
+            } catch {
+              // Clipboard failure is reflected inline via copyStatus.
+            }
+          }}
+          aria-label={buttonLabel}
+          title={buttonLabel}
+          className="text-muted-foreground absolute top-1 right-1 h-6 w-6"
+        >
+          {isCopied ? (
+            <Check size="base" color="default" />
+          ) : (
+            <Copy size="base" color="default" />
+          )}
+        </Button>
       </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={async () => {
-          // Falls back to a hidden textarea on non-secure contexts
-          // (plain-HTTP self-hosted) where navigator.clipboard is
-          // unavailable.
-          await copyTextToClipboard(text);
-          onCopy?.();
-          setCopied(true);
-          if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
-          copiedTimeout.current = setTimeout(() => setCopied(false), 2000);
-        }}
-        aria-label={copied ? "Copied" : copyLabel}
-        title={copied ? "Copied" : copyLabel}
-        className="text-muted-foreground absolute top-1 right-1 h-6 w-6"
-      >
-        {copied ? (
-          <Check size="base" color="default" />
-        ) : (
-          <Copy size="base" color="default" />
-        )}
-      </Button>
+      <FormError
+        announce
+        message={
+          copyStatus.kind === "failed"
+            ? "Couldn't copy to clipboard."
+            : undefined
+        }
+      />
     </div>
   );
 }
@@ -346,7 +369,11 @@ export function V4MigrationAgentUpgradeSection({
   projectId?: string;
 }) {
   const capture = usePostHogClientCapture();
-  const handleCopyPrompt = useCopyMigrationPrompt();
+  const {
+    copyPrompt: handleCopyPrompt,
+    copyStatus: promptCopyStatus,
+    isCopied: isPromptCopied,
+  } = useCopyMigrationPrompt();
 
   const [generatedKeys, setGeneratedKeys] = useState<{
     projectId: string;
@@ -427,11 +454,26 @@ export function V4MigrationAgentUpgradeSection({
       </div>
       <div className="flex flex-col gap-2">
         <RainbowButton fullWidth onClick={handleCopyPrompt}>
-          <Copy size="base" __rawClassName="mr-1.5" />
-          <span className="min-w-0 truncate" title="Copy prompt">
-            Copy prompt
+          {isPromptCopied ? (
+            <Check size="base" __rawClassName="mr-1.5" />
+          ) : (
+            <Copy size="base" __rawClassName="mr-1.5" />
+          )}
+          <span
+            className="min-w-0 truncate"
+            title={isPromptCopied ? "Copied" : "Copy prompt"}
+          >
+            {isPromptCopied ? "Copied" : "Copy prompt"}
           </span>
         </RainbowButton>
+        <FormError
+          announce
+          message={
+            promptCopyStatus.kind === "failed"
+              ? "Couldn't copy to clipboard. Copy the prompt below instead."
+              : undefined
+          }
+        />
         <CodeBlockWithCopy
           text={V4_CODING_AGENT_PROMPT}
           copyLabel="Copy prompt to clipboard"

@@ -177,11 +177,9 @@ export async function topicMatchingTraceIdsQuery(
       params: { matchTraceIds: input.traceIds },
     },
   );
+  // Consumers read it as an IN set, which deduplicates; DISTINCT would only add a second hash set.
   return matching
-    ? {
-        query: `SELECT DISTINCT id FROM (${matching.query})`,
-        params: matching.params,
-      }
+    ? { query: `SELECT id FROM (${matching.query})`, params: matching.params }
     : null;
 }
 
@@ -290,7 +288,8 @@ export async function countTopicCohortTraces(
   traces: TopicCohortTraces,
 ): Promise<number> {
   const [row] = await queryClickhouse<{ count: string }>({
-    query: `SELECT count() AS count FROM (${traces.query})`,
+    // An estimate: an exact distinct count holds every trace ID in memory.
+    query: `SELECT uniqCombined(id) AS count FROM (${traces.query})`,
     params: traces.params,
     preferredClickhouseService: "EventsReadOnly",
     tags: { projectId, route: "topics-cohort-count" },

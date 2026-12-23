@@ -2452,22 +2452,22 @@ export class OtelIngestionProcessor {
     }
 
     // Logfire uses single `events` array for GenAI events
-    const eventsArray = attributes["events"];
-    if (typeof eventsArray === "string" || Array.isArray(eventsArray)) {
-      let events = eventsArray as any[];
-      if (typeof eventsArray === "string") {
-        try {
-          events = JSON.parse(eventsArray);
-        } catch {
-          events = [];
-        }
+    // Any span can carry an attribute named `events`, so a value that is not
+    // an array of events falls through to the next convention.
+    let logfireEvents: unknown = attributes["events"];
+    if (typeof logfireEvents === "string") {
+      try {
+        logfireEvents = JSON.parse(logfireEvents);
+      } catch {
+        logfireEvents = undefined;
       }
-
-      const choiceEvent = events.find(
-        (event) => event["event.name"] === "gen_ai.choice",
-      );
-      const inputEvents = events.filter(
-        (event) => event["event.name"] !== "gen_ai.choice",
+    }
+    if (Array.isArray(logfireEvents)) {
+      const isChoiceEvent = (event: any) =>
+        event?.["event.name"] === "gen_ai.choice";
+      const choiceEvent = logfireEvents.find(isChoiceEvent);
+      const inputEvents = logfireEvents.filter(
+        (event) => !isChoiceEvent(event),
       );
 
       if (choiceEvent || inputEvents.length > 0) {
@@ -3591,8 +3591,20 @@ export class OtelIngestionProcessor {
     // and are therefore subtracted from output below to avoid double counting.
     const outputReasoningTokens =
       rawUsageDetails["reasoning.output_tokens"] ??
+      rawUsageDetails["reasoning_tokens"] ??
+      rawUsageDetails["details.reasoning_tokens"] ??
       rawUsageDetails["completion_details.reasoning"];
     const outputAudioTokens = rawUsageDetails["completion_details.audio"];
+    // Some emitters (e.g. OpenLLMetry-JS Gemini) report output_tokens
+    // exclusively of reasoning_tokens while setting total_tokens to their sum.
+    const reasoningCountedApart =
+      outputReasoningTokens !== undefined &&
+      outputReasoningTokens > 0 &&
+      inputTokens !== undefined &&
+      outputTokens !== undefined &&
+      totalTokens !== undefined &&
+      Number.isFinite(totalTokens) &&
+      inputTokens + outputTokens + outputReasoningTokens === totalTokens;
 
     const normalizedUsageDetails = Object.entries(rawUsageDetails).reduce(
       (acc: Record<string, number>, [key, value]) => {
@@ -3624,6 +3636,8 @@ export class OtelIngestionProcessor {
             "cache_creation.5m_input_tokens",
             "cache_creation.1h_input_tokens",
             "reasoning.output_tokens",
+            "reasoning_tokens",
+            "details.reasoning_tokens",
             "completion_details.reasoning",
             "completion_details.audio",
           ].includes(key)
@@ -3653,7 +3667,9 @@ export class OtelIngestionProcessor {
 
     if (outputTokens !== undefined) {
       normalizedUsageDetails.output = Math.max(
-        outputTokens - (outputReasoningTokens ?? 0) - (outputAudioTokens ?? 0),
+        outputTokens -
+          (reasoningCountedApart ? 0 : (outputReasoningTokens ?? 0)) -
+          (outputAudioTokens ?? 0),
         0,
       );
     }

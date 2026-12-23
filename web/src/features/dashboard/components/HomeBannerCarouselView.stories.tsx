@@ -11,6 +11,16 @@ const meta = preview.meta({
     onSlideHover: fn(),
     onAfterSlideSwitch: fn(),
   },
+  // Home's column inside the container the arrows measure for room.
+  decorators: [
+    (Story) => (
+      <div className="@container/home">
+        <div className="mx-auto max-w-220">
+          <Story />
+        </div>
+      </div>
+    ),
+  ],
 });
 
 export const CodingAgents = meta.story({});

@@ -6,6 +6,7 @@ import { api } from "@/src/utils/api";
 
 export type InvalidateGatewayMcpServersOptions = {
   updatedServerId?: string;
+  updatedServerIds?: readonly string[];
   deletedServerId?: string;
 };
 
@@ -37,28 +38,39 @@ export function useInvalidateGatewayMcpServers(organizationId: string) {
         });
       }
 
+      const updatedIds = [
+        ...new Set([
+          ...(options?.updatedServerId ? [options.updatedServerId] : []),
+          ...(options?.updatedServerIds ?? []),
+        ]),
+      ];
+
       await Promise.all([
         utils.aiGateway.mcp.list.invalidate({ orgId: organizationId }),
         utils.aiGateway.mcp.listMatching.invalidate({ orgId: organizationId }),
         utils.aiGateway.mcp.getCallsTimeSeries.invalidate({
           orgId: organizationId,
         }),
-        ...(options?.updatedServerId
-          ? [
-              utils.aiGateway.mcp.getById.invalidate({
-                orgId: organizationId,
-                id: options.updatedServerId,
-              }),
-              utils.aiGateway.mcp.listTools.invalidate({
-                orgId: organizationId,
-                id: options.updatedServerId,
-              }),
-              utils.aiGateway.mcp.listUserCredentials.invalidate({
-                orgId: organizationId,
-                id: options.updatedServerId,
-              }),
-            ]
-          : []),
+        utils.aiGateway.mcpAccessPolicies.list.invalidate({
+          orgId: organizationId,
+        }),
+        utils.aiGateway.mcpAccessPolicies.listCatalog.invalidate({
+          orgId: organizationId,
+        }),
+        ...updatedIds.flatMap((id) => [
+          utils.aiGateway.mcp.getById.invalidate({
+            orgId: organizationId,
+            id,
+          }),
+          utils.aiGateway.mcp.listTools.invalidate({
+            orgId: organizationId,
+            id,
+          }),
+          utils.aiGateway.mcp.listUserCredentials.invalidate({
+            orgId: organizationId,
+            id,
+          }),
+        ]),
       ]);
     },
     [organizationId, queryClient, utils],

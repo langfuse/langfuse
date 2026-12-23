@@ -427,7 +427,7 @@ describe("current Topics summaries and assignments", () => {
     });
   });
 
-  it("previews distinct matching traces at the live rate and counts reusable results before limiting examples", async () => {
+  it("previews distinct matching traces at the live rate and estimates reusable results before limiting examples", async () => {
     const projectId = randomUUID();
     const ids = Array.from({ length: 8 }, (_, i) => `preview-${i}`).sort(
       (a, b) =>
@@ -498,7 +498,8 @@ describe("current Topics summaries and assignments", () => {
     const result = await selectTopicTracePreview({ ...input, sampleLimit: 3 });
     expect(result).toEqual({
       matchedTraceCount: ids.length,
-      sampledTraceCount: 3,
+      // Estimated from the rate; examples and coverage use the exact cutoff.
+      sampledTraceCount: Math.round(ids.length * input.sampling),
       traces: expect.arrayContaining(
         ids.slice(0, 3).map((traceId) => ({ traceId, startTime })),
       ),
@@ -522,7 +523,9 @@ describe("current Topics summaries and assignments", () => {
       }),
     ).toEqual({
       matchedTraceCount: ids.length,
-      sampledTraceCount: 0,
+      sampledTraceCount: Math.round(
+        ids.length * getDeterministicSamplingValue(ids[0]),
+      ),
       traces: [],
       coverage: [],
     });

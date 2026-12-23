@@ -723,7 +723,6 @@ function RulesTableContent({
             open
             initialRule={cloneRule}
             onOpenChange={(open) => !open && setCloneRule(null)}
-            successNotification="toast"
           />
         ) : null}
       </div>

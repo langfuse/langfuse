@@ -49,7 +49,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
-const BASE_URL = (
+export const BASE_URL = (
   process.env.LANGFUSE_AI_GATEWAY_E2E_BASE_URL ?? "http://localhost:3000"
 ).replace(/\/$/, "");
 export const ORGANIZATION_ID =
@@ -804,29 +804,24 @@ export async function gatewayControlPlaneRequest(input: {
   virtualSecretKey: string;
   model: string;
 }): Promise<unknown> {
-  const timestamp = Math.floor(Date.now() / 1000);
-  const canonicalMessage = [
-    "gateway-web-v1",
-    timestamp.toString(),
-    sha256Hex(input.virtualSecretKey),
-  ].join("\n");
-  const gatewayAuthorization = `HMAC timestamp=${timestamp},signature=${signHmacSha256(
-    canonicalMessage,
-    env.LANGFUSE_AI_GATEWAY_SERVICE_KEY!,
-  )}`;
+  const body = JSON.stringify({
+    apiFormat: input.apiFormat,
+    model: input.model,
+    requestBytes: 0,
+  });
 
   const response = await fetch(`${BASE_URL}${RESOLVE_PATH}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${input.virtualSecretKey}`,
       "Content-Type": "application/json",
-      "Langfuse-Gateway-Authorization": gatewayAuthorization,
+      "Langfuse-Gateway-Authorization": gatewayRequestAuthorization({
+        credential: input.virtualSecretKey,
+        path: RESOLVE_PATH,
+        body,
+      }),
     },
-    body: JSON.stringify({
-      apiFormat: input.apiFormat,
-      model: input.model,
-      requestBytes: 0,
-    }),
+    body,
   });
   return readJsonResponse(response, 200, RESOLVE_PATH);
 }
@@ -913,8 +908,10 @@ export async function ingestTrace(
     method: "POST",
     headers: {
       Authorization: `Bearer ${ingestionToken}`,
-      "Langfuse-Gateway-Authorization":
-        gatewayIngestionAuthorization(ingestionToken),
+      "Langfuse-Gateway-Authorization": gatewayRequestAuthorization({
+        credential: ingestionToken,
+        path: "/api/public/otel/v1/traces",
+      }),
       "Content-Type": "application/x-protobuf",
       "x-langfuse-ingestion-version": "4",
       "x-langfuse-sdk-name": "ai-gateway-e2e",
@@ -1051,7 +1048,7 @@ async function restoreGatewayConfig() {
   }
 }
 
-async function createGatewayAdmin() {
+export async function createGatewayAdmin() {
   const membership = await prisma.organizationMembership.findFirst({
     where: { orgId: ORGANIZATION_ID, role: Role.OWNER },
     select: { userId: true },
@@ -1139,14 +1136,21 @@ async function expectStoredInOneProject(input: {
   ]);
 }
 
-function gatewayIngestionAuthorization(token: string) {
+function gatewayRequestAuthorization(input: {
+  credential: string;
+  path: string;
+  body?: string;
+}) {
   const timestamp = Math.floor(Date.now() / 1000);
   const canonicalMessage = [
-    "gateway-web-v1",
+    "gateway-web-v2",
     timestamp.toString(),
-    sha256Hex(token),
+    "POST",
+    input.path,
+    sha256Hex(input.credential),
+    sha256Hex(input.body ?? ""),
   ].join("\n");
-  return `HMAC timestamp=${timestamp},signature=${signHmacSha256(
+  return `HMAC v=2,timestamp=${timestamp},signature=${signHmacSha256(
     canonicalMessage,
     env.LANGFUSE_AI_GATEWAY_SERVICE_KEY!,
   )}`;
@@ -1378,7 +1382,7 @@ function reserveLoopbackPort() {
   });
 }
 
-async function startGatewayProcess(extraEnv?: Record<string, string>) {
+export async function startGatewayProcess(extraEnv?: Record<string, string>) {
   if (!env.LANGFUSE_AI_GATEWAY_SERVICE_KEY) {
     throw new Error(
       "Set LANGFUSE_AI_GATEWAY_SERVICE_KEY before starting the gateway process.",
@@ -1466,7 +1470,7 @@ async function waitForGatewayReady(
 }
 
 function stopGatewayProcess(child: ChildProcess) {
-  if (child.exitCode != null || child.signalCode != null) {
+  if (child.pid == null || child.exitCode != null || child.signalCode != null) {
     return Promise.resolve();
   }
   return new Promise<void>((resolve) => {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Disabled; see README.md.
+# Enabled; see README.md.
 #
 # Enables the nodejs:26 module and installs the given packages in one dnf
 # transaction, taking nodejs, nodejs-libs, nodejs-full-i18n and npm from the

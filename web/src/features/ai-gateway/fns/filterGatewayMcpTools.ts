@@ -13,10 +13,7 @@ export function filterGatewayMcpTools(
     searchQuery: string;
     typeFilter: GatewayMcpToolTypeFilter;
   },
-): {
-  filteredTools: GatewayMcpTool[];
-  counts: GatewayMcpToolTypeCounts;
-} {
+) {
   const counts: GatewayMcpToolTypeCounts = {
     all: tools.length,
     read_only: 0,
@@ -29,9 +26,14 @@ export function filterGatewayMcpTools(
     counts[tool.type] += 1;
   }
 
+  const effectiveTypeFilter: GatewayMcpToolTypeFilter =
+    params.typeFilter === "unspecified" && counts.unspecified === 0
+      ? "all"
+      : params.typeFilter;
+
   const normalizedQuery = params.searchQuery.trim().toLowerCase();
   const filteredTools = tools.filter((tool) => {
-    if (params.typeFilter !== "all" && tool.type !== params.typeFilter) {
+    if (effectiveTypeFilter !== "all" && tool.type !== effectiveTypeFilter) {
       return false;
     }
     if (normalizedQuery.length === 0) return true;
@@ -47,5 +49,5 @@ export function filterGatewayMcpTools(
     );
   });
 
-  return { filteredTools, counts };
+  return { filteredTools, counts, effectiveTypeFilter };
 }

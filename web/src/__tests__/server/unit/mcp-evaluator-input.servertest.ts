@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   EvalTargetObject,
-  TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID,
+  TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID,
 } from "@langfuse/shared";
 import {
   McpEvaluatorInput,
@@ -113,7 +113,7 @@ describe("MCP evaluator input", () => {
       variableMapping: [
         {
           templateVariable: "input",
-          selectedColumnId: TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID,
+          selectedColumnId: TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID,
           jsonSelector: "$[-1:].messages",
         },
       ],

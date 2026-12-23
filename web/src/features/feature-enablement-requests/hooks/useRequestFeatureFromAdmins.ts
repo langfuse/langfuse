@@ -60,6 +60,7 @@ export function useRequestFeatureFromAdmins({
           requestedFeaturesStore
             .getState()
             .markRequested(requestedFeature, orgId);
+          // oxlint-disable-next-line typescript/no-deprecated -- Admin enablement request email sent off-screen.
           showSuccessToast({
             ...statusMessages[status],
             operation: "featureEnablementRequests.requestFromAdmins",

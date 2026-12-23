@@ -19,9 +19,10 @@ import {
 } from "@langfuse/shared/src/server";
 import type {
   CreateRuleInput,
-  CreateTraceTranscriptRuleInput,
+  CreateTranscriptRuleInput,
   ListRulesInput,
   RuleAssignmentInput,
+  RuleFilterTarget,
   RuleSelectionInput,
   UpdateRuleInput,
 } from "./ruleTypes";
@@ -39,12 +40,10 @@ export type RuleVisibility = {
   includeSessionTranscriptRules?: boolean;
 };
 
-/**
- * FACET (Topics) rules are always excluded; transcript rules too, unless the
- * caller opts in through `RuleVisibility`.
- */
-export function visibleRuleWhere(visibility?: RuleVisibility) {
-  const hiddenTargetObjects = [
+export function hiddenRuleTargetObjects(
+  visibility?: RuleVisibility,
+): EvalTargetObject[] {
+  return [
     ...(visibility?.includeTraceTranscriptRules
       ? []
       : [EvalTargetObject.TRACE_TRANSCRIPT]),
@@ -52,6 +51,14 @@ export function visibleRuleWhere(visibility?: RuleVisibility) {
       ? []
       : [EvalTargetObject.SESSION_TRANSCRIPT]),
   ];
+}
+
+/**
+ * FACET (Topics) rules are always excluded; transcript rules too, unless the
+ * caller opts in through `RuleVisibility`.
+ */
+export function visibleRuleWhere(visibility?: RuleVisibility) {
+  const hiddenTargetObjects = hiddenRuleTargetObjects(visibility);
   return {
     assignments: { none: { evaluator: { type: EvalTemplateType.FACET } } },
     ...(hiddenTargetObjects.length > 0
@@ -389,7 +396,7 @@ export function findRule(params: {
   });
 }
 
-/** The row just written, including a trace transcript target the list hides. */
+/** The row just written, including a transcript target the list hides. */
 export function findWrittenRule(params: {
   prisma: RulePrisma;
   projectId: string;
@@ -409,9 +416,7 @@ export async function findActiveRuleWithMatchingFilterAndSampling(params: {
   projectId: string;
   filter: FilterState;
   sampling: number;
-  targetObject?:
-    | typeof EvalTargetObject.EVENT
-    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
+  targetObject?: RuleFilterTarget;
   visibility?: RuleVisibility;
 }) {
   const rules = await params.prisma.evaluationRule.findMany({
@@ -442,7 +447,7 @@ export async function findActiveRuleWithMatchingFilterAndSampling(params: {
 
 export function createRule(params: {
   prisma: RulePrisma;
-  input: CreateRuleInput | CreateTraceTranscriptRuleInput;
+  input: CreateRuleInput | CreateTranscriptRuleInput;
   createdByUserId: string | null;
 }) {
   return params.prisma.evaluationRule.create({

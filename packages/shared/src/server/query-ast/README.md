@@ -22,7 +22,7 @@ changing how it emits SQL.
 - `tenancy.ts` — the tenancy injection pass.
 - `schema.ts` — the physical table registry: one `defineTable` declaration per relation drives the Kysely row types (`ClickHouseDatabase`), the bind types the compiler types values and checks `sum()` / `avg()` arguments with (`TABLE_BIND_TYPES`, `NUMERIC_BIND_TYPES`) and the per-table dedup specs (`DEDUP_SPECS`) — instead of hand-maintained tables that drift.
 - `compiler.ts` / `transformer.ts` / `dialect.ts` / `nodes.ts` — the dialect. The compiler rejects `sum()` / `avg()` over a non-numeric column it can type: one read through its qualifier, `sql.ref`, an output alias, or a CTE or subquery column passed through unchanged. Computed outputs, untyped subcolumns (`metadata.a`), ARRAY JOIN aliases and unresolved names pass to ClickHouse unchecked.
-- `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `dedup`, `withoutDedup`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `indexOf`, `arrayElement`, `tupleArrayField`, `arraySize`, `toNullable`, `toBool`, `cast`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `toUnixTimestamp64Milli`, `interval`, `minusInterval`, `arrayFilter`, `arrayExists`, `arrayMap`, `arrayEnumerateUniq`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
+- `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `dedup`, `withoutDedup`, the time range `within`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `indexOf`, `arrayElement`, `tupleArrayField`, `arraySize`, `toNullable`, `toBool`, `cast`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `toUnixTimestamp64Milli`, `interval`, `minusInterval`, `arrayFilter`, `arrayExists`, `arrayMap`, `arrayEnumerateUniq`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
   - The typed helpers live in the `extensions/` topic modules (`values`, `conditionals`, `strings`, `arrays`, `lambdas`, `tuples`, `maps`, `aggregates`, `grouping`, `dates`, `metadata`) and are re-exported from `extensions.ts`. Import them from `extensions.ts`. Shared builders are in `builders.ts`, which isn't re-exported.
   - The lambda helpers `arrayFilter`, `arrayExists` and `arrayMap` share one call shape, `(callback, [arrays], { params }?)`: they walk one to three arrays in step and pass the callback one parameter per array, the elements at the same position. Passing the arrays without the tuple brackets fails to compile, with the error on the callback.
   - The parameters are named `x`, `y`, `z` by default (`v` for `arrayMap` over one array). To keep the first occurrence of each metadata key: `arrayFilter((_key, n) => eb(n, "=", literal(1)), [eb.ref("e.metadata_names"), arrayEnumerateUniq(eb.ref("e.metadata_names"))])` emits `arrayFilter((x, y) -> y = 1, e.metadata_names, arrayEnumerateUniq(e.metadata_names))`.
@@ -142,23 +142,22 @@ A new read is an exported function in a shared repository module, `../repositori
 <!-- region: new-read -->
 
 ```ts
+import { type TimeWindow } from "../../query-ast/timeWindow";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
-import { literal } from "../query-ast/extensions";
+import { column, literal, within } from "../query-ast/extensions";
 import { parseClickhouseUTCDateTimeFormat } from "./clickhouse";
 
 export const getLatestObservationsForTrace = async (props: {
   projectId: string;
   traceId: string;
-  fromTimestamp?: Date;
+  window: TimeWindow;
 }) => {
   const query = getClickhouseKysely()
     .selectFrom("events as e")
     .select(["e.span_id as id", "e.name as name", "e.start_time as startTime"])
     .where("e.trace_id", "=", props.traceId)
-    .$if(props.fromTimestamp != null, (qb) =>
-      qb.where("e.start_time", ">=", props.fromTimestamp!),
-    )
+    .$call(within(column("e.start_time"), props.window))
     .orderBy("e.start_time", "desc")
     .limit(literal(10));
 
@@ -178,6 +177,7 @@ export const getLatestObservationsForTrace = async (props: {
 
 - **Get the builder from `getClickhouseKysely()`.** It only compiles: never call `.execute()` or `.compile()` on it.
 - **Build the select by the rules above:** no `project_id` filter, the logical `events` relation, caller values bound, code constants through `literal(...)`, an optional filter inside `.$if(...)`.
+- **Take the time range as a `TimeWindow`.** Inside `packages/shared` import it relatively, as the recipe above does; web and worker import it from `@langfuse/shared`. A router gets one from `timeWindowSchema({ maxSpanMs })` in its input, so an inverted or over-long range is a 400 before any scan; other code calls `parseTimeWindow(input, { maxSpanMs })`, which throws `InvalidRequestError`. `within(column("e.start_time"), window)` adds `e.start_time >= from` and `e.start_time < to`; `{ end: "inclusive" }` makes it `<= to`. `within` takes no raw `{ from, to }`. A range with only one bound stays a plain `.where(col, ">=", from)` or `.where(col, "<", to)`. `column("e.col")` is `(eb) => eb.ref("e.col")`, checked against the query.
 - **Run it with `queryClickhouseAst`.** `projectId` is required; it scopes the compile and is the query's `projectId` tag. The other options are those of `queryClickhouse`:
   - `tags.route` is optional. Without it the query carries the route its entry point set (`CLICKHOUSE_ROUTE_CONTEXT_KEY`); an explicit one overrides that and tells this query apart from the entry point's others. The other tags (`surface`, `experimentId`, …) are in `ClickHouseQueryTags` (`queryTags.ts`).
   - `preferredClickhouseService` picks the server. Events reads pass `"EventsReadOnly"`: the events read replica, else the read replica, else main, with the text-index settings full-text search needs. Traces, observations and scores reads pass `"ReadOnly"`. Omitted, it is `"ReadWrite"`, the main service. Two relations that want different services are two queries, as in `getEnvironmentsForProject`.
@@ -214,7 +214,7 @@ When none of 1–4 fits, the read is a **raw-SQL read**: it imports `queryClickh
 
 ### Recipes in this README compile
 
-Every `ts` code block here is a `// #region <name>` of `query-ast-readme.types.assert.ts`, which `tsc` checks; the block's free variables (`db`, `from`, `input`, …) are parameters of the function around the region. `query-ast-readme.test.ts` fails when a block, after its `<!-- region: <name> -->` marker, is not its region verbatim (dedented). To change a recipe, edit the region, run `pnpm exec oxfmt --write` on the file, and copy the region here.
+Every `ts` code block here is a `// #region <name>` of `query-ast-readme.types.assert.ts`, which `tsc` checks; the block's free variables (`db`, `from`, `input`, …) are parameters of the function around the region. `query-ast-readme.unit.test.ts` fails when a block, after its `<!-- region: <name> -->` marker, is not its region verbatim (dedented). To change a recipe, edit the region, run `pnpm exec oxfmt --write` on the file, and copy the region here.
 
 ### Recipes
 
@@ -527,7 +527,7 @@ and it is where tenancy is enforced:
    name (if not) — so `scores AS traces` joined to `traces AS t` still scopes
    both. It then identity-stamps the tree (`WeakSet`); a copied
    `langfuseTenancy` property is not a valid stamp.
-   Only inner and left joins take the scope in their ON clause; a right or full join on a tenanted table must be scoped in WHERE or behind a subquery, else it throws `UnscopedRelationError`. Every other join type throws it: a cross join, since ClickHouse has no `CROSS JOIN … ON`, and lateral, apply and USING joins, which are not ClickHouse SQL.
+   Each scope goes in the clause that filters only that table, so the rows a join null-extends it in (`project_id = ''`) stay (`filteringClause`, DR-012): an inner or left join's table in its own ON; the FROM table or a right join's table in WHERE, or, when a later join null-extends it, in the ON of the first later inner or right join (`from a right join b` scopes `a` in the ON, `b` in WHERE). A full join's ON filters neither side, so a full join's table, or one a full join null-extends first, throws `UnscopedRelationError`; read it through a subquery, which tenancy scopes in its own WHERE. Every other join type throws it: a cross join, since ClickHouse has no `CROSS JOIN … ON`, and lateral, apply and USING joins, which are not ClickHouse SQL.
    A select with more than one FROM item (`selectFrom([a, b])`) throws it too: ClickHouse reads `from a, b` as a cross join, so write an inner join with an explicit ON condition.
 4. `ClickHouseQueryCompiler` refuses to emit SQL unless that identity stamp is
    present, so `qb.compile()` without the plugin also fails. Value binds take

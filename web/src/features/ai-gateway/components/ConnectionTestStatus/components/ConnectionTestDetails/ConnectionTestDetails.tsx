@@ -32,7 +32,7 @@ export function ConnectionTestDetails({
         <div
           {...floatingProps}
           aria-label={failure.title}
-          className="bg-popover text-popover-foreground flex w-96 flex-col gap-3 rounded-md border p-4 shadow-md outline-hidden"
+          className="bg-popover text-popover-foreground flex w-96 flex-col gap-3 rounded-md border p-4 text-sm shadow-md outline-hidden"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-bold">{failure.title}</span>

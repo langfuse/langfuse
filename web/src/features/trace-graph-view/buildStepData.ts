@@ -107,6 +107,276 @@ function buildStepGroups(
   return stepGroups;
 }
 
+type StepViolation = {
+  id: string;
+  step: number;
+  requiredMinStep: number;
+};
+
+// Lowest power of two that divides index. Fenwick trees step by this.
+function lowestSetBit(index: number): number {
+  let bit = 1;
+  while (index % (bit * 2) === 0) bit *= 2;
+  return bit;
+}
+
+// How many sorted thresholds are <= step.
+function countSortedThrough(sorted: readonly number[], step: number): number {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (sorted[mid] <= step) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function collectStepViolations(
+  result: AgentGraphDataResponse[],
+  obsMap: Map<string, AgentGraphDataResponse>,
+): StepViolation[] {
+  const violations: StepViolation[] = [];
+  for (const obs of result) {
+    if (!obs.parentObservationId || obs.step === null) continue;
+    const parent = obsMap.get(obs.parentObservationId);
+    if (!parent || parent.step === null) continue;
+    const requiredMinStep = parent.step + 1;
+    if (obs.step < requiredMinStep) {
+      violations.push({ id: obs.id, step: obs.step, requiredMinStep });
+    }
+  }
+  return violations;
+}
+
+// Parent links are fixed for the whole assignment. A cycle (other than a
+// self-parent) is not a forest, so subtree counts would not match the
+// ancestor walk.
+function hasParentCycle(obsMap: Map<string, AgentGraphDataResponse>): boolean {
+  const settled = new Set<string>();
+  for (const start of obsMap.keys()) {
+    if (settled.has(start)) continue;
+    const trail = new Set<string>();
+    let currentId = start;
+    while (!settled.has(currentId)) {
+      if (trail.has(currentId)) return true;
+      trail.add(currentId);
+      const parentId = obsMap.get(currentId)?.parentObservationId;
+      if (!parentId || parentId === currentId || !obsMap.has(parentId)) break;
+      currentId = parentId;
+    }
+    for (const id of trail) settled.add(id);
+  }
+  return false;
+}
+
+function listedExcludedThrough(
+  obsMap: Map<string, AgentGraphDataResponse>,
+  violations: StepViolation[],
+): (id: string, step: number) => number {
+  const thresholdsById = new Map<string, number[]>();
+  const push = (id: string, threshold: number) => {
+    const thresholds = thresholdsById.get(id);
+    if (thresholds) thresholds.push(threshold);
+    else thresholdsById.set(id, [threshold]);
+  };
+
+  for (const violation of violations) {
+    // The violating id takes the child move, not a +1, so it is excluded
+    // from the forward count. Ancestors are not pushed by this violation.
+    const seen = new Set<string>();
+    push(violation.id, violation.requiredMinStep);
+    seen.add(violation.id);
+    let current = obsMap.get(violation.id);
+    while (current?.parentObservationId) {
+      const parentId = current.parentObservationId;
+      if (seen.has(parentId)) break;
+      seen.add(parentId);
+      push(parentId, violation.requiredMinStep);
+      current = obsMap.get(parentId);
+    }
+  }
+
+  for (const thresholds of thresholdsById.values()) {
+    thresholds.sort((a, b) => a - b);
+  }
+
+  return (id, step) => {
+    const thresholds = thresholdsById.get(id);
+    return thresholds ? countSortedThrough(thresholds, step) : 0;
+  };
+}
+
+// Descendant violation thresholds, for a parent forest with one row per id.
+// A node's exclusion at its step is how many of those thresholds are <= the step.
+function forestExcludedThrough(
+  obsMap: Map<string, AgentGraphDataResponse>,
+  violations: StepViolation[],
+): ((id: string, step: number) => number) | null {
+  const children = new Map<string, string[]>();
+  const roots: string[] = [];
+  for (const [id, obs] of obsMap) {
+    const parentId = obs.parentObservationId;
+    if (parentId && parentId !== id && obsMap.has(parentId)) {
+      const kids = children.get(parentId);
+      if (kids) kids.push(id);
+      else children.set(parentId, [id]);
+    } else {
+      roots.push(id);
+    }
+  }
+
+  const tin = new Map<string, number>();
+  const tout = new Map<string, number>();
+  let timer = 0;
+  for (const root of roots) {
+    const stack: { id: string; next: number }[] = [{ id: root, next: 0 }];
+    if (tin.has(root)) continue;
+    tin.set(root, ++timer);
+    let cyclic = false;
+    while (stack.length > 0 && !cyclic) {
+      const frame = stack[stack.length - 1];
+      const kids = children.get(frame.id);
+      if (kids && frame.next < kids.length) {
+        const child = kids[frame.next++];
+        if (tin.has(child)) {
+          cyclic = true;
+          break;
+        }
+        tin.set(child, ++timer);
+        stack.push({ id: child, next: 0 });
+      } else {
+        tout.set(frame.id, timer);
+        stack.pop();
+      }
+    }
+    if (cyclic) return null;
+  }
+  if (tin.size !== obsMap.size) return null;
+
+  type SweepEvent = {
+    threshold: number;
+    kind: 0 | 1;
+    index: number;
+    end: number;
+    id?: string;
+  };
+  const sweep: SweepEvent[] = [];
+  for (const violation of violations) {
+    const index = tin.get(violation.id);
+    if (index === undefined) return null;
+    sweep.push({
+      threshold: violation.requiredMinStep,
+      kind: 0,
+      index,
+      end: index,
+    });
+  }
+  for (const [id, obs] of obsMap) {
+    if (obs.step === null) continue;
+    const index = tin.get(id);
+    const end = tout.get(id);
+    if (index === undefined || end === undefined) return null;
+    sweep.push({ threshold: obs.step, kind: 1, index, end, id });
+  }
+  sweep.sort((a, b) => a.threshold - b.threshold || a.kind - b.kind);
+
+  const tree = new Array<number>(timer + 1).fill(0);
+  const add = (index: number) => {
+    for (let i = index; i < tree.length; i += lowestSetBit(i)) tree[i] += 1;
+  };
+  const prefix = (index: number) => {
+    let sum = 0;
+    for (let i = index; i > 0; i -= lowestSetBit(i)) sum += tree[i];
+    return sum;
+  };
+
+  const excludedAtStep = new Map<string, number>();
+  for (const event of sweep) {
+    if (event.kind === 0) {
+      add(event.index);
+      continue;
+    }
+    const descendants =
+      event.end > event.index ? prefix(event.end) - prefix(event.index) : 0;
+    if (event.id !== undefined) excludedAtStep.set(event.id, descendants);
+  }
+
+  return (id) => excludedAtStep.get(id) ?? 0;
+}
+
+function accumulateStepAdjustments(
+  result: AgentGraphDataResponse[],
+  sortedThresholds: readonly number[],
+  childShift: ReadonlyMap<string, number>,
+  excludedThrough: (id: string, step: number) => number,
+): Map<string, number> {
+  const stepsById = new Map<string, number[]>();
+  for (const obs of result) {
+    if (obs.step === null) continue;
+    const steps = stepsById.get(obs.id);
+    if (steps) steps.push(obs.step);
+    else stepsById.set(obs.id, [obs.step]);
+  }
+
+  const adjustments = new Map<string, number>();
+  for (const [id, steps] of stepsById) {
+    const shift = childShift.get(id) ?? 0;
+    let total = 0;
+    for (const step of steps) {
+      total +=
+        countSortedThrough(sortedThresholds, step) -
+        excludedThrough(id, step) +
+        shift;
+    }
+    if (total !== 0) adjustments.set(id, total);
+  }
+  return adjustments;
+}
+
+// One pass of "child step >= parent step + 1". Each violation moves that child
+// to the parent's step + 1 and shifts every later observation forward once,
+// except the child's ancestors. Threshold counts are a binary search, so the
+// pass is O(n log v) on a parent forest instead of walking every observation
+// for every violation.
+function applyParentChildStepConstraints(
+  result: AgentGraphDataResponse[],
+): AgentGraphDataResponse[] {
+  const obsMap = new Map(result.map((obs) => [obs.id, obs]));
+  const violations = collectStepViolations(result, obsMap);
+  if (violations.length === 0) return result;
+
+  const sortedThresholds = violations
+    .map((violation) => violation.requiredMinStep)
+    .sort((a, b) => a - b);
+  const childShift = new Map<string, number>();
+  for (const violation of violations) {
+    childShift.set(
+      violation.id,
+      (childShift.get(violation.id) ?? 0) +
+        (violation.requiredMinStep - violation.step),
+    );
+  }
+
+  const forest =
+    obsMap.size === result.length && !hasParentCycle(obsMap)
+      ? forestExcludedThrough(obsMap, violations)
+      : null;
+  const excludedThrough = forest ?? listedExcludedThrough(obsMap, violations);
+  const adjustments = accumulateStepAdjustments(
+    result,
+    sortedThresholds,
+    childShift,
+    excludedThrough,
+  );
+
+  return result.map((obs) => ({
+    ...obs,
+    step:
+      obs.step !== null ? obs.step + (adjustments.get(obs.id) || 0) : obs.step,
+  }));
+}
+
 function assignGlobalTimingSteps(
   data: AgentGraphDataResponse[],
 ): AgentGraphDataResponse[] {
@@ -154,67 +424,14 @@ function assignGlobalTimingSteps(
       break;
     }
 
-    constraintViolations = false;
-    // Track step adjustments to apply during result building
-    const adjustments = new Map<string, number>();
-    const obsMap = new Map(result.map((o) => [o.id, o]));
-
-    // helper to get all ancestors of an observation
-    const getAncestors = (obsId: string): Set<string> => {
-      const ancestors = new Set<string>();
-      let current = obsMap.get(obsId);
-      while (current?.parentObservationId) {
-        const parentId = current.parentObservationId;
-        // Cycle guard: parent pointers are acyclic by DB schema, but a malformed
-        // chain (parent already seen) would otherwise loop this walk forever.
-        if (ancestors.has(parentId)) break;
-        ancestors.add(parentId);
-        current = obsMap.get(parentId);
-      }
-      return ancestors;
-    };
-
-    // identify spans which must be pushed (violations) and calculate adjustments
-    for (const obs of result) {
-      if (!obs.parentObservationId || obs.step === null) continue;
-
-      const parent = obsMap.get(obs.parentObservationId);
-      if (!parent || parent.step === null) continue;
-
-      const requiredMinStep = parent.step + 1;
-      if (obs.step < requiredMinStep) {
-        constraintViolations = true;
-        const ancestors = getAncestors(obs.id);
-
-        // adjust the violating child and push all observations at future steps forward (except ancestors)
-        for (const target of result) {
-          if (target.step === null) continue;
-
-          if (target.id === obs.id) {
-            // child adjustment
-            adjustments.set(
-              target.id,
-              (adjustments.get(target.id) || 0) + (requiredMinStep - obs.step),
-            );
-          } else if (
-            target.step >= requiredMinStep &&
-            !ancestors.has(target.id)
-          ) {
-            // Push forward observations at future steps except for ancestors
-            adjustments.set(target.id, (adjustments.get(target.id) || 0) + 1);
-          }
-        }
-      }
+    const adjusted = applyParentChildStepConstraints(result);
+    if (adjusted === result) {
+      constraintViolations = false;
+      break;
     }
-
-    result = result.map((obs) => ({
-      ...obs,
-      step:
-        obs.step !== null
-          ? obs.step + (adjustments.get(obs.id) || 0)
-          : obs.step,
-    }));
-  } // end loop to check if parent-child constraints require step adjustments
+    constraintViolations = true;
+    result = adjusted;
+  }
 
   return result;
 }

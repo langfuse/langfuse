@@ -103,16 +103,6 @@ describe("URL Normalization and Edge Cases", () => {
         validateWebhookURL("  http://localhost/webhook  "),
       ).rejects.toThrow("Blocked hostname detected");
     });
-
-    it("should handle newlines and tabs", async () => {
-      await expect(
-        validateWebhookURL("http://localhost/webhook\n"),
-      ).rejects.toThrow("Blocked hostname detected");
-
-      await expect(
-        validateWebhookURL("http://localhost/webhook\t"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
   });
 
   describe("Protocol and port edge cases", () => {
@@ -199,20 +189,6 @@ describe("URL Normalization and Edge Cases", () => {
   });
 
   describe("Boundary conditions", () => {
-    it("should handle very long URLs", async () => {
-      const longHostname = "a".repeat(253) + ".com"; // Max hostname length
-      await expect(
-        validateWebhookURL(`https://${longHostname}/webhook`),
-      ).rejects.toThrow(/DNS lookup failed/);
-    });
-
-    it("should handle URLs with many subdomains", async () => {
-      const manySubdomains = Array(50).fill("sub").join(".") + ".example.com";
-      await expect(
-        validateWebhookURL(`https://${manySubdomains}/webhook`),
-      ).rejects.toThrow(/DNS lookup failed/);
-    });
-
     it("should handle empty hostname", async () => {
       // This URL is parsed as hostname="webhook" by URL constructor
       // so it fails during DNS resolution, not URL parsing

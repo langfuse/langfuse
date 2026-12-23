@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { cva } from "class-variance-authority";
 import {
@@ -74,7 +73,7 @@ type TableCardFilterBase = {
 
 export type TableCardProps<TData extends object> = Omit<
   TableProps<TData>,
-  "columns"
+  "columns" | "emptyState"
 > & {
   columns: LangfuseColumnDef<TData>[];
   columnOrderKey?: string;
@@ -156,7 +155,7 @@ export function TableCard<TData extends object>({
       ? search.value
       : searchDraft.value;
 
-  const hasFilters = Boolean(filters?.length);
+  const hasFilters = (filters?.length ?? 0) > 0;
   const hasToolbar = Boolean(
     search ||
     hasFilters ||

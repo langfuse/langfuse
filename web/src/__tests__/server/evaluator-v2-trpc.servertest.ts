@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { EvalTargetObject, type ProjectScope } from "@langfuse/shared";
+import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 import { prisma, type Role } from "@langfuse/shared/src/db";
 import {
   createEvent,
@@ -11,7 +13,9 @@ import {
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import type * as EvaluatorValidationModule from "@/src/features/evals/v2/server/evaluators/evaluatorValidation";
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import type { Policy } from "@/src/features/rbac/types";
 
 const mocks = vi.hoisted(() => ({
   getEvaluatorDefinitionPreflightError: vi.fn(async () => null),
@@ -48,7 +52,15 @@ let firstProject: { id: string; name: string; createdAt: Date };
 
 function createCallerWithProjectRole(
   role: Role,
-  { v4BetaEnabled = false }: { v4BetaEnabled?: boolean } = {},
+  {
+    v4BetaEnabled = false,
+    sessionEvals = false,
+    deniedScopes = [],
+  }: {
+    v4BetaEnabled?: boolean;
+    sessionEvals?: boolean;
+    deniedScopes?: ProjectScope[];
+  } = {},
 ) {
   const roleSession = createSession({
     user: {
@@ -56,6 +68,7 @@ function createCallerWithProjectRole(
       name: "Evaluator tester",
       canCreateOrganizations: false,
       v4BetaEnabled,
+      featureFlags: testFeatureFlags({ sessionTranscriptEvals: sessionEvals }),
     },
     organizations: [
       {
@@ -69,13 +82,28 @@ function createCallerWithProjectRole(
             role,
             name: firstProject.name,
             createdAt: firstProject.createdAt.toISOString(),
+            sessionEvalsEnabled: sessionEvals,
           },
         ],
       },
     ],
     environment: { selfHostedInstancePlan: "cloud:hobby" },
   });
-  const ctx = createInnerTRPCContext({ session: roleSession, headers: {} });
+  const deny: Policy = {
+    id: "deny",
+    tenantId: OrganizationId(firstOrg.id),
+    roleId: SystemRoleId(role),
+    effect: "DENY",
+    actions: deniedScopes,
+    resources: [ProjectId(firstProject.id)],
+  };
+  const ctx = createInnerTRPCContext({
+    session: {
+      ...roleSession,
+      policies: roleSession.policies.map((policies) => [...policies, deny]),
+    },
+    headers: {},
+  });
   return appRouter.createCaller({ ...ctx, prisma });
 }
 
@@ -278,6 +306,39 @@ describe("evalsV2 tRPC", () => {
     }
   });
 
+  it("tests evaluators on a session only with session evals and session read access", async () => {
+    const input = {
+      projectId,
+      evaluatorId: randomUUID(),
+      definition: {
+        ...definition,
+        variableMapping: [
+          { templateVariable: "output", selectedColumnId: "threads" },
+        ],
+      },
+      sessionId: randomUUID(),
+      startTime: new Date(),
+    };
+
+    await expect(
+      createCallerWithProjectRole("MEMBER").evalsV2.test(input),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      createCallerWithProjectRole("MEMBER", {
+        sessionEvals: true,
+        deniedScopes: ["sessions:read"],
+      }).evalsV2.test(input),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      createCallerWithProjectRole("MEMBER", {
+        sessionEvals: true,
+      }).evalsV2.test(input),
+    ).resolves.toMatchObject({
+      success: false,
+      error: "This session has no messages to evaluate.",
+    });
+  });
+
   it("supports the evaluator management flow", async () => {
     const created = await caller.evalsV2.create({
       projectId,
@@ -393,6 +454,73 @@ describe("evalsV2 tRPC", () => {
         ),
       ),
     ).toEqual(new Set(created.map((evaluator) => evaluator.id)));
+  });
+
+  it("counts session rule assignments only with session evals access", async () => {
+    const search = `Session-only evaluator ${randomUUID()}`;
+    const evaluator = await caller.evalsV2.create({
+      projectId,
+      name: search,
+      description: null,
+      definition,
+    });
+    await prisma.evaluationRule.create({
+      data: {
+        projectId,
+        name: `session-rule-${randomUUID()}`,
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        status: "ACTIVE",
+        filter: [],
+        sampling: 1,
+        delay: 0,
+        assignments: { create: { projectId, evaluatorId: evaluator.id } },
+      },
+    });
+    const sessionEvalsCaller = createCallerWithProjectRole("ADMIN", {
+      sessionEvals: true,
+    });
+
+    await expect(caller.evalsV2.list({ projectId, search })).resolves.toEqual(
+      expect.objectContaining({
+        evaluators: [
+          expect.objectContaining({
+            id: evaluator.id,
+            hasActiveRules: false,
+            _count: { assignments: 0 },
+          }),
+        ],
+      }),
+    );
+    await expect(
+      sessionEvalsCaller.evalsV2.list({ projectId, search }),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        evaluators: [
+          expect.objectContaining({
+            id: evaluator.id,
+            hasActiveRules: true,
+            _count: { assignments: 1 },
+          }),
+        ],
+      }),
+    );
+
+    await sessionEvalsCaller.evalsV2.deleteMany({
+      projectId,
+      isBatchAction: true,
+      search,
+      filter: [
+        {
+          column: "status",
+          type: "stringOptions",
+          operator: "any of",
+          value: ["INACTIVE"],
+        },
+      ],
+    });
+    await expect(
+      prisma.evaluator.count({ where: { id: evaluator.id } }),
+    ).resolves.toBe(1);
   });
 
   it("rejects access to another project", async () => {

@@ -3,8 +3,9 @@ import {
   EvalTargetObject,
   eventFilterDefinition,
   experimentEvalFilterColsWithOptions,
+  getFilterDefinitionForTarget,
+  isTranscriptTargetObject,
   observationEvalFilterColsWithOptions,
-  traceTranscriptFilterDefinition,
   type ColumnDefinition,
   type FilterState,
   type TimeFilter,
@@ -72,11 +73,10 @@ export function useSampleObservationFilterOptions({
   activeRegistry,
   targetObject,
 }: SampleObservationFilterOptionsProps) {
-  // Trace rules reject any other column or operator on save.
-  const builderDefinition =
-    targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-      ? traceTranscriptFilterDefinition
-      : eventFilterDefinition;
+  // Transcript rules reject any other column or operator on save.
+  const builderDefinition = isTranscriptTargetObject(targetObject)
+    ? getFilterDefinitionForTarget(targetObject)
+    : eventFilterDefinition;
   const options = useEventsFilterOptions({
     projectId,
     startTimeFilter,

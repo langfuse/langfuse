@@ -1,1 +1,1 @@
-export { Form, type FormAction } from "./Form.pure";
+export { Form, type FormAction, type FormSubmitFeedback } from "./Form.pure";

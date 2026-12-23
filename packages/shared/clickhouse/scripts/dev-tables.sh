@@ -171,7 +171,9 @@ SELECT
   uniqArray(arrayMap(s -> s.skillName, skills_available)) AS count_skills_available,
   uniqArray(arrayMap(s -> s.skillName, arrayFilter(s -> s.langfuseSkillId IS NOT NULL, skills_available))) AS count_langfuse_managed_skills_available,
   uniqArray(arrayMap(s -> s.skillName, skills_resource_loaded)) AS count_skills_loaded,
-  uniqArray(arrayMap(s -> s.skillName, arrayFilter(s -> s.langfuseSkillId IS NOT NULL, skills_resource_loaded))) AS count_langfuse_managed_skills_loaded
+  uniqArray(arrayMap(s -> s.skillName, arrayFilter(s -> s.langfuseSkillId IS NOT NULL, skills_resource_loaded))) AS count_langfuse_managed_skills_loaded,
+  -- AI gateway rows by type. GENERATION and EMBEDDING are model calls, TOOL and SPAN are MCP calls.
+  sumMapIf(map(type, toUInt64(1)), service_name = 'langfuse-ai-gateway') AS count_gateway_types
 FROM events_core
 WHERE toStartOfHour(start_time) <= toStartOfHour(subtractHours(now(), 1))
 GROUP BY project_id, hour;
@@ -352,15 +354,6 @@ clickhouse client \
   WHERE (t.is_deleted = 0);
 
 EOF
-
-# The table the sampled Rust OTEL shadow run writes to.
-clickhouse client \
-  --host="${CLICKHOUSE_HOST}" \
-  --port="${CLICKHOUSE_PORT}" \
-  --user="${CLICKHOUSE_USER}" \
-  --password="${CLICKHOUSE_PASSWORD}" \
-  --database="${CLICKHOUSE_DB}" \
-  --queries-file "$(dirname "$0")/otel-shadow-table.sql"
 
 echo "Development tables created successfully (or already exist)."
 echo ""

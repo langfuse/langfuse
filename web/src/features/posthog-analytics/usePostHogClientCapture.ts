@@ -291,6 +291,7 @@ const events = {
   integrations: [
     "posthog_form_submitted",
     "blob_storage_form_submitted",
+    "audit_log_export_form_submitted",
     "mixpanel_form_submitted",
   ],
   sign_in: ["cloud_region_switch", "button_click"],
@@ -302,6 +303,8 @@ const events = {
   ],
   playground: [
     "execute_button_click",
+    // Bounded failure metadata only (errorOrigin, errorCategory, optional httpStatus, mode flags) — never error text.
+    "run_failed",
     "save_to_new_prompt_button_click",
     "save_to_prompt_version_button_click",
   ],
@@ -406,6 +409,7 @@ const events = {
   // props carry user content.
   version_update: ["banner_shown", "reload_clicked", "dismissed"],
   notification: ["click_link", "dismiss_notification"],
+  reports: ["export_markdown", "delete"],
   // User-visible toast denominator. Metadata only: `path` is a static tRPC
   // procedure, `operation` is a static action id, and `errorId` is the opaque
   // ID shown in the toast. Never send toast text or error payloads.
@@ -505,6 +509,13 @@ const events = {
     "map_refreshed",
     "snapshot_started",
     "map_selected",
+    "facet_update_offer_viewed",
+    "facet_update_dialog_opened",
+    "facet_update_applied",
+    "facet_creation_started",
+    "facet_creation_test_started",
+    "facet_creation_saved",
+    "facet_creation_backfill_chosen",
     "topic_selected",
     "results_view_select",
     "cost_estimate_started",
@@ -519,6 +530,9 @@ const events = {
     "ai_features_admin_request",
     // AI features were turned on from the Halo dialog. Props: entryPoint.
     "ai_features_enabled",
+    // The docked window was resized from its left edge. Props: widthPx,
+    // trigger ("drag" | "keyboard").
+    "dock_resized",
     "entry_point_click",
     // A slide of the banner under Home's Ask box was clicked. Props: slide
     // ("coding_agents" | "topics").
@@ -563,6 +577,7 @@ const events = {
     "budget_reset",
     "agent_setup_instructions_viewed",
     "agent_setup_instructions_copied",
+    "agent_setup_profile_downloaded",
     "guardrail_created",
     "guardrail_updated",
     "guardrail_targets_updated",

@@ -47,7 +47,7 @@ export const IN_APP_AGENT_CURSOR_PAGINATED_MCP_TOOL_NAMES =
 
 /** Tools a batch may not call: UI-only results and approval-bound inputs. */
 export const IN_APP_AGENT_BATCH_EXCLUDED_MCP_TOOL_NAMES =
-  new Set<InAppAgentLangfuseMcpToolName>(["renderWidget"]);
+  new Set<InAppAgentLangfuseMcpToolName>(["renderWidget", "patchReportDraft"]);
 
 export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES =
   new Set<InAppAgentLangfuseMcpToolName>(
@@ -97,10 +97,19 @@ export const IN_APP_AGENT_SANDBOX_TOOL_NAMES = new Set([
   "bash",
 ]);
 
-// Runtime-owned tools never suspend; documentation tools are approved by prefix.
+// Read-only tools of the Langfuse docs MCP server. Any other tool on the docs
+// server, such as submitFeedback or one added later, needs approval.
+const IN_APP_AGENT_AUTO_APPROVED_DOCS_TOOL_NAMES = [
+  "langfuseDocs_searchLangfuseDocs",
+  "langfuseDocs_getLangfuseDocsPage",
+  "langfuseDocs_getLangfuseOverview",
+] as const;
+
+// Runtime-owned tools and the read-only docs tools never suspend.
 const IN_APP_AGENT_LOCAL_AUTO_APPROVED_TOOL_NAMES = new Set<string>([
   ...IN_APP_AGENT_AUTO_APPROVED_EXTERNAL_TOOL_NAMES,
   ...IN_APP_AGENT_SANDBOX_TOOL_NAMES,
+  ...IN_APP_AGENT_AUTO_APPROVED_DOCS_TOOL_NAMES,
 ]);
 
 export function isMcpToolName(
@@ -153,16 +162,16 @@ function isInAppAgentLangfuseMcpToolAvailable(params: {
     return false;
   }
 
-  const policy = IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[params.toolName];
+  const policy: InAppAgentMcpToolPolicy =
+    IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[params.toolName];
 
   if (!policy) {
     return false;
   }
 
-  return hasProjectAccessByRole({
-    role,
-    scope: policy.scope,
-  });
+  return [policy.scope, ...(policy.additionalScopes ?? [])].every((scope) =>
+    hasProjectAccessByRole({ role, scope }),
+  );
 }
 
 /**
@@ -190,9 +199,14 @@ export function createHaloAutomationToolPolicy(
 ): InAppAgentToolPolicy {
   const allowed = new Set(
     [...IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES].filter((toolName) => {
-      const policy = IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
-      const { scope } = policy;
-      return policy.approval === "none" && scopes.includes(scope);
+      const policy: InAppAgentMcpToolPolicy =
+        IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
+      return (
+        policy.approval === "none" &&
+        [policy.scope, ...(policy.additionalScopes ?? [])].every((scope) =>
+          scopes.includes(scope),
+        )
+      );
     }),
   );
   return { available: allowed, autoApproved: allowed };
@@ -356,10 +370,7 @@ export function getInAppAgentToolApprovalSource(params: {
     return "human";
   }
 
-  if (
-    params.toolName.startsWith("langfuseDocs_") ||
-    IN_APP_AGENT_LOCAL_AUTO_APPROVED_TOOL_NAMES.has(params.toolName)
-  ) {
+  if (IN_APP_AGENT_LOCAL_AUTO_APPROVED_TOOL_NAMES.has(params.toolName)) {
     return "auto";
   }
 

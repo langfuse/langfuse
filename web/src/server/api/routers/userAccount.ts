@@ -28,7 +28,6 @@ import {
 } from "@/src/features/feature-flags/utils";
 import { advanceSessionsExpiredAtForUser } from "@/src/features/auth/lib/sessionExpiration";
 import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
-import { withPrisma } from "@/src/features/context/withPrisma";
 import { withTransaction } from "@/src/features/context/withTransaction";
 
 // Deleting a user fires a foreign-key action on every table that references
@@ -217,7 +216,7 @@ export const userAccountRouter = createTRPCRouter({
     // Wrap check and delete in a serializable transaction to prevent race conditions
     // when organization owners are removed concurrently
     const { sfdcRemovals } = await withTransaction(
-      withPrisma(ctx.session, ctx.prisma),
+      ctx,
       async (txCtx, tx) => {
         // Verify user can be deleted
         const { canDelete } = await checkUserCanBeDeleted(userId, tx);
@@ -242,11 +241,14 @@ export const userAccountRouter = createTRPCRouter({
           select: { orgId: true },
         });
 
-        await deleteApiKeys(txCtx, { userId });
+        await deleteApiKeys({ ctx: txCtx, input: { userId } });
 
         // Delete the user (cascade will handle related records)
         await tx.sessionView.deleteMany({
           where: { createdBy: userId, ownership: "PRIVATE" },
+        });
+        await tx.report.deleteMany({
+          where: { ownerId: userId, visibility: "PRIVATE" },
         });
         await tx.user.delete({
           where: { id: userId },

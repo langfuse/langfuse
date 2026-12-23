@@ -212,7 +212,7 @@ describe("GatewayGuardrailService", () => {
       name: "Key rule",
       type: "regex",
       action: "block",
-      scope: "last_turn",
+      targets: ["LAST_TURN"],
       patterns: [...GATEWAY_GUARDRAIL_PRESETS.email.patterns],
     });
     expect(resolved[3]).toEqual({
@@ -220,7 +220,7 @@ describe("GatewayGuardrailService", () => {
       name: "Redact rule",
       type: "regex",
       action: "redact",
-      scope: "last_turn",
+      targets: ["LAST_TURN"],
       patterns: [...GATEWAY_GUARDRAIL_PRESETS.email.patterns],
       redaction_label: "[EMAIL]",
     });
@@ -374,6 +374,7 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Block SSNs",
       action: "BLOCK",
       presets: ["us_ssn", "credit_card"],
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
     expect(created.name).toBe("Block SSNs");
@@ -390,6 +391,7 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Block SSNs",
         action: "LOG",
         presets: ["email"],
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({ code: "CONFLICT" });
@@ -402,6 +404,7 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Bad combo",
         action: "BLOCK",
         presets: ["email"],
+        targets: ["LAST_TURN"],
         assignments: [
           { scope: "ORGANIZATION" },
           { scope: "API_KEY", apiKeyId: keyId },
@@ -416,7 +419,7 @@ describe("aiGateway guardrails tRPC", () => {
         type: "OPENAI_MODERATION",
         name: "Moderation entire input",
         action: "BLOCK",
-        scope: "ENTIRE_INPUT",
+        targets: ["ENTIRE_INPUT"],
         config: { region: "us" },
         apiKey: "sk-test-key",
         assignments: [{ scope: "ORGANIZATION" }],
@@ -434,7 +437,7 @@ describe("aiGateway guardrails tRPC", () => {
         type: "LAKERA",
         name: "Lakera entire input",
         action: "BLOCK",
-        scope: "ENTIRE_INPUT",
+        targets: ["ENTIRE_INPUT"],
         config: { region: "eu" },
         apiKey: "lakera-test-key",
         assignments: [{ scope: "ORGANIZATION" }],
@@ -454,6 +457,7 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Foreign key",
         action: "BLOCK",
         presets: ["email"],
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "API_KEY", apiKeyId: otherOrgKeyId }],
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -466,6 +470,7 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Member rule",
         action: "LOG",
         presets: ["email"],
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -493,6 +498,7 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Log PII for support",
       action: "LOG",
       presets: ["email", "iban"],
+      targets: ["LAST_TURN"],
       assignments: [
         { scope: "USER", userId: member.id },
         { scope: "API_KEY", apiKeyId: keyId },
@@ -539,6 +545,7 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Log PII renamed",
         action: "LOG",
         presets: ["email"],
+        targets: ["LAST_TURN"],
         assignments: [
           { scope: "USER", userId: member.id },
           { scope: "API_KEY", apiKeyId: keyId },
@@ -588,6 +595,7 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Future preset rule renamed",
       action: "LOG",
       presets: ["email"],
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
 
@@ -653,6 +661,7 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Guardrail 21",
         action: "BLOCK",
         presets: ["email"],
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({
@@ -667,6 +676,7 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Other org guardrail",
       action: "LOG",
       presets: ["email"],
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
     expect(otherCreated.name).toBe("Other org guardrail");
@@ -682,6 +692,7 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Guardrail 21",
       action: "BLOCK",
       presets: ["email"],
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
     expect(createdAfterDelete.name).toBe("Guardrail 21");
@@ -732,6 +743,7 @@ describe("aiGateway guardrails tRPC", () => {
         action: "BLOCK",
         presets: [],
         secretPrefixes: ["ab"],
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -745,6 +757,7 @@ describe("aiGateway guardrails tRPC", () => {
           action: "BLOCK",
           presets: [],
           containsWords: [badWord],
+          targets: ["LAST_TURN"],
           assignments: [{ scope: "ORGANIZATION" }],
         }),
       ).rejects.toMatchObject({
@@ -766,6 +779,7 @@ describe("aiGateway guardrails tRPC", () => {
         action: "BLOCK",
         presets: [],
         containsWords: oversizedWords,
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({
@@ -781,6 +795,7 @@ describe("aiGateway guardrails tRPC", () => {
       action: "BLOCK",
       presets: ["langfuse_api_key", "jwt"],
       secretPrefixes: ["acme_sk_"],
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
     const containsRule = await ownerCaller.aiGateway.guardrails.create({
@@ -801,6 +816,7 @@ describe("aiGateway guardrails tRPC", () => {
         "ß",
         "기밀문서",
       ],
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
     expect(containsRule.containsWords).toEqual([
@@ -959,6 +975,7 @@ describe("aiGateway guardrails tRPC", () => {
         action: "LOG",
         config,
         apiKey: "provider-secret-1",
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       });
       expect(created.externalConfig).toEqual(config);
@@ -996,6 +1013,7 @@ describe("aiGateway guardrails tRPC", () => {
         action: "LOG",
         config: rotatedConfig,
         apiKey: "provider-secret-2",
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       });
       const rotated = await prisma.gatewayGuardrail.findUniqueOrThrow({
@@ -1068,6 +1086,7 @@ describe("aiGateway guardrails tRPC", () => {
           region: "us-east-1",
         },
         apiKey: "bedrock-secret-1",
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -1117,6 +1136,7 @@ describe("aiGateway guardrails tRPC", () => {
           region: "us-east-1",
         },
         apiKey: "bedrock-secret-1",
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -1154,6 +1174,7 @@ describe("aiGateway guardrails tRPC", () => {
         region: "us-east-1",
       },
       apiKey: "bedrock-secret-1",
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
     expect(created.type).toBe("BEDROCK");
@@ -1190,7 +1211,7 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Bedrock content filter",
         type: "bedrock",
         action: "enforce",
-        scope: "last_turn",
+        targets: ["LAST_TURN"],
         guardrail_id: "abc123def456",
         guardrail_version: "1",
         region: "us-east-1",
@@ -1232,6 +1253,7 @@ describe("aiGateway guardrails tRPC", () => {
         guardrailVersion: "1",
         region: "us-east-1",
       },
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
     expect(fetchSpy.mock.calls.length).toBe(callsBeforeRename);
@@ -1249,6 +1271,7 @@ describe("aiGateway guardrails tRPC", () => {
         guardrailVersion: "DRAFT",
         region: "eu-central-1",
       },
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
     expect(updatedWithoutKey.externalConfig).toEqual({
@@ -1276,6 +1299,7 @@ describe("aiGateway guardrails tRPC", () => {
         region: "eu-central-1",
       },
       apiKey: "bedrock-secret-2",
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
     const afterRotate = await prisma.gatewayGuardrail.findUniqueOrThrow({
@@ -1295,6 +1319,7 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Cannot convert",
         action: "BLOCK",
         presets: ["email"],
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -1338,6 +1363,7 @@ describe("aiGateway guardrails tRPC", () => {
       action: "BLOCK",
       config: { region: "us" },
       apiKey: "sk-moderation-secret-1",
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
     expect(created.externalConfig).toEqual({ region: "us" });
@@ -1369,6 +1395,7 @@ describe("aiGateway guardrails tRPC", () => {
       action: "LOG",
       config: { region: "eu" },
       apiKey: "sk-moderation-secret-2",
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
     const rotated = await prisma.gatewayGuardrail.findUniqueOrThrow({
@@ -1426,24 +1453,25 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Default redact",
       action: "REDACT",
       presets: ["email"],
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "API_KEY", apiKeyId: keyId }],
     });
     expect(defaultLabelRule.action).toBe("REDACT");
     expect(defaultLabelRule.redactionLabel).toBe("[REDACTED]");
 
-    // Custom replacement label (trimmed) + ENTIRE_INPUT scope
+    // Custom replacement label (trimmed) + ENTIRE_INPUT target
     const customLabelRule = await ownerCaller.aiGateway.guardrails.create({
       orgId,
       type: "REGEX",
       name: "Custom redact",
       action: "REDACT",
-      scope: "ENTIRE_INPUT",
+      targets: ["ENTIRE_INPUT"],
       redactionLabel: "  [SSN]  ",
       presets: ["us_ssn"],
       assignments: [{ scope: "API_KEY", apiKeyId: keyId }],
     });
     expect(customLabelRule.redactionLabel).toBe("[SSN]");
-    expect(customLabelRule.scope).toBe("ENTIRE_INPUT");
+    expect(customLabelRule.targets).toEqual(["ENTIRE_INPUT"]);
 
     // Rejects blank, control-char, and overly long replacement labels
     for (const invalidLabel of ["   ", "bad\nlabel", "x".repeat(65)]) {
@@ -1455,6 +1483,7 @@ describe("aiGateway guardrails tRPC", () => {
           action: "REDACT",
           redactionLabel: invalidLabel,
           presets: ["email"],
+          targets: ["LAST_TURN"],
           assignments: [{ scope: "ORGANIZATION" }],
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -1480,6 +1509,7 @@ describe("aiGateway guardrails tRPC", () => {
         region: "us-east-1",
       },
       apiKey: "bedrock-secret-enforce",
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "API_KEY", apiKeyId: keyId }],
     });
     expect(bedrockEnforce.action).toBe("ENFORCE");
@@ -1500,40 +1530,41 @@ describe("aiGateway guardrails tRPC", () => {
         id: customLabelRule.id,
         type: "regex",
         action: "redact",
-        scope: "entire_input",
+        targets: ["ENTIRE_INPUT"],
         redaction_label: "[SSN]",
       }),
       expect.objectContaining({
         id: defaultLabelRule.id,
         type: "regex",
         action: "redact",
-        scope: "last_turn",
+        targets: ["LAST_TURN"],
         redaction_label: "[REDACTED]",
       }),
     ]);
 
-    // Switching REDACT (ENTIRE_INPUT) -> BLOCK clears redactionLabel and resets scope to LAST_TURN
+    // Switching REDACT (ENTIRE_INPUT) -> BLOCK clears redactionLabel
     const switchedToBlock = await ownerCaller.aiGateway.guardrails.update({
       orgId,
       id: customLabelRule.id,
       type: "REGEX",
       name: "Custom redact",
       action: "BLOCK",
+      targets: ["LAST_TURN"],
       presets: ["us_ssn"],
       assignments: [{ scope: "API_KEY", apiKeyId: keyId }],
     });
     expect(switchedToBlock.action).toBe("BLOCK");
-    expect(switchedToBlock.scope).toBe("LAST_TURN");
+    expect(switchedToBlock.targets).toEqual(["LAST_TURN"]);
     expect(switchedToBlock.redactionLabel).toBeNull();
 
-    // Rejects ENTIRE_INPUT scope for BLOCK guardrails
+    // Rejects ENTIRE_INPUT target for BLOCK guardrails
     await expect(
       ownerCaller.aiGateway.guardrails.create({
         orgId,
         type: "REGEX",
         name: "Block entire input",
         action: "BLOCK",
-        scope: "ENTIRE_INPUT" as never,
+        targets: ["ENTIRE_INPUT"],
         presets: ["email"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
@@ -1577,6 +1608,7 @@ describe("aiGateway guardrails tRPC", () => {
           name: `Bad ${badPattern.slice(0, 12)}`,
           action: "BLOCK",
           customRegex: badPattern,
+          targets: ["LAST_TURN"],
           assignments: [{ scope: "ORGANIZATION" }],
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -1648,6 +1680,7 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Order IDs",
       action: "BLOCK",
       customRegex: String.raw`order=\S+`,
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "API_KEY", apiKeyId: keyId }],
     });
     expect(created.customRegex).toBe(String.raw`order=\S+`);
@@ -1659,6 +1692,7 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Order IDs",
       action: "BLOCK",
       customRegex: String.raw`\bORD-\d{6}\b`,
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "API_KEY", apiKeyId: keyId }],
     });
     expect(updated.customRegex).toBe(String.raw`\bORD-\d{6}\b`);
@@ -1688,6 +1722,7 @@ describe("aiGateway guardrails tRPC", () => {
           name: `Medium rule ${i}`,
           action: "BLOCK",
           customRegex: mediumPattern,
+          targets: ["LAST_TURN"],
           assignments: [{ scope: "ORGANIZATION" }],
         });
       } catch (error) {
@@ -1715,6 +1750,7 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Legacy oversized renamed",
       action: "LOG",
       customRegex: String.raw`\w{1,1500}`,
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "API_KEY", apiKeyId: keyId }],
     });
     expect(renamedLegacy.name).toBe("Legacy oversized renamed");
@@ -1770,6 +1806,7 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Org regex rule",
       action: "BLOCK",
       presets: ["email"],
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
     const bedrockGuardrail = await ownerCaller.aiGateway.guardrails.create({
@@ -1783,6 +1820,7 @@ describe("aiGateway guardrails tRPC", () => {
         region: "us-east-1",
       },
       apiKey: "victim-bedrock-secret",
+      targets: ["LAST_TURN"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
 
@@ -1837,6 +1875,7 @@ describe("aiGateway guardrails tRPC", () => {
           name: "Outsider rule",
           action: "LOG",
           presets: ["email"],
+          targets: ["LAST_TURN"],
           assignments: [{ scope: "ORGANIZATION" }],
         }),
       () =>
@@ -1847,6 +1886,7 @@ describe("aiGateway guardrails tRPC", () => {
           name: "Hijacked regex",
           action: "LOG",
           presets: ["iban"],
+          targets: ["LAST_TURN"],
           assignments: [{ scope: "ORGANIZATION" }],
         }),
       () =>
@@ -1895,6 +1935,7 @@ describe("aiGateway guardrails tRPC", () => {
           name: "Non-admin regex edit",
           action: "LOG",
           presets: ["iban"],
+          targets: ["LAST_TURN"],
           assignments: [{ scope: "ORGANIZATION" }],
         }),
     ];
@@ -1911,6 +1952,7 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Cross-org regex edit",
         action: "LOG",
         presets: ["iban"],
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "API_KEY", apiKeyId: otherOrgKeyId }],
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -1927,6 +1969,7 @@ describe("aiGateway guardrails tRPC", () => {
           guardrailVersion: "2",
           region: "us-east-1",
         },
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "API_KEY", apiKeyId: otherOrgKeyId }],
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -2010,12 +2053,12 @@ describe("aiGateway guardrails tRPC", () => {
       type: "REGEX",
       name: "Output email redaction",
       action: "REDACT",
-      scope: "OUTPUT",
+      targets: ["OUTPUT"],
       redactionLabel: "[EMAIL]",
       presets: ["email"],
       assignments: [{ scope: "API_KEY", apiKeyId: keyId }],
     });
-    expect(created.scope).toBe("OUTPUT");
+    expect(created.targets).toEqual(["OUTPUT"]);
 
     const updated = await ownerCaller.aiGateway.guardrails.update({
       orgId,
@@ -2023,25 +2066,12 @@ describe("aiGateway guardrails tRPC", () => {
       type: "REGEX",
       name: "Output email redaction",
       action: "REDACT",
-      scope: "ENTIRE_INPUT_AND_OUTPUT",
+      targets: ["ENTIRE_INPUT", "OUTPUT"],
       redactionLabel: "[EMAIL]",
       presets: ["email"],
       assignments: [{ scope: "API_KEY", apiKeyId: keyId }],
     });
-    expect(updated.scope).toBe("ENTIRE_INPUT_AND_OUTPUT");
-
-    // Omitting scope on update preserves the stored scope value instead of resetting to LAST_TURN.
-    const renamedWithoutScope = await ownerCaller.aiGateway.guardrails.update({
-      orgId,
-      id: created.id,
-      type: "REGEX",
-      name: "Output email redaction renamed",
-      action: "REDACT",
-      redactionLabel: "[EMAIL]",
-      presets: ["email"],
-      assignments: [{ scope: "API_KEY", apiKeyId: keyId }],
-    });
-    expect(renamedWithoutScope.scope).toBe("ENTIRE_INPUT_AND_OUTPUT");
+    expect(updated.targets).toEqual(["ENTIRE_INPUT", "OUTPUT"]);
 
     const resolved = await new GatewayGuardrailService(prisma).resolveForKey({
       organizationId: orgId,
@@ -2053,7 +2083,7 @@ describe("aiGateway guardrails tRPC", () => {
         id: created.id,
         type: "regex",
         action: "redact",
-        scope: "entire_input_and_output",
+        targets: ["ENTIRE_INPUT", "OUTPUT"],
         redaction_label: "[EMAIL]",
       }),
     ]);
@@ -2212,6 +2242,7 @@ describe("aiGateway guardrails tRPC", () => {
           model: "gpt-6-luna",
           questions: [{ id: "q_1", question: "Unsafe?", threshold: 0.7 }],
         },
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -2227,6 +2258,7 @@ describe("aiGateway guardrails tRPC", () => {
           model: "claude-sonnet-4-5",
           questions: [{ id: "q_1", question: "Unsafe?", threshold: 0.7 }],
         },
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -2242,6 +2274,7 @@ describe("aiGateway guardrails tRPC", () => {
           model: "gpt-6-luna",
           questions: [{ id: "q_1", question: "Unsafe?", threshold: 0.7 }],
         },
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -2261,7 +2294,7 @@ describe("aiGateway guardrails tRPC", () => {
       type: "DECISION_MODEL",
       name: "Prompt injection judge",
       action: "BLOCK",
-      scope: "LAST_TURN",
+      targets: ["LAST_TURN"],
       config: {
         connectionId: vercelConn.id,
         model: "typesafe-ai/jev",
@@ -2302,7 +2335,7 @@ describe("aiGateway guardrails tRPC", () => {
       type: "DECISION_MODEL",
       name: "Prompt injection judge renamed",
       action: "LOG",
-      scope: "ENTIRE_INPUT",
+      targets: ["ENTIRE_INPUT"],
       config: {
         connectionId: vercelConn.id,
         model: "typesafe-ai/jev",
@@ -2328,7 +2361,7 @@ describe("aiGateway guardrails tRPC", () => {
         id: created.id,
         type: "decision_model",
         action: "log",
-        scope: "entire_input",
+        targets: ["ENTIRE_INPUT"],
         provider: "vercel",
         base_url: "https://ai-gateway.vercel.sh/v1",
         model: "typesafe-ai/jev",
@@ -2359,18 +2392,18 @@ describe("aiGateway guardrails tRPC", () => {
         id: created.id,
         type: "fail_closed",
         action: "log",
-        scope: "entire_input",
+        targets: ["ENTIRE_INPUT"],
       }),
     ]);
 
-    // Admins can still change action/name/scope on a guardrail whose connection is disabled while config is unchanged.
+    // Admins can still change action/name/targets on a guardrail whose connection is disabled while config is unchanged.
     const editedWhileDisabled = await ownerCaller.aiGateway.guardrails.update({
       orgId,
       id: created.id,
       type: "DECISION_MODEL",
       name: "Prompt injection judge paused",
       action: "BLOCK",
-      scope: "LAST_TURN",
+      targets: ["LAST_TURN"],
       config: {
         connectionId: vercelConn.id,
         model: "typesafe-ai/jev",
@@ -2452,7 +2485,7 @@ describe("aiGateway guardrails tRPC", () => {
         type: "DECISION_MODEL",
         name: "Oversized single decision guardrail",
         action: "BLOCK",
-        scope: "LAST_TURN",
+        targets: ["LAST_TURN"],
         config: {
           connectionId: openaiConn.id,
           model: "gpt-6-luna",
@@ -2462,7 +2495,7 @@ describe("aiGateway guardrails tRPC", () => {
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
-    // 7 x 3,500 bytes ~= 25 KiB per copy; LAST_TURN_AND_OUTPUT counts twice (~50 KiB <= 64 KiB)
+    // 7 x 3,500 bytes ~= 25 KiB per copy; LAST_TURN + OUTPUT counts twice (~50 KiB <= 64 KiB)
     const largeQuestions = Array.from({ length: 7 }, (_, index) => ({
       id: `q_${index + 1}`,
       question: longQuestion,
@@ -2473,7 +2506,7 @@ describe("aiGateway guardrails tRPC", () => {
       type: "DECISION_MODEL",
       name: "Large decision guardrail 1",
       action: "BLOCK",
-      scope: "LAST_TURN_AND_OUTPUT",
+      targets: ["LAST_TURN", "OUTPUT"],
       config: {
         connectionId: openaiConn.id,
         model: "gpt-6-luna",
@@ -2490,7 +2523,7 @@ describe("aiGateway guardrails tRPC", () => {
         type: "DECISION_MODEL",
         name: "Large decision guardrail 2",
         action: "BLOCK",
-        scope: "LAST_TURN",
+        targets: ["LAST_TURN"],
         config: {
           connectionId: openaiConn.id,
           model: "gpt-6-luna",
@@ -2499,6 +2532,23 @@ describe("aiGateway guardrails tRPC", () => {
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    // MCP calls have their own resolve payload, so model guardrails don't count towards it
+    await expect(
+      ownerCaller.aiGateway.guardrails.create({
+        orgId,
+        type: "DECISION_MODEL",
+        name: "Large MCP decision guardrail",
+        action: "BLOCK",
+        targets: ["TOOL_CALL_ARGUMENTS", "TOOL_CALL_RESULTS"],
+        config: {
+          connectionId: openaiConn.id,
+          model: "gpt-6-luna",
+          questions: largeQuestions,
+        },
+        assignments: [{ scope: "ORGANIZATION" }],
+      }),
+    ).resolves.toMatchObject({ name: "Large MCP decision guardrail" });
 
     expect(fetchSpy).toHaveBeenCalled();
   });
@@ -2515,6 +2565,7 @@ describe("aiGateway guardrails tRPC", () => {
     const otherOrgId = await createOrganization();
     const owner = await createUser("Owner");
     const memberInGroup = await createUser("In Group");
+    const memberGroupOnly = await createUser("Group Only");
     const memberOutside = await createUser("Outside Group");
 
     const ownerCaller = createCaller({
@@ -2536,10 +2587,15 @@ describe("aiGateway guardrails tRPC", () => {
       plan: "cloud:enterprise",
     });
 
-    const [inGroupMembership] = await Promise.all([
+    const [inGroupMembership, groupOnlyMembership] = await Promise.all([
       createOrgMembership(prisma, {
         orgId,
         userId: memberInGroup.id,
+        role: Role.MEMBER,
+      }),
+      createOrgMembership(prisma, {
+        orgId,
+        userId: memberGroupOnly.id,
         role: Role.MEMBER,
       }),
       createOrgMembership(prisma, {
@@ -2554,7 +2610,12 @@ describe("aiGateway guardrails tRPC", () => {
         orgId,
         displayName: "Engineering",
         source: "MANUAL",
-        members: { create: [{ orgMembershipId: inGroupMembership.id }] },
+        members: {
+          create: [
+            { orgMembershipId: inGroupMembership.id },
+            { orgMembershipId: groupOnlyMembership.id },
+          ],
+        },
       },
     });
     const otherOrgGroup = await prisma.group.create({
@@ -2570,7 +2631,7 @@ describe("aiGateway guardrails tRPC", () => {
       searchQuery: "Eng",
     });
     expect(search.groups).toEqual([
-      { id: group.id, name: "Engineering", memberCount: 1 },
+      { id: group.id, name: "Engineering", memberCount: 2 },
     ]);
 
     // Non-entitled plans cannot search or assign groups.
@@ -2587,6 +2648,7 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Unentitled group rule",
         action: "BLOCK",
         presets: ["email"],
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "GROUP", groupId: group.id }],
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -2598,6 +2660,7 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Cross-org group rule",
         action: "BLOCK",
         presets: ["email"],
+        targets: ["LAST_TURN"],
         assignments: [{ scope: "GROUP", groupId: otherOrgGroup.id }],
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -2608,6 +2671,7 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Engineering PII",
       action: "BLOCK",
       presets: ["email"],
+      targets: ["LAST_TURN"],
       assignments: [
         { scope: "GROUP", groupId: group.id },
         { scope: "USER", userId: memberInGroup.id },
@@ -2639,31 +2703,42 @@ describe("aiGateway guardrails tRPC", () => {
       }),
     );
 
-    // Matches once even when both GROUP and USER assignments match, skips outsiders and service keys.
-    const [inGroupKey, outsideKey, serviceKey] = await Promise.all([
-      createKey(orgId, memberInGroup.id),
-      createKey(orgId, memberOutside.id),
-      createKey(orgId, null),
-    ]);
+    // Matches for group-only members, deduplicates GROUP + USER matches, and skips outsiders and service keys.
+    const [inGroupKey, groupOnlyKey, outsideKey, serviceKey] =
+      await Promise.all([
+        createKey(orgId, memberInGroup.id),
+        createKey(orgId, memberGroupOnly.id),
+        createKey(orgId, memberOutside.id),
+        createKey(orgId, null),
+      ]);
     const service = new GatewayGuardrailService(prisma);
-    const [forMember, forOutsider, forService] = await Promise.all([
-      service.resolveForKey({
-        organizationId: orgId,
-        apiKeyId: inGroupKey,
-        userId: memberInGroup.id,
-      }),
-      service.resolveForKey({
-        organizationId: orgId,
-        apiKeyId: outsideKey,
-        userId: memberOutside.id,
-      }),
-      service.resolveForKey({
-        organizationId: orgId,
-        apiKeyId: serviceKey,
-        userId: null,
-      }),
-    ]);
+    const [forMember, forGroupOnlyMember, forOutsider, forService] =
+      await Promise.all([
+        service.resolveForKey({
+          organizationId: orgId,
+          apiKeyId: inGroupKey,
+          userId: memberInGroup.id,
+        }),
+        service.resolveForKey({
+          organizationId: orgId,
+          apiKeyId: groupOnlyKey,
+          userId: memberGroupOnly.id,
+        }),
+        service.resolveForKey({
+          organizationId: orgId,
+          apiKeyId: outsideKey,
+          userId: memberOutside.id,
+        }),
+        service.resolveForKey({
+          organizationId: orgId,
+          apiKeyId: serviceKey,
+          userId: null,
+        }),
+      ]);
     expect(forMember.map(({ name }) => name)).toEqual(["Engineering PII"]);
+    expect(forGroupOnlyMember.map(({ name }) => name)).toEqual([
+      "Engineering PII",
+    ]);
     expect(forOutsider).toEqual([]);
     expect(forService).toEqual([]);
   });

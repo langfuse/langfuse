@@ -1,6 +1,6 @@
 import type {
   GatewayGuardrailAction,
-  GatewayGuardrailScope,
+  GatewayGuardrailTarget,
 } from "@langfuse/shared/src/db";
 
 export const GATEWAY_GUARDRAIL_MAX_NAME_LENGTH = 200;
@@ -75,36 +75,36 @@ export const GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS: Record<
   LOG: "Pass through unchanged and record the match on the generation.",
 };
 
-export const GATEWAY_GUARDRAIL_SCOPES = [
+export const GATEWAY_GUARDRAIL_TARGETS = [
   "LAST_TURN",
   "ENTIRE_INPUT",
   "OUTPUT",
-  "LAST_TURN_AND_OUTPUT",
-  "ENTIRE_INPUT_AND_OUTPUT",
-] as const satisfies readonly GatewayGuardrailScope[];
+  "TOOL_CALL_ARGUMENTS",
+  "TOOL_CALL_RESULTS",
+] as const satisfies readonly GatewayGuardrailTarget[];
 
-export const GATEWAY_GUARDRAIL_SCOPE_LABELS: Record<
-  GatewayGuardrailScope,
+export const GATEWAY_GUARDRAIL_TARGET_LABELS: Record<
+  GatewayGuardrailTarget,
   string
 > = {
   LAST_TURN: "Last turn",
   ENTIRE_INPUT: "Entire input",
   OUTPUT: "Output",
-  LAST_TURN_AND_OUTPUT: "Last turn & output",
-  ENTIRE_INPUT_AND_OUTPUT: "Entire input & output",
+  TOOL_CALL_ARGUMENTS: "Tool call arguments",
+  TOOL_CALL_RESULTS: "Tool call results",
 };
 
-export const GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS: Record<
-  GatewayGuardrailScope,
+export const GATEWAY_GUARDRAIL_TARGET_DESCRIPTIONS: Record<
+  GatewayGuardrailTarget,
   string
 > = {
   LAST_TURN:
-    "Evaluate only the latest user turn and tool outputs since the last model reply.",
+    "Evaluate the latest user turn and tool outputs since the last model reply.",
   ENTIRE_INPUT:
     "Evaluate all messages and system prompts in the request, including conversation history. Recommended for redaction so earlier turns aren't resent unredacted.",
-  OUTPUT: "Evaluate provider responses before returning them to the client.",
-  LAST_TURN_AND_OUTPUT:
-    "Evaluate the latest user turn and tool outputs, plus provider responses.",
-  ENTIRE_INPUT_AND_OUTPUT:
-    "Evaluate all messages and system prompts in the request, plus provider responses.",
+  OUTPUT: "Evaluate model responses before returning them to the client.",
+  TOOL_CALL_ARGUMENTS:
+    "Evaluate MCP tool call arguments before forwarding to the server.",
+  TOOL_CALL_RESULTS:
+    "Evaluate MCP tool call results before returning them to the client.",
 };

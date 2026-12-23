@@ -5,13 +5,12 @@ import {
   downloadWidgetJson,
   type WidgetExportSource,
 } from "@/src/features/widgets/utils/import-export-utils";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import {
+  Check,
   Pencil,
   CopyPlusIcon,
   Trash2,
@@ -24,8 +23,18 @@ import { MultiQueryChart } from "@/src/features/dashboard-blocks/multi-query/Mul
 import { DashboardMarkdown } from "@/src/features/dashboard-blocks/DashboardMarkdown";
 import { type DashboardWidget } from "./DashboardWidget";
 import { WidgetChartCard } from "./WidgetChartCard";
+import {
+  LOG_Y_AXIS_BADGE,
+  supportsLogYAxis,
+} from "@/src/features/widgets/chart-library/supportsLogYAxis.pure";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+
+function getCopyWidgetTitle(status: "idle" | "copied" | "failed"): string {
+  if (status === "copied") return "Copied";
+  if (status === "failed") return "Couldn't copy";
+  return "Copy widget";
+}
 
 export function SavedWidgetCard({
   widget,
@@ -51,6 +60,10 @@ export function SavedWidgetCard({
     scope: "dashboards:CUD",
   });
   const definition = widget.definition;
+  const showLog =
+    definition.kind === "multiQuery" &&
+    supportsLogYAxis(definition.config.display.chartType) &&
+    definition.config.display.yScale === "log";
   const markdownContainer = useRef<HTMLDivElement>(null);
   const contentSized =
     definition.kind === "markdown" && props.placement.x_size === 12;
@@ -135,9 +148,14 @@ export function SavedWidgetCard({
       agg: metric.agg as z.infer<typeof metricAggregations>,
     })),
   };
+  const {
+    copy: copyToClipboard,
+    copyStatus,
+    isCopied,
+  } = useCopyToClipboard({ successDuration: 2_000 });
   const copy = async () => {
     try {
-      await copyTextToClipboard(
+      await copyToClipboard(
         JSON.stringify(buildWidgetExport(exportSource), null, 2),
       );
       capture("dashboard:widget_copied_to_clipboard", {
@@ -146,19 +164,11 @@ export function SavedWidgetCard({
         widget_id: widget.id,
         dashboard_id: props.dashboardId,
       });
-      showSuccessToast({
-        operation: "widget.copy",
-        title: "Widget copied",
-        description: "Paste it on any dashboard with Cmd/Ctrl+V.",
-      });
     } catch {
-      showErrorToast("Copy failed", "Could not write to the clipboard.", {
-        operation: "widget.copy",
-        errorOrigin: "frontend",
-        errorCategory: "permission",
-      });
+      // Clipboard failure is reflected inline on the menu item.
     }
   };
+  const copyItemTitle = getCopyWidgetTitle(copyStatus.kind);
   const actions: DataCardActions = {
     draggable:
       !props.readOnly && permission && props.dashboardOwner === "PROJECT",
@@ -182,9 +192,14 @@ export function SavedWidgetCard({
       {
         id: "copy",
         type: "item",
-        title: "Copy widget",
-        icon: CopyIcon,
-        onClick: copy,
+        title: copyItemTitle,
+        description:
+          copyStatus.kind === "failed" ? "Clipboard unavailable" : undefined,
+        icon: isCopied ? Check : CopyIcon,
+        onClick: () => {
+          copy();
+          return false;
+        },
       },
       {
         id: "download-json",
@@ -235,12 +250,15 @@ export function SavedWidgetCard({
           dateRange={props.dateRange}
           filterState={props.filterState}
           readPath={props.readPath}
+          sync={props.chartSync}
           actions={actions}
+          yScale={showLog ? "symlog" : "linear"}
         />
       ) : (
         <WidgetChartCard
           title={definition.config.title}
           description={definition.config.description}
+          badge={showLog ? LOG_Y_AXIS_BADGE : undefined}
           content={{ type: "loading", progress: { type: "spinner" } }}
           actions={actions}
         />

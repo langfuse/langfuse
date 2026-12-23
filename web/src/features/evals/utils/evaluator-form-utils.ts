@@ -11,9 +11,12 @@ import { getJsonPathCompatibilityWarning } from "@/src/features/evals/utils/json
 
 export { getJsonPathCompatibilityWarning } from "@/src/features/evals/utils/json-path-compatibility";
 
+/** Shared by the evaluator form and the eval job router. */
+export const evalScoreNameSchema = z.string().min(1, "Enter a score name.");
+
 export const evalConfigFormSchema = z
   .object({
-    scoreName: z.string(),
+    scoreName: evalScoreNameSchema,
     target: z.enum([
       EvalTargetObject.TRACE,
       EvalTargetObject.DATASET,
@@ -98,6 +101,8 @@ export const getTargetDisplayName = (target: string): string => {
     case "trace":
     case EvalTargetObject.TRACE_TRANSCRIPT:
       return "traces";
+    case EvalTargetObject.SESSION_TRANSCRIPT:
+      return "sessions";
     case "event":
       return "observations";
     case "dataset":

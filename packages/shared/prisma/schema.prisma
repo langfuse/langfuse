@@ -172,11 +172,13 @@ model Organization {
   gatewayMcpServers                GatewayMcpServer[]
   gatewayMcpUserCredentials        GatewayMcpUserCredential[]
   organizationLlmApiKeys           LlmApiKeys[]             @relation("OrganizationLlmApiKeys")
+  topicConfig                      TopicConfig?
   models                           Model[]
   roleAssignments                  RoleAssignment[]         @relation("RoleAssignmentTenant")
   groups                           Group[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentOrganization") @ignore
+  blobStorageIntegration    BlobStorageIntegration?
 
   @@map("organizations")
 }
@@ -563,6 +565,14 @@ enum GatewayGuardrailScope {
   ENTIRE_INPUT_AND_OUTPUT
 }
 
+enum GatewayGuardrailTarget {
+  LAST_TURN
+  ENTIRE_INPUT
+  OUTPUT
+  TOOL_CALL_ARGUMENTS
+  TOOL_CALL_RESULTS
+}
+
 enum GatewayGuardrailAssignmentScope {
   ORGANIZATION
   API_KEY
@@ -579,7 +589,9 @@ model GatewayGuardrail {
   name                String
   type                GatewayGuardrailType         @default(REGEX)
   action              GatewayGuardrailAction
+  // Legacy single-enum model scope; ignored once targets is populated.
   scope               GatewayGuardrailScope        @default(LAST_TURN)
+  targets             GatewayGuardrailTarget[]     @default([])
   // For REGEX: { "presets": [...], "secretPrefixes": [...], "containsWords": [...], "customRegex": "..." };
   // For BEDROCK: { "guardrailId": "...", "guardrailVersion": "...", "region": "..." };
   // For OPENAI_MODERATION: { "region": "us" | "eu" };
@@ -780,19 +792,27 @@ enum GatewayMcpCapability {
   RESOURCES
 }
 
-// A remote MCP server registered on the organization's AI Gateway (`/mcp/<name>`).
+enum GatewayMcpServerType {
+  REMOTE
+  VIRTUAL
+}
+
+// A remote or virtual MCP server registered on the organization's AI Gateway (`/mcp/<name>`).
 model GatewayMcpServer {
   id                   String                     @id @default(cuid())
   organizationId       String                     @map("organization_id")
   organization         Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type                 GatewayMcpServerType       @default(REMOTE)
   name                 String
-  url                  String
+  url                  String?
   authType             GatewayMcpAuthType         @default(NONE) @map("auth_type")
   authHeaderName       String?                    @map("auth_header_name")
   authHeaderPrefix     String?                    @map("auth_header_prefix")
   oauthConfig          Json?                      @map("oauth_config")
   encryptedCredential  String?                    @map("encrypted_credential")
   disabledCapabilities GatewayMcpCapability[]     @default([]) @map("disabled_capabilities")
+  instructions         String?
+  virtualSources       Json?                      @map("virtual_sources") @db.JsonB
   createdBy            String?                    @map("created_by")
   createdByUser        User?                      @relation("GatewayMcpServerCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
   createdAt            DateTime                   @default(now()) @map("created_at")
@@ -1993,8 +2013,8 @@ model DefaultLlmModel {
   @@map("default_llm_models")
 }
 
-// Per-project Topics configuration: the switch, pause state, and the three model
-// slots, each referencing one of the project's LLM connections.
+// Exactly one owner. Projects own processing state; organizations can enforce
+// model choices and bounds on the maps their projects create.
 model TopicConfig {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now()) @map("created_at")
@@ -2005,8 +2025,12 @@ model TopicConfig {
   updatedBy     String? @map("updated_by")
   updatedByUser User?   @relation("UpdatedByUser", fields: [updatedBy], references: [id], onDelete: SetNull)
 
-  projectId String  @unique @map("project_id")
-  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId      String?       @unique @map("project_id")
+  project        Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  organizationId String?       @unique @map("organization_id")
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  maxSamplingRate Float? @map("max_sampling_rate")
 
   // Kill switch for automatic trace processing; facet rules are kept while off.
   enabled      Boolean               @default(false)
@@ -2124,8 +2148,17 @@ model MixpanelIntegration {
 }
 
 model BlobStorageIntegration {
-  projectId String  @id @map("project_id")
-  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // Postgres generates the default, so clients that omit id can insert.
+  id    String                      @id @default(dbgenerated("(gen_random_uuid())::text"))
+  // A CHECK constraint ties each scope to exactly one of projectId and orgId.
+  scope BlobStorageIntegrationScope @default(PROJECT)
+
+  projectId String?       @unique @map("project_id")
+  project   Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // Set only on ORGANIZATION rows. Project rows leave it null because a project
+  // can move to another organization; use project.orgId instead.
+  orgId     String?       @unique @map("org_id")
+  org       Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   // Blob Storage Config
   type            BlobStorageIntegrationType @map("type")
@@ -2142,16 +2175,19 @@ model BlobStorageIntegration {
   forcePathStyle  Boolean                    @map("force_path_style")
 
   // Integration Config
-  nextSyncAt        DateTime?                        @map("next_sync_at")
-  lastSyncAt        DateTime?                        @map("last_sync_at")
+  nextSyncAt        DateTime?                         @map("next_sync_at")
+  lastSyncAt        DateTime?                         @map("last_sync_at")
   enabled           Boolean
-  exportFrequency   String                           @map("export_frequency")
-  fileType          BlobStorageIntegrationFileType   @default(CSV) @map("file_type")
-  exportMode        BlobStorageExportMode            @default(FULL_HISTORY) @map("export_mode")
-  exportStartDate   DateTime?                        @map("export_start_date")
-  exportSource      AnalyticsIntegrationExportSource @default(TRACES_OBSERVATIONS) @map("export_source")
-  exportFieldGroups String[]                         @default(["core", "basic", "time", "io", "metadata", "model", "usage", "prompt", "metrics", "tools", "trace_context"]) @map("export_field_groups")
-  compressed        Boolean                          @default(true) @map("compressed")
+  exportFrequency   String                            @map("export_frequency")
+  fileType          BlobStorageIntegrationFileType    @default(CSV) @map("file_type")
+  exportMode        BlobStorageExportMode             @default(FULL_HISTORY) @map("export_mode")
+  exportStartDate   DateTime?                         @map("export_start_date")
+  // Project exports only: ORGANIZATION rows leave the source null, which a CHECK
+  // constraint enforces.
+  exportSource      AnalyticsIntegrationExportSource? @map("export_source")
+  // ORGANIZATION rows store audit log field groups here.
+  exportFieldGroups String[]                          @default(["core", "basic", "time", "io", "metadata", "model", "usage", "prompt", "metrics", "tools", "trace_context"]) @map("export_field_groups")
+  compressed        Boolean                           @default(true) @map("compressed")
 
   // Per-project blob-export tuning (set via DB directly for now; no UI/tRPC
   // write path). Validated/clamped at job time; null/malformed → defaults.
@@ -2248,6 +2284,13 @@ enum ExternalMediaStorageIntegrationType {
 enum StorageIntegrationAuthType {
   ACCESS_KEYS
   ROLE_ARN
+}
+
+enum BlobStorageIntegrationScope {
+  PROJECT
+  ORGANIZATION
+
+  @@map("BlobStorageIntegrationScope")
 }
 
 enum BlobStorageExportMode {
@@ -2964,16 +3007,24 @@ model EncryptionKey {
   @@map("encryption_keys")
 }
 
+enum ReportVisibility {
+  PRIVATE
+  PROJECT
+
+  @@map("report_visibility")
+}
+
 model Report {
-  id        String             @id @default(cuid())
-  projectId String             @map("project_id")
-  project   Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  ownerId   String             @map("owner_id")
-  owner     User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  title     String
-  createdAt DateTime           @default(now()) @map("created_at")
-  updatedAt DateTime           @updatedAt @map("updated_at")
-  versions  ReportVersion[]
+  id         String           @id @default(cuid())
+  projectId  String           @map("project_id")
+  project    Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ownerId    String?          @map("owner_id")
+  owner      User?            @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  visibility ReportVisibility @default(PRIVATE)
+  title      String
+  createdAt  DateTime         @default(now()) @map("created_at")
+  updatedAt  DateTime         @updatedAt @map("updated_at")
+  versions   ReportVersion[]
 
   @@index([projectId, ownerId])
   @@map("reports")

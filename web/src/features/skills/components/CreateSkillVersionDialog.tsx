@@ -2,6 +2,7 @@ import { useStore } from "zustand";
 import { Save } from "@langfuse/icons";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
 import { type SkillEditorStore } from "@/src/features/skills/components/skillEditorStore";
@@ -14,6 +15,7 @@ export function CreateSkillVersionDialog({
   isFirstVersion,
   isSaving,
   disabled,
+  error,
   onConfirm,
 }: {
   projectId: string;
@@ -22,6 +24,7 @@ export function CreateSkillVersionDialog({
   isFirstVersion: boolean;
   isSaving: boolean;
   disabled: boolean;
+  error?: string | null;
   onConfirm: () => Promise<void>;
 }) {
   const originalName = useStore(store, (state) =>
@@ -85,6 +88,7 @@ export function CreateSkillVersionDialog({
                 autoFocus
               />
             </div>
+            <FormError message={error} announce />
           </div>
           <h3 className="shrink-0 text-sm font-bold">File changes</h3>
           <SkillDraftChanges
