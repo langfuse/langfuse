@@ -18,7 +18,6 @@ export function hashOAuthCredential(value: string): string {
   return createShaHash(value, env.SALT);
 }
 
-/** isOAuthAccessToken tells an OAuth access token from an API key, which always starts with a Langfuse key prefix. */
 export function isOAuthServerEnabled(): boolean {
   return env.LANGFUSE_OAUTH_SERVER_ENABLED === "true";
 }
