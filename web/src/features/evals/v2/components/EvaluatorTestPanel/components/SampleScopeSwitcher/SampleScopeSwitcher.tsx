@@ -207,6 +207,7 @@ export function SampleScopeSwitcher({
         >
           <HoverCard
             openDelay={100}
+            closeDelay={0}
             onOpenChange={(open) => {
               if (!open) setHighlightedScope(null);
             }}
