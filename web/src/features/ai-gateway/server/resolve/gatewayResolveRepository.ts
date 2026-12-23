@@ -8,6 +8,7 @@ import { orgBoundApiKeyScopes } from "@langfuse/shared/src/server/auth/apiKeys";
 import { GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
 import {
   getGatewayResource,
+  isOAuthServerEnabled,
   OAUTH_GRANT_KEY_PREFIX,
 } from "@/src/features/oauth/server/utils";
 import { GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
@@ -135,14 +136,15 @@ export class GatewayResolveRepository {
   /**
    * resolveOAuthContext finds the OAuth access token with this hash and
    * returns it in the shape of a user's organization key, or null unless the
-   * token and its grant are live and it was issued for the gateway with the
-   * gateway scope. The id stands in for an API key id: it is stable for the
+   * OAuth server is on, the token and its grant are live, and it was issued
+   * for the gateway with the gateway scope. The id stands in for an API key id: it is stable for the
    * grant, so rate limits follow the connection rather than each token.
    */
   async resolveOAuthContext(params: {
     fastHashedSecretKey: string;
     providers: GatewayProvider[];
   }) {
+    if (!isOAuthServerEnabled()) return null;
     const now = new Date();
     const token = await this.prisma.oAuthToken.findFirst({
       where: {
@@ -191,7 +193,9 @@ export class GatewayResolveRepository {
     };
   }
 
+  /** oauthTokenExists reports whether a cached OAuth context may still be used: the OAuth server is on and the token row exists. */
   async oauthTokenExists(fastHashedSecretKey: string): Promise<boolean> {
+    if (!isOAuthServerEnabled()) return false;
     const token = await this.prisma.oAuthToken.findUnique({
       where: { id: fastHashedSecretKey },
       select: { id: true },
