@@ -213,11 +213,13 @@ function CurrentFacet({
           key={scope.analysisId ?? scope.ruleId}
           projectId={projectId}
           scope={scope}
-          facets={allFacets.map((each) => ({
-            facetId: each.facetId,
-            name: each.name,
-            hasGroups: (each.groups?.length ?? 0) > 0,
-          }))}
+          facets={allFacets
+            .filter((each) => each.map)
+            .map((each) => ({
+              facetId: each.facetId,
+              name: each.name,
+              hasGroups: (each.groups?.length ?? 0) > 0,
+            }))}
           showUnassigned={showUnassigned}
         />
       );

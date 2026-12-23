@@ -59,4 +59,52 @@ describe("topicFanOut", () => {
     expect(nodes.map((node) => node.value)).toEqual([100, 900]);
     expect(nodes.map((node) => node.drawnValue)).toEqual([500, 500]);
   });
+
+  it("keeps the bar of a facet with only unassigned traces, so its neighbours stay joined", () => {
+    const { nodes, links } = topicFanOut(
+      {
+        columns: [
+          {
+            facetId: "intent",
+            name: "Intent",
+            nodes: [
+              {
+                key: "billing",
+                name: "Billing",
+                kind: "topic",
+                topicIds: ["billing"],
+                count: 100,
+              },
+            ],
+          },
+          {
+            facetId: "issues",
+            name: "Issues",
+            nodes: [
+              {
+                key: "unassigned",
+                name: "Unassigned",
+                kind: "unassigned",
+                topicIds: [],
+                count: 100,
+              },
+            ],
+          },
+        ],
+        links: [
+          {
+            sourceFacetId: "intent",
+            sourceKey: "billing",
+            targetFacetId: "issues",
+            targetKey: "unassigned",
+            count: 100,
+          },
+        ],
+      },
+      false,
+    );
+
+    expect(nodes.map((node) => node.column)).toEqual([0, 1]);
+    expect(links).toHaveLength(1);
+  });
 });

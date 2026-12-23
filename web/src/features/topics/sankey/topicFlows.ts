@@ -27,10 +27,10 @@ export function topicFanOut(flows: TopicFlows, showUnassigned: boolean) {
   );
   const nodes = flows.columns.flatMap((column, index) => {
     let rank = 0;
-    const shown = column.nodes.filter(
-      (node) =>
-        node.count > 0 && (showUnassigned || node.kind !== "unassigned"),
-    );
+    const counted = column.nodes.filter((node) => node.count > 0);
+    const assigned = counted.filter((node) => node.kind !== "unassigned");
+    // A facet with only unassigned traces keeps its bar, so the columns stay joined.
+    const shown = showUnassigned || assigned.length === 0 ? counted : assigned;
     const largest = Math.max(
       0,
       ...shown.filter(isColored).map((node) => node.count),

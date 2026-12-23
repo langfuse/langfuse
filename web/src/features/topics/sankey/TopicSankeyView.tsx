@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CircleAlert } from "@langfuse/icons";
+import { CircleAlert, Radio } from "@langfuse/icons";
 import { keepPreviousData } from "@tanstack/react-query";
 import { Spinner } from "@/src/components/layouts/Spinner";
 import { api } from "@/src/utils/api";
@@ -20,7 +20,7 @@ export function TopicSankeyView({
 }: {
   projectId: string;
   scope: TopicMapScope;
-  /** In tab order; the first MAX_FACETS start as columns. */
+  /** Facets with topics, in tab order; the first MAX_FACETS start as columns. */
   facets: { facetId: string; name: string; hasGroups: boolean }[];
   showUnassigned: boolean;
 }) {
@@ -54,6 +54,15 @@ export function TopicSankeyView({
     },
     { placeholderData: keepPreviousData, enabled: facetIds.length > 0 },
   );
+  if (facets.length === 0) {
+    return (
+      <TopicsCenteredState
+        icon={<Radio size="lg" color="muted" aria-hidden />}
+        title="No topics yet"
+        body="The Sankey shows once this map’s facets have topics."
+      />
+    );
+  }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="px-4 pt-3">
