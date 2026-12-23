@@ -1,13 +1,30 @@
+import { StringParam, useQueryParams } from "use-query-params";
+import { useCallback, useEffect, useMemo } from "react";
 import useLocalStorage from "@/src/components/useLocalStorage";
-import { useEffect } from "react";
 import { isEnvironmentVisibleByDefault } from "@/src/utils/environmentFilter";
 
 interface EnvironmentVisibility {
   [key: string]: boolean; // environment name -> isVisible
 }
 
-// TODO: Add the environment selection to the query params to persist the environment filter when sharing links.
-// See useDashboardDateRange for an example of this.
+/**
+ * `?environments=foo,bar` is the visible set when the param is present and
+ * non-empty, so a shared link reproduces that selection. An absent or empty
+ * param falls back to the per-project localStorage map and the `langfuse-*`
+ * default-visibility rule.
+ */
+function environmentsFromParam(
+  value: string | null | undefined,
+): string[] | null {
+  if (!value) return null;
+
+  const names = value
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+
+  return names.length > 0 ? names : null;
+}
 
 export function useEnvironmentFilter(
   availableEnvironments: string[] | undefined,
@@ -19,19 +36,42 @@ export function useEnvironmentFilter(
       {},
     );
 
-  const visibleEnvironments = (availableEnvironments || []).filter((env) => {
-    return visibilityMap[env] ?? isEnvironmentVisibleByDefault(env);
+  // No default: an absent param must stay distinguishable from a selection.
+  const [queryParams, setQueryParams] = useQueryParams({
+    environments: StringParam,
   });
 
-  const handleSetVisibilityMap = (environments: string[]) => {
-    const selectedSet = new Set(environments);
+  const selectedEnvironments = useMemo(() => {
+    const available = availableEnvironments ?? [];
+    const fromUrl = environmentsFromParam(queryParams.environments);
+    if (fromUrl) {
+      const selected = new Set(fromUrl);
+      return available.filter((env) => selected.has(env));
+    }
 
-    const map = (availableEnvironments || []).reduce((acc, env) => {
-      acc[env] = selectedSet.has(env);
-      return acc;
-    }, {} as EnvironmentVisibility);
-    setVisibilityMap(map);
-  };
+    return available.filter(
+      (env) => visibilityMap[env] ?? isEnvironmentVisibleByDefault(env),
+    );
+  }, [availableEnvironments, queryParams.environments, visibilityMap]);
+
+  const handleSetVisibilityMap = useCallback(
+    (environments: string[]) => {
+      const selectedSet = new Set(environments);
+      const available = availableEnvironments ?? [];
+
+      const map = available.reduce((acc, env) => {
+        acc[env] = selectedSet.has(env);
+        return acc;
+      }, {} as EnvironmentVisibility);
+      setVisibilityMap(map);
+
+      const listed = available.filter((env) => selectedSet.has(env)).sort();
+      setQueryParams({
+        environments: listed.length > 0 ? listed.join(",") : undefined,
+      });
+    },
+    [availableEnvironments, setQueryParams, setVisibilityMap],
+  );
 
   // Initialize or update visibility map when available environments change
   useEffect(() => {
@@ -57,7 +97,7 @@ export function useEnvironmentFilter(
   }, [availableEnvironments, visibilityMap, setVisibilityMap]);
 
   return {
-    selectedEnvironments: visibleEnvironments,
+    selectedEnvironments,
     setSelectedEnvironments: handleSetVisibilityMap,
   };
 }
