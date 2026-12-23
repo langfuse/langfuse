@@ -10,6 +10,8 @@ CREATE TABLE "oauth_clients" (
     "client_id" TEXT NOT NULL,
     "registration" "OAuthClientRegistration" NOT NULL,
     "name" TEXT NOT NULL,
+    "redirect_uris" TEXT[],
+    "allowed_scopes" TEXT[],
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
