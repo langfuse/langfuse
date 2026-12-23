@@ -211,7 +211,7 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     expect((await refresh(next.refresh_token)).status).toBe(400);
   });
 
-  it("deletes a grant's expired tokens on each refresh, and expired flow state on each sign-in", async () => {
+  it("deletes a grant's expired tokens on each refresh", async () => {
     const { client, tokens } = await signedIn();
     const { grantId } = await tokenRow(tokens.access_token);
     const { refresh } = tokenClient(client);
@@ -231,24 +231,5 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     expect(ids).not.toContain(hashOAuthCredential(tokens.access_token));
     // Used, but kept until it expires to detect a replay.
     expect(ids).toContain(hashOAuthCredential(tokens.refresh_token));
-
-    const stale = await prisma.oAuthFlowState.create({
-      data: {
-        kind: "Session",
-        id: `stale-${grantId}`,
-        payload: {},
-        expiresAt: PAST,
-      },
-    });
-    // Opening a consent starts an interaction, which clears expired flow state.
-    await openConsent(client, {
-      scope: "traces:read",
-      resource: getMcpResource(),
-    });
-    expect(
-      await prisma.oAuthFlowState.count({
-        where: { kind: stale.kind, id: stale.id },
-      }),
-    ).toBe(0);
   });
 });

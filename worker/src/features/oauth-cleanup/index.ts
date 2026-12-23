@@ -15,30 +15,34 @@ async function deleteInBatches(
   }
 }
 
+/** GRACE keeps rows a day past expiry, more than any database timezone offset. */
+const GRACE_MS = 24 * 60 * 60 * 1000;
+
 /**
- * deleteExpiredOAuthRows deletes the OAuth authorization server's expired
- * tokens, grants (with their tokens) and flow state. Refreshes and sign-ins
- * only prune their own connection, so this catches connections whose client
- * never comes back. Used refresh tokens stay until they expire, so replay
- * detection is unaffected.
+ * deleteExpiredOAuthRows deletes the OAuth authorization server's tokens,
+ * grants (with their tokens) and flow state that expired over a day ago.
+ * Expired rows are never treated as live, so keeping them a little longer is
+ * harmless. Used refresh tokens stay until they expire, so replay detection is
+ * unaffected.
  */
 export async function deleteExpiredOAuthRows(now = new Date()) {
+  const cutoff = new Date(now.getTime() - GRACE_MS);
   const tokens = await deleteInBatches(
     () => prisma.$executeRaw`
       DELETE FROM oauth_tokens WHERE id IN (
-        SELECT id FROM oauth_tokens WHERE expires_at < (${now} AT TIME ZONE 'UTC') LIMIT ${BATCH_SIZE} FOR UPDATE SKIP LOCKED
+        SELECT id FROM oauth_tokens WHERE expires_at < ${cutoff} LIMIT ${BATCH_SIZE} FOR UPDATE SKIP LOCKED
       )`,
   );
   const grants = await deleteInBatches(
     () => prisma.$executeRaw`
       DELETE FROM oauth_grants WHERE id IN (
-        SELECT id FROM oauth_grants WHERE expires_at < (${now} AT TIME ZONE 'UTC') LIMIT ${BATCH_SIZE} FOR UPDATE SKIP LOCKED
+        SELECT id FROM oauth_grants WHERE expires_at < ${cutoff} LIMIT ${BATCH_SIZE} FOR UPDATE SKIP LOCKED
       )`,
   );
   const flowState = await deleteInBatches(
     () => prisma.$executeRaw`
       DELETE FROM oauth_flow_state WHERE (kind, id) IN (
-        SELECT kind, id FROM oauth_flow_state WHERE expires_at < (${now} AT TIME ZONE 'UTC') LIMIT ${BATCH_SIZE} FOR UPDATE SKIP LOCKED
+        SELECT kind, id FROM oauth_flow_state WHERE expires_at < ${cutoff} LIMIT ${BATCH_SIZE} FOR UPDATE SKIP LOCKED
       )`,
   );
   return { tokens, grants, flowState };

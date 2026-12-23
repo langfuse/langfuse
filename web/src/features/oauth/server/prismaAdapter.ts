@@ -1,5 +1,4 @@
 import { prisma, type Prisma } from "@langfuse/shared/src/db";
-import { logger } from "@langfuse/shared/src/server";
 import { type Adapter, type AdapterPayload, errors } from "oidc-provider";
 
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -41,28 +40,6 @@ const mayRetry = (token: { consumedAt: Date | null; retriedAt: Date | null }) =>
 
 /** withoutJti drops the token or code itself, which is never stored; find() puts it back as jti. */
 const withoutJti = ({ jti: _jti, ...rest }: AdapterPayload) => rest;
-
-/** FLOW_STATE_PRUNE_BATCH bounds the expired flow state one sign-in deletes. */
-const FLOW_STATE_PRUNE_BATCH = 500;
-
-/**
- * pruneExpiredFlowState deletes a batch of expired flow state on each new
- * sign-in, skipping rows another sign-in is deleting. It never fails the
- * sign-in; the worker's daily OAuth cleanup deletes whatever is left.
- */
-async function pruneExpiredFlowState(): Promise<void> {
-  try {
-    await prisma.$executeRaw`
-      DELETE FROM oauth_flow_state WHERE (kind, id) IN (
-        SELECT kind, id FROM oauth_flow_state
-        WHERE expires_at < (${new Date()} AT TIME ZONE 'UTC')
-        LIMIT ${FLOW_STATE_PRUNE_BATCH}
-        FOR UPDATE SKIP LOCKED
-      )`;
-  } catch (error) {
-    logger.warn("Failed to prune expired OAuth flow state", error);
-  }
-}
 
 /**
  * endFirstRotation ends what the first use of a retried refresh token issued,
@@ -218,7 +195,6 @@ export class PrismaOidcAdapter implements Adapter {
         : payload) as Prisma.InputJsonValue,
       expiresAt,
     };
-    if (this.model === "Interaction") await pruneExpiredFlowState();
     const key = { kind: this.model, id: this.flowStateId(id) };
     await prisma.oAuthFlowState.upsert({
       where: { kind_id: key },
