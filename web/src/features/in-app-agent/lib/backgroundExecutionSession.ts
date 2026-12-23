@@ -333,7 +333,19 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
       if (error instanceof BackgroundExecutionConnectionError) {
         this.setAttachmentError(error);
       } else if (viewBeforeReplacement) {
-        this.restoreReplacedApproval(viewBeforeReplacement);
+        await this.restoreReplacedApproval(viewBeforeReplacement);
+        // Only the response was lost. The session already follows the new run.
+        // The server gives the message its own id, so compare the text.
+        const wasSent = this.view.messages.some(
+          (message) =>
+            message.role === "user" &&
+            message.content === userMessage.content &&
+            !viewBeforeReplacement.messages.some(({ id }) => id === message.id),
+        );
+        if (wasSent) {
+          this.onSettled?.();
+          return;
+        }
       } else {
         this.setView({
           ...this.view,
@@ -349,17 +361,20 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
   }
 
   /**
-   * The new message did not start a run, so the approval was not replaced. Show
-   * it again, then load what the server has: a decision may have won the race.
+   * Starting a run for the new message failed. Show the approval again, then
+   * load what the server has: a decision may have won the race, or the message
+   * may have arrived after all.
    */
-  private restoreReplacedApproval(view: BackgroundExecutionView): void {
+  private async restoreReplacedApproval(
+    view: BackgroundExecutionView,
+  ): Promise<void> {
     this.replaceAgentMessages(view.messages);
     this.setView({
       ...view,
       liveMessageRevision: this.view.liveMessageRevision,
       attachment: { status: "detached" },
     });
-    this.hydrateAndAttach().catch(() => undefined);
+    await this.hydrateAndAttach().catch(() => undefined);
   }
 
   async cancel(): Promise<void> {

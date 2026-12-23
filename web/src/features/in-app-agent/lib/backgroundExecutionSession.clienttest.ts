@@ -546,6 +546,7 @@ describe("BackgroundExecutionSessionController", () => {
     };
     let refuseMessage: (error: Error) => void = () => undefined;
     const decideApproval = vi.fn();
+    const hydrate = vi.fn().mockResolvedValue(parkedView);
     const session = new BackgroundExecutionSessionController({
       agent: {
         ...createAgent(),
@@ -556,7 +557,7 @@ describe("BackgroundExecutionSessionController", () => {
             }),
         ),
       },
-      hydrate: vi.fn().mockResolvedValue(parkedView),
+      hydrate,
       cancelRun: vi.fn(),
       decideApproval,
       initialView: parkedView,
@@ -590,6 +591,30 @@ describe("BackgroundExecutionSessionController", () => {
     expect(session.getSnapshot()).toMatchObject({
       messages: [message],
       pendingToolApprovals: parkedView.pendingToolApprovals,
+    });
+
+    // The server has the message, although its response was lost.
+    const sentMessage = {
+      id: "server-message-id",
+      role: "user" as const,
+      content: "do this instead",
+    };
+    hydrate.mockResolvedValue({
+      ...parkedView,
+      messages: [message, sentMessage],
+      currentRun: {
+        ...runningView.currentRun,
+        id: "run-2",
+        status: InAppAgentRunStatus.SUCCEEDED,
+      },
+      pendingToolApprovals: [],
+    });
+    const retry = session.run({ message: "do this instead", context: [] });
+    refuseMessage(new Error("Failed to fetch"));
+    await expect(retry).resolves.toBeUndefined();
+    expect(session.getSnapshot()).toMatchObject({
+      messages: [message, sentMessage],
+      pendingToolApprovals: [],
     });
   });
 
