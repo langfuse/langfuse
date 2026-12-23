@@ -3,7 +3,7 @@ import { TimeRangePicker } from "@/src/components/date-picker";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { GatewayAnalyticsDashboard } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsDashboard/GatewayAnalyticsDashboard";
 import { GatewayAnalyticsMcpEmptyState } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsMcpEmptyState/GatewayAnalyticsMcpEmptyState";
-import { GatewayAnalyticsNoKeysEmptyState } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsNoKeysEmptyState/GatewayAnalyticsNoKeysEmptyState";
+import { GatewayAnalyticsLlmEmptyState } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsLlmEmptyState/GatewayAnalyticsLlmEmptyState";
 import { GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgetSizeClasses";
 import { GATEWAY_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgets";
 import { GATEWAY_MCP_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayMcpAnalyticsWidgets";
@@ -17,6 +17,7 @@ import { CreateGatewayApiKeyDialogController } from "@/src/features/ai-gateway/c
 import { GatewayBudgetExceededBanner } from "@/src/features/ai-gateway/components/GatewayBudgetExceededBanner/GatewayBudgetExceededBanner";
 import { ConnectedGatewayCreateFirstKeyPlaceholder } from "@/src/features/ai-gateway/components/GatewayCreateFirstKeyPlaceholder/ConnectedGatewayCreateFirstKeyPlaceholder";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
+import { ProviderDialogController } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/ProviderDialogController";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { GatewayTrafficDiagram } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayTrafficDiagram";
 import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
@@ -43,15 +44,31 @@ export function GatewayAnalyticsPage({
 }: {
   organizationId: string;
 }) {
-  // Above the view switch, so the new key's dialog stays open when the view changes.
+  const { canManageGateway } = useGatewaySettingsAccess(organizationId);
+  // Both dialogs sit above the view switch, so they stay open when the view changes.
   return (
     <CreateGatewayApiKeyDialogController organizationId={organizationId}>
-      {({ openDialog }) => (
-        <GatewayAnalyticsContent
-          organizationId={organizationId}
-          onCreateKey={openDialog}
-        />
-      )}
+      {({ openDialog }) =>
+        canManageGateway ? (
+          <ProviderDialogController
+            organizationId={organizationId}
+            surface="overview"
+          >
+            {({ openAddDialog }) => (
+              <GatewayAnalyticsContent
+                organizationId={organizationId}
+                onCreateKey={openDialog}
+                onAddConnection={openAddDialog}
+              />
+            )}
+          </ProviderDialogController>
+        ) : (
+          <GatewayAnalyticsContent
+            organizationId={organizationId}
+            onCreateKey={openDialog}
+          />
+        )
+      }
     </CreateGatewayApiKeyDialogController>
   );
 }
@@ -59,9 +76,12 @@ export function GatewayAnalyticsPage({
 function GatewayAnalyticsContent({
   organizationId,
   onCreateKey,
+  onAddConnection,
 }: {
   organizationId: string;
   onCreateKey: () => void;
+  /** Only managers can add connections. */
+  onAddConnection?: () => void;
 }) {
   const { canManageGateway, showMcp } =
     useGatewaySettingsAccess(organizationId);
@@ -84,6 +104,15 @@ function GatewayAnalyticsContent({
       exceeded={exceededBudget.exceeded}
     />
   ) : null;
+
+  if (view === "noConnections") {
+    return (
+      <div className="flex flex-col gap-4">
+        {exceededBanner}
+        <NoConnectionsPlaceholder onAddConnection={onAddConnection} />
+      </div>
+    );
+  }
 
   if (view === "noMcpServers") {
     return (
@@ -144,6 +173,29 @@ function GatewayAnalyticsContent({
   );
 }
 
+function NoConnectionsPlaceholder({
+  onAddConnection,
+}: {
+  onAddConnection?: () => void;
+}) {
+  if (!onAddConnection) {
+    return (
+      <GatewayAnalyticsLlmEmptyState
+        variant="noConnectionsReadOnly"
+        docsHref={GATEWAY_FIRST_REQUEST_DOCS_URL}
+      />
+    );
+  }
+
+  return (
+    <GatewayAnalyticsLlmEmptyState
+      variant="noConnections"
+      onAddConnection={onAddConnection}
+      docsHref={GATEWAY_FIRST_REQUEST_DOCS_URL}
+    />
+  );
+}
+
 function EmptyKeysPlaceholder({
   activeTab,
   canManageGateway,
@@ -155,24 +207,10 @@ function EmptyKeysPlaceholder({
   organizationId: string;
   onCreateKey: () => void;
 }) {
-  const gatewayKeysHref = buildGatewayPagePath(
-    organizationId,
-    GATEWAY_PAGE_SLUGS.apiKeys,
-  );
-
   if (activeTab === GATEWAY_OVERVIEW_TABS.mcp) {
-    if (canManageGateway) {
-      return (
-        <GatewayAnalyticsMcpEmptyState
-          variant="noKeys"
-          gatewayKeysHref={gatewayKeysHref}
-          docsHref={GATEWAY_MCP_DOCS_URL}
-        />
-      );
-    }
     return (
       <GatewayAnalyticsMcpEmptyState
-        variant="createFirstKey"
+        variant={canManageGateway ? "noKeys" : "createFirstKey"}
         onCreateKey={onCreateKey}
         docsHref={GATEWAY_MCP_DOCS_URL}
       />
@@ -181,8 +219,9 @@ function EmptyKeysPlaceholder({
 
   if (canManageGateway) {
     return (
-      <GatewayAnalyticsNoKeysEmptyState
-        gatewayKeysHref={gatewayKeysHref}
+      <GatewayAnalyticsLlmEmptyState
+        variant="noKeys"
+        onCreateKey={onCreateKey}
         docsHref={GATEWAY_FIRST_REQUEST_DOCS_URL}
       />
     );

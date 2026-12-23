@@ -30,7 +30,7 @@ export const NoMcpServersMember = meta.story({
 export const NoKeys = meta.story({
   args: {
     variant: "noKeys",
-    gatewayKeysHref: "/organization/org-1/ai-gateway/api-keys",
+    onCreateKey: fn(),
     docsHref: GATEWAY_MCP_DOCS_URL,
   },
 });
