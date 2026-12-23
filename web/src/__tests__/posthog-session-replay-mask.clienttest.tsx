@@ -25,7 +25,6 @@ import { createSearchBarStore } from "@/src/features/search-bar/store/searchBarS
 import { MediaReferenceTag } from "@/src/components/ui/media/MediaReferenceTag";
 import { classifyMediaValue } from "@/src/components/ui/media/mediaUtils";
 
-const { initMock, agentSentinel } = vi.hoisted(() => ({
   initMock: vi.fn(),
   agentSentinel: "qx7f3c9a2e-replay-sentinel",
 }));
@@ -33,7 +32,6 @@ const mediaSentinel = "m4k8d2w7r1-replay-sentinel";
 
 vi.mock("next-auth/react", async (importOriginal) => ({
   ...(await importOriginal<typeof nextAuthReactModule>()),
-  useSession: () => ({ status: "unauthenticated", data: null }),
 }));
 
 vi.mock("@sentry/nextjs", async (importOriginal) => ({

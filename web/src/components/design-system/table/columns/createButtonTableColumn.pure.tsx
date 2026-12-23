@@ -16,7 +16,6 @@ export function createButtonTableColumn<TData extends RowData, TValue>({
     onClick: () => void;
     disabled?: boolean;
     loading?: boolean;
-  };
 }) {
   return createTableColumn<TData, TValue>({
     ...options,
