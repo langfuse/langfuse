@@ -240,15 +240,12 @@ const nextConfig = {
         destination: "/api/well-known/mcp.json",
       },
       {
-        // oidc-provider serves its RFC 8414 metadata at the OpenID Connect path.
-        source: "/.well-known/oauth-authorization-server",
-        destination: "/api/oauth/.well-known/openid-configuration",
-      },
-      {
-        // OIDC clients (e.g. Claude's gateway sign-in) discover at the issuer's
-        // OpenID Connect path, which oidc-provider serves under /api/oauth.
-        source: "/.well-known/openid-configuration",
-        destination: "/api/oauth/.well-known/openid-configuration",
+        // The authorization server metadata, at the RFC 8414 path and at the
+        // OpenID Connect one, where some clients look (e.g. Claude's gateway
+        // sign-in).
+        source:
+          "/.well-known/:document(oauth-authorization-server|openid-configuration)",
+        destination: "/api/oauth/.well-known/:document",
       },
       {
         source: "/.well-known/oauth-protected-resource",
