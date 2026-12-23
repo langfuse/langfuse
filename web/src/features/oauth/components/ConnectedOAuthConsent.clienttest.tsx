@@ -36,7 +36,7 @@ const ONE_ORG = [{ id: "org-1", name: "Acme" }];
 
 const REQUEST: ConsentRequest = {
   clientName: "Claude Code",
-  verified: false,
+  trust: "unverified",
   local: true,
   clientHost: "claude.ai",
   redirectTarget: "localhost:33218",
@@ -86,7 +86,7 @@ describe("OAuth consent page", () => {
       who: "a verified client",
       view: {
         clientName: "ChatGPT",
-        verified: true,
+        trust: "verified",
         local: false,
         clientHost: "chatgpt.com",
       },
@@ -95,15 +95,26 @@ describe("OAuth consent page", () => {
     },
     {
       who: "a client on this device",
-      view: { verified: false, local: true },
+      view: { trust: "unverified", local: true },
       says: "This app identifies itself as Claude Code. Continue only if you started this sign-in from Claude Code.",
       badge: "Unverified",
+    },
+    {
+      who: "Langfuse's own app on this device",
+      view: {
+        clientName: "Langfuse AI gateway",
+        trust: "langfuse",
+        local: true,
+        clientHost: null,
+      },
+      says: "Langfuse AI gateway is a Langfuse app running on this device. Continue only if you started this sign-in yourself.",
+      badge: "Langfuse app",
     },
     {
       who: "an unknown web client",
       view: {
         clientName: "Some tool",
-        verified: false,
+        trust: "unverified",
         local: false,
         clientHost: "tool.example",
       },

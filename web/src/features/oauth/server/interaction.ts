@@ -13,7 +13,8 @@ import { GATEWAY_SCOPE, MCP_SCOPES } from "../scopes";
 import {
   clientDisplayName,
   findBuiltInClient,
-  isVerifiedClient,
+  clientTrust,
+  type ClientTrust,
 } from "./clients";
 import { consentPagePath } from "./config";
 import { createGrant } from "./grants";
@@ -23,8 +24,7 @@ type Http = { req: IncomingMessage; res: ServerResponse };
 
 export type ConsentRequest = {
   clientName: string;
-  /** True for Langfuse's own clients, and for a well-known client receiving the code at a callback known to end at its own backend. */
-  verified: boolean;
+  trust: ClientTrust;
   /** True when the code goes to a program on this device, which can claim to be any client. */
   local: boolean;
   /** For a client known by its metadata document, the host that published it, since anyone can choose the client name. */
@@ -126,7 +126,7 @@ export async function readConsentRequest(
   const redirectUri = String(interaction.params.redirect_uri);
   return {
     clientName: clientDisplayName(client?.clientName ?? clientId),
-    verified: isVerifiedClient(clientId, redirectUri),
+    trust: clientTrust(clientId, redirectUri),
     local: URL.parse(redirectUri)?.protocol !== "https:",
     clientHost: client?.clientIdMetadataDocument
       ? new URL(clientId).host

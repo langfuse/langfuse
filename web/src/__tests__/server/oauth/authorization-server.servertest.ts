@@ -71,7 +71,7 @@ describe("OAuth authorization server", () => {
     // The gateway scope is not for MCP, so it is not asked for.
     expect(consent.view).toEqual({
       clientName: "Example CIMD client",
-      verified: false,
+      trust: "unverified",
       local: true,
       clientHost: "client.example",
       redirectTarget: "127.0.0.1",
@@ -199,10 +199,10 @@ describe("OAuth authorization server", () => {
     const { orgId, user } = await newMember();
     const client = gatewayClient;
     const consent = await openConsent(client, { scope: "gateway:invoke" });
-    // Langfuse's own client is verified, though its callback is local.
+    // Langfuse's own app, though a program on the device could pose as it.
     expect(consent.view).toMatchObject({
       clientName: "Langfuse AI gateway",
-      verified: true,
+      trust: "langfuse",
       local: true,
       clientHost: null,
       scopes: ["gateway:invoke"],
@@ -549,7 +549,7 @@ describe("OAuth authorization server", () => {
       expect(consent.view).toMatchObject({
         clientName: "Example CIMD client",
         clientHost: "client.example",
-        verified: false,
+        trust: "unverified",
         scopes: ["prompts:read", "prompts:write"],
       });
       const { tokens } = await approve(client, consent, {

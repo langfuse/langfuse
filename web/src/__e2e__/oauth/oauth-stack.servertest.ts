@@ -137,7 +137,7 @@ describe("OAuth on the running Langfuse", () => {
     ).json();
     expect(view).toMatchObject({
       clientName: "Langfuse AI gateway",
-      verified: true,
+      trust: "langfuse",
       local: true,
       scopes: ["gateway:invoke"],
     });

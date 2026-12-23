@@ -95,14 +95,20 @@ const TRUSTED_CALLBACKS: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 
 /**
- * isVerifiedClient is true for Langfuse's own built-in clients and for a
- * well-known client whose code goes to one of its own callbacks.
+ * ClientTrust is what Langfuse knows of who receives the code: "verified" for
+ * a well-known client's own backend, "langfuse" for one of Langfuse's own apps,
+ * which runs on the user's device where another program could pose as it,
+ * and "unverified" for anyone else.
  */
-export function isVerifiedClient(clientId: string, redirectUri: string) {
-  return (
-    findBuiltInClient(clientId) !== undefined ||
-    (TRUSTED_CALLBACKS.get(clientId)?.includes(redirectUri) ?? false)
-  );
+export type ClientTrust = "verified" | "langfuse" | "unverified";
+
+export function clientTrust(
+  clientId: string,
+  redirectUri: string,
+): ClientTrust {
+  if (TRUSTED_CALLBACKS.get(clientId)?.includes(redirectUri)) return "verified";
+  if (findBuiltInClient(clientId)) return "langfuse";
+  return "unverified";
 }
 
 export function findBuiltInClient(clientId: string): BuiltInClient | undefined {

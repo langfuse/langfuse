@@ -47,50 +47,54 @@ describe("well-known clients, signing in with the documents they publish", () =>
     {
       document: REAL_CLIENT_DOCUMENTS.claudeConnectors,
       redirectUri: "https://claude.ai/api/mcp/auth_callback",
-      view: { clientName: "Claude", verified: true, local: false },
+      view: { clientName: "Claude", trust: "verified", local: false },
     },
     {
       // Lists private_key_jwt first; none, the method this server allows, too.
       document: REAL_CLIENT_DOCUMENTS.chatGpt,
       redirectUri: "https://chatgpt.com/connector_platform_oauth_redirect",
-      view: { clientName: "ChatGPT", verified: true, local: false },
+      view: { clientName: "ChatGPT", trust: "verified", local: false },
     },
     {
       document: REAL_CLIENT_DOCUMENTS.cursor,
       redirectUri: "https://www.cursor.com/agents/mcp/oauth/callback",
-      view: { clientName: "Cursor", verified: true, local: false },
+      view: { clientName: "Cursor", trust: "verified", local: false },
     },
     {
       // The same document's loopback callback is a local program.
       document: REAL_CLIENT_DOCUMENTS.cursor,
       redirectUri: "http://127.0.0.1:8787/callback",
-      view: { clientName: "Cursor", verified: false, local: true },
+      view: { clientName: "Cursor", trust: "unverified", local: true },
     },
     {
       // Port-less loopback callbacks match any port (RFC 8252 §7.3).
       document: REAL_CLIENT_DOCUMENTS.claudeCode,
       redirectUri: "http://localhost:53682/callback",
-      view: { clientName: "Claude Code", verified: false, local: true },
+      view: { clientName: "Claude Code", trust: "unverified", local: true },
     },
     {
       document: REAL_CLIENT_DOCUMENTS.codex,
       redirectUri: "http://127.0.0.1:1455/callback",
-      view: { clientName: "Codex", verified: false, local: true },
+      view: { clientName: "Codex", trust: "unverified", local: true },
     },
     {
       // vscode.dev/redirect relays the code to a target named in state.
       document: REAL_CLIENT_DOCUMENTS.vsCode,
       redirectUri: "https://vscode.dev/redirect",
-      view: { clientName: "Visual Studio Code", verified: false, local: false },
+      view: {
+        clientName: "Visual Studio Code",
+        trust: "unverified",
+        local: false,
+      },
     },
     {
       // Postman's callback hands the code to its desktop app.
       document: REAL_CLIENT_DOCUMENTS.postman,
       redirectUri: "https://oauth.pstmn.io/v1/callback",
-      view: { clientName: "Postman", verified: false, local: false },
+      view: { clientName: "Postman", trust: "unverified", local: false },
     },
   ])(
-    "$view.clientName on $redirectUri: verified $view.verified, local $view.local",
+    "$view.clientName on $redirectUri: $view.trust, local $view.local",
     async ({ document, redirectUri, view }) => {
       const { orgId } = await newMember();
       const client = { clientId: document.client_id, redirectUri };
@@ -201,7 +205,7 @@ describe("the MCP TypeScript SDK as an MCP client", () => {
     const consent = await followToConsent(go, authorizationUrl);
     expect(consent.view).toMatchObject({
       clientName: "Claude Code",
-      verified: false,
+      trust: "unverified",
       local: true,
     });
     const callback = await approveConsent(

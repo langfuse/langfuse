@@ -119,10 +119,11 @@ test("a signed-out user signs in, sees who is asking and sends the code back to 
   await expect(
     page.getByRole("heading", { name: "Authorize Langfuse AI gateway" }),
   ).toHaveClass(/ph-no-capture/);
-  await expect(page.getByText("Verified", { exact: true })).toBeVisible();
+  // Langfuse's own app, but one a program on this device could pose as.
+  await expect(page.getByText("Langfuse app", { exact: true })).toBeVisible();
   await expect(
     page.getByText(
-      "Continue only if you started this sign-in from Langfuse AI gateway.",
+      "is a Langfuse app running on this device. Continue only if you started this sign-in yourself.",
     ),
   ).toBeVisible();
   await expect(page.getByText("demo@langfuse.com")).toBeVisible();

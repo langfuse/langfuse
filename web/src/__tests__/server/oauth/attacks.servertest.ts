@@ -314,7 +314,7 @@ describe("attacks on the authorization server", () => {
         );
         expect(consent.view).toMatchObject({
           clientName: "Claude",
-          verified: false,
+          trust: "unverified",
         });
       }
     });

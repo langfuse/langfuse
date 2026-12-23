@@ -24,6 +24,7 @@ import {
   type PermissionLevel,
   presetLevel,
 } from "@/src/features/oauth/scopes";
+import { type ClientTrust } from "@/src/features/oauth/server/clients";
 import { cn } from "@/src/utils/tailwind";
 
 type PermissionPreset = "none" | "read" | "write";
@@ -41,9 +42,30 @@ const ACCESS_DESCRIPTIONS: Record<AccessLevel | "custom", string> = {
   custom: "Custom access, as set per resource below.",
 };
 
+const TRUST_BADGES: Record<
+  ClientTrust,
+  { label: string; title: string; className: string }
+> = {
+  verified: {
+    label: "Verified",
+    title: "Langfuse knows who runs this application.",
+    className: "bg-light-green text-dark-green",
+  },
+  langfuse: {
+    label: "Langfuse app",
+    title: "One of Langfuse's own apps, running on this device.",
+    className: "bg-light-blue text-dark-blue",
+  },
+  unverified: {
+    label: "Unverified",
+    title: "Langfuse cannot confirm who runs this application.",
+    className: "bg-light-yellow text-dark-yellow",
+  },
+};
+
 type OAuthConsentCardProps = {
   clientName: string;
-  verified: boolean;
+  trust: ClientTrust;
   /** The code goes to a program on this device, which can claim any name. */
   local: boolean;
   /** The host that published the client's metadata document, if it has one. */
@@ -305,7 +327,7 @@ function ResourceRow({
 
 export function OAuthConsentCard({
   clientName,
-  verified,
+  trust,
   local,
   clientHost,
   redirectTarget,
@@ -365,22 +387,14 @@ export function OAuthConsentCard({
               <span title="Publisher of the client">{clientHost}</span>
             </>
           ) : null}
-          <span
-            title={
-              verified
-                ? "Langfuse knows who runs this application."
-                : "Langfuse cannot confirm who runs this application."
-            }
-          >
+          <span title={TRUST_BADGES[trust].title}>
             <span
               className={cn(
                 "rounded-sm px-1.5 py-0.5 text-xs",
-                verified
-                  ? "bg-light-green text-dark-green"
-                  : "bg-light-yellow text-dark-yellow",
+                TRUST_BADGES[trust].className,
               )}
             >
-              {verified ? "Verified" : "Unverified"}
+              {TRUST_BADGES[trust].label}
             </span>
           </span>
         </p>
@@ -388,7 +402,16 @@ export function OAuthConsentCard({
 
       <div className="bg-card flex max-h-[calc(100vh-17rem)] flex-col overflow-hidden rounded-lg border shadow-sm">
         <div className="flex shrink-0 flex-col gap-4 p-4">
-          {verified ? null : (
+          {trust === "langfuse" ? (
+            <Callout variant="info" align="top" icon={Info} actions={[]}>
+              <p className="ph-no-capture">
+                <span className="font-bold">{clientName}</span> is a Langfuse
+                app running on this device. Continue only if you started this
+                sign-in yourself.
+              </p>
+            </Callout>
+          ) : null}
+          {trust === "unverified" ? (
             <Callout
               variant="warning"
               align="top"
@@ -411,7 +434,7 @@ export function OAuthConsentCard({
                 </p>
               )}
             </Callout>
-          )}
+          ) : null}
           {children}
           {canPickAccess ? (
             <Form.Field
@@ -477,7 +500,7 @@ export function OAuthConsentCard({
               {error}
             </p>
           ) : null}
-          {verified ? (
+          {trust === "verified" ? (
             <p className="text-muted-foreground ph-no-capture text-xs">
               Continue only if you started this sign-in from{" "}
               <span className="text-foreground font-bold">{clientName}</span>.

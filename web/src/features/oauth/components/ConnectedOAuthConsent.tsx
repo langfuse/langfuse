@@ -147,7 +147,7 @@ function ConsentForm({
   return (
     <OAuthConsentCard
       clientName={request.clientName}
-      verified={request.verified}
+      trust={request.trust}
       local={request.local}
       clientHost={request.clientHost}
       redirectTarget={request.redirectTarget}
