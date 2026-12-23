@@ -125,6 +125,20 @@ describe("searchJson", () => {
       expect(narrowed).toEqual(fresh);
     });
 
+    it("keeps a hit whose lowercase form is longer than the original", () => {
+      const tree = buildTreeFromJSON(
+        { city: "İstanbul" },
+        { rootKey: "root", initialExpansion: true },
+      );
+
+      const broad = searchInTree(tree, "İstanbu", { caseSensitive: false });
+      const narrowed = narrowSearchMatches(tree, "İstanbu", broad, "İstanbul");
+      const fresh = searchInTree(tree, "İstanbul", { caseSensitive: false });
+
+      expect(broad.length).toBeGreaterThan(0);
+      expect(narrowed).toEqual(fresh);
+    });
+
     it("should return empty array for empty query", () => {
       const tree = buildTreeFromJSON(
         { data: "test" },

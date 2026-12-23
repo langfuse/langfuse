@@ -308,14 +308,19 @@ export function narrowSearchMatches(
 
     const original =
       match.matchType === "key" ? String(node.key) : String(node.value);
-    const previousEnd = match.highlightEnd ?? match.highlightStart;
-    const end = previousEnd + extra.length;
-    if (end > original.length) continue;
-
     const haystack =
       match.matchType === "key"
         ? cachedLower(node, "key", original)
         : cachedLower(node, "value", original);
+    // toLowerCase can grow a string (Turkish İ). Hit offsets are then in a
+    // different coordinate space, and extending them drops a real match.
+    if (haystack.length !== original.length) {
+      return searchInTree(tree, nextQuery, { caseSensitive: false });
+    }
+
+    const previousEnd = match.highlightEnd ?? match.highlightStart;
+    const end = previousEnd + extra.length;
+    if (end > original.length) continue;
     if (haystack.slice(previousEnd, end) !== extra) continue;
 
     narrowed.push({
