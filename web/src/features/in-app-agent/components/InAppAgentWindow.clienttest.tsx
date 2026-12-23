@@ -1236,6 +1236,15 @@ describe("InAppAgentWindow message actions", () => {
       }),
     );
     expect(textbox).toHaveValue("Create an evaluator");
+
+    fireEvent.change(textbox, { target: { value: "Typed since" } });
+    rerender(
+      windowElement({
+        composerDraft: { id: 3, text: "Refused message", keepsTypedText: true },
+        onSubmit,
+      }),
+    );
+    expect(textbox).toHaveValue("Refused message\n\nTyped since");
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });

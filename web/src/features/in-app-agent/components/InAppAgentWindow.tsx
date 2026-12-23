@@ -212,6 +212,20 @@ const subscribeToPlatform = () => () => undefined;
 const getIsMac = () => navigator.userAgent.includes("Mac");
 const getServerIsMac = () => false;
 
+/** What the field shows: the typed text, until a newer draft arrives. */
+function getComposerInput(
+  typed: { draftId: number | null; text: string },
+  draft: InAppAgentComposerDraft | null,
+): string {
+  if (!draft || draft.id === typed.draftId) {
+    return typed.text;
+  }
+
+  return draft.keepsTypedText && typed.text.trim()
+    ? `${draft.text}\n\n${typed.text}`
+    : draft.text;
+}
+
 /** The previewed starter prompt stands in for the placeholder. */
 function getComposerPlaceholder({
   hasPromptPreview,
@@ -654,16 +668,10 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     draftId: composerDraft?.id ?? null,
     text: composerDraft?.text ?? "",
   }));
-  const input =
-    composerDraft && composerDraft.id !== draftState.draftId
-      ? composerDraft.text
-      : draftState.text;
+  const input = getComposerInput(draftState, composerDraft);
   const setInput = (nextValue: string | ((current: string) => string)) => {
     setDraftState((current) => {
-      const base =
-        composerDraft && composerDraft.id !== current.draftId
-          ? composerDraft.text
-          : current.text;
+      const base = getComposerInput(current, composerDraft);
       return {
         draftId: composerDraft?.id ?? null,
         text: typeof nextValue === "function" ? nextValue(base) : nextValue,

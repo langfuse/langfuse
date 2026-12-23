@@ -128,6 +128,8 @@ export type InAppAgentEntryPoint =
 export type InAppAgentComposerDraft = {
   id: number;
   text: string;
+  /** Put the text ahead of what the user has typed instead of replacing it. */
+  keepsTypedText?: boolean;
 };
 
 function useBackgroundExecutionView(
@@ -1442,7 +1444,11 @@ function InAppAiAgentProviderInner({
             backgroundSessionRef.current === backgroundSession
           ) {
             composerDraftIdRef.current += 1;
-            setComposerDraft({ id: composerDraftIdRef.current, text: content });
+            setComposerDraft({
+              id: composerDraftIdRef.current,
+              text: content,
+              keepsTypedText: true,
+            });
             // The approval was answered first, for example in another tab. The
             // toast says so, and the session already follows the resumed run.
             if (getTrpcErrorCode(error) === "CONFLICT") {
