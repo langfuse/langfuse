@@ -41,7 +41,11 @@ export interface BarObservationsHrefInput {
 export function buildBarObservationsHref(
   input: BarObservationsHrefInput,
 ): string | null {
-  if (input.tableVersion !== "v4" || input.view === "billable-units")
+  if (
+    !input.projectId ||
+    input.tableVersion !== "v4" ||
+    input.view === "billable-units"
+  )
     return null;
 
   const dimensionFilters = Object.entries(input.dimensions).flatMap(
@@ -54,8 +58,8 @@ export function buildBarObservationsHref(
   const bucket = input.time
     ? barBucketRange(input.time, input.bucketTimes ?? [], input.dateRange)
     : undefined;
-  // A categorical bar with no expressible breakdown would open a superset.
-  if (dimensionCount > 0 && dimensionFilters.length === 0 && !bucket)
+  // One missing breakdown would open a superset of the clicked bar.
+  if (dimensionCount > 0 && dimensionFilters.length !== dimensionCount)
     return null;
   // A time bar we can neither bound nor describe has nothing to add.
   if (input.time && !bucket && dimensionFilters.length === 0) return null;
@@ -63,7 +67,7 @@ export function buildBarObservationsHref(
 
   const viewFilters = mapLegacyUiTableFilterToView(input.view, input.filters);
   const replaced = new Set(dimensionFilters.map((filter) => filter.column));
-  const { href } = buildTableFilterHref(
+  const linked = buildTableFilterHref(
     input.projectId,
     input.view,
     [
@@ -73,7 +77,9 @@ export function buildBarObservationsHref(
     bucket ?? input.dateRange,
     "v4",
   );
-  return href;
+  // A dropped dashboard filter would show rows the bar did not count.
+  if (linked.notApplicable.size > 0 || linked.droppedForLength > 0) return null;
+  return linked.href;
 }
 
 /** `[from, to)` of the clicked bucket, clamped to the dashboard window. */
@@ -182,35 +188,11 @@ function filterForColumn(
         operator: "=",
         value: value === "true",
       };
-    case "arrayOptions": {
-      const combination = parseStringArray(value);
-      const items = combination ?? [value];
-      if (items.length === 0 || items.some((item) => item.length === 0))
-        return null;
-      return {
-        column: field,
-        type: "arrayOptions",
-        operator: combination ? "all of" : "any of",
-        value: items,
-      };
-    }
+    case "arrayOptions":
+      // Grouping keys on the whole set. No table operator matches that set
+      // exactly, so a tag bar stays on the chart instead of opening a superset.
+      return null;
     default:
       return null;
   }
-}
-
-/** A grouped array rendered as JSON, e.g. a tag combination. */
-function parseStringArray(value: string): string[] | null {
-  if (!value.startsWith("[")) return null;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (
-      Array.isArray(parsed) &&
-      parsed.every((item) => typeof item === "string")
-    )
-      return parsed;
-  } catch {
-    return null;
-  }
-  return null;
 }

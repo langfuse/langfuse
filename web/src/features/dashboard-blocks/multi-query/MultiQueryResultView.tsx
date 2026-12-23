@@ -58,6 +58,7 @@ export function MultiQueryResultView({
   asTable = false,
   yScale,
   onBarSelect,
+  barCanSelect,
 }: {
   config: MultiQueryTab;
   runtime: MultiQueryRuntime;
@@ -65,6 +66,7 @@ export function MultiQueryResultView({
   asTable?: boolean;
   yScale?: "linear" | "symlog";
   onBarSelect?: (row: MultiQueryValue) => void;
+  barCanSelect?: (row: MultiQueryValue) => boolean;
 }) {
   const hidden = runtime.hiddenSeries;
   const [page, setPage] = useState({ pageIndex: 0, pageSize: 50 });
@@ -317,6 +319,7 @@ export function MultiQueryResultView({
             sync={sync}
             yScale={yScale}
             onBarSelect={onBarSelect}
+            barCanSelect={barCanSelect}
           />
         )}
       </div>
@@ -356,6 +359,7 @@ function MultiQueryUnitChart({
   sync,
   yScale,
   onBarSelect,
+  barCanSelect,
 }: {
   config: MultiQueryTab;
   unit: string | undefined;
@@ -365,6 +369,7 @@ function MultiQueryUnitChart({
   sync?: ChartProps["sync"];
   yScale?: "linear" | "symlog";
   onBarSelect?: (row: MultiQueryValue) => void;
+  barCanSelect?: (row: MultiQueryValue) => boolean;
 }) {
   const ids = new Set(series.map((series) => series.id));
   const rows = values.filter((row) => ids.has(row.seriesId));
@@ -408,6 +413,7 @@ function MultiQueryUnitChart({
     rows,
     prepared,
     onBarSelect,
+    barCanSelect,
   );
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">

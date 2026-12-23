@@ -75,6 +75,7 @@ export function prepareMultiQueryUnitVisualization(
   rows: MultiQueryValue[],
   prepared: { visualization: Visualization; confirmation?: Visualization },
   onBarSelect?: (row: MultiQueryValue) => void,
+  barCanSelect?: (row: MultiQueryValue) => boolean,
 ): Visualization {
   const unit = series[0]?.unit;
   if (config.display.chartType === "NUMBER") {
@@ -147,14 +148,22 @@ export function prepareMultiQueryUnitVisualization(
           : item;
       }),
     };
-    if (!onBarSelect || !rows.some(barRowSelectable)) return colored;
+    const rowOpens = (row: MultiQueryValue) =>
+      barRowSelectable(row) && (barCanSelect?.(row) ?? true);
+    if (!onBarSelect || !rows.some(rowOpens)) return colored;
     return {
       ...colored,
       onSelect: ({ key, seriesId }: { key: string; seriesId: string }) => {
         const row = rows.find(
           (item) => item.seriesId === seriesId && (item.time ?? "") === key,
         );
-        if (row && barRowSelectable(row)) onBarSelect(row);
+        if (row && rowOpens(row)) onBarSelect(row);
+      },
+      canSelect: ({ key, seriesId }: { key: string; seriesId: string }) => {
+        const row = rows.find(
+          (item) => item.seriesId === seriesId && (item.time ?? "") === key,
+        );
+        return Boolean(row && rowOpens(row));
       },
     };
   }
@@ -192,11 +201,21 @@ export function prepareMultiQueryUnitVisualization(
           : {}),
       })),
       ...(content.type === "bar" ? { legend: undefined } : {}),
-      ...(onBarSelect && ordered.some(barRowSelectable)
+      ...(onBarSelect &&
+      ordered.some(
+        (row) => barRowSelectable(row) && (barCanSelect?.(row) ?? true),
+      )
         ? {
             onSelect: (index: number) => {
               const row = ordered[index];
-              if (row && barRowSelectable(row)) onBarSelect(row);
+              if (row && barRowSelectable(row) && (barCanSelect?.(row) ?? true))
+                onBarSelect(row);
+            },
+            canSelect: (index: number) => {
+              const row = ordered[index];
+              return Boolean(
+                row && barRowSelectable(row) && (barCanSelect?.(row) ?? true),
+              );
             },
           }
         : {}),

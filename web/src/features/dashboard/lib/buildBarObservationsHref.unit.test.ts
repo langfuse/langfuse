@@ -138,25 +138,9 @@ describe("buildBarObservationsHref", () => {
     ).toEqual([
       { column: "userId", type: "null", operator: "is null", value: "" },
     ]);
-
-    expect(
-      decodeHref(
-        buildBarObservationsHref({
-          ...base,
-          dimensions: { tags: '["prod","beta"]' },
-        }) ?? "",
-      ).filters,
-    ).toEqual([
-      {
-        column: "traceTags",
-        type: "arrayOptions",
-        operator: "all of",
-        value: ["prod", "beta"],
-      },
-    ]);
   });
 
-  it("narrows a time bar to its bucket and drops a breakdown the table cannot express", () => {
+  it("narrows a time bar to its bucket", () => {
     const href = buildBarObservationsHref({
       ...base,
       filters: [
@@ -167,7 +151,7 @@ describe("buildBarObservationsHref", () => {
           value: ["GENERATION"],
         },
       ],
-      dimensions: { costType: "input" },
+      dimensions: { providedModelName: "gpt-4o" },
       time: DAY,
       bucketTimes: [DAY, NEXT_DAY],
     });
@@ -181,6 +165,12 @@ describe("buildBarObservationsHref", () => {
         type: "stringOptions",
         operator: "any of",
         value: ["GENERATION"],
+      },
+      {
+        column: "providedModelName",
+        type: "stringOptions",
+        operator: "any of",
+        value: ["gpt-4o"],
       },
     ]);
 
@@ -256,6 +246,47 @@ describe("buildBarObservationsHref", () => {
       buildBarObservationsHref({
         ...base,
         dimensions: {},
+      }),
+    ).toBeNull();
+    expect(
+      buildBarObservationsHref({
+        ...base,
+        projectId: "",
+        dimensions: { traceName: "checkout" },
+      }),
+    ).toBeNull();
+    expect(
+      buildBarObservationsHref({
+        ...base,
+        dimensions: { tags: '["prod","beta"]' },
+      }),
+    ).toBeNull();
+    expect(
+      buildBarObservationsHref({
+        ...base,
+        dimensions: { tags: "prod, beta" },
+      }),
+    ).toBeNull();
+    expect(
+      buildBarObservationsHref({
+        ...base,
+        dimensions: { traceName: "checkout", costType: "input" },
+        time: DAY,
+        bucketTimes: [DAY, NEXT_DAY],
+      }),
+    ).toBeNull();
+    expect(
+      buildBarObservationsHref({
+        ...base,
+        filters: [
+          {
+            column: "promptVersion",
+            type: "string",
+            operator: "=",
+            value: "1",
+          },
+        ],
+        dimensions: { traceName: "checkout" },
       }),
     ).toBeNull();
   });

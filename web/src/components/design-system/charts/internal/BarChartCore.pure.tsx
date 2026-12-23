@@ -53,6 +53,8 @@ export type SingleBarChartCoreProps = {
   tooltipValueLabel?: string;
   /** Opens the records behind the bar at this index. Absent bars keep copy-on-click. */
   onSelect?: (index: number) => void;
+  /** Bars this rejects keep copy-on-click even when `onSelect` is set. */
+  canSelect?: (index: number) => boolean;
   barSpacing: "default" | "histogram";
 };
 
@@ -78,6 +80,8 @@ export type MultiSeriesBarChartCoreProps = {
   onTimeRangeSelect?: (range: { from: Date; to: Date }) => void;
   /** Opens the records behind one segment. A drag-to-zoom still wins over the click. */
   onSelect?: (selection: { key: string; seriesId: string }) => void;
+  /** Segments this rejects keep their ordinary click. */
+  canSelect?: (selection: { key: string; seriesId: string }) => boolean;
   /** In-progress window shared by charts that receive the same object. */
   timeRangeSync?: ChartTimeRangeSync;
   /** A line drawn over the bars on the same value axis, one value per data key. */
@@ -139,6 +143,7 @@ function SingleBarChart({
   tooltipHeading,
   tooltipValueLabel,
   onSelect,
+  canSelect,
   barSpacing,
 }: SingleBarChartCoreProps) {
   const firstColor = data[0]?.color ?? color;
@@ -305,6 +310,8 @@ function SingleBarChart({
                             nextX === undefined
                               ? plot.left + plot.width
                               : (centerX + nextX + xScale.bandwidth() / 2) / 2;
+                          const opens =
+                            Boolean(onSelect) && (canSelect?.(index) ?? true);
                           const tooltipData = {
                             type: "primary" as const,
                             anchor: {
@@ -317,11 +324,12 @@ function SingleBarChart({
                             value: valueFormatter(datum.value ?? 0),
                             heading: tooltipHeading?.(datum.label),
                             color: hasDistinctColors ? barColor : undefined,
-                            hint: onSelect ? "Click to view" : "Click to copy",
-                            copyLabel: onSelect ? undefined : datum.label,
-                            onActivate: onSelect
-                              ? () => onSelect(index)
-                              : undefined,
+                            hint: opens ? "Click to view" : "Click to copy",
+                            copyLabel: opens ? undefined : datum.label,
+                            onActivate:
+                              opens && onSelect
+                                ? () => onSelect(index)
+                                : undefined,
                           };
                           const { onPointerLeave, ...referenceProps } =
                             getReferenceProps(tooltipData);
@@ -330,7 +338,7 @@ function SingleBarChart({
                             role: "graphics-symbol" as const,
                             tabIndex: 0,
                             "aria-label": `${datum.label}: ${valueFormatter(datum.value ?? 0)}`,
-                            className: onSelect
+                            className: opens
                               ? "cursor-pointer outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2"
                               : "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
                             style: {
@@ -415,6 +423,7 @@ function MultiSeriesBarChart({
   sync,
   onTimeRangeSelect,
   onSelect,
+  canSelect,
   timeRangeSync,
   legend,
   line,
@@ -799,13 +808,29 @@ function MultiSeriesBarChart({
                                 value: valueFormatter(lineValue),
                                 color: line.color,
                               });
+                            const columnOpens =
+                              Boolean(onSelect) &&
+                              visibleSeries.some((item) => {
+                                const value = datum.values[item.id];
+                                if (
+                                  typeof value !== "number" ||
+                                  !Number.isFinite(value)
+                                )
+                                  return false;
+                                return (
+                                  canSelect?.({
+                                    key: datum.key,
+                                    seriesId: item.id,
+                                  }) ?? true
+                                );
+                              });
                             const referenceProps = getReferenceProps(
                               items.length > 0
                                 ? {
                                     type: "items",
                                     index,
                                     heading: tooltipFormatter(datum.key),
-                                    hint: onSelect
+                                    hint: columnOpens
                                       ? "Click to view"
                                       : undefined,
                                     anchor: {
@@ -978,9 +1003,15 @@ function MultiSeriesBarChart({
                                     colorStrength === 100
                                       ? item.color
                                       : `color-mix(in srgb, ${item.color} ${colorStrength}%, hsl(var(--background)))`;
+                                  const opens =
+                                    Boolean(onSelect) &&
+                                    (canSelect?.({
+                                      key: datum.key,
+                                      seriesId: item.id,
+                                    }) ??
+                                      true);
                                   let segmentCursor: string | undefined;
-                                  if (onSelect)
-                                    segmentCursor = "cursor-pointer";
+                                  if (opens) segmentCursor = "cursor-pointer";
                                   else if (canSelectTime)
                                     segmentCursor = "cursor-crosshair";
                                   let segmentPointerStyle:
@@ -990,12 +1021,12 @@ function MultiSeriesBarChart({
                                       }
                                     | typeof timeRangeSelectionPointerStyle
                                     | undefined;
-                                  if (onSelect && canSelectTime)
+                                  if (opens && canSelectTime)
                                     segmentPointerStyle = {
                                       cursor: "pointer",
                                       touchAction: "pan-y",
                                     };
-                                  else if (onSelect)
+                                  else if (opens)
                                     segmentPointerStyle = { cursor: "pointer" };
                                   else if (canSelectTime)
                                     segmentPointerStyle =
@@ -1024,34 +1055,36 @@ function MultiSeriesBarChart({
                                       if (canSelectTime)
                                         timeRangeSelection.onPointerDown(event);
                                     },
-                                    onClick: onSelect
-                                      ? () => {
-                                          if (barSelectDraggedRef.current)
-                                            return;
-                                          if (item.id === LINE_ID) return;
-                                          onSelect({
-                                            key: datum.key,
-                                            seriesId: item.id,
-                                          });
-                                        }
-                                      : undefined,
-                                    onKeyDown: onSelect
-                                      ? (
-                                          event: React.KeyboardEvent<SVGElement>,
-                                        ) => {
-                                          if (
-                                            event.key !== "Enter" &&
-                                            event.key !== " "
-                                          )
-                                            return;
-                                          event.preventDefault();
-                                          if (item.id === LINE_ID) return;
-                                          onSelect({
-                                            key: datum.key,
-                                            seriesId: item.id,
-                                          });
-                                        }
-                                      : undefined,
+                                    onClick:
+                                      opens && onSelect
+                                        ? () => {
+                                            if (barSelectDraggedRef.current)
+                                              return;
+                                            if (item.id === LINE_ID) return;
+                                            onSelect({
+                                              key: datum.key,
+                                              seriesId: item.id,
+                                            });
+                                          }
+                                        : undefined,
+                                    onKeyDown:
+                                      opens && onSelect
+                                        ? (
+                                            event: React.KeyboardEvent<SVGElement>,
+                                          ) => {
+                                            if (
+                                              event.key !== "Enter" &&
+                                              event.key !== " "
+                                            )
+                                              return;
+                                            event.preventDefault();
+                                            if (item.id === LINE_ID) return;
+                                            onSelect({
+                                              key: datum.key,
+                                              seriesId: item.id,
+                                            });
+                                          }
+                                        : undefined,
                                     onPointerEnter: (
                                       event: React.PointerEvent<SVGElement>,
                                     ) => {

@@ -61,15 +61,16 @@ export function MultiQueryChart({
     active.display.chartType === "HORIZONTAL_BAR" ||
     active.display.chartType === "VERTICAL_BAR" ||
     active.display.chartType === "BAR_TIME_SERIES";
-  const openBar = (row: MultiQueryValue) => {
-    if (context.readPath !== "v4" || !barChart) return;
+  const hrefForRow = (row: MultiQueryValue) => {
+    if (!canExploreSourceRecords || context.readPath !== "v4" || !barChart)
+      return null;
     const planned = runtime.plan?.queries.find(
       (item) => item.source.id === row.queryId,
     );
-    if (!planned) return;
+    if (!planned) return null;
     const view = getWidgetQueryView(planned.source.view);
-    if (agentScope && view !== "observations") return;
-    const href = buildBarObservationsHref({
+    if (agentScope && view !== "observations") return null;
+    return buildBarObservationsHref({
       projectId: context.projectId,
       view,
       filters: planned.query.filters,
@@ -79,7 +80,13 @@ export function MultiQueryChart({
       time: row.time,
       bucketTimes: runtime.result.bucketTimes,
     });
+  };
+  const openBar = (row: MultiQueryValue) => {
+    const href = hrefForRow(row);
     if (!href) return;
+    const view = runtime.plan?.queries.find(
+      (item) => item.source.id === row.queryId,
+    )?.source.view;
     capture("dashboard:block_interaction", {
       blockKind: "multiQuery",
       action: "bar_open_records",
@@ -89,7 +96,12 @@ export function MultiQueryChart({
       breakdownCount: Object.keys(row.dimensions).length,
     });
     router.push(
-      withAgentFilter(href, view === "observations" ? agentScope : undefined),
+      withAgentFilter(
+        href,
+        view && getWidgetQueryView(view) === "observations"
+          ? agentScope
+          : undefined,
+      ),
     );
   };
   const plot = (
@@ -99,7 +111,16 @@ export function MultiQueryChart({
       runtime={runtime}
       sync={context.sync}
       yScale={yScale}
-      onBarSelect={context.readPath === "v4" && barChart ? openBar : undefined}
+      onBarSelect={
+        canExploreSourceRecords && context.readPath === "v4" && barChart
+          ? openBar
+          : undefined
+      }
+      barCanSelect={
+        canExploreSourceRecords && context.readPath === "v4" && barChart
+          ? (row) => hrefForRow(row) !== null
+          : undefined
+      }
     />
   );
   return (

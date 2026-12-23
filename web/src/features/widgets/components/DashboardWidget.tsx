@@ -619,10 +619,10 @@ function ClassicDashboardWidget({
       agentScope &&
       (metricsVersion !== "v2" || widgetQuery.view !== "observations")
     ) &&
-    (timeBars ||
-      (barField !== undefined && barBreakdownLinks(widgetView, barField)));
-  const openBar = (selection: WidgetBarSelection) => {
-    if (!barLinks) return;
+    (barField === undefined
+      ? timeBars
+      : barBreakdownLinks(widgetView, barField));
+  const hrefForBar = (selection: WidgetBarSelection) => {
     const dimensions: Record<string, string | null> = {};
     if (!timeBars && barField) {
       dimensions[barField] =
@@ -634,7 +634,7 @@ function ClassicDashboardWidget({
       dimensions[barField] =
         selection.seriesId === "n/a" ? null : selection.seriesId;
     }
-    const href = buildBarObservationsHref({
+    return buildBarObservationsHref({
       projectId,
       view: widgetView,
       filters: mergeWidgetAndDashboardFilters({
@@ -652,6 +652,10 @@ function ClassicDashboardWidget({
           )
         : undefined,
     });
+  };
+  const openBar = (selection: WidgetBarSelection) => {
+    if (!barLinks) return;
+    const href = hrefForBar(selection);
     if (!href) return;
     capture("dashboard:block_interaction", {
       blockKind: "widget",
@@ -659,7 +663,8 @@ function ClassicDashboardWidget({
       isV4: true,
       chartType: widgetData.chartType,
       hasTimeBucket: Boolean(timeBars && selection.time),
-      breakdownCount: Object.keys(dimensions).length,
+      breakdownCount:
+        barField && (!timeBars || selection.seriesId !== undefined) ? 1 : 0,
     });
     router.push(withAgentFilter(href, agentScope));
   };
@@ -883,6 +888,9 @@ function ClassicDashboardWidget({
           syncId={dashboardId}
           sync={chartSync}
           onBarSelect={barLinks ? openBar : undefined}
+          onBarCanSelect={
+            barLinks ? (selection) => hrefForBar(selection) !== null : undefined
+          }
           config={chartMetricConfig}
           rowLimit={getWidgetRowLimit(widgetData.chartConfig)}
           chartConfig={chartConfigForRender}

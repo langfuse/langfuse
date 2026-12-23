@@ -178,6 +178,8 @@ export interface ChartProps {
    * histogram ignore it.
    */
   onBarSelect?: (selection: WidgetBarSelection) => void;
+  /** Bars this rejects keep copy-on-click even when `onBarSelect` is set. */
+  onBarCanSelect?: (selection: WidgetBarSelection) => boolean;
   /**
    * Give each bar of a categorical (entity) axis its own palette colour, plus a
    * legend below the plot that names it. Off by default: a dashboard bar chart

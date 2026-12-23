@@ -75,11 +75,14 @@ export function HorizontalBarChart({
   valueFormatter = (value) => value.toLocaleString(),
   color = "hsl(var(--chart-fill-1))",
   onSelect,
+  canSelect,
 }: {
   data: BarChartDatum[];
   valueFormatter?: (value: number) => string;
   /** Opens the records behind the bar at this index. Absent bars keep copy-on-click. */
   onSelect?: (index: number) => void;
+  /** Bars this rejects keep copy-on-click even when `onSelect` is set. */
+  canSelect?: (index: number) => boolean;
   color?: string;
 }) {
   const {
@@ -232,6 +235,8 @@ export function HorizontalBarChart({
                     let labelTextColor: string | undefined;
                     if (labelOutside) labelTextColor = valueTextColor;
                     else if (inactive) labelTextColor = inactiveTextColor;
+                    const opens =
+                      Boolean(onSelect) && (canSelect?.(index) ?? true);
                     const tooltipData = {
                       type: "primary" as const,
                       anchor: { type: "element" as const },
@@ -241,9 +246,10 @@ export function HorizontalBarChart({
                       color: hasDistinctColors
                         ? (datum.color ?? color)
                         : undefined,
-                      hint: onSelect ? "Click to view" : "Click to copy",
-                      copyLabel: onSelect ? undefined : datum.label,
-                      onActivate: onSelect ? () => onSelect(index) : undefined,
+                      hint: opens ? "Click to view" : "Click to copy",
+                      copyLabel: opens ? undefined : datum.label,
+                      onActivate:
+                        opens && onSelect ? () => onSelect(index) : undefined,
                     };
                     const {
                       onPointerLeave: _onPointerLeave,
@@ -295,7 +301,7 @@ export function HorizontalBarChart({
                           height={rowHeight}
                           fill="transparent"
                           aria-hidden="true"
-                          className={onSelect ? "cursor-pointer" : undefined}
+                          className={opens ? "cursor-pointer" : undefined}
                           {...referenceProps}
                         />
                         <path
@@ -328,7 +334,7 @@ export function HorizontalBarChart({
                           tabIndex={0}
                           aria-label={`${datum.label}: ${formattedValue}`}
                           className={
-                            onSelect
+                            opens
                               ? "cursor-pointer outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2"
                               : "outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2"
                           }

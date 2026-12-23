@@ -11,6 +11,7 @@ export function useTopListChart({
   config,
   metricFormatter = formatMetric,
   onBarSelect,
+  onBarCanSelect,
 }: ChartProps) {
   const rows = data ?? [];
   const chart = {
@@ -29,6 +30,16 @@ export function useTopListChart({
             if (!row) return;
             onBarSelect({ dimension: row.dimension });
           },
+          ...(onBarCanSelect
+            ? {
+                canSelect: (index: number) => {
+                  const row = rows[index];
+                  return Boolean(
+                    row && onBarCanSelect({ dimension: row.dimension }),
+                  );
+                },
+              }
+            : {}),
         }
       : {}),
   } satisfies ComponentProps<typeof HorizontalBarChart>;

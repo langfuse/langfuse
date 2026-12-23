@@ -280,6 +280,79 @@ it("selects the ranked bar, not the neighbour the sort displaced", () => {
   expect(selected?.dimensions).toEqual({ traceName: "search" });
 });
 
+it("keeps copy-on-click for a bar that cannot open its rows", () => {
+  const config = createMultiQueryTab();
+  const series = ["Support", "Search"].map((label) => ({
+    id: label,
+    label,
+    unit: "integer",
+    aggregation: "count",
+    color: "blue",
+    fillColor: "blue",
+  }));
+  const rows: MultiQueryValue[] = [
+    {
+      seriesId: "Support",
+      queryId: "Support",
+      queryLabel: "Support",
+      metricId: "count",
+      metricLabel: "Count",
+      value: 1,
+      time: null,
+      dimensions: { tags: '["prod"]' },
+      unit: "integer",
+    },
+    {
+      seriesId: "Search",
+      queryId: "Search",
+      queryLabel: "Search",
+      metricId: "count",
+      metricLabel: "Count",
+      value: 4,
+      time: null,
+      dimensions: { traceName: "search" },
+      unit: "integer",
+    },
+  ];
+  const view = prepareMultiQueryUnitVisualization(
+    config,
+    series,
+    rows,
+    {
+      visualization: {
+        type: "horizontal-bar",
+        data: [],
+        color: "blue",
+        valueFormatter: String,
+      },
+    },
+    () => undefined,
+    (row) => row.dimensions.traceName !== undefined,
+  );
+  if (view.type !== "horizontal-bar")
+    throw new Error("expected horizontal bars");
+  expect(view.canSelect?.(0)).toBe(true);
+  expect(view.canSelect?.(1)).toBe(false);
+  const blocked = prepareMultiQueryUnitVisualization(
+    config,
+    series,
+    rows,
+    {
+      visualization: {
+        type: "horizontal-bar",
+        data: [],
+        color: "blue",
+        valueFormatter: String,
+      },
+    },
+    () => undefined,
+    () => false,
+  );
+  if (blocked.type !== "horizontal-bar")
+    throw new Error("expected horizontal bars");
+  expect(blocked.onSelect).toBeUndefined();
+});
+
 it("selects the stacked segment's own bucket and series", () => {
   const config = createMultiQueryTab();
   const series = ["alpha", "beta"].map((id) => ({
