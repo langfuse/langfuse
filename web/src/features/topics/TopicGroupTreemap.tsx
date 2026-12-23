@@ -1,8 +1,9 @@
 import { ArrowLeft, EyeOff } from "@langfuse/icons";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { cn } from "@/src/utils/tailwind";
-import { topicValue } from "./topic-value-display";
+import { shareLabel, topicValue } from "./topic-value-display";
 import { type TopicDisplay } from "./prepare-topic-display";
 import { layoutTreemap } from "./topic-treemap-layout";
 import {
@@ -354,9 +355,9 @@ function GroupTiles({
       // A wide tile under the medium height still has room for its share.
       const showValue =
         tier === "large" || tier === "medium" || (width >= 112 && height >= 64);
-      return (
+      const tile = (triggerProps: Record<string, unknown>) => (
         <button
-          key={group.id}
+          {...triggerProps}
           type="button"
           onClick={() => onOpenGroup(group.id)}
           aria-label={`${group.name}, ${topicCountLabel(group.topics.length)}, ${group.count} traces`}
@@ -417,6 +418,26 @@ function GroupTiles({
             </span>
           )}
         </button>
+      );
+      return (
+        <CustomTooltip
+          key={group.id}
+          placement="top"
+          // Small tiles clip or drop the name and value, so hover shows them.
+          enabled={tier === "small" || tier === "tiny"}
+          content={
+            <span className="ph-no-capture flex flex-col gap-0.5">
+              <span className="font-bold">{group.name}</span>
+              <span className="text-muted-foreground text-xs">
+                {topicCountLabel(group.topics.length)} ·{" "}
+                {group.count.toLocaleString()} traces ·{" "}
+                {shareLabel(group.count, total)} of traces
+              </span>
+            </span>
+          }
+        >
+          {({ getTriggerProps }) => tile(getTriggerProps())}
+        </CustomTooltip>
       );
     },
   );

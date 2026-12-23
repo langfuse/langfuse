@@ -43,6 +43,7 @@ type TopicTileProps = {
 type TopicTileButtonProps = TopicTileProps & {
   primaryValue: string;
   caption: string;
+  labels: ReturnType<typeof tileLabelLayout>;
   triggerProps?: Record<string, unknown>;
 };
 
@@ -184,22 +185,12 @@ function TopicTileButton({
   tier,
   primaryValue,
   caption,
+  labels: { showCount, showCaption, nameLines },
   triggerProps,
 }: TopicTileButtonProps) {
   function selectTopic() {
     onSelect(topic.id);
   }
-  const showShare =
-    tier === "large" ||
-    (tier === "medium" &&
-      (topic.id === UNASSIGNED_TOPIC_ID ||
-        rect.width >= MEDIUM_CAPTION_MIN_WIDTH));
-  const { showCount, showCaption, nameLines } = tileLabelLayout(
-    topic.name,
-    showShare ? caption : null,
-    rect,
-    tier,
-  );
   return (
     <button
       {...triggerProps}
@@ -249,24 +240,38 @@ function TopicTileButton({
 }
 
 function TopicTile(props: TopicTileProps) {
-  const { topic, total, tier, previewOnSelect, capped } = props;
+  const { topic, total, tier, rect, previewOnSelect, capped } = props;
   const value = topicValue(topic.count, total);
   const caption = capped
     ? `${value.secondary} · shown smaller`
     : value.secondary;
-  // Tap-to-preview tiles skip the tooltip; on desktop a capped tile keeps it to explain its size.
-  if (previewOnSelect || ((tier === "large" || tier === "medium") && !capped)) {
+  const showShare =
+    tier === "large" ||
+    (tier === "medium" &&
+      (topic.id === UNASSIGNED_TOPIC_ID ||
+        rect.width >= MEDIUM_CAPTION_MIN_WIDTH));
+  const labels = tileLabelLayout(
+    topic.name,
+    showShare ? caption : null,
+    rect,
+    tier,
+  );
+  // Tap-to-preview tiles skip the tooltip.
+  if (previewOnSelect) {
     return (
       <TopicTileButton
         {...props}
         primaryValue={value.primary}
         caption={caption}
+        labels={labels}
       />
     );
   }
   return (
     <CustomTooltip
       placement="top"
+      // Covers a hidden caption and explains a capped tile's size.
+      enabled={!labels.showCaption || capped}
       content={
         <span className="ph-no-capture flex flex-col gap-0.5">
           <span className="font-bold">{topic.name}</span>
@@ -287,6 +292,7 @@ function TopicTile(props: TopicTileProps) {
           {...props}
           primaryValue={value.primary}
           caption={caption}
+          labels={labels}
           triggerProps={getTriggerProps()}
         />
       )}
