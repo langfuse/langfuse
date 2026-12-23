@@ -45,7 +45,6 @@ import {
   getMcpResourceMetadataUrl,
   hashOAuthCredential,
 } from "@/src/features/oauth/server/utils";
-import { REFRESH_RETRY_GRACE_MS } from "@/src/features/oauth/server/storage";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { authorize } from "@/src/features/rbac/authorize";
 import { appRouter } from "@/src/server/api/root";
@@ -112,34 +111,14 @@ describe("OAuth authorization server", () => {
     expect(refreshed.refresh_token).toMatch(/^lf_ort_/);
     expect(refreshed.refresh_token).not.toBe(tokens.refresh_token);
 
-    // A client retrying a refresh whose answer it lost gets tokens once; any
-    // further use of that refresh token is replay, which ends the grant.
-    expect((await refresh(tokens.refresh_token)).status).toBe(200);
+    // Refresh tokens are single use: presenting one again is replay, which
+    // ends the grant and its tokens.
     const replay = await refresh(tokens.refresh_token);
     expect((await replay.json()).error).toBe("invalid_grant");
     expect(await prisma.oAuthGrant.count({ where: { id: grant.id } })).toBe(0);
     expect(
       await prisma.oAuthToken.count({ where: { grantId: grant.id } }),
     ).toBe(0);
-
-    // Past the retry window, even a first reuse is replay.
-    const later = await signIn(
-      client,
-      { scope: "traces:read", resource: getMcpResource() },
-      { organizationId: orgId, access: "read" },
-    );
-    expect((await refresh(later.refresh_token)).status).toBe(200);
-    const used = await prisma.oAuthToken.update({
-      where: { id: hashOAuthCredential(later.refresh_token) },
-      data: {
-        consumedAt: new Date(Date.now() - REFRESH_RETRY_GRACE_MS - 1000),
-      },
-    });
-    const lateReplay = await refresh(later.refresh_token);
-    expect((await lateReplay.json()).error).toBe("invalid_grant");
-    expect(await prisma.oAuthGrant.count({ where: { id: used.grantId } })).toBe(
-      0,
-    );
   });
 
   it("accepts its tokens at MCP only, within their scopes and the user's current role, until the user leaves the organization", async () => {

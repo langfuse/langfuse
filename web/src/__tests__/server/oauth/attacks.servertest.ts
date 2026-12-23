@@ -73,57 +73,7 @@ describe("attacks on the authorization server", () => {
       ).toMatchObject({ success: false });
     });
 
-    it("ends what a refresh issued when the client retries it, so only one token chain lives", async () => {
-      const { orgId } = await newMember();
-      const client = documentClient();
-      const tokens = await signIn(
-        client,
-        { scope: "traces:read", resource: getMcpResource() },
-        { organizationId: orgId, access: "read" },
-      );
-      const { refresh } = tokenClient(client);
-
-      // The client lost the first answer and retries within the grace window.
-      const lost = await (await refresh(tokens.refresh_token)).json();
-      const retried = await (await refresh(tokens.refresh_token)).json();
-      expect(retried.refresh_token).toBeDefined();
-
-      expect(
-        await authenticateFor(lost.access_token, getMcpResource()),
-      ).toMatchObject({ success: false });
-      expect(
-        await authenticateFor(retried.access_token, getMcpResource()),
-      ).toMatchObject({ success: true });
-
-      // Whoever holds the lost refresh token got it some other way: using it
-      // ends the grant, the retried chain included.
-      expect((await refresh(lost.refresh_token)).status).toBe(400);
-      expect(
-        await authenticateFor(retried.access_token, getMcpResource()),
-      ).toMatchObject({ success: false });
-    });
-
-    it("treats a retry after the first answer was already used as replay, and ends the grant", async () => {
-      const { orgId } = await newMember();
-      const client = documentClient();
-      const tokens = await signIn(
-        client,
-        { scope: "traces:read", resource: getMcpResource() },
-        { organizationId: orgId, access: "read" },
-      );
-      const { refresh } = tokenClient(client);
-      const { grantId } = await tokenRow(tokens.refresh_token);
-
-      // The first answer arrived: its refresh token was used in turn.
-      const first = await (await refresh(tokens.refresh_token)).json();
-      expect((await refresh(first.refresh_token)).status).toBe(200);
-
-      const again = await refresh(tokens.refresh_token);
-      expect((await again.json()).error).toBe("invalid_grant");
-      expect(await prisma.oAuthGrant.count({ where: { id: grantId } })).toBe(0);
-    });
-
-    it("never forks a refresh token: concurrent refreshes get at most one answer and its retry, then the grant ends", async () => {
+    it("never forks a refresh token: concurrent refreshes get at most one answer, and the others end the grant", async () => {
       const { orgId } = await newMember();
       const client = documentClient();
       const tokens = await signIn(
@@ -140,11 +90,9 @@ describe("attacks on the authorization server", () => {
       const issued = (await Promise.all(responses.map((r) => r.json()))).filter(
         (body) => body.access_token,
       );
-      // At most one answer and its retry; under load the replay can end the
-      // grant before even the first answer is saved, which is safe too.
-      expect(issued.length).toBeLessThanOrEqual(2);
+      expect(issued.length).toBeLessThanOrEqual(1);
 
-      // More than one retry is replay, which ends the grant and its tokens.
+      // Every other use is replay, which ends the grant and its tokens.
       expect(await prisma.oAuthGrant.count({ where: { id: grantId } })).toBe(0);
       expect(await prisma.oAuthToken.count({ where: { grantId } })).toBe(0);
       for (const body of issued) {

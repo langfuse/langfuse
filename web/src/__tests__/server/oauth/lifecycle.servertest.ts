@@ -210,26 +210,4 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     expect(await prisma.oAuthGrant.count({ where: { id: grantId } })).toBe(0);
     expect((await refresh(next.refresh_token)).status).toBe(400);
   });
-
-  it("deletes a grant's expired tokens on each refresh", async () => {
-    const { client, tokens } = await signedIn();
-    const { grantId } = await tokenRow(tokens.access_token);
-    const { refresh } = tokenClient(client);
-
-    const second = await (await refresh(tokens.refresh_token)).json();
-    await prisma.oAuthToken.update({
-      where: { id: hashOAuthCredential(tokens.access_token) },
-      data: { expiresAt: PAST },
-    });
-    await refresh(second.refresh_token);
-    const ids = (
-      await prisma.oAuthToken.findMany({
-        where: { grantId },
-        select: { id: true },
-      })
-    ).map((row) => row.id);
-    expect(ids).not.toContain(hashOAuthCredential(tokens.access_token));
-    // Used, but kept until it expires to detect a replay.
-    expect(ids).toContain(hashOAuthCredential(tokens.refresh_token));
-  });
 });

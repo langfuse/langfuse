@@ -50,69 +50,69 @@ model Session {
 }
 
 model User {
-  id                        String                      @id @default(cuid())
-  name                      String?
-  email                     String?                     @unique
-  emailVerified             DateTime?                   @map("email_verified")
-  password                  String?
-  sessionsExpiredAt         DateTime?                   @map("sessions_expired_at")
-  image                     String?
-  admin                     Boolean                     @default(false)
-  v4BetaEnabled             Boolean                     @default(false) @map("v4_beta_enabled")
-  supportAccess             Json?                       @map("support_access")
-  accounts                  Account[]
-  sessions                  Session[]
-  organizationMemberships   OrganizationMembership[]
-  projectMemberships        ProjectMembership[]
-  invitations               MembershipInvitation[]
-  createdAt                 DateTime                    @default(now()) @map("created_at")
-  updatedAt                 DateTime                    @default(now()) @updatedAt @map("updated_at")
-  featureFlags              String[]                    @default([]) @map("feature_flags")
-  annotatedLockedItem       AnnotationQueueItem[]       @relation("LockedByUser")
-  annotatedCompletedItem    AnnotationQueueItem[]       @relation("AnnotatorUser")
-  dashboardWidgetsCreated   DashboardWidget[]           @relation("CreatedByUser")
-  dashboardWidgetsUpdated   DashboardWidget[]           @relation("UpdatedByUser")
-  dashboardCreated          Dashboard[]                 @relation("CreatedByUser")
-  dashboardUpdated          Dashboard[]                 @relation("UpdatedByUser")
-  tableViewPresetCreated    TableViewPreset[]           @relation("CreatedByUser")
-  tableViewPresetUpdated    TableViewPreset[]           @relation("UpdatedByUser")
-  sessionViewsCreated       SessionView[]
-  sessionViewPinOverrides   SessionViewPinOverride[]
-  monitorsCreated           Monitor[]                   @relation("CreatedByUser")
-  monitorsUpdated           Monitor[]                   @relation("UpdatedByUser")
-  topicConfigsCreated       TopicConfig[]               @relation("CreatedByUser")
-  topicConfigsUpdated       TopicConfig[]               @relation("UpdatedByUser")
-  tracingReadinessCreated   TracingReadinessSettings[]  @relation("CreatedByUser")
-  tracingReadinessUpdated   TracingReadinessSettings[]  @relation("UpdatedByUser")
-  gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
-  gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy") @ignore
-  gatewayPoliciesCreated            GatewayPolicy[]            @relation("GatewayPolicyCreatedBy")
-  gatewayVirtualModelsCreated       GatewayVirtualModel[]      @relation("GatewayVirtualModelCreatedBy")
-  gatewayMcpServersCreated          GatewayMcpServer[]         @relation("GatewayMcpServerCreatedBy")
-  gatewayMcpUserCredentials         GatewayMcpUserCredential[]
-  annotationQueueAssignment AnnotationQueueAssignment[]
-  surveys                   Survey[]
-  commentReactions          CommentReaction[]
-  notificationPreferences   NotificationPreference[]
-  defaultViews              DefaultView[]               @relation("DefaultViewUser")
-  inAppAgentConversations   InAppAgentConversation[]    @relation("InAppAgentConversationCreatedByUser")
-  inAppAgentRuns            InAppAgentRun[]             @relation("InAppAgentRunTriggeredByUser")
-  apiKeysCreated            ApiKey[]                    @relation("ApiKeyCreatedByUser")
-  apiKeys                   ApiKey[]                    @relation("ApiKeyUser")
-  roleAssignments           RoleAssignment[]
-  evaluatorsCreated         Evaluator[]                 @relation("EvaluatorCreatedByUser")
-  evaluatorVersionsCreated  EvaluatorVersion[]          @relation("EvaluatorVersionCreatedByUser")
-  evaluationRulesCreated    EvaluationRule[]            @relation("EvaluationRuleCreatedByUser")
-  gatewaySpendLimitsOwned   GatewaySpendLimit[]         @relation("GatewaySpendLimitOwner")
-  gatewaySpendLimits        GatewaySpendLimit[]         @relation("GatewaySpendLimitUser")
+  id                                  String                               @id @default(cuid())
+  name                                String?
+  email                               String?                              @unique
+  emailVerified                       DateTime?                            @map("email_verified")
+  password                            String?
+  sessionsExpiredAt                   DateTime?                            @map("sessions_expired_at")
+  image                               String?
+  admin                               Boolean                              @default(false)
+  v4BetaEnabled                       Boolean                              @default(false) @map("v4_beta_enabled")
+  supportAccess                       Json?                                @map("support_access")
+  accounts                            Account[]
+  sessions                            Session[]
+  organizationMemberships             OrganizationMembership[]
+  projectMemberships                  ProjectMembership[]
+  invitations                         MembershipInvitation[]
+  createdAt                           DateTime                             @default(now()) @map("created_at")
+  updatedAt                           DateTime                             @default(now()) @updatedAt @map("updated_at")
+  featureFlags                        String[]                             @default([]) @map("feature_flags")
+  annotatedLockedItem                 AnnotationQueueItem[]                @relation("LockedByUser")
+  annotatedCompletedItem              AnnotationQueueItem[]                @relation("AnnotatorUser")
+  dashboardWidgetsCreated             DashboardWidget[]                    @relation("CreatedByUser")
+  dashboardWidgetsUpdated             DashboardWidget[]                    @relation("UpdatedByUser")
+  dashboardCreated                    Dashboard[]                          @relation("CreatedByUser")
+  dashboardUpdated                    Dashboard[]                          @relation("UpdatedByUser")
+  tableViewPresetCreated              TableViewPreset[]                    @relation("CreatedByUser")
+  tableViewPresetUpdated              TableViewPreset[]                    @relation("UpdatedByUser")
+  sessionViewsCreated                 SessionView[]
+  sessionViewPinOverrides             SessionViewPinOverride[]
+  monitorsCreated                     Monitor[]                            @relation("CreatedByUser")
+  monitorsUpdated                     Monitor[]                            @relation("UpdatedByUser")
+  topicConfigsCreated                 TopicConfig[]                        @relation("CreatedByUser")
+  topicConfigsUpdated                 TopicConfig[]                        @relation("UpdatedByUser")
+  tracingReadinessCreated             TracingReadinessSettings[]           @relation("CreatedByUser")
+  tracingReadinessUpdated             TracingReadinessSettings[]           @relation("UpdatedByUser")
+  gatewayGuardrailsCreated            GatewayGuardrail[]                   @relation("CreatedByUser")
+  gatewayModelAccessPoliciesCreated   GatewayModelAccessPolicy[]           @relation("GatewayModelAccessPolicyCreatedBy") @ignore
+  gatewayPoliciesCreated              GatewayPolicy[]                      @relation("GatewayPolicyCreatedBy")
+  gatewayVirtualModelsCreated         GatewayVirtualModel[]                @relation("GatewayVirtualModelCreatedBy")
+  gatewayMcpServersCreated            GatewayMcpServer[]                   @relation("GatewayMcpServerCreatedBy")
+  gatewayMcpUserCredentials           GatewayMcpUserCredential[]
+  annotationQueueAssignment           AnnotationQueueAssignment[]
+  surveys                             Survey[]
+  commentReactions                    CommentReaction[]
+  notificationPreferences             NotificationPreference[]
+  defaultViews                        DefaultView[]                        @relation("DefaultViewUser")
+  inAppAgentConversations             InAppAgentConversation[]             @relation("InAppAgentConversationCreatedByUser")
+  inAppAgentRuns                      InAppAgentRun[]                      @relation("InAppAgentRunTriggeredByUser")
+  apiKeysCreated                      ApiKey[]                             @relation("ApiKeyCreatedByUser")
+  apiKeys                             ApiKey[]                             @relation("ApiKeyUser")
+  roleAssignments                     RoleAssignment[]
+  evaluatorsCreated                   Evaluator[]                          @relation("EvaluatorCreatedByUser")
+  evaluatorVersionsCreated            EvaluatorVersion[]                   @relation("EvaluatorVersionCreatedByUser")
+  evaluationRulesCreated              EvaluationRule[]                     @relation("EvaluationRuleCreatedByUser")
+  gatewaySpendLimitsOwned             GatewaySpendLimit[]                  @relation("GatewaySpendLimitOwner")
+  gatewaySpendLimits                  GatewaySpendLimit[]                  @relation("GatewaySpendLimitUser")
   haloAutomations                     HaloAutomation[]
   manuallyTriggeredHaloAutomationRuns HaloAutomationRun[]
-  gatewayGuardrailAssignments GatewayGuardrailAssignment[] @relation("GatewayGuardrailAssignmentUser")
+  gatewayGuardrailAssignments         GatewayGuardrailAssignment[]         @relation("GatewayGuardrailAssignmentUser")
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser") @ignore
   gatewayPolicyAssignments            GatewayPolicyAssignment[]            @relation("GatewayPolicyAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
-  reports                 Report[]
+  reports                   Report[]
 
   @@map("users")
 }
@@ -151,33 +151,33 @@ model Organization {
   // Langfuse Cloud. NULL for self-hosted or pre-integration orgs. A mismatch
   // between the stored value and a subsequently returned ID indicates an SFDC
   // side merge — logged as an error but does not throw (no retry loop).
-  sfdcOrgId                        String?                  @map("sfdc_org_id")
-  organizationMemberships          OrganizationMembership[]
-  projects                         Project[]
-  MembershipInvitation             MembershipInvitation[]
-  ApiKey                           ApiKey[]
-  surveys                          Survey[]
-  cloudSpendAlerts                 CloudSpendAlert[]
-  verifiedDomains                  VerifiedDomain[]
-  gatewayConfig                    GatewayConfig?
-  gatewayAiConnections             GatewayAiConnection[]
-  gatewaySpendLimits               GatewaySpendLimit[]
-  gatewayGuardrails                GatewayGuardrail[]
-  gatewayGuardrailAssignments      GatewayGuardrailAssignment[]
-  gatewayModelAccessPolicies       GatewayModelAccessPolicy[]           @ignore
+  sfdcOrgId                           String?                              @map("sfdc_org_id")
+  organizationMemberships             OrganizationMembership[]
+  projects                            Project[]
+  MembershipInvitation                MembershipInvitation[]
+  ApiKey                              ApiKey[]
+  surveys                             Survey[]
+  cloudSpendAlerts                    CloudSpendAlert[]
+  verifiedDomains                     VerifiedDomain[]
+  gatewayConfig                       GatewayConfig?
+  gatewayAiConnections                GatewayAiConnection[]
+  gatewaySpendLimits                  GatewaySpendLimit[]
+  gatewayGuardrails                   GatewayGuardrail[]
+  gatewayGuardrailAssignments         GatewayGuardrailAssignment[]
+  gatewayModelAccessPolicies          GatewayModelAccessPolicy[]           @ignore
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
-  gatewayPolicies                  GatewayPolicy[]
-  gatewayPolicyAssignments         GatewayPolicyAssignment[]
-  gatewayVirtualModels             GatewayVirtualModel[]
-  gatewayMcpServers                GatewayMcpServer[]
-  gatewayMcpUserCredentials        GatewayMcpUserCredential[]
-  organizationLlmApiKeys           LlmApiKeys[]             @relation("OrganizationLlmApiKeys")
-  topicConfig                      TopicConfig?
-  models                           Model[]
-  roleAssignments                  RoleAssignment[]         @relation("RoleAssignmentTenant")
-  groups                           Group[]
+  gatewayPolicies                     GatewayPolicy[]
+  gatewayPolicyAssignments            GatewayPolicyAssignment[]
+  gatewayVirtualModels                GatewayVirtualModel[]
+  gatewayMcpServers                   GatewayMcpServer[]
+  gatewayMcpUserCredentials           GatewayMcpUserCredential[]
+  organizationLlmApiKeys              LlmApiKeys[]                         @relation("OrganizationLlmApiKeys")
+  topicConfig                         TopicConfig?
+  models                              Model[]
+  roleAssignments                     RoleAssignment[]                     @relation("RoleAssignmentTenant")
+  groups                              Group[]
 
-  deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentOrganization") @ignore
+  deprecatedRoleAssignments RoleAssignment[]        @relation("DeprecatedRoleAssignmentOrganization") @ignore
   blobStorageIntegration    BlobStorageIntegration?
 
   @@map("organizations")
@@ -197,7 +197,7 @@ model Project {
   // Langfuse-curated default (LANGFUSE_HOME_DASHBOARD_ID).
   homeDashboardId                   String?                             @map("home_dashboard_id")
   homeDashboard                     Dashboard?                          @relation("ProjectHomeDashboard", fields: [homeDashboardId], references: [id], onDelete: SetNull)
-  reports                         Report[]
+  reports                           Report[]
   projectMembers                    ProjectMembership[]
   organization                      Organization                        @relation(fields: [orgId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   apiKeys                           ApiKey[]
@@ -284,13 +284,13 @@ enum OAuthClientRegistration {
 // its document or, for a built-in client, from code, so the row only anchors
 // its grants.
 model OAuthClient {
-  id               String                  @id @default(cuid())
-  clientId         String                  @unique @map("client_id")
-  registration     OAuthClientRegistration
-  name             String
-  createdAt        DateTime                @default(now()) @map("created_at")
-  updatedAt        DateTime                @default(now()) @updatedAt @map("updated_at")
-  grants           OAuthGrant[]
+  id           String                  @id @default(cuid())
+  clientId     String                  @unique @map("client_id")
+  registration OAuthClientRegistration
+  name         String
+  createdAt    DateTime                @default(now()) @map("created_at")
+  updatedAt    DateTime                @default(now()) @updatedAt @map("updated_at")
+  grants       OAuthGrant[]
 
   @@map("oauth_clients")
 }
@@ -337,8 +337,6 @@ model OAuthToken {
   payload    Json
   expiresAt  DateTime       @map("expires_at")
   consumedAt DateTime?      @map("consumed_at")
-  // Refresh tokens: when the one retry within the grace window was used.
-  retriedAt  DateTime?      @map("retried_at")
   createdAt  DateTime       @default(now()) @map("created_at")
 
   @@index([grantId])
@@ -383,17 +381,17 @@ model ApiKey {
   createdByUserId                     String?                              @map("created_by_user_id")
   createdByUser                       User?                                @relation("ApiKeyCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
   // user the key is bound to; the key is revoked when that user leaves the org
-  userId              String?                   @map("user_id")
-  user                User?                     @relation("ApiKeyUser", fields: [userId], references: [id], onDelete: Cascade)
-  createdByApiKeyId   String?                   @map("created_by_api_key_id")
-  createdByApiKey     ApiKey?                   @relation("ApiKeyCreatedByApiKey", fields: [createdByApiKeyId], references: [id], onDelete: SetNull)
-  apiKeysCreated      ApiKey[]                  @relation("ApiKeyCreatedByApiKey")
-  gatewayAssociation  GatewayApiKeyAssociation?
-  gatewaySpendLimits  GatewaySpendLimit[]
-  gatewayGuardrailAssignments GatewayGuardrailAssignment[]
+  userId                              String?                              @map("user_id")
+  user                                User?                                @relation("ApiKeyUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdByApiKeyId                   String?                              @map("created_by_api_key_id")
+  createdByApiKey                     ApiKey?                              @relation("ApiKeyCreatedByApiKey", fields: [createdByApiKeyId], references: [id], onDelete: SetNull)
+  apiKeysCreated                      ApiKey[]                             @relation("ApiKeyCreatedByApiKey")
+  gatewayAssociation                  GatewayApiKeyAssociation?
+  gatewaySpendLimits                  GatewaySpendLimit[]
+  gatewayGuardrailAssignments         GatewayGuardrailAssignment[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
   gatewayPolicyAssignments            GatewayPolicyAssignment[]
-  roleAssignments     RoleAssignment[]
+  roleAssignments                     RoleAssignment[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentApiKey") @ignore
 
@@ -1177,14 +1175,14 @@ model Group {
   // Not unique: Entra ID allows several groups with the same name.
   displayName                         String                               @map("display_name")
   // Unique per org when set (partial index in the migration).
-  externalId      String?           @map("external_id")
-  source          GroupSource
-  createdAt       DateTime          @default(now()) @map("created_at")
-  updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at")
-  members                     GroupMembership[]
-  roleAssignments             RoleAssignment[]
-  gatewaySpendLimits          GatewaySpendLimit[]
-  gatewayGuardrailAssignments GatewayGuardrailAssignment[]
+  externalId                          String?                              @map("external_id")
+  source                              GroupSource
+  createdAt                           DateTime                             @default(now()) @map("created_at")
+  updatedAt                           DateTime                             @default(now()) @updatedAt @map("updated_at")
+  members                             GroupMembership[]
+  roleAssignments                     RoleAssignment[]
+  gatewaySpendLimits                  GatewaySpendLimit[]
+  gatewayGuardrailAssignments         GatewayGuardrailAssignment[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
   gatewayPolicyAssignments            GatewayPolicyAssignment[]
 
@@ -3121,29 +3119,29 @@ model Report {
 }
 
 model ReportVersion {
-  reportId  String                     @map("report_id")
-  report    Report                   @relation(fields: [reportId], references: [id], onDelete: Cascade)
-  version     Int
-  authorId    String?                    @map("author_id")
-  editedAt    DateTime?                  @map("edited_at")
-  layout      Json                       @default("{\"kind\":\"default\"}")
-  documents   ReportVersionDocument[]
+  reportId  String                  @map("report_id")
+  report    Report                  @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  version   Int
+  authorId  String?                 @map("author_id")
+  editedAt  DateTime?               @map("edited_at")
+  layout    Json                    @default("{\"kind\":\"default\"}")
+  documents ReportVersionDocument[]
 
   @@id([reportId, version])
   @@map("report_versions")
 }
 
 model ReportVersionDocument {
-  reportId   String         @map("report_id")
-  documentId String         @map("document_id")
-  version    Int            @map("report_version")
+  reportId      String        @map("report_id")
+  documentId    String        @map("document_id")
+  version       Int           @map("report_version")
   reportVersion ReportVersion @relation(fields: [reportId, version], references: [reportId, version], onDelete: Cascade)
-  title      String
-  properties Json           @default("{}")
-  blocks     Json           @db.JsonB
+  title         String
+  properties    Json          @default("{}")
+  blocks        Json          @db.JsonB
   /// Tombstone: if this is the latest row at or before the requested revision,
   /// omit the document rather than falling back to an older row.
-  deleted    Boolean        @default(false)
+  deleted       Boolean       @default(false)
 
   @@id([reportId, version, documentId])
   @@index([reportId, documentId, version(sort: Desc)])
