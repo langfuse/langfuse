@@ -46,13 +46,19 @@ export function buildGatewayMcpConnectSnippet({
                 command: "npx",
                 args: [
                   "-y",
-                  "mcp-remote",
+                  "mcp-remote@latest",
                   endpointUrl,
                   "--header",
                   // Use x-api-key instead of "Authorization: Bearer ..." so no
                   // arg contains spaces (Claude Desktop on Windows splits spaces
                   // in npx args).
                   "x-api-key:${LANGFUSE_GATEWAY_KEY}",
+                  // Without these flags, mcp-remote answers a rejected key with an
+                  // OAuth sign-in and an SSE fallback, which hides the gateway's 401
+                  // behind an unrelated 404 and 405.
+                  "--transport",
+                  "http-only",
+                  "--no-oauth",
                 ],
                 env: {
                   LANGFUSE_GATEWAY_KEY: "<your-gateway-key>",
