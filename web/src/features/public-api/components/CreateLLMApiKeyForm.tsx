@@ -595,12 +595,18 @@ export function CreateLLMApiKeyForm({
   });
 
   // Suggests the saved connection's listed models once a model name field is
-  // opened. They are listed for the saved base URL and key, so changing
-  // either returns the fields to plain text inputs.
+  // opened. They are listed for the saved base URL, key and extra headers, so
+  // changing any of them returns the fields to plain text inputs.
   const [wantsModelSuggestions, setWantsModelSuggestions] = useState(false);
+  const headerPairs = (
+    headers: ({ key?: string; value?: string } | undefined)[] = [],
+  ) =>
+    JSON.stringify(headers.map((header) => [header?.key, header?.value ?? ""]));
   const usesSavedEndpoint =
     form.watch("baseURL") === form.formState.defaultValues?.baseURL &&
-    form.watch("secretKey") === form.formState.defaultValues?.secretKey;
+    form.watch("secretKey") === form.formState.defaultValues?.secretKey &&
+    headerPairs(form.watch("extraHeaders")) ===
+      headerPairs(form.formState.defaultValues?.extraHeaders);
   const canSuggestModels =
     mode === "update" &&
     existingKey !== undefined &&
