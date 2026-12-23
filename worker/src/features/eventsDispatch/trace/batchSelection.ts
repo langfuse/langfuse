@@ -1,6 +1,12 @@
 import { xxh32 } from "@node-rs/xxhash";
 import type { z } from "zod";
 import { type EventsDispatchTraceSchema } from "@langfuse/shared/src/server";
+import {
+  compareNumbers,
+  compareStrings,
+  type ExclusionReason,
+  getExclusionReason,
+} from "../dispatcher";
 
 export const QUERY_BUFFER_MS = 2 * 60_000;
 const MINUTE_MS = 60_000;
@@ -52,34 +58,11 @@ const isWithinWeightLimits = (
 const isHeavyTrace = (entry: PendingTrace, limits: DispatchBatchWeightLimits) =>
   getSerializedEventBytes(entry) * 2 > limits.maxSerializedEventBytes;
 
-export type TraceExclusionReason = "serialized_bytes" | "start_too_old";
-
-// Older recorded starts (e.g. SDKs sending 0) widen the trace read to a full-table scan.
-const MAX_TRACE_START_AGE_MS = 365 * 24 * 60 * 60_000;
-
 export const getTraceExclusionReason = (
   { trace, estimates }: PendingTrace,
   limits: DispatchBatchWeightLimits,
-): TraceExclusionReason | undefined => {
-  if (trace.minStart < Date.now() - MAX_TRACE_START_AGE_MS)
-    return "start_too_old";
-  if (!estimates) return undefined;
-  if (estimates.serializedEventBytes > limits.maxSerializedEventBytes)
-    return "serialized_bytes";
-  return undefined;
-};
-
-export const compareNumbers = (left: number, right: number) => left - right;
-
-export const compareStrings = (left: string, right: string) => {
-  if (left < right) {
-    return -1;
-  }
-  if (left > right) {
-    return 1;
-  }
-  return 0;
-};
+): ExclusionReason | undefined =>
+  getExclusionReason(trace.minStart, estimates, limits.maxSerializedEventBytes);
 
 const toMinuteBucket = (timestamp: number) => Math.floor(timestamp / MINUTE_MS);
 

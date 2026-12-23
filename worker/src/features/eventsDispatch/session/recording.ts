@@ -7,7 +7,10 @@ import { DispatchMaps } from "../readiness";
 import { type ActivityRecording, recordActivity } from "../recording";
 import { sessionDispatchConfig } from "./config";
 
-const sessionMaps = new DispatchMaps("session-dispatch", sessionDispatchConfig);
+export const sessionMaps = new DispatchMaps(
+  "session-dispatch",
+  sessionDispatchConfig,
+);
 
 export type SessionSpanActivity = {
   sessionId: string;
@@ -17,10 +20,6 @@ export type SessionSpanActivity = {
   /** Estimated bytes for dispatch after the writer accepts the post-overflow row. */
   serializedEventBytes: number;
 };
-
-export function getSessionDispatchShard(member: string): number {
-  return sessionMaps.shard(member);
-}
 
 /** @internal */
 export function getSessionRecordingTag(shard: number): string {

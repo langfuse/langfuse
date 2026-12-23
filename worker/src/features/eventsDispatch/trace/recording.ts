@@ -9,7 +9,10 @@ import { DispatchMaps, evalScript, REDIS_BATCH_SIZE } from "../readiness";
 import { type ActivityRecording, recordActivity } from "../recording";
 import { traceDispatchConfig } from "../config";
 
-const traceMaps = new DispatchMaps("trace-dispatch", traceDispatchConfig);
+export const traceMaps = new DispatchMaps(
+  "trace-dispatch",
+  traceDispatchConfig,
+);
 
 export function getTraceDispatchShard(member: string): number {
   return traceMaps.shard(member);
