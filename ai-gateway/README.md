@@ -699,7 +699,7 @@ The gateway also recognizes correlation headers emitted by coding agents:
 
 | Agent       | Session source                                                                                          | Turn source                          |
 | ----------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| Claude Code | `x-claude-code-session-id`                                                                              | Not available                        |
+| Claude Code | `x-claude-code-session-id`                                                                              | `x-claude-code-prompt-id`            |
 | Codex       | `thread_id` in the Codex turn snapshot                                                                  | `turn_id` in the Codex turn snapshot |
 | OpenCode    | `x-opencode-session`, falling back to `x-session-id` or `x-session-affinity` for an OpenCode user agent | `x-opencode-request`                 |
 | Pi          | `x-session-id`, `session_id`, `x-session-affinity`, or `x-client-request-id` for a Pi user agent        | Not available                        |
@@ -709,6 +709,10 @@ selects the generation trace ID, grouping the requests made before and after too
 execution into one trace. A valid `traceparent` always wins trace identity; explicit
 Langfuse session and trace-name headers or baggage always win their respective
 attributes. Agent headers never infer a user ID.
+
+Claude Code sends `x-claude-code-prompt-id` to a custom base URL only when
+`CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is set. Without it and without a `traceparent`,
+each Claude Code request starts its own trace.
 
 Original identifiers remain searchable in generation metadata under `agent.*`.
 This includes `agent.name`, `agent.project_id`, `agent.session_id`,

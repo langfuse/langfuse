@@ -91,11 +91,12 @@ const SCALARS: [(&str, &str, &str); 4] = [
 const ENVIRONMENT_ATTRIBUTE: &str = "langfuse.environment";
 /// Matches the SDKs' environment rule; ingestion stores `default` when none is set.
 const MAX_ENVIRONMENT_BYTES: usize = 40;
-const AGENT_HEADERS: [&str; 13] = [
+const AGENT_HEADERS: [&str; 14] = [
     "user-agent",
     "x-claude-code-session-id",
     "x-claude-code-agent-id",
     "x-claude-code-parent-agent-id",
+    "x-claude-code-prompt-id",
     "x-codex-turn-metadata",
     "x-opencode-project",
     "x-opencode-session",
@@ -316,17 +317,23 @@ impl AgentContext {
         let session_id = agent_header(headers, "x-claude-code-session-id");
         let agent_id = agent_header(headers, "x-claude-code-agent-id");
         let parent_agent_id = agent_header(headers, "x-claude-code-parent-agent-id");
-        if session_id.is_none() && agent_id.is_none() && parent_agent_id.is_none() {
+        let turn_id = agent_header(headers, "x-claude-code-prompt-id");
+        if session_id.is_none()
+            && agent_id.is_none()
+            && parent_agent_id.is_none()
+            && turn_id.is_none()
+        {
             return None;
         }
         let mut metadata = Vec::new();
         push_metadata(&mut metadata, "agent.session_id", session_id.as_ref());
         push_metadata(&mut metadata, "agent.id", agent_id.as_ref());
         push_metadata(&mut metadata, "agent.parent_id", parent_agent_id.as_ref());
+        push_metadata(&mut metadata, "agent.turn_id", turn_id.as_ref());
         Some(Self {
             name: "claude-code",
             session_id,
-            turn_id: None,
+            turn_id,
             metadata,
         })
     }

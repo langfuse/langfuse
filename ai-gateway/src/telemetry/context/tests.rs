@@ -231,9 +231,10 @@ fn coding_agent_headers_group_sessions_and_turns() {
                 ("x-claude-code-session-id", "claude-session"),
                 ("x-claude-code-agent-id", "subagent"),
                 ("x-claude-code-parent-agent-id", "parent"),
+                ("x-claude-code-prompt-id", "claude-prompt"),
             ],
             "claude-session",
-            None,
+            Some("claude-prompt"),
         ),
         (
             "codex",
