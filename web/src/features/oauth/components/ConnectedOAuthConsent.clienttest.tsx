@@ -85,12 +85,12 @@ describe("OAuth consent page", () => {
     {
       who: "a verified client",
       view: {
-        clientName: "ChatGPT",
+        clientName: "Claude",
         trust: "verified",
         local: false,
-        clientHost: "chatgpt.com",
+        clientHost: "claude.ai",
       },
-      says: "Continue only if you started this sign-in from ChatGPT.",
+      says: "Continue only if you started this sign-in from Claude.",
       badge: "Verified",
     },
     {
