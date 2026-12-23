@@ -81,6 +81,12 @@ export type InclusiveTimeWindow = z.output<
   ReturnType<typeof inclusiveWindowSchema>
 >;
 
+/**
+ * Either window, as `within` takes it. Only {@link parseTimeWindow} and
+ * {@link timeWindowSchema} produce one; a raw `{ from, to }` is rejected.
+ */
+export type ParsedTimeWindow = TimeWindow | InclusiveTimeWindow;
+
 /** The schema producing each window end. */
 const windowSchemas = {
   exclusive: exclusiveWindowSchema,
@@ -128,7 +134,7 @@ export function parseTimeWindow(
 export function parseTimeWindow(
   input: unknown,
   { maxSpanMs, end = "exclusive" }: WindowOptions,
-): TimeWindow | InclusiveTimeWindow {
+): ParsedTimeWindow {
   const parsed = windowSchemas[end](maxSpanMs).safeParse(input);
   if (!parsed.success) {
     throw new InvalidRequestError(parsed.error.issues[0]?.message);

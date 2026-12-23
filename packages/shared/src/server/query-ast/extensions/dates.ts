@@ -8,10 +8,7 @@ import {
   type SelectQueryBuilder,
   type StringReference,
 } from "kysely";
-import {
-  type InclusiveTimeWindow,
-  type TimeWindow,
-} from "../../../query-ast/timeWindow";
+import { type ParsedTimeWindow } from "../../../query-ast/timeWindow";
 import { QueryCompileError } from "../errors";
 import {
   type OperationNodeSource,
@@ -181,7 +178,7 @@ const WITHIN_BINDS = {
 const WITHIN_END_OPERATORS = {
   exclusive: "<",
   inclusive: "<=",
-} as const satisfies Record<(TimeWindow | InclusiveTimeWindow)["end"], string>;
+} as const satisfies Record<ParsedTimeWindow["end"], string>;
 
 /**
  * `ref` as a column callback for `$call` helpers: `column("e.start_time")` is
@@ -214,7 +211,7 @@ export function column<
  */
 export function within<DB, TB extends keyof DB>(
   column: DateColumn<DB, TB>,
-  window: TimeWindow | InclusiveTimeWindow,
+  window: ParsedTimeWindow,
   { bind = "column" }: WithinOptions = {},
 ) {
   const bound = WITHIN_BINDS[bind];
