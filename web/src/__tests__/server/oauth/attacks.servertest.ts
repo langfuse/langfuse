@@ -176,6 +176,31 @@ describe("attacks on the authorization server", () => {
       );
     });
 
+    it("does not let a refresh ask for a permission the user declined", async () => {
+      const { orgId } = await newMember(Role.OWNER);
+      const consent = await openConsent(documentClient(), {
+        scope: "prompts:read prompts:write",
+        resource: getMcpResource(),
+      });
+      const callback = await approve(consent, {
+        organizationId: orgId,
+        scopes: ["prompts:read"],
+      });
+      const tokens = await (await redeem(consent, callback)).json();
+      const { token, refresh } = tokenClient(consent.client);
+
+      const wider = await token({
+        grant_type: "refresh_token",
+        refresh_token: tokens.refresh_token,
+        scope: "prompts:read prompts:write",
+      });
+
+      expect(wider.status).toBe(400);
+      expect((await wider.json()).error).toBe("invalid_scope");
+      const refreshed = await (await refresh(tokens.refresh_token)).json();
+      expect(refreshed.scope).toBe("prompts:read");
+    });
+
     it("refuses a decision that keeps none of the requested scopes", async () => {
       const { orgId } = await newMember(Role.OWNER);
       const consent = await openConsent(documentClient(), {
