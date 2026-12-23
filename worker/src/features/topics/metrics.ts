@@ -60,7 +60,8 @@ export type TopicRefitMapMetrics = {
   claims: TopicClaim[];
   /** Per decision, the traces that had a topic on the previous map: still in it, in another one, or in none. */
   traceMoves: {
-    claim: TopicClaim;
+    /** `unlabeled`: traces without a label on a per-label map, which no label's decision covers. */
+    claim: TopicClaim | { applied: false; reason: "unlabeled" };
     kept: number;
     moved: number;
     unassigned: number;
@@ -322,7 +323,9 @@ export class TopicMetrics {
   /** Per-refit claim decision, topic transitions, and published map shape. */
   refitMap(input: TopicRefitMapMetrics): void {
     const per_label = String(input.perLabel);
-    const claimTags = (claim: TopicClaim) => ({
+    const claimTags = (
+      claim: TopicRefitMapMetrics["traceMoves"][number]["claim"],
+    ) => ({
       applied: String(claim.applied),
       per_label,
       ...(claim.applied ? {} : { reason: claim.reason }),

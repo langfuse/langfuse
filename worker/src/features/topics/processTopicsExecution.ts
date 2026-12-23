@@ -937,11 +937,26 @@ async function clusterFacet(
       perLabel,
       collapsed: collapsedFits,
     };
-    const traceMoves = (topicByTrace: Map<string, string | null>) =>
-      resolved.map(({ unit, claim }) => ({
-        claim,
-        ...countTraceMoves(unit.summaries, previousTopicByTrace, topicByTrace),
-      }));
+    const traceMoves = (
+      topicByTrace: Map<string, string | null>,
+    ): TopicRefitMapMetrics["traceMoves"] => {
+      const count = (rows: readonly TopicClusteringSummary[]) =>
+        countTraceMoves(rows, previousTopicByTrace, topicByTrace);
+      return [
+        ...resolved.map(({ unit, claim }) => ({
+          claim,
+          ...count(unit.summaries),
+        })),
+        {
+          claim: { applied: false, reason: "unlabeled" },
+          ...count(
+            perLabel
+              ? summaries.filter(({ labels }) => !primaryTopicLabel(labels))
+              : [],
+          ),
+        },
+      ];
+    };
     run = {
       ...run,
       config: {

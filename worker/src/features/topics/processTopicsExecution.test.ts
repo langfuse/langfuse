@@ -1703,6 +1703,8 @@ describe("Topics execution", () => {
       const lost = [...state.summaries.values()].at(-1)!;
       lost.embedding.fill(0);
       lost.embedding[5] = 1;
+      // Another one was summarized again without a label.
+      [...state.summaries.values()].at(-2)!.labels = [];
       // Negative rebases: its topic of 98 splits into new ones, which leave 16 of its traces out.
       state.numeric.mockImplementation(async (vectors: number[][]) => {
         const split = await splitSecondGroup(vectors);
@@ -1726,14 +1728,21 @@ describe("Topics execution", () => {
         per_label: "true",
       };
       const carried = { applied: "true", per_label: "true" };
-      expect(counted).toHaveLength(5);
+      expect(counted).toHaveLength(6);
       expect(counted).toEqual(
         expect.arrayContaining([
           { ...rebuilt, result: "kept", count: 51 },
           { ...rebuilt, result: "moved", count: 82 },
           { ...rebuilt, result: "unassigned", count: 16 },
-          { ...carried, result: "kept", count: 49 },
+          { ...carried, result: "kept", count: 48 },
           { ...carried, result: "unassigned", count: 1 },
+          {
+            applied: "false",
+            reason: "unlabeled",
+            per_label: "true",
+            result: "unassigned",
+            count: 1,
+          },
         ]),
       );
     });
