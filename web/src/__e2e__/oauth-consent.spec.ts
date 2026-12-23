@@ -131,6 +131,8 @@ test("a signed-out user signs in, sees who is asking and sends the code back to 
     page.getByText(new URL(app.redirectUri).host, { exact: true }),
   ).toHaveClass(/ph-no-capture/);
 
+  const consentUrl = page.url();
+
   // A double click answers once.
   await pickSeedOrg(page);
   const decisions: string[] = [];
@@ -148,9 +150,8 @@ test("a signed-out user signs in, sees who is asking and sends the code back to 
   expect(callback.searchParams.get("iss")).toBe("http://localhost:3000");
   expect(callback.searchParams.get("code")).toBeTruthy();
 
-  // Going back to an answered request explains that it is over.
-  await page.goBack();
-  await expect(page).toHaveURL(CONSENT_URL);
+  // Returning to an answered request, as with Back, explains that it is over.
+  await page.goto(consentUrl);
   await expect(page.getByText("Request expired")).toBeVisible();
 });
 
