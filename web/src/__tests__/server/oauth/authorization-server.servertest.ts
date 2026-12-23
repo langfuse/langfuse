@@ -36,6 +36,7 @@ import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/aut
 import { GatewayMcpResolveService } from "@/src/features/ai-gateway/server/mcp/resolve/gatewayMcpResolveService";
 import { type GatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
+import { getOAuthServer } from "@/src/features/oauth/server/provider";
 import {
   getGatewayResource,
   getIssuer,
@@ -342,6 +343,10 @@ describe("OAuth authorization server", () => {
   });
 
   describe("consent", () => {
+    /** grantsIn counts the grants bound to memberships in the organization. */
+    const grantsIn = (orgId: string) =>
+      prisma.oAuthGrant.count({ where: { organizationMembership: { orgId } } });
+
     it("sends a signed-out user to sign in and back to the request", async () => {
       const { user } = await newMember();
       const { uid } = await openConsent(documentClient(), TRACES);
@@ -433,6 +438,91 @@ describe("OAuth authorization server", () => {
           where: { organizationMembership: { userId: user.id } },
         }),
       ).toBe(1);
+    });
+
+    it("treats a consent as expired when the browser's interaction cookie is for another sign-in request", async () => {
+      const { orgId } = await newMember();
+      const older = await openConsent(documentClient(), TRACES);
+      const newer = await openConsent(documentClient(), TRACES);
+      // The older request's page, sent with the newer request's cookie.
+      const stale = { ...older, go: newer.go };
+
+      const details = await stale.go(
+        `/api/oauth/interaction/${stale.uid}/details`,
+      );
+      const answer = await decide(stale, {
+        approve: true,
+        organizationId: orgId,
+        scopes: ["traces:read"],
+      });
+
+      expect(details.status).toBe(410);
+      expect(answer.status).toBe(410);
+      expect(await grantsIn(orgId)).toBe(0);
+    });
+
+    it("refuses the consent once another Langfuse user is signed in", async () => {
+      const { orgId } = await newMember();
+      const consent = await openConsent(documentClient(), TRACES);
+      const other = await prisma.user.create({
+        data: { email: `oauth-${randomUUID()}@example.com` },
+      });
+      await createOrgMembership(prisma, {
+        orgId,
+        userId: other.id,
+        role: Role.MEMBER,
+      });
+      signInAs(other.id);
+
+      const details = await consent.go(
+        `/api/oauth/interaction/${consent.uid}/details`,
+      );
+      const answer = await decide(consent, {
+        approve: true,
+        organizationId: orgId,
+        scopes: ["traces:read"],
+      });
+
+      expect(details.status).toBe(410);
+      expect(answer.status).toBe(403);
+      expect(await grantsIn(orgId)).toBe(0);
+    });
+
+    it("leaves no grant behind when saving the grant fails", async () => {
+      const { orgId } = await newMember();
+      const consent = await openConsent(documentClient(), TRACES);
+      const save = vi
+        .spyOn(getOAuthServer().provider.Grant.prototype, "save")
+        .mockRejectedValueOnce(new Error("grant store unavailable"));
+      onTestFinished(() => save.mockRestore());
+
+      const answer = await decide(consent, {
+        approve: true,
+        organizationId: orgId,
+        scopes: ["traces:read"],
+      });
+
+      expect(answer.status).toBe(500);
+      expect(await grantsIn(orgId)).toBe(0);
+    });
+
+    it("refuses an approval with 403 once the client no longer exists", async () => {
+      const { orgId } = await newMember();
+      const consent = await openConsent(gatewayClient, GATEWAY);
+      // As if a release dropped the built-in client while the page was open.
+      const find = vi
+        .spyOn(getOAuthServer().provider.Client, "find")
+        .mockResolvedValueOnce(undefined);
+      onTestFinished(() => find.mockRestore());
+
+      const answer = await decide(consent, {
+        approve: true,
+        organizationId: orgId,
+        scopes: [GATEWAY_SCOPE],
+      });
+
+      expect(answer.status).toBe(403);
+      expect(await grantsIn(orgId)).toBe(0);
     });
   });
 
