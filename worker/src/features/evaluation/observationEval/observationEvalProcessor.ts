@@ -6,6 +6,7 @@ import {
   UnsupportedTranscriptVersionError,
   createTranscriptStorage,
   extractObservationVariables,
+  getCurrentSpan,
   logger,
   recordIncrement,
   buildEvalExecutionData,
@@ -109,10 +110,16 @@ export type ObservationEvalProcessorOutcome =
 
 type EvalJobExecutionInput = z.infer<typeof EvalJobExecutionEventSchema>;
 
-function isTraceTranscriptJob(
+function isTranscriptJob(
   event: EvalJobExecutionInput,
-): event is Extract<EvalJobExecutionInput, { type: "trace-transcript" }> {
-  return "type" in event && event.type === "trace-transcript";
+): event is Extract<
+  EvalJobExecutionInput,
+  { type: "trace-transcript" | "session-transcript" }
+> {
+  return (
+    "type" in event &&
+    (event.type === "trace-transcript" || event.type === "session-transcript")
+  );
 }
 
 function isSessionTranscriptJob(
@@ -120,6 +127,12 @@ function isSessionTranscriptJob(
 ): event is Extract<EvalJobExecutionInput, { type: "session-transcript" }> {
   return "type" in event && event.type === "session-transcript";
 }
+
+const CODE_EVAL_TARGET_TYPES = {
+  observation: "observation",
+  "trace-transcript": "trace",
+  "session-transcript": "session",
+} as const;
 
 type ProcessEvalParams = {
   event: EvalJobExecutionInput;
@@ -134,6 +147,11 @@ export async function processEval(
   logger.debug(
     `Processing observation eval job ${event.jobExecutionId} for project ${event.projectId}`,
   );
+  // Session executions record no target on their row, only on the payload.
+  const sessionId = isSessionTranscriptJob(event) ? event.sessionId : undefined;
+  if (sessionId) {
+    getCurrentSpan()?.setAttribute("eval.target.session_id", sessionId);
+  }
 
   // Fetch job execution
   const job = await prisma.jobExecution.findFirst({
@@ -198,13 +216,7 @@ export async function processEval(
     jobExecutionId: event.jobExecutionId,
     projectId: event.projectId,
   };
-  if (isSessionTranscriptJob(event)) {
-    throw new UnrecoverableEvalFailureError(
-      "Session transcript evaluation is not supported.",
-      EvalFailureReason.InvalidObservationData,
-    );
-  }
-  const prepared = isTraceTranscriptJob(event)
+  const prepared = isTranscriptJob(event)
     ? await prepare(transcriptTarget(event.transcriptS3Path), prepareParams)
     : await prepare(
         observationTarget({
@@ -245,6 +257,7 @@ export async function processEval(
         : {}),
       targetTraceId: job.jobInputTraceId,
       targetObservationId: job.jobInputObservationId,
+      targetSessionId: sessionId,
       targetDatasetItemId: job.jobInputDatasetItemId,
       batchActionId: event.batchActionId,
     }),
@@ -268,7 +281,7 @@ export async function processEval(
       executionResult = await executeCodeBasedEvaluation({
         ...executionParams,
         template,
-        targetType: isTraceTranscriptJob(event) ? "trace" : "observation",
+        targetType: CODE_EVAL_TARGET_TYPES[event.type ?? "observation"],
         ...(resolved.type === "v2"
           ? { evaluatorId: resolved.evaluatorId }
           : {}),
@@ -291,6 +304,7 @@ export async function processEval(
     scoreTimestamp: executionParams.job.createdAt,
     traceId: executionParams.job.jobInputTraceId,
     observationId: executionParams.job.jobInputObservationId,
+    sessionId,
     environment: executionParams.environment,
     executionType: params.executionType,
     deps: executionParams.deps,
@@ -740,9 +754,9 @@ function buildV2Execution(params: {
     return { type: "cancelled" as const, reason: "version-missing" };
   }
   const organizationId = evaluator.project.orgId;
-  // Code versions store the observation variables, which a trace job cannot read.
+  // Code versions store the observation variables, which a transcript job cannot read.
   const variableMapping =
-    evaluator.type === EvalTemplateType.CODE && isTraceTranscriptJob(event)
+    evaluator.type === EvalTemplateType.CODE && isTranscriptJob(event)
       ? getTraceCodeEvalVariableMapping()
       : (assignment?.variableMapping ??
         version.variableMapping ??
