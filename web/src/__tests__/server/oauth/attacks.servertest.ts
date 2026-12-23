@@ -49,18 +49,6 @@ useOAuthServer();
 
 const TRACES = { scope: "traces:read", resource: getMcpResource() };
 
-/** authorizeStatus starts an authorization for a client and returns the status and where it sends the browser. */
-async function authorizeStatus(clientId: string, redirectUri: string) {
-  const { url } = authorizationUrl(
-    { clientId, redirectUri },
-    { scope: "prompts:read", resource: getMcpResource() },
-  );
-  const response = await fetch(toServer(url), { redirect: "manual" });
-  return {
-    status: response.status,
-    location: response.headers.get("location"),
-    body: await response.text(),
-  };
 }
 
 describe("attacks on the authorization server", () => {
@@ -93,12 +81,9 @@ describe("attacks on the authorization server", () => {
     it("never forks a refresh token: concurrent refreshes get one answer and its retry, then the grant ends", async () => {
       const { orgId } = await newMember();
       const client = documentClient();
-      const { tokens } = await approve(
+      const tokens = await signIn(
         client,
-        await openConsent(client, {
-          scope: "traces:read",
-          resource: getMcpResource(),
-        }),
+        { scope: "traces:read", resource: getMcpResource() },
         { organizationId: orgId, access: "read" },
       );
       const { refresh } = tokenClient(client);
@@ -504,12 +489,9 @@ describe("attacks on the authorization server", () => {
     it("keeps a token to the API it was issued for, on refresh too", async () => {
       const { orgId } = await newMember();
       const client = documentClient();
-      const { tokens } = await approve(
+      const tokens = await signIn(
         client,
-        await openConsent(client, {
-          scope: "traces:read",
-          resource: getMcpResource(),
-        }),
+        { scope: "traces:read", resource: getMcpResource() },
         { organizationId: orgId, access: "read" },
       );
 

@@ -14,6 +14,7 @@ import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import {
   authenticateFor,
+  bearer,
   documentClient,
   issuerFetch,
   newMember,
@@ -82,7 +83,7 @@ async function mcpClient(accessToken: string) {
   await client.connect(
     new StreamableHTTPClientTransport(new URL(getMcpResource()), {
       fetch: issuerFetch,
-      requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
+      requestInit: { headers: bearer(accessToken) },
     }),
   );
   return client;

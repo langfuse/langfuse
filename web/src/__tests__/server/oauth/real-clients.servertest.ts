@@ -250,16 +250,12 @@ describe("the MCP TypeScript SDK as an MCP client", () => {
     await expect(
       new Client({ name: "Claude Code", version: "2.1.81" }).connect(first),
     ).rejects.toBeInstanceOf(UnauthorizedError);
-    const go = browser();
-    const consent = await followToConsent(go, auth.authorizationUrl!);
-    await first.finishAuth(
-      (
-        await approveConsent(
-          { go, ...consent },
-          { organizationId: orgId, access: "read" },
-        )
-      ).searchParams,
+    const callback = await userApproves(auth.authorizationUrl!, {
+      organizationId: orgId,
+      access: "read",
+    });
     );
+    await first.finishAuth(callback.searchParams);
 
     // The access token stops working; the SDK refreshes on the 401.
     const { refresh_token } = auth.tokens()!;

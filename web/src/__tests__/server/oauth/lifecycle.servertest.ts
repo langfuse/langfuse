@@ -10,6 +10,7 @@ import {
   openConsent,
   signIn,
   tokenClient,
+  tokenRow,
   useOAuthServer,
 } from "@/src/__tests__/server/oauth/harness";
 import {
@@ -43,11 +44,6 @@ function expectExpiryIn(expiresAt: Date | null, duration: number) {
     30 * SECOND,
   );
 }
-
-const tokenRow = (token: string) =>
-  prisma.oAuthToken.findUniqueOrThrow({
-    where: { id: hashOAuthCredential(token) },
-  });
 
 async function signedIn() {
   const { orgId } = await newMember();

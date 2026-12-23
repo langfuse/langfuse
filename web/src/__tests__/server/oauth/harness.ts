@@ -24,8 +24,10 @@ import {
 } from "@/src/features/oauth/scopes";
 import {
   getIssuer,
+  getMcpResource,
   hashOAuthCredential,
 } from "@/src/features/oauth/server/config";
+import { type ConsentRequest } from "@/src/features/oauth/server/interaction";
 import { type ConsentRequest } from "@/src/features/oauth/server/consent";
 import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
 import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
@@ -102,6 +104,7 @@ function jsonRouteFor(pathname: string) {
       query: { uid: interaction[1] },
     };
   }
+  return Object.hasOwn(JSON_ROUTES, pathname)
     ? { route: JSON_ROUTES[pathname], query: {} }
     : null;
 }
@@ -302,7 +305,6 @@ export const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
 type TestClient = { clientId: string; redirectUri: string };
 
-/** documentClient is an MCP client known by a new metadata document with a loopback callback. */
 /** documentClient is an MCP client known by a metadata document it publishes at a new URL on client.example. */
 export function documentClient(
   metadata: Record<string, unknown> = {},
@@ -489,6 +491,19 @@ export async function connect(
   expect(response.status).toBe(200);
   return response.json();
 }
+
+/** authenticateFor authenticates a token as the API serving `resource` would; without one, as the public API does. */
+export const authenticateFor = (token: string, resource?: string) =>
+  authenticator.authenticate({
+    headers: bearer(token),
+    oauthResource: resource,
+  });
+
+export const tokenRow = (token: string) =>
+  prisma.oAuthToken.findUniqueOrThrow({
+    where: { id: hashOAuthCredential(token) },
+  });
+
 export const resolveAtGateway = (token: string) =>
   new GatewayApiKeyAuthenticator(prisma).authenticateKey({
     fastHashedSecretKey: hashOAuthCredential(token),
@@ -496,7 +511,7 @@ export const resolveAtGateway = (token: string) =>
   });
 
 /** callMcp sends one JSON-RPC request to MCP. */
-export const callMcp = (
+const callMcp = (
   method: string,
   params: Record<string, unknown>,
   headers: Record<string, string> = {},
