@@ -41,8 +41,8 @@ describe("well-known clients, signing in with the documents they publish", () =>
   });
 
   // Verified means Langfuse knows who gets the code: a well-known client's
-  // own backend. A loopback callback reaches any program on the device, and a
-  // relay reaches wherever the request says.
+  // own backend, or for ChatGPT its own apps. A loopback callback reaches any
+  // program on the device, and other relays reach wherever the request says.
   it.each([
     {
       document: REAL_CLIENT_DOCUMENTS.claudeConnectors,
@@ -53,9 +53,9 @@ describe("well-known clients, signing in with the documents they publish", () =>
       // Lists private_key_jwt first; none, the method this server allows, too.
       document: REAL_CLIENT_DOCUMENTS.chatGpt,
       redirectUri: "https://chatgpt.com/connector_platform_oauth_redirect",
-      // The page forwards the code to chatgpt://, codex://, cursor:// or
-      // vscode:// when `state` starts with the matching prefix.
-      view: { clientName: "ChatGPT", trust: "unverified", local: false },
+      // The page forwards the code to OpenAI's own apps (chatgpt://, codex://,
+      // its editor extensions) when `state` starts with the matching prefix.
+      view: { clientName: "ChatGPT", trust: "verified", local: false },
     },
     {
       // cursor.com's bot callback redirects the code to a grokbot:// app.
