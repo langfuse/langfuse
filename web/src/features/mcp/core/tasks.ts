@@ -135,21 +135,25 @@ class McpTaskKindStore implements TaskStore {
     private readonly kinds: readonly McpTaskKind[],
   ) {}
 
+  /**
+   * The handle for work its tool has just started. It reads nothing, so once
+   * the work exists the call cannot fail on a read: the task starts as
+   * `working`, and tasks/get reports its actual state.
+   */
   async create(params: CreateTaskParams): Promise<Task> {
     const taskId = params.context?.taskId;
-    const task =
-      typeof taskId === "string" ? await this.get(taskId) : undefined;
-    if (!task)
-      throw new LangfuseNotFoundError("The task's work was not found.");
-    // The handle carries no result: clients read it with tasks/get.
+    const task = typeof taskId === "string" ? this.resolve(taskId) : undefined;
+    if (typeof taskId !== "string" || !task) {
+      throw new ForbiddenError("This API key cannot read the task it started.");
+    }
+    const now = new Date().toISOString();
     return {
-      taskId: task.taskId,
-      status: task.status,
-      statusMessage: task.statusMessage,
-      createdAt: task.createdAt,
-      lastUpdatedAt: task.lastUpdatedAt,
-      ttlMs: task.ttlMs,
-      pollIntervalMs: task.pollIntervalMs,
+      taskId,
+      status: "working",
+      createdAt: now,
+      lastUpdatedAt: now,
+      ttlMs: task.kind.ttlMs,
+      pollIntervalMs: task.kind.pollIntervalMs,
     };
   }
 
