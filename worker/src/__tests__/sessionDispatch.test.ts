@@ -29,7 +29,7 @@ import { processRustOtelEvents } from "../features/otel-ingestion/processRustOte
 import {
   recordSessionActivity,
   type SessionSpanActivity,
-} from "../features/sessionDispatch/sessionRecording";
+} from "../features/eventsDispatch/session/recording";
 import { ClickhouseWriter } from "../services/ClickhouseWriter";
 import type { IngestionService } from "../services/IngestionService";
 
@@ -53,7 +53,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@langfuse/shared/src/server")>()),
   recordIncrement: vi.fn(),
 }));
-vi.mock("../features/sessionDispatch/sessionRecording", () => ({
+vi.mock("../features/eventsDispatch/session/recording", () => ({
   recordSessionActivity: vi.fn(),
 }));
 vi.mock("../features/evaluation/fetchEvalRules", async (importOriginal) => {

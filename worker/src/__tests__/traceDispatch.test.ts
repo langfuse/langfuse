@@ -30,9 +30,9 @@ import {
 import * as shared from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
 import { env } from "../env";
-import { TraceDispatchMetricsRunner } from "../features/traceDispatch/TraceDispatchMetricsRunner";
-import { getTraceDispatchShard } from "../features/traceDispatch/traceReadiness";
-import { TraceDispatcher } from "../features/traceDispatch/traceDispatcher";
+import { TraceDispatchMetricsRunner } from "../features/eventsDispatch/trace/metricsRunner";
+import { getTraceDispatchShard } from "../features/eventsDispatch/readiness";
+import { TraceDispatcher } from "../features/eventsDispatch/trace/dispatcher";
 import {
   ACKNOWLEDGE_RECORDING_SCRIPT,
   getRecordingBoundsKey,
@@ -41,14 +41,14 @@ import {
   HYDRATE_RECORDING_SCRIPT,
   recordTraceActivity,
   seedTraceDispatch,
-} from "../features/traceDispatch/traceRuleRecording";
+} from "../features/eventsDispatch/trace/recording";
 import { isDispatchSampled } from "../features/evaluation/deterministicSampling";
-import { resolveTraceDispatchSamplingRate } from "../features/traceDispatch/traceDispatchSampling";
+import { resolveTraceDispatchSamplingRate } from "../features/eventsDispatch/trace/sampling";
 import {
   prepareLocalityPartials,
   selectDispatchBatches,
   type PendingTrace,
-} from "../features/traceDispatch/dispatchBatchSelection";
+} from "../features/eventsDispatch/trace/batchSelection";
 import {
   getTopicsProcessingSampling,
   isTopicsProcessingActive,

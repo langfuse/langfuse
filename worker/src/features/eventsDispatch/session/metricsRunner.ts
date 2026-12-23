@@ -1,10 +1,10 @@
 import { recordGauge, redis } from "@langfuse/shared/src/server";
-import { PeriodicRunner } from "../../utils/PeriodicRunner";
+import { PeriodicRunner } from "../../../utils/PeriodicRunner";
 import { isSessionDispatchEnabled, sessionDispatchConfig } from "./config";
 import {
   getSessionRecordingBoundsKey,
   getSessionRecordingKeys,
-} from "./sessionRecording";
+} from "./recording";
 
 const METRIC_PREFIX = "langfuse.session_dispatch";
 const BOUNDS_SAMPLE_SIZE = 20;

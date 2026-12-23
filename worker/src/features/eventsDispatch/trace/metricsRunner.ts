@@ -4,13 +4,10 @@ import {
   recordGauge,
   redis,
 } from "@langfuse/shared/src/server";
-import { PeriodicRunner } from "../../utils/PeriodicRunner";
-import { MEMORY_SCRIPT } from "./traceReadiness";
-import { getRecordingBoundsKey, getRecordingKeys } from "./traceRuleRecording";
-import {
-  isEventsDispatchEnabled,
-  traceDispatchConfig,
-} from "../eventsDispatch/config";
+import { PeriodicRunner } from "../../../utils/PeriodicRunner";
+import { MEMORY_SCRIPT } from "../readiness";
+import { getRecordingBoundsKey, getRecordingKeys } from "./recording";
+import { isEventsDispatchEnabled, traceDispatchConfig } from "../config";
 
 // Queue metrics describe events-dispatch jobs; map metrics describe the trace-dispatch Redis maps.
 const QUEUE_METRIC_PREFIX = "langfuse.events_dispatch";

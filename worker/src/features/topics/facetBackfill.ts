@@ -22,15 +22,15 @@ import {
   TOPIC_FACET_BACKFILL_MAX_FITTING_MS,
 } from "@langfuse/shared/topics/server";
 import { env } from "../../env";
-import { traceKey } from "../eventsDispatch/traceEvents";
+import { traceKey } from "../eventsDispatch/trace/events";
 import { eventsDispatchConfig } from "../eventsDispatch/config";
-import { resolveTraceIdleMs } from "../traceDispatch/traceReadiness";
+import { resolveTraceIdleMs } from "../eventsDispatch/readiness";
 import {
   getTraceExclusionReason,
   selectDispatchBatches,
   toLimit,
   type PendingTrace,
-} from "../traceDispatch/dispatchBatchSelection";
+} from "../eventsDispatch/trace/batchSelection";
 import { startRuleRefit } from "./nightlyRefit";
 
 export const TOPIC_FACET_BACKFILL_TICK_MS = 30_000;

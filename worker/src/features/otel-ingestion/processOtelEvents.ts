@@ -14,12 +14,12 @@ import {
   scheduleEvals,
 } from "../evaluation/scheduleEvals";
 import { isDispatchSampled } from "../evaluation/deterministicSampling";
-import { resolveTraceDispatchSamplingRate } from "../traceDispatch/traceDispatchSampling";
+import { resolveTraceDispatchSamplingRate } from "../eventsDispatch/trace/sampling";
 import {
   isSessionDispatchSampled,
   resolveSessionDispatchSamplingRate,
   sessionDispatchActivity,
-} from "../sessionDispatch/sessionDispatchSampling";
+} from "../eventsDispatch/session/sampling";
 import {
   createDirectOtelMediaTargets,
   processOtelEventMedia,

@@ -6,7 +6,7 @@ import {
   recordIncrement,
   redis,
 } from "@langfuse/shared/src/server";
-import { traceDispatchConfig } from "../eventsDispatch/config";
+import { traceDispatchConfig } from "./config";
 
 export function getTraceDispatchShard(member: string): number {
   return getShardIndex(member, traceDispatchConfig.shardCount);

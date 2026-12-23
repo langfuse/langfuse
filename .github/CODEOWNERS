@@ -23,7 +23,7 @@
 /packages/shared/src/server/transcript/ @marliessophie
 
 # Trace dispatch
-/worker/src/features/traceDispatch/ @LysanderKie
+/worker/src/features/eventsDispatch/ @LysanderKie
 /packages/shared/src/server/eventsDispatch/ @LysanderKie
 
 # Database migrations

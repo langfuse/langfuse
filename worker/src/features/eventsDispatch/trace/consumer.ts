@@ -15,14 +15,14 @@ import {
   traceException,
   type EventsDispatchEventSchema,
 } from "@langfuse/shared/src/server";
-import { getTraceDispatchShard } from "../traceDispatch/traceReadiness";
+import { getTraceDispatchShard } from "../readiness";
 import {
   evalRecording,
   getRecordingBoundsKey,
   getRecordingKeys,
   RESTORE_RECORDING_SCRIPT,
-} from "../traceDispatch/traceRuleRecording";
-import { routeRules, SNAPSHOT_JOBS } from "./consumers";
+} from "./recording";
+import { routeRules, SNAPSHOT_JOBS } from "./routing";
 import {
   newestEvent,
   newestSessionId,
@@ -31,8 +31,8 @@ import {
   traceEventPayloadBytes,
   traceKey,
   type TraceEventObservation,
-} from "./traceEvents";
-import { traceDispatchConfig } from "./config";
+} from "./events";
+import { traceDispatchConfig } from "../config";
 
 type DispatchTrace = z.infer<
   typeof EventsDispatchEventSchema

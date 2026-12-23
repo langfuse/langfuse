@@ -10,14 +10,14 @@ import {
   EventsDispatchTraceSchema,
   EventsDispatchQueue,
 } from "@langfuse/shared/src/server";
-import { env } from "../../env";
-import { PeriodicExclusiveRunner } from "../../utils/PeriodicExclusiveRunner";
+import { env } from "../../../env";
+import { PeriodicExclusiveRunner } from "../../../utils/PeriodicExclusiveRunner";
 import {
   CLEANUP_SIZE,
   evalReadiness,
   getTraceDispatchShard,
   SNAPSHOT_SCRIPT,
-} from "./traceReadiness";
+} from "../readiness";
 import {
   compareBatchesByOldestDue,
   compareNumbers,
@@ -30,19 +30,19 @@ import {
   toLimit,
   type DispatchBatchWeightLimits,
   type TraceExclusionReason,
-} from "./dispatchBatchSelection";
+} from "./batchSelection";
 import {
   ACKNOWLEDGE_RECORDING_SCRIPT,
   evalRecording,
   getRecordingBoundsKey,
   getRecordingKeys,
   HYDRATE_RECORDING_SCRIPT,
-} from "./traceRuleRecording";
+} from "./recording";
 import {
   isEventsDispatchEnabled,
   traceDispatchConfig,
   eventsDispatchConfig,
-} from "../eventsDispatch/config";
+} from "../config";
 
 const CHUNK_SIZE = 1_000;
 // Per-shard/run candidate cap; excess stays due for the next run.

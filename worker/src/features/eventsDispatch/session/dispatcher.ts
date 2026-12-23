@@ -11,7 +11,7 @@ import {
   recordIncrement,
   redis,
 } from "@langfuse/shared/src/server";
-import { PeriodicExclusiveRunner } from "../../utils/PeriodicExclusiveRunner";
+import { PeriodicExclusiveRunner } from "../../../utils/PeriodicExclusiveRunner";
 import { isSessionDispatchEnabled, sessionDispatchConfig } from "./config";
 import {
   ACKNOWLEDGE_SESSION_SCRIPT,
@@ -20,7 +20,7 @@ import {
   getSessionRecordingBoundsKey,
   getSessionRecordingKeys,
   HYDRATE_SESSION_SCRIPT,
-} from "./sessionRecording";
+} from "./recording";
 
 const CHUNK_SIZE = 1_000;
 // Per-shard/run candidate cap; excess stays due for the next run.

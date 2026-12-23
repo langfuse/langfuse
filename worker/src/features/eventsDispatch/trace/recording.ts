@@ -5,8 +5,8 @@ import {
   getTraceDispatchFirstMember,
   getTraceDispatchShard,
   resolveTraceIdleMs,
-} from "./traceReadiness";
-import { traceDispatchConfig } from "../eventsDispatch/config";
+} from "../readiness";
+import { traceDispatchConfig } from "../config";
 
 const REDIS_BATCH_SIZE = 50;
 const CLEANUP_SIZE = 100;

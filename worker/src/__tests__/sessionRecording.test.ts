@@ -17,22 +17,22 @@ import {
   redis,
 } from "@langfuse/shared/src/server";
 import { env } from "../env";
-import { sessionDispatchConfig } from "../features/sessionDispatch/config";
-import { SessionDispatcher } from "../features/sessionDispatch/sessionDispatcher";
-import { SessionDispatchMetricsRunner } from "../features/sessionDispatch/SessionDispatchMetricsRunner";
+import { sessionDispatchConfig } from "../features/eventsDispatch/session/config";
+import { SessionDispatcher } from "../features/eventsDispatch/session/dispatcher";
+import { SessionDispatchMetricsRunner } from "../features/eventsDispatch/session/metricsRunner";
 import {
   getSessionRecordingBoundsKey,
   getSessionRecordingKeys,
   getSessionRecordingTag,
   recordSessionActivity,
   type SessionSpanActivity,
-} from "../features/sessionDispatch/sessionRecording";
+} from "../features/eventsDispatch/session/recording";
 import { traceDispatchConfig } from "../features/eventsDispatch/config";
 import {
   getRecordingBoundsKey,
   getRecordingKeys,
   recordTraceActivity,
-} from "../features/traceDispatch/traceRuleRecording";
+} from "../features/eventsDispatch/trace/recording";
 
 // Shared code reads its own env copy at load, so the allowlist is set before any import.
 const queueAdd = vi.hoisted(() => {

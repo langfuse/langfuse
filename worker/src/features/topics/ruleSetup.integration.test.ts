@@ -24,7 +24,7 @@ import {
   writeTopicSummaries,
   type TopicRuleSetup,
 } from "@langfuse/shared/topics/server";
-import { seedTraceDispatch } from "../traceDispatch/traceRuleRecording";
+import { seedTraceDispatch } from "../eventsDispatch/trace/recording";
 import { tickTopicRuleSetup } from "./ruleSetup";
 
 // Queue handoffs and model settings are not under test; seeding has its own dispatch test.
@@ -37,7 +37,7 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
   enqueueTopicRuleRefit: vi.fn(),
   getEnabledTopicsModels: vi.fn(),
 }));
-vi.mock("../traceDispatch/traceRuleRecording", () => ({
+vi.mock("../eventsDispatch/trace/recording", () => ({
   seedTraceDispatch: vi.fn(),
 }));
 
