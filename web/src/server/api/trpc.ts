@@ -17,7 +17,6 @@
  */
 import { type CreateNextContextOptions } from "@trpc/server/adapters/next";
 import { type Session } from "next-auth";
-import { tracing } from "@baselime/trpc-opentelemetry-middleware";
 import { getServerAuthSession } from "@/src/server/auth";
 import { prisma } from "@langfuse/shared/src/db";
 import * as z from "zod";
@@ -327,10 +326,27 @@ const withOtelInstrumentation = t.middleware(async (opts) => {
   return opentelemetry.context.with(baggageCtx, () => opts.next());
 });
 
-// otel setup
+const trpcTracer = opentelemetry.trace.getTracer("langfuse-trpc");
+
+/**
+ * Opens one span per procedure call. It records only `path`, `type` and `ok`:
+ * procedure inputs and results can carry secrets and must never reach spans.
+ */
+const withProcedureSpan = t.middleware(({ path, type, next }) =>
+  trpcTracer.startActiveSpan(`TRPC ${type}`, async (span) => {
+    try {
+      const result = await next();
+      span.setAttributes({ path, type, ok: result.ok });
+      return result;
+    } finally {
+      span.end();
+    }
+  }),
+);
+
 const withOtelTracingProcedure = t.procedure
   .use(withOtelInstrumentation)
-  .use(tracing({ collectInput: true, collectResult: true }));
+  .use(withProcedureSpan);
 
 /**
  * Public (unauthenticated) procedure
