@@ -193,8 +193,8 @@ export class GatewayResolveRepository {
     };
   }
 
-  /** oauthTokenExists reports whether a cached OAuth context may still be used: the OAuth server is on and the token row exists. */
-  async oauthTokenExists(fastHashedSecretKey: string): Promise<boolean> {
+  /** isOAuthTokenUsable reports whether a cached OAuth context may still be used: the OAuth server is on and the token row still exists. */
+  async isOAuthTokenUsable(fastHashedSecretKey: string): Promise<boolean> {
     if (!isOAuthServerEnabled()) return false;
     const token = await this.prisma.oAuthToken.findUnique({
       where: { id: fastHashedSecretKey },

@@ -76,3 +76,6 @@ export function interactionPath(uid: string): string {
 export function consentPagePath(uid: string): string {
   return withBasePath(`/oauth/consent/${encodeURIComponent(uid)}`);
 }
+
+/** InteractionMismatchError means the browser's interaction cookie belongs to another request or account than the page. */
+export class InteractionMismatchError extends Error {}

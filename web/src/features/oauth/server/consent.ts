@@ -20,7 +20,7 @@ import {
   type ResourceScopes,
   scopesOf,
 } from "./storage";
-import { consentPagePath } from "./utils";
+import { consentPagePath, InteractionMismatchError } from "./utils";
 
 /**
  * TRUSTED_CALLBACKS maps the metadata document URLs of well-known clients,
@@ -109,9 +109,6 @@ type ConsentApproval = {
 };
 
 export type ConsentDecision = { approve: false } | ConsentApproval;
-
-/** InteractionMismatchError means the browser's interaction cookie belongs to another request or account than the page. */
-export class InteractionMismatchError extends Error {}
 
 const ConsentPromptDetails = z.object({
   // The provider always knows openid, even with OpenID Connect off.
