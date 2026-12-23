@@ -121,6 +121,42 @@ describe("useEnvironmentFilter", () => {
     expect(result.current.selectedEnvironments).toEqual([]);
   });
 
+  it("round-trips the empty environment name through the URL", () => {
+    const available = ["", "prod", "a,b"];
+    const { result } = renderHook(
+      () => useEnvironmentFilter(available, PROJECT_ID),
+      { wrapper: Wrapper },
+    );
+
+    act(() => {
+      result.current.setSelectedEnvironments(["prod", ""]);
+    });
+
+    expect(
+      new URLSearchParams(window.location.search).get("environments"),
+    ).toBe("\\e,prod");
+    expect(result.current.selectedEnvironments).toEqual(["", "prod"]);
+    expect(storedMap()).toEqual({ "": true, prod: true, "a,b": false });
+
+    act(() => {
+      result.current.setSelectedEnvironments([""]);
+    });
+
+    expect(
+      new URLSearchParams(window.location.search).get("environments"),
+    ).toBe("\\e");
+    expect(result.current.selectedEnvironments).toEqual([""]);
+
+    act(() => {
+      result.current.setSelectedEnvironments(["a,b"]);
+    });
+
+    expect(
+      new URLSearchParams(window.location.search).get("environments"),
+    ).toBe("a\\,b");
+    expect(result.current.selectedEnvironments).toEqual(["a,b"]);
+  });
+
   it("ignores environment names in the URL that are not available", () => {
     window.history.replaceState(null, "", "/?environments=prod,deleted");
 

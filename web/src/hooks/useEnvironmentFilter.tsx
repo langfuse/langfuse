@@ -12,16 +12,77 @@ interface EnvironmentVisibility {
  * non-empty, so a shared link reproduces that selection. An absent or empty
  * param falls back to the per-project localStorage map and the `langfuse-*`
  * default-visibility rule.
+ *
+ * The empty environment name (the picker's "(empty)") is the token `\e`.
+ * A blank query value means the param is absent, so that name cannot be a
+ * blank segment. Backslash and comma are escaped so the token stays unambiguous.
  */
+const EMPTY_ENVIRONMENT_TOKEN = "\\e";
+
+function encodeEnvironmentName(name: string): string {
+  if (name === "") return EMPTY_ENVIRONMENT_TOKEN;
+  return name.replace(/\\/g, "\\\\").replace(/,/g, "\\,");
+}
+
+function encodeEnvironmentList(names: readonly string[]): string | undefined {
+  if (names.length === 0) return undefined;
+  return [...new Set(names)].sort().map(encodeEnvironmentName).join(",");
+}
+
+function decodeEnvironmentToken(token: string): string | null {
+  if (token === EMPTY_ENVIRONMENT_TOKEN) return "";
+  if (token.length === 0) return null;
+
+  let decoded = "";
+  let escaped = false;
+  for (const char of token) {
+    if (escaped) {
+      decoded += char;
+      escaped = false;
+      continue;
+    }
+    if (char === "\\") {
+      escaped = true;
+      continue;
+    }
+    decoded += char;
+  }
+  if (escaped) decoded += "\\";
+  return decoded;
+}
+
 function environmentsFromParam(
   value: string | null | undefined,
 ): string[] | null {
   if (!value) return null;
 
-  const names = value
-    .split(",")
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
+  const names: string[] = [];
+  let token = "";
+  let escaped = false;
+  const pushToken = () => {
+    const decoded = decodeEnvironmentToken(token.trim());
+    token = "";
+    if (decoded !== null) names.push(decoded);
+  };
+
+  for (const char of value) {
+    if (escaped) {
+      token += `\\${char}`;
+      escaped = false;
+      continue;
+    }
+    if (char === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (char === ",") {
+      pushToken();
+      continue;
+    }
+    token += char;
+  }
+  if (escaped) token += "\\";
+  pushToken();
 
   return names.length > 0 ? names : null;
 }
@@ -65,9 +126,9 @@ export function useEnvironmentFilter(
       }, {} as EnvironmentVisibility);
       setVisibilityMap(map);
 
-      const listed = available.filter((env) => selectedSet.has(env)).sort();
+      const listed = available.filter((env) => selectedSet.has(env));
       setQueryParams({
-        environments: listed.length > 0 ? listed.join(",") : undefined,
+        environments: encodeEnvironmentList(listed),
       });
     },
     [availableEnvironments, setQueryParams, setVisibilityMap],
