@@ -73,7 +73,7 @@ type GatewayApiKeysLastUsedState =
 type GatewayApiKeysSpendState = { status: "loading" | "error" | "success" };
 
 const budgetSkeleton = (
-  <div className="bg-skeleton h-5 w-16 shrink-0 rounded-xs" />
+  <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />
 );
 
 export function GatewayApiKeysTable({
