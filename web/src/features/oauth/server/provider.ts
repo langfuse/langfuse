@@ -9,6 +9,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { exportJWK, generateKeyPair } from "jose";
 import Provider, {
+  type Client,
   type Configuration,
   errors,
   type KoaContextWithOIDC,
@@ -18,11 +19,12 @@ import { env } from "@/src/env.mjs";
 
 import {
   API_SCOPE_NAMES,
+  type ApiScope,
   GATEWAY_SCOPE,
   isApiScope,
   MCP_SCOPES,
 } from "../scopes";
-import { ALLOWED_SCOPES_METADATA } from "./clients";
+import { findBuiltInClient } from "./clients";
 import {
   ACCESS_TOKEN_PREFIX,
   getGatewayResource,
@@ -71,12 +73,9 @@ function defaultResourceFor(ctx: KoaContextWithOIDC): string | undefined {
 }
 
 /** allowedScopes lists what a client may be granted: a built-in client's own list, or for a client known by its metadata document, the MCP scopes. */
-function allowedScopes(client: {
-  clientIdMetadataDocument?: boolean;
-  [key: string]: unknown;
-}): string[] {
+function allowedScopes(client: Client): readonly ApiScope[] {
   if (client.clientIdMetadataDocument) return MCP_SCOPES;
-  return (client[ALLOWED_SCOPES_METADATA] as string[] | undefined) ?? [];
+  return findBuiltInClient(client.clientId)?.allowedScopes ?? [];
 }
 
 const CLIENT_DOCUMENT_LOG_CONTEXT = "OAuth client metadata document";
@@ -136,7 +135,6 @@ async function createProvider(): Promise<Provider> {
       response_types: ["code"],
       id_token_signed_response_alg: "ES256",
     },
-    extraClientMetadata: { properties: [ALLOWED_SCOPES_METADATA] },
     clientAuthMethods: ["none"],
     routes: {
       authorization: "/authorize",
@@ -171,9 +169,9 @@ async function createProvider(): Promise<Provider> {
             throw new errors.InvalidTarget();
           }
           // The gateway scope is granted for the gateway only, and nothing else is.
-          const scope = allowedScopes(client)
-            .filter(isApiScope)
-            .filter((s) => (s === GATEWAY_SCOPE) === forGateway);
+          const scope = allowedScopes(client).filter(
+            (s) => (s === GATEWAY_SCOPE) === forGateway,
+          );
           return {
             scope: scope.join(" "),
             audience: resourceIndicator,
