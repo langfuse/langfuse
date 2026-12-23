@@ -97,7 +97,7 @@ pub(super) fn span(facts: InferenceFacts, context: &GenerationContext) -> Value 
         "status": { "code": if level == "ERROR" { 2 } else { 0 } },
     });
     if let Some(span) = span.as_object_mut() {
-        if let Some(parent) = context.span_parent_id() {
+        if let Some(parent) = context.generation_parent_id() {
             span.insert("parentSpanId".into(), json!(parent));
         }
         if !context.trace_state.is_empty() {

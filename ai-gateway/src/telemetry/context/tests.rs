@@ -445,8 +445,8 @@ fn codex_subagents_and_mcp_calls_join_the_root_turn() {
         assert_eq!(joined.attributes["session.id"], "codex:main");
     }
     // Only the main agent may set the trace's input and output.
-    assert!(subagent.span_parent_id().is_some());
-    assert!(main.span_parent_id().is_none());
+    assert!(subagent.generation_parent_id().is_some());
+    assert!(main.generation_parent_id().is_none());
 
     let subagent_mcp =
         context(json!({"session_id": "main", "thread_id": "child", "turn_id": "child-turn"}));

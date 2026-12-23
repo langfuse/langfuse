@@ -128,9 +128,11 @@ pub(super) struct GenerationContext {
     pub trace_id: String,
     pub observation_id: String,
     pub parent_span_id: Option<String>,
-    /// Set for a subagent request inside its turn's trace. Ingestion copies input and output
-    /// from root spans to the trace, so a subagent must not be a root.
-    pub subagent_parent_id: Option<String>,
+    /// A stable ID no span has, set when an agent turn selects the trace. Ingestion copies input
+    /// and output from parentless spans to the trace, so only the main agent's generations may
+    /// omit a parent.
+    pub turn_parent_id: Option<String>,
+    pub is_subagent: bool,
     pub trace_state: String,
     pub attributes: Map<String, Value>,
     pub metadata: Map<String, Value>,
@@ -138,10 +140,10 @@ pub(super) struct GenerationContext {
 }
 
 impl GenerationContext {
-    pub(super) fn span_parent_id(&self) -> Option<&str> {
+    pub(super) fn generation_parent_id(&self) -> Option<&str> {
         self.parent_span_id
             .as_deref()
-            .or(self.subagent_parent_id.as_deref())
+            .or_else(|| self.turn_parent_id.as_deref().filter(|_| self.is_subagent))
     }
 
     pub(super) fn with_new_observation_id(&self) -> Self {
@@ -164,7 +166,8 @@ impl GenerationContext {
             trace_id: AwsLcIdGenerator.new_trace_id().to_string(),
             observation_id: AwsLcIdGenerator.new_span_id().to_string(),
             parent_span_id: None,
-            subagent_parent_id: None,
+            turn_parent_id: None,
+            is_subagent: false,
             trace_state: String::new(),
             attributes: Map::new(),
             metadata: Map::new(),
@@ -295,10 +298,8 @@ impl GenerationContext {
             && let Some(turn_id) = &agent.turn_id
         {
             self.trace_id = agent_trace_id(agent.name, agent.session_id.as_deref(), turn_id);
-            // The spawning request is unknown, so the parent is a stable ID no span has.
-            self.subagent_parent_id = agent
-                .is_subagent
-                .then(|| self.trace_id[..SPAN_ID_HEX_LEN].to_owned());
+            self.turn_parent_id = Some(self.trace_id[..SPAN_ID_HEX_LEN].to_owned());
+            self.is_subagent = agent.is_subagent;
         }
     }
 }

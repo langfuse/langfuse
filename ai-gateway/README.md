@@ -728,6 +728,8 @@ and `root_turn_id`, so its generations join the main turn's trace and session.
 Codex also sends the snapshot in `params._meta["x-codex-turn-metadata"]` of MCP requests,
 so its tool calls join the trace of the turn that made them. That copy has no
 `root_turn_id`: a subagent's tool calls join the session but keep a separate trace.
+MCP calls also get a `parentSpanId` that matches no span, so they don't set the trace's
+input and output. `langfuse.internal.is_app_root` keeps them visible in root filters.
 
 Codex sends its turn snapshot canonically in the request body as
 `client_metadata["x-codex-turn-metadata"]`; the `x-codex-turn-metadata` header and the

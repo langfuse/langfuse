@@ -605,6 +605,12 @@ async fn codex_tool_calls_of_one_turn_share_a_trace_and_session() {
     let batches = uploaded_spans.lock().unwrap();
     let span = &batches[0]["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
     assert_eq!(span_string_attr(span, "session.id"), Some("codex:session"));
+    // A parentless span would replace the turn's input and output on the trace.
+    assert!(span["parentSpanId"].is_string());
+    assert_eq!(
+        span_string_attr(span, "langfuse.internal.is_app_root"),
+        Some("true")
+    );
 }
 
 #[tokio::test]
