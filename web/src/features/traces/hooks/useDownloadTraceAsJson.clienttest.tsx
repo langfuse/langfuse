@@ -159,4 +159,39 @@ describe("useDownloadTraceAsJson", () => {
 
     expect(result.current.copyStatus).toEqual({ kind: "idle" });
   });
+
+  it("does not leave Copy JSON stuck copying after the trace changes", async () => {
+    let resolveCopy: (() => void) | undefined;
+    mocks.copyServerTraceJson.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCopy = resolve;
+        }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ traceId }: { traceId: string }) =>
+        useDownloadTraceAsJson({
+          trace: { id: traceId, projectId: "proj-1" },
+          observations: makeObservations(1),
+          traceContext: "peek",
+        }),
+      { initialProps: { traceId: "trace-a" } },
+    );
+
+    act(() => {
+      result.current.handleCopyJson();
+    });
+    expect(result.current.copyStatus).toEqual({ kind: "copying" });
+
+    rerender({ traceId: "trace-b" });
+    expect(result.current.copyStatus).toEqual({ kind: "idle" });
+
+    await act(async () => {
+      resolveCopy?.();
+    });
+
+    rerender({ traceId: "trace-a" });
+    expect(result.current.copyStatus.kind).not.toBe("copying");
+  });
 });

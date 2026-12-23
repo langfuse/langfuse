@@ -106,22 +106,13 @@ export function useDownloadTraceAsJson({
   } | null>(null);
   const copyStatus: TraceJsonCopyStatus =
     copyState?.traceId === trace.id ? copyState.status : { kind: "idle" };
-  const inFlightRef = useRef(false);
-  const observedCopyRef = useRef<Promise<void> | null>(null);
-  const requestIdRef = useRef(0);
+  const activeCopyRef = useRef<{ traceId: string; requestId: number } | null>(
+    null,
+  );
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isMountedRef = useRef(true);
-  const traceIdRef = useRef(trace.id);
-  if (traceIdRef.current !== trace.id) {
-    traceIdRef.current = trace.id;
-    requestIdRef.current += 1;
-    inFlightRef.current = false;
-  }
 
   useEffect(() => {
-    isMountedRef.current = true;
     return () => {
-      isMountedRef.current = false;
       if (resetTimerRef.current) {
         clearTimeout(resetTimerRef.current);
         resetTimerRef.current = null;
@@ -130,17 +121,24 @@ export function useDownloadTraceAsJson({
   }, []);
 
   const handleCopyJson = useCallback(() => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
+    const traceId = trace.id;
+    if (activeCopyRef.current?.traceId === traceId) return;
     if (resetTimerRef.current) {
       clearTimeout(resetTimerRef.current);
       resetTimerRef.current = null;
     }
 
-    const traceId = trace.id;
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
+    const requestId = (activeCopyRef.current?.requestId ?? 0) + 1;
+    activeCopyRef.current = { traceId, requestId };
     setCopyState({ traceId, status: { kind: "copying" } });
+
+    const releaseIfStillCopying = () => {
+      setCopyState((current) =>
+        current?.traceId === traceId && current.status.kind === "copying"
+          ? null
+          : current,
+      );
+    };
 
     // Start the clipboard write in this turn. Awaiting the download first
     // drops the user gesture Safari needs for ClipboardItem.
@@ -148,58 +146,59 @@ export function useDownloadTraceAsJson({
       ? copyServerTraceJson({ traceId, projectId: trace.projectId })
       : copyLegacyTraceJson({ trace, observations });
 
-    observedCopyRef.current = pending.then(
-      () => {
-        if (requestIdRef.current !== requestId) return;
-        inFlightRef.current = false;
-        if (!isMountedRef.current) return;
-        capture("trace_detail:copy_json", {
-          traceContext,
-          isV4,
-          outcome: "copied",
-        });
-        setCopyState({ traceId, status: { kind: "copied" } });
-        resetTimerRef.current = setTimeout(() => {
-          resetTimerRef.current = null;
-          if (!isMountedRef.current) return;
-          setCopyState((current) =>
-            current?.traceId === traceId && current.status.kind === "copied"
-              ? { traceId, status: { kind: "idle" } }
-              : current,
-          );
-        }, COPIED_CONFIRMATION_MS);
-      },
-      (error: unknown) => {
-        if (requestIdRef.current !== requestId) return;
-        inFlightRef.current = false;
-        if (!isMountedRef.current) return;
-        // A newer copy aborted this write. Leave the row idle; the other
-        // copy owns the clipboard and the confirmation.
-        if (isAbortError(error)) {
-          setCopyState((current) =>
-            current?.traceId === traceId && current.status.kind === "copying"
-              ? { traceId, status: { kind: "idle" } }
-              : current,
-          );
-          return;
-        }
-        const tooLarge = error instanceof TraceJsonClipboardTooLargeError;
-        capture("trace_detail:copy_json", {
-          traceContext,
-          isV4,
-          outcome: tooLarge ? "too_large" : "failed",
-        });
-        setCopyState({
-          traceId,
-          status: {
-            kind: "failed",
-            message: tooLarge
-              ? TRACE_JSON_COPY_TOO_LARGE_MESSAGE
-              : TRACE_JSON_COPY_FAILED_MESSAGE,
-          },
-        });
-      },
-    );
+    pending
+      .then(
+        () => {
+          if (activeCopyRef.current?.requestId !== requestId) {
+            releaseIfStillCopying();
+            return;
+          }
+          activeCopyRef.current = null;
+          capture("trace_detail:copy_json", {
+            traceContext,
+            isV4,
+            outcome: "copied",
+          });
+          setCopyState({ traceId, status: { kind: "copied" } });
+          resetTimerRef.current = setTimeout(() => {
+            resetTimerRef.current = null;
+            setCopyState((current) =>
+              current?.traceId === traceId && current.status.kind === "copied"
+                ? null
+                : current,
+            );
+          }, COPIED_CONFIRMATION_MS);
+        },
+        (error: unknown) => {
+          if (activeCopyRef.current?.requestId !== requestId) {
+            releaseIfStillCopying();
+            return;
+          }
+          activeCopyRef.current = null;
+          if (isAbortError(error)) {
+            releaseIfStillCopying();
+            return;
+          }
+          const tooLarge = error instanceof TraceJsonClipboardTooLargeError;
+          capture("trace_detail:copy_json", {
+            traceContext,
+            isV4,
+            outcome: tooLarge ? "too_large" : "failed",
+          });
+          setCopyState({
+            traceId,
+            status: {
+              kind: "failed",
+              message: tooLarge
+                ? TRACE_JSON_COPY_TOO_LARGE_MESSAGE
+                : TRACE_JSON_COPY_FAILED_MESSAGE,
+            },
+          });
+        },
+      )
+      .catch(() => {
+        // The handlers above own the visible failure state.
+      });
   }, [capture, isV4, observations, trace, traceContext]);
 
   return {

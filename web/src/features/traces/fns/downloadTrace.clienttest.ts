@@ -253,6 +253,41 @@ describe("copy trace JSON", () => {
     expect(writeText).not.toHaveBeenCalled();
   });
 
+  it("rejects when the non-secure fallback cannot copy after the download", async () => {
+    vi.stubGlobal("ClipboardItem", undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response('{"id":"trace-1"}', { status: 200 })),
+    );
+    const execCommand = vi.fn(() => false);
+    const previousExecCommand = Object.getOwnPropertyDescriptor(
+      document,
+      "execCommand",
+    );
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: execCommand,
+    });
+
+    try {
+      await expect(
+        copyServerTraceJson({ traceId: "trace-1", projectId: "proj-1" }),
+      ).rejects.toThrow();
+      expect(execCommand).toHaveBeenCalled();
+      expect(writeText).not.toHaveBeenCalled();
+    } finally {
+      if (previousExecCommand) {
+        Object.defineProperty(document, "execCommand", previousExecCommand);
+      } else {
+        Reflect.deleteProperty(document, "execCommand");
+      }
+    }
+  });
+
   it("surfaces a clipboard denial after the plain-text fallback fails", async () => {
     vi.stubGlobal(
       "fetch",
