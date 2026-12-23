@@ -3,6 +3,7 @@
 import type { PostHogConfig, CaptureResult } from "posthog-js";
 import type { eventWithTime } from "posthog-js/dist/rrweb";
 import type * as nextAuthReactModule from "next-auth/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -24,16 +25,28 @@ import { SearchBarStoreProvider } from "@/src/features/search-bar/store/SearchBa
 import { createSearchBarStore } from "@/src/features/search-bar/store/searchBarStore";
 import { MediaReferenceTag } from "@/src/components/ui/media/MediaReferenceTag";
 import { classifyMediaValue } from "@/src/components/ui/media/mediaUtils";
+import { ConnectedOAuthConsent } from "@/src/features/oauth/components/ConnectedOAuthConsent";
 
-const { initMock, agentSentinel } = vi.hoisted(() => ({
+const { initMock, agentSentinel, sessionState } = vi.hoisted(() => ({
   initMock: vi.fn(),
   agentSentinel: "qx7f3c9a2e-replay-sentinel",
+  sessionState: {
+    value: { status: "unauthenticated", data: null } as {
+      status: string;
+      data: unknown;
+    },
+  },
 }));
 const mediaSentinel = "m4k8d2w7r1-replay-sentinel";
 
 vi.mock("next-auth/react", async (importOriginal) => ({
   ...(await importOriginal<typeof nextAuthReactModule>()),
-  useSession: () => ({ status: "unauthenticated", data: null }),
+  useSession: () => sessionState.value,
+}));
+
+vi.mock("next/router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/router")>()),
+  useRouter: () => ({ push: vi.fn(), query: {}, asPath: "/", pathname: "/" }),
 }));
 
 vi.mock("posthog-js", () => ({
@@ -89,6 +102,7 @@ describe("PostHog session replay privacy", () => {
     vi.resetModules();
     vi.unstubAllEnvs();
     initMock.mockReset();
+    sessionState.value = { status: "unauthenticated", data: null };
   });
 
   it("blocks observed search values outside the masked input", () => {
@@ -309,6 +323,73 @@ describe("PostHog session replay privacy", () => {
     const serialized = JSON.stringify(emitted);
     expect(serialized).not.toContain(mediaSentinel);
     expect(serialized).toContain("Public trace output");
+  });
+
+  it("keeps the OAuth consent page's client, user and organization names out of the emitted replay", async () => {
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_HOST", "https://eu.i.posthog.com");
+    vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "EU");
+    // jsdom lacks what the open select's popover measures with.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    if (!Element.prototype.scrollIntoView) {
+      Element.prototype.scrollIntoView = () => {};
+    }
+    const sentinel = (what: string) => `${what}-o4u7h2-replay-sentinel`;
+    sessionState.value = {
+      status: "authenticated",
+      data: {
+        user: {
+          email: `${sentinel("email")}@example.com`,
+          organizations: [
+            { id: "org-a", name: sentinel("org-a") },
+            { id: "org-b", name: sentinel("org-b") },
+          ],
+        },
+      },
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          clientName: sentinel("client"),
+          trust: "unverified",
+          local: false,
+          clientHost: `${sentinel("host")}.example`,
+          redirectTarget: `${sentinel("redirect")}.example`,
+          scopes: ["prompts:read"],
+        }),
+      ),
+    );
+    cleanup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ConnectedOAuthConsent uid="uid-1" />
+      </QueryClientProvider>,
+    );
+    // Pick an organization, then open the list again: the closed select shows
+    // the picked name and the open, portaled list shows every name.
+    const picker = await screen.findByRole("combobox", {
+      name: "Organization",
+    });
+    fireEvent.click(picker);
+    fireEvent.click(await screen.findByText(sentinel("org-a")));
+    fireEvent.click(picker);
+    await screen.findByText(sentinel("org-b"));
+
+    await import("@/src/pages/_app");
+    const config = initMock.mock.calls[0]![1] as Partial<PostHogConfig>;
+    const { recorded, emitted } = await recordEmittedReplay(config);
+    expect(JSON.stringify(recorded)).toContain("Permissions");
+    const serialized = JSON.stringify(emitted);
+    expect(serialized).not.toContain("o4u7h2-replay-sentinel");
+    expect(serialized).toContain("Permissions");
+    vi.unstubAllGlobals();
   });
 });
 
