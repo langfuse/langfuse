@@ -208,11 +208,31 @@ describe("Authenticator consolidated context cache", () => {
       resolver,
       new AuthenticatorCache(fakeRedis(), SALT),
     );
-    const result = await auth.authenticate({
+    const atMcp = {
       ...bearer(legacySecret),
       oauthResource: "https://langfuse.example/api/public/mcp",
-    });
-    expect(result.success).toBe(true);
+    };
+    expect((await auth.authenticate(atMcp)).success).toBe(true);
+
+    // A failed key lookup stays a server error the client can retry.
+    const keyStoreDown = new Authenticator(
+      new Verifier(
+        {
+          ...store(apiKey()),
+          findByFastHash: async () => ({
+            success: false,
+            error: new InternalServerError("db down"),
+          }),
+        } as unknown as ApiKeyRepository,
+        SALT,
+      ),
+      resolver,
+      new AuthenticatorCache(fakeRedis(), SALT),
+    );
+    const failed = await keyStoreDown.authenticate(atMcp);
+    expect(failed.success).toBe(false);
+    if (!failed.success)
+      expect(failed.error).toBeInstanceOf(InternalServerError);
   });
 
   it("does not let a Basic failure poison a public Bearer credential", async () => {
