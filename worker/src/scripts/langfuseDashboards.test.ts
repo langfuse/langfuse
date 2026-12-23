@@ -240,6 +240,15 @@ describe("langfuse template dashboards", () => {
         chartConfig: { type: "HORIZONTAL_BAR", show_value_labels: true },
       });
       expect(
+        projectedWidget({
+          ...definition,
+          config: {
+            ...definition.config,
+            display: { chartType: "LINE_TIME_SERIES", yScale: "log" },
+          },
+        }).chartConfig,
+      ).toMatchObject({ type: "LINE_TIME_SERIES", yScale: "log" });
+      expect(
         projectedWidget(
           widgetDefinitionSaveSchema.parse({
             schemaVersion: 1,

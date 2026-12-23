@@ -912,8 +912,9 @@ function validateServerName(rawName: string): string {
 }
 
 /**
- * A policy for `docs__*` also matches the tools of `Docs` and `docs_`. Pairs that
- * are already in the virtual server stay allowed so it remains editable.
+ * Policies ignore case, so they cannot tell `Docs` from `docs`, and `docs_` can
+ * produce the same `<source>__<tool>` names as `docs`. Pairs that are already in
+ * the virtual server stay allowed so it remains editable.
  */
 function assertNoNewOverlappingServerNames(
   servers: ReadonlyArray<{ id: string; name: string }>,

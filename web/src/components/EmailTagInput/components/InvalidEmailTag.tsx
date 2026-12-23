@@ -17,7 +17,7 @@ export function InvalidEmailTag({
   disabled,
 }: InvalidEmailTagProps) {
   return (
-    <TagShell status="error" corners="nested">
+    <TagShell status="error">
       <button
         type="button"
         aria-label={`Edit ${text}, not an email address`}

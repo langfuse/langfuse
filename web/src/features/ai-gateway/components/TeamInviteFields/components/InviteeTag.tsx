@@ -30,7 +30,6 @@ export function InviteeTag({
       secondaryText={NOT_NOTIFIED_REASON[kind]}
       icon={kind === "external" ? Mail : undefined}
       status={kind === "memberWithoutAccess" ? "warning" : "default"}
-      corners="nested"
       remove={remove}
     />
   );

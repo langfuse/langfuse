@@ -31,8 +31,6 @@ export type GatewayPatternsInputProps = {
   emptyMessage: string;
   /** True when empty patterns mean all items (API keys); false when `*` must be explicit (policies). */
   emptyRepresentsAll?: boolean;
-  /** See `toTypedGatewayPattern`. */
-  matchItemNameOnly?: boolean;
   nouns: GatewayPatternNouns;
   getSuggestions: (query: string) => GatewayPatternSuggestionOption[];
   loadingMessage?: string;
@@ -56,7 +54,6 @@ export function GatewayPatternsInput({
   placeholder,
   emptyMessage,
   emptyRepresentsAll = false,
-  matchItemNameOnly = false,
   nouns,
   getSuggestions,
   loadingMessage,
@@ -68,7 +65,10 @@ export function GatewayPatternsInput({
 }: GatewayPatternsInputProps) {
   const [query, setQuery] = useState("");
   const [editedPattern, setEditedPattern] = useState<string | null>(null);
-  const typedPatternOptions = { matchItemNameOnly, editedPattern };
+  const typedPatternOptions = {
+    matchItemNameOnly: nouns.matchItemNameOnly,
+    editedPattern,
+  };
   const isUnchangedEdit =
     editedPattern !== null && query.trim() === editedPattern;
 
@@ -256,7 +256,7 @@ function isSuggestionChecked(
 function addGatewayPatterns(
   patterns: readonly string[],
   draft: string,
-  options: { matchItemNameOnly: boolean; editedPattern: string | null },
+  options: Parameters<typeof toTypedGatewayPattern>[1],
 ): string[] {
   const seen = new Set(patterns.map((pattern) => pattern.toLowerCase()));
   const next = [...patterns];

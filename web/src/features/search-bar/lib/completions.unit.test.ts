@@ -22,6 +22,7 @@ import {
   EVENTS_FIELD_REGISTRY,
   fieldRegistryFromColumns,
 } from "./fields";
+import { planCommit } from "./commit";
 import { validateQuery } from "./validate";
 
 const OBSERVED: ObservedOptions = {
@@ -367,6 +368,86 @@ describe("planInputCompletions", () => {
     ).map((o) => o.label);
     expect(labels).toContain("*chat*"); // contains (the bare-value default)
     expect(labels).toContain("=chat"); // exact
+  });
+
+  it("rewrites a nullable field's null or empty value to -has: when that completion is picked", () => {
+    const observed = { ...OBSERVED, traceName: [{ value: "checkout" }] };
+    const emptyLabel = "is empty (-has:traceName)";
+    for (const typed of ["null", "empty", "NULL"]) {
+      const input = `traceName:${typed}`;
+      const planned = plan(input, input.length, { observed });
+      const option = flattenOptions(planned).find(
+        (item) => item.kind === "pattern" && item.label === emptyLabel,
+      );
+      expect(option, typed).toMatchObject({
+        kind: "pattern",
+        insert: "-has:traceName",
+      });
+      if (!option || option.kind !== "pattern" || planned === null) continue;
+      expect(applyPick(option, input, planned).next, typed).toBe(
+        "-has:traceName ",
+      );
+    }
+
+    const opened = plan("traceName:", "traceName:".length, { observed });
+    expect(
+      flattenOptions(opened).some(
+        (item) => item.kind === "pattern" && item.label === emptyLabel,
+      ),
+    ).toBe(true);
+
+    const prefix = plan("traceName:emp", "traceName:emp".length, {
+      observed: { ...observed, traceName: [{ value: "employee-signup" }] },
+    });
+    const prefixLabels = flattenOptions(prefix).map((item) => item.label);
+    expect(prefixLabels[0]).toBe("employee-signup");
+    expect(prefixLabels.indexOf(emptyLabel)).toBeGreaterThan(0);
+
+    const negated = plan("-traceName:null", "-traceName:null".length, {
+      observed,
+    });
+    const present = flattenOptions(negated).find(
+      (item) => item.kind === "pattern" && item.label.startsWith("is set"),
+    );
+    expect(present).toMatchObject({ kind: "pattern", insert: "has:traceName" });
+    if (present && present.kind === "pattern" && negated) {
+      expect(applyPick(present, "-traceName:null", negated).next).toBe(
+        "has:traceName ",
+      );
+    }
+
+    const pending = plan("userId:nul", "userId:nul".length, {
+      observed: OBSERVED,
+    });
+    expect(pending?.loading).toBe(true);
+    expect(pending?.requestColumns).toEqual(["userId"]);
+    expect(
+      flattenOptions(pending).some(
+        (item) =>
+          item.kind === "pattern" && item.label === "is empty (-has:userId)",
+      ),
+    ).toBe(true);
+
+    const level = plan("level:null", "level:null".length);
+    expect(
+      flattenOptions(level).some(
+        (item) => item.kind === "pattern" && item.label.startsWith("is empty"),
+      ),
+    ).toBe(false);
+
+    // Picking the completion rewrites the token. Leaving it and committing
+    // keeps the literal string "null".
+    const committed = planCommit("traceName:null");
+    expect(committed.status).toBe("committed");
+    if (committed.status !== "committed") return;
+    expect(committed.filters).toEqual([
+      expect.objectContaining({
+        column: "traceName",
+        type: "stringOptions",
+        operator: "any of",
+        value: ["null"],
+      }),
+    ]);
   });
 
   it("keeps a whitespace-only value an unarmed plain list (space inside empty quotes)", () => {
@@ -1077,8 +1158,8 @@ describe("planInputCompletions", () => {
       expect(present?.requestColumns).toBeUndefined();
       expect(flattenOptions(present).map((o) => o.label)).toContain("u-1");
 
-      // Loaded-but-empty ([] present) is NOT loading — it offers no values (a
-      // bare `userId:` with no matches yields no popover at all).
+      // Loaded-but-empty ([] present) is NOT loading. A nullable field still
+      // offers the empty check in that list.
       const empty = plan("userId:", 7, {
         observed: { ...OBSERVED, userId: [] },
       });
