@@ -135,7 +135,7 @@ function ServiceAccountApiKeysEmptyState({
     return (
       <ApiKeysEmptyState
         title="No matching API keys"
-        description="No service account api keys match the current search or filters."
+        description="No service account API keys match the current search or filters."
       />
     );
   }

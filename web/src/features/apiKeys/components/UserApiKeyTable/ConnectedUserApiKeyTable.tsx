@@ -126,7 +126,7 @@ function UserApiKeysEmptyState({ isFiltered }: { isFiltered: boolean }) {
     return (
       <ApiKeysEmptyState
         title="No matching API keys"
-        description="No user api keys match the current search or filters."
+        description="No user API keys match the current search or filters."
       />
     );
   }
