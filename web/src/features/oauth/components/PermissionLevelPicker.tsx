@@ -9,18 +9,16 @@ const STEPS: Record<string, number> = {
   ArrowUp: -1,
 };
 
-type Option<T extends string> = { value: T; label: string; disabled?: boolean };
-
 type PermissionLevelPickerProps<T extends string> = {
   label: string;
-  options: Option<T>[];
+  options: { value: T; label: string }[];
   /** null when no option matches, like a "set all" control over mixed picks. */
   value: T | null;
   onValueChange: (value: T) => void;
-  disabled?: boolean;
+  disabled: boolean;
 };
 
-/** PermissionLevelPicker is a compact segmented radio group, e.g. No access / Read / Write. */
+/** PermissionLevelPicker is a compact segmented radio group, e.g. None / Read / Write. */
 export function PermissionLevelPicker<T extends string>({
   label,
   options,
@@ -31,20 +29,14 @@ export function PermissionLevelPicker<T extends string>({
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const selectedIndex = options.findIndex((o) => o.value === value);
 
+  // Arrow keys move to the next option, wrapping around, and pick it.
   const onKeyDown = (event: KeyboardEvent, index: number) => {
-    const step = STEPS[event.key] ?? 0;
-    if (step === 0) return;
+    const step = STEPS[event.key];
+    if (step === undefined) return;
     event.preventDefault();
-    // Move to the next enabled option, wrapping around.
-    for (let offset = 1; offset < options.length; offset++) {
-      const next = (index + step * offset + options.length) % options.length;
-      const option = options[next];
-      if (option && !option.disabled) {
-        onValueChange(option.value);
-        refs.current[next]?.focus();
-        return;
-      }
-    }
+    const next = (index + step + options.length) % options.length;
+    onValueChange(options[next]!.value);
+    refs.current[next]?.focus();
   };
 
   return (
@@ -66,7 +58,7 @@ export function PermissionLevelPicker<T extends string>({
             role="radio"
             aria-checked={checked}
             tabIndex={focusable ? 0 : -1}
-            disabled={disabled || option.disabled}
+            disabled={disabled}
             onClick={() => onValueChange(option.value)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
