@@ -530,6 +530,7 @@ describe("OAuth authorization server", () => {
         prisma,
       });
 
+    it("lists one connection per application and organization, with its sign-ins and what they may do", async () => {
       const { orgId, projectId, user } = await newMember();
       const client = documentClient();
       // Signing in again, say from another machine, adds a sign-in, not a row.
