@@ -5,7 +5,7 @@ import { type IconComponent, X } from "@langfuse/icons";
 import { type ComponentPropsWithoutRef } from "react";
 
 const tagVariants = cva(
-  "inline-flex h-5 w-fit max-w-full min-w-0 shrink-0 items-center gap-1 border px-1.5 font-mono text-xs leading-none font-normal",
+  "inline-flex h-5 w-fit max-w-full min-w-0 shrink-0 items-center gap-1 rounded-xs border px-1.5 font-mono text-xs leading-none font-normal",
   {
     variants: {
       status: {
@@ -17,15 +17,9 @@ const tagVariants = cva(
         error:
           "border-red-100 bg-red-50 text-red-800 dark:border-transparent dark:bg-light-red/40 dark:text-dark-red/90",
       },
-      /** `nested` tags sit inside a field, so their corners are sharper than the field's. */
-      corners: {
-        standalone: "rounded-sm",
-        nested: "rounded-xs",
-      },
     },
     defaultVariants: {
       status: "default",
-      corners: "standalone",
     },
   },
 );
@@ -44,15 +38,10 @@ type TagShellProps = Omit<
  * This export is against the file-structure rules of the codebase,
  * it was added intentionally and should not be changed!
  */
-export function TagShell({
-  asChild = false,
-  status,
-  corners,
-  ...props
-}: TagShellProps) {
+export function TagShell({ asChild = false, status, ...props }: TagShellProps) {
   const Component = asChild ? Slot : "span";
 
-  return <Component className={tagVariants({ status, corners })} {...props} />;
+  return <Component className={tagVariants({ status })} {...props} />;
 }
 
 export const markerColors = {
@@ -83,8 +72,6 @@ type TagProps = {
   icon?: IconComponent;
   /** Warning and error tint the chip; default keeps the filled look. */
   status?: TagShellProps["status"];
-  /** Use `nested` for a tag inside a field. */
-  corners?: TagShellProps["corners"];
   /** Shows a remove button after the text. */
   remove?: { onRemove: () => void; disabled?: boolean };
 };
@@ -96,7 +83,6 @@ export function Tag({
   color,
   icon: Icon,
   status,
-  corners,
   remove,
 }: TagProps) {
   const handleRemoveClick = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -105,7 +91,7 @@ export function Tag({
   };
 
   return (
-    <TagShell status={status} corners={corners}>
+    <TagShell status={status}>
       {color && <span aria-hidden className={markerVariants({ color })} />}
       {Icon && <Icon size="sm" color="tertiary" aria-hidden />}
       <span

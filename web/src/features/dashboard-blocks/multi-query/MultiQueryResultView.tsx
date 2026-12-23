@@ -55,11 +55,13 @@ export function MultiQueryResultView({
   runtime,
   sync,
   asTable = false,
+  yScale,
 }: {
   config: MultiQueryTab;
   runtime: MultiQueryRuntime;
   sync?: ChartProps["sync"];
   asTable?: boolean;
+  yScale?: "linear" | "symlog";
 }) {
   const hidden = runtime.hiddenSeries;
   const [page, setPage] = useState({ pageIndex: 0, pageSize: 50 });
@@ -309,6 +311,7 @@ export function MultiQueryResultView({
             values={heldChart?.values ?? visibleValues}
             bucketTimes={heldChart?.bucketTimes ?? result.bucketTimes}
             sync={sync}
+            yScale={yScale}
           />
         )}
       </div>
@@ -346,6 +349,7 @@ function MultiQueryUnitChart({
   values,
   bucketTimes,
   sync,
+  yScale,
 }: {
   config: MultiQueryTab;
   unit: string | undefined;
@@ -353,6 +357,7 @@ function MultiQueryUnitChart({
   values: MultiQueryValue[];
   bucketTimes: string[];
   sync?: ChartProps["sync"];
+  yScale?: "linear" | "symlog";
 }) {
   const ids = new Set(series.map((series) => series.id));
   const rows = values.filter((row) => ids.has(row.seriesId));
@@ -372,6 +377,7 @@ function MultiQueryUnitChart({
   const prepared = usePreparedWidgetChart({
     sync,
     chartType: config.display.chartType,
+    yScale,
     active:
       config.display.chartType !== "HISTOGRAM" &&
       config.display.chartType !== "NUMBER",

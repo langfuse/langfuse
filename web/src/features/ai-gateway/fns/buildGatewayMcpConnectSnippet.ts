@@ -96,7 +96,7 @@ export function buildGatewayMcpConnectSnippet({
           `url = "${endpointUrl}"`,
           'bearer_token_env_var = "LANGFUSE_GATEWAY_KEY"',
         ].join("\n"),
-        note: "Export LANGFUSE_GATEWAY_KEY in your shell before starting Codex.",
+        note: "Add LANGFUSE_GATEWAY_KEY=<your-gateway-key> to ~/.codex/.env. If Codex was already running, run codex app-server daemon restart.",
       };
 
     case "opencode":

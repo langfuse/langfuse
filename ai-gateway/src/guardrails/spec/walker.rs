@@ -3,7 +3,7 @@
 //! [`validate`] runs first on responses and rejects what the provider and client
 //! could read differently, such as duplicated keys, anywhere in the value.
 
-use std::{borrow::Cow, fmt, ops::Range};
+use std::{borrow::Cow, collections::HashSet, fmt, ops::Range};
 
 use serde::de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
@@ -35,6 +35,7 @@ pub(in crate::guardrails) fn read(
         budget,
         index: Vec::new(),
         entries: Vec::new(),
+        fixed: HashSet::new(),
         signed: false,
     }
     .read_node(node, json)
@@ -57,6 +58,7 @@ pub(in crate::guardrails) fn read_leaves(
         budget: &mut budget,
         index: Vec::new(),
         entries: Vec::new(),
+        fixed: HashSet::new(),
         signed: false,
     }
     .read_node(node, raw)
@@ -78,6 +80,8 @@ struct Walker<'c, 'a> {
     index: Vec<u64>,
     /// Members of the objects being read, innermost last.
     entries: Vec<(Cow<'a, str>, &'a str)>,
+    /// The object keys and numbers read so far.
+    fixed: HashSet<Cow<'a, str>>,
     /// Whether the object being read carries a non-empty signature.
     signed: bool,
 }
@@ -213,6 +217,7 @@ impl<'a> Walker<'_, 'a> {
             Shape::Parts { strict } if !raw.starts_with(['"', '[']) => mismatch(strict),
             Shape::Parts { .. } => self.read_parts(emit, raw, 0),
             Shape::Strings => self.read_strings(emit, raw, 0),
+            Shape::Everything => self.read_everything(emit, raw, 0),
         }
     }
 
@@ -302,6 +307,44 @@ impl<'a> Walker<'_, 'a> {
         }
     }
 
+    /// Every string, number and object key below `raw`.
+    fn read_everything(
+        &mut self,
+        emit: Emit,
+        raw: &'a str,
+        depth: usize,
+    ) -> Result<(), Unreadable> {
+        if depth > MAX_TEXT_DEPTH {
+            return Err(Unreadable);
+        }
+        match raw.as_bytes().first() {
+            Some(b'"') => self.read_string(emit, raw),
+            Some(b'[') => self.read_items(raw, |walker, _, item| {
+                walker.read_everything(emit, item, depth + 1)
+            }),
+            Some(b'{') => self.read_object(
+                raw,
+                |_| true,
+                |walker, start| {
+                    for at in start..walker.entries.len() {
+                        let Some((key, value)) = walker.entries.get_mut(at) else {
+                            break;
+                        };
+                        let (key, value) = (std::mem::take(key), *value);
+                        walker.emit_fixed(key)?;
+                        walker.read_everything(emit, value, depth + 1)?;
+                    }
+                    Ok(())
+                },
+            ),
+            Some(b'-' | b'0'..=b'9') => {
+                let integer = raw.split(['.', 'e', 'E']).next().unwrap_or(raw);
+                self.emit_fixed(Cow::Borrowed(integer))
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn read_items(
         &mut self,
         raw: &'a str,
@@ -313,6 +356,22 @@ impl<'a> Walker<'_, 'a> {
             position += 1;
             read
         })
+    }
+
+    /// Text that cannot be rewritten. Repeated ones, such as the keys of table rows,
+    /// are kept once.
+    fn emit_fixed(&mut self, text: Cow<'a, str>) -> Result<(), Unreadable> {
+        // Request members have no blocks to mark as read-only.
+        let Out::Blocks(collector) = &mut self.out else {
+            return Err(Unreadable);
+        };
+        if self.fixed.contains(&text) {
+            return Ok(());
+        }
+        collector.push_fixed(&text);
+        let before = self.fixed.capacity();
+        self.fixed.insert(text);
+        self.charge((self.fixed.capacity() - before) * size_of::<Cow<'_, str>>())
     }
 
     fn emit(&mut self, emit: Emit, raw: &str, span: Range<usize>, text: &str) {

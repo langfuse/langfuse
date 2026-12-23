@@ -127,14 +127,28 @@ impl StreamObserver for McpSseObserver {
     }
 }
 
+pub(super) fn upstream_sse_chunks(
+    upstream: reqwest::Response,
+) -> impl Stream<Item = Result<Bytes, ProviderError>> + Send + Unpin + 'static {
+    upstream.bytes_stream().map(|chunk| {
+        chunk.map_err(|error| {
+            if error.is_timeout() {
+                ProviderError::Timeout
+            } else {
+                ProviderError::Transport
+            }
+        })
+    })
+}
+
 pub(super) fn relay_sse_response(
     inference: &InferenceService,
-    upstream: reqwest::Response,
+    status: StatusCode,
+    upstream_chunks: impl Stream<Item = Result<Bytes, ProviderError>> + Send + Unpin + 'static,
     reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
     config: SseRelayConfig,
 ) -> Response {
-    let status = upstream.status();
     let remaining = config
         .max_execution_time
         .saturating_sub(telemetry_session.started().elapsed());
@@ -148,16 +162,6 @@ pub(super) fn relay_sse_response(
         telemetry_session,
         source: config.source,
     };
-
-    let upstream_chunks = upstream.bytes_stream().map(|chunk| {
-        chunk.map_err(|error| {
-            if error.is_timeout() {
-                ProviderError::Timeout
-            } else {
-                ProviderError::Transport
-            }
-        })
-    });
 
     let body = if status.is_success() && observer.source.is_translation_required() {
         let translated = translate_sse_stream_to_modern(
@@ -202,7 +206,7 @@ pub(super) fn relay_sse_response(
     response
 }
 
-struct CompletedSseEvent {
+pub(super) struct CompletedSseEvent {
     raw: Vec<u8>,
     terminated: bool,
     reservation: MemoryReservation,
@@ -216,7 +220,7 @@ impl AsRef<[u8]> for CompletedSseEvent {
 
 struct ModernizeStreamState<S> {
     upstream: S,
-    modernizer: SseLegacyModernizer,
+    modernizer: SseEventFramer,
     cpu: CpuWork,
     pending: VecDeque<CompletedSseEvent>,
     eof: bool,
@@ -263,7 +267,7 @@ where
 {
     let initial = ModernizeStreamState {
         upstream,
-        modernizer: SseLegacyModernizer::new(budget),
+        modernizer: SseEventFramer::new(budget),
         cpu,
         pending: VecDeque::new(),
         eof: false,
@@ -289,7 +293,7 @@ where
 
 /// Single-buffer SSE event framer with immediate `\r` / `\n` dispatch (matching
 /// WHATWG `EventSource` and `capture/sse.rs`) and per-event memory admission.
-struct SseLegacyModernizer {
+pub(super) struct SseEventFramer {
     budget: Arc<Semaphore>,
     event_reservation: Option<MemoryReservation>,
     bom: BomStripper,
@@ -298,8 +302,8 @@ struct SseLegacyModernizer {
     skip_lf: bool,
 }
 
-impl SseLegacyModernizer {
-    fn new(budget: Arc<Semaphore>) -> Self {
+impl SseEventFramer {
+    pub(super) fn new(budget: Arc<Semaphore>) -> Self {
         Self {
             budget,
             event_reservation: None,
@@ -362,7 +366,12 @@ impl SseLegacyModernizer {
         Ok(())
     }
 
-    fn push(
+    /// The bytes of the event that has not ended yet.
+    pub(super) fn unfinished(&self) -> &[u8] {
+        &self.event_raw
+    }
+
+    pub(super) fn push(
         &mut self,
         chunk: &[u8],
         out: &mut VecDeque<CompletedSseEvent>,
@@ -422,7 +431,10 @@ impl SseLegacyModernizer {
         Ok(())
     }
 
-    fn finish(&mut self, out: &mut VecDeque<CompletedSseEvent>) -> Result<(), ProviderError> {
+    pub(super) fn finish(
+        &mut self,
+        out: &mut VecDeque<CompletedSseEvent>,
+    ) -> Result<(), ProviderError> {
         let partial_bom = self.bom.flush_partial();
         if !partial_bom.is_empty() {
             self.push_bytes(partial_bom, out)?;
@@ -493,9 +505,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sse_legacy_modernizer_handles_multiline_bom_bare_cr_and_memory_budget() {
+    fn sse_event_framer_handles_multiline_bom_bare_cr_and_memory_budget() {
         let budget = Arc::new(Semaphore::new(64 * 1024));
-        let mut modernizer = SseLegacyModernizer::new(Arc::clone(&budget));
+        let mut modernizer = SseEventFramer::new(Arc::clone(&budget));
         let mut pending = VecDeque::new();
 
         // Stream-start BOM + notification passes through intact.
@@ -539,7 +551,7 @@ mod tests {
 
         // Tight memory budget rejects events that exceed available permits.
         let tiny_budget = Arc::new(Semaphore::new(16));
-        let mut constrained = SseLegacyModernizer::new(tiny_budget);
+        let mut constrained = SseEventFramer::new(tiny_budget);
         let mut tiny_out = VecDeque::new();
         assert!(matches!(
             constrained.push(
