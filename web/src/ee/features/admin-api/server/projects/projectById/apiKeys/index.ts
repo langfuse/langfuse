@@ -68,13 +68,6 @@ export async function handleCreateApiKey(
 
   const { name, expiresAt, role, publicKey, secretKey } = validationResult.data;
 
-  if (Boolean(publicKey) !== Boolean(secretKey)) {
-    return res.status(400).json({
-      message:
-        "Both publicKey and secretKey must be provided together when specifying predefined keys",
-    });
-  }
-
   try {
     const apiKeyMeta = await createApiKey({
       ctx,

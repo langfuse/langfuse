@@ -24,12 +24,17 @@ export const organizationApiKeyCreationSchema = withNoteAlias(
 );
 
 export const projectApiKeyCreationSchema = withNoteAlias(
-  z.object({
-    ...apiKeyCreationFields,
-    role: apiKeyCreationRoleSchema("project"),
-    publicKey: z.string().optional(),
-    secretKey: z.string().optional(),
-  }),
+  z
+    .object({
+      ...apiKeyCreationFields,
+      role: apiKeyCreationRoleSchema("project"),
+      publicKey: z.string().optional(),
+      secretKey: z.string().optional(),
+    })
+    .refine((input) => Boolean(input.publicKey) === Boolean(input.secretKey), {
+      message:
+        "Both publicKey and secretKey must be provided together when specifying predefined keys",
+    }),
 );
 
 /** withNoteAlias rejects a body with both name and its deprecated note alias, then folds note into name. */

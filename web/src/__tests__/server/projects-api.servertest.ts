@@ -1518,7 +1518,7 @@ describe("Projects API", () => {
       );
 
       expect(result.status).toBe(400);
-      expect(result.body.message).toContain(
+      expect(JSON.stringify(result.body)).toContain(
         "Both publicKey and secretKey must be provided together",
       );
     });
@@ -1538,7 +1538,7 @@ describe("Projects API", () => {
       );
 
       expect(result.status).toBe(400);
-      expect(result.body.message).toContain(
+      expect(JSON.stringify(result.body)).toContain(
         "Both publicKey and secretKey must be provided together",
       );
     });
