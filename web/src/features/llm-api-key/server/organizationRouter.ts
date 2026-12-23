@@ -31,6 +31,20 @@ const requireAccess = (params: {
   });
 
 export const organizationLlmApiKeyRouter = createTRPCRouter({
+  discoveredModels: protectedOrganizationProcedure
+    .input(z.object({ orgId: z.string(), id: z.string() }))
+    .query(async ({ input, ctx }) => {
+      requireAccess({
+        session: ctx.session,
+        orgId: input.orgId,
+        scope: "organizationLlmApiKeys:read",
+      });
+      return new LlmConnectionService().discoverModels({
+        owner: { type: "organization", organizationId: input.orgId },
+        id: input.id,
+      });
+    }),
+
   all: protectedOrganizationProcedure
     .input(
       z.object({

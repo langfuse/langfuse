@@ -792,6 +792,53 @@ describe("llmApiKey.all RPC", () => {
     }
   });
 
+  it("lists the models a saved connection's endpoint offers with its stored key and headers", async () => {
+    const connection = await prisma.llmApiKeys.create({
+      data: {
+        projectId,
+        provider: `discovery-${randomUUID()}`,
+        adapter: LLMAdapter.OpenAI,
+        secretKey: encrypt("sk-gateway"),
+        displaySecretKey: "...eway",
+        baseURL: "https://example.com/gateway/v1",
+        extraHeaders: encrypt(JSON.stringify({ "x-team": "evals" })),
+        extraHeaderKeys: ["x-team"],
+      },
+    });
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          object: "list",
+          data: [
+            { id: "text-embedding-3-small", object: "model" },
+            { id: "gpt-6.3-astra", object: "model" },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const result = await caller.llmApiKey.discoveredModels({
+        projectId,
+        id: connection.id,
+      });
+
+      expect(result).toEqual({
+        status: "success",
+        models: ["gpt-6.3-astra", "text-embedding-3-small"],
+      });
+      const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+      expect(String(url)).toBe("https://example.com/gateway/v1/models");
+      const headers = new Headers(init.headers);
+      expect(headers.get("authorization")).toBe("Bearer sk-gateway");
+      expect(headers.get("x-team")).toBe("evals");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("retries with a default model an Anthropic-compatible gateway lists", async () => {
     mockGenerateLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
     const fetchMock = vi.fn().mockResolvedValueOnce(
