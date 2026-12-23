@@ -74,9 +74,10 @@ export type MultiQueryLoadingProgress =
 
 /**
  * ClickHouse progress for a chart that is still loading. The fraction is the
- * mean of each streaming query's monotonic percent, including a query that
- * already finished, so a revised row estimate or a completed query cannot
- * rewind the bar. A one-shot fetch keeps the spinner.
+ * mean of each streaming query's monotonic percent. A query that already
+ * finished stays in that mean, and a failed query stays at the percent it
+ * reported (zero when it reported none), so the bar neither rewinds nor
+ * counts a failure as complete. A one-shot fetch keeps the spinner.
  */
 export function multiQueryLoadingProgress(
   plan: MultiQueryPlan,
@@ -102,7 +103,8 @@ export function multiQueryLoadingProgress(
   );
   const fraction =
     streaming.reduce((sum, result) => {
-      const percent = result.progress?.percent ?? 1;
+      const reported = result.progress?.percent;
+      const percent = reported ?? (result.isError || result.isPending ? 0 : 1);
       return sum + Math.min(1, Math.max(0, percent));
     }, 0) / streaming.length;
   return {
