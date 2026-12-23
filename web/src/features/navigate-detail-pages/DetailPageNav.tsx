@@ -8,13 +8,39 @@ import {
 } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
-import { detailPageNavigation } from "@/src/features/navigate-detail-pages/fns/detailPageNavigation";
 import { cn } from "@/src/utils/tailwind";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from "@langfuse/icons";
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const SHORTCUT_PULSE_MS = 160;
+
+function pathnameOf(path: string): string | undefined {
+  try {
+    const pathname = new URL(path, "http://langfuse.local").pathname;
+    return pathname.length > 1 && pathname.endsWith("/")
+      ? pathname.slice(0, -1)
+      : pathname;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A peek change only swaps the query. That skips the pages router's
+ * `/_next/data` fetch, which is what a row click already does. A new
+ * pathname is a full navigation and scrolls to the top.
+ */
+function navigationOptions(currentAsPath: string, href: string) {
+  const currentPath = pathnameOf(currentAsPath);
+  const nextPath = pathnameOf(href);
+  const samePage =
+    currentPath !== undefined &&
+    nextPath !== undefined &&
+    currentPath === nextPath;
+
+  return { shallow: samePage, scroll: !samePage };
+}
 
 type ShortcutPulse = "previous" | "next" | null;
 
@@ -126,17 +152,11 @@ export const DetailPageNav = (props: {
         return;
       }
 
-      const navigation = detailPageNavigation(
-        router.asPath,
-        path({
-          id: encodeURIComponent(entry.id),
-          params: entry.params,
-        }),
-      );
-      router.push(navigation.href, undefined, {
-        shallow: navigation.shallow,
-        scroll: navigation.scroll,
+      const href = path({
+        id: encodeURIComponent(entry.id),
+        params: entry.params,
       });
+      router.push(href, undefined, navigationOptions(router.asPath, href));
     },
     [onNavigate, path, router, capture, listKey, isV4],
   );
