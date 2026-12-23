@@ -108,6 +108,8 @@ export function TopicGroupTopicsTable({
   topics,
   groupOf,
   showGroup,
+  selectedTopicId,
+  onSelectTopic,
 }: {
   /** Names the table for assistive technology. */
   label: string;
@@ -115,6 +117,8 @@ export function TopicGroupTopicsTable({
   groupOf: (topicId: string) => { name: string } | undefined;
   /** A list across groups names each topic's group in its own column. */
   showGroup: boolean;
+  selectedTopicId: string | null;
+  onSelectTopic: (topicId: string) => void;
 }) {
   const [picked, setSort] = useState(DEFAULT_SORT);
   // A sort by group has no header to show it once the group column is gone.
@@ -164,9 +168,18 @@ export function TopicGroupTopicsTable({
         </thead>
         <tbody>
           {rows.map(({ topic, groupName }) => (
-            <tr key={topic.id}>
+            <tr
+              key={topic.id}
+              data-state={topic.id === selectedTopicId ? "selected" : undefined}
+              onClick={() => onSelectTopic(topic.id)}
+              className="hover:bg-accent data-[state=selected]:bg-muted cursor-pointer transition-colors"
+            >
               <td className={CELL}>
-                <span className="flex min-h-7 min-w-0 items-start gap-2 py-1">
+                <button
+                  type="button"
+                  aria-pressed={topic.id === selectedTopicId}
+                  className="focus-visible:ring-ring flex min-h-7 max-w-full min-w-0 items-start gap-2 rounded-xs py-1 text-left focus-visible:ring-2 focus-visible:outline-hidden"
+                >
                   <span
                     aria-hidden
                     className="mt-1.25 size-2.5 shrink-0 rounded-xs"
@@ -179,7 +192,7 @@ export function TopicGroupTopicsTable({
                   >
                     {topic.name}
                   </span>
-                </span>
+                </button>
               </td>
               {showGroup && (
                 <td
