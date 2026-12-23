@@ -202,7 +202,7 @@ function toResource(
       name: apiKey.project.name,
     };
   }
-  return { type: "organization", name: orgName };
+  return { type: "organization", name: `${orgName} (all projects)` };
 }
 
 /** toCreator names the user or admin API key that created a listed key */

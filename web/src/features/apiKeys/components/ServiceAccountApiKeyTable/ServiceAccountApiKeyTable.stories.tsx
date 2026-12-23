@@ -10,7 +10,7 @@ const organizationKey = {
   id: "key-1",
   name: "Terraform",
   role: "LEGACY_ORGANIZATION_API_KEY" as const,
-  resource: { type: "organization" as const, name: "Acme" },
+  resource: { type: "organization" as const, name: "Acme (all projects)" },
   expiresAt: null,
   createdAt: new Date("2026-06-02"),
   createdBy: {
