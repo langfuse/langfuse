@@ -10,6 +10,9 @@ use crate::{
 };
 
 pub(super) const USER_ID_ATTRIBUTE: &str = "user.id";
+/// Keeps a span with a turn parent ID visible in root filters, because the turn's main
+/// generations may not go through the gateway.
+pub(super) const IS_APP_ROOT_ATTRIBUTE: &str = "langfuse.internal.is_app_root";
 const GATEWAY_COST_SOURCE_METADATA_KEY: &str = "langfuse.gateway.cost.source";
 const GATEWAY_COST_SOURCE_CALCULATED: &str = "calculated";
 const GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY: &str = "langfuse.gateway.spend.uncharged_reason";
@@ -75,6 +78,9 @@ pub(super) fn span(facts: InferenceFacts, context: &GenerationContext) -> Value 
             "langfuse.observation.completion_start_time",
             completion_start.to_rfc3339_opts(SecondsFormat::Millis, true),
         ));
+    }
+    if context.is_subagent && context.turn_parent_id.is_some() {
+        attributes.push(attribute(IS_APP_ROOT_ATTRIBUTE, "true"));
     }
     attributes.push(attribute("langfuse.observation.level", level));
     if let Some(message) = message {
@@ -1064,7 +1070,7 @@ mod tests {
     }
 
     #[test]
-    fn subagents_join_the_turn_trace_without_becoming_a_trace_root() {
+    fn subagents_join_the_turn_trace_without_setting_its_input_and_output() {
         let request = |headers: &[(&'static str, &'static str)]| {
             let mut map = axum::http::HeaderMap::new();
             for (name, value) in headers {
@@ -1083,6 +1089,7 @@ mod tests {
         assert_eq!(subagent["traceId"], main["traceId"]);
         assert!(main.get("parentSpanId").is_none());
         assert!(subagent["parentSpanId"].is_string());
+        assert_eq!(attributes(&subagent)[IS_APP_ROOT_ATTRIBUTE], "true");
         assert_eq!(attributes(&subagent)["user.id"], "checkout-agent");
 
         // Without a prompt ID the subagent request is alone in its trace.

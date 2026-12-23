@@ -716,7 +716,7 @@ each Claude Code request starts its own trace.
 
 A subagent's generations join the turn's trace with a `parentSpanId` that matches no span.
 They show up at the top level of the trace, but only the main agent's requests set the
-trace's input and output.
+trace's input and output. `langfuse.internal.is_app_root` keeps them visible in root filters.
 
 Original identifiers remain searchable in generation metadata under `agent.*`.
 This includes `agent.name`, `agent.project_id`, `agent.session_id`,
@@ -728,8 +728,7 @@ and `root_turn_id`, so its generations join the main turn's trace and session.
 Codex also sends the snapshot in `params._meta["x-codex-turn-metadata"]` of MCP requests,
 so its tool calls join the trace of the turn that made them. That copy has no
 `root_turn_id`: a subagent's tool calls join the session but keep a separate trace.
-MCP calls also get a `parentSpanId` that matches no span, so they don't set the trace's
-input and output. `langfuse.internal.is_app_root` keeps them visible in root filters.
+MCP calls get the same `parentSpanId` and `is_app_root` as subagent generations.
 
 Codex sends its turn snapshot canonically in the request body as
 `client_metadata["x-codex-turn-metadata"]`; the `x-codex-turn-metadata` header and the

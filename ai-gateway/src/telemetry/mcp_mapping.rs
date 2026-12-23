@@ -4,8 +4,8 @@ use serde_json::{Map, Value, json, value::RawValue};
 use super::{
     context::GenerationContext,
     mapping::{
-        USER_ID_ATTRIBUTE, attribute, guardrail_match_message, guardrail_metadata_from_values,
-        reserved_metadata,
+        IS_APP_ROOT_ATTRIBUTE, USER_ID_ATTRIBUTE, attribute, guardrail_match_message,
+        guardrail_metadata_from_values, reserved_metadata,
     },
 };
 use crate::{
@@ -13,8 +13,6 @@ use crate::{
     observability::ErrorOrigin,
     resolution::{GatewayAttribution, IngestionMode, MetadataValue},
 };
-
-const IS_APP_ROOT_ATTRIBUTE: &str = "langfuse.internal.is_app_root";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum McpObservationKind {
@@ -144,7 +142,6 @@ pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Valu
             attributes.push(attribute("langfuse.observation.output", output.to_string()));
         }
     }
-    // The turn's generations may not go through the gateway, so the call stays a root for filters.
     let turn_parent_id = context.turn_parent_id.as_ref();
     if turn_parent_id.is_some() {
         attributes.push(attribute(IS_APP_ROOT_ATTRIBUTE, "true"));
