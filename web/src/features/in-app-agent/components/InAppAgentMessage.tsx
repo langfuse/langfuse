@@ -1,5 +1,7 @@
 /* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger, react/no-unstable-nested-components, @typescript-eslint/no-use-before-define */
 "use client";
+import { parseInAppAgentTaskNotification } from "@langfuse/shared/in-app-agent";
+import { InAppAgentTaskNotificationCard } from "./InAppAgentTaskNotificationCard";
 import {
   ArrowRight,
   Ban,
@@ -277,6 +279,11 @@ export function InAppAgentMessage({
   }
 
   if (content.type === "text") {
+    const taskNotification =
+      role === "user" ? parseInAppAgentTaskNotification(content.text) : null;
+    if (taskNotification) {
+      return <InAppAgentTaskNotificationCard notification={taskNotification} />;
+    }
     if (role === "user") {
       return (
         <MessageCard role={role} content={content} isCompact={isCompact} />

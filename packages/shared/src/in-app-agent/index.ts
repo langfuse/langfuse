@@ -4,6 +4,7 @@
 export * from "./schema";
 export * from "./approvalEvents";
 export * from "./queuedMessageEvents";
+export * from "./taskNotifications";
 export * from "./toolPolicies";
 export * from "./batch";
 export * from "./constants";

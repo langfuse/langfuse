@@ -26,7 +26,10 @@ import {
   type AgUiContext,
   type InAppAgentApprovalMode,
   type InAppAgentToolInputs,
+  type InAppAgentBackgroundTask,
+  IN_APP_AGENT_TASK_STATUSES,
 } from "@langfuse/shared/in-app-agent";
+import { z } from "zod";
 import {
   getInAppAgentApprovalMode,
   getInAppAgentPrefixedToolName,
@@ -61,6 +64,8 @@ import { assertInAppAgentRunCapacity } from "@/src/features/in-app-agent/server/
 import { resolveInAppAgentRunContext } from "@/src/features/in-app-agent/server/runContext";
 import { getConversationSnapshotFromEvents } from "@/src/features/in-app-agent/server/conversationSnapshot";
 
+const InAppAgentTaskStatusSchema = z.enum(IN_APP_AGENT_TASK_STATUSES);
+
 export async function getBackgroundConversationSnapshot(params: {
   prisma: PrismaClient;
   projectId: string;
@@ -92,7 +97,7 @@ export async function getBackgroundConversationSnapshot(params: {
 
   // The worker commits terminal status and its final events atomically. Keep
   // both reads on one version so the cursor cannot describe an older prefix.
-  const [eventRows, runs] = await params.prisma.$transaction(
+  const [eventRows, runs, tasks] = await params.prisma.$transaction(
     [
       queryConversationEvents(params),
       params.prisma.inAppAgentRun.findMany({
@@ -106,6 +111,22 @@ export async function getBackgroundConversationSnapshot(params: {
           status: true,
           errorCode: true,
           cancelRequestedAt: true,
+        },
+      }),
+      params.prisma.inAppAgentTask.findMany({
+        where: {
+          projectId: params.projectId,
+          conversationId: params.conversationId,
+          status: "working",
+        },
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          toolName: true,
+          status: true,
+          statusMessage: true,
+          createdAt: true,
+          finishedAt: true,
         },
       }),
     ],
@@ -147,6 +168,14 @@ export async function getBackgroundConversationSnapshot(params: {
     queuedMessages: getPendingInAppAgentQueuedMessages(
       events.map(({ event }) => event),
     ).map(({ id, content }) => ({ id, content })),
+    backgroundTasks: tasks.map((task): InAppAgentBackgroundTask => ({
+      id: task.id,
+      toolName: task.toolName,
+      status: InAppAgentTaskStatusSchema.catch("working").parse(task.status),
+      statusMessage: task.statusMessage,
+      createdAt: task.createdAt.toISOString(),
+      finishedAt: task.finishedAt?.toISOString() ?? null,
+    })),
     state: {
       type: "existingConversation" as const,
       projectId: params.projectId,

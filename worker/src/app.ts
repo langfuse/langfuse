@@ -119,6 +119,11 @@ import { AuditLogRelay } from "./features/audit-log-relay";
 import { TraceDeleteBatchActionRunner } from "./features/trace-delete-batch-action-runner";
 import { InAppAgentIntegrityRunner } from "./features/in-app-agent-integrity-runner";
 import { HaloAutomationScheduler } from "./features/in-app-agent/automationScheduler";
+import { InAppAgentTaskPoller } from "./features/in-app-agent/backgroundTasks";
+import {
+  enqueueQueuedFollowUpRun,
+  getLangfuseMcpUrl,
+} from "./features/in-app-agent/executeInAppAgentRun";
 import { InAppAgentDlqRetryRunner } from "./features/in-app-agent-dlq-retry-runner";
 import { topicsUpdateQueueProcessor } from "./queues/topicsQueue";
 import { topicsSetupQueueProcessor } from "./queues/topicsSetupQueue";
@@ -897,6 +902,21 @@ export let inAppAgentIntegrityRunner: InAppAgentIntegrityRunner | null = null;
 if (env.LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_ENABLED !== "false") {
   inAppAgentIntegrityRunner = new InAppAgentIntegrityRunner();
   inAppAgentIntegrityRunner.start();
+}
+
+// Polls MCP tasks Halo runs started and wakes their conversations when one ends.
+export let inAppAgentTaskPoller: InAppAgentTaskPoller | null = null;
+
+if (
+  isInAppAgentWorkerSurfaceEnabled(
+    env.LANGFUSE_IN_APP_AGENT_TASK_POLLER_ENABLED,
+  )
+) {
+  inAppAgentTaskPoller = new InAppAgentTaskPoller({
+    mcpUrl: getLangfuseMcpUrl,
+    enqueueRun: enqueueQueuedFollowUpRun,
+  });
+  inAppAgentTaskPoller.start();
 }
 
 export let haloAutomationScheduler: HaloAutomationScheduler | null = null;

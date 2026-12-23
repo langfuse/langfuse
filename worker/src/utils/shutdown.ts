@@ -27,6 +27,7 @@ import {
   traceDeleteBatchActionRunner,
   inAppAgentIntegrityRunner,
   haloAutomationScheduler,
+  inAppAgentTaskPoller,
   deletedMaskCleaner,
   auditLogRelay,
   queueMetricsRunner,
@@ -106,6 +107,7 @@ const runDrainAndClose = async () => {
 
   inAppAgentIntegrityRunner?.stop();
   haloAutomationScheduler?.stop();
+  inAppAgentTaskPoller?.stop();
 
   // Stop deleted-mask cleaner
   deletedMaskCleaner?.stop();
@@ -149,6 +151,7 @@ const runDrainAndClose = async () => {
     inAppAgentRetentionCleaner?.drain(5_000),
     inAppAgentIntegrityRunner?.drain(5_000),
     haloAutomationScheduler?.drain(5_000),
+    inAppAgentTaskPoller?.drain(5_000),
   ]);
 
   // Closes the shared client and every per-queue client in one pass. Each

@@ -406,6 +406,99 @@ export async function startNextQueuedMessageInTransaction(params: {
   return runId;
 }
 
+/**
+ * Send a follow-up message to a conversation on behalf of a background task
+ * that ended. Behind an unfinished run, or one parked for approval, it waits
+ * in the queue like a message the user queued; otherwise it starts a run of
+ * its own, which the caller enqueues after the transaction commits.
+ *
+ * Returns `delivered: false` for a deleted conversation, which gets nothing.
+ */
+export async function deliverTaskNotificationInTransaction(params: {
+  tx: InAppAgentTx;
+  projectId: string;
+  conversationId: string;
+  triggeredByUserId: string;
+  message: InAppAgentQueuedMessage;
+}): Promise<{ delivered: boolean; startedRunId: string | null }> {
+  const { tx, projectId, conversationId } = params;
+  await lockConversation(tx, projectId, conversationId);
+
+  const conversation = await tx.inAppAgentConversation.findUnique({
+    where: { id_projectId: { id: conversationId, projectId } },
+    select: { deletedAt: true },
+  });
+  if (!conversation || conversation.deletedAt) {
+    return { delivered: false, startedRunId: null };
+  }
+
+  recordReconciledOutcomes(
+    await reconcileConversationRunsInTransaction({
+      tx,
+      projectId,
+      conversationId,
+    }),
+  );
+
+  const latestRun = await tx.inAppAgentRun.findFirst({
+    where: { projectId, conversationId },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, status: true, finishedAt: true, model: true },
+  });
+
+  if (
+    latestRun &&
+    (latestRun.finishedAt === null ||
+      latestRun.status === InAppAgentRunStatus.AWAITING_APPROVAL)
+  ) {
+    await appendConversationEventInTransaction({
+      tx,
+      projectId,
+      conversationId,
+      runId: latestRun.id,
+      event: buildInAppAgentQueuedMessageEvent(params.message),
+    });
+    return { delivered: true, startedRunId: null };
+  }
+
+  const runId = `arun_${randomUUID()}`;
+  await createRunRow(tx, {
+    runId,
+    projectId,
+    conversationId,
+    triggeredByUserId: params.triggeredByUserId,
+    model: latestRun?.model ?? undefined,
+    request: { kind: "userMessage", context: params.message.context },
+  });
+  await appendConversationEventInTransaction({
+    tx,
+    projectId,
+    conversationId,
+    runId,
+    event: {
+      type: EventType.RUN_STARTED,
+      threadId: conversationId,
+      runId,
+      input: {
+        threadId: conversationId,
+        runId,
+        state: null,
+        messages: [
+          {
+            id: params.message.id,
+            role: "user",
+            content: params.message.content,
+          },
+        ],
+        tools: [],
+        context: params.message.context,
+        forwardedProps: {},
+      },
+    },
+  });
+  return { delivered: true, startedRunId: runId };
+}
+
 /** Record one approval decision and create its continuation under the lock. */
 export async function decideToolApproval(params: {
   prisma: PrismaClient;

@@ -3,6 +3,8 @@ import { ChevronRight, X } from "@langfuse/icons";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { cn } from "@/src/utils/tailwind";
+import { parseInAppAgentTaskNotification } from "@langfuse/shared/in-app-agent";
+import { getInAppAgentTaskLabel } from "@/src/features/in-app-agent/lib/backgroundTaskLabels";
 
 /** A follow-up queued while Halo was answering, not yet sent. */
 export type InAppAgentQueuedMessage = {
@@ -61,7 +63,7 @@ export function InAppAgentQueuedMessages({
                 className="text-muted-foreground min-w-0 flex-1 truncate text-sm"
                 title={message.content}
               >
-                {message.content}
+                {getQueuedMessageText(message.content)}
               </p>
               <IconButton
                 icon={X}
@@ -77,4 +79,12 @@ export function InAppAgentQueuedMessages({
       ) : null}
     </section>
   );
+}
+
+/** A task's report reads as what it is; the user's own messages as typed. */
+function getQueuedMessageText(content: string) {
+  const notification = parseInAppAgentTaskNotification(content);
+  return notification
+    ? `Result of ${getInAppAgentTaskLabel(notification.toolName).toLowerCase()}`
+    : content;
 }

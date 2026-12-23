@@ -257,6 +257,7 @@ model Project {
   InAppAgentConversation            InAppAgentConversation[]
   InAppAgentEvent                   InAppAgentEvent[]
   InAppAgentRun                     InAppAgentRun[]
+  InAppAgentTask                    InAppAgentTask[]
   haloAutomations                   HaloAutomation[]
   InAppAgentPendingToolApproval     InAppAgentPendingToolApproval[]
   topicClusteringRuns               TopicClusteringRun[]
@@ -928,6 +929,7 @@ model InAppAgentConversation {
 
   events               InAppAgentEvent[]
   runs                 InAppAgentRun[]
+  tasks                InAppAgentTask[]
   pendingToolApprovals InAppAgentPendingToolApproval[]
 
   @@id([id, projectId])
@@ -988,6 +990,44 @@ model InAppAgentRun {
   @@index([projectId, conversationId, createdAt], map: "in_app_agent_runs_project_conversation_created_idx")
   @@index([projectId, mcpApiKeyId])
   @@map("in_app_agent_runs")
+}
+
+/// An MCP task (`io.modelcontextprotocol/tasks`) a Halo tool call started.
+/// The worker polls `tasks/get` until the task ends, then sends the result to
+/// its conversation as a follow-up message, so the run that started it never
+/// waits for it.
+model InAppAgentTask {
+  projectId         String                 @map("project_id")
+  project           Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// The MCP task id the Langfuse MCP server issued.
+  id                String
+  conversationId    String                 @map("conversation_id")
+  conversation      InAppAgentConversation @relation(fields: [conversationId, projectId], references: [id, projectId], onDelete: Cascade)
+  /// The run whose tool call started the task.
+  runId             String                 @map("run_id")
+  toolName          String                 @map("tool_name")
+  /// The user whose access polls the task and runs the follow-up.
+  triggeredByUserId String                 @map("triggered_by_user_id")
+  /// Sanitized AG-UI context of the starting run, reused by the follow-up.
+  context           Json                   @default("[]")
+  /// working | completed | failed | cancelled | expired
+  status            String
+  statusMessage     String?                @map("status_message")
+  /// The task's `CallToolResult` once completed.
+  result            Json?
+  pollIntervalMs    Int                    @map("poll_interval_ms")
+  nextPollAt        DateTime               @map("next_poll_at")
+  expiresAt         DateTime               @map("expires_at")
+  finishedAt        DateTime?              @map("finished_at")
+  /// Set in the transaction that queues or starts the follow-up run.
+  notifiedAt        DateTime?              @map("notified_at")
+  createdAt         DateTime               @default(now()) @map("created_at")
+  updatedAt         DateTime               @default(now()) @updatedAt @map("updated_at")
+
+  @@id([projectId, id])
+  @@index([status, nextPollAt])
+  @@index([projectId, conversationId, createdAt])
+  @@map("in_app_agent_tasks")
 }
 
 model InAppAgentPendingToolApproval {

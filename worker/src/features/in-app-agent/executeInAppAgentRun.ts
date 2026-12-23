@@ -14,6 +14,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { createTemporaryMcpKey } from "./createTemporaryMcpKey";
+import { recordStartedInAppAgentTask } from "./backgroundTasks";
 import {
   InAppAgentRunErrorCode,
   InAppAgentRunRequestSchema,
@@ -764,6 +765,20 @@ export async function executeInAppAgentRun(
           secretKey: mcpApiKey.secretKey,
           toolPolicy,
           runOverride,
+          // Automations have no conversation to report a task's outcome to.
+          ...(automation
+            ? {}
+            : {
+                onTaskStarted: (task) =>
+                  recordStartedInAppAgentTask({
+                    projectId,
+                    conversationId: conversation.id,
+                    runId,
+                    triggeredByUserId,
+                    context: request.context,
+                    task,
+                  }),
+              }),
         },
         productUrl: {
           projectId,
@@ -893,7 +908,10 @@ async function resolveUserProjectAccess(params: {
   };
 }
 
-async function enqueueQueuedFollowUpRun(projectId: string, runId: string) {
+export async function enqueueQueuedFollowUpRun(
+  projectId: string,
+  runId: string,
+) {
   try {
     const queue = InAppAgentRunQueue.getInstance();
     if (!queue) {
@@ -1007,7 +1025,7 @@ function findPersistedApprovalRequest(
   return undefined;
 }
 
-function getLangfuseMcpUrl(): string {
+export function getLangfuseMcpUrl(): string {
   const url = resolveLangfuseMcpUrl({
     mcpBaseUrl: env.LANGFUSE_MCP_BASE_URL,
     nextAuthUrl: env.NEXTAUTH_URL,
