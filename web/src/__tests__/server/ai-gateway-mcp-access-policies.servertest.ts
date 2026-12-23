@@ -282,7 +282,7 @@ describe("AI Gateway MCP access policies", () => {
       "github",
     );
     expect(adminGithub.tool_policies).toEqual([
-      { includes: ["github:*"], excludes: [] },
+      { includes: ["*"], excludes: [] },
     ]);
 
     // Member in Support group has Default replaced -> disallowed existing AND nonexistent servers
@@ -306,7 +306,7 @@ describe("AI Gateway MCP access policies", () => {
       "linear",
     );
     expect(memberLinear.tool_policies).toEqual([
-      { includes: ["linear:*"], excludes: ["linear:delete_*"] },
+      { includes: ["linear:*"], excludes: ["*:delete_*"] },
       { includes: ["linear:create_issue"], excludes: [] },
     ]);
 
@@ -518,7 +518,7 @@ describe("AI Gateway MCP access policies", () => {
     const adminKey = await createGatewayKey(orgId, admin.id);
     const resolveService = new GatewayMcpResolveService(prisma);
 
-    // Source-server excludes carry over onto matching virtual server tools.
+    // Source-server excludes are passed on, so the gateway can apply them to virtual server tools.
     await adminCaller.aiGateway.mcpAccessPolicies.create({
       orgId,
       name: "No Linear get",
@@ -532,7 +532,7 @@ describe("AI Gateway MCP access policies", () => {
       requestBytes: 64,
     });
     expect(resolved.tool_policies).toEqual([
-      { includes: ["*"], excludes: ["support-tools:linear__get_issue"] },
+      { includes: ["*"], excludes: ["linear:*get*"] },
     ]);
     expect(resolved.server.type).toBe("virtual");
     if (resolved.server.type === "virtual") {

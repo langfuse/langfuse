@@ -35,13 +35,13 @@ import {
   GATEWAY_TARGET_MAX_ASSIGNMENTS,
 } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
-import { filterGatewayMcpToolsByPolicy } from "@/src/features/ai-gateway/fns/gatewayPatterns/filterGatewayMcpToolsByPolicy";
 import type { GatewayPatternNouns } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayWordMatch";
 import {
   getGatewayPatternSuggestions,
   type GatewayPatternCatalog,
   type GatewayPatternSuggestion,
 } from "@/src/features/ai-gateway/fns/gatewayPatterns/getGatewayPatternSuggestions";
+import { isGatewayMcpToolAllowed } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayMcpToolAllowed";
 import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
 import {
   type GatewayMcpAccessCatalog,
@@ -206,27 +206,24 @@ export function GatewayMcpAccessPolicyFormDialog({
       const sources = server.virtualSources ?? [
         { serverName: server.name, tools: server.tools },
       ];
-      return sources.flatMap(({ serverName: sourceServerName, tools }) => {
-        const allowedTools = new Set(
-          filterGatewayMcpToolsByPolicy({
-            policy,
-            serverName: server.name,
-            sourceServerName,
-            tools,
-          }),
-        );
-        return tools.map((tool) => {
+      return sources.flatMap(({ serverName: sourceServerName, tools }) =>
+        tools.map((toolName) => {
           const label = server.virtualSources
-            ? formatVirtualMcpToolName(sourceServerName, tool)
-            : tool;
+            ? formatVirtualMcpToolName(sourceServerName, toolName)
+            : toolName;
           return {
             slug: `${server.name}:${label}`,
             primaryLabel: label,
             secondaryLabel: server.name,
-            allowed: allowedTools.has(tool),
+            allowed: isGatewayMcpToolAllowed({
+              policy,
+              serverName: server.name,
+              sourceServerName,
+              toolName,
+            }),
           };
-        });
-      });
+        }),
+      );
     });
   }, [catalog, patterns]);
 

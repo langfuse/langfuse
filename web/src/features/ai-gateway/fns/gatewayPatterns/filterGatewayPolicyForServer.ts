@@ -1,3 +1,4 @@
+import { splitGatewayMcpPolicyEntry } from "@/src/features/ai-gateway/fns/gatewayPatterns/splitGatewayMcpPolicyEntry";
 import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
 
 type NormalizedPolicy = {
@@ -6,37 +7,39 @@ type NormalizedPolicy = {
 };
 
 /**
- * Narrows a pre-normalized (lowercased, split) MCP access policy to one server.
- * An entry is split at its first `:`: the left part checks the server name, the
- * right part the tool name. Without `:` it checks the tool name on any server.
- *
- * Returned entries spell out the server name (`*:delete_*` -> `github:delete_*`),
- * so the gateway's glob over `server:tool` cannot match across the `:`.
- * Returns `null` when the policy allows no tool of the server.
+ * Narrows a pre-normalized (lowercased, split) MCP access policy to the entries
+ * that apply to `serverName`, keeping `/mcp/resolve` payloads small. For a virtual
+ * server, excludes for its source servers are kept too, because the gateway also
+ * applies them there. Returns `null` when the policy allows no tool of the server.
  */
 export function filterGatewayPolicyForServer(
   policy: NormalizedPolicy,
   serverName: string,
+  sourceServerNames: readonly string[] = [],
 ): { includes: string[]; excludes: string[] } | null {
-  const lowerServerName = serverName.toLowerCase();
-  const includes = toServerEntries(policy.includes, lowerServerName);
-  const excludes = toServerEntries(policy.excludes, lowerServerName);
-  const excludesEveryTool = excludes.some((entry) =>
-    /^\*+$/.test(entry.slice(lowerServerName.length + 1)),
+  const includes = policy.includes.filter((entry) =>
+    appliesToServer(entry, serverName),
   );
-  return includes.length === 0 || excludesEveryTool
-    ? null
-    : { includes, excludes };
+  const excludesEveryTool = policy.excludes.some(
+    (entry) =>
+      appliesToServer(entry, serverName) &&
+      /^\*+$/.test(splitGatewayMcpPolicyEntry(entry).toolGlob),
+  );
+  if (includes.length === 0 || excludesEveryTool) return null;
+  return {
+    includes,
+    excludes: policy.excludes.filter((entry) =>
+      [serverName, ...sourceServerNames].some((name) =>
+        appliesToServer(entry, name),
+      ),
+    ),
+  };
 }
 
-function toServerEntries(entries: readonly string[], lowerServerName: string) {
-  return entries.flatMap((entry) => {
-    const separator = entry.indexOf(":");
-    const serverPart = separator === -1 ? "*" : entry.slice(0, separator);
-    const toolPart = entry.slice(separator + 1);
-    return toolPart.length > 0 &&
-      matchesGatewayGlob(serverPart, lowerServerName)
-      ? [`${lowerServerName}:${toolPart}`]
-      : [];
-  });
+function appliesToServer(entry: string, serverName: string) {
+  const { serverGlob, toolGlob } = splitGatewayMcpPolicyEntry(entry);
+  return (
+    toolGlob.length > 0 &&
+    matchesGatewayGlob(serverGlob, serverName.toLowerCase())
+  );
 }

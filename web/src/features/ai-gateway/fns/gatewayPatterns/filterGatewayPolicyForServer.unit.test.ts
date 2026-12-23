@@ -1,21 +1,22 @@
 import { describe, expect, it } from "vitest";
 
-import { filterGatewayMcpToolsByPolicy } from "@/src/features/ai-gateway/fns/gatewayPatterns/filterGatewayMcpToolsByPolicy";
 import { filterGatewayPolicyForServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/filterGatewayPolicyForServer";
+import { isGatewayMcpToolAllowed } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayMcpToolAllowed";
 
 describe("filterGatewayPolicyForServer", () => {
-  it("keeps only entries for the server and spells out its name", () => {
-    expect(
-      filterGatewayPolicyForServer(
-        {
-          includes: ["github:*", "linear:list_*", "*:search_*", "slack:post"],
-          excludes: ["github:delete_*", "*:admin_*", "drop_*", "lin*:a:b"],
-        },
-        "Linear",
-      ),
-    ).toEqual({
-      includes: ["linear:list_*", "linear:search_*"],
-      excludes: ["linear:admin_*", "linear:drop_*", "linear:a:b"],
+  it("keeps entries for the server, plus source excludes for virtual servers", () => {
+    const policy = {
+      includes: ["github:*", "bundle:list_*", "search_*", "linear:*"],
+      excludes: ["github:delete_*", "*:admin_*", "drop_*", "linear:*"],
+    };
+    const includes = ["bundle:list_*", "search_*"];
+    expect(filterGatewayPolicyForServer(policy, "Bundle")).toEqual({
+      includes,
+      excludes: ["*:admin_*", "drop_*"],
+    });
+    expect(filterGatewayPolicyForServer(policy, "Bundle", ["Linear"])).toEqual({
+      includes,
+      excludes: ["*:admin_*", "drop_*", "linear:*"],
     });
   });
 
@@ -29,55 +30,34 @@ describe("filterGatewayPolicyForServer", () => {
   });
 });
 
-describe("filterGatewayMcpToolsByPolicy", () => {
-  const allowed = (
-    policy: { includes: string[]; excludes: string[] },
-    serverName: string,
-    tools: string[],
-    sourceServerName = serverName,
-  ) =>
-    filterGatewayMcpToolsByPolicy({
-      policy,
+describe("isGatewayMcpToolAllowed", () => {
+  const isAllowed = (
+    includes: string[],
+    excludes: string[],
+    slug: string,
+    sourceServerName?: string,
+  ) => {
+    const [serverName = "", toolName = ""] = slug.split(":");
+    return isGatewayMcpToolAllowed({
+      policy: { includes, excludes },
       serverName,
-      sourceServerName,
-      tools,
+      sourceServerName: sourceServerName ?? serverName,
+      toolName,
     });
+  };
 
   it("checks server and tool name separately, and only the tool name without `:`", () => {
-    const tools = ["search_code", "Delete_repo", "ns:delete_repo"];
-    expect(
-      allowed({ includes: ["*search*"], excludes: [] }, "search", tools),
-    ).toEqual(["search_code"]);
-    expect(
-      allowed(
-        { includes: ["*"], excludes: ["git*", "delete_*"] },
-        "github",
-        tools,
-      ),
-    ).toEqual(["search_code", "ns:delete_repo"]);
-    expect(
-      allowed({ includes: ["*"], excludes: ["*:delete_*"] }, "github", tools),
-    ).toEqual(["search_code", "ns:delete_repo"]);
+    expect(isAllowed(["*search*"], [], "github:search_code")).toBe(true);
+    expect(isAllowed(["*search*"], [], "elasticsearch:drop")).toBe(false);
+    expect(isAllowed(["*"], ["git*"], "github:list_issues")).toBe(true);
+    expect(isAllowed(["*"], ["delete_*"], "github:Delete_repo")).toBe(false);
   });
 
-  it("matches virtual server tools without the source prefix and keeps source excludes per source", () => {
-    const tools = ["create_issue", "list__issues"];
-    const viaSource = (
-      source: string,
-      includes: string[],
-      excludes: string[],
-    ) => allowed({ includes, excludes }, "bundle", tools, source);
-
-    expect(viaSource("linear", ["bundle:create_*"], [])).toEqual([
-      "create_issue",
-    ]);
-    expect(viaSource("linear", ["*"], ["bundle:list__*"])).toEqual([
-      "create_issue",
-    ]);
-    expect(viaSource("linear", ["*"], ["linear:create_issue"])).toEqual([
-      "list__issues",
-    ]);
-    expect(viaSource("jira", ["*"], ["linear:create_issue"])).toEqual(tools);
-    expect(viaSource("linear", ["*"], ["linear:*"])).toEqual([]);
+  it("applies source excludes to virtual server tools of that source only", () => {
+    const viaSource = (source: string) =>
+      isAllowed(["*"], ["linear:create_*"], "bundle:create_issue", source);
+    expect(viaSource("linear")).toBe(false);
+    expect(viaSource("jira")).toBe(true);
+    expect(isAllowed(["linear:*"], [], "bundle:get", "linear")).toBe(false);
   });
 });
