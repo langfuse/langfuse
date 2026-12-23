@@ -8,6 +8,8 @@ import {
   within,
 } from "storybook/test";
 
+import { LayoutDashboard } from "@langfuse/icons";
+
 import preview from "../../../../.storybook/preview";
 import {
   IN_APP_AGENT_HOME_STARTER_GROUPS,
@@ -39,7 +41,7 @@ export const TestStarterPreviewsItsPromptAndReportsThePick = meta.story({
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    const field = canvas.getByRole("textbox", {
+    const field = canvas.getByRole("combobox", {
       name: "Question for Langfuse",
     });
     const [{ context, starters }] = IN_APP_AGENT_HOME_STARTER_GROUPS;
@@ -89,7 +91,7 @@ export const TestFieldGrowsToACapAndShrinksAfterAsking = meta.story({
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    const field = canvas.getByRole("textbox", {
+    const field = canvas.getByRole("combobox", {
       name: "Question for Langfuse",
     });
     const restingHeight = field.clientHeight;
@@ -126,7 +128,7 @@ export const TestEnterAsksAndShiftEnterBreaksTheLine = meta.story({
     request: "Why did latency spike on Tuesday?",
   },
   play: async ({ args, canvasElement }) => {
-    const field = within(canvasElement).getByRole("textbox", {
+    const field = within(canvasElement).getByRole("combobox", {
       name: "Question for Langfuse",
     });
 
@@ -148,12 +150,61 @@ export const TestEnterThatConfirmsAnImeConversionDoesNotAsk = meta.story({
     request: "遅延の原因",
   },
   play: async ({ args, canvasElement }) => {
-    const field = within(canvasElement).getByRole("textbox", {
+    const field = within(canvasElement).getByRole("combobox", {
       name: "Question for Langfuse",
     });
 
     // Safari's confirming Enter: keyCode 229 with isComposing already false.
     await fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
     await expect(args.onAsk).not.toHaveBeenCalled();
+  },
+});
+
+export const TestArrowDownThenEnterOpensAResult = meta.story({
+  name: "(Test) Arrow down then Enter opens a result",
+  args: {
+    request: "cost",
+    onResultOpen: fn(),
+    results: [
+      {
+        heading: "Dashboards",
+        icon: LayoutDashboard,
+        items: [
+          { id: "1", name: "Cost overview", url: "/project/p/dashboards/1" },
+          { id: "2", name: "Cost by model", url: "/project/p/dashboards/2" },
+        ],
+      },
+    ],
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = canvas.getByRole("combobox", {
+      name: "Question for Langfuse",
+    });
+
+    await userEvent.click(field);
+    await expect(canvas.getAllByRole("option")).toHaveLength(3);
+
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    await expect(args.onResultOpen).toHaveBeenCalledWith(
+      "/project/p/dashboards/2",
+    );
+    await expect(args.onAsk).not.toHaveBeenCalled();
+  },
+});
+
+export const TestNoMatchLeavesTheStartersInReach = meta.story({
+  name: "(Test) No match leaves the starters in reach",
+  args: {
+    request: "Why did latency spike on Tuesday?",
+    results: [],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(
+      canvas.getByRole("combobox", { name: "Question for Langfuse" }),
+    );
+    await expect(canvas.queryByRole("listbox")).not.toBeInTheDocument();
   },
 });
