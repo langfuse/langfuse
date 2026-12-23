@@ -225,6 +225,7 @@ export function TopicGroupTopicsTable({
           {rows.map(({ topic, groupName, change, badge }) => (
             <tr
               key={topic.id}
+              data-topic-peek-source
               data-state={topic.id === selectedTopicId ? "selected" : undefined}
               onClick={() => onSelectTopic(topic.id)}
               className="hover:bg-accent data-[state=selected]:bg-muted cursor-pointer transition-colors"

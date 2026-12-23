@@ -1136,6 +1136,10 @@ function TopicsWorkspaceContent({
                     banner={
                       <div ref={setPeekBannerSlot} className="shrink-0" />
                     }
+                    // A click on another topic swaps the trace instead of closing the peek first.
+                    peekEventOptions={{
+                      ignoredSelectors: ["[data-topic-peek-source]"],
+                    }}
                     defaultWidthTarget={peekWidthTarget ?? tracePanel}
                     // v2 drops widths saved before the peek matched the list, so it opens beside the map.
                     widthStorageKey="topicsPeekViewWidthFraction-v2"

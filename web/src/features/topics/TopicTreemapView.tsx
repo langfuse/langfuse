@@ -130,6 +130,8 @@ export function TopicTreemapView({
     return showUnassigned ? {} : { assigned: true };
   }
   const isWide = useMediaQuery({ query: "(min-width: 1024px)" });
+  // A picked topic of a grouped map opens its first trace in the peek, once its traces arrive.
+  const awaitedTopicId = useRef<string | null>(null);
   // A picked tile of a flat map, or Unassigned, lists its traces; picking it again clears it.
   function selectTopic(topicId: string) {
     if (topicId !== selectedTopicId)
@@ -138,10 +140,10 @@ export function TopicTreemapView({
         surface: "tile",
         isUnassigned: topicId === UNASSIGNED_TOPIC_ID,
       });
+    awaitedTopicId.current = null;
     setPick(topicId === selectedTopicId ? null : { topicId, openGroupId });
   }
-  // A picked topic of a grouped map opens its first trace in the peek, once its traces arrive.
-  const awaitedTopicId = useRef<string | null>(null);
+  // The traces come from the injected hook, so the peek follows their arrival.
   const { openPeek } = peekView;
   const firstTraceId = traces.rows[0]?.traceId;
   const firstTraceTopicId = traces.rows[0]?.topicId;
@@ -171,12 +173,12 @@ export function TopicTreemapView({
     : -1;
   function stepTo(index: number) {
     const row = traces.rows[index];
-    if (!row) return;
-    openPeek?.(row.traceId);
-    // The next page loads two steps before the end, so "next" does not run out.
-    if (index >= traces.rows.length - 2) traces.loadMore();
+    // The next page loads two steps before the end, so "next" rarely runs out; past the end it loads first.
+    if (index >= traces.rows.length - 2 && traces.hasMore) traces.loadMore();
+    if (row) openPeek?.(row.traceId);
   }
   function selectGroup(groupId: string | null) {
+    awaitedTopicId.current = null;
     setPick(null);
     groupControls?.openGroup(groupId === openGroup?.id ? null : groupId);
   }
@@ -186,12 +188,12 @@ export function TopicTreemapView({
   }
   return (
     <>
-      {selected && peekHost && (
-        // The peek opens as wide as this: 60% of the window, so the map and the list stay in view beside the trace.
+      {selected && listsTopics && peekHost && (
+        // The peek opens as wide as this: 60% of the window, so the map and the topic list stay in view beside the trace.
         <div
           ref={peekHost.widthTargetRef}
           aria-hidden
-          className="pointer-events-none invisible fixed top-0 right-0 h-0 w-[60vw]"
+          className="top-banner-offset pointer-events-none invisible fixed right-0 h-0 w-[60vw]"
         />
       )}
       {selected &&
@@ -205,6 +207,8 @@ export function TopicTreemapView({
             total={selected.count}
             index={peekIndex}
             loaded={traces.rows.length}
+            hasMore={traces.hasMore}
+            isLoadingMore={traces.isLoadingMore}
             onStep={stepTo}
           />,
           peekHost.bannerSlot,

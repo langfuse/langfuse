@@ -11,8 +11,11 @@ type TopicTraceBannerProps = {
   total: number;
   /** Position of the open trace among the loaded ones, from 0. */
   index: number;
-  /** Traces loaded so far; the last one has no next. */
+  /** Traces loaded so far. */
   loaded: number;
+  /** More traces can load, so the last loaded one still has a next: it loads them. */
+  hasMore: boolean;
+  isLoadingMore: boolean;
   onStep: (index: number) => void;
 };
 
@@ -24,6 +27,8 @@ export function TopicTraceBanner({
   total,
   index,
   loaded,
+  hasMore,
+  isLoadingMore,
   onStep,
 }: TopicTraceBannerProps) {
   return (
@@ -68,7 +73,7 @@ export function TopicTraceBanner({
           icon={ChevronRight}
           label="Next trace"
           size="sm"
-          disabled={index >= loaded - 1}
+          disabled={index >= loaded - 1 && (!hasMore || isLoadingMore)}
           onClick={() => onStep(index + 1)}
         />
       </span>
