@@ -64,9 +64,11 @@ export function withBasePath(path: string): string {
 }
 
 export function interactionPath(uid: string): string {
-  return withBasePath(`${OAUTH_MOUNT_PATH}/interaction/${uid}`);
+  return withBasePath(
+    `${OAUTH_MOUNT_PATH}/interaction/${encodeURIComponent(uid)}`,
+  );
 }
 
 export function consentPagePath(uid: string): string {
-  return withBasePath(`/oauth/consent/${uid}`);
+  return withBasePath(`/oauth/consent/${encodeURIComponent(uid)}`);
 }
