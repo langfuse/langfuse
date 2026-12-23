@@ -217,17 +217,16 @@ exports[`agent scope dashboard SQL > getObservationsCountFromEventsTable agentEv
     "fn": "queryClickhouse",
     "params": {
       "param1": "agent-scope-project",
-      "param10": "Researcher",
-      "param11": "lc_agent_name",
-      "param12": "attributes.gen_ai.agent.name",
+      "param10": "lc_agent_name",
+      "param11": "attributes.gen_ai.agent.name",
       "param2": "agent-scope-project",
       "param3": "2025-01-01 00:00:00.000",
       "param4": "2025-01-02 00:00:00.000",
       "param5": "2024-12-31 23:00:00.000",
       "param6": "agent-scope-project",
       "param7": "2025-01-01 00:00:00.000",
-      "param8": "2024-12-31 23:00:00.000",
-      "param9": "attributes.agent.name",
+      "param8": "attributes.agent.name",
+      "param9": "Researcher",
     },
     "route": "unknown",
     "sql": "SELECT count(*) AS count
@@ -266,23 +265,23 @@ WHERE (e.project_id = {param1:String})
             FROM events_full AS e
             WHERE (e.project_id = {param6:String})
                 AND (e.start_time >= {param7:DateTime64(3, 'UTC')})
-                AND (e.start_time <= {param8:DateTime64(3, 'UTC')})
+                AND (e.start_time <= {param7:DateTime64(3, 'UTC')})
                 AND (e.trace_id != '')
                 AND (tuple(e.trace_id, e.start_time, e.span_id) IN (
                     SELECT tuple(e.trace_id, e.start_time, e.span_id) AS span_key
                     FROM events_core AS e
                     WHERE (e.project_id = {param6:String})
                         AND (e.start_time >= {param7:DateTime64(3, 'UTC')})
-                        AND (e.start_time <= {param8:DateTime64(3, 'UTC')})
+                        AND (e.start_time <= {param7:DateTime64(3, 'UTC')})
                         AND (e.trace_id != '')
-                        AND ((has(e.metadata_names, {param9:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param10:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param9:String})]) = {param10:String})) OR (has(e.metadata_names, {param11:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param10:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param11:String})]) = {param10:String})) OR (has(e.metadata_names, {param12:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param10:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param12:String})]) = {param10:String})))
+                        AND ((has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param9:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param9:String})) OR (has(e.metadata_names, {param10:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param9:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param10:String})]) = {param9:String})) OR (has(e.metadata_names, {param11:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param9:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param11:String})]) = {param9:String})))
                 ))
             GROUP BY
                 e.trace_id,
                 e.start_time,
                 e.span_id
             HAVING (argMax(e.is_deleted, e.event_ts) = 0)
-                AND argMax((((has(e.metadata_names, {param9:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param10:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param9:String})]) = {param10:String})) OR (has(e.metadata_names, {param11:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param10:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param11:String})]) = {param10:String})) OR (has(e.metadata_names, {param12:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param10:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param12:String})]) = {param10:String}))) AND (length(arrayDistinct(arrayFilter(x -> (x != ''), arrayMap(v -> (e.metadata_values[indexOf(e.metadata_names, v)]), array('attributes.agent.name', 'lc_agent_name', 'attributes.gen_ai.agent.name'))))) = 1)), e.event_ts)
+                AND argMax((((has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param9:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param9:String})) OR (has(e.metadata_names, {param10:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param9:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param10:String})]) = {param9:String})) OR (has(e.metadata_names, {param11:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param9:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param11:String})]) = {param9:String}))) AND (length(arrayDistinct(arrayFilter(x -> (x != ''), arrayMap(v -> (e.metadata_values[indexOf(e.metadata_names, v)]), array('attributes.agent.name', 'lc_agent_name', 'attributes.gen_ai.agent.name'))))) = 1)), e.event_ts)
         ) AS o
         GROUP BY o.trace_id
     ))",

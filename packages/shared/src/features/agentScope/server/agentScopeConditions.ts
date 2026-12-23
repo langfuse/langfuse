@@ -8,6 +8,7 @@ import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import type { StartTimeBounds } from "../../../server/repositories/events-row-selection";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import {
+  type InclusiveTimeWindow,
   NO_PRACTICAL_TIME_WINDOW_CAP_MS,
   parseTimeWindow,
 } from "../../../query-ast/timeWindow";
@@ -149,9 +150,12 @@ function eventKey(eb: EventsExpressionBuilder) {
   );
 }
 
-// Select keys independently of display filters. Hiding a recorded start
-// must never promote a different matching row to an inferred run.
-function selectedKeys(name: string, { from, to }: StartTimeBounds) {
+/**
+ * The start-time window a selection reads its keys from, inclusive at both
+ * ends, so bounds `>= t and <= t` select the one instant `t`. Throws
+ * `InvalidRequestError` when a bound is missing or `from > to`.
+ */
+function selectionWindow({ from, to }: StartTimeBounds): InclusiveTimeWindow {
   if (
     from === undefined ||
     to === undefined ||
@@ -162,11 +166,26 @@ function selectedKeys(name: string, { from, to }: StartTimeBounds) {
       "Agent selections require a bounded time range.",
     );
   }
-  // Filter bounds `>= t and <= t` select the one instant `t`.
-  const window = parseTimeWindow(
+  return parseTimeWindow(
     { from: new Date(from), to: new Date(to) },
     { maxSpanMs: NO_PRACTICAL_TIME_WINDOW_CAP_MS, end: "inclusive" },
   );
+}
+
+/**
+ * Filter bounds that cross (`from > to`, from two start-time filters) as the
+ * one instant `from`. The outer read keeps those filters and returns no rows,
+ * so the key set only has to stay a valid window.
+ */
+function uncrossed({ from, to }: StartTimeBounds): StartTimeBounds {
+  return from !== undefined && to !== undefined && from > to
+    ? { from, to: from }
+    : { from, to };
+}
+
+// Select keys independently of display filters. Hiding a recorded start
+// must never promote a different matching row to an inferred run.
+function selectedKeys(name: string, window: InclusiveTimeWindow) {
   const eb = eventsExpressionBuilder();
   const named = lowerEventsPredicate(eb, agentScopePredicate(name));
   const source = getClickhouseKysely()
@@ -227,7 +246,8 @@ export function agentEventSelection(scope: AgentScope | undefined) {
   return {
     eventKeys: {
       key: eventKey(eb),
-      query: (bounds: StartTimeBounds) => selectedKeys(name, bounds),
+      query: (bounds: StartTimeBounds) =>
+        selectedKeys(name, selectionWindow(uncrossed(bounds))),
     },
     rowFlag: eb.not(agentRunCondition(eb)),
   };
@@ -257,10 +277,13 @@ export function agentScopeConditions(
       eb(
         eventKey(eb),
         "in",
-        selectedKeys(scope.name, {
-          from: Date.parse(range.fromTimestamp),
-          to: Date.parse(range.toTimestamp),
-        }),
+        selectedKeys(
+          scope.name,
+          selectionWindow({
+            from: Date.parse(range.fromTimestamp),
+            to: Date.parse(range.toTimestamp),
+          }),
+        ),
       ),
     ];
   }
