@@ -71,6 +71,8 @@ export function ConnectedHaloOverviewPage() {
       : null);
   const openChatPanel = useEffectEvent(() => {
     setOpen(true);
+  });
+  const maximizeChatPanel = useEffectEvent(() => {
     setLayoutMode("full");
   });
 
@@ -78,10 +80,20 @@ export function ConnectedHaloOverviewPage() {
     if (status === "loading" || !fallbackHref) {
       return;
     }
-    if (opensChatInPanel) {
-      openChatPanel();
+    if (!opensChatInPanel) {
+      router.replace(fallbackHref);
+      return;
     }
-    router.replace(fallbackHref);
+    openChatPanel();
+    // Every navigation leaves the full layout, so maximize after it.
+    router
+      .replace(fallbackHref)
+      .then((navigated) => {
+        if (navigated) {
+          maximizeChatPanel();
+        }
+      })
+      .catch(() => undefined);
   }, [fallbackHref, opensChatInPanel, router, status]);
 
   if (status === "loading" || !projectId || fallbackHref) {
