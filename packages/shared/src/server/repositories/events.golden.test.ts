@@ -586,6 +586,7 @@ describeGolden("golden: events metadata map and session resolution", () => {
   });
 
   it("getEventsForAnalyticsIntegrations", async () => {
+    // One day, the longest window the analytics integrations accept.
     for await (const _ of getEventsForAnalyticsIntegrations(
       FIXED_PROJECT_ID,
       "golden-project-name",
@@ -1199,6 +1200,9 @@ describeGolden("golden: events trace aggregation family", () => {
 });
 
 describeGolden("golden: events export streams family", () => {
+  // Every export reads FIXED_START_TIME to FIXED_TO_TIMESTAMP: one day, within
+  // the blob export's 7-day window cap.
+
   // The harness only records a stream's query once it is iterated.
   async function drain(rows: AsyncIterable<unknown>) {
     for await (const _ of rows) {
