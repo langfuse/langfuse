@@ -23,7 +23,7 @@ export function hashOAuthCredential(value: string): string {
   return createShaHash(value, env.SALT);
 }
 
-/** isOAuthAccessToken tells an OAuth access token from an API key, which always starts with a Langfuse key prefix. */
+/** isOAuthAccessToken tells whether a bearer token may be an OAuth access token rather than an API key, which starts with a Langfuse key prefix. */
 export function isOAuthAccessToken(token: string): boolean {
   return (
     !token.startsWith(publicKeyPrefix) && !token.startsWith(secretKeyPrefix)

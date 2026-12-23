@@ -291,11 +291,11 @@ async function consumeCode(id: string): Promise<void> {
     data: { consumedAt: new Date() },
   });
   if (count > 0) return;
-  const code = await prisma.oAuthFlowState.findUniqueOrThrow({
+  const code = await prisma.oAuthFlowState.findUnique({
     where: { kind_id: key },
     select: { payload: true },
   });
-  await revokeGrant((code.payload as GrantBoundPayload).grantId);
+  if (code) await revokeGrant((code.payload as GrantBoundPayload).grantId);
   throw new errors.InvalidGrant("AuthorizationCode was already used");
 }
 
