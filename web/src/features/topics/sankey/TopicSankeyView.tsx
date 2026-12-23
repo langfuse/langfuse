@@ -21,7 +21,13 @@ export function TopicSankeyView({
   projectId: string;
   scope: TopicMapScope;
   /** Facets with topics, in tab order; the first MAX_FACETS start as columns. */
-  facets: { facetId: string; name: string; hasGroups: boolean }[];
+  facets: {
+    facetId: string;
+    name: string;
+    hasGroups: boolean;
+    /** Groups the user's view hides; their topics fold into Other. */
+    hiddenGroupIds: string[];
+  }[];
   showUnassigned: boolean;
 }) {
   const [picked, setPicked] = useState<SankeyColumn[]>([]);
@@ -51,6 +57,11 @@ export function TopicSankeyView({
       analysisId: scope.analysisId,
       facetIds,
       grouped,
+      hiddenGroupIds: Object.fromEntries(
+        facets
+          .filter((facet) => facetIds.includes(facet.facetId))
+          .map((facet) => [facet.facetId, facet.hiddenGroupIds]),
+      ),
     },
     { placeholderData: keepPreviousData, enabled: facetIds.length > 0 },
   );

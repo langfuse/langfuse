@@ -2,6 +2,7 @@ import { useState } from "react";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { type Facet } from "./facet-topics";
+import { UNGROUPED_ID } from "./topicInputSchemas";
 import {
   type TopicDisplay,
   UNASSIGNED_TOPIC_ID,
@@ -22,9 +23,6 @@ export type TopicGroup = {
   /** The label's picked color; unset takes an automatic one. */
   labelColor?: TopicLabelColor;
 };
-
-/** Leaves whose group is not on the map, e.g. a new topic not placed under a parent yet. */
-const OTHER_GROUP_ID = "__other";
 
 export type TopicGroupDisplay = Omit<TopicGroup, "kind"> & {
   kind: TopicGroup["kind"] | "other";
@@ -50,9 +48,7 @@ export function prepareTopicGroups(
   const groupOf = new Map(
     facet.topics.map((topic) => [
       topic.id,
-      topic.groupId && known.has(topic.groupId)
-        ? topic.groupId
-        : OTHER_GROUP_ID,
+      topic.groupId && known.has(topic.groupId) ? topic.groupId : UNGROUPED_ID,
     ]),
   );
   const members = (groupId: string) =>
@@ -74,13 +70,13 @@ export function prepareTopicGroups(
   const ordered = groups.every((group) => group.kind === "label")
     ? groups
     : groups.toSorted((a, b) => b.count - a.count);
-  const other = members(OTHER_GROUP_ID);
+  const other = members(UNGROUPED_ID);
   const all =
     other.length > 0
       ? [
           ...ordered,
           {
-            id: OTHER_GROUP_ID,
+            id: UNGROUPED_ID,
             name: "Other topics",
             description: "Topics not placed in a group yet.",
             kind: "other" as const,
@@ -169,14 +165,20 @@ function resolveShownGroups(
  */
 export function useTopicGroupView({
   projectId,
-  viewKey,
+  mapKey,
+  facetId,
   groups,
 }: {
   projectId: string;
   /** The map and facet the switches belong to. */
-  viewKey: string;
+  mapKey: string;
+  facetId: string;
   groups: readonly TopicGroupDisplay[];
-}): TopicGroupControls {
+}): TopicGroupControls & {
+  /** Hidden groups of any facet of the map, for views that show several. */
+  hiddenGroupIdsOf: (facet: Pick<Facet, "facetId" | "groups">) => string[];
+} {
+  const viewKey = `${mapKey}:${facetId}`;
   const [stored, setStored] = useSessionStorage<Record<string, GroupOverrides>>(
     `topics-groups:${projectId}`,
     {},
@@ -213,7 +215,18 @@ export function useTopicGroupView({
     );
     setOpen(null);
   }
+  function hiddenGroupIdsOf(facet: Pick<Facet, "facetId" | "groups">) {
+    // During a rolling deploy an older server sends no groups.
+    if (!facet.groups?.length) return [];
+    const all = [
+      ...facet.groups,
+      { id: UNGROUPED_ID, collapsedByDefault: false },
+    ];
+    const shown = resolveShownGroups(all, stored[`${mapKey}:${facet.facetId}`]);
+    return all.flatMap(({ id }) => (shown.has(id) ? [] : [id]));
+  }
   return {
+    hiddenGroupIdsOf,
     shownGroupIds,
     openGroupId,
     layout: layout === "topics" ? "topics" : "groups",

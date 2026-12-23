@@ -1,5 +1,6 @@
 import { getTopicFacetFlowCounts } from "@langfuse/shared/src/server";
 import { listTopicFacets } from "@langfuse/shared/topics/server";
+import { UNGROUPED_ID } from "../topicInputSchemas";
 import { facetMapCounts, resolveFacetMaps } from "./currentResults";
 
 type TopicFlowNode = {
@@ -28,16 +29,32 @@ type TopicFlows = {
 const OTHER_KEY = "other";
 const UNASSIGNED_KEY = "unassigned";
 
-type FacetResult = Awaited<ReturnType<typeof facetMapCounts>>[number];
+type FacetResult = Pick<
+  Awaited<ReturnType<typeof facetMapCounts>>[number],
+  "groups" | "topics"
+>;
 
 /**
  * A facet's nodes before counting: its groups and ungrouped topics, or its
  * topics alone, split by the facet's current topic counts into the largest
- * `maxNodes` and the rest.
+ * `maxNodes` and the rest. Topics of a hidden group always join the rest.
  */
-function facetNodes(facet: FacetResult, grouped: boolean, maxNodes: number) {
+export function facetNodes(
+  facet: FacetResult,
+  options: {
+    grouped: boolean;
+    maxNodes: number;
+    hiddenGroupIds: readonly string[];
+  },
+) {
+  const { grouped, maxNodes } = options;
+  const hidden = new Set(options.hiddenGroupIds);
+  const groupIds = new Set(facet.groups.map((group) => group.id));
+  const groupOf = (topic: FacetResult["topics"][number]) =>
+    topic.groupId !== null && groupIds.has(topic.groupId)
+      ? topic.groupId
+      : UNGROUPED_ID;
   const groups = grouped ? facet.groups : [];
-  const groupIds = new Set(groups.map((group) => group.id));
   const candidates = [
     ...groups.flatMap((group) => {
       const topics = facet.topics.filter((topic) => topic.groupId === group.id);
@@ -47,24 +64,30 @@ function facetNodes(facet: FacetResult, grouped: boolean, maxNodes: number) {
           key: `group:${group.id}`,
           name: group.name,
           kind: "group" as const,
+          hidden: hidden.has(group.id),
           topicIds: topics.map((topic) => topic.id),
           estimate: topics.reduce((sum, topic) => sum + topic.count, 0),
         },
       ];
     }),
     ...facet.topics
-      .filter((topic) => topic.groupId === null || !groupIds.has(topic.groupId))
+      .filter((topic) => !grouped || groupOf(topic) === UNGROUPED_ID)
       .map((topic) => ({
         key: `topic:${topic.id}`,
         name: topic.name,
         kind: "topic" as const,
+        hidden: hidden.has(groupOf(topic)),
         topicIds: [topic.id],
         estimate: topic.count,
       })),
   ].toSorted((a, b) => b.estimate - a.estimate);
+  const visible = candidates.filter((node) => !node.hidden);
   return {
-    kept: candidates.slice(0, maxNodes),
-    folded: candidates.slice(maxNodes),
+    kept: visible.slice(0, maxNodes),
+    folded: [
+      ...visible.slice(maxNodes),
+      ...candidates.filter((node) => node.hidden),
+    ],
   };
 }
 
@@ -82,6 +105,8 @@ export async function topicFacetFlows(input: {
   facetIds: string[];
   grouped: boolean;
   maxNodes: number;
+  /** Per facet id, the groups whose topics fold into Other. */
+  hiddenGroupIds: Record<string, string[]>;
 }): Promise<TopicFlows> {
   const facetIds = [...new Set(input.facetIds)];
   const facets = (await listTopicFacets(input.projectId)).filter((facet) =>
@@ -100,7 +125,17 @@ export async function topicFacetFlows(input: {
   const columns = maps.flatMap((map) => {
     const result = results.find((item) => item.facetId === map.facet.id);
     return result
-      ? [{ map, result, ...facetNodes(result, input.grouped, input.maxNodes) }]
+      ? [
+          {
+            map,
+            result,
+            ...facetNodes(result, {
+              grouped: input.grouped,
+              maxNodes: input.maxNodes,
+              hiddenGroupIds: input.hiddenGroupIds[result.facetId] ?? [],
+            }),
+          },
+        ]
       : [];
   });
   const counts = await getTopicFacetFlowCounts({

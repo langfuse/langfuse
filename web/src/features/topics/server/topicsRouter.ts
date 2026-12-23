@@ -503,7 +503,11 @@ export const topicsRouter = createTRPCRouter({
         /** Show a facet's groups in place of their topics. */
         grouped: z.boolean().default(true),
         /** Topics or groups kept per facet; the rest fold into one node. */
-        maxNodes: z.number().int().min(2).max(20).default(10),
+        maxNodes: z.number().int().min(2).max(20).default(5),
+        /** Per facet, the groups the user's view hides; their topics fold into Other. */
+        hiddenGroupIds: z
+          .record(topicIdSchema, z.array(z.string().max(1000)).max(1000))
+          .default({}),
       }),
     )
     .query(({ input }) => topicFacetFlows(input)),

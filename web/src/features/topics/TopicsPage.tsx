@@ -581,9 +581,10 @@ function TopicsWorkspaceContent({
       unassigned: topics.find((topic) => topic.id === UNASSIGNED_TOPIC_ID),
     };
   }, [groupFacet]);
-  const groupView = useTopicGroupView({
+  const { hiddenGroupIdsOf, ...groupView } = useTopicGroupView({
     projectId,
-    viewKey: `${analysisId ?? selectedRule?.id ?? "default"}:${selectedFacetId ?? ""}`,
+    mapKey: analysisId ?? selectedRule?.id ?? "default",
+    facetId: selectedFacetId ?? "",
     groups: facetGroups.groups,
   });
   const groupKind = (groupId: string) =>
@@ -1190,6 +1191,7 @@ function TopicsWorkspaceContent({
                               ? groupView.grouped || groupView.showUnassigned
                               : showUnassigned
                           }
+                          hiddenGroupIdsOf={hiddenGroupIdsOf}
                           groupControls={
                             facetGroups.groups.length > 0 && groupView.grouped
                               ? groupControls
