@@ -13,12 +13,12 @@ import { prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import {
-  authenticateFor,
   bearer,
+  connect,
   documentClient,
   issuerFetch,
+  mcpAuthContext,
   newMember,
-  signIn,
   useOAuthServer,
 } from "@/src/__tests__/server/oauth/harness";
 import { MCP_TOOLS } from "@/src/features/mcp/server/tools";
@@ -109,28 +109,20 @@ describe("what an OAuth token may do at MCP", () => {
       const allowedByRole = new Set<string>(projectRoleAccessRights[role]);
       const mismatches: string[] = [];
       for (const scope of MCP_SCOPES) {
-        const tokens = await signIn(
+        const tokens = await connect(
           client,
           { scope, resource: getMcpResource() },
-          {
-            organizationId: orgId,
-            access: scope.endsWith(":write") ? "write" : "read",
-          },
+          { organizationId: orgId },
         );
         expect(tokens.scope).toBe(scope);
-        const auth = await authenticateFor(
-          tokens.access_token,
-          getMcpResource(),
-        );
-        if (!auth.success) throw auth.error;
+        const context = await mcpAuthContext(tokens.access_token);
         const allowedByScope = new Set<string>(apiScopeActions([scope]));
         for (const tool of TOOLS) {
           const expected = tool.actions.every(
             (action) => allowedByScope.has(action) && allowedByRole.has(action),
           );
           const actual = tool.actions.every(
-            (action) =>
-              authorizeProject(auth.context, action, projectId).success,
+            (action) => authorizeProject(context, action, projectId).success,
           );
           if (actual !== expected) {
             mismatches.push(
@@ -145,16 +137,17 @@ describe("what an OAuth token may do at MCP", () => {
 
   it("follows the user's role as it changes, while the token lives", async () => {
     const { orgId, projectId, user } = await newMember(Role.ADMIN);
-    const tokens = await signIn(
+    const tokens = await connect(
       documentClient(),
       { scope: "prompts:read prompts:write", resource: getMcpResource() },
-      { organizationId: orgId, access: "write" },
+      { organizationId: orgId },
     );
-    const canWritePrompts = async () => {
-      const auth = await authenticateFor(tokens.access_token, getMcpResource());
-      if (!auth.success) throw auth.error;
-      return authorizeProject(auth.context, "prompts:CUD", projectId).success;
-    };
+    const canWritePrompts = async () =>
+      authorizeProject(
+        await mcpAuthContext(tokens.access_token),
+        "prompts:CUD",
+        projectId,
+      ).success;
     const setRole = (role: Role) =>
       updateOrgMembership(prisma, { orgId, userId: user.id, role });
 
@@ -173,10 +166,10 @@ describe("what an OAuth token may do at MCP", () => {
       userId: user.id,
       role: Role.OWNER,
     });
-    const tokens = await signIn(
+    const tokens = await connect(
       documentClient(),
       { scope: "prompts:read", resource: getMcpResource() },
-      { organizationId: orgId, access: "read" },
+      { organizationId: orgId },
     );
     const client = await mcpClient(tokens.access_token);
 
