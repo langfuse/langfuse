@@ -993,7 +993,11 @@ describe("InAppAgentInstrumentation", () => {
       metadata: {},
       user: { id: "user-1" },
     };
-    const initial = createInAppAgentInstrumentation({ input, tracing });
+    const initial = createInAppAgentInstrumentation({
+      input,
+      tracing,
+      agentName: "halo",
+    });
     expect(initial).toBeDefined();
     initial!.end();
 
@@ -1023,6 +1027,7 @@ describe("InAppAgentInstrumentation", () => {
         runId: continuationRunId,
         runStartedAt: new Date("2026-08-14T10:02:00.456Z"),
       },
+      agentName: "halo",
     });
     expect(continuation).toBeDefined();
     continuation!.end();
@@ -1909,6 +1914,56 @@ describe("InAppAgentInstrumentation", () => {
     expect(finalAgentCreate).not.toHaveProperty("model");
   });
 
+  it("records provider-executed tool search results on the generation output", () => {
+    const instrumentation = createInstrumentation();
+    const toolReferences = [
+      { type: "tool_reference", toolName: "langfuse_createChatPrompt" },
+      { type: "tool_reference", toolName: "langfuse_createTextPrompt" },
+    ];
+
+    instrumentation.recordModelCallStart({
+      prompt: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+    });
+    instrumentation.recordModelStreamPart({
+      type: "tool-call",
+      toolCallId: "srvtoolu_1",
+      toolName: "toolSearch",
+      input: '{"query":"create prompt"}',
+      providerExecuted: true,
+    });
+    instrumentation.recordModelStreamPart({
+      type: "tool-result",
+      toolCallId: "srvtoolu_1",
+      toolName: "toolSearch",
+      result: toolReferences,
+    });
+    instrumentation.recordModelStreamPart({
+      type: "finish",
+      finishReason: "tool-calls",
+    });
+    instrumentation.end({});
+
+    const generation = mocks.recordObservation.mock.calls.find(
+      ([type]) => type === "GENERATION",
+    )?.[1];
+    expect(generation?.output).toEqual({
+      tool_calls: [
+        {
+          toolCallId: "srvtoolu_1",
+          toolName: "toolSearch",
+          args: { query: "create prompt" },
+        },
+      ],
+      tool_results: [
+        {
+          toolCallId: "srvtoolu_1",
+          toolName: "toolSearch",
+          result: toolReferences,
+        },
+      ],
+    });
+  });
+
   it("drops circular provider options from model call input", () => {
     const instrumentation = createInstrumentation();
     const providerOptions: Record<string, unknown> = {};
@@ -2062,6 +2117,17 @@ describe("InAppAgentInstrumentation", () => {
         endTime: toolBEnd,
       }),
     );
+    expect(
+      mocks.recordObservation.mock.calls.map(([type, body]) => [
+        type,
+        body.agentName,
+      ]),
+    ).toEqual([
+      ["AGENT", "halo"],
+      ["GENERATION", "halo"],
+      ["TOOL", "halo"],
+      ["TOOL", "halo"],
+    ]);
 
     vi.useRealTimers();
   });
@@ -2190,5 +2256,6 @@ function createInstrumentation(
     environment: "prod",
     prompt,
     model: "eu.anthropic.claude-sonnet-4-5-20250929-v1:0",
+    agentName: "halo",
   });
 }

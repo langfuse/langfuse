@@ -1,13 +1,20 @@
 //! Dual-era MCP Streamable HTTP gateway proxy (2026-07-28 and 2025-11-25).
 mod errors;
+mod guarded_sse;
+mod guardrails;
+#[cfg(test)]
+mod guardrails_tests;
 mod legacy_session;
+mod param_headers;
 pub(crate) mod policy;
 mod protocol;
+pub(crate) mod protocol_cache;
 mod proxy;
 mod sse;
 mod telemetry;
 #[cfg(test)]
 mod tests;
+mod virtual_proxy;
 
 use axum::{
     Json,

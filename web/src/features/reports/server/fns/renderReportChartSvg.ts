@@ -56,7 +56,6 @@ const TEXT_PRIMARY = "#0f172a";
 const TEXT_MUTED = "#64748b";
 
 const CHART_WIDTH = 720;
-const BAR_RADIUS = 2;
 const X_AXIS_LABEL_CHARACTER_WIDTH = 7;
 const PLOT_FRAME = {
   left: 74,
@@ -575,7 +574,7 @@ function renderBarTimeSeriesChart(ctx: ChartRenderContext): string | null {
       else negAcc += value;
       const h = Math.max(1, yEnd - yStart);
       parts.push(
-        `<rect x="${(bandX + barOffset).toFixed(1)}" y="${yStart.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${h.toFixed(1)}" rx="${BAR_RADIUS}" fill="${escapeXml(color)}"/>`,
+        `<rect x="${(bandX + barOffset).toFixed(1)}" y="${yStart.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${h.toFixed(1)}" fill="${escapeXml(color)}"/>`,
       );
     }
   }
@@ -693,7 +692,7 @@ function renderVerticalBarChart(ctx: ChartRenderContext): string | null {
     const height = Math.max(1, Math.abs(zeroY - yVal));
     const x = bandX + barOffset;
     parts.push(
-      `<rect x="${x.toFixed(1)}" y="${topY.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height.toFixed(1)}" rx="3" fill="${escapeXml(entry.color)}"/>`,
+      `<rect x="${x.toFixed(1)}" y="${topY.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height.toFixed(1)}" fill="${escapeXml(entry.color)}"/>`,
       `<text x="${(bandX + xScale.bandwidth() / 2).toFixed(1)}" y="${PLOT_FRAME.bottom + 18}" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="10" fill="${TEXT_MUTED}">${escapeXml(truncateText(entry.label, maxLabelChars))}</text>`,
     );
     if (ctx.config.display.showValueLabels || entries.length <= 8) {
@@ -748,7 +747,7 @@ function renderHorizontalBarChart(ctx: ChartRenderContext): string | null {
     const valueText = formatMetricFull(entry.value, ctx.unit, ctx.formulaOnly);
     parts.push(
       `<text x="${leftMargin}" y="${y + 15}" font-family="${FONT_FAMILY}" font-size="11" fill="${TEXT_PRIMARY}">${escapeXml(truncateText(entry.label, 28))}</text>`,
-      `<rect x="${barStartX}" y="${y + 3}" width="${width.toFixed(1)}" height="16" rx="3" fill="${escapeXml(entry.color)}"/>`,
+      `<rect x="${barStartX}" y="${y + 3}" width="${width.toFixed(1)}" height="16" fill="${escapeXml(entry.color)}"/>`,
       `<text x="${CHART_WIDTH - rightMargin}" y="${y + 15}" text-anchor="end" font-family="${FONT_FAMILY}" font-size="11" fill="${TEXT_MUTED}">${escapeXml(valueText)}</text>`,
     );
   }
@@ -856,7 +855,7 @@ function renderHistogramChart(ctx: ChartRenderContext): string | null {
     const y = yScale(bin.value!);
     const h = Math.max(1, PLOT_FRAME.bottom - y);
     parts.push(
-      `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${xScale.bandwidth().toFixed(1)}" height="${h.toFixed(1)}" rx="${BAR_RADIUS}" fill="${escapeXml(color)}"/>`,
+      `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${xScale.bandwidth().toFixed(1)}" height="${h.toFixed(1)}" fill="${escapeXml(color)}"/>`,
     );
     if (visibleIndices.has(index)) {
       parts.push(

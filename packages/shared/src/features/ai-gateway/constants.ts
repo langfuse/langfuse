@@ -95,6 +95,15 @@ export const AI_GATEWAY_MCP_SERVER_METADATA_PREFIX =
   "langfuse.gateway.mcp.servers.";
 
 /**
+ * Presence metadata key stamped by the gateway on MCP call spans routed
+ * through a virtual MCP server (`langfuse.gateway.mcp.server.virtual = "true"`).
+ * Lets ClickHouse split remote vs virtual calls via `idx_metadata_names` even
+ * after servers are deleted.
+ */
+export const AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY =
+  "langfuse.gateway.mcp.server.virtual";
+
+/**
  * Maximum number of organization groups attached to one gateway request's
  * resolve attribution and generation span metadata. Matches the Rust
  * gateway's per-request group cap (`MAX_USER_GROUPS`).

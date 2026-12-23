@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { type OrderByState } from "@langfuse/shared";
 import { Table } from "@/src/components/design-system/table/Table";
+import { computeEvidenceTableColumnSizes } from "./fns/computeEvidenceTableColumnSizes";
 
 type TableData = {
   columns: string[];
@@ -23,30 +24,39 @@ export function EvidenceTable({ state }: { state: TableState }) {
   }
 }
 
-function createEvidenceColumn(label: string, index: number) {
+function createEvidenceColumn(
+  label: string,
+  index: number,
+  sizing: { size: number; minSize: number },
+) {
   return {
     id: `column-${index}`,
     header: label,
+    size: sizing.size,
+    minSize: sizing.minSize,
+    cellClassName: "whitespace-normal align-top",
     accessorFn: (row: TableData["rows"][number]) => row.cells[index],
     cell: (context: { row: { original: TableData["rows"][number] } }) => {
       const value = context.row.original.cells[index];
       return (
-        <span className="block min-w-0 truncate" title={String(value ?? "")}>
+        <span className="block min-w-0 leading-normal wrap-break-word">
           {value}
         </span>
       );
     },
-    enableResizing: false,
+    enableResizing: true,
     enableSorting: true,
   };
 }
 
 function EvidenceTableContent({ columns, rows }: TableData) {
   const [orderBy, setOrderBy] = useState<OrderByState>(null);
-  const tableColumns = useMemo(
-    () => columns.map(createEvidenceColumn),
-    [columns],
-  );
+  const tableColumns = useMemo(() => {
+    const sizes = computeEvidenceTableColumnSizes(columns, rows);
+    return columns.map((label, index) =>
+      createEvidenceColumn(label, index, sizes[index]!),
+    );
+  }, [columns, rows]);
   const sortedRows = useMemo(() => {
     if (!orderBy) return rows;
     const index = tableColumns.findIndex(({ id }) => id === orderBy.column);

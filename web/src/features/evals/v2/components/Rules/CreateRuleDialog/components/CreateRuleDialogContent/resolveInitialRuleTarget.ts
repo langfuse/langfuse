@@ -14,14 +14,15 @@ export function resolveInitialRuleTarget({
   initialTargetObject?: EvalTargetObject;
   requestedTargetObject?:
     | ObservationEvalTargetObject
-    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT
+    | typeof EvalTargetObject.SESSION_TRANSCRIPT;
   traceEvalsAvailable: boolean;
   sessionEvalsAvailable: boolean;
 }): EvalTargetObject {
-  // Only cloning starts a session rule; no caller requests the session scope.
   if (
     sessionEvalsAvailable &&
-    initialTargetObject === EvalTargetObject.SESSION_TRANSCRIPT
+    (initialTargetObject === EvalTargetObject.SESSION_TRANSCRIPT ||
+      requestedTargetObject === EvalTargetObject.SESSION_TRANSCRIPT)
   )
     return EvalTargetObject.SESSION_TRANSCRIPT;
   if (

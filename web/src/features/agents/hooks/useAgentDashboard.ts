@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   type AbsoluteTimeRange,
+  type AgentScope,
   type FilterState,
   type TracingSearchType,
 } from "@langfuse/shared";
@@ -23,7 +24,6 @@ import { type AgentStatTab } from "../components/AgentStatTabs";
 import { useAgentRunSummary } from "./useAgentRunSummary";
 
 const RUNS = "Runs";
-/** One hue: the bars at half strength step back, so the line in the full stroke reads on top of them. */
 export const RUN_SERIES_COLORS = {
   [RUNS]: { color: "hsl(var(--chart-fill-1) / 0.5)" },
 };
@@ -36,7 +36,6 @@ const percent = new Intl.NumberFormat("en-US", {
 export type AgentDashboardContext = {
   projectId: string;
   name: string;
-  requireRun?: true;
   range: AbsoluteTimeRange;
   filters: FilterState;
   searchQuery: string | null;
@@ -44,6 +43,11 @@ export type AgentDashboardContext = {
   unsupported: boolean;
   deferWidgets?: boolean;
 };
+
+function agentWidgetScope(name: string, recipe: AgentRecipe): AgentScope {
+  if (recipe === "runs") return { name, selection: "runs" };
+  return AGENT_RUN_RECIPES.has(recipe) ? { name, requireRun: true } : { name };
+}
 
 export function useAgentWidget(
   props: AgentDashboardContext,
@@ -55,12 +59,7 @@ export function useAgentWidget(
   const query = useScheduledDashboardExecuteQuery(
     {
       projectId: props.projectId,
-      agentScope: {
-        name: props.name,
-        ...(AGENT_RUN_RECIPES.has(recipe) || props.requireRun
-          ? { requireRun: true }
-          : {}),
-      },
+      agentScope: agentWidgetScope(props.name, recipe),
       query: agentQuery(props.range, recipe, props.filters),
       version: "v2",
     },
@@ -215,6 +214,7 @@ export function useAgentDashboard(
     queryId: "agents:summary:previous:" + projectId + ":" + name,
   });
   const runs = useAgentWidget(context, "runsByLevel");
+  const combined = useAgentWidget(context, "runs");
   const traces = useAgentWidget(context, "traces");
   const cost = useAgentWidget(context, "costByModel");
   const tools = useAgentWidget(context, "tools");
@@ -249,12 +249,9 @@ export function useAgentDashboard(
   const spend = sum(costRows, "sum_costByType");
   const priced = cost.isSuccess && recordedModelCalls > 0;
   const p95 = latency.data?.[0]?.p95_latency;
-  const timed =
-    summary.data !== undefined &&
-    summary.data.total > 0 &&
-    p95 !== null &&
-    p95 !== undefined;
   const rated = runs.isSuccess && runCount > 0;
+  const timed =
+    latency.isSuccess && p95 != null && Number.isFinite(Number(p95));
   const changes = periodChanges(
     {
       runs: summary.data?.total ?? null,
@@ -301,38 +298,39 @@ export function useAgentDashboard(
       change: changes.errorRate,
     },
   ];
+  const totalRuns = sum(combined.data ?? [], "count_count");
   const showTraceActivity =
     summary.data?.total === 0 &&
-    runs.isSuccess &&
-    runCount === 0 &&
+    combined.isSuccess &&
+    totalRuns === 0 &&
     traces.isSuccess &&
     Boolean(traces.data?.some((row) => Number(row.uniq_traceId) > 0));
   const buckets = runBuckets(runRows);
   const costs = costSeries(costRows);
   const toolData = toolSeries(tools.data ?? []);
   const runContent =
-    agentQueryContent(runs, unsupported) ??
-    (runCount === 0
-      ? { type: "empty" as const, message: "No data" }
+    agentQueryContent(combined, unsupported) ??
+    (totalRuns === 0
+      ? { type: "empty" as const, message: "No runs in this period" }
       : undefined);
   return {
     stats,
     showTraceActivity,
     runs: {
-      /** Every run per bucket, whatever its level. */
-      totals: buckets.map(([time, bucket]) => ({
-        time_dimension: time,
+      totals: (combined.data ?? []).map((row) => ({
+        time_dimension: String(row.time_dimension),
         dimension: RUNS,
-        metric: bucket.ok + bucket.error,
+        metric: Number(row.count_count ?? 0),
       })),
+      recorded: runs.isSuccess ? runCount : undefined,
       config: RUN_SERIES_COLORS,
       line: traces.isSuccess
         ? {
-            label: "Named traces",
+            label: "Traces",
             color: TRACES_LINE_COLOR,
             data: (traces.data ?? []).map((row) => ({
               time_dimension: String(row.time_dimension),
-              dimension: "Named traces",
+              dimension: "Traces",
               metric: Number(row.uniq_traceId ?? 0),
             })),
           }
@@ -349,7 +347,14 @@ export function useAgentDashboard(
             ? bucket.error / (bucket.ok + bucket.error)
             : null,
       })),
-      content: runContent,
+      content:
+        agentQueryContent(runs, unsupported) ??
+        (runCount === 0
+          ? {
+              type: "empty" as const,
+              message: "Error rate requires recorded runs",
+            }
+          : undefined),
     },
     cost: {
       data: costs.data,

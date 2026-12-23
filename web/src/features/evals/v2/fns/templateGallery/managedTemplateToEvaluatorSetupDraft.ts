@@ -1,7 +1,4 @@
-import {
-  EvalTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
-} from "@langfuse/shared";
+import { EvalTargetObject, TRANSCRIPT_EVAL_COLUMN } from "@langfuse/shared";
 
 import type {
   EvaluatorSetupDraft,
@@ -48,7 +45,7 @@ function managedTemplateDefinition(
             useTraceDefaultMapping && traceDefaultMapping
               ? {
                   templateVariable: key,
-                  selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+                  selectedColumnId: TRANSCRIPT_EVAL_COLUMN,
                   jsonSelector: traceDefaultMapping.jsonSelector,
                 }
               : {

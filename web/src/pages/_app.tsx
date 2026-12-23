@@ -32,6 +32,7 @@ import {
   sanitizeAgentsTelemetryPersistence,
   sanitizeAgentsTelemetryUrl,
 } from "@/src/features/posthog-analytics/agentsTelemetryPrivacy";
+import { stripFacetCreationPageProperties } from "@/src/features/topics/topicsAnalytics";
 import { stopReplayForAgentNavigation } from "@/src/utils/sentryAgentPrivacy";
 import posthog from "posthog-js";
 import { PostHogProvider } from "posthog-js/react";
@@ -56,6 +57,7 @@ import "streamdown/styles.css";
 // See also: https://issues.chromium.org/issues/41407169
 if (typeof window !== "undefined") {
   installStaleChunkReloadListener();
+  installFriendlyZodErrorMap();
 
   const originalRemoveChild = Element.prototype.removeChild;
   const originalInsertBefore = Element.prototype.insertBefore;
@@ -93,10 +95,12 @@ import { ResilientSessionProvider } from "@/src/features/auth/components/Resilie
 import { DetailPageListsProvider } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { env } from "@/src/env.mjs";
 import { ThemeProvider } from "@/src/features/theming/ThemeProvider";
+import { CodeHighlightingProvider } from "@/src/context/CodeHighlightingContext/CodeHighlightingProvider";
 import { MarkdownRenderCharacterLimitProvider } from "@/src/components/MarkdownRenderCharacterLimitProvider/MarkdownRenderCharacterLimitProvider";
 import { SupportDrawerProvider } from "@/src/features/support-chat/SupportDrawerProvider";
 import { V4MigrationPanelProvider } from "@/src/features/v4-migration/V4MigrationPanelProvider";
 import { installStaleChunkReloadListener } from "@/src/features/version-update/reloadOnStaleChunk";
+import { installFriendlyZodErrorMap } from "@/src/features/form-validation/friendlyZodErrorMap";
 import { InAppAiAgentProvider } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { ScoreCacheProvider } from "@/src/features/scores/contexts/ScoreCacheProvider";
@@ -137,7 +141,9 @@ if (typeof window !== "undefined" && postHogClientConfig) {
     before_send(event) {
       sanitizeAgentsTelemetryPersistence(posthog);
       // Compressed recorder snapshots are redacted before compression via its URL hook.
-      return sanitizeAgentsTelemetryPayload(event);
+      return sanitizeAgentsTelemetryPayload(
+        stripFacetCreationPageProperties(event),
+      );
     },
     disable_session_recording: !isPostHogSessionRecordingEnabled,
     session_recording: {
@@ -243,21 +249,23 @@ const MyApp: AppType<{ session: Session | null }> = ({
                           enableSystem
                           disableTransitionOnChange
                         >
-                          <ScoreCacheProvider>
-                            <CorrectionCacheProvider>
-                              <SupportDrawerProvider>
-                                <V4MigrationPanelProvider>
-                                  <InAppAiAgentProvider defaultOpen={false}>
-                                    {skipAppLayout ? (
-                                      page
-                                    ) : (
-                                      <AppLayout>{page}</AppLayout>
-                                    )}
-                                  </InAppAiAgentProvider>
-                                </V4MigrationPanelProvider>
-                              </SupportDrawerProvider>
-                            </CorrectionCacheProvider>
-                          </ScoreCacheProvider>
+                          <CodeHighlightingProvider>
+                            <ScoreCacheProvider>
+                              <CorrectionCacheProvider>
+                                <SupportDrawerProvider>
+                                  <V4MigrationPanelProvider>
+                                    <InAppAiAgentProvider defaultOpen={false}>
+                                      {skipAppLayout ? (
+                                        page
+                                      ) : (
+                                        <AppLayout>{page}</AppLayout>
+                                      )}
+                                    </InAppAiAgentProvider>
+                                  </V4MigrationPanelProvider>
+                                </SupportDrawerProvider>
+                              </CorrectionCacheProvider>
+                            </ScoreCacheProvider>
+                          </CodeHighlightingProvider>
                         </ThemeProvider>
                       </MarkdownRenderCharacterLimitProvider>
                     </DetailPageListsProvider>

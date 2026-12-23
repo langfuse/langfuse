@@ -16,7 +16,7 @@ const CHANGE_TONE = {
 };
 
 const CELL =
-  "focus-visible:inset-ring-foreground/40 border-1x flex flex-1 flex-col gap-2 border-x border-b border-transparent p-3 text-left @2xl:-mt-px @2xl:border-t focus-visible:inset-ring focus-visible:outline-hidden";
+  "focus-visible:inset-ring-foreground/40 border-1x flex flex-1 flex-col border-x border-b border-transparent p-3 text-left @2xl:-mt-px @2xl:border-t focus-visible:inset-ring focus-visible:outline-hidden";
 const PICKED = "bg-background rounded-t-md";
 const IDLE = "hover:bg-background border-b-border";
 const FOOT = "pointer-events-none absolute z-10 hidden @2xl:block";
@@ -123,10 +123,13 @@ export function AgentStatTabs({
   stats,
   selected,
   onSelect,
+  compact = false,
 }: {
   stats: AgentStatTab[];
   selected: string;
   onSelect: (label: string) => void;
+  /** Smaller numbers, closer to their labels. */
+  compact?: boolean;
 }) {
   const picked = stats.findIndex((stat) => stat.label === selected);
   return (
@@ -156,6 +159,7 @@ export function AgentStatTabs({
                   onClick={() => onSelect(stat.label)}
                   className={[
                     CELL,
+                    compact ? "gap-0.5" : "gap-2",
                     active ? PICKED : IDLE,
                     !active && side === "left" ? "rounded-tl-md" : "",
                     !active && side === "right" ? "rounded-tr-md" : "",
@@ -170,7 +174,8 @@ export function AgentStatTabs({
                   <span className="flex flex-wrap items-baseline gap-x-2">
                     <span
                       className={
-                        "text-2xl font-bold tabular-nums" +
+                        (compact ? "text-lg" : "text-2xl") +
+                        " font-bold tabular-nums" +
                         (stat.muted ? " text-foreground-tertiary" : "")
                       }
                       aria-busy={stat.busy}
@@ -180,7 +185,8 @@ export function AgentStatTabs({
                     {stat.change && (
                       <span
                         className={
-                          "text-sm tabular-nums " +
+                          (compact ? "text-xs" : "text-sm") +
+                          " tabular-nums " +
                           CHANGE_TONE[stat.change.tone ?? "none"]
                         }
                       >

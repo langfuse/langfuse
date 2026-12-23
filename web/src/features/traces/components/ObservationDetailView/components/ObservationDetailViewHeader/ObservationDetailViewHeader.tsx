@@ -36,6 +36,8 @@ import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferenc
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { prepareTraceAnnotation } from "@/src/features/scores/lib/prepareTraceAnnotation";
 import { AnnotateDrawerController } from "@/src/features/scores/components/AnnotateDrawerController";
+import { AnnotationEntryShortcut } from "@/src/features/scores/components/AnnotationEntryShortcut";
+import { type AnnotationEntryPoint } from "@/src/features/scores/lib/annotationAnalytics";
 import { ConnectedTraceObservationAddToDropdownMenuController } from "@/src/features/traces/components/ConnectedTraceObservationAddToDropdownMenuController";
 import { ConnectedDetailHeaderActionsMenuController } from "@/src/features/traces/components/ConnectedDetailHeaderActionsMenuController";
 import {
@@ -51,10 +53,8 @@ import {
 import { type AggregatedTraceMetrics } from "@/src/features/traces/fns/aggregateTraceMetrics";
 import { resolveEvaluatorIdMetadata } from "@/src/features/traces/fns/resolveEvaluatorIdMetadata";
 import { api } from "@/src/utils/api";
-import {
-  buildLocalIsoDatePresentation,
-  formatIntervalSeconds,
-} from "@/src/utils/dates";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 
 export interface ObservationDetailViewHeaderProps {
   observation: ObservationReturnTypeWithMetadata;
@@ -414,18 +414,23 @@ export const ObservationDetailViewHeader = memo(
                       sessionId: observation.sessionId ?? null,
                     }}
                     renderMenu={(utilityItems) => {
-                      const annotate = () =>
-                        openDrawer({
-                          ...prepareTraceAnnotation({
-                            traceId,
-                            projectId,
-                            environment: observation.environment,
-                            observationId: observation.id,
-                            scores: observationScores,
-                            isV4: isV4Enabled,
-                          }),
-                          companionTrace,
-                        });
+                      const annotate = (
+                        entryPoint: AnnotationEntryPoint = "annotate_button",
+                      ) =>
+                        openDrawer(
+                          {
+                            ...prepareTraceAnnotation({
+                              traceId,
+                              projectId,
+                              environment: observation.environment,
+                              observationId: observation.id,
+                              scores: observationScores,
+                              isV4: isV4Enabled,
+                            }),
+                            companionTrace,
+                          },
+                          entryPoint,
+                        );
                       const addToAction: EntityDetailHeaderAction = {
                         id: "add-to",
                         type: "dropdown",
@@ -439,8 +444,9 @@ export const ObservationDetailViewHeader = memo(
                         type: "button",
                         label: "Annotate",
                         icon: annotationDisabled ? LockIcon : SquarePen,
+                        shortcut: annotationDisabled ? undefined : "A",
                         disabled: annotationDisabled,
-                        onClick: annotate,
+                        onClick: () => annotate(),
                       };
                       const commentAction: EntityDetailHeaderAction = {
                         id: "comment",
@@ -464,25 +470,34 @@ export const ObservationDetailViewHeader = memo(
                       const workflowActions = isAnnotationMode
                         ? [addToAction, commentAction]
                         : [addToAction, annotateAction, commentAction];
+                      const showAnnotate =
+                        !isEmbedded && !isAnnotationMode && !annotationDisabled;
                       return (
-                        <ObservabilityEntityDetailHeader
-                          variant="page"
-                          metrics={headerMetrics(openModelDialog)}
-                          headerProps={{
-                            title: observation.name || observation.id,
-                            itemType: observation.type as ObservationType,
-                            titleLevel: observation.level,
-                            titleSize: isEmbedded ? "sm" : undefined,
-                            titleBadges:
-                              isEmbedded &&
-                              observation.id === preferredObservationId ? (
-                                <SampleBadge />
-                              ) : undefined,
-                            actions: isEmbedded
-                              ? [optionsAction]
-                              : [...workflowActions, optionsAction],
-                          }}
-                        />
+                        <>
+                          <AnnotationEntryShortcut
+                            enabled={showAnnotate}
+                            variant="detail"
+                            onOpen={() => annotate("keyboard_shortcut")}
+                          />
+                          <ObservabilityEntityDetailHeader
+                            variant="page"
+                            metrics={headerMetrics(openModelDialog)}
+                            headerProps={{
+                              title: observation.name || observation.id,
+                              itemType: observation.type as ObservationType,
+                              titleLevel: observation.level,
+                              titleSize: isEmbedded ? "sm" : undefined,
+                              titleBadges:
+                                isEmbedded &&
+                                observation.id === preferredObservationId ? (
+                                  <SampleBadge />
+                                ) : undefined,
+                              actions: isEmbedded
+                                ? [optionsAction]
+                                : [...workflowActions, optionsAction],
+                            }}
+                          />
+                        </>
                       );
                     }}
                   />

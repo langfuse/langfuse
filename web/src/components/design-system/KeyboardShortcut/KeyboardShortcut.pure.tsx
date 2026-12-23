@@ -114,13 +114,13 @@ const keyboardShortcutVariants = cva(
 );
 
 /**
- * Draws symbol labels one font step up, with their line box pinned to the
+ * Draws symbol labels larger than the letters, with their line box pinned to the
  * chip's height, in the UI font: the mono font lacks ⇧ and ⌥, and fallback
  * fonts draw them in mismatched weights.
  */
 const symbolSizeClass = {
-  default: "font-sans text-lg leading-none",
-  sm: "font-sans text-sm leading-none",
+  default: "font-sans text-base leading-none",
+  sm: "font-sans text-xs leading-none",
   xs: "font-sans text-xs leading-none",
 } as const;
 

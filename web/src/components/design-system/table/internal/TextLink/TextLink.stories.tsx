@@ -1,7 +1,7 @@
 import { ArrowRight, User } from "@langfuse/icons";
 
 import preview from "../../../../../../.storybook/preview";
-import { TextLink } from "./TextLink";
+import { TextLink } from "./TextLink.pure";
 
 const meta = preview.meta({
   component: TextLink,

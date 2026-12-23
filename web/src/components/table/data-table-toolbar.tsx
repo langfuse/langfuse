@@ -1,4 +1,5 @@
 /* eslint-disable @repo/no-style-props, @repo/component-file-structure */
+import { CountChip } from "@/src/components/design-system/CountChip/CountChip";
 import React, {
   type Dispatch,
   type ReactNode,
@@ -36,11 +37,8 @@ import {
   type RowHeight,
 } from "@/src/components/table/data-table-row-height-switch";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { TimeRangePicker } from "@/src/components/date-picker";
-import {
-  type TimeRange,
-  TABLE_AGGREGATION_OPTIONS,
-} from "@/src/utils/date-range-utils";
+import { TableTimeRangePicker } from "@/src/components/table/TableTimeRangePicker";
+import { type TimeRange } from "@/src/utils/date-range-utils";
 import { DataTableSelectAllBanner } from "@/src/components/table/data-table-multi-select-actions/DataTableSelectAllBanner";
 import { isSelectAllBannerVisible } from "@/src/components/table/data-table-multi-select-actions/isSelectAllBannerVisible";
 import {
@@ -251,11 +249,9 @@ function TableTimeRangeControl({
   compact?: boolean;
 }) {
   return (
-    <TimeRangePicker
+    <TableTimeRangePicker
       timeRange={timeRange}
-      onTimeRangeChange={setTimeRange}
-      timeRangePresets={TABLE_AGGREGATION_OPTIONS}
-      className="my-0 max-w-full overflow-x-auto"
+      setTimeRange={setTimeRange}
       compact={compact}
     />
   );
@@ -651,8 +647,8 @@ export function DataTableToolbar<TData, TValue>({
                       <Filter size="base" color="default" />
                       <span>Filters</span>
                       {filterState.length > 0 && (
-                        <span className="bg-input ml-1 rounded-sm px-1.5 text-xs shadow-xs">
-                          {filterState.length}
+                        <span className="ml-1 inline-flex">
+                          <CountChip value={filterState.length} />
                         </span>
                       )}
                     </Button>

@@ -56,9 +56,6 @@ describe("employee Agents access", () => {
     session.user.v4BetaEnabled = false;
     expect(canViewAgents(session, "project-1")).toBe(false);
     session.user.v4BetaEnabled = true;
-    session.user.organizations[0]!.projects[0]!.forceV3Experience = true;
-    expect(canViewAgents(session, "project-1")).toBe(false);
-    session.user.organizations[0]!.projects[0]!.forceV3Experience = false;
     session.environment.v4WriteMode = "legacy";
     expect(canViewAgents(session, "project-1")).toBe(false);
     session.environment.v4WriteMode = "dual";

@@ -274,7 +274,7 @@ export function ControlledMultiSelectTagInput<V extends string>({
                 >
                   {selectedOptions.length === 0 ? (
                     <span
-                      className="text-muted-foreground block truncate"
+                      className="text-muted-foreground block truncate pl-0.75"
                       title={placeholder}
                     >
                       {placeholder}

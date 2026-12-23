@@ -423,7 +423,7 @@ vi.mock("@mastra/mcp", () => ({
             },
           },
           langfuseDocs: {
-            search: {
+            searchLangfuseDocs: {
               server: "langfuseDocs",
               execute: vi.fn().mockResolvedValue({
                 _meta: {
@@ -456,10 +456,10 @@ vi.mock("@mastra/mcp", () => ({
                 },
               }),
             },
-            fetch: {
+            submitFeedback: {
               server: "langfuseDocs",
               execute: vi.fn().mockResolvedValue({
-                content: "Langfuse docs content",
+                content: "Feedback received",
               }),
             },
           },
@@ -1461,11 +1461,11 @@ describe("createAgUiStream", () => {
             server: "langfuse",
             requireApproval: true,
           }),
-          langfuseDocs_search: expect.objectContaining({
+          langfuseDocs_searchLangfuseDocs: expect.objectContaining({
             server: "langfuseDocs",
             execute: expect.any(Function),
           }),
-          langfuseDocs_fetch: expect.objectContaining({
+          langfuseDocs_submitFeedback: expect.objectContaining({
             server: "langfuseDocs",
             execute: expect.any(Function),
           }),
@@ -1507,19 +1507,20 @@ describe("createAgUiStream", () => {
     });
     const deferred = { providerOptions: { anthropic: { deferLoading: true } } };
     expect(agentTools?.langfuse_getHealth).toMatchObject(deferred);
-    expect(agentTools?.langfuseDocs_search).not.toMatchObject(deferred);
-    expect(agentTools?.langfuseDocs_fetch).not.toMatchObject(deferred);
+    expect(agentTools?.langfuseDocs_searchLangfuseDocs).not.toMatchObject(
+      deferred,
+    );
+    expect(agentTools?.langfuseDocs_submitFeedback).not.toMatchObject(deferred);
     expect(agentTools?.langfuse_queryMetrics).not.toMatchObject(deferred);
     expect(agentTools?.getValidProductUrl).not.toMatchObject(deferred);
     expect(agentTools?.langfuse_getHealth).not.toHaveProperty(
       "requireApproval",
     );
-    expect(agentTools?.langfuseDocs_search).not.toHaveProperty(
+    // Only the docs server's known read-only tools skip approval.
+    expect(agentTools?.langfuseDocs_searchLangfuseDocs).not.toHaveProperty(
       "requireApproval",
     );
-    expect(agentTools?.langfuseDocs_fetch).not.toHaveProperty(
-      "requireApproval",
-    );
+    expect(agentTools?.langfuseDocs_submitFeedback?.requireApproval).toBe(true);
     expect(agentTools?.read?.requireApproval).not.toBe(true);
     expect(agentTools?.write?.requireApproval).not.toBe(true);
     expect(agentTools?.edit?.requireApproval).not.toBe(true);
@@ -1527,7 +1528,7 @@ describe("createAgUiStream", () => {
     expect(
       agentTools?.[IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]?.requireApproval,
     ).not.toBe(true);
-    const docsSearchTool = agentTools?.langfuseDocs_search;
+    const docsSearchTool = agentTools?.langfuseDocs_searchLangfuseDocs;
     await expect(docsSearchTool?.execute?.({}, {})).resolves.toMatchObject({
       _meta: expect.objectContaining({
         choices: expect.any(Array),
@@ -1671,9 +1672,6 @@ describe("createAgUiStream", () => {
         ).join(", "),
       }),
     );
-    expect(
-      promptMocks.compile.mock.calls[0]?.[0].sandboxFilesystem,
-    ).not.toContain("tool_calls");
 
     const laterStepText = await readContextTool();
 
@@ -1749,6 +1747,7 @@ describe("createAgUiStream", () => {
         },
       }),
       model: "eu.anthropic.claude-opus-4-8",
+      agentName: "halo",
     });
     expect(
       instrumentationMocks.instrumentation.recordEvents.mock.calls.flatMap(

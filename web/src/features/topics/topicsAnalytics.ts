@@ -2,6 +2,8 @@
 // Metadata only: enums, counts and booleans. Never topic, facet, map or
 // question names, filter values, search text, model ids or connection names.
 
+import type { CaptureResult } from "posthog-js";
+
 /** Added to every event, so funnels can count projects as well as users. */
 type TopicsAnalyticsContext = {
   projectId: string;
@@ -43,6 +45,19 @@ type FacetUpdateProperties = {
   targetVersion: typeof FACET_UPDATE_TARGET_VERSION;
   /** Offered facets for views and opens; submitted facets for successful updates. */
   facetCount: number;
+};
+
+type FacetCreationProperties = {
+  startMode: "scratch" | "duplicate";
+  initialSource: ReturnType<typeof facetCreationSource>;
+  /** The current draft may have been copied or cleared in the editor. */
+  source: ReturnType<typeof facetCreationSource>;
+};
+
+type FacetBackfillProperties = {
+  backfillChoice: FacetUpdateMode | "save_for_later" | "unavailable";
+  /** Submitted size, not confirmation that a backfill ran. */
+  requestedTraces: number | null;
 };
 
 type TopicsEventProperties = {
@@ -117,6 +132,11 @@ type TopicsEventProperties = {
     /** Server-confirmed outcome; backfill means queued, not completed. */
     mode: FacetUpdateMode;
   };
+  "topics:facet_creation_started": FacetCreationProperties;
+  "topics:facet_creation_test_started": FacetCreationProperties;
+  "topics:facet_creation_saved": FacetCreationProperties;
+  "topics:facet_creation_backfill_chosen": FacetCreationProperties &
+    FacetBackfillProperties;
   "topics:topic_selected": {
     view: TopicsMapView;
     surface: "tile" | "row" | "map";
@@ -152,6 +172,61 @@ export type TopicsEventInput<E extends TopicsEventName> =
 export type TopicsEventMap = {
   [E in TopicsEventName]: TopicsEventProperties[E] & TopicsAnalyticsContext;
 };
+
+export function facetCreationSource(
+  facet: { isBuiltIn: boolean; name: string } | undefined,
+) {
+  if (!facet) return "scratch";
+  if (!facet.isBuiltIn) return "custom";
+  switch (facet.name) {
+    case "Intent":
+      return "intent";
+    case "Sentiment":
+      return "sentiment";
+    case "Outcome":
+      return "outcome";
+    case "Issues":
+      return "issues";
+    default:
+      return "other_builtin";
+  }
+}
+
+export function facetBackfillProperties(
+  rules: readonly { id: string; enabled?: boolean }[],
+  submit?: { ruleIds: readonly string[]; backfillTraces: number | null },
+): FacetBackfillProperties {
+  const available = rules.some(
+    (rule) =>
+      rule.enabled !== false && (!submit || submit.ruleIds.includes(rule.id)),
+  );
+  const requestedTraces = submit?.backfillTraces ?? null;
+  if (!available) return { backfillChoice: "unavailable", requestedTraces };
+  if (!submit) return { backfillChoice: "save_for_later", requestedTraces };
+  return {
+    backfillChoice: requestedTraces === null ? "going_forward" : "backfill",
+    requestedTraces,
+  };
+}
+
+/** PostHog adds page links (including ?from=<facet id>) after capture. */
+export function stripFacetCreationPageProperties(
+  event: CaptureResult,
+): CaptureResult {
+  if (!event.event.startsWith("topics:facet_creation_")) return event;
+  const strip = (props: CaptureResult["properties"]) =>
+    Object.fromEntries(
+      Object.entries(props).filter(
+        ([key]) => !/(url|pathname|referrer|title)$/i.test(key),
+      ),
+    );
+  return {
+    ...event,
+    properties: strip(event.properties),
+    $set: event.$set && strip(event.$set),
+    $set_once: event.$set_once && strip(event.$set_once),
+  };
+}
 
 export function facetUpdateAppliedProperties(
   input: { mode: FacetUpdateMode },

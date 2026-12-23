@@ -1,6 +1,6 @@
 import {
   EvalTargetObject,
-  isTraceTranscriptEvalType,
+  isTranscriptEvalType,
   isTranscriptTargetObject,
 } from "@langfuse/shared";
 
@@ -112,7 +112,7 @@ export function RuleEvaluatorsStep({
     ? {
         noun: `${transcriptNoun}s`,
         evaluatorOptions: evaluatorOptions.filter(({ type }) =>
-          isTraceTranscriptEvalType(type),
+          isTranscriptEvalType(type),
         ),
         // Session rules have no sample loader, so their mappings go unvalidated.
         sampleObject: isTraceTranscript ? traceSample.sourceObject : null,

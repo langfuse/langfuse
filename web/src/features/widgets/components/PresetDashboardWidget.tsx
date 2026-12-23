@@ -11,6 +11,7 @@ import {
 import { type FilterState, type HomeDashboardPresetId } from "@langfuse/shared";
 import { type ViewVersion } from "@langfuse/shared/query";
 import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
+import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
 import { findClosestDashboardInterval } from "@/src/utils/date-range-utils";
 import {
   getHomePreset,
@@ -70,10 +71,7 @@ export function PresetDashboardWidget({
 }: {
   projectId: string;
   dashboardId: string;
-  chartSync: {
-    activeKey: string | undefined;
-    onActiveKeyChange: (key: string | undefined) => void;
-  };
+  chartSync: NonNullable<ChartProps["sync"]>;
   /** Resolved by the page controller — the card must not guess the version. */
   readPath: ResolvedReadPath;
   placement: PresetPlacement;

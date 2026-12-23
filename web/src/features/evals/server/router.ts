@@ -78,6 +78,7 @@ import {
   CodeEvalJobConfigError,
 } from "@/src/features/evals/server/codeEvalJobConfigValidation";
 import { getEvaluatorDefinitionPreflightError } from "@/src/features/evals/server/evaluator-preflight";
+import { evalScoreNameSchema } from "@/src/features/evals/utils/evaluator-form-utils";
 import {
   assertCanCreateLegacyEvalJob,
   assertCanUpdateLegacyEvalJob,
@@ -94,7 +95,7 @@ const DEPRECATED_FILTER_COLUMNS = new Set(["scoreValue", "sessionId"]);
 const CreateEvalJobSchema = z.object({
   projectId: z.string(),
   evalTemplateId: z.string(),
-  scoreName: z.string().min(1),
+  scoreName: evalScoreNameSchema,
   target: z.enum([
     EvalTargetObject.TRACE,
     EvalTargetObject.DATASET,
@@ -120,7 +121,7 @@ const CodeEvalTestRunSchema = z.object({
   evalTemplateId: z.string(),
   target: ObservationEvalTargetObjectSchema,
   mapping: z.array(observationVariableMapping),
-  scoreName: z.string().min(1),
+  scoreName: evalScoreNameSchema,
   observationId: z.string(),
   traceId: z.string(),
   startTime: z.coerce.date(),
@@ -224,7 +225,7 @@ const assertTemplateCanRunForActivation = async (params: {
 };
 
 const UpdateEvalJobSchema = z.object({
-  scoreName: z.string().min(1).optional(),
+  scoreName: evalScoreNameSchema.optional(),
   filter: singleFilterList.optional(),
   // Accept either full variableMapping (trace/dataset) or simplified observationVariableMapping (event/experiment)
   variableMapping: z
@@ -603,7 +604,6 @@ export const evalRouter = createTRPCRouter({
       });
 
       assertCanCreateLegacyEvalJob({
-        projectId: input.projectId,
         target: input.target,
       });
 
@@ -938,7 +938,6 @@ export const evalRouter = createTRPCRouter({
       }
 
       assertCanUpdateLegacyEvalJob({
-        projectId,
         target: existingJob.targetObject,
         update: config,
       });

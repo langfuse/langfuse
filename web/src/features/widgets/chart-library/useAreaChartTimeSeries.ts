@@ -153,6 +153,8 @@ export function useAreaChartTimeSeries({
     valueFormatter: formatValue,
     connectNulls,
     sync,
+    onTimeRangeSelect: sync?.onTimeRangeSelect,
+    timeRangeSync: sync?.timeRangeSync,
     legend: chartLegend,
   };
   return {

@@ -1,6 +1,7 @@
 import type {
   GatewayMcpAuthType,
   GatewayMcpCapability,
+  GatewayMcpServerType,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 export const GATEWAY_MCP_PROTOCOL_VERSION = "2026-07-28";
@@ -28,6 +29,7 @@ export const GATEWAY_MCP_CONNECT_CLIENTS = [
   { id: "claude-desktop", label: "Claude Desktop" },
   { id: "cursor", label: "Cursor" },
   { id: "codex", label: "Codex" },
+  { id: "opencode", label: "OpenCode" },
   { id: "vscode", label: "VS Code" },
   { id: "other", label: "Other / HTTP" },
 ] as const;
@@ -35,6 +37,10 @@ export const GATEWAY_MCP_CONNECT_CLIENTS = [
 export type GatewayMcpConnectClient =
   (typeof GATEWAY_MCP_CONNECT_CLIENTS)[number]["id"];
 
-export function formatDeleteGatewayMcpServerText(serverName: string): string {
-  return `Delete the "${serverName}" MCP server? Clients pointed at its gateway endpoint will immediately fail until a server with the same name is recreated.`;
+export function formatDeleteGatewayMcpServerText(
+  serverName: string,
+  type: GatewayMcpServerType = "REMOTE",
+): string {
+  const kind = type === "VIRTUAL" ? "virtual MCP server" : "MCP server";
+  return `Delete the "${serverName}" ${kind}? Clients pointed at its gateway endpoint will immediately fail until a server with the same name is recreated.`;
 }

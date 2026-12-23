@@ -4,6 +4,7 @@ import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { applyMultiQueryFormulas } from "./multiQueryFormulas";
 import { type useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
+import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
 import { buildMultiQueryPlan, type MultiQueryPlan } from "./multiQueryModel";
 import { useMultiQueryResults } from "./useMultiQueryResults";
 
@@ -17,6 +18,7 @@ export type MultiQueryWidgetContext = {
   fetchQuery?: NonNullable<
     Parameters<typeof useScheduledDashboardExecuteQuery>[1]["fetchQuery"]
   >;
+  sync?: ChartProps["sync"];
 };
 
 export function useMultiQueryWidget(
@@ -70,6 +72,7 @@ export function useMultiQueryWidget(
     plan,
     validationError,
     result,
+    loadingProgress: rawResult.loadingProgress,
     config,
     refresh: () => setRefreshKey((key) => key + 1),
   };

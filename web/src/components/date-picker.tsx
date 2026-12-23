@@ -17,7 +17,8 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { type DateRange as RDPDateRange } from "react-day-picker";
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { setBeginningOfDay, setEndOfDay } from "@/src/utils/dates";
+import { setEndOfDay } from "@/src/fns/dates/setEndOfDay.pure";
+import { setBeginningOfDay } from "@/src/fns/dates/setBeginningOfDay.pure";
 import { TimePicker } from "@/src/components/ui/TimePicker";
 import {
   TIME_RANGES,
@@ -307,7 +308,7 @@ export function TimeRangePicker({
       }
       return (
         <div className="flex items-center gap-2">
-          <span className="bg-muted h-5 w-10 rounded-xs px-1.5 text-center text-xs leading-5">
+          <span className="bg-muted group-hover/button:bg-border-contrast h-5 w-10 rounded-xs px-1.5 text-center text-xs leading-5">
             {setting?.abbreviation || namedRangeValue}
           </span>
           <span>{setting?.label || namedRangeValue}</span>
@@ -423,7 +424,7 @@ export function TimeRangePicker({
                       handleOpenChange(false);
                     }}
                   >
-                    <span className="bg-muted h-5 w-10 rounded px-1.5 text-center text-xs leading-5">
+                    <span className="bg-muted h-5 w-10 rounded-xs px-1.5 text-center text-xs leading-5">
                       {setting.abbreviation}
                     </span>
                     <span>{setting.label}</span>
@@ -441,7 +442,7 @@ export function TimeRangePicker({
                   setTab("calendar");
                 }}
               >
-                <span className="bg-muted flex h-5 w-10 items-center justify-center rounded px-1.5 text-center text-xs">
+                <span className="bg-muted flex h-5 w-10 items-center justify-center rounded-xs px-1.5 text-center text-xs">
                   <CalendarIcon size="sm" />
                 </span>
                 <span>Select from calendar</span>

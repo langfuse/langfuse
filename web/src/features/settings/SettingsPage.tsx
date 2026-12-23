@@ -138,6 +138,8 @@ export function buildSettingsPages({
       section: page.section,
       show: page.show,
       disabledReason: page.disabledReason,
+      releaseStatus: page.releaseStatus,
+      hideInNav: page.hideInNav,
       href: organizationSettingsPath(organizationId, page.slug),
       internal: true,
     };

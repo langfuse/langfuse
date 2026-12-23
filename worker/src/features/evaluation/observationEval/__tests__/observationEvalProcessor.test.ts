@@ -68,7 +68,7 @@ vi.mock("@langfuse/shared/src/server", async () => {
   return {
     ...actual,
     buildDeterministicEvalScoreIds,
-    createTraceTranscriptStorage: () => ({ get: getStoredTranscript }),
+    createTranscriptStorage: () => ({ get: getStoredTranscript }),
     extractObservationVariables,
     logger: {
       debug: vi.fn(),

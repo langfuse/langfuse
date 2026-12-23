@@ -6,7 +6,6 @@ export class GatewayControlPlaneError extends Error {
       | "model_not_allowed"
       | "invalid_gateway_authorization"
       | "rate_limit_exceeded"
-      | "mcp_not_enabled"
       | "mcp_server_not_allowed"
       | "mcp_server_not_found"
       | "model_discovery_unavailable",

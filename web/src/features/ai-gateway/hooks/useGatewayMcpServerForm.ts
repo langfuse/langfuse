@@ -166,7 +166,8 @@ export function buildDefaultGatewayMcpServerFormValues(): GatewayMcpServerFormVa
 function buildFormSchema(existingServer?: ExistingGatewayMcpServerAuth) {
   return z
     .object({
-      name: GatewayMcpServerNameSchema,
+      // Names are fixed after creation and may predate the current name rules.
+      name: existingServer ? z.string() : GatewayMcpServerNameSchema,
       url: GatewayMcpServerUrlSchema,
       authType: GatewayMcpAuthTypeSchema,
       authHeaderName: z.string(),

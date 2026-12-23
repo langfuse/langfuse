@@ -746,6 +746,18 @@ it.each([
   },
 );
 
+it("allows first setup with organization models even when project connections are unavailable", () => {
+  state.hasStoredSummaries = false;
+  state.settings = {
+    ...state.settings,
+    enabled: null,
+    managedByOrganization: true,
+  };
+  state.configurationFailure = "connections";
+  renderTopicsPage();
+  expect(screen.getByRole("button", { name: "Set up topics" })).toBeEnabled();
+});
+
 it("shows the setup landing until the project's first stored summary exists", () => {
   state.hasStoredSummaries = false;
   const view = renderTopicsPage();
