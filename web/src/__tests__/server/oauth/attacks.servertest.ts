@@ -236,6 +236,17 @@ describe("attacks on the authorization server", () => {
       expect((await decide(consent, body, postJson(body))).status).toBe(200);
     });
 
+    it("refuses an authorization request too long to store", async () => {
+      const { url } = authorizationUrl(documentClient(), {
+        ...TRACES,
+        state: "x".repeat(5000),
+      });
+
+      const response = await fetch(toServer(url), { redirect: "manual" });
+
+      expect(response.status).toBe(414);
+    });
+
     it("builds its URLs and cookies from the configured issuer, whatever Host and X-Forwarded headers say", async () => {
       await newMember();
       const forged = {

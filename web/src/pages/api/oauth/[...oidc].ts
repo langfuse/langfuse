@@ -11,6 +11,13 @@ import { getOAuthServer } from "@/src/features/oauth/server/provider";
 // oidc-provider reads request bodies itself.
 export const config = { api: { bodyParser: false, externalResolver: true } };
 
+/**
+ * MAX_URL_LENGTH bounds what a signed-out caller can have stored: the provider
+ * keeps every authorization request while the user decides. A request for all
+ * scopes takes about 1,300 characters.
+ */
+const MAX_URL_LENGTH = 4096;
+
 /** pinToIssuer makes the URLs the provider builds, and its cookies' Secure flag, follow the issuer, never a Host or X-Forwarded-* header a caller sent. */
 function pinToIssuer(headers: IncomingHttpHeaders): void {
   const issuer = new URL(getIssuer());
@@ -39,6 +46,10 @@ function mountAtOAuthPath(
 
 /** Serves the OAuth 2.1 authorization server under /api/oauth, and its metadata at the well-known URLs that rewrite here. */
 export default oauthApiRoute(async (req, res) => {
+  if ((req.url ?? "").length > MAX_URL_LENGTH) {
+    res.status(414).json({ error: "uri_too_long" });
+    return;
+  }
   pinToIssuer(req.headers);
   mountAtOAuthPath(req);
   await getOAuthServer().callback(req, res);
