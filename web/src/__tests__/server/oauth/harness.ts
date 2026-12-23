@@ -45,11 +45,6 @@ const INTERACTION_STEPS: Record<string, Route> = {
 
 /** rewriteWellKnown applies next.config.mjs's discovery rewrites, which the e2e suite checks on the real server. Like Next.js, it picks the route and leaves `req.url` as requested. */
 function rewriteWellKnown(url: URL): URL {
-  if (
-    url.pathname === "/.well-known/oauth-authorization-server" ||
-    url.pathname === "/.well-known/openid-configuration"
-  ) {
-    url.pathname = "/api/oauth/.well-known/openid-configuration";
   const discovery = url.pathname.match(
     /^\/\.well-known\/(oauth-authorization-server|openid-configuration)$/,
   );
@@ -124,10 +119,6 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(404).end();
     return;
   }
-  nextReq.query = {
-    ...Object.fromEntries(url.searchParams),
-    oidc: url.pathname.replace(/^\/api\/oauth\//, "").split("/"),
-  };
   await oidcRoute(nextReq, nextRes);
 }
 
