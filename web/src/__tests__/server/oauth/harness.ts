@@ -18,11 +18,6 @@ import { setSession } from "@/src/__tests__/server/oauth/mocks";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import {
-  groupScopes,
-  presetLevel,
-  scopesForLevels,
-} from "@/src/features/oauth/scopes";
-import {
   getIssuer,
   getMcpResource,
   hashOAuthCredential,
@@ -228,20 +223,6 @@ export const issuerFetch: typeof fetch = (input, init) => {
     : fetch(toServer(url), init);
 };
 
-/** publishDocument serves a client metadata document at a new URL on client.example, which is the client's ID. */
-export function publishDocument(
-  metadata: Record<string, unknown> = {},
-): string {
-  const clientId = `https://client.example/${randomUUID()}/client.json`;
-  documents.set(clientId, {
-    client_id: clientId,
-    client_name: "Example CIMD client",
-    // Like Claude Code's: OAuth-only, so no application_type.
-    redirect_uris: ["http://127.0.0.1/callback"],
-    ...metadata,
-  });
-  return clientId;
-}
 /** LOOPBACK_CALLBACK is the callback a test client registers, as native MCP clients do; it matches on any port. */
 const LOOPBACK_CALLBACK = "http://127.0.0.1/callback";
 
@@ -400,6 +381,7 @@ export async function authorizeStatus(
 type Consent = { go: Browser; uid: string; view: ConsentRequest };
 
 /** openConsentAt takes a new browser from an authorize URL, through sign-in, to the consent page, and reads what the page shows. */
+export async function openConsentAt(
   url: string | URL,
   headers?: Record<string, string>,
 ): Promise<Consent> {
@@ -490,18 +472,17 @@ export async function connect(
   return response.json();
 }
 
-/** authenticateFor authenticates a token as the API serving `resource` would; without one, as the public API does. */
-export const authenticateFor = (token: string, resource?: string) =>
-  authenticator.authenticate({
+/** mcpAuthContext is what MCP authorizes the token's tool calls with; it throws for a token MCP refuses. */
+export async function mcpAuthContext(token: string) {
+  const auth = await authenticator.authenticate({
     headers: bearer(token),
-    oauthResource: resource,
+    oauthResource: getMcpResource(),
   });
+  if (!auth.success) throw auth.error;
+  return auth.context;
+}
 
-export const tokenRow = (token: string) =>
-  prisma.oAuthToken.findUniqueOrThrow({
-    where: { id: hashOAuthCredential(token) },
-  });
-
+/** resolveAtGateway authenticates a token as the AI gateway's models API does; it throws a 401 for a token the gateway refuses. */
 export const resolveAtGateway = (token: string) =>
   new GatewayApiKeyAuthenticator(prisma).authenticateKey({
     fastHashedSecretKey: hashOAuthCredential(token),
@@ -534,3 +515,19 @@ export const initializeMcp = (headers: Record<string, string> = {}) =>
     },
     headers,
   );
+
+/** mcpAccepts tells whether MCP lets a client in with the token; any answer but success or 401 fails the test. */
+export async function mcpAccepts(token: string): Promise<boolean> {
+  const { status } = await initializeMcp(bearer(token));
+  expect([200, 401]).toContain(status);
+  return status === 200;
+}
+
+/**
+ * passTime moves the clock the provider and the token checks read, which
+ * stays where it is put until moved again; useOAuthServer puts it back after
+ * each test. Postgres's own clock does not move.
+ */
+export function passTime(ms: number): void {
+  vi.setSystemTime(Date.now() + ms);
+}

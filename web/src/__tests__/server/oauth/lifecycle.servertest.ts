@@ -1,22 +1,18 @@
 /** @vitest-environment node */
-import { prisma } from "@langfuse/shared/src/db";
-
 import {
-  approveConsent,
-  authenticateFor,
+  approve,
+  connect,
   decide,
   documentClient,
+  mcpAccepts,
   newMember,
   openConsent,
-  signIn,
+  passTime,
+  redeem,
   tokenClient,
-  tokenRow,
   useOAuthServer,
 } from "@/src/__tests__/server/oauth/harness";
-import {
-  getMcpResource,
-  hashOAuthCredential,
-} from "@/src/features/oauth/server/utils";
+import { getMcpResource } from "@/src/features/oauth/server/utils";
 
 vi.mock("@/src/env.mjs", async (importOriginal) =>
   (await import("./mocks")).withOAuthServerEnv(
@@ -28,131 +24,89 @@ vi.mock("@/src/server/auth", async () => (await import("./mocks")).authModule);
 useOAuthServer();
 
 /*
- * Lifetimes, tested by moving a row's expiry into the past instead of
- * waiting. The values are pinned on purpose: they are what the PR promises.
+ * Lifetimes, checked on both sides of each limit by moving the clock. The
+ * values are pinned on purpose: they are what the PR promises.
  */
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const DAY = 24 * 60 * MINUTE;
-const PAST = new Date(Date.now() - MINUTE);
 
-/** expectExpiryIn checks an expiry is `duration` from now, give or take the test's own runtime. */
-function expectExpiryIn(expiresAt: Date | null, duration: number) {
-  expect(expiresAt).not.toBeNull();
-  expect(Math.abs(expiresAt!.getTime() - (Date.now() + duration))).toBeLessThan(
-    30 * SECOND,
-  );
-}
+const TRACES = { scope: "traces:read", resource: getMcpResource() };
 
-async function signedIn() {
+async function connected() {
   const { orgId } = await newMember();
   const client = documentClient();
-  const tokens = await signIn(
-    client,
-    { scope: "traces:read", resource: getMcpResource() },
-    { organizationId: orgId, access: "read" },
-  );
+  const tokens = await connect(client, TRACES, { organizationId: orgId });
   return { orgId, client, tokens };
 }
 
+const errorOf = async (response: Response) =>
+  (await response.json()).error as string | undefined;
+
 describe("lifetimes of codes, consents, tokens and grants", () => {
-  it("issues access tokens for 15 minutes, refresh tokens for 30 days and grants for 365 days", async () => {
-    const { tokens } = await signedIn();
-    const access = await tokenRow(tokens.access_token);
-    expectExpiryIn(access.expiresAt, 15 * MINUTE);
-    expectExpiryIn((await tokenRow(tokens.refresh_token)).expiresAt, 30 * DAY);
-    const grant = await prisma.oAuthGrant.findUniqueOrThrow({
-      where: { id: access.grantId },
-    });
-    expectExpiryIn(grant.expiresAt, 365 * DAY);
-  });
+  it("accepts an access token for 15 minutes, after which the client refreshes it", async () => {
+    const { client, tokens } = await connected();
 
-  it("keeps a consent open for 10 minutes and an authorization code for 60 seconds", async () => {
-    const { orgId } = await newMember();
-    const client = documentClient();
-    const consent = await openConsent(client, {
-      scope: "traces:read",
-      resource: getMcpResource(),
-    });
-    const interaction = await prisma.oAuthFlowState.findUniqueOrThrow({
-      where: { kind_id: { kind: "Interaction", id: consent.uid } },
-    });
-    expectExpiryIn(interaction.expiresAt, 10 * MINUTE);
-
-    const callback = await approveConsent(consent, {
-      organizationId: orgId,
-      access: "read",
-    });
-    const code = await prisma.oAuthFlowState.findUniqueOrThrow({
-      where: {
-        kind_id: {
-          kind: "AuthorizationCode",
-          id: hashOAuthCredential(callback.searchParams.get("code")!),
-        },
-      },
-    });
-    expectExpiryIn(code.expiresAt, MINUTE);
-  });
-
-  it("refuses an expired access token, which the client replaces with its refresh token", async () => {
-    const { client, tokens } = await signedIn();
-    await prisma.oAuthToken.update({
-      where: { id: hashOAuthCredential(tokens.access_token) },
-      data: { expiresAt: PAST },
-    });
-    expect(
-      await authenticateFor(tokens.access_token, getMcpResource()),
-    ).toMatchObject({ success: false });
+    passTime(15 * MINUTE - 10 * SECOND);
+    expect(await mcpAccepts(tokens.access_token)).toBe(true);
+    passTime(20 * SECOND);
+    expect(await mcpAccepts(tokens.access_token)).toBe(false);
 
     const refreshed = await tokenClient(client).refresh(tokens.refresh_token);
     expect(refreshed.status).toBe(200);
-    expect(
-      await authenticateFor(
-        (await refreshed.json()).access_token,
-        getMcpResource(),
-      ),
-    ).toMatchObject({ success: true });
+    expect(await mcpAccepts((await refreshed.json()).access_token)).toBe(true);
   });
 
-  it("refuses a refresh token left unused for 30 days", async () => {
-    const { client, tokens } = await signedIn();
-    await prisma.oAuthToken.update({
-      where: { id: hashOAuthCredential(tokens.refresh_token) },
-      data: { expiresAt: PAST },
-    });
-    const response = await tokenClient(client).refresh(tokens.refresh_token);
-    expect((await response.json()).error).toBe("invalid_grant");
-  });
-
-  it("ends every token of a grant once the grant is 365 days old", async () => {
-    const { client, tokens } = await signedIn();
-    const { grantId } = await tokenRow(tokens.access_token);
-    await prisma.oAuthGrant.update({
-      where: { id: grantId },
-      data: { expiresAt: PAST },
-    });
-    expect(
-      await authenticateFor(tokens.access_token, getMcpResource()),
-    ).toMatchObject({ success: false });
-    const response = await tokenClient(client).refresh(tokens.refresh_token);
-    expect((await response.json()).error).toBe("invalid_grant");
-  });
-
-  it("refuses to answer a consent left open past its 10 minutes", async () => {
+  it("accepts a refresh token for 30 days after it was issued", async () => {
     const { orgId } = await newMember();
-    const consent = await openConsent(documentClient(), {
-      scope: "traces:read",
-      resource: getMcpResource(),
-    });
-    await prisma.oAuthFlowState.update({
-      where: { kind_id: { kind: "Interaction", id: consent.uid } },
-      data: { expiresAt: PAST },
-    });
-    expect(
-      (await consent.go(`/api/oauth/interaction/${consent.uid}/details`))
-        .status,
-    ).toBe(410);
+    const client = documentClient();
+    const first = await connect(client, TRACES, { organizationId: orgId });
+    const second = await connect(client, TRACES, { organizationId: orgId });
+    const { refresh } = tokenClient(client);
+
+    passTime(30 * DAY - MINUTE);
+    expect((await refresh(first.refresh_token)).status).toBe(200);
+    passTime(2 * MINUTE);
+    expect(await errorOf(await refresh(second.refresh_token))).toBe(
+      "invalid_grant",
+    );
+  });
+
+  it("ends a connection 365 days after the user approved it, however often the client refreshes", async () => {
+    const { client, tokens } = await connected();
+    const { refresh } = tokenClient(client);
+    let current = tokens;
+    const refreshAfter = async (ms: number) => {
+      passTime(ms);
+      const response = await refresh(current.refresh_token);
+      expect(response.status).toBe(200);
+      current = await response.json();
+    };
+
+    // Every four weeks, within each refresh token's 30 days, up to day 364.
+    for (let week = 4; week <= 52; week += 4) await refreshAfter(28 * DAY);
+    // Five minutes before the end, so this access token outlives the grant.
+    await refreshAfter(DAY - 5 * MINUTE);
+    expect(await mcpAccepts(current.access_token)).toBe(true);
+
+    passTime(10 * MINUTE);
+    expect(await mcpAccepts(current.access_token)).toBe(false);
+    expect(await errorOf(await refresh(current.refresh_token))).toBe(
+      "invalid_grant",
+    );
+  });
+
+  it("keeps a consent open for 10 minutes", async () => {
+    const { orgId } = await newMember();
+    const consent = await openConsent(documentClient(), TRACES);
+    const details = () =>
+      consent.go(`/api/oauth/interaction/${consent.uid}/details`);
+
+    passTime(10 * MINUTE - 10 * SECOND);
+    expect((await details()).status).toBe(200);
+    passTime(20 * SECOND);
+    expect((await details()).status).toBe(410);
     expect(
       (
         await decide(consent, {
@@ -164,50 +118,43 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     ).toBe(410);
   });
 
-  it("refuses an authorization code redeemed after its 60 seconds", async () => {
+  it("redeems an authorization code within 60 seconds, not after", async () => {
     const { orgId } = await newMember();
     const client = documentClient();
-    const consent = await openConsent(client, {
-      scope: "traces:read",
-      resource: getMcpResource(),
-    });
-    const callback = await approveConsent(consent, {
-      organizationId: orgId,
-      access: "read",
-    });
-    const code = callback.searchParams.get("code")!;
-    await prisma.oAuthFlowState.update({
-      where: {
-        kind_id: { kind: "AuthorizationCode", id: hashOAuthCredential(code) },
-      },
-      data: { expiresAt: PAST },
-    });
-    const response = await tokenClient(client).token({
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: client.redirectUri,
-      code_verifier: consent.verifier,
-    });
-    expect((await response.json()).error).toBe("invalid_grant");
+    const approved = async () => {
+      const consent = await openConsent(client, TRACES);
+      return {
+        consent,
+        callback: await approve(consent, { organizationId: orgId }),
+      };
+    };
+    const early = await approved();
+    const late = await approved();
+
+    passTime(55 * SECOND);
+    expect((await redeem(early.consent, early.callback)).status).toBe(200);
+    passTime(10 * SECOND);
+    expect(await errorOf(await redeem(late.consent, late.callback))).toBe(
+      "invalid_grant",
+    );
   });
 
-  it("keeps used refresh tokens until they expire, so a replay days later still ends the grant", async () => {
-    const { client, tokens } = await signedIn();
-    const { grantId } = await tokenRow(tokens.refresh_token);
+  it("ends the grant when a used refresh token comes back, however late", async () => {
+    const { client, tokens } = await connected();
     const { refresh } = tokenClient(client);
 
     // A thief refreshes with a stolen token; the client comes back days later.
     const stolen = await (await refresh(tokens.refresh_token)).json();
-    await prisma.oAuthToken.update({
-      where: { id: hashOAuthCredential(tokens.refresh_token) },
-      data: { consumedAt: new Date(Date.now() - 2 * DAY) },
-    });
+    passTime(2 * DAY);
     const next = await (await refresh(stolen.refresh_token)).json();
     expect(next.refresh_token).toBeDefined();
 
-    const replay = await refresh(tokens.refresh_token);
-    expect((await replay.json()).error).toBe("invalid_grant");
-    expect(await prisma.oAuthGrant.count({ where: { id: grantId } })).toBe(0);
-    expect((await refresh(next.refresh_token)).status).toBe(400);
+    expect(await errorOf(await refresh(tokens.refresh_token))).toBe(
+      "invalid_grant",
+    );
+    expect(await mcpAccepts(next.access_token)).toBe(false);
+    expect(await errorOf(await refresh(next.refresh_token))).toBe(
+      "invalid_grant",
+    );
   });
 });

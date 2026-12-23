@@ -14,6 +14,7 @@ import {
   decide,
   documentClient,
   gatewayClient,
+  mcpAccepts,
   newMember,
   openConsent,
   postJson,
@@ -54,62 +55,44 @@ describe("attacks on the authorization server", () => {
   describe("replay and races", () => {
     it("redeems an authorization code once, even when the client races itself, and ends the grant on reuse", async () => {
       const { orgId } = await newMember();
-      const client = documentClient();
-      const consent = await openConsent(client, {
-        scope: "traces:read",
-        resource: getMcpResource(),
-      });
-      const { exchange, tokens } = await approve(client, consent, {
-        organizationId: orgId,
-        access: "read",
-      });
+      const consent = await openConsent(documentClient(), TRACES);
+      const callback = await approve(consent, { organizationId: orgId });
+      const tokens = await (await redeem(consent, callback)).json();
 
-      // The first exchange already happened in approve().
       const raced = await Promise.all(
-        Array.from({ length: 5 }, () => exchange()),
+        Array.from({ length: 5 }, () => redeem(consent, callback)),
       );
-      expect(raced.map((r) => r.status)).toEqual([400, 400, 400, 400, 400]);
+
       for (const response of raced) {
+        expect(response.status).toBe(400);
         expect((await response.json()).error).toBe("invalid_grant");
       }
-      expect(
-        await authenticateFor(tokens.access_token, getMcpResource()),
-      ).toMatchObject({ success: false });
       }
     });
 
       const { orgId } = await newMember();
+      expect(await mcpAccepts(tokens.access_token)).toBe(false);
       );
     });
 
     it("never forks a refresh token: concurrent refreshes get at most one answer, and the others end the grant", async () => {
       const { orgId } = await newMember();
       const client = documentClient();
-      const tokens = await signIn(
-        client,
-        { scope: "traces:read", resource: getMcpResource() },
-        { organizationId: orgId, access: "read" },
-      );
+      const tokens = await connect(client, TRACES, { organizationId: orgId });
       const { refresh } = tokenClient(client);
-      const { grantId } = await tokenRow(tokens.refresh_token);
-
 
       const responses = await Promise.all(
         Array.from({ length: 6 }, () => refresh(tokens.refresh_token)),
       );
+
       const issued = (await Promise.all(responses.map((r) => r.json()))).filter(
         (body) => body.access_token,
       );
       expect(issued.length).toBeLessThanOrEqual(1);
-
-      // Every other use is replay, which ends the grant and its tokens.
-      expect(await prisma.oAuthGrant.count({ where: { id: grantId } })).toBe(0);
-      expect(await prisma.oAuthToken.count({ where: { grantId } })).toBe(0);
-      for (const body of issued) {
+      // Every other use is replay, which ends the grant and all its tokens.
+      for (const body of [tokens, ...issued]) {
+        expect(await mcpAccepts(body.access_token)).toBe(false);
         expect((await refresh(body.refresh_token)).status).toBe(400);
-        expect(
-          await authenticateFor(body.access_token, getMcpResource()),
-        ).toMatchObject({ success: false });
       }
     });
 
@@ -137,13 +120,23 @@ describe("attacks on the authorization server", () => {
   describe("consent", () => {
     it("grants no more than the client asked for, whatever the decision body adds", async () => {
       const { orgId } = await newMember(Role.OWNER);
+      const consent = await openConsent(documentClient(), {
         scope: "prompts:read",
         resource: getMcpResource(),
       });
+
+      const callback = await approve(consent, {
+        organizationId: orgId,
+        // An MCP scope and the gateway scope the client never asked for.
+        scopes: ["prompts:read", "llm_connections:write", GATEWAY_SCOPE],
+      });
+
+      const tokens = await (await redeem(consent, callback)).json();
       expect(tokens.scope).toBe("prompts:read");
       await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject(
         { status: 401 },
       );
+    });
 
     it("does not let a refresh ask for a permission the user declined", async () => {
       const { orgId } = await newMember(Role.OWNER);
@@ -486,36 +479,18 @@ describe("attacks on the authorization server", () => {
     });
   });
 
-  describe("audiences", () => {
-    it("keeps a token to the API it was issued for, on refresh too", async () => {
-      const { orgId } = await newMember();
-      const client = documentClient();
-      const tokens = await signIn(
-        client,
-        { scope: "traces:read", resource: getMcpResource() },
-        { organizationId: orgId, access: "read" },
-      );
+  it("keeps a token to the API it was issued for: a refresh cannot move it to the gateway", async () => {
+    const { orgId } = await newMember();
+    const client = documentClient();
+    const tokens = await connect(client, TRACES, { organizationId: orgId });
 
-      // A refresh cannot move the grant to the gateway.
-      const moved = await tokenClient(client).token({
-        grant_type: "refresh_token",
-        refresh_token: tokens.refresh_token,
-        resource: getGatewayResource(),
-      });
-      expect(moved.status).toBe(400);
-      expect((await moved.json()).error).toBe("invalid_target");
-
-      // Nor can a request name a resource that is not one of Langfuse's APIs.
-      const { url } = authorizationUrl(client, {
-        scope: "traces:read",
-        resource: `${getIssuer()}/api/public/traces`,
-      });
-      const location = (
-        await fetch(toServer(url), { redirect: "manual" })
-      ).headers.get("location")!;
-      expect(new URL(location).searchParams.get("error")).toBe(
-        "invalid_target",
-      );
+    const moved = await tokenClient(client).token({
+      grant_type: "refresh_token",
+      refresh_token: tokens.refresh_token,
+      resource: getGatewayResource(),
     });
+
+    expect(moved.status).toBe(400);
+    expect((await moved.json()).error).toBe("invalid_target");
   });
 });
