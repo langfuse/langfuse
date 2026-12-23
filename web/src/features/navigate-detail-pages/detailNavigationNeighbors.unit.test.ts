@@ -23,6 +23,15 @@ const rootFilter: FilterState = [
   },
 ];
 
+const rootOff: FilterState = [
+  {
+    column: "isRootObservation",
+    type: "boolean",
+    operator: "=",
+    value: false,
+  },
+];
+
 describe("traceGroupedNeighbors", () => {
   it("jumps to the next distinct trace and keeps observation steps for one trace", () => {
     const rows = [
@@ -57,6 +66,6 @@ describe("stepsBetweenTraces", () => {
   it("steps between traces unless the list is already root observations", () => {
     expect(stepsBetweenTraces([])).toBe(true);
     expect(stepsBetweenTraces(rootFilter)).toBe(false);
-    expect(stepsBetweenTraces([{ ...rootFilter[0], value: false }])).toBe(true);
+    expect(stepsBetweenTraces(rootOff)).toBe(true);
   });
 });
