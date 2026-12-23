@@ -534,10 +534,10 @@ describe("OAuth authorization server", () => {
     const { orgId, user } = await newMember();
     const client = gatewayClient;
     const consent = await openConsent(client, { scope: "gateway:invoke" });
-    // A local program could claim to be the helper, so the user is warned.
+    // Langfuse's own client is verified, though its callback is local.
     expect(consent.view).toMatchObject({
       clientName: "Langfuse AI gateway",
-      verified: false,
+      verified: true,
       local: true,
       clientHost: null,
       scopes: ["gateway:invoke"],

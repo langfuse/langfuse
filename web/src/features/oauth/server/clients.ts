@@ -32,8 +32,9 @@ const BUILT_IN_CLIENTS: readonly BuiltInClient[] = [
  * published on their own domain, to the https callbacks known to end at their
  * own backend. A client is shown as verified only when the code goes to one
  * of these. Loopback callbacks reach any program on the device, and relays
- * (such as vscode.dev/redirect, which forwards to a target in `state`) reach
- * wherever the request says, so neither ever is.
+ * reach wherever the request says, so neither ever is: vscode.dev/redirect
+ * forwards to a target in `state`, Postman's callback to its desktop app, and
+ * Google Antigravity's asks the user to paste the code into an app.
  */
 const TRUSTED_CALLBACKS: ReadonlyMap<string, readonly string[]> = new Map([
   [
@@ -44,10 +45,64 @@ const TRUSTED_CALLBACKS: ReadonlyMap<string, readonly string[]> = new Map([
     "https://chatgpt.com/oauth/client.json",
     ["https://chatgpt.com/connector_platform_oauth_redirect"],
   ],
+  [
+    "https://grok.com/oauth/mcp-client.json",
+    [
+      "https://grok.com/connectors-oauth-exchange-code/",
+      "https://console.x.ai/connectors-oauth-exchange-code/",
+    ],
+  ],
+  [
+    "https://cursor.com/oauth/mcp-client.json",
+    [
+      "https://www.cursor.com/agents/mcp/oauth/callback",
+      "https://www.cursor.com/bot/mcp/oauth/callback",
+    ],
+  ],
+  [
+    "https://www.perplexity.ai/.well-known/mcp-client.json",
+    [
+      "https://www.perplexity.ai/rest/connections/oauth_callback",
+      "https://www.perplexity.com/rest/connections/oauth_callback",
+      "https://enterprise.perplexity.ai/rest/connections/oauth_callback",
+      "https://enterprise.perplexity.com/rest/connections/oauth_callback",
+    ],
+  ],
+  [
+    "https://www.notion.so/oauth/mcp-client-metadata.json",
+    ["https://www.notion.so/workflows/mcp/oauth/callback"],
+  ],
+  [
+    "https://replit.com/oauth/client.json",
+    ["https://replit.com/connectors/oauth/callback"],
+  ],
+  [
+    "https://api.lovable.dev/.well-known/oauth-client",
+    ["https://api.lovable.dev/workspaces/connectors/mcp/oauth/callback"],
+  ],
+  [
+    "https://huggingface.co/chat/api/mcp/oauth/client-metadata",
+    ["https://huggingface.co/chat/api/mcp/oauth/callback"],
+  ],
+  [
+    "https://dust.tt/.well-known/oauth-client.json",
+    ["https://dust.tt/oauth/mcp/finalize"],
+  ],
+  [
+    "https://app.lobehub.com/oauth/connector/client-metadata.json",
+    ["https://app.lobehub.com/oauth/connector/callback"],
+  ],
 ]);
 
-export function isTrustedCallback(clientId: string, redirectUri: string) {
-  return TRUSTED_CALLBACKS.get(clientId)?.includes(redirectUri) ?? false;
+/**
+ * isVerifiedClient is true for Langfuse's own built-in clients and for a
+ * well-known client whose code goes to one of its own callbacks.
+ */
+export function isVerifiedClient(clientId: string, redirectUri: string) {
+  return (
+    findBuiltInClient(clientId) !== undefined ||
+    (TRUSTED_CALLBACKS.get(clientId)?.includes(redirectUri) ?? false)
+  );
 }
 
 export function findBuiltInClient(clientId: string): BuiltInClient | undefined {

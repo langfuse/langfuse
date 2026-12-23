@@ -350,7 +350,7 @@ export function OAuthConsentCard({
           <span
             title={
               verified
-                ? "A well-known application, receiving access on its own website."
+                ? "Langfuse knows who runs this application."
                 : "Langfuse cannot confirm who runs this application."
             }
           >
@@ -409,15 +409,9 @@ export function OAuthConsentCard({
           </button>
         </div>
 
-        <p className="bg-light-blue text-dark-blue mx-4 mb-2 flex shrink-0 items-start gap-2 rounded-md px-3 py-2 text-xs">
-          <span className="flex h-lh shrink-0 items-center">
-            <Info size="sm" color="inherit" aria-hidden />
-          </span>
-          <span>
-            <span className="font-bold">Your role still applies.</span> It never
-            gets more than you can do, and never manages members, API keys, SSO
-            or billing.
-          </span>
+        <p className="text-muted-foreground mx-4 mb-2 shrink-0 text-xs">
+          Your role still applies: it never gets more than you can do, and never
+          manages members, API keys, SSO or billing.
         </p>
 
         <ul className="divide-border/60 min-h-0 flex-1 divide-y overflow-y-auto border-t">
@@ -441,7 +435,12 @@ export function OAuthConsentCard({
               {error}
             </p>
           ) : null}
-          {verified ? null : (
+          {verified ? (
+            <p className="text-muted-foreground ph-no-capture text-xs">
+              Continue only if you started this sign-in from{" "}
+              <span className="text-foreground font-bold">{clientName}</span>.
+            </p>
+          ) : (
             <p
               role="note"
               className="bg-light-yellow text-dark-yellow ph-no-capture flex items-start gap-2 rounded-md px-3 py-2 text-xs"
