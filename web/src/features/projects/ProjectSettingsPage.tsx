@@ -529,7 +529,7 @@ const Integrations = (props: { projectId: string }) => {
           hasAccess={hasAccess}
           isConfigured={Boolean(blobStorage.query.data?.config)}
           configureHref={`/project/${props.projectId}/settings/integrations/blobstorage`}
-          docsHref="https://langfuse.com/docs/query-traces#blob-storage"
+          docsHref="https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage"
           docsLabel="Integration Docs"
         />
 

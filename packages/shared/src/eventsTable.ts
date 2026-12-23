@@ -30,7 +30,7 @@ export const eventsTableTraceNameSelectSql =
  *
  * Blob storage export deliberately does NOT use this: its published contract
  * types `trace_name` as a plain string
- * (https://langfuse.com/docs/api-and-data-platform/features/blob-storage-export-fields),
+ * (https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage#export-field-reference),
  * and its raw JSONL / Parquet paths never pass through JS, so normalizing only
  * the enriched path would make the three export formats disagree.
  */

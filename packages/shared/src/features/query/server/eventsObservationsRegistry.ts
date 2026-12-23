@@ -359,7 +359,7 @@ const skillVersionLabels = (skills: Expression<unknown[]>) =>
 /** @internal */
 export const EVENTS_OBSERVATIONS_DIMENSIONS = {
   id: stringDimension((eb) => eb.ref("e.span_id")),
-  evaluatorId: nullableStringDimension((eb) =>
+  evaluatorId: nullIfEmptyDimension((eb) =>
     eb.fn.coalesce(
       nullIfEmpty(eb.ref("e.evaluator_id")),
       eb.ref("e.evaluation_rule_id"),
