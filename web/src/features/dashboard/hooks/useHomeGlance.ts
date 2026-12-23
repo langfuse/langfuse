@@ -57,10 +57,14 @@ const bars = (rows: Rows, field: string, label: string) =>
 
 const DAY_MS = 86_400_000;
 
-/** Bar size per period. A month gets 4-hour bars, so its bars stay thin. */
+/**
+ * Bar size per period. A week gets 2-hour bars, so they are wide enough to
+ * read. A month gets 4-hour bars, so its bars stay thin.
+ */
 function glanceGranularity(range: AbsoluteTimeRange) {
   const days = (range.to.getTime() - range.from.getTime()) / DAY_MS;
   if (days > 14 && days <= 31) return "4h" as const;
+  if (days > 3 && days <= 7) return "2h" as const;
   return agentActivityInterval(range).granularity;
 }
 
