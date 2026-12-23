@@ -23,7 +23,10 @@ function GroupedScatter({
   story: typeof sentimentGroupsStory;
   showTraceList?: boolean;
 }) {
-  const { groups, unassigned, controls } = useStoryGroupView(story.facet);
+  const { groups, unassigned, controls } = useStoryGroupView(
+    story.facet,
+    "scatter",
+  );
   const [pickedTopic, setPickedTopic] = useState<string | null>(null);
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
   const open = groups.find((group) => group.id === controls.openGroupId);

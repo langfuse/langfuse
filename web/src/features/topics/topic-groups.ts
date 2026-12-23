@@ -97,8 +97,12 @@ export function prepareTopicGroups(
   const palette: readonly TopicLabelColor[] =
     view === "treemap" ? TREEMAP_COLORS : TOPIC_LABEL_COLORS;
   const picked = new Set(all.map((group) => group.labelColor));
-  const free = palette.filter((color) => !picked.has(color));
-  const automatic = free.length > 0 ? free : palette;
+  const unpicked = (colors: readonly TopicLabelColor[]) =>
+    colors.filter((color) => !picked.has(color));
+  const free = unpicked(palette);
+  // Under two free hues, every free label color joins so unpicked groups stay distinct.
+  const candidates = free.length >= 2 ? free : unpicked(TOPIC_LABEL_COLORS);
+  const automatic = candidates.length > 0 ? candidates : palette;
   // Fewer than three hues alternate: a shifted run would start on the hue the last one ended on.
   const shifted =
     view === "treemap" && automatic.length === TREEMAP_COLORS.length;

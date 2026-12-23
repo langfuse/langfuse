@@ -53,4 +53,21 @@ describe("prepareTopicGroups", () => {
       ["violet", "blue", "amber", "pink", "green", "teal", "violet"],
     );
   });
+
+  it("keeps unpicked treemap groups distinct when picks leave one treemap hue", () => {
+    const prepared = prepare([
+      label("A", "violet"),
+      label("B", "blue"),
+      label("C"),
+      label("D"),
+      label("E"),
+    ]);
+    expect(prepared.map((group) => group.badgeColor)).toEqual([
+      "violet",
+      "blue",
+      "amber",
+      "pink",
+      "green",
+    ]);
+  });
 });
