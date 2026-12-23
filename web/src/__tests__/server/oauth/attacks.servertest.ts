@@ -105,6 +105,10 @@ describe("attacks on the authorization server", () => {
 
       expect((await replay.json()).error).toBe("invalid_grant");
       expect(await mcpAccepts(tokens.access_token)).toBe(false);
+      const refresh = await tokenClient(consent.client).refresh(
+        tokens.refresh_token,
+      );
+      expect(refresh.status).toBe(400);
     });
 
     it("never forks a refresh token: concurrent refreshes get at most one answer, and the others end the grant", async () => {
