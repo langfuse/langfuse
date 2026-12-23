@@ -4,7 +4,6 @@ import { useSession } from "next-auth/react";
 
 import { type FilterState } from "@langfuse/shared";
 
-import Header from "@/src/components/layouts/header";
 import { apiKeySearchRegistry } from "@/src/features/apiKeys/apiKeySearchRegistry";
 import { CreateApiKeyButton } from "@/src/features/apiKeys/components/CreateApiKeyButton";
 import { ConnectedServiceAccountApiKeyTable } from "@/src/features/apiKeys/components/ServiceAccountApiKeyTable/ConnectedServiceAccountApiKeyTable";
@@ -27,13 +26,6 @@ export function ApiKeysSettings({
 
   return (
     <div className="flex flex-col gap-6">
-      <Header
-        title="API keys"
-        help={{
-          description: "Learn more about API keys",
-          href: "https://langfuse.com/docs/api#authentication",
-        }}
-      />
       {/* Remount per organization and project link so search, filters, sort and pages never carry over. */}
       <ApiKeysSettingsContent
         key={`${organization.id}:${projectId ?? ""}`}
@@ -74,6 +66,7 @@ function ApiKeysSettingsContent({
             setFilterState={setFilter}
             observed={undefined}
             isV4={false}
+            inset
             search={{ query: searchQuery, setQuery: setSearchQuery }}
           />
         </div>
