@@ -49,23 +49,49 @@ useOAuthServer();
 
 const TRACES = { scope: "traces:read", resource: getMcpResource() };
 
+/**
+ * overlapConsumes holds the first two calls that mark a credential used until
+ * both have arrived, so two racing requests have both passed the provider's
+ * own replay check, which a quicker request would otherwise fail by chance.
+ */
+function overlapConsumes(table: {
+  updateMany(args: never): Promise<unknown>;
+}): void {
+  const updateMany = table.updateMany.bind(table);
+  let arrived = 0;
+  let release = () => {};
+  const bothArrived = new Promise<void>((resolve) => (release = resolve));
+  const spy = vi.spyOn(table, "updateMany").mockImplementation(async (args) => {
+    if (++arrived === 2) release();
+    await bothArrived;
+    return updateMany(args);
+  });
+  onTestFinished(() => spy.mockRestore());
+}
+
 describe("attacks on the authorization server", () => {
   describe("replay and races", () => {
     it("redeems an authorization code once, even when the client races itself, and ends the grant on reuse", async () => {
       const { orgId } = await newMember();
       const consent = await openConsent(documentClient(), TRACES);
       const callback = await approve(consent, { organizationId: orgId });
-      const tokens = await (await redeem(consent, callback)).json();
+      overlapConsumes(prisma.oAuthFlowState);
 
-      const raced = await Promise.all(
-        Array.from({ length: 5 }, () => redeem(consent, callback)),
-      );
+      const raced = await Promise.all([
+        redeem(consent, callback),
+        redeem(consent, callback),
+      ]);
 
-      for (const response of raced) {
-        expect(response.status).toBe(400);
-        expect((await response.json()).error).toBe("invalid_grant");
+      const bodies = await Promise.all(raced.map((r) => r.json()));
+      const issued = bodies.filter((body) => body.access_token);
+      expect(issued.length).toBeLessThanOrEqual(1);
+      expect(bodies.filter((body) => body.error)).not.toHaveLength(0);
+      for (const body of bodies.filter((body) => body.error)) {
+        expect(body.error).toBe("invalid_grant");
       }
-      expect(await mcpAccepts(tokens.access_token)).toBe(false);
+      for (const body of issued) {
+        expect(await mcpAccepts(body.access_token)).toBe(false);
+      }
     });
 
     it("never forks a refresh token: concurrent refreshes get at most one answer, and the others end the grant", async () => {
@@ -73,16 +99,18 @@ describe("attacks on the authorization server", () => {
       const client = documentClient();
       const tokens = await connect(client, TRACES, { organizationId: orgId });
       const { refresh } = tokenClient(client);
+      overlapConsumes(prisma.oAuthToken);
 
-      const responses = await Promise.all(
-        Array.from({ length: 6 }, () => refresh(tokens.refresh_token)),
-      );
+      const responses = await Promise.all([
+        refresh(tokens.refresh_token),
+        refresh(tokens.refresh_token),
+      ]);
 
       const issued = (await Promise.all(responses.map((r) => r.json()))).filter(
         (body) => body.access_token,
       );
       expect(issued.length).toBeLessThanOrEqual(1);
-      // Every other use is replay, which ends the grant and all its tokens.
+      // The other use is replay, which ends the grant and all its tokens.
       for (const body of [tokens, ...issued]) {
         expect(await mcpAccepts(body.access_token)).toBe(false);
         expect((await refresh(body.refresh_token)).status).toBe(400);
