@@ -204,18 +204,8 @@ export default async function handler(
         status = 400;
       }
 
-      // The challenge is how a client learns to sign in with OAuth, through
-      // the protected resource metadata, or to send Basic auth.
-      const bearer = (error?: string) =>
-        `Bearer ${error ? `error="${error}", ` : ""}resource_metadata="${getMcpResourceMetadataUrl()}", scope="${MCP_SCOPES.join(" ")}"`;
       if (status === 401) {
-        const basic = 'Basic realm="Langfuse MCP"';
-        res.setHeader(
-          "WWW-Authenticate",
-          isOAuthServerEnabled()
-            ? [bearer(oauth ? "invalid_token" : undefined), basic]
-            : basic,
-        );
+        res.setHeader("WWW-Authenticate", authenticationChallenges(oauth));
       }
 
       res.status(status).json({
@@ -224,6 +214,17 @@ export default async function handler(
       });
     }
   }
+}
+
+/** authenticationChallenges tell a client to sign in with OAuth, found through the protected resource metadata, or to send Basic auth. */
+function authenticationChallenges(oauthTokenRejected: boolean): string[] {
+  const basic = 'Basic realm="Langfuse MCP"';
+  if (!isOAuthServerEnabled()) return [basic];
+  const error = oauthTokenRejected ? 'error="invalid_token", ' : "";
+  return [
+    `Bearer ${error}resource_metadata="${getMcpResourceMetadataUrl()}", scope="${MCP_SCOPES.join(" ")}"`,
+    basic,
+  ];
 }
 
 /** McpCredential is what an MCP connection acts as, and the project it pins when it has one. */
