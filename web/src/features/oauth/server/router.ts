@@ -46,9 +46,7 @@ function toConnection(id: string, signIns: SignIn[]) {
     applicationId: client.id,
     clientName: client.name,
     clientHost:
-      client.registration === "CIMD"
-        ? (URL.parse(client.clientId)?.host ?? null)
-        : null,
+      client.registration === "CIMD" ? new URL(client.clientId).host : null,
     organization: organizationMembership.organization,
     permissions: permissionsOf(signIns.flatMap((g) => g.scopes)),
     signIns: signIns.length,
