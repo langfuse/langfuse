@@ -19,7 +19,11 @@ describe("AnnotationEntryShortcut", () => {
 
     detail.mockClear();
     fireEvent.keyDown(document.body, { key: "a", metaKey: true });
+    fireEvent.keyDown(document.body, { key: "A", shiftKey: true });
+    expect(detail).not.toHaveBeenCalled();
     fireEvent.keyDown(document.body, { key: "A" });
+    expect(detail).toHaveBeenCalledOnce();
+    detail.mockClear();
     const comment = screen.getByRole("textbox", { name: "Comment" });
     comment.focus();
     fireEvent.keyDown(comment, { key: "a" });

@@ -138,10 +138,16 @@ export function hasModifier(event: KeyboardEvent): boolean {
 /**
  * True for a bare letter or digit shortcut. Shift, Alt, and platform modifiers
  * stay with the browser. AltGr still counts as bare: on international layouts
- * it is how those keys are produced.
+ * it is how those keys are produced. Caps Lock still matches: the letter is
+ * compared without case, and Shift is what keeps Shift+A with the browser.
  */
 export function isPlainKey(event: KeyboardEvent, key: string): boolean {
-  if (event.key !== key || event.repeat || event.isComposing) return false;
+  if (
+    event.key?.toLowerCase() !== key.toLowerCase() ||
+    event.repeat ||
+    event.isComposing
+  )
+    return false;
   if (hasModifier(event) || event.shiftKey) return false;
   if (
     event.altKey &&
