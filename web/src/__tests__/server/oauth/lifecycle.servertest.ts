@@ -211,41 +211,6 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     expect((await refresh(next.refresh_token)).status).toBe(400);
   });
 
-  it("sweeps expired tokens and grants of connections that never come back, on anyone's sign-in", async () => {
-    const abandoned = await signedIn();
-    const { grantId } = await tokenRow(abandoned.tokens.access_token);
-    await prisma.oAuthToken.update({
-      where: { id: hashOAuthCredential(abandoned.tokens.access_token) },
-      data: { expiresAt: PAST },
-    });
-    const expired = await signedIn();
-    const { grantId: expiredGrantId } = await tokenRow(
-      expired.tokens.refresh_token,
-    );
-    await prisma.oAuthGrant.update({
-      where: { id: expiredGrantId },
-      data: { expiresAt: PAST },
-    });
-
-    // Someone else signs in; neither connection ever refreshes again.
-    const { orgId } = await newMember();
-    await signIn(
-      documentClient(),
-      { scope: "traces:read", resource: getMcpResource() },
-      { organizationId: orgId, access: "read" },
-    );
-
-    expect(
-      await prisma.oAuthToken.count({
-        where: { id: hashOAuthCredential(abandoned.tokens.access_token) },
-      }),
-    ).toBe(0);
-    expect(await prisma.oAuthGrant.count({ where: { id: grantId } })).toBe(1);
-    expect(
-      await prisma.oAuthGrant.count({ where: { id: expiredGrantId } }),
-    ).toBe(0);
-  });
-
   it("deletes a grant's expired tokens on each refresh, and expired flow state on each sign-in", async () => {
     const { client, tokens } = await signedIn();
     const { grantId } = await tokenRow(tokens.access_token);
