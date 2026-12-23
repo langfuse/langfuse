@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import calculateSlot from "cluster-key-slot";
-import { getShardIndex, redis } from "@langfuse/shared/src/server";
+import { getShardIndex, recordGauge, redis } from "@langfuse/shared/src/server";
 
 export const CLEANUP_SIZE = 100;
 export const REDIS_BATCH_SIZE = 50;
 const SLOT_COUNT = 16_384;
+const BOUNDS_SAMPLE_SIZE = 20;
 
 /** The map settings a domain's config provides; tests reassign them at runtime. */
 type DispatchMapConfig = {
@@ -322,7 +323,7 @@ export const SNAPSHOT_SCRIPT = `
 
 // EVAL applies the shared client's key prefix and routes keys to their
 // cluster slot. Raw MEMORY commands do not identify keys in ioredis metadata.
-export const MEMORY_SCRIPT = `
+const MEMORY_SCRIPT = `
 local result = {
   redis.call('MEMORY', 'USAGE', KEYS[1], 'SAMPLES', 5) or 0,
   redis.call('ZCARD', KEYS[1]),
@@ -332,10 +333,68 @@ local result = {
 return result
 `;
 
-export const BOUNDS_MEMORY_SCRIPT = `
+const BOUNDS_MEMORY_SCRIPT = `
 local result = {}
 for i = 1, #KEYS do
   table.insert(result, redis.call('MEMORY', 'USAGE', KEYS[i]) or 0)
 end
 return result
 `;
+
+/** Bounds are one key per member without an index; sample the bounds of a few pending members per shard instead of scanning. */
+export async function collectMapMemory(
+  maps: DispatchMaps,
+  metricPrefix: string,
+  missingRedis: string,
+): Promise<void> {
+  if (!redis) throw new Error(missingRedis);
+  const totals = [0, 0, 0, 0];
+  let sampledBoundsBytes = 0;
+  let sampledBoundsKeys = 0;
+  for (let shard = 0; shard < maps.config.shardCount; shard++) {
+    const { due, pending } = maps.keys(shard);
+    const values = (await redis.eval(
+      MEMORY_SCRIPT,
+      2,
+      due,
+      pending,
+    )) as number[];
+    values.forEach((value, index) => (totals[index] += Number(value)));
+    const members = (await redis.hrandfield(pending, BOUNDS_SAMPLE_SIZE)) as
+      | string[]
+      | null;
+    if (!members || members.length === 0) continue;
+    const keys = members.map((member) => maps.boundsKey(shard, member));
+    const sizes = (await redis.eval(
+      BOUNDS_MEMORY_SCRIPT,
+      keys.length,
+      ...keys,
+    )) as number[];
+    for (const size of sizes) {
+      if (Number(size) > 0) {
+        sampledBoundsBytes += Number(size);
+        sampledBoundsKeys++;
+      }
+    }
+  }
+  // These are global snapshots emitted by each eligible worker. Aggregate
+  // duplicate reporters with max/latest, never sum their identical gauges.
+  ["due", "pending"].forEach((key, index) => {
+    recordGauge(`${metricPrefix}.redis_key_bytes`, totals[index * 2], {
+      key,
+      shard: "total",
+      unit: "bytes",
+    });
+    recordGauge(`${metricPrefix}.redis_key_entries`, totals[index * 2 + 1], {
+      key,
+      shard: "total",
+      unit: "records",
+    });
+  });
+  if (sampledBoundsKeys === 0) return;
+  recordGauge(
+    `${metricPrefix}.redis_key_bytes`,
+    Math.round(sampledBoundsBytes / sampledBoundsKeys),
+    { key: "bounds", shard: "sampled_mean", unit: "bytes" },
+  );
+}

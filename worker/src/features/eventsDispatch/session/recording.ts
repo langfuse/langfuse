@@ -26,11 +26,13 @@ export function getSessionRecordingTag(shard: number): string {
   return sessionMaps.tag(shard);
 }
 
+/** @internal */
 export function getSessionRecordingKeys(shard: number) {
   return sessionMaps.keys(shard);
 }
 
 /** One string key per session with a native TTL; the raw 16-byte session hash keeps the key short. */
+/** @internal */
 export function getSessionRecordingBoundsKey(
   shard: number,
   member: string,
