@@ -111,10 +111,10 @@ function createScope(
   orgId: string,
   resource: ApiKeyResource,
 ):
-  | { scope: "PROJECT"; projectId: string }
+  | { scope: "PROJECT"; orgId: string; projectId: string }
   | { scope: "ORGANIZATION"; orgId: string } {
   if ("projectId" in resource)
-    return { scope: "PROJECT", projectId: resource.projectId };
+    return { scope: "PROJECT", orgId, projectId: resource.projectId };
   return { scope: "ORGANIZATION", orgId };
 }
 
