@@ -692,6 +692,31 @@ describe("isExpectedTrpcClientError", () => {
     expect(isExpectedTrpcClientError(error)).toBe(true);
   });
 
+  it("treats a topic backfill already running as expected", () => {
+    expect(
+      isExpectedTrpcClientError(
+        trpcServerError({
+          code: "CONFLICT",
+          httpStatus: 409,
+          path: "topics.addFacetToMaps",
+          message:
+            "A backfill is already running for this project. Try again once it finishes.",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isExpectedTrpcClientError(
+        trpcServerError({
+          code: "CONFLICT",
+          httpStatus: 409,
+          path: "topics.applyFacetUpdates",
+          message:
+            "A live map using these facets is being refreshed. Try again once it finishes.",
+        }),
+      ),
+    ).toBe(true);
+  });
+
   it("does not treat CONFLICT on other procedures as expected", () => {
     // Negative fixture: duplicate-name / unique-constraint CONFLICTs must
     // still reach Sentry. Widening the allowlist would hide those.
@@ -1075,6 +1100,26 @@ describe("reportTrpcErrorWithoutToast", () => {
     });
   });
 
+  it("suppresses a topic backfill already running (breadcrumb, no capture)", () => {
+    reportTrpcErrorWithoutToast(
+      trpcServerError({
+        code: "CONFLICT",
+        httpStatus: 409,
+        path: "topics.addFacetToMaps",
+        message:
+          "A backfill is already running for this project. Try again once it finishes.",
+      }),
+      "topics",
+    );
+
+    expect(captureExceptionMock).not.toHaveBeenCalled();
+    expect(addBreadcrumbMock).toHaveBeenCalledTimes(1);
+    expect(addBreadcrumbMock.mock.calls[0]![0].data).toMatchObject({
+      code: "CONFLICT",
+      path: "topics.addFacetToMaps",
+    });
+  });
+
   it("suppresses organization deletion while projects are still purging", () => {
     const error = trpcServerError({
       code: "PRECONDITION_FAILED",
@@ -1242,6 +1287,27 @@ describe("reportTrpcErrorWithoutToast", () => {
       area: "trpc",
       "trpc.code": "INTERNAL_SERVER_ERROR",
       "trpc.path": "datasets.triggerRemoteExperiment",
+    });
+  });
+
+  it("still captures a 5xx on an allowlisted topic backfill path", () => {
+    // Negative fixture: the CONFLICT allowlist must not swallow a real
+    // server failure on the same procedure.
+    reportTrpcErrorWithoutToast(
+      trpcServerError({
+        code: "INTERNAL_SERVER_ERROR",
+        httpStatus: 500,
+        path: "topics.addFacetToMaps",
+      }),
+      "topics",
+    );
+
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    const [, options] = captureExceptionMock.mock.calls[0]!;
+    expect(options.tags).toMatchObject({
+      area: "trpc",
+      "trpc.code": "INTERNAL_SERVER_ERROR",
+      "trpc.path": "topics.addFacetToMaps",
     });
   });
 
