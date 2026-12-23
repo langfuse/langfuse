@@ -253,6 +253,54 @@ describe("copy trace JSON", () => {
     expect(writeText).not.toHaveBeenCalled();
   });
 
+  it("rejects a plain-text fallback that finishes after a newer copy starts", async () => {
+    const resolvers: Array<(response: Response) => void> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolvers.push(resolve);
+          }),
+      ),
+    );
+    const releaseWriteText: Array<() => void> = [];
+    write.mockImplementation(async (items: ClipboardItemStub[]) => {
+      const entry = items[0]?.items["text/plain"];
+      if (entry instanceof Promise) entry.catch(() => undefined);
+      throw new Error("Not allowed");
+    });
+    writeText.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseWriteText.push(resolve);
+        }),
+    );
+
+    const first = copyServerTraceJson({
+      traceId: "trace-a",
+      projectId: "proj-1",
+    });
+    resolvers[0]?.(new Response('{"id":"a"}', { status: 200 }));
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+
+    const second = copyServerTraceJson({
+      traceId: "trace-b",
+      projectId: "proj-1",
+    });
+    releaseWriteText[0]?.();
+    await expect(first).rejects.toThrow();
+
+    resolvers[1]?.(new Response('{"id":"b"}', { status: 200 }));
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(2);
+    });
+    releaseWriteText[1]?.();
+    await second;
+  });
+
   it("rejects when the non-secure fallback cannot copy after the download", async () => {
     vi.stubGlobal("ClipboardItem", undefined);
     Object.defineProperty(navigator, "clipboard", {

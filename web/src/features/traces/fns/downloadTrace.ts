@@ -276,13 +276,15 @@ function writeTextToClipboardDuringGesture(
         const text = await guarded;
         assertCurrentTraceJsonCopy(generation, signal);
         await copyTextToClipboard(text, { requireSuccess: true });
+        assertCurrentTraceJsonCopy(generation, signal);
       },
     );
   }
 
-  return guarded.then((text) => {
+  return guarded.then(async (text) => {
     assertCurrentTraceJsonCopy(generation, signal);
-    return copyTextToClipboard(text, { requireSuccess: true });
+    await copyTextToClipboard(text, { requireSuccess: true });
+    assertCurrentTraceJsonCopy(generation, signal);
   });
 }
 

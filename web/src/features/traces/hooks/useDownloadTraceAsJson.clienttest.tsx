@@ -194,4 +194,47 @@ describe("useDownloadTraceAsJson", () => {
     rerender({ traceId: "trace-a" });
     expect(result.current.copyStatus.kind).not.toBe("copying");
   });
+
+  it("does not let an older copy clear a newer copy of the same trace", async () => {
+    const resolvers: Array<() => void> = [];
+    mocks.copyServerTraceJson.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ traceId }: { traceId: string }) =>
+        useDownloadTraceAsJson({
+          trace: { id: traceId, projectId: "proj-1" },
+          observations: makeObservations(1),
+          traceContext: "peek",
+        }),
+      { initialProps: { traceId: "trace-a" } },
+    );
+
+    act(() => {
+      result.current.handleCopyJson();
+    });
+    rerender({ traceId: "trace-b" });
+    act(() => {
+      result.current.handleCopyJson();
+    });
+    rerender({ traceId: "trace-a" });
+    act(() => {
+      result.current.handleCopyJson();
+    });
+    expect(result.current.copyStatus).toEqual({ kind: "copying" });
+
+    await act(async () => {
+      resolvers[0]?.();
+    });
+
+    expect(result.current.copyStatus).toEqual({ kind: "copying" });
+    act(() => {
+      result.current.handleCopyJson();
+    });
+    expect(mocks.copyServerTraceJson).toHaveBeenCalledTimes(3);
+  });
 });

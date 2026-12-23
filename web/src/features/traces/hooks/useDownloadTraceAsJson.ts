@@ -102,10 +102,12 @@ export function useDownloadTraceAsJson({
 
   const [copyState, setCopyState] = useState<{
     traceId: string;
+    requestId: number;
     status: TraceJsonCopyStatus;
   } | null>(null);
   const copyStatus: TraceJsonCopyStatus =
     copyState?.traceId === trace.id ? copyState.status : { kind: "idle" };
+  const nextRequestIdRef = useRef(0);
   const activeCopyRef = useRef<{ traceId: string; requestId: number } | null>(
     null,
   );
@@ -128,13 +130,14 @@ export function useDownloadTraceAsJson({
       resetTimerRef.current = null;
     }
 
-    const requestId = (activeCopyRef.current?.requestId ?? 0) + 1;
+    const requestId = nextRequestIdRef.current + 1;
+    nextRequestIdRef.current = requestId;
     activeCopyRef.current = { traceId, requestId };
-    setCopyState({ traceId, status: { kind: "copying" } });
+    setCopyState({ traceId, requestId, status: { kind: "copying" } });
 
     const releaseIfStillCopying = () => {
       setCopyState((current) =>
-        current?.traceId === traceId && current.status.kind === "copying"
+        current?.requestId === requestId && current.status.kind === "copying"
           ? null
           : current,
       );
@@ -159,11 +162,12 @@ export function useDownloadTraceAsJson({
             isV4,
             outcome: "copied",
           });
-          setCopyState({ traceId, status: { kind: "copied" } });
+          setCopyState({ traceId, requestId, status: { kind: "copied" } });
           resetTimerRef.current = setTimeout(() => {
             resetTimerRef.current = null;
             setCopyState((current) =>
-              current?.traceId === traceId && current.status.kind === "copied"
+              current?.requestId === requestId &&
+              current.status.kind === "copied"
                 ? null
                 : current,
             );
@@ -187,6 +191,7 @@ export function useDownloadTraceAsJson({
           });
           setCopyState({
             traceId,
+            requestId,
             status: {
               kind: "failed",
               message: tooLarge
