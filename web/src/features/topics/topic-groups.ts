@@ -127,8 +127,11 @@ export type TopicGroupLayout = "groups" | "topics";
 /** One user's view of a map's groups; it never changes the facet's shared defaults. */
 export type TopicGroupControls = {
   shownGroupIds: ReadonlySet<string>;
-  /** The group shown full size; null shows every shown group. */
-  openGroupId: string | null;
+  /**
+   * The group the scatter zooms into and the treemap selects. Null is none;
+   * undefined until the user opens or closes one in this view.
+   */
+  openGroupId: string | null | undefined;
   layout: TopicGroupLayout;
   /** False lists the topics flat, without their groups. */
   grouped: boolean;
@@ -167,12 +170,15 @@ export function useTopicGroupView({
   projectId,
   mapKey,
   facetId,
+  view,
   groups,
 }: {
   projectId: string;
   /** The map and facet the switches belong to. */
   mapKey: string;
   facetId: string;
+  /** The results view the open group belongs to; each view has its own. */
+  view: string;
   groups: readonly TopicGroupDisplay[];
 }): TopicGroupControls & {
   /** Hidden groups of any facet of the map, for views that show several. */
@@ -187,15 +193,19 @@ export function useTopicGroupView({
     "topicsTreemapGroupLayout",
     "groups",
   );
-  // Switching map or facet closes an open group.
-  const [open, setOpen] = useState<{ key: string; id: string } | null>(null);
+  // Switching map, facet or view forgets the open group.
+  const openKey = `${viewKey}:${view}`;
+  const [open, setOpen] = useState<{ key: string; id: string | null } | null>(
+    null,
+  );
   const overrides = stored[viewKey];
   const shownGroupIds = resolveShownGroups(groups, overrides);
   const grouped = overrides?.[GROUPED_KEY] ?? true;
   const openGroupId =
-    open?.key === viewKey && groups.some((group) => group.id === open.id)
+    open?.key === openKey &&
+    (open.id === null || groups.some((group) => group.id === open.id))
       ? open.id
-      : null;
+      : undefined;
   function setGroupShown(groupId: string, shown: boolean) {
     setStored((current) => ({
       ...current,
@@ -205,7 +215,7 @@ export function useTopicGroupView({
   }
   function openGroup(groupId: string | null) {
     // Opening a collapsed group leaves it collapsed.
-    setOpen(groupId ? { key: viewKey, id: groupId } : null);
+    setOpen({ key: openKey, id: groupId });
   }
   function reset() {
     setStored((current) =>

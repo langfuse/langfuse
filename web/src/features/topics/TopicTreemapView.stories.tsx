@@ -417,7 +417,7 @@ const groupedStory = (story: typeof sentimentGroupsStory, height?: number) => ({
   ),
 });
 
-/** Treemap + trace list showcasing short, medium, and long category labels alongside status badges. */
+/** Short, medium, and long category labels on the treemap; Unassigned in the rail lists the traces with status badges. */
 export const StatusAndLabelBadges = meta.story({
   ...groupedStory(statusAndLabelBadgesStory),
 });
@@ -467,80 +467,83 @@ export const GroupedParents = meta.story({
   },
 });
 
-/** An open group is one frame: its header switches groups, its close button returns to all. */
-export const OpenGroup = meta.story({
-  name: "(Test) An open group lists its traces, switches from its header dropping the pick, and closes back to all groups",
+/** The first shown group starts selected; a tile selects its group, and a second click or Escape selects none. */
+export const SelectGroup = meta.story({
+  name: "(Test) A selected group lists its topics, largest first and sortable; no group selected lists every topic with its group",
   ...groupedStory(outcomeGroupsStory),
   play: async ({ canvas }) => {
-    await userEvent.click(
-      await canvas.findByRole("button", {
-        name: /^Interrupted before a response, 4 topics/,
-      }),
-    );
-    await expect(
-      await canvas.findByRole("heading", {
-        name: /Interrupted before a response/,
-      }),
-    ).toBeVisible();
-    const topic = await canvas.findByRole("button", {
-      name: /^User stopped the generation, 48 traces/,
+    const first = await canvas.findByRole("button", {
+      name: /^Interrupted before a response, 4 topics/,
     });
-    await userEvent.click(topic);
-    await expect(
-      await canvas.findByRole("heading", {
-        name: /User stopped the generation/,
-      }),
-    ).toBeVisible();
-    await expect(
-      canvas.queryByRole("list", { name: "Other groups" }),
-    ).not.toBeInTheDocument();
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+    const topicNames = (table: HTMLElement) =>
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[0].textContent);
+    const firstTopics = canvas.getByRole("table", {
+      name: "Topics in Interrupted before a response",
+    });
+    await expect(topicNames(firstTopics)).toEqual([
+      "User stopped the generation",
+      "Session closed mid-stream",
+      "Client timeout during streaming",
+      "Request cancelled after retry",
+    ]);
     await userEvent.click(
-      canvas.getByRole("button", { name: /^Interrupted before a response ·/ }),
+      within(firstTopics).getByRole("button", { name: "Topic" }),
     );
-    await userEvent.click(
-      await within(document.body).findByRole("menuitem", {
-        name: /Generation ended without output/,
-      }),
+    await expect(topicNames(firstTopics)[0]).toBe(
+      "Client timeout during streaming",
     );
+    const second = canvas.getByRole("button", {
+      name: /^Generation ended without output, 3 topics/,
+    });
+    await userEvent.click(second);
+    await expect(second).toHaveAttribute("aria-pressed", "true");
+    await expect(first).toHaveAttribute("aria-pressed", "false");
     await expect(
-      await canvas.findByRole("button", {
-        name: /^Empty completion returned, 40 traces/,
-      }),
-    ).toBeVisible();
-    // The topic picked in the previous group no longer drives the list.
+      within(
+        await canvas.findByRole("table", {
+          name: "Topics in Generation ended without output",
+        }),
+      ).getAllByRole("columnheader", { hidden: true }),
+    ).toHaveLength(2);
+    await userEvent.click(second);
+    await expect(second).toHaveAttribute("aria-pressed", "false");
+    // Every group's topics, with a column naming each topic's group.
+    const allTopics = await canvas.findByRole("table", { name: "All topics" });
     await expect(
-      await canvas.findByRole("heading", {
-        name: /Generation ended without output/,
-      }),
-    ).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Back to all groups" }),
-    );
+      within(allTopics).getAllByRole("columnheader", { hidden: true }),
+    ).toHaveLength(3);
+    await expect(within(allTopics).getAllByRole("row")).toHaveLength(26);
+    await userEvent.click(first);
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+    await userEvent.keyboard("{Escape}");
+    await expect(first).toHaveAttribute("aria-pressed", "false");
     await expect(
-      await canvas.findByRole("button", {
-        name: /^Interrupted before a response, 4 topics/,
-      }),
+      await canvas.findByRole("heading", { name: /^All topics/ }),
     ).toBeVisible();
   },
 });
 
-/** Picking a collapsed group in the rail opens it; closing it leaves it collapsed. */
-export const OpenCollapsedGroup = meta.story({
-  name: "(Test) Picking a collapsed group in the rail opens it and keeps it collapsed",
+/** Picking a collapsed group in the rail selects it; it stays collapsed in the rail. */
+export const SelectCollapsedGroup = meta.story({
+  name: "(Test) Picking a collapsed group in the rail lists its topics and keeps it collapsed",
   ...groupedStory(sentimentGroupsStory),
   play: async ({ canvas }) => {
     const rail = await canvas.findByRole("list", { name: "Other groups" });
-    await userEvent.click(
-      within(rail).getByRole("button", { name: /^Neutral/ }),
-    );
+    const neutral = within(rail).getByRole("button", { name: /^Neutral/ });
+    await userEvent.click(neutral);
+    await expect(neutral).toHaveAttribute("aria-pressed", "true");
     await expect(
-      await canvas.findByRole("button", { name: /^Labels: Neutral/ }),
+      await canvas.findByRole("table", { name: "Topics in Neutral" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: /^Labels: Neutral/ }),
     ).toBeVisible();
     await userEvent.keyboard("{Escape}");
-    const railAgain = await canvas.findByRole("list", { name: "Other groups" });
-    await expect(
-      within(railAgain).getByRole("button", { name: /^Neutral/ }),
-    ).toBeVisible();
+    await expect(neutral).toHaveAttribute("aria-pressed", "false");
     await expect(
       canvas.getByRole("button", { name: /Labels: 2 of 3 shown/ }),
     ).toBeVisible();
@@ -624,7 +627,7 @@ export const UngroupFromMenu = meta.story({
   },
 });
 
-/** A short rail puts what does not fit behind "N more"; picking one there opens it. */
+/** A short rail puts what does not fit behind "N more"; picking one there selects it. */
 export const RailOverflow = meta.story({
   name: "(Test) A full rail moves the rest behind N more",
   ...groupedStory(outcomeGroupsStory, 420),

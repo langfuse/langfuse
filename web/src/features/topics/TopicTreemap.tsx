@@ -21,7 +21,6 @@ type TopicTreemapProps = {
   selectedTopicId: string | null;
   onSelectTopic: (topicId: string) => void;
   previewOnSelect?: boolean;
-  inset?: keyof typeof INSETS;
 };
 
 type TileTier = "large" | "medium" | "small" | "tiny";
@@ -51,22 +50,13 @@ export const TILE_GAP = 8;
 export const BIG_TILE_AREA = 30_000;
 /** Zoom multiplies the layout height at a fixed width, so every tile stays reachable by scrolling down. */
 const MAX_ZOOM = 8;
-/** The panel width less 1rem a side, whether or not the gutter holds a scrollbar. */
-/** "page" insets the tiles 1rem from the panel; "frame" sits them close inside a group's frame. */
+/** The tiles sit 1rem from the panel, whether or not the gutter holds a scrollbar. */
 const INSETS = {
-  page: {
-    scroll: "py-4 pl-4",
-    viewport: "top-4 bottom-4 left-4 w-[min(100%_-_1rem,100cqw_-_2rem)]",
-    tiles: "w-[min(100%,100cqw_-_2rem)]",
-    sticky: "top-4",
-  },
-  frame: {
-    scroll: "py-1 pl-1",
-    viewport: "top-1 bottom-1 left-1 w-[min(100%_-_0.25rem,100cqw_-_0.5rem)]",
-    tiles: "w-[min(100%,100cqw_-_0.5rem)]",
-    sticky: "top-1",
-  },
-} as const;
+  scroll: "py-4 pl-4",
+  viewport: "top-4 bottom-4 left-4 w-[min(100%_-_1rem,100cqw_-_2rem)]",
+  tiles: "w-[min(100%,100cqw_-_2rem)]",
+  sticky: "top-4",
+};
 
 const TILE_PADDING: Record<TileTier, string> = {
   large: "p-3",
@@ -299,9 +289,7 @@ function TopicTreemapRoot({
   selectedTopicId,
   onSelectTopic,
   previewOnSelect = false,
-  inset = "page",
 }: TopicTreemapProps) {
-  const insets = INSETS[inset];
   /** The visible span of the tiles when the tile was tapped, in px from the top of the tiles. */
   const [preview, setPreview] = useState<{
     id: string;
@@ -405,7 +393,7 @@ function TopicTreemapRoot({
           // A stable gutter keeps the tile width the same when zoom adds a scrollbar.
           // It sits in the right padding, so the tiles line up with the controls above.
           "relative min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden [scrollbar-gutter:stable]",
-          insets.scroll,
+          INSETS.scroll,
           zoom > 1 ? "overflow-y-auto" : "overflow-y-hidden",
         )}
       >
@@ -415,15 +403,15 @@ function TopicTreemapRoot({
           aria-hidden
           className={cn(
             "pointer-events-none invisible absolute",
-            insets.viewport,
+            INSETS.viewport,
           )}
         />
         {zoom > 1 && (
           <div
             className={cn(
               "sticky z-1 flex h-0 items-start justify-end",
-              insets.sticky,
-              insets.tiles,
+              INSETS.sticky,
+              INSETS.tiles,
             )}
           >
             <div className="p-2">
@@ -440,7 +428,7 @@ function TopicTreemapRoot({
         <section
           aria-label="Topics"
           ref={contentRef}
-          className={cn("relative", insets.tiles)}
+          className={cn("relative", INSETS.tiles)}
           style={{ height: layoutHeight }}
           onClick={dismissPreview}
         >

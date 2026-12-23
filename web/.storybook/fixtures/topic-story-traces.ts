@@ -522,6 +522,7 @@ export function useStoryGroupView(facet: Facet) {
     projectId: "storybook-topics",
     mapKey: "story",
     facetId: facet.facetId,
+    view: "story",
     groups,
   });
   return { groups, unassigned, controls };
