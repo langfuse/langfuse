@@ -1,8 +1,7 @@
 /** @vitest-environment node */
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { createServer, type Server as HttpServer } from "node:http";
+import { createHash, randomUUID } from "node:crypto";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
-import type { NextApiRequest, NextApiResponse } from "next";
+import { randomUUID } from "node:crypto";
 
 import { Role } from "@langfuse/shared";
 import { createOrgMembership } from "@langfuse/shared/memberships";
@@ -11,12 +10,15 @@ import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import {
   approve,
+  authenticateFor,
   authorizationUrl,
   browser,
   decide,
   documentClient,
   newMember,
   openConsent,
+  postJson,
+  publishDocument,
   redeem,
   signInAs,
   toServer,
@@ -29,38 +31,18 @@ import {
   getMcpResource,
   hashOAuthCredential,
 } from "@/src/features/oauth/server/config";
-import {
-  GATEWAY_SCOPE,
-  groupScopes,
-  presetLevel,
-  scopesForLevels,
-} from "@/src/features/oauth/scopes";
 import { REFRESH_RETRY_GRACE_MS } from "@/src/features/oauth/server/prismaAdapter";
 } from "@/src/features/oauth/server/utils";
 
-const { mockGetServerAuthSession } = vi.hoisted(() => ({
-  mockGetServerAuthSession: vi.fn(),
-}));
+vi.mock("@/src/env.mjs", async (importOriginal) =>
+  (await import("./mocks")).withOAuthServerEnv(
+    await importOriginal<{ env: object }>(),
+  ),
+);
+vi.mock("@/src/server/auth", async () => (await import("./mocks")).authModule);
 
-vi.mock("@/src/server/auth", () => ({
-  getServerAuthSession: (...args: unknown[]) =>
-    mockGetServerAuthSession(...args),
-}));
+useOAuthServer();
 
-vi.mock("@/src/env.mjs", async (importOriginal) => {
-  const actual = await importOriginal<{ env: typeof env }>();
-  return {
-    ...actual,
-    env: {
-      ...actual.env,
-      LANGFUSE_OAUTH_SERVER_ENABLED: "true",
-      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
-      LANGFUSE_AI_GATEWAY_ENABLED: "true",
-      // So role changes and revocation show without waiting for a cache.
-      LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "false",
-    },
-  };
-});
 const TRACES = { scope: "traces:read", resource: getMcpResource() };
 
 describe("OAuth authorization server", () => {
@@ -199,10 +181,11 @@ describe("OAuth authorization server", () => {
     const client = documentClient();
     const { go, uid } = await openConsent(client, { scope: "traces:read" });
 
-    mockGetServerAuthSession.mockResolvedValueOnce(null);
-    const signedOut = await fetch(`${baseUrl}/api/oauth/interaction/${uid}`, {
+    signInAs(null);
+    const signedOut = await fetch(toServer(`/api/oauth/interaction/${uid}`), {
       redirect: "manual",
     });
+    signInAs(user.id);
     expect(signedOut.headers.get("location")).toBe(
       `/auth/sign-in?targetPath=${encodeURIComponent(`/api/oauth/interaction/${uid}`)}`,
     );
@@ -339,15 +322,17 @@ describe("OAuth authorization server", () => {
     /** authorizeError starts an authorization for a client and returns the error page, as invalid clients are not redirected. */
     async function authorizeError(clientId: string, redirectUri: string) {
       const response = await fetch(
-        `${baseUrl}/api/oauth/authorize?${new URLSearchParams({
-          client_id: clientId,
-          redirect_uri: redirectUri,
-          response_type: "code",
-          scope: "prompts:read",
-          resource: getMcpResource(),
-          code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-          code_challenge_method: "S256",
-        })}`,
+        toServer(
+          `/api/oauth/authorize?${new URLSearchParams({
+            client_id: clientId,
+            redirect_uri: redirectUri,
+            response_type: "code",
+            scope: "prompts:read",
+            resource: getMcpResource(),
+            code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            code_challenge_method: "S256",
+          })}`,
+        ),
         { redirect: "manual" },
     it("treats a consent as expired when the browser's interaction cookie is for another sign-in request", async () => {
       const { orgId } = await newMember();
@@ -372,101 +357,20 @@ describe("OAuth authorization server", () => {
         scopes: ["prompts:read", "prompts:write"],
       });
       const { tokens } = await approve(client, consent, {
-        organizationId: orgId,
-        access: "read",
-      });
-      expect(tokens.scope).toBe("prompts:read");
-      expect(
-        await prisma.oAuthClient.findUniqueOrThrow({
-          where: { clientId },
-          select: { registration: true, name: true },
-        }),
-      ).toEqual({ registration: "CIMD", name: "Example CIMD client" });
-    });
+      const older = await openConsent(documentClient(), TRACES);
+      const newer = await openConsent(documentClient(), TRACES);
+      // The older request's page, sent with the newer request's cookie.
+      const stale = { ...older, go: newer.go };
 
-    it("signs in ChatGPT and Claude Code with the documents they publish, verifying only well-known clients on callbacks that end at their own backend", async () => {
-      const { orgId } = await newMember();
-      /** serveAt publishes a document at a client's real URL. */
-      const serveAt = (clientId: string, metadata: Record<string, unknown>) => {
-        documents.set(clientId, { client_id: clientId, ...metadata });
-        return clientId;
-      };
-      const grantTypes = ["authorization_code", "refresh_token"];
-      const clients = [
-        {
-          // ChatGPT lists none and private_key_jwt; none is the one this server allows.
-          clientId: serveAt("https://chatgpt.com/oauth/client.json", {
-            client_name: "ChatGPT",
-            client_uri: "https://chatgpt.com/",
-            redirect_uris: [
-              "https://chatgpt.com/connector_platform_oauth_redirect",
-            ],
-            token_endpoint_auth_method: "private_key_jwt",
-            token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
-            token_endpoint_auth_signing_alg: "RS256",
-            jwks_uri: "https://chatgpt.com/oauth/jwks.json",
-            grant_types: grantTypes,
-            response_types: ["code"],
-          }),
-          redirectUri: "https://chatgpt.com/connector_platform_oauth_redirect",
-          view: { clientName: "ChatGPT", verified: true, local: false },
-        },
-        {
-          // Claude Code registers port-less loopback callbacks and listens on
-          // any port; any program on the device could claim to be it.
-          clientId: serveAt(
-            "https://claude.ai/oauth/claude-code-client-metadata",
-            {
-              client_name: "Claude Code",
-              redirect_uris: [
-                "http://localhost/callback",
-                "http://127.0.0.1/callback",
-              ],
-              application_type: "native",
-              grant_types: grantTypes,
-              response_types: ["code"],
-              token_endpoint_auth_method: "none",
-            },
-          ),
-          redirectUri: "http://localhost:3118/callback",
-          view: { clientName: "Claude Code", verified: false, local: true },
-        },
-        {
-          // vscode.dev/redirect relays the code to a target named in state,
-          // a loopback port included, so it is not the client's own backend.
-          clientId: serveAt("https://vscode.dev/oauth/client-metadata.json", {
-            client_name: "Visual Studio Code",
-            redirect_uris: [
-              "http://127.0.0.1:33418/",
-              "https://vscode.dev/redirect",
-            ],
-            application_type: "native",
-            grant_types: grantTypes,
-            response_types: ["code"],
-            token_endpoint_auth_method: "none",
-          }),
-          redirectUri: "https://vscode.dev/redirect",
-          view: {
-            clientName: "Visual Studio Code",
-            verified: false,
-            local: false,
-          },
-        },
-        {
-          // Anyone can publish a document for a web client; Langfuse does not know who.
-          clientId: publishDocument({
-            client_name: "Some web tool",
-            redirect_uris: ["https://tool.example/callback"],
-          }),
-          redirectUri: "https://tool.example/callback",
-          view: { clientName: "Some web tool", verified: false, local: false },
-        },
-      const consent = await openConsent(documentClient(), TRACES);
-      const other = await prisma.user.create({
-        data: { email: `oauth-${randomUUID()}@example.com` },
-      });
-      await new Promise<void>((resolve) =>
-        listener.listen(0, "127.0.0.1", resolve),
+    it("refuses documents with callbacks that are neither https nor loopback", async () => {
+      for (const redirectUri of [
+        "http://attacker.example/callback",
+        "com.example.app:/callback",
+      ]) {
+        const clientId = publishDocument({ redirect_uris: [redirectUri] });
+        expect((await authorizeError(clientId, redirectUri)).status).toBe(400);
+      const details = await stale.go(
+        `/api/oauth/interaction/${stale.uid}/details`,
       );
       const { port } = listener.address() as AddressInfo;
       for (const host of ["127.0.0.1", "localhost"]) {
@@ -478,13 +382,17 @@ describe("OAuth authorization server", () => {
       }
       await new Promise((resolve) => listener.close(resolve));
       expect(connections).toBe(0);
+        organizationId: orgId,
+      });
     });
 
     it("refuses documents whose client_id is another URL or that carry a secret", async () => {
-      const mismatched = publishDocument();
-      documents.set(mismatched, {
-        ...documents.get(mismatched),
+      const mismatched = publishDocument({
         client_id: "https://client.example/other/client.json",
+      const { orgId } = await newMember();
+      const consent = await openConsent(documentClient(), TRACES);
+      const other = await prisma.user.create({
+        data: { email: `oauth-${randomUUID()}@example.com` },
       });
       expect(
         (await authorizeError(mismatched, "http://127.0.0.1/callback")).body,
@@ -493,6 +401,10 @@ describe("OAuth authorization server", () => {
       expect(
         (await authorizeError(withSecret, "http://127.0.0.1/callback")).body,
       ).toContain("must not contain client_secret");
+      );
+    });
+
+      });
     });
   });
 });
