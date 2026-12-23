@@ -40,6 +40,14 @@ export function isSameOriginJson(req: NextApiRequest): boolean {
 
 export const InteractionQuerySchema = z.object({ uid: z.string() });
 
+/** ProtectedResourceQuerySchema reads the path after the well-known segment, which the rewrite passes segment by segment. */
+export const ProtectedResourceQuerySchema = z.object({
+  path: z
+    .union([z.string(), z.array(z.string())])
+    .default([])
+    .transform((segments) => `/${[segments].flat().join("/")}`),
+});
+
 export const ConsentDecisionSchema = z.discriminatedUnion("approve", [
   z.object({
     approve: z.literal(true),
