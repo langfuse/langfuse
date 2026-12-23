@@ -12,15 +12,16 @@ import { isFormulaSeriesId } from "./multiQueryFormulas";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
 
 /**
- * A bar or top list past the palette shares one colour, so a per-series swatch
- * would name the wrong bar. Time-series charts keep a swatch per series.
+ * A top list has one colour, and so has a bar chart past the palette, so a
+ * per-series swatch would name the wrong bar. Time-series charts keep a swatch
+ * per series.
  */
 export function multiQuerySeriesLegend(
   chartType: MultiQueryTab["display"]["chartType"],
   seriesCount: number,
 ) {
-  if (chartType === "VERTICAL_BAR" || chartType === "HORIZONTAL_BAR")
-    return categoriesFitPalette(seriesCount);
+  if (chartType === "HORIZONTAL_BAR") return false;
+  if (chartType === "VERTICAL_BAR") return categoriesFitPalette(seriesCount);
   return true;
 }
 
@@ -155,9 +156,11 @@ export function prepareMultiQueryUnitVisualization(
       );
     });
   if (content.type === "bar" || content.type === "horizontal-bar") {
-    // A repeated palette slot no longer names a bar, so past the limit every
-    // bar takes the chart colour and the label carries the identity.
-    const identifyByColor = categoriesFitPalette(ordered.length);
+    // A top list ranks its bars by one measure, so they share the chart
+    // colour. A bar chart does too once a palette slot would repeat. The label
+    // carries the identity.
+    const identifyByColor =
+      content.type === "bar" && categoriesFitPalette(ordered.length);
     return {
       ...content,
       data: ordered.map((row) => ({
