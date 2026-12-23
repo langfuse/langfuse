@@ -1635,7 +1635,6 @@ export const datasetRouter = createTRPCRouter({
           await linkDatasetItemMedia(tx, {
             projectId: input.projectId,
             items: mediaItems,
-            replaceExisting: false,
           });
         });
 

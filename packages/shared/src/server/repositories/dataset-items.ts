@@ -421,7 +421,6 @@ export async function upsertDatasetItem(
           metadata: res.metadata,
         },
       ],
-      replaceExisting: true,
     });
     return res;
   });
@@ -775,7 +774,6 @@ export async function createManyDatasetItems(props: {
       await linkDatasetItemMedia(tx, {
         projectId: props.projectId,
         items: mediaItems,
-        replaceExisting: false,
       });
     });
   }

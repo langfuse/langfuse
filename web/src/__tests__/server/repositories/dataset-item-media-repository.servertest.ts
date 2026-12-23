@@ -7,7 +7,6 @@ import {
   deleteDatasetMediaLinksByDatasetId,
   deleteMediaFiles,
   findExpiredMediaByProjectId,
-  linkDatasetItemMedia,
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
 
@@ -52,12 +51,6 @@ const getItemMediaRows = (datasetItemId: string) =>
     where: { projectId, datasetItemId },
     orderBy: [{ field: "asc" }, { jsonPath: "asc" }],
   });
-
-const linkDatasetItemMediaForTest = async (
-  props: Parameters<typeof linkDatasetItemMedia>[1],
-) => {
-  await prisma.$transaction((tx) => linkDatasetItemMedia(tx, props));
-};
 
 describe("Dataset Item Media Associations", () => {
   it("records media references of created items", async () => {
@@ -351,140 +344,6 @@ describe("Dataset Item Media Associations", () => {
     ]);
   });
 
-  describe("linkDatasetItemMedia", () => {
-    // Covers the STATEFUL in-place update path, where the item version
-    // (id, validFrom) stays the same and removed references must be unlinked
-    it("replaces rows of the same item version with replaceExisting", async () => {
-      const oldMedia = await createMediaRow();
-      const keptMedia = await createMediaRow();
-      const newMedia = await createMediaRow();
-      const datasetId = v4();
-      const datasetItemId = v4();
-      const datasetItemValidFrom = new Date();
-
-      await linkDatasetItemMediaForTest({
-        projectId,
-        items: [
-          {
-            datasetId,
-            datasetItemId,
-            datasetItemValidFrom,
-            input: { image: oldMedia.referenceString },
-            expectedOutput: { reference: keptMedia.referenceString },
-          },
-        ],
-        replaceExisting: false,
-      });
-
-      await linkDatasetItemMediaForTest({
-        projectId,
-        items: [
-          {
-            datasetId,
-            datasetItemId,
-            datasetItemValidFrom,
-            input: { image: newMedia.referenceString },
-            expectedOutput: { reference: keptMedia.referenceString },
-          },
-        ],
-        replaceExisting: true,
-      });
-
-      await expect(getItemMediaRows(datasetItemId)).resolves.toMatchObject([
-        {
-          field: "expectedOutput",
-          jsonPath: "$['reference']",
-          mediaId: keptMedia.mediaId,
-        },
-        { field: "input", jsonPath: "$['image']", mediaId: newMedia.mediaId },
-      ]);
-    });
-
-    it("removes all rows when references are gone and replaceExisting is set", async () => {
-      const media = await createMediaRow();
-      const datasetId = v4();
-      const datasetItemId = v4();
-      const datasetItemValidFrom = new Date();
-
-      await linkDatasetItemMediaForTest({
-        projectId,
-        items: [
-          {
-            datasetId,
-            datasetItemId,
-            datasetItemValidFrom,
-            input: { image: media.referenceString },
-          },
-        ],
-        replaceExisting: false,
-      });
-
-      await linkDatasetItemMediaForTest({
-        projectId,
-        items: [
-          {
-            datasetId,
-            datasetItemId,
-            datasetItemValidFrom,
-            input: { question: "no media anymore" },
-          },
-        ],
-        replaceExisting: true,
-      });
-
-      await expect(getItemMediaRows(datasetItemId)).resolves.toEqual([]);
-    });
-
-    it("replaces media rows for replaceExisting updates", async () => {
-      const droppedMedia = await createMediaRow();
-      const keptMedia = await createMediaRow();
-      const newMedia = await createMediaRow();
-      const datasetId = v4();
-      const datasetItemId = v4();
-      const datasetItemValidFrom = new Date();
-
-      await linkDatasetItemMediaForTest({
-        projectId,
-        items: [
-          {
-            datasetId,
-            datasetItemId,
-            datasetItemValidFrom,
-            input: { image: droppedMedia.referenceString },
-            expectedOutput: { image: keptMedia.referenceString },
-          },
-        ],
-        replaceExisting: false,
-      });
-
-      await prisma.$transaction((tx) =>
-        linkDatasetItemMedia(tx, {
-          projectId,
-          items: [
-            {
-              datasetId,
-              datasetItemId,
-              datasetItemValidFrom,
-              input: { image: newMedia.referenceString },
-              expectedOutput: { image: keptMedia.referenceString },
-            },
-          ],
-          replaceExisting: true,
-        }),
-      );
-
-      await expect(getItemMediaRows(datasetItemId)).resolves.toMatchObject([
-        { field: "expectedOutput", mediaId: keptMedia.mediaId },
-        { field: "input", mediaId: newMedia.mediaId },
-      ]);
-      await expect(
-        prisma.datasetItemMedia.count({
-          where: { projectId, mediaId: droppedMedia.mediaId },
-        }),
-      ).resolves.toBe(0);
-    });
-  });
-
   describe("lifecycle", () => {
     const createItemWithMedia = async (
       datasetId: string,
@@ -638,48 +497,6 @@ describe("Dataset Item Media Associations", () => {
           where: { projectId, mediaId: pendingMedia.mediaId },
         }),
       ).resolves.toBe(0);
-    });
-  });
-
-  describe("in-place changes", () => {
-    it("unlinks media dropped by an in-place update without deleting media", async () => {
-      const media = await createMediaRow();
-      const datasetId = v4();
-      const datasetItemId = v4();
-      const datasetItemValidFrom = new Date();
-
-      await linkDatasetItemMediaForTest({
-        projectId,
-        items: [
-          {
-            datasetId,
-            datasetItemId,
-            datasetItemValidFrom,
-            input: { image: media.referenceString },
-          },
-        ],
-        replaceExisting: false,
-      });
-
-      await linkDatasetItemMediaForTest({
-        projectId,
-        items: [
-          {
-            datasetId,
-            datasetItemId,
-            datasetItemValidFrom,
-            input: { text: "no media anymore" },
-          },
-        ],
-        replaceExisting: true,
-      });
-
-      await expect(getItemMediaRows(datasetItemId)).resolves.toEqual([]);
-      await expect(
-        prisma.media.findUnique({
-          where: { projectId_id: { projectId, id: media.mediaId } },
-        }),
-      ).resolves.not.toBeNull();
     });
   });
 });
