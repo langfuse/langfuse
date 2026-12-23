@@ -1,6 +1,12 @@
 "use client";
 
-import { type KeyboardEvent, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useCallback,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 import { BotMessageSquare, type IconComponent } from "@langfuse/icons";
 
@@ -17,6 +23,8 @@ import {
   type InAppAgentQuickActionContext,
   type InAppAgentStarter,
 } from "@/src/features/in-app-agent/quickActions";
+import { useResizeObserver } from "@/src/hooks/useResizeObserver.pure";
+import { cn } from "@/src/utils/tailwind";
 
 const HOME_STARTERS = IN_APP_AGENT_HOME_STARTER_GROUPS.flatMap(
   ({ starters }) => starters,
@@ -40,6 +48,7 @@ export function InAppAgentHomeComposerView({
   onRequestChange,
   onAsk,
   askInputRef,
+  onFieldGrowthChange,
   onStarterPick,
   results,
   onResultOpen,
@@ -48,6 +57,8 @@ export function InAppAgentHomeComposerView({
   onRequestChange: (request: string) => void;
   onAsk: () => void;
   askInputRef?: (input: HTMLTextAreaElement | null) => void;
+  /** Height the field has grown past its resting size, in px. */
+  onFieldGrowthChange?: (growthPx: number) => void;
   /** A picked starter replaces the request; the owner of the request does that. */
   onStarterPick: (
     starter: InAppAgentStarter,
@@ -60,6 +71,17 @@ export function InAppAgentHomeComposerView({
   const askFieldId = useId();
   const resultsId = useId();
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const reportFieldGrowth = useCallback(() => {
+    const field = fieldRef.current;
+    if (!field || !onFieldGrowthChange) {
+      return;
+    }
+
+    const restingHeight = parseFloat(getComputedStyle(field).minHeight) || 0;
+    onFieldGrowthChange(Math.max(0, field.offsetHeight - restingHeight));
+  }, [onFieldGrowthChange]);
+  useResizeObserver(fieldRef, reportFieldGrowth);
 
   // The starter under the pointer or keyboard focus. Its prompt stands in for
   // the placeholder, so it only shows while the field is empty.
@@ -79,18 +101,24 @@ export function InAppAgentHomeComposerView({
     : HOME_STARTERS.find((starter) => starter.id === previewedStarterId)
         ?.prompt;
 
-  // Row 0 asks Halo; the rows after it open a result.
-  const [activeRow, setActiveRow] = useState(0);
+  // The highlighted result, by url so it stays put while groups load; null is
+  // the row that asks Halo.
+  const [activeUrl, setActiveUrl] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const resultUrls = (results ?? []).flatMap(({ items }) =>
     items.map((item) => item.url),
   );
+  // Without a match the list stays shut, so the starter menus stay in reach.
   const showResults =
-    results !== undefined && focused && !dismissed && request.trim() !== "";
+    resultUrls.length > 0 && focused && !dismissed && request.trim() !== "";
   // In a question of several lines the arrows move the caret instead.
-  const arrowsPickRows = resultUrls.length > 0 && !request.includes("\n");
-  const pickedRow = arrowsPickRows ? Math.min(activeRow, resultUrls.length) : 0;
+  const arrowsPickRows = !request.includes("\n");
+  // Row 0 asks Halo; the rows after it open a result.
+  const pickedRow =
+    arrowsPickRows && activeUrl !== null
+      ? resultUrls.indexOf(activeUrl) + 1
+      : 0;
   const rowId = (row: number) => `${resultsId}-${row}`;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -102,7 +130,8 @@ export function InAppAgentHomeComposerView({
         event.preventDefault();
         const rows = resultUrls.length + 1;
         const step = event.key === "ArrowDown" ? 1 : rows - 1;
-        setActiveRow((pickedRow + step) % rows);
+        const nextRow = (pickedRow + step) % rows;
+        setActiveUrl(nextRow === 0 ? null : resultUrls[nextRow - 1]);
         return;
       }
       if (event.key === "Escape") {
@@ -170,7 +199,7 @@ export function InAppAgentHomeComposerView({
                 value={request}
                 onChange={(event) => {
                   onRequestChange(event.target.value);
-                  setActiveRow(0);
+                  setActiveUrl(null);
                   setDismissed(false);
                 }}
                 onFocus={() => {
@@ -194,7 +223,7 @@ export function InAppAgentHomeComposerView({
               onMouseDown={(event) => {
                 event.preventDefault();
               }}
-              className="bg-popover text-popover-foreground absolute -inset-x-1 top-full z-20 mt-1 flex flex-col rounded-xl border p-1 shadow-md"
+              className="bg-popover text-popover-foreground absolute -inset-x-1 top-full z-1 mt-1 flex flex-col rounded-xl border p-1 shadow-md"
             >
               <button
                 type="button"
@@ -204,9 +233,9 @@ export function InAppAgentHomeComposerView({
                 tabIndex={-1}
                 onClick={onAsk}
                 onMouseMove={() => {
-                  setActiveRow(0);
+                  setActiveUrl(null);
                 }}
-                className={RESULT_ROW + (pickedRow === 0 ? " bg-muted" : "")}
+                className={cn(RESULT_ROW, pickedRow === 0 && "bg-muted")}
               >
                 <BotMessageSquare size="base" color="muted" aria-hidden />
                 <span
@@ -247,11 +276,12 @@ export function InAppAgentHomeComposerView({
                             onResultOpen?.(item.url);
                           }}
                           onMouseMove={() => {
-                            setActiveRow(row);
+                            setActiveUrl(item.url);
                           }}
-                          className={
-                            RESULT_ROW + (pickedRow === row ? " bg-muted" : "")
-                          }
+                          className={cn(
+                            RESULT_ROW,
+                            pickedRow === row && "bg-muted",
+                          )}
                         >
                           <group.icon size="base" color="muted" aria-hidden />
                           <span
