@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment node
 
 import { type EditorView } from "@uiw/react-codemirror";
 import {

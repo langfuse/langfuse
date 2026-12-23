@@ -1,7 +1,5 @@
 // @vitest-environment node
 
-// @vitest-environment jsdom
-
 import { describe, it, expect } from "vitest";
 import { formatCompactRelativeTime } from "@/src/fns/formatting/formatCompactRelativeTime";
 import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";

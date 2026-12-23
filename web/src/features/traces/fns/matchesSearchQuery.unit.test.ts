@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment node
 
 import { matchesSearchQuery, type SearchableNode } from "./matchesSearchQuery";
 
