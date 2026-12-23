@@ -7,6 +7,14 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 
 export const GRANT_TTL_SECONDS = 365 * 24 * 60 * 60;
 
+/** ResourceScopes are scopes per API, keyed by the API's resource indicator. */
+export type ResourceScopes = Record<string, string[]>;
+
+/** scopesOf lists every API's scopes once. */
+export function scopesOf(resourceScopes: ResourceScopes): string[] {
+  return [...new Set(Object.values(resourceScopes).flat())];
+}
+
 /**
  * createGrant records a connection before the authorization server saves its
  * own copy of it: the provider only knows the user and the client, the grant
@@ -15,7 +23,7 @@ export const GRANT_TTL_SECONDS = 365 * 24 * 60 * 60;
 export async function createGrant(params: {
   clientRowId: string;
   orgMembershipId: string;
-  resourceScopes: Record<string, string[]>;
+  resourceScopes: ResourceScopes;
 }): Promise<string> {
   const id = randomUUID();
   await prisma.oAuthGrant.create({
@@ -23,7 +31,7 @@ export async function createGrant(params: {
       id,
       clientId: params.clientRowId,
       orgMembershipId: params.orgMembershipId,
-      scopes: [...new Set(Object.values(params.resourceScopes).flat())],
+      scopes: scopesOf(params.resourceScopes),
       resources: Object.keys(params.resourceScopes),
       payload: {},
       expiresAt: new Date(Date.now() + GRANT_TTL_SECONDS * 1000),

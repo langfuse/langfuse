@@ -2,21 +2,20 @@ import { ForbiddenError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { OrganizationId } from "@langfuse/shared/rbac";
 import { type IncomingMessage, type ServerResponse } from "http";
-import {
-  type Client,
-  type Interaction,
-  type InteractionResults,
-} from "oidc-provider";
+import type Provider from "oidc-provider";
+import { type Client, type Interaction } from "oidc-provider";
+import { z } from "zod";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { authorize } from "@/src/features/rbac/authorize";
+import { type Policy } from "@/src/features/rbac/types";
 
 import { GATEWAY_SCOPE } from "../scopes";
 import { clientDisplayName, clientTrust, type ClientTrust } from "./clients";
 import { consentPagePath } from "./config";
-import { createGrant } from "./grants";
+import { createGrant, type ResourceScopes, scopesOf } from "./grants";
 import { getOAuthServer } from "./provider";
 
 type Http = { req: IncomingMessage; res: ServerResponse };
@@ -28,40 +27,46 @@ export type ConsentRequest = {
   local: boolean;
   /** For a client known by its metadata document, the host that published it, since anyone can choose the client name. */
   clientHost: string | null;
+  /** The host the code is sent to. */
   redirectTarget: string;
   scopes: string[];
 };
 
-export type ConsentDecision =
-  | { approve: false }
+type ConsentApproval = {
+  approve: true;
+  organizationId: string;
   /** scopes are the requested scopes the user kept; any others are declined. */
-  | { approve: true; organizationId: string; scopes: string[] };
+  scopes: string[];
+};
+
+export type ConsentDecision = { approve: false } | ConsentApproval;
 
 /** InteractionMismatchError means the browser's interaction cookie belongs to another request or account than the page. */
 export class InteractionMismatchError extends Error {}
 
-/** requestedScopes reads what the consent prompt asks for, per API. */
-function requestedScopes(interaction: Interaction) {
-  const details = interaction.prompt.details as {
-    missingOIDCScope?: string[];
-    missingResourceScopes?: Record<string, string[]>;
-  };
-  const resourceScopes = details.missingResourceScopes ?? {};
+const ConsentPromptDetails = z.object({
+  // The provider always knows openid, even with OpenID Connect off.
+  missingOIDCScope: z.array(z.string()).default([]),
+  missingResourceScopes: z.record(z.string(), z.array(z.string())).default({}),
+});
+
+/** promptedScopes reads what the consent prompt asks for: OpenID Connect scopes, and API scopes per API. */
+function promptedScopes(interaction: Interaction) {
+  const details = ConsentPromptDetails.parse(interaction.prompt.details);
   return {
-    resourceScopes,
-    scopes: [...new Set(Object.values(resourceScopes).flat())],
-    // The provider always knows openid, even with OpenID Connect off.
-    openId: details.missingOIDCScope ?? [],
+    openIdScopes: details.missingOIDCScope,
+    resourceScopes: details.missingResourceScopes,
   };
 }
 
-/** consentRefusal says why a consent prompt cannot be answered, so the client hears it before the user is asked anything. */
+/** consentRefusal says why the consent prompt cannot be answered, so the client hears it before the user is asked anything. */
 function consentRefusal(interaction: Interaction): string | undefined {
-  if (interaction.prompt.name !== "consent") return undefined;
-  const { scopes, openId } = requestedScopes(interaction);
-  if (openId.length > 0) return "OpenID Connect scopes are not supported";
+  const { openIdScopes, resourceScopes } = promptedScopes(interaction);
+  if (openIdScopes.length > 0) return "OpenID Connect scopes are not supported";
   // Unknown scopes and ones the client may not have were dropped.
-  if (scopes.length === 0) return "None of the requested scopes can be granted";
+  if (scopesOf(resourceScopes).length === 0) {
+    return "None of the requested scopes can be granted";
+  }
   return undefined;
 }
 
@@ -86,6 +91,7 @@ async function answerOnce<T>(uid: string, answer: () => Promise<T>) {
   }
 }
 
+/** needsLogin tells whether the provider still has to sign the user in: its login prompt is up, or another account is signed in. Otherwise the prompt is consent. */
 function needsLogin(interaction: Interaction, userId: string): boolean {
   return (
     interaction.prompt.name === "login" ||
@@ -102,15 +108,6 @@ async function loadInteraction({ req, res }: Http, uid: string) {
   return { provider, interaction };
 }
 
-/** describeRedirectTarget names where the code goes: the host of a web callback, or the whole app-scheme URI, which a scheme alone wouldn't identify. */
-function describeRedirectTarget(redirectUri: string): string {
-  const url = URL.parse(redirectUri);
-  if (!url) return "an unknown address";
-  return url.protocol === "http:" || url.protocol === "https:"
-    ? url.host
-    : `${url.protocol}${url.host ? `//${url.host}` : ""}${url.pathname}`;
-}
-
 export async function readConsentRequest(
   http: Http,
   uid: string,
@@ -123,15 +120,16 @@ export async function readConsentRequest(
   const clientId = String(interaction.params.client_id);
   const client = await provider.Client.find(clientId);
   const redirectUri = String(interaction.params.redirect_uri);
+  const redirectUrl = new URL(redirectUri);
   return {
     clientName: clientDisplayName(client?.clientName ?? clientId),
     trust: clientTrust(clientId, redirectUri),
-    local: URL.parse(redirectUri)?.protocol !== "https:",
+    local: redirectUrl.protocol !== "https:",
     clientHost: client?.clientIdMetadataDocument
       ? new URL(clientId).host
       : null,
-    redirectTarget: describeRedirectTarget(redirectUri),
-    scopes: requestedScopes(interaction).scopes,
+    redirectTarget: redirectUrl.host,
+    scopes: scopesOf(promptedScopes(interaction).resourceScopes),
   };
 }
 
@@ -142,47 +140,75 @@ export async function resumeInteraction(
   userId: string,
 ): Promise<string> {
   const { provider, interaction } = await loadInteraction(http, uid);
-  if (!needsLogin(interaction, userId)) {
-    const refusal = consentRefusal(interaction);
-    if (!refusal) return consentPagePath(uid);
+  if (needsLogin(interaction, userId)) {
+    // A sign-in starts over: nothing an earlier answer held, such as another
+    // account's consent, carries into it.
     return provider.interactionResult(
       http.req,
       http.res,
-      { error: "invalid_scope", error_description: refusal },
+      { login: { accountId: userId } },
       { mergeWithLastSubmission: false },
     );
   }
-  return provider.interactionResult(
-    http.req,
-    http.res,
-    { login: { accountId: userId } },
-    { mergeWithLastSubmission: false },
+  const refusal = consentRefusal(interaction);
+  if (!refusal) return consentPagePath(uid);
+  return provider.interactionResult(http.req, http.res, {
+    error: "invalid_scope",
+    error_description: refusal,
+  });
+}
+
+/** grantedScopes narrows the requested scopes, per API, to those the user kept, leaving out APIs with none left. */
+function grantedScopes(
+  requested: ResourceScopes,
+  kept: string[],
+): ResourceScopes {
+  const granted: ResourceScopes = {};
+  for (const [resource, scopes] of Object.entries(requested)) {
+    const keptForResource = scopes.filter((scope) => kept.includes(scope));
+    if (keptForResource.length > 0) granted[resource] = keptForResource;
+  }
+  if (Object.keys(granted).length === 0) {
+    throw new ForbiddenError("Pick at least one permission to grant");
+  }
+  return granted;
+}
+
+function mayUseGateway(orgId: string, policies: Policy[]): boolean {
+  const tenant = OrganizationId(orgId);
+  return (
+    isGatewayEnabledForOrganization(orgId) &&
+    authorize({ policies: [policies] }, tenant, "gateway:invoke", tenant)
+      .success
   );
 }
 
-/** assertCanGrant checks the user holds a role in the organization, and may call the gateway when its scope is asked. */
-async function assertCanGrant(
+/** grantingMembership is the user's membership in the organization the grant binds to. The user must hold a role there, and may use the gateway when its scope is granted. */
+async function grantingMembership(
   userId: string,
   orgId: string,
   scopes: string[],
-): Promise<void> {
+): Promise<string> {
+  const [policies, membership] = await Promise.all([
+    getPoliciesForUser(prisma, userId),
+    prisma.organizationMembership.findUnique({
+      where: { orgId_userId: { orgId, userId } },
+      select: { id: true },
+    }),
+  ]);
   const tenant = OrganizationId(orgId);
-  const policies = await getPoliciesForUser(prisma, userId);
-  if (!policies.some((p) => p.tenantId === tenant && p.effect === "ALLOW")) {
+  if (
+    !membership ||
+    !policies.some((p) => p.tenantId === tenant && p.effect === "ALLOW")
+  ) {
     throw new ForbiddenError("Pick an organization you belong to");
   }
-  if (
-    scopes.includes(GATEWAY_SCOPE) &&
-    !(
-      isGatewayEnabledForOrganization(orgId) &&
-      authorize({ policies: [policies] }, tenant, "gateway:invoke", tenant)
-        .success
-    )
-  ) {
+  if (scopes.includes(GATEWAY_SCOPE) && !mayUseGateway(orgId, policies)) {
     throw new ForbiddenError(
       "Pick an organization where you can use the gateway",
     );
   }
+  return membership.id;
 }
 
 /** clientRowId returns the oauth_clients row a grant points to, recording the client the first time a user approves it. */
@@ -201,25 +227,89 @@ async function clientRowId(client: Client): Promise<string> {
   return row.id;
 }
 
-/** keptResourceScopes narrows the requested scopes, per API, to those the user kept, leaving out APIs with none left. */
-function keptResourceScopes(
-  requested: Record<string, string[]>,
-  kept: string[],
-): Record<string, string[]> {
-  const result: Record<string, string[]> = {};
-  for (const [resource, scopes] of Object.entries(requested)) {
-    const granted = scopes.filter((scope) => kept.includes(scope));
-    if (granted.length > 0) result[resource] = granted;
-  }
-  return result;
+type NewGrant = {
+  client: Client;
+  userId: string;
+  orgId: string;
+  membershipId: string;
+  /** requested are the scopes the consent prompt asked for, granted those the user kept. */
+  requested: ResourceScopes;
+  granted: ResourceScopes;
+};
+
+/** approvedGrant is the grant the user's approval makes: the requested scopes they kept, bound to their membership in the picked organization. */
+async function approvedGrant(
+  provider: Provider,
+  interaction: Interaction,
+  userId: string,
+  approval: ConsentApproval,
+): Promise<NewGrant> {
+  const requested = promptedScopes(interaction).resourceScopes;
+  const granted = grantedScopes(requested, approval.scopes);
+  const orgId = approval.organizationId;
+  const membershipId = await grantingMembership(
+    userId,
+    orgId,
+    scopesOf(granted),
+  );
+  const client = await provider.Client.find(
+    String(interaction.params.client_id),
+  );
+  if (!client) throw new ForbiddenError("This client no longer exists");
+  return { client, userId, orgId, membershipId, requested, granted };
 }
 
-/**
- * decideInteraction records the user's answer. Approving binds the grant to
- * the user's membership in the picked organization, with the requested scopes
- * the user kept. What a token can do in each project still follows the
- * user's roles at request time.
- */
+/** providerGrant is the provider's copy of a grant: it holds the kept scopes and declines the others, so the provider does not ask for them again. */
+function providerGrant(
+  provider: Provider,
+  grantId: string,
+  newGrant: NewGrant,
+) {
+  const { client, userId, requested, granted } = newGrant;
+  const grant = new provider.Grant({
+    accountId: userId,
+    clientId: client.clientId,
+  });
+  grant.jti = grantId;
+  for (const [resource, scopes] of Object.entries(granted)) {
+    grant.addResourceScope(resource, scopes);
+  }
+  for (const [resource, scopes] of Object.entries(requested)) {
+    const declined = scopes.filter((s) => !granted[resource]?.includes(s));
+    if (declined.length > 0) grant.rejectResourceScope(resource, declined);
+  }
+  return grant;
+}
+
+/** saveGrant records an approved grant: first its row, which binds the organization membership, then the provider's copy, then the audit entry. */
+async function saveGrant(
+  provider: Provider,
+  newGrant: NewGrant,
+): Promise<string> {
+  const { client, userId, orgId, membershipId, granted } = newGrant;
+  const grantId = await createGrant({
+    clientRowId: await clientRowId(client),
+    orgMembershipId: membershipId,
+    resourceScopes: granted,
+  });
+  try {
+    await providerGrant(provider, grantId, newGrant).save();
+  } catch (error) {
+    await prisma.oAuthGrant.deleteMany({ where: { id: grantId } });
+    throw error;
+  }
+  await auditLog({
+    userId,
+    orgId,
+    resourceType: "oauthGrant",
+    resourceId: grantId,
+    action: "create",
+    after: { clientId: client.clientId, scopes: scopesOf(granted) },
+  });
+  return grantId;
+}
+
+/** decideInteraction records the user's answer to the consent prompt. What a token can do in each project still follows the user's roles at request time. */
 export async function decideInteraction(
   http: Http,
   uid: string,
@@ -233,75 +323,20 @@ export async function decideInteraction(
   ) {
     throw new ForbiddenError("This sign-in request is not awaiting consent");
   }
-
-  const finish = (result: InteractionResults) =>
-    provider.interactionResult(http.req, http.res, result, {
-      mergeWithLastSubmission: true,
-    });
   if (!decision.approve) {
     return answerOnce(uid, () =>
-      finish({
+      provider.interactionResult(http.req, http.res, {
         error: "access_denied",
         error_description: "The user denied the request",
       }),
     );
   }
 
-  const requested = requestedScopes(interaction).resourceScopes;
-  const resourceScopes = keptResourceScopes(requested, decision.scopes);
-  const scopes = [...new Set(Object.values(resourceScopes).flat())];
-  if (scopes.length === 0) {
-    throw new ForbiddenError("Pick at least one permission to grant");
-  }
-  const orgId = decision.organizationId;
-  await assertCanGrant(userId, orgId, scopes);
-  const membership = await prisma.organizationMembership.findUnique({
-    where: { orgId_userId: { orgId, userId } },
-    select: { id: true },
-  });
-  if (!membership) {
-    throw new ForbiddenError("Pick an organization you belong to");
-  }
-  const clientId = String(interaction.params.client_id);
-  const client = await provider.Client.find(clientId);
-  if (!client) throw new ForbiddenError("This client no longer exists");
-
+  const newGrant = await approvedGrant(provider, interaction, userId, decision);
   return answerOnce(uid, async () => {
-    const grantId = await createGrant({
-      clientRowId: await clientRowId(client),
-      orgMembershipId: membership.id,
-      resourceScopes,
+    const grantId = await saveGrant(provider, newGrant);
+    return provider.interactionResult(http.req, http.res, {
+      consent: { grantId },
     });
-    const grant = new provider.Grant({
-      jti: grantId,
-      accountId: userId,
-      clientId,
-    } as ConstructorParameters<typeof provider.Grant>[0]);
-    for (const [resource, scopes] of Object.entries(requested)) {
-      const granted = resourceScopes[resource] ?? [];
-      if (granted.length > 0) {
-        grant.addResourceScope(resource, granted.join(" "));
-      }
-      // Recorded as declined, so the provider does not ask for them again.
-      const declined = scopes.filter((scope) => !granted.includes(scope));
-      if (declined.length > 0) {
-        grant.rejectResourceScope(resource, declined.join(" "));
-      }
-    }
-    try {
-      await grant.save();
-    } catch (error) {
-      await prisma.oAuthGrant.deleteMany({ where: { id: grantId } });
-      throw error;
-    }
-    await auditLog({
-      userId,
-      orgId,
-      resourceType: "oauthGrant",
-      resourceId: grantId,
-      action: "create",
-      after: { clientId, scopes },
-    });
-    return finish({ consent: { grantId } });
   });
 }
