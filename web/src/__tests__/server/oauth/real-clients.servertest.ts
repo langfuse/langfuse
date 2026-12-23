@@ -22,7 +22,7 @@ import {
   useOAuthServer,
   userApproves,
 } from "@/src/__tests__/server/oauth/harness";
-import { getMcpResource } from "@/src/features/oauth/server/config";
+import { getMcpResource } from "@/src/features/oauth/server/utils";
 
 vi.mock("@/src/env.mjs", async (importOriginal) =>
   (await import("./mocks")).withOAuthServerEnv(

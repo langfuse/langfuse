@@ -26,8 +26,8 @@ import {
   getIssuer,
   getMcpResource,
   hashOAuthCredential,
-} from "@/src/features/oauth/server/config";
-import { type ConsentRequest } from "@/src/features/oauth/server/interaction";
+} from "@/src/features/oauth/server/utils";
+import { type ConsentRequest } from "@/src/features/oauth/server/consent";
 import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
 import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
 import detailsRoute from "@/src/pages/api/oauth/interaction/[uid]/details";

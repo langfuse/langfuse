@@ -16,7 +16,7 @@ import {
 import {
   getMcpResource,
   hashOAuthCredential,
-} from "@/src/features/oauth/server/config";
+} from "@/src/features/oauth/server/utils";
 
 vi.mock("@/src/env.mjs", async (importOriginal) =>
   (await import("./mocks")).withOAuthServerEnv(

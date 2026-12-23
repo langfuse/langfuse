@@ -2,12 +2,12 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { z } from "zod";
 
 import { GATEWAY_SCOPE, MCP_SCOPES } from "@/src/features/oauth/scopes";
-import { oauthApiRoute } from "@/src/features/oauth/server/apiRoute";
+import { oauthApiRoute } from "@/src/features/oauth/server/http";
 import {
   GATEWAY_RESOURCE_PATH,
   getIssuer,
   MCP_RESOURCE_PATH,
-} from "@/src/features/oauth/server/config";
+} from "@/src/features/oauth/server/utils";
 import { stripBasePath } from "@/src/utils/redirect";
 
 const RESOURCES = new Map<

@@ -1,4 +1,4 @@
-import { readConsentRequest } from "@/src/features/oauth/server/interaction";
-import { interactionJsonRoute } from "@/src/features/oauth/server/interactionRoute";
+import { readConsentRequest } from "@/src/features/oauth/server/consent";
+import { interactionJsonRoute } from "@/src/features/oauth/server/http";
 
 export default interactionJsonRoute("GET", readConsentRequest);

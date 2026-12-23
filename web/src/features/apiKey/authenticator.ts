@@ -15,7 +15,7 @@ import {
 } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
 import { Verifier, invalidCredentials } from "@/src/features/apiKey/verifier";
-import { isOAuthAccessToken } from "@/src/features/oauth/server/config";
+import { isOAuthAccessToken } from "@/src/features/oauth/server/utils";
 import { authenticateOAuthAccessToken } from "@/src/features/oauth/server/accessTokens";
 import {
   forbiddenError,

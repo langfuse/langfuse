@@ -32,7 +32,7 @@ import {
   buildGatewayResolveIngestionPayload,
   requireGatewayIngestionConfig,
 } from "@/src/features/ai-gateway/server/resolve/resolveService";
-import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/config";
+import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/utils";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 
 const GatewayMcpCapabilityWireSchema = z.enum([

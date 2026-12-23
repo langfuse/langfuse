@@ -2,9 +2,9 @@ import { ForbiddenError } from "@langfuse/shared";
 import { type NextApiRequest } from "next";
 import { z } from "zod";
 
-import { getIssuer } from "@/src/features/oauth/server/config";
-import { decideInteraction } from "@/src/features/oauth/server/interaction";
-import { interactionJsonRoute } from "@/src/features/oauth/server/interactionRoute";
+import { getIssuer } from "@/src/features/oauth/server/utils";
+import { decideInteraction } from "@/src/features/oauth/server/consent";
+import { interactionJsonRoute } from "@/src/features/oauth/server/http";
 
 const DecisionSchema = z.discriminatedUnion("approve", [
   z.object({

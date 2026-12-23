@@ -8,7 +8,7 @@ import {
 } from "@/src/server/api/trpc";
 
 import { groupScopes, type PermissionGroup } from "../scopes";
-import { revokeGrant } from "./grants";
+import { revokeGrant } from "./storage";
 
 function grantedLevel(group: PermissionGroup): "read" | "write" | "allow" {
   if (group.scopes.write) return "write";

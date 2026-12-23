@@ -9,7 +9,7 @@ import { GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
 import {
   getGatewayResource,
   OAUTH_GRANT_KEY_PREFIX,
-} from "@/src/features/oauth/server/config";
+} from "@/src/features/oauth/server/utils";
 import { GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES } from "@/src/features/ai-gateway/server/spendLimits/gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "@/src/features/ai-gateway/server/spendLimits/gatewayOrganizationSpendLimitScope";

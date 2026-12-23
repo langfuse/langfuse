@@ -44,8 +44,8 @@ import {
   getMcpResource,
   getMcpResourceMetadataUrl,
   hashOAuthCredential,
-} from "@/src/features/oauth/server/config";
-import { REFRESH_RETRY_GRACE_MS } from "@/src/features/oauth/server/prismaAdapter";
+} from "@/src/features/oauth/server/utils";
+import { REFRESH_RETRY_GRACE_MS } from "@/src/features/oauth/server/storage";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { authorize } from "@/src/features/rbac/authorize";
 import { appRouter } from "@/src/server/api/root";
