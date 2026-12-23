@@ -93,6 +93,9 @@ describe("OAuth authorization server", () => {
   });
 
   describe("consent", () => {
+    /** grantsIn counts the grants bound to memberships in the organization. */
+    const grantsIn = (orgId: string) =>
+      prisma.oAuthGrant.count({ where: { organizationMembership: { orgId } } });
 
     it("sends a signed-out user to sign in and back to the request", async () => {
       const { user } = await newMember();
@@ -203,7 +206,6 @@ describe("OAuth authorization server", () => {
         scopes: ["traces:read"],
       });
 
-    it("lists one connection per application and organization, with its sign-ins and what they may do", async () => {
       expect(details.status).toBe(410);
       expect(answer.status).toBe(410);
       expect(await grantsIn(orgId)).toBe(0);
@@ -251,6 +253,25 @@ describe("OAuth authorization server", () => {
       });
 
       expect(answer.status).toBe(500);
+      expect(await grantsIn(orgId)).toBe(0);
+    });
+
+    it("refuses an approval with 403 once the client no longer exists", async () => {
+      const { orgId } = await newMember();
+      const consent = await openConsent(gatewayClient, GATEWAY);
+      // As if a release dropped the built-in client while the page was open.
+      const find = vi
+        .spyOn(getOAuthServer().provider.Client, "find")
+        .mockResolvedValueOnce(undefined);
+      onTestFinished(() => find.mockRestore());
+
+      const answer = await decide(consent, {
+        approve: true,
+        organizationId: orgId,
+        scopes: [GATEWAY_SCOPE],
+      });
+
+      expect(answer.status).toBe(403);
       expect(await grantsIn(orgId)).toBe(0);
     });
   });
