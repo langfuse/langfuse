@@ -44,6 +44,7 @@ import {
   GatewayGuardrailRepository,
   type GatewayGuardrailRecord,
 } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailRepository";
+import { isGatewayGuardrailNameUniqueConstraint } from "@/src/features/ai-gateway/server/guardrails/isGatewayGuardrailNameUniqueConstraint";
 import {
   EXTERNAL_GUARDRAIL_PROVIDERS,
   type ResolvedGuardrailConnection,
@@ -1103,7 +1104,8 @@ export class GatewayGuardrailService {
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
+        error.code === "P2002" &&
+        isGatewayGuardrailNameUniqueConstraint(error)
       ) {
         throw new LangfuseConflictError(DUPLICATE_NAME_MESSAGE);
       }
