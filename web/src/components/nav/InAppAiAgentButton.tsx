@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from "react";
+import { useRouter } from "next/router";
 
 import { Button } from "@/src/components/ui/button";
 import { KeyboardShortcut } from "@/src/components/design-system/KeyboardShortcut/KeyboardShortcut";
@@ -6,12 +7,13 @@ import {
   useInAppAiAgent,
   type InAppAgentEntryPoint,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { isHaloChatPathname } from "@/src/features/in-app-agent/fns/isHaloChatPathname";
 
 import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
 import { cn } from "@/src/utils/tailwind";
 
 /** Launcher only — the assistant window itself is rendered by
- * InAppAgentWindowHost from the persistent authenticated layout, so it
+ * InAppAgentDockLayout from the persistent authenticated layout, so it
  * survives the per-page remount of this button on navigation.
  *
  * `prominent` is the compact, icon-only launcher for the mobile top bar: a
@@ -23,10 +25,18 @@ export const InAppAiAgentButton = ({
 }: {
   prominent?: boolean;
 } = {}) => {
+  const router = useRouter();
+  const isHaloChatRoute = isHaloChatPathname(router?.pathname ?? "");
   const { open, setOpen, openAssistant, attentionCount } = useInAppAiAgent();
+  const isOverlayOpen = !isHaloChatRoute && open;
 
   const toggleAssistant = useCallback(
     (source: InAppAgentEntryPoint) => {
+      if (isHaloChatRoute) {
+        openAssistant(source);
+        return;
+      }
+
       if (open) {
         setOpen(false);
         return;
@@ -34,7 +44,7 @@ export const InAppAiAgentButton = ({
 
       openAssistant(source);
     },
-    [open, openAssistant, setOpen],
+    [isHaloChatRoute, open, openAssistant, setOpen],
   );
 
   useEffect(() => {
@@ -67,8 +77,8 @@ export const InAppAiAgentButton = ({
       type="button"
       variant="outline"
       // Count lives on the button name; the dot on the icon is visual only.
-      aria-label={`${open ? "Close" : "Open"} Halo${attentionSuffix}`}
-      aria-pressed={open}
+      aria-label={`${isHaloChatRoute ? "New Halo chat" : `${isOverlayOpen ? "Close" : "Open"} Halo`}${attentionSuffix}`}
+      aria-pressed={isHaloChatRoute ? undefined : isOverlayOpen}
       data-ignore-outside-interaction
       onClick={() => toggleAssistant("top_nav")}
       // Gradient border in the agent palette (its window's conic-gradient
@@ -88,11 +98,13 @@ export const InAppAiAgentButton = ({
         "gap-2",
         // Compact icon-only launcher for the top bar.
         prominent && "size-9 shrink-0 px-0",
-        !prominent && open && "bg-accent",
+        !prominent && isOverlayOpen && "bg-accent",
       )}
     >
       <span className="relative inline-flex">
-        <HaloIcon variant={prominent && open ? "launcherActive" : "launcher"} />
+        <HaloIcon
+          variant={prominent && isOverlayOpen ? "launcherActive" : "launcher"}
+        />
         {/* Conversations still owed a look: a dot on the icon, so it stays
             inside the button. Visual only, the count is in the button name. */}
         {attentionCount > 0 && (

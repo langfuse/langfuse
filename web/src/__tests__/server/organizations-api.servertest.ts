@@ -15,8 +15,10 @@ import {
   invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
 import { assignRole } from "@langfuse/shared/rbac/server";
+import { Role } from "@langfuse/shared";
 import {
   ApiKeyId,
+  GroupId,
   OrganizationId,
   ProjectId,
   SystemRoleId,
@@ -44,6 +46,16 @@ const OrganizationResponseSchema = z.object({
 // Schema for multiple organizations response
 const OrganizationsListSchema = z.object({
   organizations: z.array(OrganizationResponseSchema),
+});
+
+// Schema for the organizations of a user, filtered by email
+const UserOrganizationsListSchema = z.object({
+  organizations: z.array(
+    OrganizationResponseSchema.extend({
+      metadata: z.record(z.string(), z.unknown()),
+      role: z.enum(Role),
+    }),
+  ),
 });
 
 // Schema for delete response
@@ -266,6 +278,298 @@ describe("Admin Organizations API", () => {
       );
       expect(result.status).toBe(401);
       expect(result.body.error).toContain("Unauthorized");
+    });
+  });
+
+  describe("GET /api/admin/organizations?email=", () => {
+    let ownerOrgId: string;
+    let viewerOrgId: string;
+    let noneOrgId: string;
+    let gatewayOrgId: string;
+    let otherOrgId: string;
+    let ownerProjectId: string;
+    let viewerProjectId: string;
+    let noneScopedProjectId: string;
+    let userId: string;
+    let userEmail: string;
+    let userWithoutOrgsId: string;
+    let userWithoutOrgsEmail: string;
+
+    const organizationsByEmailUrl = (email: string) =>
+      `/api/admin/organizations?email=${encodeURIComponent(email)}`;
+
+    beforeAll(async () => {
+      const suffix = randomUUID().substring(0, 8);
+      const createOrg = async (name: string, metadata?: { tier: string }) =>
+        (
+          await prisma.organization.create({
+            data: { name: `${name} ${suffix}`, metadata },
+          })
+        ).id;
+      ownerOrgId = await createOrg("A Owner Org", { tier: "testing" });
+      viewerOrgId = await createOrg("B Viewer Org");
+      noneOrgId = await createOrg("C None Org");
+      gatewayOrgId = await createOrg("D Gateway Org");
+      otherOrgId = await createOrg("E Other Org");
+
+      const createProject = async (
+        name: string,
+        orgId: string,
+        deletedAt?: Date,
+      ) =>
+        (
+          await prisma.project.create({
+            data: { name: `${name} ${suffix}`, orgId, deletedAt },
+          })
+        ).id;
+      ownerProjectId = await createProject("Owner Project", ownerOrgId);
+      await createProject("Deleted Project", ownerOrgId, new Date());
+      viewerProjectId = await createProject("Viewer Project", viewerOrgId);
+      noneScopedProjectId = await createProject("A Scoped Project", noneOrgId);
+      await createProject("B Hidden Project", noneOrgId);
+      await createProject("Gateway Project", gatewayOrgId);
+      await createProject("Other Project", otherOrgId);
+
+      userEmail = `org-filter-user-${suffix}@example.com`;
+      userId = (
+        await prisma.user.create({
+          data: { email: userEmail, name: "Org Filter User" },
+        })
+      ).id;
+      const addMember = (orgId: string, role: Role) =>
+        createOrgMembership(prisma, { orgId, userId, role });
+      await addMember(ownerOrgId, Role.OWNER);
+      const viewerMembership = await addMember(viewerOrgId, Role.VIEWER);
+      await createProjectMembership(prisma, {
+        orgId: viewerOrgId,
+        orgMembershipId: viewerMembership.id,
+        projectId: viewerProjectId,
+        userId,
+        role: Role.ADMIN,
+      });
+      const noneMembership = await addMember(noneOrgId, Role.NONE);
+      await createProjectMembership(prisma, {
+        orgId: noneOrgId,
+        orgMembershipId: noneMembership.id,
+        projectId: noneScopedProjectId,
+        userId,
+        role: Role.MEMBER,
+      });
+      await addMember(gatewayOrgId, Role.AI_GATEWAY);
+
+      // Stored emails can be non-email userNames (SCIM)
+      userWithoutOrgsEmail = `no-orgs-user-${suffix}`;
+      userWithoutOrgsId = (
+        await prisma.user.create({
+          data: { email: userWithoutOrgsEmail, name: "No Orgs User" },
+        })
+      ).id;
+    });
+
+    afterAll(async () => {
+      await prisma.user.deleteMany({
+        where: { id: { in: [userId, userWithoutOrgsId] } },
+      });
+      const orgIds = [
+        ownerOrgId,
+        viewerOrgId,
+        noneOrgId,
+        gatewayOrgId,
+        otherOrgId,
+      ];
+      await prisma.project.deleteMany({ where: { orgId: { in: orgIds } } });
+      await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
+    });
+
+    it("should return only the user's organizations with roles and accessible projects", async () => {
+      const response = await makeZodVerifiedAPICall(
+        UserOrganizationsListSchema,
+        "GET",
+        organizationsByEmailUrl(userEmail),
+        undefined,
+        `Bearer ${ADMIN_API_KEY}`,
+        200,
+      );
+
+      expect(
+        response.body.organizations.map((org) => ({
+          id: org.id,
+          role: org.role,
+          metadata: org.metadata,
+          projectIds: org.projects.map((project) => project.id),
+        })),
+      ).toEqual([
+        // Deleted projects are omitted
+        {
+          id: ownerOrgId,
+          role: Role.OWNER,
+          metadata: { tier: "testing" },
+          projectIds: [ownerProjectId],
+        },
+        {
+          id: viewerOrgId,
+          role: Role.VIEWER,
+          metadata: {},
+          projectIds: [viewerProjectId],
+        },
+        // With org role NONE, only projects with a project role are listed
+        {
+          id: noneOrgId,
+          role: Role.NONE,
+          metadata: {},
+          projectIds: [noneScopedProjectId],
+        },
+        // AI_GATEWAY grants no project access
+        {
+          id: gatewayOrgId,
+          role: Role.AI_GATEWAY,
+          metadata: {},
+          projectIds: [],
+        },
+      ]);
+    });
+
+    it("should match the email case-insensitively", async () => {
+      const response = await makeZodVerifiedAPICall(
+        UserOrganizationsListSchema,
+        "GET",
+        organizationsByEmailUrl(userEmail.toUpperCase()),
+        undefined,
+        `Bearer ${ADMIN_API_KEY}`,
+        200,
+      );
+
+      expect(response.body.organizations.map((org) => org.id)).toEqual([
+        ownerOrgId,
+        viewerOrgId,
+        noneOrgId,
+        gatewayOrgId,
+      ]);
+    });
+
+    describe("project access beyond the organization role", () => {
+      let orgId: string;
+      let memberId: string;
+      let memberEmail: string;
+      let orgMembershipId: string;
+      let grantedProjectId: string;
+      let otherProjectId: string;
+
+      const setUp = async (orgRole: Role) => {
+        const suffix = randomUUID().substring(0, 8);
+        orgId = (
+          await prisma.organization.create({
+            data: { name: `Access Org ${suffix}` },
+          })
+        ).id;
+        grantedProjectId = (
+          await prisma.project.create({
+            data: { name: `A Project ${suffix}`, orgId },
+          })
+        ).id;
+        otherProjectId = (
+          await prisma.project.create({
+            data: { name: `B Project ${suffix}`, orgId },
+          })
+        ).id;
+        memberEmail = `access-user-${suffix}@example.com`;
+        memberId = (await prisma.user.create({ data: { email: memberEmail } }))
+          .id;
+        orgMembershipId = (
+          await createOrgMembership(prisma, {
+            orgId,
+            userId: memberId,
+            role: orgRole,
+          })
+        ).id;
+      };
+
+      const projectIdsOf = async () => {
+        const response = await makeZodVerifiedAPICall(
+          UserOrganizationsListSchema,
+          "GET",
+          organizationsByEmailUrl(memberEmail),
+          undefined,
+          `Bearer ${ADMIN_API_KEY}`,
+          200,
+        );
+        return response.body.organizations.map((org) =>
+          org.projects.map((project) => project.id),
+        );
+      };
+
+      afterEach(async () => {
+        await prisma.user.deleteMany({ where: { id: memberId } });
+        await prisma.project.deleteMany({ where: { orgId } });
+        await prisma.organization.deleteMany({ where: { id: orgId } });
+      });
+
+      it("should omit a project whose project role NONE overrides the organization role", async () => {
+        await setUp(Role.MEMBER);
+        await createProjectMembership(prisma, {
+          orgId,
+          orgMembershipId,
+          projectId: grantedProjectId,
+          userId: memberId,
+          role: Role.NONE,
+        });
+
+        expect(await projectIdsOf()).toEqual([[otherProjectId]]);
+      });
+
+      it("should list a project readable only through a group role", async () => {
+        await setUp(Role.NONE);
+        const group = await prisma.group.create({
+          data: { orgId, displayName: "Readers", source: "SCIM" },
+        });
+        await prisma.groupMembership.create({
+          data: { groupId: group.id, orgMembershipId },
+        });
+        await assignRole(prisma, {
+          tenantId: OrganizationId(orgId),
+          ownerId: ProjectId(grantedProjectId),
+          principalId: GroupId(group.id),
+          roleId: SystemRoleId(Role.VIEWER),
+          tags: [],
+        });
+
+        expect(await projectIdsOf()).toEqual([[grantedProjectId]]);
+      });
+    });
+
+    it.each([
+      ["a user without memberships", () => userWithoutOrgsEmail],
+      ["an unknown email", () => `nonexistent-${randomUUID()}@example.com`],
+    ])("should return an empty list for %s", async (_, email) => {
+      const response = await makeZodVerifiedAPICall(
+        UserOrganizationsListSchema,
+        "GET",
+        organizationsByEmailUrl(email()),
+        undefined,
+        `Bearer ${ADMIN_API_KEY}`,
+        200,
+      );
+
+      expect(response.body.organizations).toEqual([]);
+    });
+
+    it.each([
+      ["empty", "/api/admin/organizations?email="],
+      [
+        "longer than 320 characters",
+        `/api/admin/organizations?email=${"a".repeat(321)}`,
+      ],
+      ["repeated", "/api/admin/organizations?email=a@b.com&email=c@d.com"],
+    ])("should return 400 for an email that is %s", async (_, url) => {
+      const result = await makeAPICall<{ error: string }>(
+        "GET",
+        url,
+        undefined,
+        `Bearer ${ADMIN_API_KEY}`,
+      );
+
+      expect(result.status).toBe(400);
+      expect(result.body.error).toContain("Invalid email");
     });
   });
 

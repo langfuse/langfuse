@@ -2,7 +2,6 @@ import { showSuccessToast } from "@/src/features/notifications/showSuccessToast"
 import { useDeleteBlobStorageIntegration } from "@/src/features/blobstorage-integration/useBlobStorageIntegration";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { useMemo } from "react";
-import { Button } from "@/src/components/ui/button";
 import { IntegrationSettingsSkeleton } from "@/src/features/analytics-integrations/components/IntegrationSettingsSkeleton";
 import { buildExportSourceContext } from "@/src/features/analytics-integrations/exportSource";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -24,9 +23,10 @@ import { BlobStorageIntegrationForm } from "@/src/features/blobstorage-integrati
 import { useBlobStorageExternalId } from "@/src/features/blobstorage-integration/useBlobStorageExternalId";
 import { RoleAuthPausedDialog } from "@/src/features/blobstorage-integration/components/RoleAuthPausedDialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { BlobStorageExportActions } from "@/src/features/blobstorage-integration/components/BlobStorageExportActions";
 
 // State layer. Owns everything async and entity-scoped: availability
-// derivation, the four mutations, and the entity-action buttons. The form
+// derivation, the four mutations, and wiring the entity actions. The form
 // below it is a disposable draft: it is not mounted until every input has
 // resolved, and it is remounted (via key) whenever the entity identity
 // changes — project switch, create, delete. Background refetches of the
@@ -104,6 +104,7 @@ export const BlobStorageIntegrationContainer = ({
   });
   const mutValidate = api.blobStorageIntegration.validate.useMutation({
     onSuccess: (data) => {
+      // oxlint-disable-next-line typescript/no-deprecated -- External storage validation reports generated test filename.
       showSuccessToast({
         operation: "blob_storage.validate",
         title: data.message,
@@ -171,58 +172,29 @@ export const BlobStorageIntegrationContainer = ({
       }
     >
       {({ isDirty }) => (
-        <>
-          <Button
-            variant="secondary"
-            loading={mutValidate.isPending}
-            disabled={!config || isDirty}
-            title={
-              isDirty
-                ? "Please save latest changes before validate"
-                : "Test your saved configuration by uploading a small test file to your storage"
-            }
-            onClick={() => {
-              mutValidate.mutate({ projectId });
-            }}
-          >
-            Validate
-          </Button>
-          <Button
-            variant="secondary"
-            loading={mutRunNow.isPending}
-            disabled={!config?.enabled || isDirty}
-            title={
-              isDirty
-                ? "Please save latest changes before running an export"
-                : "Trigger an immediate export of all data since the last sync"
-            }
-            onClick={() => {
-              if (
-                confirm(
-                  "Are you sure you want to run the blob storage export now? This will export all data since the last sync.",
-                )
-              )
-                mutRunNow.mutate({ projectId });
-            }}
-          >
-            Run Now
-          </Button>
-          <Button
-            variant="ghost"
-            loading={mutDelete.isPending}
-            disabled={!config}
-            onClick={() => {
-              if (
-                confirm(
-                  "Are you sure you want to reset the Blob Storage integration for this project?",
-                )
-              )
-                mutDelete.mutate({ projectId });
-            }}
-          >
-            Reset
-          </Button>
-        </>
+        <BlobStorageExportActions
+          isDirty={isDirty}
+          isConfigured={Boolean(config)}
+          isEnabled={Boolean(config?.enabled)}
+          validate={{
+            isPending: mutValidate.isPending,
+            onClick: () => mutValidate.mutate({ projectId }),
+          }}
+          runNow={{
+            isPending: mutRunNow.isPending,
+            onClick: () => mutRunNow.mutate({ projectId }),
+            title:
+              "Trigger an immediate export of all data since the last sync",
+            confirmMessage:
+              "Are you sure you want to run the blob storage export now? This will export all data since the last sync.",
+          }}
+          reset={{
+            isPending: mutDelete.isPending,
+            onClick: () => mutDelete.mutate({ projectId }),
+            confirmMessage:
+              "Are you sure you want to reset the Blob Storage integration for this project?",
+          }}
+        />
       )}
     </BlobStorageIntegrationForm>
   );

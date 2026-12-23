@@ -318,11 +318,11 @@ export function ScoreOutputSection({
         {state.dataType === ScoreDataTypeEnum.BOOLEAN && (
           <>
             <span className="text-muted-foreground">as</span>
-            <span className="bg-muted/50 text-foreground inline-flex h-8 items-center rounded-md border px-3 opacity-50">
+            <span className="bg-muted/50 text-foreground inline-flex h-7 items-center rounded-sm border px-3 opacity-50">
               true
             </span>
             <span className="text-muted-foreground">or</span>
-            <span className="bg-muted/50 text-foreground inline-flex h-8 items-center rounded-md border px-3 opacity-50">
+            <span className="bg-muted/50 text-foreground inline-flex h-7 items-center rounded-sm border px-3 opacity-50">
               false
             </span>
           </>

@@ -1751,6 +1751,7 @@ describe("trace micro-batch scheduling with Redis", () => {
       await recordActivity(projectId, [matched("uncached")]);
       expect(JSON.parse((await connection.get(cacheKey))!)).toEqual({
         traceIdleMs: null,
+        sessionIdleMs: null,
       });
       const ttl = await connection.ttl(cacheKey);
       expect(ttl).toBeGreaterThan(0);
@@ -1760,6 +1761,7 @@ describe("trace micro-batch scheduling with Redis", () => {
       });
       expect(JSON.parse((await connection.get(cacheKey))!)).toEqual({
         traceIdleMs: 300_000,
+        sessionIdleMs: null,
       });
       await recordActivity(projectId, [matched("saved")]);
       const offset =
@@ -1825,6 +1827,7 @@ describe("trace micro-batch scheduling with Redis", () => {
 
       expect(await shared.getTracingReadinessSettings(projectId)).toEqual({
         traceIdleMs: 300_000,
+        sessionIdleMs: null,
       });
     } finally {
       await prisma.organization.delete({ where: { id: orgId } });
@@ -1849,9 +1852,11 @@ describe("trace micro-batch scheduling with Redis", () => {
 
       expect(await shared.getTracingReadinessSettings(projectId)).toEqual({
         traceIdleMs: null,
+        sessionIdleMs: null,
       });
       expect(JSON.parse((await connection.get(cacheKey))!)).toEqual({
         traceIdleMs: null,
+        sessionIdleMs: null,
       });
     } finally {
       await prisma.organization.delete({ where: { id: orgId } });

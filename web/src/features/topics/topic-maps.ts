@@ -2,7 +2,7 @@ import { formatDistanceStrict } from "date-fns";
 import type { FilterState } from "@langfuse/shared";
 import type { TopicFacet, TopicFacetRef } from "@langfuse/shared/topics";
 import type { RouterOutputs } from "@/src/utils/api";
-import { formatCompactRelativeTime } from "@/src/utils/dates";
+import { formatCompactRelativeTime } from "@/src/fns/formatting/formatCompactRelativeTime";
 
 export type TopicMapsOverview = RouterOutputs["topics"]["maps"];
 export type TopicRuleMap = TopicMapsOverview["rules"][number];

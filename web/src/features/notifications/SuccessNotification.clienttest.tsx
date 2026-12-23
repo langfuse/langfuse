@@ -20,7 +20,7 @@ describe("SuccessNotification", () => {
       <SuccessNotification
         title="Sensitive success title"
         description="Sensitive customer-controlled details"
-        operation="dashboard.create"
+        operation="widget.create"
         onDismiss={vi.fn()}
       />,
     );
@@ -29,7 +29,7 @@ describe("SuccessNotification", () => {
       expect(mocks.capture).toHaveBeenCalledWith("toast:shown", {
         toastType: "SUCCESS",
         source: "application",
-        operation: "dashboard.create",
+        operation: "widget.create",
         hasErrorId: false,
       });
     });
@@ -38,7 +38,7 @@ describe("SuccessNotification", () => {
       <SuccessNotification
         title="Another title"
         description="Another description"
-        operation="dashboard.clone"
+        operation="widget.clone"
         onDismiss={vi.fn()}
       />,
     );
@@ -56,7 +56,7 @@ describe("SuccessNotification", () => {
       <SuccessNotification
         title="Saved"
         description="Done"
-        operation="dashboard.clone"
+        operation="widget.clone"
         onDismiss={onDismiss}
       />,
     );
@@ -67,7 +67,7 @@ describe("SuccessNotification", () => {
     expect(mocks.capture).toHaveBeenLastCalledWith("toast:dismiss", {
       toastType: "SUCCESS",
       source: "application",
-      operation: "dashboard.clone",
+      operation: "widget.clone",
     });
     expect(onDismiss).toHaveBeenCalledOnce();
   });

@@ -11,10 +11,12 @@ const buttonVariants = cva(
           "text-muted-foreground hover:text-foreground aria-expanded:text-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         ghost:
           "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
+        secondary:
+          "bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         outline:
-          "border border-input bg-background hover:bg-accent hover:text-accent-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
+          "border border-border-hairline bg-background hover:bg-accent hover:text-accent-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
         outlineDestructive:
-          "border border-input bg-background hover:bg-accent hover:text-accent-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
+          "border border-border-hairline bg-background hover:bg-accent hover:text-accent-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
         subtle:
           "hover:bg-border aria-expanded:bg-border focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         toolbar:
@@ -26,7 +28,7 @@ const buttonVariants = cva(
         xs: "size-4",
         xsTouch: "size-4 pointer-coarse:size-8",
         sm: "size-6",
-        md: "size-8",
+        md: "size-7",
       },
     },
     defaultVariants: {
@@ -50,6 +52,7 @@ type IconButtonProps = NativeButtonProps & {
   variant?:
     | "ghost"
     | "plain"
+    | "secondary"
     | "outline"
     | "outlineDestructive"
     | "subtle"
@@ -60,6 +63,7 @@ type IconButtonProps = NativeButtonProps & {
 const iconColors = {
   plain: "inherit",
   ghost: "default",
+  secondary: "inherit",
   outline: "default",
   outlineDestructive: "destructive",
   subtle: "default",
@@ -86,7 +90,7 @@ export function IconButton({
       className={buttonVariants({
         size,
         variant,
-        className: isCompact ? "rounded-sm" : "rounded-md",
+        className: isCompact ? "rounded-xs" : "rounded-sm",
       })}
       ref={ref}
       type={type}

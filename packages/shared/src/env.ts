@@ -72,6 +72,16 @@ const EnvSchema = z.object({
         .map((id) => id.trim())
         .filter(Boolean),
     ),
+  // Internal session evals beta control; not a supported self-hosting configuration.
+  LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
   LANGFUSE_TOPICS_TRACING_ENABLED_PROJECT_IDS_EXPERIMENTAL: z
     .string()
     .default("")
@@ -234,6 +244,12 @@ const EnvSchema = z.object({
   CLICKHOUSE_ENABLE_SKIP_INDEXES_ON_DATA_READ: z
     .enum(["auto", "true", "false"])
     .default("auto"),
+  // Sends `analyzer_compatibility_apply_final_to_all_joined_tables = 0`, so
+  // FINAL applies only to the table it is written on. In "auto", only when the
+  // server knows the setting. See the compatibility rule for details.
+  CLICKHOUSE_DISABLE_FINAL_ON_JOINED_TABLES: z
+    .enum(["auto", "true", "false"])
+    .default("auto"),
   CLICKHOUSE_MAX_BYTES_BEFORE_EXTERNAL_GROUP_BY: z.coerce
     .number()
     .default(32_000_000_000), // ~32GB
@@ -283,13 +299,13 @@ const EnvSchema = z.object({
     .positive()
     .default(1),
   // The worker schedules nightly Topics refits from it; web shows the daily time.
-  // 04:00 UTC is early morning in Europe and late evening in the Americas.
+  // Unset, Langfuse Cloud regions use their workers' hour and others 04:00 UTC.
   LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC: z.coerce
     .number()
     .int()
     .min(0)
     .max(23)
-    .default(4),
+    .optional(),
   // Max UTF-16 length of the stored events-dispatch V1 trace transcript JSON envelope.
   // Shared by worker (events-dispatch, Topics cost estimate) and web (trace eval test).
   LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS: z.coerce
@@ -391,11 +407,6 @@ const EnvSchema = z.object({
         ),
     ),
   LANGFUSE_DELETE_SKIP_PROJECT_IDS: z
-    .string()
-    .optional()
-    .transform((s) => (s ? s.split(",").map((id) => id.trim()) : [])),
-  // Has no effect in events_only mode, where the v3 experience cannot work.
-  LANGFUSE_FORCE_V3_EXPERIENCE: z
     .string()
     .optional()
     .transform((s) => (s ? s.split(",").map((id) => id.trim()) : [])),
@@ -531,6 +542,19 @@ const EnvSchema = z.object({
   LANGFUSE_MIGRATION_V4_WRITE_MODE: z
     .enum(["legacy", "dual", "events_only"])
     .default("events_only"),
+  // Langfuse Cloud only. Comma-separated project ids that keep v3 behaviour.
+  // Keep in sync with web/src/env.mjs and worker/src/env.ts.
+  LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: z
+    .string()
+    .optional()
+    .transform((value) =>
+      value
+        ? value
+            .split(",")
+            .map((projectId) => projectId.trim())
+            .filter(Boolean)
+        : [],
+    ),
 
   LANGFUSE_S3_LIST_MAX_KEYS: z.coerce.number().positive().default(200),
   // Checksum algorithm for S3 DeleteObjects requests; unset keeps the SDK

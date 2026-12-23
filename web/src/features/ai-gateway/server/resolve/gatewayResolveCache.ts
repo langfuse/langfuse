@@ -22,10 +22,17 @@ import {
   GatewayResolveSpendLimitsSchema,
   GatewayResolveUserGroupsSchema,
   gatewayApiFormats,
-  gatewayProviders,
 } from "@/src/features/ai-gateway/server/provider/registry";
+import { GATEWAY_PROVIDER_NAMES } from "@/src/features/ai-gateway/constants/gatewayProviders";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+import { GatewayCachedRateLimitPolicySchema } from "@/src/features/ai-gateway/types/gatewayRateLimit";
+import { GatewayVirtualModelStoredConfigSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import { GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import {
+  GatewayMcpAuthTypeSchema,
+  GatewayMcpCapabilitySchema,
+  GatewayMcpStoredOAuthConfigSchema,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 const CACHE_PREFIX = "ai-gateway:resolve";
 
@@ -38,6 +45,9 @@ const invalidatedEntryTtlSeconds = 5;
  */
 export const GATEWAY_RESOLVE_KEY_NON_EXISTENT = "gateway-key-non-existent";
 
+const GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT =
+  "gateway-mcp-server-non-existent";
+
 const CachedVirtualModelStepSchema = z.object({
   strategy: z.enum(GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES),
   targets: z.array(
@@ -45,6 +55,7 @@ const CachedVirtualModelStepSchema = z.object({
       connectionId: z.string(),
       model: z.string(),
       weight: z.number(),
+      config: GatewayVirtualModelStoredConfigSchema.optional(),
     }),
   ),
 });
@@ -55,6 +66,51 @@ const CachedVirtualModelSchema = z.object({
   steps: z.array(CachedVirtualModelStepSchema),
 });
 export type CachedVirtualModel = z.infer<typeof CachedVirtualModelSchema>;
+
+const CachedRemoteMcpServerSchema = z.object({
+  type: z.literal("REMOTE"),
+  id: z.string(),
+  name: z.string(),
+  url: z.string(),
+  authType: GatewayMcpAuthTypeSchema,
+  authHeaderName: z.string().nullable(),
+  authHeaderPrefix: z.string().nullable(),
+  oauthConfig: GatewayMcpStoredOAuthConfigSchema.nullable().default(null),
+  /** Still encrypted; decrypted only when resolving a request. */
+  encryptedCredential: z.string().nullable(),
+  disabledCapabilities: z.array(GatewayMcpCapabilitySchema),
+  updatedAt: z.number(),
+});
+export type CachedRemoteMcpServer = z.infer<typeof CachedRemoteMcpServerSchema>;
+
+const CachedVirtualMcpServerSchema = z.object({
+  type: z.literal("VIRTUAL"),
+  id: z.string(),
+  name: z.string(),
+  instructions: z.string().nullable(),
+  sources: z.array(
+    z.object({
+      serverId: z.string(),
+      serverName: z.string(),
+      tools: z.array(z.string()),
+    }),
+  ),
+  updatedAt: z.number(),
+});
+export type CachedVirtualMcpServer = z.infer<
+  typeof CachedVirtualMcpServerSchema
+>;
+
+const CachedMcpServerSchema = z.discriminatedUnion("type", [
+  CachedRemoteMcpServerSchema,
+  CachedVirtualMcpServerSchema,
+]);
+export type CachedMcpServer = z.infer<typeof CachedMcpServerSchema>;
+
+const CachedMcpUserCredentialSchema = z.object({
+  /** Still encrypted, or null when the user has no credential for this server. */
+  encryptedCredential: z.string().min(1).nullable(),
+});
 
 export const CachedResolveContext = z.object({
   organizationId: z.string(),
@@ -87,6 +143,18 @@ export const CachedResolveContext = z.object({
     )
     .nullable(),
   /**
+   * Required, so entries cached before MCP access policies existed are
+   * refetched instead of bypassing MCP access enforcement. Patterns are
+   * pre-split into lowercased `includes`/`excludes` on cache miss so
+   * `/mcp/resolve` cache hits do zero pattern normalization.
+   */
+  mcpAccessPolicies: z.array(
+    z.object({
+      includes: z.array(z.string()),
+      excludes: z.array(z.string()),
+    }),
+  ),
+  /**
    * Required, so entries cached before spend limits existed are refetched
    * instead of letting the key spend without its limits.
    */
@@ -96,6 +164,11 @@ export const CachedResolveContext = z.object({
    * instead of letting the key skip its guardrails.
    */
   guardrails: GatewayCachedGuardrailsSchema,
+  /**
+   * Required, so entries cached before rate limits existed are refetched
+   * instead of letting the key skip its rate limits.
+   */
+  rateLimitPolicies: z.array(GatewayCachedRateLimitPolicySchema),
   ingestionProjectId: z.string().nullable(),
   ingestionMode: z.enum(["NONE", "USAGE", "FULL"]).nullable(),
   plan: z.custom<Plan>((value) => plans.includes(value as Plan)),
@@ -104,7 +177,7 @@ export const CachedResolveContext = z.object({
     z.object({
       id: z.string(),
       name: z.string(),
-      provider: z.enum(gatewayProviders),
+      provider: z.enum(GATEWAY_PROVIDER_NAMES),
       encryptedCredential: z.string(),
       externalId: z.string().nullable().default(null),
       config: GatewayProviderConfigSchema.nullable().default(null),
@@ -126,6 +199,22 @@ const contextCacheKey = (fastHashedSecretKey: string, apiFormat: string) =>
 
 const virtualModelsCacheKey = (organizationId: string) =>
   `${CACHE_PREFIX}:vm:${organizationId}`;
+
+const CachedMcpServerCacheEntrySchema = z.union([
+  CachedMcpServerSchema,
+  z.literal(GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT),
+]);
+
+const mcpServerCacheKey = (organizationId: string, name: string) =>
+  `${CACHE_PREFIX}:mcp:${organizationId}:${name}`;
+
+const mcpUserCredentialCacheKey = (
+  organizationId: string,
+  serverId: string,
+  serverUpdatedAt: number,
+  userId: string,
+) =>
+  `${CACHE_PREFIX}:mcp-user-cred:${organizationId}:${serverId}:${serverUpdatedAt}:${userId}`;
 
 /**
  * Index of the cache keys written for one organization. Entries are keyed by
@@ -303,6 +392,155 @@ export class GatewayResolveCache {
     }
   }
 
+  async getMcpServer(params: {
+    organizationId: string;
+    name: string;
+  }): Promise<{ hit: false } | { hit: true; server: CachedMcpServer | null }> {
+    if (!this.enabled) return { hit: false };
+
+    const key = mcpServerCacheKey(params.organizationId, params.name);
+    try {
+      const cached = await this.redis!.get(key);
+      if (!cached) return { hit: false };
+
+      const entry: unknown = JSON.parse(cached);
+      if (entry === apiKeyCacheInvalidated) return { hit: false };
+
+      const parsed = CachedMcpServerCacheEntrySchema.safeParse(entry);
+      if (!parsed.success) {
+        await this.redis!.del(key);
+        return { hit: false };
+      }
+      return {
+        hit: true,
+        server:
+          parsed.data === GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT
+            ? null
+            : parsed.data,
+      };
+    } catch (error) {
+      logger.error("Error reading gateway MCP server resolve cache", error);
+      return { hit: false };
+    }
+  }
+
+  async setMcpServer(params: {
+    organizationId: string;
+    name: string;
+    server: CachedMcpServer | null;
+  }) {
+    if (!this.enabled) return;
+
+    const key = mcpServerCacheKey(params.organizationId, params.name);
+    const configuredTtl = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS;
+    try {
+      // Negative entries are invalidated directly by name on create and must
+      // not be indexed on the organization set, or unique missing names would
+      // grow the index without bound.
+      if (params.server === null) {
+        await this.redis!.set(
+          key,
+          JSON.stringify(GATEWAY_RESOLVE_MCP_SERVER_NON_EXISTENT),
+          "EX",
+          configuredTtl,
+          "NX",
+        );
+        return;
+      }
+
+      const index = organizationIndexKey(params.organizationId);
+      // NX so a stale read cannot overwrite an invalidation marker.
+      await Promise.all([
+        this.redis!.set(
+          key,
+          JSON.stringify(params.server),
+          "EX",
+          configuredTtl,
+          "NX",
+        ),
+        this.redis!.sadd(index, key),
+        this.redis!.expire(index, configuredTtl + invalidatedEntryTtlSeconds),
+      ]);
+    } catch (error) {
+      logger.error("Error writing gateway MCP server resolve cache", error);
+    }
+  }
+
+  async getMcpUserCredential(params: {
+    organizationId: string;
+    serverId: string;
+    serverUpdatedAt: number;
+    userId: string;
+  }): Promise<
+    { hit: false } | { hit: true; encryptedCredential: string | null }
+  > {
+    if (!this.enabled) return { hit: false };
+
+    const key = mcpUserCredentialCacheKey(
+      params.organizationId,
+      params.serverId,
+      params.serverUpdatedAt,
+      params.userId,
+    );
+    try {
+      const cached = await this.redis!.get(key);
+      if (!cached) return { hit: false };
+
+      const entry: unknown = JSON.parse(cached);
+      if (entry === apiKeyCacheInvalidated) return { hit: false };
+
+      const parsed = CachedMcpUserCredentialSchema.safeParse(entry);
+      if (!parsed.success) {
+        await this.redis!.del(key);
+        return { hit: false };
+      }
+      return {
+        hit: true,
+        encryptedCredential: parsed.data.encryptedCredential,
+      };
+    } catch (error) {
+      logger.error(
+        "Error reading gateway MCP user credential resolve cache",
+        error,
+      );
+      return { hit: false };
+    }
+  }
+
+  async setMcpUserCredential(params: {
+    organizationId: string;
+    serverId: string;
+    serverUpdatedAt: number;
+    userId: string;
+    encryptedCredential: string | null;
+  }) {
+    if (!this.enabled) return;
+
+    const key = mcpUserCredentialCacheKey(
+      params.organizationId,
+      params.serverId,
+      params.serverUpdatedAt,
+      params.userId,
+    );
+    const configuredTtl = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS;
+    try {
+      // Kept outside organizationIndexKey to avoid O(users * servers) set growth;
+      // server edits roll to a new key via serverUpdatedAt and credential edits invalidate directly.
+      await this.redis!.set(
+        key,
+        JSON.stringify({ encryptedCredential: params.encryptedCredential }),
+        "EX",
+        configuredTtl,
+        "NX",
+      );
+    } catch (error) {
+      logger.error(
+        "Error writing gateway MCP user credential resolve cache",
+        error,
+      );
+    }
+  }
+
   /**
    * Drops every cached resolve context for an organization. Call this after any
    * change that alters what /resolve would answer: connections, credentials,
@@ -314,17 +552,78 @@ export class GatewayResolveCache {
     try {
       const index = organizationIndexKey(organizationId);
       const keys = await this.redis!.smembers(index);
+      const mcpKeys = keys.filter((key) =>
+        key.startsWith(`${CACHE_PREFIX}:mcp:${organizationId}:`),
+      );
+      const otherKeys = keys.filter((key) => !mcpKeys.includes(key));
       await Promise.all([
         this.redis!.del(index),
-        ...keys.map((key) => this.redis!.del(key)),
+        ...otherKeys.map((key) => this.redis!.del(key)),
         markCacheEntriesInvalidated(
           this.redis!,
-          [virtualModelsCacheKey(organizationId)],
+          [virtualModelsCacheKey(organizationId), ...mcpKeys],
           invalidatedEntryTtlSeconds,
         ),
       ]);
     } catch (error) {
       logger.error("Error invalidating gateway resolve cache", error);
+    }
+  }
+
+  /**
+   * Unconditionally marks specific MCP server cache entries invalidated so an
+   * in-flight cold read cannot populate stale config via `SET ... NX`, without
+   * evicting cached LLM inference contexts for the organization.
+   */
+  async invalidateMcpServers(organizationId: string, names: readonly string[]) {
+    if (!this.enabled || names.length === 0) return;
+
+    try {
+      const uniqueNames = [...new Set(names)];
+      const keys = uniqueNames.map((name) =>
+        mcpServerCacheKey(organizationId, name),
+      );
+      await markCacheEntriesInvalidated(
+        this.redis!,
+        keys,
+        invalidatedEntryTtlSeconds,
+      );
+    } catch (error) {
+      logger.error(
+        "Error invalidating gateway MCP server resolve cache",
+        error,
+      );
+    }
+  }
+
+  async invalidateMcpUserCredentials(
+    organizationId: string,
+    serverId: string,
+    serverUpdatedAt: number,
+    userIds: readonly string[],
+  ) {
+    if (!this.enabled || userIds.length === 0) return;
+
+    try {
+      const uniqueUserIds = [...new Set(userIds)];
+      const keys = uniqueUserIds.map((userId) =>
+        mcpUserCredentialCacheKey(
+          organizationId,
+          serverId,
+          serverUpdatedAt,
+          userId,
+        ),
+      );
+      await markCacheEntriesInvalidated(
+        this.redis!,
+        keys,
+        invalidatedEntryTtlSeconds,
+      );
+    } catch (error) {
+      logger.error(
+        "Error invalidating gateway MCP user credential resolve cache",
+        error,
+      );
     }
   }
 
@@ -350,6 +649,24 @@ export class GatewayResolveCache {
 export const invalidateGatewayResolveCacheForOrganization = (
   organizationId: string,
 ) => new GatewayResolveCache().invalidateOrganization(organizationId);
+
+export const invalidateGatewayMcpServerCache = (
+  organizationId: string,
+  names: readonly string[],
+) => new GatewayResolveCache().invalidateMcpServers(organizationId, names);
+
+export const invalidateGatewayMcpUserCredentialCache = (
+  organizationId: string,
+  serverId: string,
+  serverUpdatedAt: number,
+  userIds: readonly string[],
+) =>
+  new GatewayResolveCache().invalidateMcpUserCredentials(
+    organizationId,
+    serverId,
+    serverUpdatedAt,
+    userIds,
+  );
 
 export const invalidateGatewayResolveCacheForApiKey = (
   fastHashedSecretKey: string,

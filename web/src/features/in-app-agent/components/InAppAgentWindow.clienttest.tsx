@@ -8,17 +8,20 @@ import {
 } from "@testing-library/react";
 import { ScanSearch } from "@langfuse/icons";
 import { InAppAgentRunStatus } from "@langfuse/shared/in-app-agent";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import {
   InAppAgentWindow,
   type InAppAgentWindowProps,
 } from "./InAppAgentWindow";
+import { getInAppAgentAskPageContext } from "../fns/getInAppAgentAskPageContext";
 import { ControlledInAppAgentWindow } from "./ControlledInAppAgentWindow";
 import type { InAppAgentError } from "./utils/utils";
 
 const capture = vi.fn();
 const controlledAgent = vi.hoisted(() => ({
   value: {
+    composerDraft: null as { id: number; text: string } | null,
     conversations: [] as Array<{ id: string; title: string | null }>,
     activityByConversationId: new Map<string, { state: string }>(),
     attentionCount: 0,
@@ -50,6 +53,9 @@ const controlledAgent = vi.hoisted(() => ({
     selectedConversationTitle: null,
     selectConversation: vi.fn(),
     submit: vi.fn(),
+    queuedMessages: [],
+    queueMessage: vi.fn(),
+    removeQueuedMessage: vi.fn(),
     submitFeedback: vi.fn(),
   },
 }));
@@ -142,7 +148,7 @@ function windowElement(
     onSubmitFeedback: vi.fn(),
     quickActionContext: "observability",
     quickActionResetKey: "/project/project-1/traces",
-    screenContextDescription: { type: "trace-list" },
+    pageContext: getInAppAgentAskPageContext("trace-list"),
     selectedConversationId: undefined,
     selectedConversationTitle: null,
     ...overrides,
@@ -150,9 +156,11 @@ function windowElement(
   };
 
   return (
-    <LayerProvider>
-      <InAppAgentWindow {...props} />
-    </LayerProvider>
+    <ClipboardProvider>
+      <LayerProvider>
+        <InAppAgentWindow {...props} />
+      </LayerProvider>
+    </ClipboardProvider>
   );
 }
 
@@ -230,7 +238,7 @@ describe("InAppAgentWindow quick actions", () => {
           },
         ],
         quickActionResetKey: "/project/project-1/traces/trace-1",
-        screenContextDescription: { type: "trace" },
+        pageContext: getInAppAgentAskPageContext("trace"),
       }),
     );
 
@@ -404,6 +412,7 @@ describe("ControlledInAppAgentWindow composer", () => {
           onExpandedChange={vi.fn()}
         />
       </LayerProvider>,
+      { wrapper: ClipboardProvider },
     );
 
     const input = screen.getByRole("textbox", {
@@ -413,7 +422,7 @@ describe("ControlledInAppAgentWindow composer", () => {
 
     expect(input).toHaveValue("Follow up");
     expect(input).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask Halo (↵)" })).toBeDisabled();
 
     const form = input.closest("form");
     if (!form) {
@@ -438,10 +447,11 @@ describe("ControlledInAppAgentWindow composer", () => {
           onExpandedChange={vi.fn()}
         />
       </LayerProvider>,
+      { wrapper: ClipboardProvider },
     );
 
     expect(screen.getByRole("textbox", { name: "Message Halo" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask Halo (↵)" })).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "Start new conversation" }),
     ).toBeEnabled();
@@ -476,6 +486,7 @@ describe("ControlledInAppAgentWindow stop", () => {
           onExpandedChange={vi.fn()}
         />
       </LayerProvider>,
+      { wrapper: ClipboardProvider },
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
@@ -525,6 +536,7 @@ describe("ControlledInAppAgentWindow internal session menu", () => {
           onExpandedChange={vi.fn()}
         />
       </LayerProvider>,
+      { wrapper: ClipboardProvider },
     );
   }
 
@@ -793,12 +805,12 @@ describe("InAppAgentWindow activity", () => {
 });
 
 describe("InAppAgentWindow composer", () => {
-  it("asks for a follow-up once the conversation has a message, and uses the welcome copy on a fresh one", () => {
+  it("asks for a follow-up once the conversation has a message, and about the page on a fresh one", () => {
     const { rerender } = render(windowElement());
 
     expect(
       screen.getByRole("textbox", { name: "Message Halo" }),
-    ).toHaveAttribute("placeholder", "Let me know what I can do for you...");
+    ).toHaveAttribute("placeholder", "Ask about these traces…");
 
     rerender(
       windowElement({
@@ -823,6 +835,42 @@ describe("InAppAgentWindow composer", () => {
     expect(
       screen.getByRole("textbox", { name: "Message Halo" }),
     ).toHaveAttribute("placeholder", "Ask a follow-up…");
+  });
+
+  it("tags the field with the page on screen, except on project home", () => {
+    const { rerender } = render(
+      windowElement({
+        pageContext: getInAppAgentAskPageContext("session"),
+      }),
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Message Halo" }),
+    ).toHaveAccessibleDescription(/^Page in context:\s*This session$/);
+
+    rerender(
+      windowElement({
+        pageContext: getInAppAgentAskPageContext(
+          "page",
+          "/project/project-1/prompts/new",
+        ),
+      }),
+    );
+    expect(
+      screen.getByRole("textbox", { name: "Message Halo" }),
+    ).toHaveAccessibleDescription(/^Page in context:\s*Prompts$/);
+
+    // Project home adds nothing beyond the project.
+    rerender(
+      windowElement({ pageContext: getInAppAgentAskPageContext("home") }),
+    );
+
+    const homeField = screen.getByRole("textbox", { name: "Message Halo" });
+    expect(homeField).not.toHaveAccessibleDescription();
+    expect(homeField).toHaveAttribute(
+      "placeholder",
+      "Ask about your traces, costs or scores…",
+    );
   });
 
   it("does not settle mid-turn assistant text while the run is still working", () => {
@@ -999,7 +1047,7 @@ describe("InAppAgentWindow message actions", () => {
     expect(
       screen.queryByText("I will inspect the slow traces."),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("Current trace view in context")).toBeVisible();
+    expect(screen.getByText("Traces")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Copy message" }),
     ).not.toBeInTheDocument();
@@ -1122,5 +1170,33 @@ describe("InAppAgentWindow message actions", () => {
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith(`${analysis}\n\n${closer}`);
     });
+  });
+
+  it("prefills the composer from composerDraft without auto-submitting and lets the user edit", () => {
+    const onSubmit = vi.fn().mockResolvedValue(true);
+    const { rerender } = render(
+      windowElement({
+        composerDraft: { id: 1, text: "Update prompt v2" },
+        onSubmit,
+      }),
+    );
+
+    const textbox = screen.getByRole("textbox");
+    expect(textbox).toHaveValue("Update prompt v2");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(textbox, {
+      target: { value: "Update prompt v2 for refunds" },
+    });
+    expect(textbox).toHaveValue("Update prompt v2 for refunds");
+
+    rerender(
+      windowElement({
+        composerDraft: { id: 2, text: "Create an evaluator" },
+        onSubmit,
+      }),
+    );
+    expect(textbox).toHaveValue("Create an evaluator");
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

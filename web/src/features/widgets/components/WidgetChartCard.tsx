@@ -28,6 +28,7 @@ type WidgetChartCardProps = Pick<
     | "compactYAxis"
     | "colorBarsByCategory"
     | "zeroBaseline"
+    | "line"
   > & {
     chartConfig?: Parameters<typeof usePreparedWidgetChart>[0]["chartConfig"];
     sortState?: OrderByState | null;

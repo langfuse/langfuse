@@ -12,7 +12,11 @@ import {
   gatewayApiKeySearch,
   gatewayApiKeyWhere,
 } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
-import { toGatewayTargetAssignmentCreateData } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
+import {
+  buildGatewayTargetAssignmentMatchWhere,
+  GATEWAY_TARGET_ASSIGNMENT_SELECT,
+  toGatewayTargetAssignmentCreateData,
+} from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { GatewayTeamRepository } from "@/src/features/ai-gateway/server/team/gatewayTeamRepository";
 import type { GatewayGuardrailAssignmentInput } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
@@ -29,34 +33,7 @@ const GUARDRAIL_SELECT = {
   createdAt: true,
   updatedAt: true,
   assignments: {
-    select: {
-      id: true,
-      scope: true,
-      apiKeyId: true,
-      userId: true,
-      groupId: true,
-      apiKey: {
-        select: {
-          id: true,
-          note: true,
-          displaySecretKey: true,
-          userId: true,
-        },
-      },
-      user: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-      group: {
-        select: {
-          id: true,
-          displayName: true,
-        },
-      },
-    },
+    select: GATEWAY_TARGET_ASSIGNMENT_SELECT,
     orderBy: [
       { scope: "asc" as const },
       { createdAt: "asc" as const },
@@ -87,31 +64,7 @@ export class GatewayGuardrailRepository {
       where: {
         organizationId: params.organizationId,
         assignments: {
-          some: {
-            OR: [
-              { scope: "ORGANIZATION" },
-              { apiKeyId: params.apiKeyId },
-              ...(params.userId
-                ? [
-                    { userId: params.userId },
-                    {
-                      scope: "GROUP" as const,
-                      group: {
-                        orgId: params.organizationId,
-                        members: {
-                          some: {
-                            organizationMembership: {
-                              orgId: params.organizationId,
-                              userId: params.userId,
-                            },
-                          },
-                        },
-                      },
-                    },
-                  ]
-                : []),
-            ],
-          },
+          some: buildGatewayTargetAssignmentMatchWhere(params),
         },
       },
       orderBy: [{ name: "asc" }, { id: "asc" }],

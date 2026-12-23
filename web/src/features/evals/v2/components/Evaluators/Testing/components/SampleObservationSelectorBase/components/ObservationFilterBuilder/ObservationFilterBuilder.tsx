@@ -1,6 +1,9 @@
 import type { ColumnDefinition, FilterState } from "@langfuse/shared";
 import { type ComponentProps } from "react";
-import { ControlledFilterBuilderEditor } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+import {
+  ControlledFilterBuilderEditor,
+  filterMatchesColumn,
+} from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 import { useFilterEditorSession } from "@/src/hooks/useFilterEditorSession";
 
 export function ObservationFilterBuilder({
@@ -17,14 +20,7 @@ export function ObservationFilterBuilder({
   operators?: ComponentProps<typeof ControlledFilterBuilderEditor>["operators"];
 }) {
   const unsupported = filterState.filter(
-    (filter) =>
-      !columns.some(
-        ({ id, name, aliases, type }) =>
-          type === filter.type &&
-          (filter.column === id ||
-            filter.column === name ||
-            aliases?.includes(filter.column)),
-      ),
+    (filter) => !columns.some((column) => filterMatchesColumn(column, filter)),
   );
   const editorFilters = filterState.filter(
     (filter) => !unsupported.includes(filter),

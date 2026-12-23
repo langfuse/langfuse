@@ -12,8 +12,11 @@ import {
   type ReactNode,
 } from "react";
 import { SessionProvider } from "next-auth/react";
+import { ClipboardProvider } from "../src/context/ClipboardContext/ClipboardProvider";
+import { installFriendlyZodErrorMap } from "../src/features/form-validation/friendlyZodErrorMap";
 import { LayerProvider } from "../src/context/LayerContext/LayerContext";
 import { ThemeProvider } from "../src/features/theming/ThemeProvider";
+import { CodeHighlightingProvider } from "../src/context/CodeHighlightingContext/CodeHighlightingProvider";
 import { fontVariables } from "../src/styles/fonts";
 import { cn } from "../src/utils/tailwind";
 import "./storybook.css";
@@ -64,7 +67,9 @@ function StorybookThemeProvider({
         className={cn(fontVariables, "bg-background text-foreground")}
         style={{ height: fullHeight ? "100vh" : "auto" }}
       >
-        <div>{children}</div>
+        <CodeHighlightingProvider>
+          <div>{children}</div>
+        </CodeHighlightingProvider>
       </div>
     </ThemeProvider>
   );
@@ -75,6 +80,9 @@ function StorybookThemeProvider({
 document.documentElement.classList.add(
   ...fontVariables.split(" ").filter(Boolean),
 );
+
+// Matches the app, so stories show its plain-language validation copy.
+installFriendlyZodErrorMap();
 
 const syncTheme = ({ globals }: { globals?: { theme?: unknown } }) => {
   document.documentElement.classList.toggle("dark", globals?.theme === "dark");
@@ -154,7 +162,9 @@ export default definePreview({
               flags call useSession, which throws without a provider. A null
               session resolves every flag to false (regular-user behavior). */}
           <SessionProvider session={null}>
-            <Story />
+            <ClipboardProvider>
+              <Story />
+            </ClipboardProvider>
           </SessionProvider>
         </StorybookThemeProvider>
       );

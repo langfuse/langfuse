@@ -4,7 +4,8 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
-import { ArrowRight } from "@langfuse/icons";
+import { ArrowRight, Check } from "@langfuse/icons";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { Card } from "@/src/components/ui/card";
 import { Table } from "@/src/components/design-system/table/Table";
@@ -20,7 +21,7 @@ import {
 } from "@/src/features/v4-migration/V4MigrationContent";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { api } from "@/src/utils/api";
-import { formatCompactRelativeTime } from "@/src/utils/dates";
+import { formatCompactRelativeTime } from "@/src/fns/formatting/formatCompactRelativeTime";
 import { V4MigrationStatusDot } from "@/src/features/v4-migration/V4MigrationBadgeContent";
 import { useV4UpgradeUiEnabled } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { useOpenV4MigrationPanel } from "@/src/features/v4-migration/hooks/useOpenV4MigrationPanel";
@@ -35,7 +36,6 @@ import {
   type ProjectMigrationReadiness,
   type ProjectMigrationStatus,
 } from "@/src/features/v4-migration/migrationData";
-import { PARTNER_INTEGRATION_FAQ_URL } from "@/src/features/v4-migration/partnerIntegrationDocs";
 import { V4MigrationLoadingState } from "@/src/features/v4-migration/V4MigrationLoadingState";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { V4PreviewToggleRow } from "@/src/features/events/components/V4SidebarToggle";
@@ -91,23 +91,6 @@ function MigrationActionCell({ state }: { state: MigrationActionState }) {
 }
 
 function StatusPill({ readiness }: { readiness: ProjectMigrationReadiness }) {
-  // Forced-v3 projects are managed by their integration partner — link the pill
-  // straight to the FAQ instead of showing a migration action state.
-  if (readiness === "partner-managed") {
-    return (
-      <a
-        data-row-click-ignore
-        href={PARTNER_INTEGRATION_FAQ_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="bg-muted text-muted-foreground inline-flex w-fit shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-bold whitespace-nowrap hover:underline"
-        title="Upgrade is handled by your integration partner"
-      >
-        Integration partner
-      </a>
-    );
-  }
-
   if (readiness !== "action-needed") return null;
 
   return (
@@ -188,10 +171,7 @@ function OrgStatusSection({
     row: { id: string; name: string; status: ProjectMigrationStatus },
     readiness: ProjectMigrationReadiness,
   ) => {
-    // Forced-v3 projects have no migration panel — just navigate to the project.
-    if (!row.status.forceV3Experience) {
-      openProjectMigration(row, readiness);
-    }
+    openProjectMigration(row, readiness);
     router.push(`/project/${row.id}/traces`);
   };
 
@@ -248,7 +228,6 @@ function OrgStatusSection({
           checking: 1,
           "action-needed": 2,
           ready: 3,
-          "partner-managed": 4,
         }[row.readiness];
       case "sdk":
         if (row.status.sdk.status === "latest") {
@@ -330,9 +309,7 @@ function OrgStatusSection({
           className="block truncate font-bold hover:underline"
           title={row.original.name}
           onClick={() => {
-            if (!row.original.status.forceV3Experience) {
-              openProjectMigration(row.original, row.original.readiness);
-            }
+            openProjectMigration(row.original, row.original.readiness);
           }}
         >
           {row.original.name}
@@ -469,7 +446,11 @@ export default function V4MigrationStatusPage() {
 
 function V4MigrationStatusPageContent() {
   const session = useSession();
-  const handleCopyPrompt = useCopyMigrationPrompt();
+  const {
+    copyPrompt: handleCopyPrompt,
+    copyStatus: promptCopyStatus,
+    isCopied: isPromptCopied,
+  } = useCopyMigrationPrompt();
   const hasDeadline = useHasV4MigrationDeadline();
   const title = useV4MigrationTitle();
 
@@ -498,7 +479,7 @@ function V4MigrationStatusPageContent() {
     ),
   );
 
-  const faqItems: { q: string; a: ReactNode }[] = [
+  const faqItems: { q: string; a: ReactNode; error?: ReactNode }[] = [
     {
       q: "Why is this happening?",
       a: (
@@ -552,9 +533,28 @@ function V4MigrationStatusPageContent() {
           >
             one prompt
           </button>
+          {isPromptCopied && (
+            <span
+              role="status"
+              className="text-muted-foreground ml-1 inline-flex items-center gap-0.5 text-xs"
+            >
+              <Check size="sm" color="default" />
+              Copied
+            </span>
+          )}
           : the agent updates your SDK and evals, and migrates your API calls,
           checking with you before it changes anything.
         </>
+      ),
+      error: (
+        <FormError
+          announce
+          message={
+            promptCopyStatus.kind === "failed"
+              ? "Couldn't copy to clipboard."
+              : undefined
+          }
+        />
       ),
     },
     {
@@ -674,12 +674,13 @@ function V4MigrationStatusPageContent() {
           <p className="text-base font-bold">What&apos;s new in v4</p>
           <div className="flex flex-col gap-6 pt-4">
             <div className="divide-y">
-              {faqItems.map(({ q, a }) => (
+              {faqItems.map(({ q, a, error }) => (
                 <div key={q} className="py-3">
                   <p className="text-sm font-bold">{q}</p>
                   <p className="text-muted-foreground mt-1 text-sm leading-relaxed">
                     {a}
                   </p>
+                  {error}
                 </div>
               ))}
             </div>

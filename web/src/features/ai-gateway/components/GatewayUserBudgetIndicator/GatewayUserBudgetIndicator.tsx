@@ -7,7 +7,7 @@ import {
   GatewayUserBudgetDetails,
   type GatewayUserBudgetDetailsProps,
 } from "@/src/features/ai-gateway/components/GatewayUserBudgetIndicator/components/GatewayUserBudgetDetails/GatewayUserBudgetDetails";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 /** Remaining-budget pill in the Budgets header; opens the budget breakdown popover on click. */
 export function GatewayUserBudgetIndicator({
@@ -17,7 +17,7 @@ export function GatewayUserBudgetIndicator({
 }: GatewayUserBudgetIndicatorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const remainingUsd = Math.max(0, limitUsd - spentUsd);
-  const pillText = `${usdFormatter(remainingUsd, 2, 2)} left`;
+  const pillText = `${formatUsd(remainingUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} left`;
 
   return (
     <ControlledHoverCard

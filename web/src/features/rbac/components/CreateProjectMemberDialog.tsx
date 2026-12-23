@@ -129,7 +129,9 @@ type CreateProjectMemberDialogProps = {
   hasOnlySingleProjectAccess: boolean;
   hasProjectRoleEntitlement: boolean;
   /** Set on Cloud when the plan lacks project roles: the field shows locked, naming the plan that has them. */
-  projectRoleLock?: ComponentProps<typeof LockMessage> | null;
+  projectRoleLock?:
+    | (ComponentProps<typeof LockMessage> & { onAfterRead: () => void })
+    | null;
   canManageOrgOwnership: boolean;
   canManageProjectOwnership: boolean;
   isAiGatewayEnabled: boolean;
@@ -354,7 +356,10 @@ export function CreateProjectMemberDialog({
             project !== undefined &&
             !hasOnlySingleProjectAccess && (
               <div>
-                <LockPopover message={<LockMessage {...projectRoleLock} />}>
+                <LockPopover
+                  message={<LockMessage {...projectRoleLock} />}
+                  onAfterRead={projectRoleLock.onAfterRead}
+                >
                   <span className="text-xs">
                     <InlineButton
                       icon={Lock}
@@ -438,6 +443,7 @@ export function CreateProjectMemberDialog({
                           `(${MEMBER_INVITE_FAILURE_LABELS[reason].toLowerCase()})`
                         }
                         status={reason === undefined ? "default" : "error"}
+                        corners="nested"
                         remove={remove}
                       />
                     );

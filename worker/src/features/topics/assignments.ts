@@ -6,14 +6,15 @@ import {
   type TopicRun,
   type TopicSummary,
 } from "@langfuse/shared/topics";
-import { classifyTopic } from "./classifier";
+import type { TopicClusteringSummary } from "@langfuse/shared/topics/server";
+import { createTopicClassifier } from "./classifier";
 
 /** Classifies trace summaries onto a map built from the same facet version and vector space. */
 export function topicAssignmentRows(input: {
   projectId: string;
   facet: TopicFacetRef;
   embeddingConfig: TopicEmbeddingConfig;
-  summaries: TopicSummary[];
+  summaries: (TopicSummary | TopicClusteringSummary)[];
   run: TopicRun;
   /** The matched rule online; the run's rule for a fit. */
   ruleId: string | null;
@@ -39,25 +40,36 @@ export function topicAssignmentRows(input: {
     centroid: topic.centroid,
     radius: topic.radius,
   });
-  const prototypes = leaves.map(prototype);
   // A per-label map only places a summary among topics of its own label.
-  const byLabel = new Map<string, typeof prototypes>();
-  if (run.config.clusteringMode === "per_label")
-    for (const topic of leaves) {
-      const label = primaryTopicLabel(topic.labels) ?? "";
-      byLabel.set(label, [...(byLabel.get(label) ?? []), prototype(topic)]);
+  const perLabel = run.config.clusteringMode === "per_label";
+  const byLabel = new Map<string, ReturnType<typeof prototype>[]>();
+  for (const topic of leaves) {
+    const label = perLabel ? (primaryTopicLabel(topic.labels) ?? "") : "";
+    byLabel.set(label, [...(byLabel.get(label) ?? []), prototype(topic)]);
+  }
+  // Packed on first use: one summary only needs the topics of its own label.
+  const classifiers = new Map<
+    string,
+    ReturnType<typeof createTopicClassifier>["classify"] | null
+  >();
+  const classifierFor = (label: string) => {
+    let classify = classifiers.get(label);
+    if (classify === undefined) {
+      const prototypes = byLabel.get(label);
+      classify = prototypes ? createTopicClassifier(prototypes).classify : null;
+      classifiers.set(label, classify);
     }
+    return classify;
+  };
   return input.summaries.map((summary) => {
     if (summary.traceId === null)
       throw new Error("Topics processing requires a trace summary.");
-    const candidates =
-      run.config.clusteringMode === "per_label"
-        ? (byLabel.get(primaryTopicLabel(summary.labels) ?? "") ?? [])
-        : prototypes;
-    const assigned =
-      candidates.length > 0
-        ? classifyTopic(summary.embedding, candidates)
-        : { topicId: null, distance: null, runnerUpDistance: null };
+    const classify = classifierFor(
+      perLabel ? (primaryTopicLabel(summary.labels) ?? "") : "",
+    );
+    const assigned = classify
+      ? classify(summary.embedding)
+      : { topicId: null, distance: null, runnerUpDistance: null };
     const topic = run.topics.find(
       (candidate) => candidate.topicVersionId === assigned.topicId,
     );
