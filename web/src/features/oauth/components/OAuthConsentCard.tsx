@@ -513,7 +513,8 @@ export function OAuthConsentCard({
             </span>
             .
           </p>
-          <div className="flex items-center justify-end gap-2">
+          {/* The Authorize button names the client. */}
+          <div className="ph-no-capture flex items-center justify-end gap-2">
             {blockedReason ? (
               <span className="text-muted-foreground mr-auto text-xs">
                 {blockedReason}
