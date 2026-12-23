@@ -426,15 +426,17 @@ web, worker, shared and sandbox unit tests. No running services are required.
 
 Name service-independent tests `*.unit.test.ts` and keep the `vitest` imports.
 In web, put server units in `src/__tests__/server/unit/` and client units next
-to their source. Keep tests that need a DOM, Vite transforms, Vitest module
-mocks, native addons or running services on Vitest with their existing suffix
+to their source. Keep tests that need Vite transforms, Vitest module mocks,
+native addons or running services on Vitest with their existing suffix
 (`*.clienttest.ts(x)`, `*.servertest.ts` or `*.test.ts`).
 
 Unfiltered `test` in shared, worker and web, web `test-client`, and worker
-`test:exclude-llm-connections` run unit files with four isolated Bun workers
-and the rest with Vitest. In CI both runners start together. Passing a filename
-or flags to these commands selects from the full suite with Vitest. FIPS
-runs always use Node.
+`test:exclude-llm-connections` run unit files with up to four isolated Bun
+workers. Web `test-client` then runs the files in [the jsdom list](web/bun-jsdom-tests.txt)
+with Bun and jsdom. These keep their `*.clienttest.ts(x)` suffix. Vitest runs
+the remaining files, starting alongside Bun in CI. Passing a filename or
+flags to these commands selects from the full suite with Vitest. FIPS runs
+always use Node.
 
 Integration tests **write and delete real data**. Set up a test database first.
 
