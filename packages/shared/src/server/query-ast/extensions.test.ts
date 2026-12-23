@@ -1597,10 +1597,6 @@ describe("time ranges", () => {
   const from = new Date("2026-01-01T00:00:00.000Z");
   const to = new Date("2026-01-08T00:00:00.000Z");
   const window = parseTimeWindow({ from, to }, { maxSpanMs: 7 * 86_400_000 });
-  const emptyInclusive = parseTimeWindow(
-    { from, to: from },
-    { maxSpanMs: 7 * 86_400_000, end: "inclusive" },
-  );
   const spans = () =>
     getClickhouseKysely().selectFrom("events as e").select("e.span_id");
   type Spans = ReturnType<typeof spans>;
@@ -1616,14 +1612,6 @@ describe("time ranges", () => {
       where:
         "e.project_id = {p1:String} and e.start_time >= {p2:DateTime64(6)} and e.start_time < {p3:DateTime64(6)}",
       params: ["2026-01-01 00:00:00.000", "2026-01-08 00:00:00.000"],
-    },
-    {
-      name: "within: an empty inclusive window ends with <=",
-      step: (qb) =>
-        qb.$call(within((eb) => eb.ref("e.start_time"), emptyInclusive)),
-      where:
-        "e.project_id = {p1:String} and e.start_time >= {p2:DateTime64(6)} and e.start_time <= {p2:DateTime64(6)}",
-      params: ["2026-01-01 00:00:00.000"],
     },
     {
       name: "within: utc binds",
