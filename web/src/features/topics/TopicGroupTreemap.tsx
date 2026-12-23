@@ -38,8 +38,8 @@ const FRAME_PADDING = 4;
 /** Subtopic names on a group tile need about this much room. */
 const SUBTOPICS_MIN = { width: 200 };
 
-/** Height (px) kept free of subtopic lines: padding, a two-line name, the share, the topic count and spare room. */
-const SUBTOPICS_RESERVED = 210;
+/** Height (px) kept free of subtopic lines: padding, a two-line name, the share and the topic count. */
+const SUBTOPICS_RESERVED = 170;
 /** A group tile stacks the topic count under its share from this height (px); shorter tiles keep both in one row. */
 const STACKED_VALUE_MIN_HEIGHT = 120;
 
