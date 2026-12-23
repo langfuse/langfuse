@@ -18,3 +18,24 @@ export const dashboardFieldLabelAliases: Record<
   session: ["Session"],
   tags: ["Tags"],
 };
+
+/**
+ * Column ids stored for the three renamed dashboard filters.
+ * A previous release accepts these ids and rejects the current labels.
+ * The filter bar still shows the labels, and still reads the old labels.
+ */
+const persistedDashboardFilterColumn: Record<string, string> = {
+  [dashboardFieldLabels.user]: "user",
+  [dashboardFieldLabels.session]: "session",
+  [dashboardFieldLabels.tags]: "tags",
+};
+
+export function dashboardFiltersForStorage<T extends { column: string }>(
+  filters: readonly T[],
+): T[] {
+  return filters.map((filter) => {
+    const column = persistedDashboardFilterColumn[filter.column];
+    if (!column || column === filter.column) return filter;
+    return { ...filter, column };
+  });
+}

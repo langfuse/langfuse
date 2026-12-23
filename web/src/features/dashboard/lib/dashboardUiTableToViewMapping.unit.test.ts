@@ -3,6 +3,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  dashboardFieldLabels,
+  dashboardFiltersForStorage,
+} from "./dashboardFieldLabels";
+import {
   displayNameForFilterColumn,
   mapLegacyUiTableFilterToView,
   mapViewFilterToUiTableFilter,
@@ -134,6 +138,46 @@ describe("displayNameForFilterColumn", () => {
     ["Status", "Status"],
   ])("resolves %s to %s", (column, expected) => {
     expect(displayNameForFilterColumn(column)).toBe(expected);
+  });
+
+  it("stores the renamed dashboard filters as column ids and reloads them onto the same view fields", () => {
+    const editorFilters = [
+      stringFilter(dashboardFieldLabels.user, "u"),
+      stringFilter(dashboardFieldLabels.session, "s"),
+      {
+        column: dashboardFieldLabels.tags,
+        type: "arrayOptions" as const,
+        operator: "any of" as const,
+        value: ["beta"],
+      },
+      stringFilter("Environment", "production"),
+    ];
+
+    const stored = dashboardFiltersForStorage(editorFilters);
+
+    expect(stored.map((filter) => filter.column)).toEqual([
+      "user",
+      "session",
+      "tags",
+      "Environment",
+    ]);
+    expect(mappedColumns("observations", stored)).toEqual([
+      "userId",
+      "sessionId",
+      "tags",
+      "environment",
+    ]);
+    expect(displayNameForFilterColumn("user")).toBe(dashboardFieldLabels.user);
+    expect(displayNameForFilterColumn("session")).toBe(
+      dashboardFieldLabels.session,
+    );
+    expect(displayNameForFilterColumn("tags")).toBe(dashboardFieldLabels.tags);
+    expect(dashboardFiltersForStorage(stored)).toEqual(stored);
+    expect(
+      dashboardFiltersForStorage([stringFilter("User", "u")]).map(
+        (filter) => filter.column,
+      ),
+    ).toEqual(["User"]);
   });
 
   it("keeps saved User, Session, and Tags filters on the same view fields as the canonical labels", () => {

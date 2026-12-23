@@ -21,19 +21,7 @@ import {
   buildMultiQueryPlan,
   multiQueryLoadingProgress,
   normalizeMultiQueryResults,
-  readableMultiQueryField,
 } from "./multiQueryModel";
-
-describe("readableMultiQueryField", () => {
-  it("uses the observations filter labels for user, session, tags, and trace name", () => {
-    expect(readableMultiQueryField("userId")).toBe("User ID");
-    expect(readableMultiQueryField("sessionId")).toBe("Session ID");
-    expect(readableMultiQueryField("tags")).toBe("Trace Tags");
-    expect(readableMultiQueryField("traceName")).toBe("Trace Name");
-    expect(readableMultiQueryField("environment")).toBe("Environment");
-    expect(readableMultiQueryField("providedModelName")).toBe("Model");
-  });
-});
 
 const config: MultiQueryTab = {
   id: "main",

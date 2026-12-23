@@ -31,6 +31,7 @@ import { FilterInput } from "@/src/components/design-system/fields/FilterInput/F
 import {
   dashboardFieldLabelAliases,
   dashboardFieldLabels,
+  dashboardFiltersForStorage,
 } from "@/src/features/dashboard/lib/dashboardFieldLabels";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 
@@ -480,7 +481,7 @@ function DashboardDetailView({
     updateDashboardFilters.mutate({
       projectId,
       dashboardId,
-      filters: currentFilters,
+      filters: dashboardFiltersForStorage(currentFilters),
     });
   };
 
