@@ -74,10 +74,9 @@ const TRUSTED_CALLBACKS: ReadonlyMap<string, readonly string[]> = new Map([
 
 /**
  * ClientTrust is what Langfuse knows of who receives the code: "verified" for
- * a well-known client keeping it on its backend or own web origin, "langfuse"
- * for one of Langfuse's own apps,
- * which runs on the user's device where another program could pose as it,
- * and "unverified" for anyone else.
+ * a well-known client at one of its TRUSTED_CALLBACKS, "langfuse" for one of
+ * Langfuse's own apps, which runs on the user's device where another program
+ * could pose as it, and "unverified" for anyone else.
  */
 export type ClientTrust = "verified" | "langfuse" | "unverified";
 
