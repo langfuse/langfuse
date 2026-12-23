@@ -135,7 +135,7 @@ export const Labels = meta.story({
       within(rail).getByRole("button", { name: /^Neutral/ }),
     );
     await expect(
-      await canvas.findByRole("button", { name: /^Labels: Neutral/ }),
+      await canvas.findByRole("button", { name: "Back to all labels" }),
     ).toBeVisible();
   },
 });
@@ -145,7 +145,7 @@ export const OpenGroup = meta.story({
   name: "(Test) Opening a group zooms into it, Escape zooms out",
   play: async ({ canvas }) => {
     await userEvent.click(
-      await canvas.findByRole("button", { name: /Groups: 8 of 8 shown/ }),
+      await canvas.findByRole("button", { name: "Show 8/9 groups" }),
     );
     await userEvent.click(
       await within(document.body).findByRole("button", {
@@ -153,16 +153,11 @@ export const OpenGroup = meta.story({
       }),
     );
     await expect(
-      await canvas.findByRole("button", {
-        name: /Groups: Interrupted before a response/,
-      }),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Back to all groups" }),
+      await canvas.findByRole("button", { name: "Back to all groups" }),
     ).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect(
-      await canvas.findByRole("button", { name: /Groups: 8 of 8 shown/ }),
+      await canvas.findByRole("button", { name: "Show 8/9 groups" }),
     ).toBeVisible();
     await expect(
       canvas.queryByRole("button", { name: "Back to all groups" }),
