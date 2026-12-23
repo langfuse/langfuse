@@ -24,8 +24,10 @@ import {
 } from "@/src/features/oauth/scopes";
 import {
   getIssuer,
+  getMcpResource,
   hashOAuthCredential,
 } from "@/src/features/oauth/server/config";
+import { type ConsentRequest } from "@/src/features/oauth/server/interaction";
 import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
 import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
 import detailsRoute from "@/src/pages/api/oauth/interaction/[uid]/details";
@@ -89,8 +91,18 @@ function parseBody(raw: string, contentType = ""): unknown {
   return raw;
 }
 
+/** jsonRouteFor finds the route serving a path other than the provider's, with the query its path segments set. */
 function jsonRouteFor(pathname: string) {
-  return pathname in JSON_ROUTES
+  const interaction = pathname.match(
+    /^\/api\/oauth\/interaction\/([^/]+)(|\/details|\/decision)$/,
+  );
+  if (interaction) {
+    return {
+      route: INTERACTION_STEPS[interaction[2]],
+      query: { uid: interaction[1] },
+    };
+  }
+  return Object.hasOwn(JSON_ROUTES, pathname)
     ? { route: JSON_ROUTES[pathname], query: {} }
     : null;
 }
@@ -113,15 +125,7 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
     },
   }) as unknown as NextApiResponse;
 
-  const interaction = url.pathname.match(
-    /^\/api\/oauth\/interaction\/([^/]+)(|\/details|\/decision)$/,
-  );
-  const jsonRoute = interaction
-    ? {
-        route: INTERACTION_STEPS[interaction[2]],
-        query: { uid: interaction[1] },
-      }
-    : jsonRouteFor(url.pathname);
+  const jsonRoute = jsonRouteFor(url.pathname);
   const nextReq = req as unknown as NextApiRequest;
   // Like Next.js: JSON routes get a parsed body, the provider reads its own.
   if (jsonRoute) {
@@ -281,7 +285,7 @@ export function browser() {
   };
 }
 
-export type Browser = ReturnType<typeof browser>;
+type Browser = ReturnType<typeof browser>;
 
 /** postJson is a same-origin JSON POST, as the consent page sends it. */
 export const postJson = (body: Record<string, unknown>): RequestInit => ({
@@ -295,7 +299,7 @@ export const postJson = (body: Record<string, unknown>): RequestInit => ({
 
 export const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
-export type TestClient = { clientId: string; redirectUri: string };
+type TestClient = { clientId: string; redirectUri: string };
 
 /** documentClient is an MCP client known by a new metadata document with a loopback callback. */
 export function documentClient(
@@ -368,14 +372,19 @@ export function authorizationUrl(
   return { url, verifier };
 }
 
-export type ConsentView = {
-  clientName: string;
-  verified: boolean;
-  local: boolean;
-  clientHost: string | null;
-  redirectTarget: string;
-  scopes: string[];
-};
+/** authorizeStatus starts an authorization for MCP and returns the status, where it sends the browser and the body. */
+export async function authorizeStatus(clientId: string, redirectUri: string) {
+  const { url } = authorizationUrl(
+    { clientId, redirectUri },
+    { scope: "prompts:read", resource: getMcpResource() },
+  );
+  const response = await fetch(toServer(url), { redirect: "manual" });
+  return {
+    status: response.status,
+    location: response.headers.get("location"),
+    body: await response.text(),
+  };
+}
 
 /** followToConsent takes a browser from an authorize URL, through sign-in, to the consent the page shows. */
 export async function followToConsent(
@@ -395,7 +404,7 @@ export async function followToConsent(
   response = await go(location);
   expect(response.headers.get("location")).toBe(`/oauth/consent/${uid}`);
   const details = await go(`/api/oauth/interaction/${uid}/details`);
-  const view = (await details.json()) as ConsentView;
+  const view = (await details.json()) as ConsentRequest;
   return { uid, view };
 }
 
@@ -414,10 +423,10 @@ export async function openConsent(
   return { go, uid, view, verifier };
 }
 
-export type Consent = Awaited<ReturnType<typeof openConsent>>;
+type Consent = Awaited<ReturnType<typeof openConsent>>;
 
 /** scopesForPreset is what the consent page grants when the user sets every resource to one level. */
-export const scopesForPreset = (scopes: string[], preset: "read" | "write") => {
+const scopesForPreset = (scopes: string[], preset: "read" | "write") => {
   const groups = groupScopes(scopes);
   return scopesForLevels(
     groups,
@@ -445,6 +454,16 @@ export async function approveConsent(
   expect(answer.status).toBe(200);
   const { redirectTo } = await answer.json();
   return new URL((await consent.go(redirectTo)).headers.get("location")!);
+}
+
+/** userApproves plays the signed-in user from an authorize URL to the callback the client receives. */
+export async function userApproves(
+  url: string | URL,
+  decision: { organizationId: string; access: "read" | "write" },
+): Promise<URL> {
+  const go = browser();
+  const consent = await followToConsent(go, url);
+  return approveConsent({ go, ...consent }, decision);
 }
 
 /** approve answers the consent and exchanges the code, as the client. */
@@ -486,6 +505,11 @@ export const authenticateFor = (token: string, resource?: string) =>
     oauthResource: resource,
   });
 
+export const tokenRow = (token: string) =>
+  prisma.oAuthToken.findUniqueOrThrow({
+    where: { id: hashOAuthCredential(token) },
+  });
+
 export const resolveAtGateway = (token: string) =>
   new GatewayApiKeyAuthenticator(prisma).authenticateKey({
     fastHashedSecretKey: hashOAuthCredential(token),
@@ -493,7 +517,7 @@ export const resolveAtGateway = (token: string) =>
   });
 
 /** callMcp sends one JSON-RPC request to MCP. */
-export const callMcp = (
+const callMcp = (
   method: string,
   params: Record<string, unknown>,
   headers: Record<string, string> = {},

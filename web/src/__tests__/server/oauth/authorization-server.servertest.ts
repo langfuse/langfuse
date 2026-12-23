@@ -1,5 +1,5 @@
 /** @vitest-environment node */
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
 import type { NextApiRequest } from "next";
 
@@ -16,16 +16,19 @@ import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import {
   approve,
   authenticateFor,
+  authorizationUrl,
+  authorizeStatus,
   bearer,
   browser,
+  decide,
   documentClient,
   gatewayClient,
   initializeMcp,
   newMember,
   openConsent,
-  postJson,
   publishDocument,
   resolveAtGateway,
+  signIn,
   signInAs,
   toServer,
   tokenClient,
@@ -104,9 +107,7 @@ describe("OAuth authorization server", () => {
     expect(stored).not.toContain(tokens.access_token);
     expect(stored).not.toContain(tokens.refresh_token);
 
-    const { token } = tokenClient(client);
-    const refresh = (refreshToken: string) =>
-      token({ grant_type: "refresh_token", refresh_token: refreshToken });
+    const { refresh } = tokenClient(client);
     const refreshed = await (await refresh(tokens.refresh_token)).json();
     expect(refreshed.refresh_token).toMatch(/^lf_ort_/);
     expect(refreshed.refresh_token).not.toBe(tokens.refresh_token);
@@ -122,12 +123,9 @@ describe("OAuth authorization server", () => {
     ).toBe(0);
 
     // Past the retry window, even a first reuse is replay.
-    const { tokens: later } = await approve(
+    const later = await signIn(
       client,
-      await openConsent(client, {
-        scope: "traces:read",
-        resource: getMcpResource(),
-      }),
+      { scope: "traces:read", resource: getMcpResource() },
       { organizationId: orgId, access: "read" },
     );
     expect((await refresh(later.refresh_token)).status).toBe(200);
@@ -212,12 +210,15 @@ describe("OAuth authorization server", () => {
 
     // The user must be in the organization.
     const other = await createOrgProjectAndApiKey();
-    const decide = (organizationId: string) =>
-      consent.go(
-        `/api/oauth/interaction/${consent.uid}/decision`,
-        postJson({ approve: true, organizationId, scopes: [GATEWAY_SCOPE] }),
-      );
-    expect((await decide(other.orgId)).status).toBe(403);
+    expect(
+      (
+        await decide(consent, {
+          approve: true,
+          organizationId: other.orgId,
+          scopes: [GATEWAY_SCOPE],
+        })
+      ).status,
+    ).toBe(403);
 
     const { tokens } = await approve(client, consent, {
       organizationId: orgId,
@@ -269,12 +270,12 @@ describe("OAuth authorization server", () => {
 
     // A context the gateway cached stops working once the user leaves the
     // organization, which deletes their tokens without evicting the cache.
-    const second = await approve(
+    const second = await signIn(
       client,
-      await openConsent(client, { scope: "gateway:invoke" }),
+      { scope: "gateway:invoke" },
       { organizationId: orgId, access: "read" },
     );
-    const context = await resolveAtGateway(second.tokens.access_token);
+    const context = await resolveAtGateway(second.access_token);
     const invalidateApiKey = vi.fn();
     const cachedGateway = new GatewayApiKeyAuthenticator(prisma, {
       resolveCache: {
@@ -285,7 +286,7 @@ describe("OAuth authorization server", () => {
     await deleteOrgMembership(prisma, { orgId, userId: user.id });
     await expect(
       cachedGateway.authenticateKey({
-        fastHashedSecretKey: hashOAuthCredential(second.tokens.access_token),
+        fastHashedSecretKey: hashOAuthCredential(second.access_token),
         apiFormat: "anthropic.messages",
       }),
     ).rejects.toMatchObject({ status: 401 });
@@ -355,7 +356,8 @@ describe("OAuth authorization server", () => {
   it("sends signed-out users to sign in, refuses organizations the user is not in, reports a denial and refuses to ask for nothing", async () => {
     const { orgId, user } = await newMember();
     const client = documentClient();
-    const { go, uid } = await openConsent(client, { scope: "traces:read" });
+    const consent = await openConsent(client, { scope: "traces:read" });
+    const { go, uid } = consent;
 
     signInAs(null);
     const signedOut = await fetch(toServer(`/api/oauth/interaction/${uid}`), {
@@ -369,22 +371,16 @@ describe("OAuth authorization server", () => {
     const other = await createOrgProjectAndApiKey();
     expect(
       (
-        await go(
-          `/api/oauth/interaction/${uid}/decision`,
-          postJson({
-            approve: true,
-            organizationId: other.orgId,
-            scopes: ["traces:read"],
-          }),
-        )
+        await decide(consent, {
+          approve: true,
+          organizationId: other.orgId,
+          scopes: ["traces:read"],
+        })
       ).status,
     ).toBe(403);
 
     const { redirectTo } = await (
-      await go(
-        `/api/oauth/interaction/${uid}/decision`,
-        postJson({ approve: false }),
-      )
+      await decide(consent, { approve: false })
     ).json();
     const denied = new URL((await go(redirectTo)).headers.get("location")!);
     expect(denied.searchParams.get("error")).toBe("access_denied");
@@ -393,18 +389,11 @@ describe("OAuth authorization server", () => {
     /** errorBackAtClient authorizes for MCP and follows the redirects back to the client, returning the error it gets. */
     const errorBackAtClient = async (scope: string) => {
       const go = browser();
-      let response = await go(
-        `/api/oauth/authorize?${new URLSearchParams({
-          client_id: client.clientId,
-          redirect_uri: client.redirectUri,
-          response_type: "code",
-          scope,
-          resource: getMcpResource(),
-          state: "state-1",
-          code_challenge: createHash("sha256").update("v").digest("base64url"),
-          code_challenge_method: "S256",
-        })}`,
-      );
+      const { url } = authorizationUrl(client, {
+        scope,
+        resource: getMcpResource(),
+      });
+      let response = await go(url);
       let location = response.headers.get("location")!;
       while (location.includes("/api/oauth/")) {
         response = await go(location);
@@ -429,14 +418,11 @@ describe("OAuth authorization server", () => {
       headers: { "x-forwarded-host": "attacker.example" },
     });
     const answer = () =>
-      once.go(
-        `/api/oauth/interaction/${once.uid}/decision`,
-        postJson({
-          approve: true,
-          organizationId: orgId,
-          scopes: ["traces:read"],
-        }),
-      );
+      decide(once, {
+        approve: true,
+        organizationId: orgId,
+        scopes: ["traces:read"],
+      });
     const first = await answer();
     expect(first.status).toBe(200);
     expect((await first.json()).redirectTo).toMatch(
@@ -466,18 +452,16 @@ describe("OAuth authorization server", () => {
   it("lists the user's own connections, one per application and organization with what they may do, and lets only them disconnect one", async () => {
     const { orgId, projectId, user } = await newMember();
     const client = documentClient();
-    const signIn = async (scope: string) =>
-      (
-        await approve(
-          client,
-          await openConsent(client, { scope, resource: getMcpResource() }),
-          { organizationId: orgId, access: "write" },
-        )
-      ).tokens;
+    const signInWith = (scope: string) =>
+      signIn(
+        client,
+        { scope, resource: getMcpResource() },
+        { organizationId: orgId, access: "write" },
+      );
     // Signing in again, say from another machine, adds a sign-in, not a row.
     const tokens = [
-      await signIn("traces:read"),
-      await signIn("prompts:read prompts:write"),
+      await signInWith("traces:read"),
+      await signInWith("prompts:read prompts:write"),
     ];
 
     const callerFor = async (role: Role, userId?: string) => {
@@ -538,22 +522,12 @@ describe("OAuth authorization server", () => {
   describe("clients identified by a metadata document URL", () => {
     /** authorizeError starts an authorization for a client and returns the error page, as invalid clients are not redirected. */
     async function authorizeError(clientId: string, redirectUri: string) {
-      const response = await fetch(
-        toServer(
-          `/api/oauth/authorize?${new URLSearchParams({
-            client_id: clientId,
-            redirect_uri: redirectUri,
-            response_type: "code",
-            scope: "prompts:read",
-            resource: getMcpResource(),
-            code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-            code_challenge_method: "S256",
-          })}`,
-        ),
-        { redirect: "manual" },
+      const { status, location, body } = await authorizeStatus(
+        clientId,
+        redirectUri,
       );
-      expect(response.headers.get("location")).toBeNull();
-      return { status: response.status, body: await response.text() };
+      expect(location).toBeNull();
+      return { status, body };
     }
 
     it("lets a client sign in without registering, names its host, caps it at the MCP scopes and records it on approval", async () => {

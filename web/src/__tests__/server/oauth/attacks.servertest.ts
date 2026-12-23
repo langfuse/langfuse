@@ -9,6 +9,7 @@ import {
   approve,
   authenticateFor,
   authorizationUrl,
+  authorizeStatus,
   decide,
   documentClient,
   gatewayClient,
@@ -17,8 +18,10 @@ import {
   postJson,
   resolveAtGateway,
   serveDocument,
+  signIn,
   toServer,
   tokenClient,
+  tokenRow,
   useOAuthServer,
 } from "@/src/__tests__/server/oauth/harness";
 import { REAL_CLIENT_DOCUMENTS } from "@/src/__tests__/server/oauth/clientDocuments";
@@ -43,25 +46,6 @@ useOAuthServer();
  * Each test is an attack on one control, written the way an attacker would
  * try it, with the control named in the test.
  */
-
-const tokenRow = (token: string) =>
-  prisma.oAuthToken.findUniqueOrThrow({
-    where: { id: hashOAuthCredential(token) },
-  });
-
-/** authorizeStatus starts an authorization for a client and returns the status and where it sends the browser. */
-async function authorizeStatus(clientId: string, redirectUri: string) {
-  const { url } = authorizationUrl(
-    { clientId, redirectUri },
-    { scope: "prompts:read", resource: getMcpResource() },
-  );
-  const response = await fetch(toServer(url), { redirect: "manual" });
-  return {
-    status: response.status,
-    location: response.headers.get("location"),
-    body: await response.text(),
-  };
-}
 
 describe("attacks on the authorization server", () => {
   describe("replay and races", () => {
@@ -93,12 +77,9 @@ describe("attacks on the authorization server", () => {
     it("never forks a refresh token: concurrent refreshes get one answer and its retry, then the grant ends", async () => {
       const { orgId } = await newMember();
       const client = documentClient();
-      const { tokens } = await approve(
+      const tokens = await signIn(
         client,
-        await openConsent(client, {
-          scope: "traces:read",
-          resource: getMcpResource(),
-        }),
+        { scope: "traces:read", resource: getMcpResource() },
         { organizationId: orgId, access: "read" },
       );
       const { refresh } = tokenClient(client);
@@ -130,12 +111,9 @@ describe("attacks on the authorization server", () => {
     it("answers a refresh whose grant ends mid-rotation with invalid_grant, not a server error", async () => {
       const { orgId } = await newMember();
       const client = documentClient();
-      const { tokens } = await approve(
+      const tokens = await signIn(
         client,
-        await openConsent(client, {
-          scope: "traces:read",
-          resource: getMcpResource(),
-        }),
+        { scope: "traces:read", resource: getMcpResource() },
         { organizationId: orgId, access: "read" },
       );
       const { grantId } = await tokenRow(tokens.refresh_token);
@@ -436,12 +414,9 @@ describe("attacks on the authorization server", () => {
     it("keeps a token to the API it was issued for, on refresh too", async () => {
       const { orgId } = await newMember();
       const client = documentClient();
-      const { tokens } = await approve(
+      const tokens = await signIn(
         client,
-        await openConsent(client, {
-          scope: "traces:read",
-          resource: getMcpResource(),
-        }),
+        { scope: "traces:read", resource: getMcpResource() },
         { organizationId: orgId, access: "read" },
       );
 
