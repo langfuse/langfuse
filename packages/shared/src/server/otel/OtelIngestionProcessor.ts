@@ -2533,9 +2533,10 @@ export class OtelIngestionProcessor {
     // gen_ai.input.messages / gen_ai.output.messages and keep only provider
     // extras (e.g. Azure prompt_filter_results) under gen_ai.prompt.*, so the
     // OpenTelemetry messages below take precedence when present.
-    const hasGenAiMessages =
-      attributes["gen_ai.input.messages"] != null ||
-      attributes["gen_ai.output.messages"] != null;
+    const hasGenAiMessages = Boolean(
+      attributes["gen_ai.input.messages"] ||
+      attributes["gen_ai.output.messages"],
+    );
     const inputAttributes = Object.keys(attributes).filter((key) =>
       key.startsWith("gen_ai.prompt"),
     );

@@ -6128,6 +6128,49 @@ describe("OTel Resource Span Mapping", () => {
       expect(eventInput.output).toBe(outputMessages);
     });
 
+    it("should keep gen_ai.prompt.* messages when gen_ai.input.messages is empty", () => {
+      const [eventInput] = createTestOtelProcessor().processToEvent([
+        {
+          scopeSpans: [
+            {
+              scope: { name: "opentelemetry.instrumentation.openai.v1" },
+              spans: [
+                {
+                  traceId: Buffer.from(
+                    "abcdef1234567890abcdef1234567896",
+                    "hex",
+                  ),
+                  spanId: Buffer.from("1234567890abcdef", "hex"),
+                  name: "openai.chat",
+                  kind: 3,
+                  startTimeUnixNano: "1752384000000000000",
+                  endTimeUnixNano: "1752384001000000000",
+                  attributes: [
+                    {
+                      key: "gen_ai.input.messages",
+                      value: { stringValue: "" },
+                    },
+                    {
+                      key: "gen_ai.prompt.0.role",
+                      value: { stringValue: "user" },
+                    },
+                    {
+                      key: "gen_ai.prompt.0.content",
+                      value: { stringValue: "What is 6*7?" },
+                    },
+                  ],
+                  status: {},
+                },
+              ],
+            },
+          ],
+        } as unknown as ResourceSpan,
+      ]);
+      expect(eventInput.input).toEqual([
+        { role: "user", content: "What is 6*7?" },
+      ]);
+    });
+
     it("should map Claude Managed Agents tool results to output in both ingestion paths", async () => {
       const input = JSON.stringify({ path: "/workspace/example.txt" });
       const output = JSON.stringify([
