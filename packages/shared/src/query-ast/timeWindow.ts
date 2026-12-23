@@ -81,8 +81,14 @@ export type InclusiveTimeWindow = z.output<
   ReturnType<typeof inclusiveWindowSchema>
 >;
 
+/** The schema producing each window end. */
+const windowSchemas = {
+  exclusive: exclusiveWindowSchema,
+  inclusive: inclusiveWindowSchema,
+} satisfies Record<"exclusive" | "inclusive", (maxSpanMs: number) => z.ZodType>;
+
 /** The span cap, and which window to produce (default `"exclusive"`). */
-type WindowOptions = { maxSpanMs: number; end?: "exclusive" | "inclusive" };
+type WindowOptions = { maxSpanMs: number; end?: keyof typeof windowSchemas };
 
 /**
  * Validates `{ from, to }` (dates or date strings) as a window at most
@@ -99,10 +105,11 @@ export function timeWindowSchema(options: {
   maxSpanMs: number;
   end: "inclusive";
 }): ReturnType<typeof inclusiveWindowSchema>;
-export function timeWindowSchema({ maxSpanMs, end }: WindowOptions) {
-  return end === "inclusive"
-    ? inclusiveWindowSchema(maxSpanMs)
-    : exclusiveWindowSchema(maxSpanMs);
+export function timeWindowSchema({
+  maxSpanMs,
+  end = "exclusive",
+}: WindowOptions) {
+  return windowSchemas[end](maxSpanMs);
 }
 
 /**
@@ -120,12 +127,9 @@ export function parseTimeWindow(
 ): InclusiveTimeWindow;
 export function parseTimeWindow(
   input: unknown,
-  { maxSpanMs, end }: WindowOptions,
+  { maxSpanMs, end = "exclusive" }: WindowOptions,
 ): TimeWindow | InclusiveTimeWindow {
-  const parsed =
-    end === "inclusive"
-      ? inclusiveWindowSchema(maxSpanMs).safeParse(input)
-      : exclusiveWindowSchema(maxSpanMs).safeParse(input);
+  const parsed = windowSchemas[end](maxSpanMs).safeParse(input);
   if (!parsed.success) {
     throw new InvalidRequestError(parsed.error.issues[0]?.message);
   }

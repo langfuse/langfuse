@@ -169,7 +169,19 @@ type DateColumn<DB, TB extends keyof DB> = (
  * column's type, `"utc"` as {@link utcDateTime} (`DateTime64(3, 'UTC')`), for
  * a read whose bounds already bind that way.
  */
-type WithinOptions = { bind?: "column" | "utc" };
+type WithinOptions = { bind?: keyof typeof WITHIN_BINDS };
+
+/** How {@link within} binds a bound, per {@link WithinOptions} `bind`. */
+const WITHIN_BINDS = {
+  column: (date: Date) => date,
+  utc: utcDateTime,
+};
+
+/** The operator {@link within} closes the range with, per window end. */
+const WITHIN_END_OPERATORS = {
+  exclusive: "<",
+  inclusive: "<=",
+} as const satisfies Record<(TimeWindow | InclusiveTimeWindow)["end"], string>;
 
 /**
  * `ref` as a column callback for `$call` helpers: `column("e.start_time")` is
@@ -205,7 +217,7 @@ export function within<DB, TB extends keyof DB>(
   window: TimeWindow | InclusiveTimeWindow,
   { bind = "column" }: WithinOptions = {},
 ) {
-  const bound = (date: Date) => (bind === "utc" ? utcDateTime(date) : date);
+  const bound = WITHIN_BINDS[bind];
   return <O>(
     qb: SelectQueryBuilder<DB, TB, O>,
   ): SelectQueryBuilder<DB, TB, O> =>
@@ -213,10 +225,6 @@ export function within<DB, TB extends keyof DB>(
     qb
       .where((eb) => eb(column(eb), ">=", bound(window.from)))
       .where((eb) =>
-        eb(
-          column(eb),
-          window.end === "inclusive" ? "<=" : "<",
-          bound(window.to),
-        ),
+        eb(column(eb), WITHIN_END_OPERATORS[window.end], bound(window.to)),
       );
 }
