@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-import { paginationLimitZod } from "@langfuse/shared";
+import { InternalServerError, paginationLimitZod } from "@langfuse/shared";
 import {
   ApiKeyScope,
   type Prisma,
@@ -8,7 +8,6 @@ import {
 } from "@langfuse/shared/src/db";
 
 import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
-import { type Principal } from "@/src/features/auth/policy/types";
 import { type ServerContext } from "@/src/features/context/server";
 import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 
@@ -113,15 +112,13 @@ async function visibleApiKeysWhere(
   input: ListApiKeysInput,
 ): Promise<Prisma.ApiKeyWhereInput[]> {
   const clauses = await Promise.all(
-    [...new Set(input.scopes)].map((scope) =>
-      visibleScopeWhere(ctx, scope, input),
-    ),
+    [...new Set(input.scopes)].map((scope) => apiKeysWhere(ctx, scope, input)),
   );
   return clauses.flat();
 }
 
-/** visibleScopeWhere is the clause for the keys of one scope the caller may see */
-async function visibleScopeWhere(
+/** apiKeysWhere is the clause for the keys of one scope the caller may see */
+async function apiKeysWhere(
   ctx: ServerContext,
   scope: ApiKeyScope,
   { orgId, projectId }: ListApiKeysInput,
@@ -135,7 +132,9 @@ async function visibleScopeWhere(
       return userApiKeysWhere(ctx, orgId);
     default: {
       const unknownScope: never = scope;
-      throw new Error(`Unknown api key scope ${String(unknownScope)}`);
+      throw new InternalServerError(
+        `Unknown api key scope ${String(unknownScope)}`,
+      );
     }
   }
 }
@@ -176,13 +175,13 @@ function userApiKeysWhere(
   if (hasAccess({ ctx, action: "organization:CRUD_apiKeys", orgId })) {
     return [{ scope: "USER", orgId }];
   }
-  const userId = principalUserId(ctx.principal);
+  const userId = getUserId(ctx);
   if (!userId) return [];
   return [{ scope: "USER", orgId, userId }];
 }
 
-/** principalUserId is the user a signed-in or ephemeral principal acts as */
-function principalUserId(principal: Principal): string | undefined {
+/** getUserId is the user a signed-in or ephemeral caller acts as */
+function getUserId({ principal }: ServerContext): string | undefined {
   if (principal.kind === "user") return principal.user.id;
   if (principal.kind === "ephemeral") return principal.userId;
   return undefined;
