@@ -103,7 +103,7 @@ export function EvaluatorSessionSampleDetail({
     }
     if (sessionSamples.isSuccess && sessions.length === 0) {
       return (
-        <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-base">
+        <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-sm">
           No sessions in this time range.
         </div>
       );
