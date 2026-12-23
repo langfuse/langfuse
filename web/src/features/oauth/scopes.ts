@@ -156,7 +156,7 @@ const API_SCOPES = {
 
 export type ApiScope = keyof typeof API_SCOPES;
 
-export const API_SCOPE_NAMES = Object.keys(API_SCOPES) as ApiScope[];
+export const API_SCOPE_NAMES = Object.keys(API_SCOPES).filter(isApiScope);
 
 const MCP_TOOL_SCOPES = [
   "project:read",
