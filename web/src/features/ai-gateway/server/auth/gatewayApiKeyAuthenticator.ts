@@ -468,7 +468,7 @@ export class GatewayApiKeyAuthenticator {
     // nothing evicts this cache then, so a cached token is checked again.
     if (
       cached?.apiKeyId.startsWith(OAUTH_GRANT_KEY_PREFIX) &&
-      !(await this.repository.oauthTokenExists(params.fastHashedSecretKey))
+      !(await this.repository.isOAuthTokenUsable(params.fastHashedSecretKey))
     ) {
       await this.cache.invalidateApiKey(params.fastHashedSecretKey);
       throw new GatewayControlPlaneError("Invalid gateway key", 401);
