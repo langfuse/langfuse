@@ -241,7 +241,7 @@ fn coding_agent_headers_group_sessions_and_turns() {
                 "x-codex-turn-metadata",
                 r#"{"session_id":"routing-session","thread_id":"codex-thread","turn_id":"codex-turn"}"#,
             )],
-            "codex-thread",
+            "routing-session",
             Some("codex-turn"),
         ),
         (
@@ -369,7 +369,7 @@ fn codex_client_metadata(turn_metadata: Option<&Value>) -> Map<String, Value> {
 fn codex_client_metadata_supplies_agent_fields_without_headers() {
     let client_metadata = codex_client_metadata(Some(&codex_turn_metadata()));
     let context = GenerationContext::from_request(&HeaderMap::new(), Some(&client_metadata));
-    assert_eq!(context.attributes["session.id"], "codex:thread-1");
+    assert_eq!(context.attributes["session.id"], "codex:routing-session");
     assert_eq!(context.attributes["langfuse.trace.name"], "codex");
     assert!(!context.attributes.contains_key("user.id"));
     assert_eq!(
@@ -410,7 +410,7 @@ fn codex_client_metadata_supplies_agent_fields_without_headers() {
     let mut headers = HeaderMap::new();
     headers.insert(
         "x-codex-turn-metadata",
-        r#"{"session_id":"routing-session","thread_id":"thread-1","turn_id":"turn-1"}"#
+        r#"{"session_id":"routing-session","thread_id":"thread-1","turn_id":"turn-1","root_turn_id":"root-turn"}"#
             .parse()
             .unwrap(),
     );
@@ -418,6 +418,33 @@ fn codex_client_metadata_supplies_agent_fields_without_headers() {
         GenerationContext::from_headers(&headers).trace_id,
         context.trace_id
     );
+}
+
+#[test]
+fn codex_subagents_and_mcp_calls_join_the_root_turn() {
+    let context = |snapshot: Value| {
+        let metadata = Map::from_iter([("x-codex-turn-metadata".to_owned(), snapshot)]);
+        GenerationContext::from_request(&HeaderMap::new(), Some(&metadata))
+    };
+    let main = context(
+        json!({"session_id": "main", "thread_id": "main", "turn_id": "turn", "root_turn_id": "turn"})
+            .to_string()
+            .into(),
+    );
+    let subagent = context(
+        json!({"session_id": "main", "thread_id": "child", "turn_id": "child-turn", "root_turn_id": "turn"})
+            .to_string()
+            .into(),
+    );
+    // MCP `_meta` carries the snapshot as an object and without the root turn.
+    let mcp = context(json!({"session_id": "main", "thread_id": "main", "turn_id": "turn"}));
+
+    for joined in [&subagent, &mcp] {
+        assert_eq!(joined.trace_id, main.trace_id);
+        assert_eq!(joined.attributes["session.id"], "codex:main");
+    }
+    assert_eq!(subagent.metadata["agent.thread_id"], "child");
+    assert_eq!(subagent.metadata["agent.turn_id"], "child-turn");
 }
 
 #[test]
@@ -438,7 +465,7 @@ fn codex_body_snapshot_is_preferred_and_flat_keys_fill_missing_snapshots() {
 
     let context =
         GenerationContext::from_request(&HeaderMap::new(), Some(&codex_client_metadata(None)));
-    assert_eq!(context.attributes["session.id"], "codex:thread-1");
+    assert_eq!(context.attributes["session.id"], "codex:routing-session");
     assert_eq!(
         context.metadata,
         json!({
