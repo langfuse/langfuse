@@ -13,6 +13,7 @@ import {
 import { type ReactNode, useState } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
+import { Callout } from "@/src/components/design-system/Callout/Callout";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { RadioCardGroup } from "@/src/components/design-system/RadioCardGroup/RadioCardGroup";
 import { LangfuseIcon } from "@/src/components/design-system/LangfuseIcon/LangfuseIcon";
@@ -441,29 +442,28 @@ export function OAuthConsentCard({
               <span className="text-foreground font-bold">{clientName}</span>.
             </p>
           ) : (
-            <p
-              role="note"
-              className="bg-light-yellow text-dark-yellow ph-no-capture flex items-start gap-2 rounded-md px-3 py-2 text-xs"
+            <Callout
+              variant="warning"
+              align="top"
+              icon={TriangleAlert}
+              actions={[]}
             >
-              <span className="flex h-lh shrink-0 items-center">
-                <TriangleAlert size="sm" color="inherit" aria-hidden />
-              </span>
               {local ? (
-                <span>
+                <p className="ph-no-capture">
                   This app identifies itself as{" "}
                   <span className="font-bold">{clientName}</span>. Continue only
                   if you started this sign-in from{" "}
                   <span className="font-bold">{clientName}</span>.
-                </span>
+                </p>
               ) : (
-                <span>
+                <p className="ph-no-capture">
                   Langfuse has not verified{" "}
                   <span className="font-bold">{clientName}</span>
                   {clientHost ? ` (published by ${clientHost})` : ""}. Continue
                   only if you trust it and started this sign-in from it.
-                </span>
+                </p>
               )}
-            </p>
+            </Callout>
           )}
           <p className="text-muted-foreground text-xs">
             Once you authorize, you will be redirected to{" "}
