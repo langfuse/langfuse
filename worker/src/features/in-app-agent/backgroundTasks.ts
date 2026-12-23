@@ -400,10 +400,13 @@ export class InAppAgentTaskPoller {
   }
 }
 
-/** After a failed read, waits longer than the poll interval before the next one. */
+/**
+ * After a failed read or delivery, waits longer than the poll interval before
+ * the next attempt. Covers ended tasks whose outcome is not yet delivered.
+ */
 async function rescheduleAfterFailure(task: ClaimedTask) {
   await prisma.inAppAgentTask.updateMany({
-    where: { projectId: task.projectId, id: task.id, status: "working" },
+    where: { projectId: task.projectId, id: task.id, notifiedAt: null },
     data: {
       nextPollAt: new Date(
         Date.now() + Math.min(task.pollIntervalMs * 6, MAX_RETRY_DELAY_MS),

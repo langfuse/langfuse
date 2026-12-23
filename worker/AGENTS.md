@@ -106,7 +106,7 @@
   bounded batches, revokes MCP keys before cascading deletion, and leaves
   unfinished runs to the integrity runner.
 - Background MCP tasks: when a Langfuse MCP tool starts a task, the run gets
-  its handle at once (`runtime/backgroundTasks.ts`) and records it in
+  its handle at once (`src/features/in-app-agent/runtime/backgroundTasks.ts`) and records it in
   `in_app_agent_tasks`. `src/features/in-app-agent/backgroundTasks.ts` polls
   each task with `tasks/get` under a short-lived key for the user who started
   it, re-checking their project access first. It claims batches with
