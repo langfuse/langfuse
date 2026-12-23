@@ -71,7 +71,6 @@ const METADATA_FIELDS = [
   "grant_types_supported",
   "code_challenge_methods_supported",
   "token_endpoint_auth_methods_supported",
-  "revocation_endpoint_auth_methods_supported",
   "authorization_response_iss_parameter_supported",
   "client_id_metadata_document_supported",
 ];
@@ -243,6 +242,10 @@ async function unusedSigningKeys(): Promise<JWKS> {
 function serverMetadata(discovery: Record<string, unknown>) {
   return {
     ...Object.fromEntries(METADATA_FIELDS.map((key) => [key, discovery[key]])),
+    // oidc-provider leaves this out, which RFC 8414 reads as
+    // client_secret_basic; revocation accepts what the token endpoint does.
+    revocation_endpoint_auth_methods_supported:
+      discovery.token_endpoint_auth_methods_supported,
     scopes_supported: API_SCOPE_NAMES,
   };
 }
