@@ -295,6 +295,18 @@ describe("apiKeys.update", () => {
 
       await expect(nameOf(key.id)).resolves.toBe("renamed");
     });
+
+    it("renames a member's user key through organizationApiKeys.updateName", async () => {
+      const key = await createUserKey(member);
+
+      await callerFor(owner, "OWNER").organizationApiKeys.updateName({
+        orgId,
+        keyId: key.id,
+        name: "renamed",
+      });
+
+      await expect(nameOf(key.id)).resolves.toBe("renamed");
+    });
   });
 
   function callerFor(userId: string, orgRole: Role, projectRole?: Role) {
