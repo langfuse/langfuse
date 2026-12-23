@@ -212,6 +212,40 @@ describe("LocalCodeEvalDispatcher", () => {
     } satisfies Partial<CodeEvalDispatcherError>);
   });
 
+  it("keeps a top-level throw that mentions a script timeout as INVALID_SOURCE", async () => {
+    const dispatcher = new LocalCodeEvalDispatcher();
+
+    await expect(
+      dispatcher.dispatch({
+        ...baseInput,
+        runtime: { language: "TYPESCRIPT" },
+        code: {
+          source: `throw new Error("Script execution timed out");`,
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: "INVALID_SOURCE",
+      retryable: false,
+    } satisfies Partial<CodeEvalDispatcherError>);
+  });
+
+  it("surfaces an evaluator throw that mentions a script timeout as USER_CODE_ERROR", async () => {
+    const dispatcher = new LocalCodeEvalDispatcher();
+
+    await expect(
+      dispatcher.dispatch({
+        ...baseInput,
+        runtime: { language: "TYPESCRIPT" },
+        code: {
+          source: `function evaluate() { throw new Error("Script execution timed out"); }`,
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: "USER_CODE_ERROR",
+      retryable: false,
+    } satisfies Partial<CodeEvalDispatcherError>);
+  });
+
   it("times out async evaluators that never settle", async () => {
     const dispatcher = new LocalCodeEvalDispatcher({ timeoutMs: 100 });
 
