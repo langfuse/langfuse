@@ -124,9 +124,10 @@ export function TopicTreemapView({
     dayVolume(listedTotal, COMPARE_WINDOW_DAYS - 1 - day),
   );
   const traces = useTraces(listQuery());
-  // A picked topic whose traces failed to load shows the trace list, which reports the error.
-  const showsTopicList =
-    listsTopics && !(selected !== undefined && traces.error !== null);
+  // A picked topic with no traces loaded and an error shows the trace list, which reports it.
+  const tracesFailed =
+    selected !== undefined && traces.error !== null && traces.rows.length === 0;
+  const showsTopicList = listsTopics && !tracesFailed;
   function listQuery(): TopicTraceQuery | null {
     if (selected) return topicQuery(selected.id);
     if (listsTopics) return null;
@@ -161,6 +162,7 @@ export function TopicTreemapView({
   }, [firstTraceId, firstTraceTopicId, openPeek]);
   function openTopic(topicId: string, surface: "tile" | "row") {
     if (topicId === selected?.id && firstTraceTopicId === topicId) {
+      awaitedStep.current = null;
       if (firstTraceId) openPeek?.(firstTraceId);
       return;
     }
