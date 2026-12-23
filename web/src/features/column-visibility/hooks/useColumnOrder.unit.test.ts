@@ -38,7 +38,8 @@ describe("useColumnOrder", () => {
       // The hooks' own signatures, and tests that pass keys on purpose.
       (file) =>
         !file.startsWith("features/column-visibility/") &&
-        !file.includes(".clienttest."),
+        !file.includes(".clienttest.") &&
+        !file.includes(".unit.test."),
     );
 
     for (const file of files) {

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment node
 
 import { collapsedForSearch } from "./collapsedForSearch";
 import type { LayoutNode } from "../types";

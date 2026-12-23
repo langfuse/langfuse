@@ -313,7 +313,10 @@ describe("prepareTimeAxis", () => {
       const axis = prepareTimeAxis(values, 6);
       expect(axis.mode).toBe("date");
       expect(axis.formatTick(values[0])).toBe("Jun 27");
-      expect(axis.formatTooltip(values[0])).toMatch(/^Jun 27, 2026, 8:00\sPM$/);
+      // Intl joins the date and time with ", " or " at " depending on the runtime.
+      expect(axis.formatTooltip(values[0])).toMatch(
+        /^Jun 27, 2026(?:,| at) 8:00\sPM$/,
+      );
     });
 
     it("utcLabels keeps hourly buckets on the UTC day and hour", () => {
@@ -323,7 +326,9 @@ describe("prepareTimeAxis", () => {
       );
       const axis = prepareTimeAxis(values, 6, { utcLabels: true });
       expect(axis.formatTick(values[0])).toBe("Jun 28");
-      expect(axis.formatTooltip(values[0])).toMatch(/^Jun 28, 2026, 3:00\sAM$/);
+      expect(axis.formatTooltip(values[0])).toMatch(
+        /^Jun 28, 2026(?:,| at) 3:00\sAM$/,
+      );
     });
 
     it("intraday time ticks stay in local time", () => {
