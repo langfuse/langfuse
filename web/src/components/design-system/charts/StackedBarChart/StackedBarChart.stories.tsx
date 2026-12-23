@@ -329,3 +329,63 @@ export const NarrowTemporalTicks = meta.story({
     await expect(labels.length).toBeLessThanOrEqual(5);
   },
 });
+
+export const HourlyBarsUnderDates = meta.story({
+  name: "(Test) Hourly bars under dates",
+  args: {
+    // Hourly bars that start late on the first day and end early on the last.
+    data: Array.from({ length: 54 }, (_, index) => {
+      const hour = 20 + index;
+      const day = 12 + Math.floor(hour / 24);
+      return {
+        key: `2026-12-${day}T${String(hour % 24).padStart(2, "0")}`,
+        values: { api: (index % 7) + 1 },
+      };
+    }),
+    tickFormatter: (key) => `Dec ${key.slice(8, 10)}`,
+  },
+  decorators: [
+    (Story) => (
+      <div className="h-40 w-[640px]">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const labels = Array.from(
+      canvasElement.querySelectorAll("[data-x-axis-label]"),
+      (label) => label.textContent,
+    );
+    // The four bars of Dec 12 leave no room for its label next to Dec 13's.
+    // Dec 15 has two bars at the right edge, so its label sits on the last.
+    await expect(labels).toEqual(["Dec 13", "Dec 14", "Dec 15"]);
+  },
+});
+
+export const HourlyBarsUnderWholeDays = meta.story({
+  name: "(Test) Hourly bars under whole days, narrow",
+  args: {
+    // Three whole days of hourly bars.
+    data: Array.from({ length: 72 }, (_, index) => ({
+      key: `2026-12-${12 + Math.floor(index / 24)}T${String(index % 24).padStart(2, "0")}`,
+      values: { api: (index % 7) + 1 },
+    })),
+    tickFormatter: (key) => `Dec ${key.slice(8, 10)}`,
+  },
+  decorators: [
+    (Story) => (
+      <div className="h-40 w-[180px]">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const labels = Array.from(
+      canvasElement.querySelectorAll("[data-x-axis-label]"),
+      (label) => label.textContent,
+    );
+    // Dec 12 is a whole day, so it keeps its label and Dec 13's gives way.
+    await expect(labels[0]).toBe("Dec 12");
+    await expect(labels).not.toContain("Dec 13");
+  },
+});

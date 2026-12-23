@@ -589,6 +589,13 @@ function MultiSeriesBarChart({
                 );
                 const activeIndex = hoveredIndex ?? syncedIndex;
                 let previousTickRight = -Infinity;
+                let previousLabel: string | undefined;
+                // Where the current label's run of bars starts, and the run
+                // the last tick stands for.
+                let runStart = 0;
+                let labelledRunStart: number | undefined;
+                // Bars that share the first label.
+                let firstRunLength: number | undefined;
                 const xTicks: {
                   key: string;
                   x: number;
@@ -598,6 +605,9 @@ function MultiSeriesBarChart({
                 }[] = [];
                 data.forEach((datum, index) => {
                   const label = tickFormatter(datum.key);
+                  const repeatsLabel = label === previousLabel;
+                  previousLabel = label;
+                  if (!repeatsLabel) runStart = index;
                   const center = (x(index) ?? plot.left) + x.bandwidth() / 2;
                   if (layout === "grouped") {
                     const maxWidth = Math.max(0, x.bandwidth() - 16);
@@ -633,6 +643,15 @@ function MultiSeriesBarChart({
                     }
                     return;
                   }
+                  // Bars finer than their label, such as hours under a date,
+                  // are labelled once, where the label changes. A last run
+                  // whose start had no room is labelled at the last bar.
+                  const lastRunNeedsLabel =
+                    index === data.length - 1 && labelledRunStart !== runStart;
+                  if (repeatsLabel && !lastRunNeedsLabel) return;
+                  if (index > 0 && firstRunLength === undefined) {
+                    firstRunLength = index;
+                  }
                   if (index === data.length - 1) {
                     const right = Math.min(width - 8, center + labelWidth / 2);
                     const left = right - labelWidth;
@@ -654,13 +673,28 @@ function MultiSeriesBarChart({
                     return;
                   }
                   const left = center - labelWidth / 2;
-                  if (
-                    left < previousTickRight + 16 ||
-                    center + labelWidth / 2 > width - 8
-                  ) {
-                    return;
+                  if (center + labelWidth / 2 > width - 8) return;
+                  if (left < previousTickRight + 16) {
+                    // A first label that stands for a cut-off run, one shorter
+                    // than the run after it, gives way to that run's label
+                    // when the two would crowd.
+                    let runEnd = index + 1;
+                    while (
+                      runEnd < data.length &&
+                      tickFormatter(data[runEnd]?.key ?? "") === label
+                    ) {
+                      runEnd += 1;
+                    }
+                    const crowdsCutOffFirst =
+                      xTicks.length === 1 &&
+                      xTicks[0]?.key === data[0]?.key &&
+                      index === firstRunLength &&
+                      firstRunLength < runEnd - index;
+                    if (!crowdsCutOffFirst) return;
+                    xTicks.pop();
                   }
                   previousTickRight = center + labelWidth / 2;
+                  labelledRunStart = runStart;
                   xTicks.push({ key: datum.key, x: center, label });
                 });
                 if (!hideXAxisLabels && xTicks.length === 0) {

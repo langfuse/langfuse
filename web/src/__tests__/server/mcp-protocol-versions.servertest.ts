@@ -76,6 +76,7 @@ describe("MCP protocol versions", () => {
         expect(client.getNegotiatedProtocolVersion()).toBe(version);
         expect(client.getServerCapabilities()?.extensions).toEqual({
           "io.modelcontextprotocol/skills": { directoryRead: true },
+          "io.modelcontextprotocol/tasks": {},
           "io.modelcontextprotocol/ui": {},
         });
 

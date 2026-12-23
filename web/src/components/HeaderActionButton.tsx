@@ -73,7 +73,7 @@ export const HeaderActionButton = React.forwardRef<
       ) : null}
     </Button>
   );
-  if (showLabel && !tooltip) return button;
+  if (showLabel && !tooltip && shortcut === undefined) return button;
   const shortcutKeys = shortcutKeyList(shortcut);
   return (
     <Tooltip
