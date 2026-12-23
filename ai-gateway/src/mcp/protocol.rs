@@ -194,13 +194,30 @@ struct McpParamsHead<'a> {
     completion_ref: Option<&'a RawValue>,
     protocol_version: Option<Value>,
     meta: Option<Map<String, Value>>,
+    is_task: bool,
 }
 
 impl<'a> McpParamsHead<'a> {
     fn parse(raw: &'a RawValue) -> serde_json::Result<Self> {
-        let [name, uri, completion_ref, protocol_version, meta] = read_protocol_fields(
+        let [
+            name,
+            uri,
+            completion_ref,
+            protocol_version,
+            meta,
+            _arguments,
+            task,
+        ] = read_protocol_fields(
             raw.get().as_bytes(),
-            ["name", "uri", "ref", "protocolVersion", "_meta"],
+            [
+                "name",
+                "uri",
+                "ref",
+                "protocolVersion",
+                "_meta",
+                "arguments",
+                "task",
+            ],
         )?;
         let meta = parse_field::<&RawValue>(meta)?;
         if let Some(meta) = meta {
@@ -215,6 +232,7 @@ impl<'a> McpParamsHead<'a> {
             completion_ref: parse_field(completion_ref)?,
             protocol_version: parse_field(protocol_version)?,
             meta: parse_field(meta)?,
+            is_task: parse_field::<IgnoredAny>(task)?.is_some(),
         })
     }
 }
@@ -225,6 +243,8 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) is_client_response: bool,
     pub(crate) target_name: Option<String>,
     completion_ref_type: Option<String>,
+    /// The client asked for the result as a task to fetch later.
+    pub(crate) is_task: bool,
     pub(crate) era: McpProtocolEra,
     pub(crate) protocol_version: Option<&'static str>,
     pub(crate) session_id: Option<String>,
@@ -246,6 +266,12 @@ impl ParsedMcpRequest {
             "prompts/get" | "resources/read" => Some(McpObservationKind::Span),
             _ => None,
         }
+    }
+
+    pub(crate) fn tool_name(&self) -> Option<&str> {
+        self.target_name
+            .as_deref()
+            .filter(|_| self.method == "tools/call")
     }
 
     pub(crate) fn take_params_for_telemetry(&mut self) -> Option<Box<RawValue>> {
@@ -408,6 +434,8 @@ pub(crate) fn parse_mcp_request(
         ));
     };
 
+    validate_method_name(&method, error_id)?;
+
     if method == "initialize"
         && !matches!(
             envelope.id.as_ref(),
@@ -470,6 +498,7 @@ pub(crate) fn parse_mcp_request(
         is_client_response: false,
         target_name,
         completion_ref_type,
+        is_task: params_head.is_task,
         era,
         protocol_version,
         session_id,
@@ -479,6 +508,24 @@ pub(crate) fn parse_mcp_request(
         client_capabilities_json,
         trace_headers,
     })
+}
+
+/// A server that ignores case or spaces would run these as calls the gateway did not check.
+fn validate_method_name(method: &str, error_id: &Value) -> Result<(), ProtocolRejection> {
+    if !method.bytes().all(|byte| byte.is_ascii_graphic())
+        || super::guardrails::GUARDED_METHODS
+            .iter()
+            .any(|guarded| method != guarded.name && method.eq_ignore_ascii_case(guarded.name))
+    {
+        return Err(ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            error_id,
+            JSONRPC_INVALID_REQUEST,
+            "JSON-RPC \"method\" is not a valid MCP method name",
+            None,
+        ));
+    }
+    Ok(())
 }
 
 fn parse_jsonrpc_envelope(raw_body: &[u8]) -> Result<JsonRpcEnvelope, ProtocolRejection> {
@@ -545,6 +592,7 @@ fn try_parse_legacy_client_response(
         is_client_response: true,
         target_name: None,
         completion_ref_type: None,
+        is_task: false,
         era: McpProtocolEra::Legacy,
         protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
         session_id,
@@ -1021,12 +1069,27 @@ pub(crate) fn is_json_rpc_response_payload(payload: &[u8], expected_id: Option<&
         })
 }
 
+/// Whether the call failed, the error message, and the captured output.
+pub(crate) type ResponseOutcome = (bool, Option<String>, Option<Value>);
+
+const TOOL_ERROR_MESSAGE: &str = "Tool returned isError=true";
+
+fn json_rpc_error_message(code: Option<i64>) -> String {
+    match code {
+        Some(code) => format!("JSON-RPC error ({code})"),
+        None => "JSON-RPC error".to_owned(),
+    }
+}
+
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of
 /// `result`/`error` when `include_content` is true to avoid cloning large payloads.
+/// Returns `None` when `value` does not answer the request with `expected_id`. Errors
+/// count regardless of their id, because servers may not know it when they fail.
 pub(crate) fn extract_response_outcome(
     value: &mut Value,
+    expected_id: Option<&Value>,
     include_content: bool,
-) -> (bool, Option<String>, Option<Value>) {
+) -> Option<ResponseOutcome> {
     if jsonrpc_has_error(value)
         && let Some(error) = value.get_mut("error")
     {
@@ -1036,19 +1099,17 @@ pub(crate) fn extract_response_outcome(
                 .and_then(Value::as_str)
                 .map(|text| text.chars().take(512).collect::<String>())
                 .filter(|text| !text.is_empty())
-                .or_else(|| Some("JSON-RPC error".to_owned()))
+                .or_else(|| Some(json_rpc_error_message(None)))
         } else {
-            let code = error.get("code").and_then(Value::as_i64);
-            Some(match code {
-                Some(code) => format!("JSON-RPC error ({code})"),
-                None => "JSON-RPC error".to_owned(),
-            })
+            Some(json_rpc_error_message(
+                error.get("code").and_then(Value::as_i64),
+            ))
         };
         let output = include_content.then(|| error.take());
-        return (true, message, output);
+        return Some((true, message, output));
     }
 
-    if jsonrpc_has_result(value)
+    if expected_id.is_none_or(|id| value.get("id") == Some(id))
         && let Some(result) = value.get_mut("result")
     {
         let is_tool_error = result
@@ -1057,10 +1118,9 @@ pub(crate) fn extract_response_outcome(
             .unwrap_or(false);
         let error_message = if is_tool_error {
             if include_content {
-                extract_tool_error_text(result)
-                    .or_else(|| Some("Tool returned isError=true".to_owned()))
+                extract_tool_error_text(result).or_else(|| Some(TOOL_ERROR_MESSAGE.to_owned()))
             } else {
-                Some("Tool returned isError=true".to_owned())
+                Some(TOOL_ERROR_MESSAGE.to_owned())
             }
         } else {
             None
@@ -1071,10 +1131,42 @@ pub(crate) fn extract_response_outcome(
             }
             result.take()
         });
-        return (is_tool_error, error_message, output);
+        return Some((is_tool_error, error_message, output));
     }
 
-    (false, None, None)
+    None
+}
+
+/// Like `extract_response_outcome`, without output, for answers that clients accept but
+/// `Value` rejects, such as lone surrogates in strings.
+pub(crate) fn probe_response_outcome(
+    payload: &[u8],
+    expected_id: Option<&Value>,
+) -> Option<ResponseOutcome> {
+    #[derive(Deserialize)]
+    struct ErrorProbe {
+        code: i64,
+    }
+    #[derive(Deserialize)]
+    struct ResultProbe {
+        #[serde(rename = "isError")]
+        is_error: bool,
+    }
+
+    let probe: RawRpcProbe<'_> = serde_json::from_slice(payload).ok()?;
+    if let Some(error) = probe.error {
+        let code = serde_json::from_str::<ErrorProbe>(error.get())
+            .ok()
+            .map(|error| error.code);
+        return Some((true, Some(json_rpc_error_message(code)), None));
+    }
+    let result = probe
+        .result
+        .filter(|_| expected_id.is_none_or(|id| probe.id.as_ref() == Some(id)))?;
+    let is_tool_error =
+        serde_json::from_str::<ResultProbe>(result.get()).is_ok_and(|result| result.is_error);
+    let error_message = is_tool_error.then(|| TOOL_ERROR_MESSAGE.to_owned());
+    Some((is_tool_error, error_message, None))
 }
 
 pub(crate) fn jsonrpc_result(id: &Value, result: &Value) -> Value {
@@ -1320,6 +1412,11 @@ mod tests {
             br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{}},"param\u017f":{"name":"delete_issue","arguments":{}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/resource","Type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/resource","name":"p"},"Ref":{"type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{},"Arguments":{"a":"b"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"Tools/Call","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"Tasks/Get","params":{"taskId":"t1"}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call ","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tool\u017f/call","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a","URI":"file:///b"}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a","ur\u0131":"file:///b"}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"},"_Meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}"#.as_slice(),

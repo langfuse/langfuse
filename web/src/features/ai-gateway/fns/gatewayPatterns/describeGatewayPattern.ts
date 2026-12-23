@@ -1,31 +1,24 @@
 import { GATEWAY_VIRTUAL_MODEL_PREFIX } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import {
+  describeGatewayWordMatch,
+  type GatewayPatternNouns,
+} from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayWordMatch";
 
 /** Describes a gateway glob/exclude pattern in plain English (e.g. "Exclude tools matching delete_* from any server"). */
 export function describeGatewayPattern(
   pattern: string,
-  options: {
-    itemPlural: string;
-    sourceSingular: string;
-    supportVirtualModels?: boolean;
-  },
+  nouns: GatewayPatternNouns,
 ): string {
   const isExclude = pattern.startsWith("-");
   const verb = isExclude ? "Exclude" : "Include";
   const term = isExclude ? pattern.slice(1).trim() : pattern;
-  return `${verb} ${describeTerm(term, options)}`;
+  return `${verb} ${describeTerm(term, nouns)}`;
 }
 
-function describeTerm(
-  term: string,
-  options: {
-    itemPlural: string;
-    sourceSingular: string;
-    supportVirtualModels?: boolean;
-  },
-): string {
-  const { itemPlural, sourceSingular } = options;
+function describeTerm(term: string, nouns: GatewayPatternNouns): string {
+  const { itemPlural, sourceSingular } = nouns;
   if (term === "*") return `all ${itemPlural}`;
-  if (options.supportVirtualModels) {
+  if (nouns.supportVirtualModels) {
     const lowerTerm = term.toLowerCase();
     if (lowerTerm === `${GATEWAY_VIRTUAL_MODEL_PREFIX}*`) {
       return "all virtual models";
@@ -36,9 +29,11 @@ function describeTerm(
         : `virtual model ${term}`;
     }
   }
+  const wordMatch = describeGatewayWordMatch(term, nouns);
+  if (wordMatch !== null) return `${itemPlural} whose ${wordMatch}`;
   const separator = term.indexOf(":");
   if (separator === -1) {
-    return term.startsWith("*")
+    return term.startsWith("*") || nouns.matchItemNameOnly
       ? `${itemPlural} matching ${term} from any ${sourceSingular}`
       : `${itemPlural} whose ${sourceSingular}:name slug matches ${term}`;
   }

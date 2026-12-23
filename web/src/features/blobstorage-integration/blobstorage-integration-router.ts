@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -16,6 +15,7 @@ import {
   validateRoleAuth,
 } from "@/src/features/blobstorage-integration/validation";
 import {
+  deleteBlobStorageIntegration,
   upsertBlobStorageIntegration,
   withProjectExportSource,
 } from "@/src/features/blobstorage-integration/service";
@@ -25,10 +25,10 @@ import {
   toBlobStorageConfigResponse,
   recordRunNowFailure,
   recordValidationFailure,
+  toFormStorageData,
   withDecryptedSecret,
 } from "@/src/features/blobstorage-integration/routerOutcomes";
 import { resolveExportSource } from "@/src/features/analytics-integrations/server/exportSource";
-import { toBlobStorageIntegrationAuditSnapshot } from "@/src/features/analytics-integrations/server/auditSnapshot";
 import { TRPCError } from "@trpc/server";
 import { type Session } from "next-auth";
 import { env } from "@/src/env.mjs";
@@ -37,8 +37,11 @@ import {
   BlobStorageIntegrationProcessingQueue,
   QueueJobs,
 } from "@langfuse/shared/src/server";
-import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
-import { canSessionUseStorageRoleAuth } from "@/src/ee/features/storage-role-auth/server/storageRoleAuthEntitlement";
+import {
+  canPlanUseStorageRoleAuth,
+  getSessionPlanForProject,
+  getStorageRoleAuthAvailability,
+} from "@/src/ee/features/storage-role-auth/server/storageRoleAuthEntitlement";
 import { randomUUID } from "crypto";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
@@ -46,6 +49,7 @@ import {
   BlobStorageIntegrationFileType,
   ForbiddenError,
   InvalidRequestError,
+  LangfuseNotFoundError,
 } from "@langfuse/shared";
 
 // Reading and deleting stay open without the entitlement, so an organization
@@ -90,21 +94,15 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
             projectId: input.projectId,
           },
         });
-        const config = row ? toBlobStorageConfigResponse(row) : null;
-
-        const deploymentRoleArn = getCrossAccountRoleArn();
-        const planIncludesRoleAuth = canSessionUseStorageRoleAuth({
-          sessionUser: ctx.session.user,
-          projectId: input.projectId,
-        });
         return {
-          config,
+          config: row ? toBlobStorageConfigResponse(row) : null,
           writeMode: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
-          // Null when this deployment or the plan does not offer IAM role auth.
-          crossAccountRoleArn: planIncludesRoleAuth ? deploymentRoleArn : null,
-          // The deployment offers IAM role auth, but the plan does not.
-          roleAuthRequiresUpgrade:
-            deploymentRoleArn !== null && !planIncludesRoleAuth,
+          ...getStorageRoleAuthAvailability(
+            getSessionPlanForProject({
+              sessionUser: ctx.session.user,
+              projectId: input.projectId,
+            }),
+          ),
         };
       } catch (e) {
         logger.error(`Failed to get blob storage integration`, e);
@@ -172,39 +170,26 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
 
         const { projectId, ...rest } = input;
 
-        return await upsertBlobStorageIntegration({
+        const saved = await upsertBlobStorageIntegration({
           prisma: ctx.prisma,
-          projectId,
-          createExportSource,
-          canUseRoleAuth: canSessionUseStorageRoleAuth({
-            sessionUser: ctx.session.user,
-            projectId,
-          }),
+          owner: { scope: "PROJECT", projectId, createExportSource },
+          canUseRoleAuth: canPlanUseStorageRoleAuth(
+            getSessionPlanForProject({
+              sessionUser: ctx.session.user,
+              projectId,
+            }),
+          ),
           audit: {
             actor: { session: ctx.session },
             request: getAuditRequestContext(ctx.headers),
           },
           data: {
-            type: rest.type,
-            bucketName: rest.bucketName,
-            endpoint: rest.endpoint || null,
-            region: rest.region,
-            authType: rest.authType,
-            accessKeyId: rest.accessKeyId ?? null,
-            secretAccessKey: rest.secretAccessKey ?? null,
-            roleArn: rest.roleArn ?? null,
-            prefix: rest.prefix ?? "",
-            exportFrequency: rest.exportFrequency,
-            enabled: rest.enabled,
-            forcePathStyle: rest.forcePathStyle,
-            fileType: rest.fileType,
-            exportMode: rest.exportMode,
-            exportStartDate: rest.exportStartDate ?? null,
+            ...toFormStorageData(rest),
             exportSource: rest.exportSource,
             exportFieldGroups: rest.exportFieldGroups,
-            compressed: rest.compressed,
           },
         });
+        return toBlobStorageConfigResponse(saved);
       } catch (e) {
         if (e instanceof TRPCError) {
           throw e;
@@ -234,26 +219,21 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           projectId: input.projectId,
           requireEntitlement: false,
         });
-        await ctx.prisma.$transaction(async (tx) => {
-          const deleted = await tx.blobStorageIntegration.delete({
-            where: {
-              projectId: input.projectId,
-            },
-          });
-          await auditLog(
-            {
-              session: ctx.session,
-              action: "delete",
-              resourceType: "blobStorageIntegration",
-              resourceId: input.projectId,
-              before: toBlobStorageIntegrationAuditSnapshot(deleted),
-              request: getAuditRequestContext(ctx.headers),
-            },
-            tx,
-          );
+        const deleted = await deleteBlobStorageIntegration({
+          prisma: ctx.prisma,
+          owner: { scope: "PROJECT", projectId: input.projectId },
+          audit: {
+            actor: { session: ctx.session },
+            request: getAuditRequestContext(ctx.headers),
+          },
         });
+        if (!deleted) {
+          throw new LangfuseNotFoundError(
+            "Blob storage integration not found for this project",
+          );
+        }
       } catch (e) {
-        if (e instanceof TRPCError) {
+        if (e instanceof TRPCError || e instanceof LangfuseNotFoundError) {
           throw e;
         }
         logger.error(`Failed to delete blob storage integration`, e);

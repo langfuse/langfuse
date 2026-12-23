@@ -10,8 +10,10 @@ import {
   initialTopicSetupDraft,
   isRecommendedTopicModel,
   pickRecommendedTopicModel,
+  resolveTopicModels,
   setupWaitMinutes,
   topicConnectionCaption,
+  topicLiveMapLimits,
   topicProviderGroups,
 } from "./topic-setup-flow";
 
@@ -223,6 +225,28 @@ it("keeps every selected custom facet in setup even for an over-limit map", () =
     custom.map(({ name }) => name),
   );
   expect(canLeaveTopicQuestions({ ...draft, canWrite: true })).toBe(true);
+});
+
+it("uses the effective organization models instead of resolving the draft against project connections", () => {
+  const stored = {
+    managedByOrganization: true,
+    summary: { provider: "org", model: "summary" },
+    embedding: { provider: "org", model: "embedding" },
+    embeddingDimensions: 1024,
+    clustering: { provider: "org", model: "clustering" },
+  };
+  const draft = { summary: null, embedding: null, clustering: null };
+  expect(resolveTopicModels(stored, draft, [])).toEqual({
+    summary: stored.summary,
+    embedding: stored.embedding,
+    clustering: stored.clustering,
+  });
+});
+
+it("caps live map sampling without changing lower rates", () => {
+  const policy = { maxSamplingRate: 0.29 };
+  expect(topicLiveMapLimits(policy, 100).samplePercent).toBe(29);
+  expect(topicLiveMapLimits(policy, 10).samplePercent).toBe(10);
 });
 
 it("requires one question and all three models before the first step can save", () => {

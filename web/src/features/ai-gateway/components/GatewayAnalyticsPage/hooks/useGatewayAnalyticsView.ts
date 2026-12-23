@@ -3,11 +3,12 @@ import {
   resolveGatewayAnalyticsView,
 } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/fns/resolveGatewayAnalyticsView";
 import { useGatewayAnalyticsLabels } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsLabels";
+import { useGatewayOverviewMcpServersQuery } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayOverviewMcpServersQuery";
 import { useHasGatewayUsageHistory } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useHasGatewayUsageHistory";
 import { GATEWAY_OVERVIEW_TABS } from "@/src/features/ai-gateway/constants/gatewayOverviewTabs";
 import { useGatewayOverviewTab } from "@/src/features/ai-gateway/hooks/useGatewayOverviewTab";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
-import { api } from "@/src/utils/api";
+import { useHasGatewayConnections } from "@/src/features/ai-gateway/hooks/useHasGatewayConnections";
 
 /** What the Overview analytics show: a notice, an empty state, or the dashboard. */
 export function useGatewayAnalyticsView(
@@ -21,21 +22,16 @@ export function useGatewayAnalyticsView(
     useGatewayAnalyticsLabels(organizationId);
   const canQueryAnalytics =
     isIngestionConfigured === true && isRecording !== false;
-  const mcpServersQuery = api.aiGateway.mcp.list.useQuery(
-    { orgId: organizationId, page: 0, limit: 1 },
-    {
-      enabled: isMcpTab && canQueryAnalytics,
-      meta: { silentAllErrors: true },
-    },
-  );
-  const hasMcpServers = getHasMcpServers(isMcpTab, mcpServersQuery);
-  const needsUsageCheck = isMcpTab
-    ? hasMcpServers === false || hasGatewayKeys === false
-    : hasGatewayKeys === false;
+  const mcpServersQuery = useGatewayOverviewMcpServersQuery(organizationId);
+  const hasConnections = useHasGatewayConnections(organizationId);
+  const hasUpstream = isMcpTab
+    ? getHasMcpServers(mcpServersQuery)
+    : hasConnections;
   const hasUsageHistory = useHasGatewayUsageHistory({
     organizationId,
     tab: activeTab,
-    enabled: canQueryAnalytics && needsUsageCheck,
+    enabled:
+      canQueryAnalytics && (hasUpstream === false || hasGatewayKeys === false),
   });
 
   return resolveGatewayAnalyticsView({
@@ -44,20 +40,16 @@ export function useGatewayAnalyticsView(
     isRecording,
     isSetupStatusPending,
     isLabelsPending,
+    hasUpstream,
     hasGatewayKeys,
-    hasMcpServers,
     hasUsageHistory,
   });
 }
 
-function getHasMcpServers(
-  isMcpTab: boolean,
-  query: {
-    isError: boolean;
-    data: { organizationCount: number } | undefined;
-  },
-) {
-  if (!isMcpTab) return undefined;
+function getHasMcpServers(query: {
+  isError: boolean;
+  data: { organizationCount: number } | undefined;
+}) {
   if (query.isError) return true;
   if (!query.data) return undefined;
   return query.data.organizationCount > 0;

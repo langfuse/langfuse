@@ -277,7 +277,19 @@ export function topicRuleFilterError(
   return issues[0]?.message ?? null;
 }
 
-/** Saved with a one-off clustering run; the cohort resolves from it at fit time. */
+export const organizationTopicsSettingsSchema = z.object({
+  models: topicsModelSettingsSchema
+    .refine(
+      (models) => TOPICS_MODEL_SLOTS.every((slot) => models[slot] !== null),
+      "Choose all three organization models.",
+    )
+    .nullable(),
+  maxSamplingRate: z.number().min(0.01).max(1).multipleOf(0.01).nullable(),
+});
+export type OrganizationTopicsSettings = z.infer<
+  typeof organizationTopicsSettingsSchema
+>;
+
 /** Most traces a snapshot summarizes before it groups. */
 export const TOPICS_SNAPSHOT_SUMMARIZE_MAX_TRACES = 1_000;
 export const topicSnapshotSummarizeSchema = z.object({
@@ -287,6 +299,7 @@ export const topicSnapshotSummarizeSchema = z.object({
 export type TopicSnapshotSummarize = z.infer<
   typeof topicSnapshotSummarizeSchema
 >;
+/** Saved with a one-off clustering run; the cohort resolves from it at fit time. */
 export const topicAnalysisConfigSchema = z.object({
   label: z.string().trim().min(1).max(100),
   filter: topicRuleConfigSchema.shape.filter,

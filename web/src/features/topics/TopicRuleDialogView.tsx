@@ -26,6 +26,7 @@ export function TopicRuleDialogView({
   onPausedChange,
   topicsOff,
   samplingPercent,
+  maxSamplePercent,
   onSamplingPercentChange,
   dailyTraces,
   costEstimateField,
@@ -77,6 +78,7 @@ export function TopicRuleDialogView({
           >
             <TopicSliceFields.Sampling
               value={samplingPercent}
+              maxPercent={maxSamplePercent}
               onChange={onSamplingPercentChange}
               dailyTraces={dailyTraces}
               tooltip="Share of new matching traces this map analyzes."
@@ -111,6 +113,7 @@ type TopicRuleDialogViewProps = {
   /** Project-wide Topics processing is off, so live updates are locked. */
   topicsOff: boolean;
   samplingPercent: number;
+  maxSamplePercent?: number;
   onSamplingPercentChange: (percent: number) => void;
   /** Matching traces per day over the last week; null while unknown. */
   dailyTraces: number | null;
