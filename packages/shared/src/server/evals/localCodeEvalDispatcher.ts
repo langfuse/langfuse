@@ -65,8 +65,18 @@ if (typeof evaluate !== "function") {
         { timeout: this.timeoutMs },
       );
     } catch (error) {
+      const message = formatError(error);
+      // A vm timeout here means preparation did not finish, same as evaluate().
+      if (message.includes(SCRIPT_TIMEOUT_MESSAGE)) {
+        throw new CodeEvalDispatcherError(message, {
+          code: CodeEvalDispatcherErrorCodes.TIMEOUT,
+          cause: error,
+          retryable: false,
+        });
+      }
+
       throw new CodeEvalDispatcherError(
-        `Failed to prepare evaluator source: ${formatError(error)}`,
+        `Failed to prepare evaluator source: ${message}`,
         { code: CodeEvalDispatcherErrorCodes.INVALID_SOURCE, cause: error },
       );
     }

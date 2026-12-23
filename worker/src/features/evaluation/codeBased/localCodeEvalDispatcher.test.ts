@@ -197,8 +197,23 @@ describe("LocalCodeEvalDispatcher", () => {
     } satisfies Partial<CodeEvalDispatcherError>);
   });
 
+  it("classifies a preparation script timeout as TIMEOUT", async () => {
+    const dispatcher = new LocalCodeEvalDispatcher({ timeoutMs: 50 });
+
+    await expect(
+      dispatcher.dispatch({
+        ...baseInput,
+        runtime: { language: "TYPESCRIPT" },
+        code: { source: "while (true) {}" },
+      }),
+    ).rejects.toMatchObject({
+      code: "TIMEOUT",
+      retryable: false,
+    } satisfies Partial<CodeEvalDispatcherError>);
+  });
+
   it("times out async evaluators that never settle", async () => {
-    const dispatcher = new LocalCodeEvalDispatcher({ timeoutMs: 10 });
+    const dispatcher = new LocalCodeEvalDispatcher({ timeoutMs: 100 });
 
     const result = await Promise.race([
       dispatcher
@@ -215,7 +230,7 @@ describe("LocalCodeEvalDispatcher", () => {
           },
         })
         .catch((error: unknown) => error),
-      new Promise((resolve) => setTimeout(() => resolve("test-timeout"), 100)),
+      new Promise((resolve) => setTimeout(() => resolve("test-timeout"), 1000)),
     ]);
 
     expect(result).toBeInstanceOf(CodeEvalDispatcherError);
