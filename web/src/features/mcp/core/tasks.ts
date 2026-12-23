@@ -176,24 +176,23 @@ class McpTaskKindStore implements TaskStore {
   private resolve(taskId: string) {
     const separator = taskId.indexOf("_");
     const kind = this.kinds.find((k) => k.name === taskId.slice(0, separator));
-    const decoded = kind
-      ? decodeTaskPayload(taskId.slice(separator + 1))
-      : undefined;
-    if (
-      !kind ||
-      !decoded ||
-      (this.context.projectId !== undefined &&
-        this.context.projectId !== decoded.projectId) ||
-      !authorizeProject(this.context.auth, kind.action, decoded.projectId)
-        .success
-    ) {
+    if (!kind) return undefined;
+
+    const decoded = decodeTaskPayload(taskId.slice(separator + 1));
+    if (!decoded) return undefined;
+    const { projectId, ref } = decoded;
+
+    // A key bound to a project reads only that project's tasks; a key bound
+    // to no project reads any project it may act in.
+    const boundProjectId = this.context.projectId;
+    if (boundProjectId !== undefined && boundProjectId !== projectId) {
       return undefined;
     }
-    const context: AuthorizedServerContext = {
-      ...this.context,
-      projectId: decoded.projectId,
-    };
-    return { kind, context, ref: decoded.ref };
+    if (!authorizeProject(this.context.auth, kind.action, projectId).success) {
+      return undefined;
+    }
+
+    return { kind, ref, context: { ...this.context, projectId } };
   }
 }
 
