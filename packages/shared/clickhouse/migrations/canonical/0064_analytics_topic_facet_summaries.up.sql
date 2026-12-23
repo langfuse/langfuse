@@ -1,7 +1,7 @@
 -- The export cursor is processing time. Filtering on the source unit's partition
 -- would miss summaries of older traces and sessions. Build the index on existing
 -- parts in the background so the first incremental reads can skip history too.
-ALTER TABLE topic_facet_summaries {CLICKHOUSE_CLUSTER_CLAUSE} ADD INDEX IF NOT EXISTS idx_created_at created_at TYPE minmax GRANULARITY 1 SETTINGS alter_sync = 2;
+ALTER TABLE topic_facet_summaries {CLICKHOUSE_CLUSTER_CLAUSE} ADD INDEX IF NOT EXISTS idx_created_at created_at TYPE minmax GRANULARITY 1 SETTINGS alter_sync = {CLICKHOUSE_REPLICA_SYNC};
 ALTER TABLE topic_facet_summaries {CLICKHOUSE_CLUSTER_CLAUSE} MATERIALIZE INDEX IF EXISTS idx_created_at;
 
 -- Count a facet version once per source within each hourly group. Reprocessing
