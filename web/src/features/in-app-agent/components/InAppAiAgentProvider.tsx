@@ -1820,14 +1820,13 @@ function InAppAiAgentProviderInner({
           initialMessages,
         );
 
-        await backgroundSession.decide({
+        return await backgroundSession.decide({
           runId,
           toolCallId: params.approval.approvalRequest.toolCallId,
           approved: params.approved,
           approvalScope: params.approvalScope,
           toolInputs: params.toolInputs,
         });
-        return true;
       } catch (error) {
         if (getTrpcErrorCode(error) === "CONFLICT") {
           // Already answered or replaced, for example in another tab. Load the

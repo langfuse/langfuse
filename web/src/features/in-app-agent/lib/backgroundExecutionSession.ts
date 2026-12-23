@@ -75,7 +75,7 @@ export type BackgroundExecutionSession = {
   hydrateAndAttach(): Promise<void>;
   run(command: BackgroundExecutionRunCommand): Promise<void> | null;
   cancel(): Promise<void>;
-  decide(input: ApprovalDecision): Promise<void>;
+  decide(input: ApprovalDecision): Promise<boolean>;
   detach(): void;
   dispose(): void;
   getSnapshot(): BackgroundExecutionView;
@@ -390,7 +390,20 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
     await this.refreshAttachmentAfterCommand(attachmentGeneration);
   }
 
-  async decide(input: ApprovalDecision): Promise<void> {
+  /**
+   * Answer a waiting approval. Resolves to false, without sending the decision,
+   * when a message from this tab has already replaced the approval.
+   */
+  async decide(input: ApprovalDecision): Promise<boolean> {
+    if (
+      this.view.messages.some(
+        (message) =>
+          message.role === "tool" && message.toolCallId === input.toolCallId,
+      )
+    ) {
+      return false;
+    }
+
     const attachmentGeneration = this.attachGeneration;
     this.setApprovalStatus(input.toolCallId, "submitting");
     try {
@@ -401,6 +414,7 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
     }
     this.resolveApproval(input.toolCallId);
     await this.refreshAttachmentAfterCommand(attachmentGeneration);
+    return true;
   }
 
   detach(): void {

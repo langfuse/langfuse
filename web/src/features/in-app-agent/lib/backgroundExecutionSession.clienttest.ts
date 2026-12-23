@@ -465,7 +465,7 @@ describe("BackgroundExecutionSessionController", () => {
         toolCallId: "tool-call-1",
         approved: true,
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(true);
 
     expect(session.getSnapshot()).toMatchObject({
       pendingToolApprovals: [],
@@ -545,6 +545,7 @@ describe("BackgroundExecutionSessionController", () => {
       ],
     };
     let refuseMessage: (error: Error) => void = () => undefined;
+    const decideApproval = vi.fn();
     const session = new BackgroundExecutionSessionController({
       agent: {
         ...createAgent(),
@@ -557,7 +558,7 @@ describe("BackgroundExecutionSessionController", () => {
       },
       hydrate: vi.fn().mockResolvedValue(parkedView),
       cancelRun: vi.fn(),
-      decideApproval: vi.fn(),
+      decideApproval,
       initialView: parkedView,
     });
 
@@ -572,6 +573,16 @@ describe("BackgroundExecutionSessionController", () => {
         { role: "user", content: "do this instead" },
       ],
     });
+
+    await expect(
+      session.decide({
+        runId: "run-1",
+        toolCallId: "tool-call-1",
+        approved: true,
+        approvalScope: "once",
+      }),
+    ).resolves.toBe(false);
+    expect(decideApproval).not.toHaveBeenCalled();
 
     const conflict = new Error("Halo is already responding");
     refuseMessage(conflict);
