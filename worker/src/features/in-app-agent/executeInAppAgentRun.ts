@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { hasProjectAccessByRole, type Role } from "@langfuse/shared";
+import { type Role } from "@langfuse/shared";
 import { EventType } from "@ag-ui/core";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -15,6 +15,8 @@ import {
 import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { createTemporaryMcpKey } from "./createTemporaryMcpKey";
 import { recordStartedInAppAgentTask } from "./backgroundTasks";
+import { resolveUserProjectAccess } from "./userProjectAccess";
+import { isInAppAgentWorkerSurfaceEnabled } from "./enablement";
 import {
   InAppAgentRunErrorCode,
   InAppAgentRunRequestSchema,
@@ -766,7 +768,12 @@ export async function executeInAppAgentRun(
           toolPolicy,
           runOverride,
           // Automations have no conversation to report a task's outcome to.
-          ...(automation
+          // Only a worker that polls tasks starts them in the background, so
+          // turning the poller off keeps tool calls waiting for their result.
+          ...(automation ||
+          !isInAppAgentWorkerSurfaceEnabled(
+            env.LANGFUSE_IN_APP_AGENT_TASK_POLLER_ENABLED,
+          )
             ? {}
             : {
                 onTaskStarted: (task) =>
@@ -860,52 +867,6 @@ export async function executeInAppAgentRun(
     if (deadlineTimer) clearTimeout(deadlineTimer);
     activeRunAborts.delete(abortController);
   }
-}
-
-async function resolveUserProjectAccess(params: {
-  userId: string;
-  projectId: string;
-  orgId: string;
-  authorizedByAutomation: boolean;
-}): Promise<{
-  projectRole: Role;
-  email: string | null;
-  v4BetaEnabled: boolean;
-} | null> {
-  const user = await prisma.user.findUnique({
-    where: { id: params.userId },
-    select: { id: true, email: true, v4BetaEnabled: true },
-  });
-
-  if (!user) return null;
-
-  const orgMembership = await prisma.organizationMembership.findFirst({
-    where: { userId: params.userId, orgId: params.orgId },
-  });
-
-  if (!orgMembership) return null;
-
-  const projectMembership = await prisma.projectMembership.findFirst({
-    where: {
-      userId: params.userId,
-      projectId: params.projectId,
-      orgMembershipId: orgMembership.id,
-    },
-  });
-
-  const projectRole = projectMembership?.role ?? orgMembership.role;
-
-  if (
-    !params.authorizedByAutomation &&
-    !hasProjectAccessByRole({ role: projectRole, scope: "project:read" })
-  )
-    return null;
-
-  return {
-    projectRole,
-    email: user.email,
-    v4BetaEnabled: user.v4BetaEnabled,
-  };
 }
 
 export async function enqueueQueuedFollowUpRun(

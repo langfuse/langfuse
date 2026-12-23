@@ -88,12 +88,17 @@ export function parseInAppAgentTaskNotification(
   };
 }
 
+// Percent-encoding keeps quotes out of attribute values without an escape list.
 function escapeAttribute(value: string) {
-  return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+  return encodeURIComponent(value);
 }
 
 function unescapeAttribute(value: string) {
-  return value.replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 function escapeRegExp(value: string) {

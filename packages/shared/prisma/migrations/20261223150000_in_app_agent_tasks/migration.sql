@@ -10,6 +10,7 @@ CREATE TABLE "in_app_agent_tasks" (
     "status" TEXT NOT NULL,
     "status_message" TEXT,
     "result" JSONB,
+    "notification_body" TEXT,
     "poll_interval_ms" INTEGER NOT NULL,
     "next_poll_at" TIMESTAMP(3) NOT NULL,
     "expires_at" TIMESTAMP(3) NOT NULL,
@@ -22,7 +23,7 @@ CREATE TABLE "in_app_agent_tasks" (
 );
 
 -- CreateIndex
-CREATE INDEX "in_app_agent_tasks_status_next_poll_at_idx" ON "in_app_agent_tasks"("status", "next_poll_at");
+CREATE INDEX "in_app_agent_tasks_notified_at_next_poll_at_idx" ON "in_app_agent_tasks"("notified_at", "next_poll_at");
 
 -- CreateIndex
 CREATE INDEX "in_app_agent_tasks_project_id_conversation_id_created_at_idx" ON "in_app_agent_tasks"("project_id", "conversation_id", "created_at");

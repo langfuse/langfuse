@@ -75,6 +75,7 @@ const providerMocks = vi.hoisted(() => {
               cancelRequested: boolean;
             } | null;
             displayState?: unknown;
+            backgroundTasks: unknown[];
             pendingToolApprovals: Array<{
               runId: string;
               approvalRequest: {
@@ -435,6 +436,7 @@ describe("in-app agent execution", () => {
         errorCode: null,
         cancelRequested: false,
       },
+      backgroundTasks: [],
       pendingToolApprovals: [],
     } satisfies NonNullable<typeof providerMocks.conversationQuery.data>;
     providerMocks.conversationQuery.data = {
@@ -445,6 +447,7 @@ describe("in-app agent execution", () => {
         errorCode: null,
         cancelRequested: false,
       },
+      backgroundTasks: [],
       pendingToolApprovals: [
         {
           runId: "run-1",
@@ -583,6 +586,7 @@ describe("in-app agent execution", () => {
         errorCode: null,
         cancelRequested: false,
       },
+      backgroundTasks: [],
       pendingToolApprovals: [],
     } satisfies NonNullable<typeof providerMocks.conversationQuery.data>;
     providerMocks.conversationQuery.data = completedSnapshot;
@@ -646,6 +650,7 @@ describe("in-app agent execution", () => {
         errorCode: null,
         cancelRequested: false,
       },
+      backgroundTasks: [],
       pendingToolApprovals: [],
     };
     window.sessionStorage.setItem(
@@ -682,6 +687,7 @@ describe("in-app agent execution", () => {
         errorCode: null,
         cancelRequested: false,
       },
+      backgroundTasks: [],
       pendingToolApprovals: [
         {
           runId: "run-1",
@@ -729,6 +735,7 @@ describe("in-app agent execution", () => {
         errorCode: null,
         cancelRequested: false,
       },
+      backgroundTasks: [],
       pendingToolApprovals: [],
     } satisfies NonNullable<typeof providerMocks.conversationQuery.data>;
     providerMocks.conversationQuery.data = runningSnapshot;
@@ -782,6 +789,7 @@ describe("in-app agent execution", () => {
         errorCode: null,
         cancelRequested: false,
       },
+      backgroundTasks: [],
       pendingToolApprovals: [],
     };
     const cancellingSnapshot = {
@@ -940,6 +948,7 @@ describe("in-app agent execution", () => {
       messages: [],
       eventCursor: -1,
       latestRun: null,
+      backgroundTasks: [],
       pendingToolApprovals: [],
     };
     const cancellingSnapshot = {
@@ -954,6 +963,7 @@ describe("in-app agent execution", () => {
         errorCode: null,
         cancelRequested: true,
       },
+      backgroundTasks: [],
       pendingToolApprovals: [],
     };
     const cancelledSnapshot = {
@@ -1122,6 +1132,7 @@ describe("in-app agent execution", () => {
       messages: [],
       eventCursor: -1,
       latestRun: null,
+      backgroundTasks: [],
       pendingToolApprovals: [],
     };
     providerMocks.startRun.mockResolvedValueOnce({
@@ -1212,6 +1223,7 @@ describe("in-app agent concurrent conversations", () => {
         errorCode: null,
         cancelRequested: false,
       },
+      backgroundTasks: [],
       pendingToolApprovals: [],
     };
     providerMocks.startRun.mockImplementation(
@@ -1262,6 +1274,7 @@ describe("in-app agent concurrent conversations", () => {
       ] as AgUiMessage[],
       eventCursor: 1,
       latestRun: null,
+      backgroundTasks: [],
       pendingToolApprovals: [],
     };
     providerMocks.conversationQuery.data = previousConversation;

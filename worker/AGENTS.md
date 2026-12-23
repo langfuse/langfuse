@@ -105,6 +105,14 @@
   starts independently of batch-retention and assistant enablement, processes
   bounded batches, revokes MCP keys before cascading deletion, and leaves
   unfinished runs to the integrity runner.
+- Background MCP tasks: when a Langfuse MCP tool starts a task, the run gets
+  its handle at once (`runtime/backgroundTasks.ts`) and records it in
+  `in_app_agent_tasks`. `src/features/in-app-agent/backgroundTasks.ts` polls
+  each task with `tasks/get` under a short-lived key for the user who started
+  it, re-checking their project access first. It claims batches with
+  `FOR UPDATE SKIP LOCKED` and a 2-minute lease, isolates failures per task,
+  and expires tasks past their TTL. An ended task keeps its outcome until the
+  conversation is idle, then starts a run that reports it.
 - `src/features/in-app-agent/runtime/` owns Mastra adaptation, agent execution,
   instrumentation, prompt loading, continuation handling, tools, skills, and
   sandbox providers.
@@ -117,6 +125,8 @@
   `QUEUE_CONSUMER_IN_APP_AGENT_RUN_QUEUE_IS_ENABLED=false` and
   `LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_ENABLED=false` opt a split-role
   worker out of the queue consumer (and nested DLQ retry) or integrity runner.
+  `LANGFUSE_IN_APP_AGENT_TASK_POLLER_ENABLED=false` stops a worker polling
+  background tasks, and its Halo turns then wait for task results inline.
   `LANGFUSE_IN_APP_AGENT_DOCS_MCP_URL` sets the docs MCP server (default
   `https://langfuse.com/api/mcp`). Only its read-only tools,
   listed in shared `mcpPolicy.ts`, are auto-approved.

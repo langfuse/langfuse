@@ -407,12 +407,11 @@ export async function startNextQueuedMessageInTransaction(params: {
 }
 
 /**
- * Send a follow-up message to a conversation on behalf of a background task
- * that ended. Behind an unfinished run, or one parked for approval, it waits
- * in the queue like a message the user queued; otherwise it starts a run of
- * its own, which the caller enqueues after the transaction commits.
- *
- * Returns `delivered: false` for a deleted conversation, which gets nothing.
+ * Start a run that reports a background task's outcome to its conversation,
+ * which the caller enqueues after the transaction commits. While a run is
+ * unfinished or parked for approval nothing is started and the caller retries
+ * later; the outcome never waits in the user's queue, which a stopped or
+ * failed turn would leave undrained.
  */
 export async function deliverTaskNotificationInTransaction(params: {
   tx: InAppAgentTx;
@@ -420,7 +419,11 @@ export async function deliverTaskNotificationInTransaction(params: {
   conversationId: string;
   triggeredByUserId: string;
   message: InAppAgentQueuedMessage;
-}): Promise<{ delivered: boolean; startedRunId: string | null }> {
+}): Promise<
+  | { status: "started"; runId: string }
+  | { status: "busy" }
+  | { status: "conversationGone" }
+> {
   const { tx, projectId, conversationId } = params;
   await lockConversation(tx, projectId, conversationId);
 
@@ -429,7 +432,7 @@ export async function deliverTaskNotificationInTransaction(params: {
     select: { deletedAt: true },
   });
   if (!conversation || conversation.deletedAt) {
-    return { delivered: false, startedRunId: null };
+    return { status: "conversationGone" };
   }
 
   recordReconciledOutcomes(
@@ -451,14 +454,7 @@ export async function deliverTaskNotificationInTransaction(params: {
     (latestRun.finishedAt === null ||
       latestRun.status === InAppAgentRunStatus.AWAITING_APPROVAL)
   ) {
-    await appendConversationEventInTransaction({
-      tx,
-      projectId,
-      conversationId,
-      runId: latestRun.id,
-      event: buildInAppAgentQueuedMessageEvent(params.message),
-    });
-    return { delivered: true, startedRunId: null };
+    return { status: "busy" };
   }
 
   const runId = `arun_${randomUUID()}`;
@@ -496,7 +492,7 @@ export async function deliverTaskNotificationInTransaction(params: {
       },
     },
   });
-  return { delivered: true, startedRunId: runId };
+  return { status: "started", runId };
 }
 
 /** Record one approval decision and create its continuation under the lock. */

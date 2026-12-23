@@ -101,6 +101,9 @@ describe("getBackgroundConversationSnapshot", () => {
           args?.orderBy ? [runRow(InAppAgentRunStatus.SUCCEEDED)] : [],
         ),
       },
+      inAppAgentTask: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
       inAppAgentConversation: {
         findFirst: vi.fn().mockResolvedValue(conversation),
       },
@@ -123,12 +126,13 @@ describe("getBackgroundConversationSnapshot", () => {
               Prisma.TransactionIsolationLevel.RepeatableRead ||
             options?.isolationLevel ===
               Prisma.TransactionIsolationLevel.Serializable;
-          const [events, runs] = await Promise.all(queries);
+          const [events, runs, tasks] = await Promise.all(queries);
           return [
             events,
             hasRepeatableSnapshot
               ? [runRow(InAppAgentRunStatus.RUNNING)]
               : runs,
+            tasks,
           ];
         },
       ),

@@ -117,7 +117,7 @@ export async function getBackgroundConversationSnapshot(params: {
         where: {
           projectId: params.projectId,
           conversationId: params.conversationId,
-          status: "working",
+          notifiedAt: null,
         },
         orderBy: { createdAt: "asc" },
         select: {

@@ -6,12 +6,14 @@ import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   AgUiContextSchema,
   buildInAppAgentTaskNotification,
+  IN_APP_AGENT_TASK_STATUSES,
   type AgUiContext,
   type InAppAgentTerminalTaskStatus,
 } from "@langfuse/shared/in-app-agent";
 import { deliverTaskNotificationInTransaction } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import { z } from "zod";
 import { createTemporaryMcpKey } from "./createTemporaryMcpKey";
+import { resolveUserProjectAccess } from "./userProjectAccess";
 import type { StartedMcpTask } from "./runtime/backgroundTasks";
 import {
   IN_APP_AGENT_MCP_USER_AGENT,
@@ -90,6 +92,8 @@ type ClaimedTask = {
   context: unknown;
   pollIntervalMs: number;
   expiresAt: Date;
+  status: string;
+  notificationBody: string | null;
 };
 
 type TaskOutcome =
@@ -100,6 +104,13 @@ type TaskOutcome =
       result: unknown;
       body: string;
     };
+
+const EXPIRED_OUTCOME = {
+  status: "expired",
+  statusMessage: "The task stopped reporting before it finished.",
+  result: null,
+  body: "The task did not finish before it expired. Check the feature it ran in for its state.",
+} as const satisfies Exclude<TaskOutcome, { status: "working" }>;
 
 export class InAppAgentTaskPoller {
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -152,11 +163,42 @@ export class InAppAgentTaskPoller {
     const tasks = await claimDueTasks();
     const groups = new Map<string, ClaimedTask[]>();
     for (const task of tasks) {
+      if (task.status !== "working") {
+        await this.settle([task], () => this.deliverOutcome(task));
+        continue;
+      }
+      if (task.expiresAt.getTime() <= Date.now()) {
+        await this.settle([task], () => this.finishTask(task, EXPIRED_OUTCOME));
+        continue;
+      }
       const key = `${task.projectId}\u0000${task.triggeredByUserId}`;
       groups.set(key, [...(groups.get(key) ?? []), task]);
     }
     for (const group of groups.values()) {
-      await this.pollGroup(group);
+      await this.settle(group, () => this.pollGroup(group));
+    }
+  }
+
+  /**
+   * Runs one unit of polling so that its failure leaves the rest of the batch
+   * polled; its tasks are retried after a backoff instead of the full lease.
+   */
+  private async settle(tasks: ClaimedTask[], poll: () => Promise<void>) {
+    try {
+      await poll();
+    } catch (error) {
+      logger.error("Failed to poll in-app agent tasks", {
+        error,
+        projectId: tasks[0]?.projectId,
+        taskIds: tasks.map((task) => task.id),
+      });
+      await Promise.all(
+        tasks.map((task) => rescheduleAfterFailure(task)),
+      ).catch((rescheduleError: unknown) => {
+        logger.warn("Failed to reschedule in-app agent tasks", {
+          error: rescheduleError,
+        });
+      });
     }
   }
 
@@ -165,50 +207,52 @@ export class InAppAgentTaskPoller {
     if (!first) return;
     const { projectId, triggeredByUserId } = first;
 
-    const project = await prisma.project.findUnique({
-      where: { id: projectId },
-      select: { orgId: true, deletedAt: true },
-    });
-    if (!project || project.deletedAt) {
+    // Keys are minted for the user who started the task, so their access is
+    // checked again on every poll, as a run checks it on every start.
+    const orgId = await userCanStillUseProject(first);
+    if (!orgId) {
+      await Promise.all(tasks.map((task) => abandonTask(task)));
       return;
     }
 
     const key = await prisma.$transaction((tx) =>
       createTemporaryMcpKey(tx, {
-        orgId: project.orgId,
+        orgId,
         projectId,
         userId: triggeredByUserId,
         name: taskApiKeyName,
         expiresAt: new Date(Date.now() + CLAIM_LEASE_MS),
       }),
     );
-    const client = new MCPClient({
-      id: `in-app-agent-task-poll-${randomUUID()}`,
-      servers: {
-        [LANGFUSE_MCP_TOOLSET_NAME]: {
-          url: new URL(this.options.mcpUrl()),
-          requestInit: {
-            headers: {
-              Authorization: `Basic ${Buffer.from(`${key.publicKey}:${key.secretKey}`).toString("base64")}`,
-              "User-Agent": IN_APP_AGENT_MCP_USER_AGENT,
-            },
-          },
-          tasks: true,
-        },
-      },
-    });
-
     try {
-      for (const task of tasks) {
-        await this.pollTask(client, task);
+      const client = new MCPClient({
+        id: `in-app-agent-task-poll-${randomUUID()}`,
+        servers: {
+          [LANGFUSE_MCP_TOOLSET_NAME]: {
+            url: new URL(this.options.mcpUrl()),
+            requestInit: {
+              headers: {
+                Authorization: `Basic ${Buffer.from(`${key.publicKey}:${key.secretKey}`).toString("base64")}`,
+                "User-Agent": IN_APP_AGENT_MCP_USER_AGENT,
+              },
+            },
+            tasks: true,
+          },
+        },
+      });
+      try {
+        for (const task of tasks) {
+          await this.settle([task], () => this.pollTask(client, task));
+        }
+      } finally {
+        await client.disconnect().catch((error: unknown) => {
+          logger.warn("Failed to close in-app agent task poll connection", {
+            error,
+            projectId,
+          });
+        });
       }
     } finally {
-      await client.disconnect().catch((error: unknown) => {
-        logger.warn("Failed to close in-app agent task poll connection", {
-          error,
-          projectId,
-        });
-      });
       await deleteApiKeys(prisma, {
         id: key.id,
         projectId,
@@ -235,15 +279,7 @@ export class InAppAgentTaskPoller {
           projectId: task.projectId,
           taskId: task.id,
         });
-        await prisma.inAppAgentTask.updateMany({
-          where: { projectId: task.projectId, id: task.id, status: "working" },
-          data: {
-            nextPollAt: new Date(
-              Date.now() +
-                Math.min(task.pollIntervalMs * 6, MAX_RETRY_DELAY_MS),
-            ),
-          },
-        });
+        await rescheduleAfterFailure(task);
         return;
       }
       outcome = {
@@ -258,12 +294,7 @@ export class InAppAgentTaskPoller {
       outcome.status === "working" &&
       task.expiresAt.getTime() <= Date.now()
     ) {
-      outcome = {
-        status: "expired",
-        statusMessage: "The task stopped reporting before it finished.",
-        result: null,
-        body: "The task did not finish before it expired. Check the feature it ran in for its state.",
-      };
+      outcome = EXPIRED_OUTCOME;
     }
 
     if (outcome.status === "working") {
@@ -280,31 +311,55 @@ export class InAppAgentTaskPoller {
     await this.finishTask(task, outcome);
   }
 
-  /** Records the outcome and sends it to the conversation, in one transaction. */
+  /** Records the outcome, then sends it to the conversation if it is idle. */
   private async finishTask(
     task: ClaimedTask,
     outcome: Exclude<TaskOutcome, { status: "working" }>,
   ) {
+    const { count } = await prisma.inAppAgentTask.updateMany({
+      where: { projectId: task.projectId, id: task.id, status: "working" },
+      data: {
+        status: outcome.status,
+        statusMessage: outcome.statusMessage,
+        result:
+          outcome.result === null || outcome.result === undefined
+            ? Prisma.JsonNull
+            : (outcome.result as Prisma.InputJsonValue),
+        notificationBody: outcome.body,
+        finishedAt: new Date(),
+      },
+    });
+    logger.info("In-app agent task ended", {
+      projectId: task.projectId,
+      taskId: task.id,
+      status: outcome.status,
+    });
+    if (count === 0) return;
+    await this.deliverOutcome({
+      ...task,
+      status: outcome.status,
+      notificationBody: outcome.body,
+    });
+  }
+
+  /**
+   * Starts the run that reports an ended task. A busy conversation keeps the
+   * outcome for a later tick, so it arrives once the current turn has ended
+   * however that turn ends.
+   */
+  private async deliverOutcome(task: ClaimedTask) {
+    const status = z
+      .enum(IN_APP_AGENT_TASK_STATUSES)
+      .exclude(["working"])
+      .safeParse(task.status);
+    if (!status.success) return;
+    if (!(await userCanStillUseProject(task))) {
+      await abandonTask(task);
+      return;
+    }
     const context = z.array(AgUiContextSchema).safeParse(task.context);
     const startedRunId = await prisma.$transaction(async (tx) => {
-      const now = new Date();
-      const { count } = await tx.inAppAgentTask.updateMany({
-        where: { projectId: task.projectId, id: task.id, status: "working" },
-        data: {
-          status: outcome.status,
-          statusMessage: outcome.statusMessage,
-          result:
-            outcome.result === null || outcome.result === undefined
-              ? Prisma.JsonNull
-              : (outcome.result as Prisma.InputJsonValue),
-          finishedAt: now,
-          notifiedAt: now,
-        },
-      });
-      if (count === 0) {
-        return null;
-      }
-      const { startedRunId } = await deliverTaskNotificationInTransaction({
+      const delivery = await deliverTaskNotificationInTransaction({
         tx,
         projectId: task.projectId,
         conversationId: task.conversationId,
@@ -314,26 +369,91 @@ export class InAppAgentTaskPoller {
           content: buildInAppAgentTaskNotification({
             taskId: task.id,
             toolName: task.toolName,
-            status: outcome.status,
-            body: outcome.body,
+            status: status.data,
+            body: task.notificationBody ?? "",
           }),
           context: context.success ? context.data : [],
         },
       });
-      return startedRunId;
-    });
-
-    logger.info("In-app agent task ended", {
-      projectId: task.projectId,
-      taskId: task.id,
-      status: outcome.status,
-      startedRunId,
+      if (delivery.status === "busy") {
+        await tx.inAppAgentTask.updateMany({
+          where: { projectId: task.projectId, id: task.id, notifiedAt: null },
+          data: { nextPollAt: new Date(Date.now() + MIN_POLL_INTERVAL_MS) },
+        });
+        return null;
+      }
+      await tx.inAppAgentTask.updateMany({
+        where: { projectId: task.projectId, id: task.id, notifiedAt: null },
+        data: { notifiedAt: new Date() },
+      });
+      return delivery.status === "started" ? delivery.runId : null;
     });
 
     if (startedRunId) {
+      logger.info("In-app agent task outcome sent", {
+        projectId: task.projectId,
+        taskId: task.id,
+        startedRunId,
+      });
       await this.options.enqueueRun(task.projectId, startedRunId);
     }
   }
+}
+
+/** After a failed read, waits longer than the poll interval before the next one. */
+async function rescheduleAfterFailure(task: ClaimedTask) {
+  await prisma.inAppAgentTask.updateMany({
+    where: { projectId: task.projectId, id: task.id, status: "working" },
+    data: {
+      nextPollAt: new Date(
+        Date.now() + Math.min(task.pollIntervalMs * 6, MAX_RETRY_DELAY_MS),
+      ),
+    },
+  });
+}
+
+/**
+ * Stops polling a task whose project is gone or whose user may no longer read
+ * it. Nothing is sent to the conversation, since its owner can no longer use it.
+ */
+async function abandonTask(task: ClaimedTask) {
+  const now = new Date();
+  await prisma.inAppAgentTask.updateMany({
+    where: { projectId: task.projectId, id: task.id, status: "working" },
+    data: {
+      status: "cancelled",
+      statusMessage: "The user who started the task can no longer access it.",
+      finishedAt: now,
+    },
+  });
+  await prisma.inAppAgentTask.updateMany({
+    where: { projectId: task.projectId, id: task.id, notifiedAt: null },
+    data: { notifiedAt: now },
+  });
+}
+
+/**
+ * The project's organization id while the task's user may still use Halo in
+ * it: the project exists, AI features are on and they can read the project.
+ */
+async function userCanStillUseProject(
+  task: Pick<ClaimedTask, "projectId" | "triggeredByUserId">,
+): Promise<string | null> {
+  const project = await prisma.project.findFirst({
+    where: { id: task.projectId, deletedAt: null },
+    select: {
+      orgId: true,
+      organization: { select: { aiFeaturesEnabled: true } },
+    },
+  });
+  if (!project?.organization.aiFeaturesEnabled) return null;
+  const access = await resolveUserProjectAccess({
+    userId: task.triggeredByUserId,
+    projectId: task.projectId,
+    orgId: project.orgId,
+    authorizedByAutomation: false,
+  });
+  return access ? project.orgId : null;
 }
 
 /** Takes due tasks for this worker; other workers skip them until the lease ends. */
@@ -345,7 +465,7 @@ async function claimDueTasks(): Promise<ClaimedTask[]> {
     FROM (
       SELECT project_id, id
       FROM in_app_agent_tasks
-      WHERE status = 'working' AND next_poll_at <= NOW()
+      WHERE notified_at IS NULL AND next_poll_at <= NOW()
       ORDER BY next_poll_at
       LIMIT ${CLAIM_BATCH_SIZE}
       FOR UPDATE SKIP LOCKED
@@ -359,7 +479,9 @@ async function claimDueTasks(): Promise<ClaimedTask[]> {
       t.triggered_by_user_id AS "triggeredByUserId",
       t.context,
       t.poll_interval_ms AS "pollIntervalMs",
-      t.expires_at AS "expiresAt"
+      t.expires_at AS "expiresAt",
+      t.status,
+      t.notification_body AS "notificationBody"
   `;
 }
 

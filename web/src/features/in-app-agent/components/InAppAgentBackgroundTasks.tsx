@@ -4,8 +4,9 @@ import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { getInAppAgentTaskLabel } from "@/src/features/in-app-agent/lib/backgroundTaskLabels";
 
 /**
- * Tasks Halo started that are still running; render only with at least one.
- * Halo reports each one in the conversation when it ends.
+ * Tasks Halo started and has not reported yet; render only with at least one.
+ * Halo reports each one in the conversation once it ends and the current turn
+ * is over.
  */
 export function InAppAgentBackgroundTasks({
   tasks,
@@ -32,6 +33,9 @@ export function InAppAgentBackgroundTasks({
 }
 
 function getTaskLine(task: InAppAgentBackgroundTask) {
-  const label = `${getInAppAgentTaskLabel(task.toolName)} running in the background`;
+  const label =
+    task.status === "working"
+      ? `${getInAppAgentTaskLabel(task.toolName)} running in the background`
+      : `${getInAppAgentTaskLabel(task.toolName)} ended, Halo reports it next`;
   return task.statusMessage ? `${label} · ${task.statusMessage}` : label;
 }
