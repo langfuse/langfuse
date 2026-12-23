@@ -16,7 +16,7 @@ import {
   newMember,
   openConsent,
   openConsentAt,
-  passTime,
+  advanceClock,
   redeem,
   serveDocument,
   useOAuthServer,
@@ -251,7 +251,7 @@ describe("the MCP TypeScript SDK as an MCP client", () => {
     auth.authorizationUrl = undefined;
 
     // The access token expires; MCP answers 401 and the SDK refreshes.
-    passTime(16 * 60 * 1000);
+    advanceClock(16 * 60 * 1000);
     const client = await openSession(transportFor(auth));
     await client.listTools();
 
