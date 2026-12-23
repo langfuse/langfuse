@@ -5,9 +5,9 @@ import {
   type Adapter,
   type AdapterFactory,
   type AdapterPayload,
-  type ClientMetadata,
   errors,
 } from "oidc-provider";
+import { z } from "zod";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 
@@ -44,6 +44,148 @@ export async function createGrant(params: {
       resources: Object.keys(params.resourceScopes),
       payload: {},
       expiresAt: new Date(Date.now() + GRANT_TTL_SECONDS * 1000),
+    },
+  });
+  return id;
+}
+
+/**
+ * revokeGrant ends a connection: it is deleted with its tokens and audited
+ * once, by the call that deleted it. The actor defaults to the user who
+ * granted it, as when the client revokes it or reuses a token.
+ */
+export async function revokeGrant(
+  grantId: string,
+  actor?: { userId: string } | { apiKeyId: string },
+): Promise<void> {
+  const grant = await prisma.oAuthGrant.findUnique({
+    where: { id: grantId },
+    select: {
+      scopes: true,
+      client: { select: { clientId: true } },
+      organizationMembership: { select: { userId: true, orgId: true } },
+    },
+  });
+  if (!grant) return;
+  const { count } = await prisma.oAuthGrant.deleteMany({
+    where: { id: grantId },
+  });
+  if (count === 0) return;
+  const { userId, orgId } = grant.organizationMembership;
+  await auditLog({
+    ...(actor ?? { userId }),
+    orgId,
+    resourceType: "oauthGrant",
+    resourceId: grantId,
+    action: "delete",
+    before: { clientId: grant.client.clientId, userId, scopes: grant.scopes },
+  });
+}
+
+type BuiltInClient = {
+  clientId: string;
+  name: string;
+  redirectUris: string[];
+  /** allowedScopes are the most a grant to the client may hold. */
+  allowedScopes: ApiScope[];
+};
+
+/**
+ * BUILT_IN_CLIENTS are Langfuse's own applications, defined here rather than
+ * registered, so every instance knows them. Their oauth_clients row only
+ * anchors grants; the provider reads their metadata from this list.
+ */
+const BUILT_IN_CLIENTS: readonly BuiltInClient[] = [
+  {
+    // Credential helpers that sign in to the AI gateway as the user.
+    clientId: "langfuse-ai-gateway",
+    name: "Langfuse AI gateway",
+    // Native loopback callbacks match on any port (RFC 8252 §7.3).
+    redirectUris: ["http://127.0.0.1/callback"],
+    allowedScopes: [GATEWAY_SCOPE],
+  },
+];
+
+export function findBuiltInClient(clientId: string): BuiltInClient | undefined {
+  return BUILT_IN_CLIENTS.find((client) => client.clientId === clientId);
+}
+
+type StoredRecord = { payload: Prisma.JsonValue; expiresAt: Date };
+
+const expiresAfter = (seconds: number) => new Date(Date.now() + seconds * 1000);
+const isLive = (row: StoredRecord) => row.expiresAt > new Date();
+const toJson = (payload: AdapterPayload) => payload as Prisma.InputJsonValue;
+const payloadOf = (row: StoredRecord) => row.payload as AdapterPayload;
+
+/** livePayload reads a stored record back for the provider while it is live. */
+const livePayload = (row: StoredRecord | null) =>
+  row && isLive(row) ? payloadOf(row) : undefined;
+
+/** withoutJti drops the token or code itself, which is never stored; credentialPayload puts it back as jti. */
+const withoutJti = ({ jti: _jti, ...rest }: AdapterPayload) => rest;
+
+/** credentialPayload reads a stored token or code back for the provider while it is live, and tells it whether it was used. */
+function credentialPayload(
+  row: (StoredRecord & { consumedAt: Date | null }) | null,
+  jti: string,
+): AdapterPayload | undefined {
+  if (!row || !isLive(row)) return undefined;
+  const payload = { ...payloadOf(row), jti };
+  return row.consumedAt
+    ? { ...payload, consumed: Math.floor(row.consumedAt.getTime() / 1000) }
+    : payload;
+}
+
+const GrantBoundPayload = z.object({ grantId: z.string() });
+
+/** grantIdOf reads the grant of a token or code, which the provider always issues within one. */
+const grantIdOf = (payload: unknown) =>
+  GrantBoundPayload.parse(payload).grantId;
+
+async function notCalled(): Promise<never> {
+  throw new Error("The OAuth provider is configured not to call this");
+}
+
+/** NOT_CALLED answers what the provider, as configured, never asks of a kind of state. */
+const NOT_CALLED: Adapter = {
+  upsert: notCalled,
+  find: notCalled,
+  findByUid: notCalled,
+  findByUserCode: notCalled,
+  consume: notCalled,
+  destroy: notCalled,
+  revokeByGrantId: notCalled,
+};
+
+export const GRANT_TTL_SECONDS = 365 * 24 * 60 * 60;
+
+/** ResourceScopes are scopes per API, keyed by the API's resource indicator. */
+export type ResourceScopes = Record<string, string[]>;
+
+/** scopesOf lists every API's scopes once. */
+export function scopesOf(resourceScopes: ResourceScopes): string[] {
+  return [...new Set(Object.values(resourceScopes).flat())];
+}
+
+/**
+ * createGrant records a connection before the authorization server saves its
+ * own copy of it: the provider only knows the user and the client, the grant
+ * row also binds the organization membership.
+ */
+export async function createGrant(params: {
+  clientRowId: string;
+  orgMembershipId: string;
+  resourceScopes: ResourceScopes;
+}): Promise<string> {
+  const id = randomUUID();
+  await prisma.oAuthGrant.create({
+    data: {
+      id,
+      clientId: params.clientRowId,
+      orgMembershipId: params.orgMembershipId,
+      scopes: scopesOf(params.resourceScopes),
+      resources: Object.keys(params.resourceScopes),
+      payload: {},
     },
   });
   return id;
@@ -111,53 +253,22 @@ export function findBuiltInClient(clientId: string): BuiltInClient | undefined {
 }
 
 /**
- * findClientMetadata loads a built-in client as a public client; the
- * provider's client defaults make it a native PKCE client. Other clients are
- * known by their metadata document, which the provider always reads itself.
+ * Clients: a built-in client is loaded as a public client, which the
+ * provider's client defaults make a native PKCE client. Any other is known by
+ * its metadata document, which the provider reads itself.
  */
-function findClientMetadata(clientId: string): ClientMetadata | undefined {
-  const client = findBuiltInClient(clientId);
-  if (!client) return undefined;
-  return {
-    client_id: client.clientId,
-    client_name: client.name,
-    redirect_uris: client.redirectUris,
-    token_endpoint_auth_method: "none",
-  };
-}
-
-/** GrantBoundPayload is how the provider saves tokens and codes: always within a grant. */
-type GrantBoundPayload = AdapterPayload & { grantId: string };
-
-const expiresAfter = (seconds: number) => new Date(Date.now() + seconds * 1000);
-const isLive = (row: { expiresAt: Date }) => row.expiresAt > new Date();
-const epochSeconds = (date: Date) => Math.floor(date.getTime() / 1000);
-const toJson = (payload: AdapterPayload) => payload as Prisma.InputJsonValue;
-const payloadOf = (row: { payload: Prisma.JsonValue }) =>
-  row.payload as AdapterPayload;
-
-/** withoutJti drops the token or code itself, which is never stored; find() puts it back as jti. */
-const withoutJti = ({ jti: _jti, ...rest }: AdapterPayload) => rest;
-
-async function notCalled(): Promise<never> {
-  throw new Error("The OAuth provider is configured not to call this");
-}
-
-/** NOT_CALLED answers what the provider, as configured, never asks of a kind of state. */
-const NOT_CALLED: Adapter = {
-  upsert: notCalled,
-  find: notCalled,
-  findByUid: notCalled,
-  findByUserCode: notCalled,
-  consume: notCalled,
-  destroy: notCalled,
-  revokeByGrantId: notCalled,
-};
-
-/** Clients are built in or known by their metadata document, which the provider reads itself. */
 const builtInClients: Adapter = {
   ...NOT_CALLED,
-  find: async (clientId) => findClientMetadata(clientId),
+  async find(clientId) {
+    const client = findBuiltInClient(clientId);
+    if (!client) return undefined;
+    return {
+      client_id: client.clientId,
+      client_name: client.name,
+      redirect_uris: client.redirectUris,
+      token_endpoint_auth_method: "none",
+    };
+  },
 };
 
 /** Grants: the consent decision created the row, with its organization membership, scopes and resources. */
@@ -170,8 +281,7 @@ const grants: Adapter = {
     });
   },
   async find(id) {
-    const grant = await prisma.oAuthGrant.findUnique({ where: { id } });
-    return grant && isLive(grant) ? payloadOf(grant) : undefined;
+    return livePayload(await prisma.oAuthGrant.findUnique({ where: { id } }));
   },
   destroy: (id) => revokeGrant(id),
 };
@@ -180,7 +290,7 @@ const grants: Adapter = {
 async function saveToken(
   type: OAuthTokenType,
   id: string,
-  payload: GrantBoundPayload,
+  payload: AdapterPayload,
   expiresIn: number,
 ): Promise<void> {
   try {
@@ -188,7 +298,7 @@ async function saveToken(
       data: {
         id: hashOAuthCredential(id),
         type,
-        grantId: payload.grantId,
+        grantId: grantIdOf(payload),
         resource: typeof payload.aud === "string" ? payload.aud : null,
         scopes: payload.scope?.split(" ").filter(Boolean) ?? [],
         payload: toJson(withoutJti(payload)),
@@ -207,31 +317,17 @@ async function saveToken(
   }
 }
 
-/** findToken reads a live token, and tells the provider whether it was used. */
 async function findToken(id: string): Promise<AdapterPayload | undefined> {
   const token = await prisma.oAuthToken.findUnique({
     where: { id: hashOAuthCredential(id) },
   });
-  if (!token || !isLive(token)) return undefined;
-  const payload = { ...payloadOf(token), jti: id };
-  return token.consumedAt
-    ? { ...payload, consumed: epochSeconds(token.consumedAt) }
-    : payload;
+  return credentialPayload(token, id);
 }
 
 async function deleteToken(id: string): Promise<void> {
   await prisma.oAuthToken.deleteMany({
     where: { id: hashOAuthCredential(id) },
   });
-}
-
-/** endGrantOfToken ends the grant of a token that is still stored. */
-async function endGrantOfToken(recordId: string): Promise<void> {
-  const token = await prisma.oAuthToken.findUnique({
-    where: { id: recordId },
-    select: { grantId: true },
-  });
-  if (token) await revokeGrant(token.grantId);
 }
 
 /**
@@ -241,14 +337,14 @@ async function endGrantOfToken(recordId: string): Promise<void> {
  * expire, so a reuse is caught however late.
  */
 async function consumeRefreshToken(id: string): Promise<void> {
-  const recordId = hashOAuthCredential(id);
+  const tokenId = hashOAuthCredential(id);
   const { count } = await prisma.oAuthToken.updateMany({
-    where: { id: recordId, consumedAt: null },
+    where: { id: tokenId, consumedAt: null },
     data: { consumedAt: new Date() },
   });
   if (count > 0) return;
-  await endGrantOfToken(recordId);
   const token = await prisma.oAuthToken.findUnique({
+    where: { id: tokenId },
     select: { grantId: true },
   });
   if (token) await revokeGrant(token.grantId);
@@ -257,7 +353,7 @@ async function consumeRefreshToken(id: string): Promise<void> {
 
 const accessTokens: Adapter = {
   ...NOT_CALLED,
-  async upsert(id, payload: GrantBoundPayload, expiresIn: number) {
+  async upsert(id, payload, expiresIn: number) {
     await saveToken("ACCESS", id, payload, expiresIn);
   },
   find: findToken,
@@ -267,10 +363,10 @@ const accessTokens: Adapter = {
 
 const refreshTokens: Adapter = {
   ...NOT_CALLED,
-  async upsert(id, payload: GrantBoundPayload, expiresIn: number) {
+  async upsert(id, payload, expiresIn: number) {
     await saveToken("REFRESH", id, payload, expiresIn);
     await prisma.oAuthGrant.updateMany({
-      where: { id: payload.grantId },
+      where: { id: grantIdOf(payload) },
       data: { lastUsedAt: new Date() },
     });
   },
@@ -299,14 +395,14 @@ async function consumeCode(id: string): Promise<void> {
     where: { kind_id: key },
     select: { payload: true },
   });
-  if (code) await revokeGrant((code.payload as GrantBoundPayload).grantId);
+  if (code) await revokeGrant(grantIdOf(code.payload));
   throw new errors.InvalidGrant("AuthorizationCode was already used");
 }
 
 /** Authorization codes live beside the flow state for their minute, under the hash of their value. */
 const authorizationCodes: Adapter = {
   ...NOT_CALLED,
-  async upsert(id, payload: GrantBoundPayload, expiresIn: number) {
+  async upsert(id, payload, expiresIn: number) {
     await prisma.oAuthFlowState.create({
       data: {
         ...codeKey(id),
@@ -319,11 +415,7 @@ const authorizationCodes: Adapter = {
     const code = await prisma.oAuthFlowState.findUnique({
       where: { kind_id: codeKey(id) },
     });
-    if (!code || !isLive(code)) return undefined;
-    const payload = { ...payloadOf(code), jti: id };
-    return code.consumedAt
-      ? { ...payload, consumed: epochSeconds(code.consumedAt) }
-      : payload;
+    return credentialPayload(code, id);
   },
   consume: consumeCode,
   revokeByGrantId: (grantId) => revokeGrant(grantId),
@@ -348,13 +440,13 @@ function flowState(kind: string): Adapter {
     },
     async find(id) {
       const row = await prisma.oAuthFlowState.findUnique({ where: key(id) });
-      return row && isLive(row) ? payloadOf(row) : undefined;
+      return livePayload(row);
     },
     async findByUid(uid) {
       const row = await prisma.oAuthFlowState.findFirst({
         where: { kind, uid },
       });
-      return row && isLive(row) ? payloadOf(row) : undefined;
+      return livePayload(row);
     },
     async destroy(id) {
       await prisma.oAuthFlowState.deleteMany({ where: { kind, id } });
