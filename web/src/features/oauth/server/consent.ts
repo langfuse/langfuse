@@ -169,7 +169,7 @@ function needsLogin(interaction: Interaction, userId: string): boolean {
 }
 
 async function loadInteraction({ req, res }: Http, uid: string) {
-  const { provider } = await getOAuthServer();
+  const { provider } = getOAuthServer();
   const interaction = await provider.interactionDetails(req, res);
   if (interaction.uid !== uid) {
     throw new InteractionMismatchError("This sign-in request is not current");

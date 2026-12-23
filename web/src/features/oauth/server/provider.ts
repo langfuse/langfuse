@@ -1,4 +1,4 @@
-import { createHmac } from "crypto";
+import { createHmac, generateKeyPairSync } from "crypto";
 
 import {
   addSecureOutboundConnectionValidation,
@@ -7,7 +7,6 @@ import {
   type RequestInitWithDispatcher,
   validateOutboundResolvedIp,
 } from "@langfuse/shared/src/server";
-import { exportJWK, generateKeyPair } from "jose";
 import Provider, {
   type Client,
   type Configuration,
@@ -233,9 +232,9 @@ const configuration: Configuration = {
 };
 
 /** unusedSigningKeys satisfies the provider, which needs a key to start; nothing is signed with it, as access tokens are opaque and no ID tokens are issued. */
-async function unusedSigningKeys(): Promise<JWKS> {
-  const { privateKey } = await generateKeyPair("ES256", { extractable: true });
-  return { keys: [{ ...(await exportJWK(privateKey)), alg: "ES256" }] };
+function unusedSigningKeys(): JWKS {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  return { keys: [{ ...privateKey.export({ format: "jwk" }), alg: "ES256" }] };
 }
 
 /** serverMetadata turns the provider's discovery document into RFC 8414 server metadata, listing the API scopes. */
@@ -250,10 +249,10 @@ function serverMetadata(discovery: Record<string, unknown>) {
   };
 }
 
-async function createOAuthServer() {
+function createOAuthServer() {
   const provider = new Provider(getIssuer(), {
     ...configuration,
-    jwks: await unusedSigningKeys(),
+    jwks: unusedSigningKeys(),
   });
   provider.proxy = true;
   provider.use(async (ctx, next) => {
@@ -280,12 +279,13 @@ async function createOAuthServer() {
 
 let oauthServer: ReturnType<typeof createOAuthServer> | undefined;
 
-/** getOAuthServer is the authorization server and its request handler, built once. */
+/**
+ * getOAuthServer is the authorization server and its request handler, built
+ * on first use. Every process, and every hot reload, builds its own, so what
+ * must outlive a request is kept in Postgres and the cookie keys come from
+ * NEXTAUTH_SECRET.
+ */
 export function getOAuthServer() {
   if (oauthServer === undefined) oauthServer = createOAuthServer();
   return oauthServer;
-}
-
-export async function getOAuthCallback() {
-  return (await getOAuthServer()).callback;
 }
