@@ -110,16 +110,6 @@ async function fetchClientMetadataDocument(
   );
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
-}
-
 async function createProvider(): Promise<Provider> {
   // Access tokens are opaque and no ID tokens are issued, so nothing is signed
   // with this key; the provider only needs one to start.
@@ -230,11 +220,10 @@ async function createProvider(): Promise<Provider> {
     interactions: {
       url: (_ctx, interaction) => interactionPath(interaction.uid),
     },
-    renderError: async (ctx, out) => {
-      ctx.type = "html";
-      ctx.body = `<!doctype html><html><head><meta charset="utf-8"><title>Authorization error</title></head><body style="font-family:sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1>Authorization error</h1><p>${escapeHtml(
-        String(out.error_description ?? out.error),
-      )}</p><p>Return to the application and try connecting again.</p></body></html>`;
+    // Plain text, so no part of a message can become markup.
+    renderError: (ctx, out) => {
+      ctx.type = "text/plain";
+      ctx.body = `Authorization error: ${out.error_description ?? out.error}\n\nReturn to the application and try connecting again.\n`;
     },
   };
 
