@@ -29,12 +29,13 @@ const BUILT_IN_CLIENTS: readonly BuiltInClient[] = [
 
 /**
  * TRUSTED_CALLBACKS maps the metadata document URLs of well-known clients,
- * published on their own domain, to the https callbacks known to end at their
- * own backend. A client is shown as verified only when the code goes to one
- * of these. Loopback callbacks reach any program on the device, and relays
- * hand the code on, so neither ever is: vscode.dev/redirect and ChatGPT's
- * connector callback forward it to a target picked by `state` (ChatGPT's to
- * chatgpt://, codex://, cursor:// or vscode://); Cursor's, Grok's and
+ * published on their own domain, to the https callbacks known to keep the
+ * code with that client: its backend, or its own web origin. A client is
+ * shown as verified only when the code goes to one of these. Loopback
+ * callbacks reach any program on the device, and relays hand the code on, so
+ * neither ever is: vscode.dev/redirect and ChatGPT's connector callback
+ * forward it to a target picked by `state` (ChatGPT's to chatgpt://, codex://,
+ * codex-dev://, cursor:// or vscode://, among others); Cursor's, Grok's and
  * Postman's pass it to their desktop apps; Google Antigravity's asks the user
  * to paste it into one. A callback whose page cannot be inspected, such as
  * Perplexity's behind a bot challenge, is not listed either.
