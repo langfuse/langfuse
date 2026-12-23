@@ -148,6 +148,47 @@ maybe("traces trpc (events_only write mode)", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
+  // Shared with sessions.agentGraphDataForSessionFromEvents: one repository
+  // read, whose time window rejects `from > to`.
+  it("rejects an agent graph range with min after max as a bad request", async () => {
+    const traceId = randomUUID();
+
+    await createEventsCh([
+      createEvent({
+        id: traceId,
+        span_id: traceId,
+        trace_id: traceId,
+        project_id: projectId,
+        parent_span_id: null,
+      }),
+    ]);
+    await waitForExpect(async () => {
+      const trace = await getTraceByIdFromEventsTable({ projectId, traceId });
+      expect(trace?.id).toBe(traceId);
+    });
+
+    await expect(
+      caller.events.getAgentGraphData({
+        projectId,
+        traceId,
+        minStartTime: "2026-08-08T22:25:00.000Z",
+        maxStartTime: "2026-08-08T22:00:00.000Z",
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  // The read widens the range by 1 s each side; past that, `from > to`.
+  it("rejects a batch IO range with min more than 2 s after max as a bad request", async () => {
+    await expect(
+      caller.events.batchIO({
+        projectId,
+        observations: [{ id: randomUUID(), traceId: randomUUID() }],
+        minStartTime: new Date("2026-08-08T22:00:02.001Z"),
+        maxStartTime: new Date("2026-08-08T22:00:00.000Z"),
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
   // On a fresh events_only deployment tracing data is written ONLY to the
   // events tables; the legacy `traces` table stays intentionally empty. The
   // onboarding gate must detect data in the events table, otherwise the
