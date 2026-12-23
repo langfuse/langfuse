@@ -206,7 +206,7 @@ describe("the MCP TypeScript SDK as an MCP client", () => {
     const consent = await followToConsent(go, authorizationUrl);
     expect(consent.view).toMatchObject({
       clientName: "Claude Code",
-      verified: false,
+      trust: "unverified",
       local: true,
     });
     const callback = await approveConsent(
