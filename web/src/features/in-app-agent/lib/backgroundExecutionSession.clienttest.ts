@@ -675,7 +675,9 @@ describe("BackgroundExecutionSessionController", () => {
 
     expect(notifications).toBe(0);
     expect(session.getSnapshot().liveMessageRevision).toBe(burst);
-    await Promise.resolve();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
     expect(notifications).toBe(1);
     expect(session.getSnapshot()).toMatchObject({
       liveMessageRevision: burst,
@@ -687,6 +689,55 @@ describe("BackgroundExecutionSessionController", () => {
         },
       ],
     });
+  });
+
+  it("notifies store listeners once for an AG-UI apply burst across microtasks", async () => {
+    let subscriber: AgentSubscriber | undefined;
+    const agent = {
+      ...createAgent(),
+      subscribe: vi.fn((nextSubscriber: AgentSubscriber) => {
+        subscriber = nextSubscriber;
+        return { unsubscribe: vi.fn() };
+      }),
+    };
+    const session = new BackgroundExecutionSessionController({
+      agent,
+      hydrate: vi.fn().mockResolvedValue(runningView),
+      cancelRun: vi.fn(),
+      decideApproval: vi.fn(),
+    });
+
+    // @ag-ui/client apply() uses concatMap(async), so a watch replay is one
+    // event per microtask. React aborts after 50 nested updates.
+    const nestedUpdateLimit = 50;
+    let notifications = 0;
+    session.subscribe(() => {
+      notifications += 1;
+      if (notifications > nestedUpdateLimit) {
+        throw new Error("Maximum update depth exceeded");
+      }
+    });
+
+    const burst = nestedUpdateLimit + 5;
+    for (let index = 0; index < burst; index++) {
+      subscriber?.onMessagesChanged?.({
+        messages: [
+          {
+            id: `message-${index}`,
+            role: "assistant",
+            content: `chunk ${index}`,
+          },
+        ],
+      } as never);
+      await Promise.resolve();
+    }
+
+    expect(notifications).toBe(0);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(notifications).toBe(1);
+    expect(session.getSnapshot().liveMessageRevision).toBe(burst);
   });
 
   it("reattaches an accepted approval from a coherent persisted snapshot", async () => {
