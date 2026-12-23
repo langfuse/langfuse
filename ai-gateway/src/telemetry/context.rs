@@ -1,4 +1,5 @@
 //! Caller tracing context belongs only to the recorded generation.
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use axum::http::HeaderMap;
@@ -369,18 +370,24 @@ impl AgentContext {
         }
         let mut fields = client_metadata
             .and_then(|metadata| match metadata.get(CODEX_TURN_METADATA_KEY)? {
-                Value::String(blob) => parse_turn_metadata(blob, MAX_CLIENT_METADATA_BYTES),
-                Value::Object(fields) => Some(fields.clone()),
+                Value::String(blob) => {
+                    parse_turn_metadata(blob, MAX_CLIENT_METADATA_BYTES).map(Cow::Owned)
+                }
+                Value::Object(fields) => Some(Cow::Borrowed(fields)),
                 _ => None,
             })
-            .or_else(|| header.and_then(|blob| parse_turn_metadata(blob, MAX_AGENT_METADATA_BYTES)))
+            .or_else(|| {
+                header
+                    .and_then(|blob| parse_turn_metadata(blob, MAX_AGENT_METADATA_BYTES))
+                    .map(Cow::Owned)
+            })
             .unwrap_or_default();
         for (source, target) in CODEX_FLAT_FIELDS {
             if let Some(value) = client_metadata.and_then(|metadata| metadata.get(source))
                 && value.is_string()
                 && !fields.contains_key(target)
             {
-                fields.insert(target.to_owned(), value.clone());
+                fields.to_mut().insert(target.to_owned(), value.clone());
             }
         }
         let session_id = agent_json_field(&fields, "session_id");
