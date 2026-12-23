@@ -6,7 +6,7 @@ import {
   OAUTH_MOUNT_PATH,
   withBasePath,
 } from "@/src/features/oauth/server/utils";
-import { getOAuthCallback } from "@/src/features/oauth/server/provider";
+import { getOAuthServer } from "@/src/features/oauth/server/provider";
 
 // oidc-provider reads request bodies itself.
 export const config = { api: { bodyParser: false, externalResolver: true } };
@@ -41,6 +41,5 @@ function mountAtOAuthPath(
 export default oauthApiRoute(async (req, res) => {
   pinToIssuer(req.headers);
   mountAtOAuthPath(req);
-  const callback = await getOAuthCallback();
-  await callback(req, res);
+  await getOAuthServer().callback(req, res);
 });
