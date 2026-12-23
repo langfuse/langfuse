@@ -9,6 +9,7 @@ import {
   deleteOrgMembership,
 } from "@langfuse/shared/memberships";
 import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
+import { env } from "@/src/env.mjs";
 import { prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
@@ -205,12 +206,35 @@ describe("OAuth authorization server", () => {
       await authenticateFor(tokens.access_token, getMcpResource()),
     ).toMatchObject({ success: false });
 
-    expect(await resolveAtGateway(tokens.access_token)).toMatchObject({
+    const resolved = await resolveAtGateway(tokens.access_token);
+    expect(resolved).toMatchObject({
       organizationId: orgId,
       userId: user.id,
       apiKeyName: "Langfuse AI gateway (OAuth)",
       keyAllowedModels: null,
     });
+
+    // Turning the server off stops the gateway accepting its tokens, cached or not.
+    const flags = env as { LANGFUSE_OAUTH_SERVER_ENABLED?: string };
+    flags.LANGFUSE_OAUTH_SERVER_ENABLED = "false";
+    try {
+      await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject(
+        { status: 401 },
+      );
+      await expect(
+        new GatewayApiKeyAuthenticator(prisma, {
+          resolveCache: {
+            get: async () => resolved,
+            invalidateApiKey: vi.fn(),
+          } as unknown as GatewayResolveCache,
+        }).authenticateKey({
+          fastHashedSecretKey: hashOAuthCredential(tokens.access_token),
+          apiFormat: "anthropic.messages",
+        }),
+      ).rejects.toMatchObject({ status: 401 });
+    } finally {
+      flags.LANGFUSE_OAUTH_SERVER_ENABLED = "true";
+    }
     await expect(resolveAtGateway(tokens.refresh_token)).rejects.toMatchObject({
       status: 401,
     });
