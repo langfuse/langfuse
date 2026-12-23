@@ -47,6 +47,55 @@ const withoutJti = ({ jti: _jti, ...rest }: AdapterPayload) => rest;
  * where authorization codes are hashed too. Clients are built in or known by
  * their metadata document; nothing registers a client through it.
  */
+/**
+ * endFirstRotation ends what the first use of a retried refresh token issued,
+ * which the client never received, so the retry leaves one live token chain.
+ * Its access tokens are deleted; its refresh token is kept as used, so whoever
+ * presents it later ends the grant. If that refresh token was already used,
+ * the first answer did arrive and the retry is replay.
+ */
+async function endFirstRotation(
+  tx: Prisma.TransactionClient,
+  recordId: string,
+): Promise<{
+  grantId: string;
+  replayed: boolean;
+  endedAccessTokens: string[];
+}> {
+  const used = await tx.oAuthToken.findUniqueOrThrow({
+    where: { id: recordId },
+    select: { grantId: true, consumedAt: true },
+  });
+  const issued = await tx.oAuthToken.findMany({
+    where: {
+      grantId: used.grantId,
+      id: { not: recordId },
+      createdAt: { gte: used.consumedAt ?? new Date() },
+    },
+    select: { id: true, type: true, consumedAt: true },
+  });
+  const grantId = used.grantId;
+  if (issued.some((token) => token.type === "REFRESH" && token.consumedAt)) {
+    return { grantId, replayed: true, endedAccessTokens: [] };
+  }
+  const accessTokens = issued
+    .filter((token) => token.type === "ACCESS")
+    .map((token) => token.id);
+  const now = new Date();
+  await tx.oAuthToken.deleteMany({ where: { id: { in: accessTokens } } });
+  await tx.oAuthToken.updateMany({
+    where: {
+      id: {
+        in: issued
+          .filter((token) => token.type === "REFRESH")
+          .map((token) => token.id),
+      },
+    },
+    data: { consumedAt: now, retriedAt: now },
+  });
+  return { grantId, replayed: false, endedAccessTokens: accessTokens };
+}
+
 export class PrismaOidcAdapter implements Adapter {
   constructor(private readonly model: string) {}
 
@@ -216,16 +265,25 @@ export class PrismaOidcAdapter implements Adapter {
         data: { consumedAt: new Date() },
       });
       if (count > 0) return;
-      const retry = await prisma.oAuthToken.updateMany({
-        where: {
-          id: recordId,
-          retriedAt: null,
-          consumedAt: { gt: retryGraceStart() },
-        },
-        data: { retriedAt: new Date() },
+      const retry = await prisma.$transaction(async (tx) => {
+        const { count } = await tx.oAuthToken.updateMany({
+          where: {
+            id: recordId,
+            retriedAt: null,
+            consumedAt: { gt: retryGraceStart() },
+          },
+          data: { retriedAt: new Date() },
+        });
+        return count > 0 ? endFirstRotation(tx, recordId) : null;
       });
-      if (retry.count > 0) {
-        await this.endFirstRotation(recordId);
+      if (retry?.replayed) {
+        await revokeGrant(retry.grantId);
+        throw new errors.InvalidGrant(`${this.model} was already used`);
+      }
+      if (retry) {
+        for (const id of retry.endedAccessTokens) {
+          await invalidateGatewayResolveCacheForApiKey(id);
+        }
         return;
       }
       const token = await prisma.oAuthToken.findUnique({
@@ -248,35 +306,6 @@ export class PrismaOidcAdapter implements Adapter {
     const { grantId } = (code?.payload ?? {}) as { grantId?: string };
     if (grantId) await revokeGrant(grantId);
     throw new errors.InvalidGrant(`${this.model} was already used`);
-  }
-
-  /**
-   * endFirstRotation deletes what the first use of a retried refresh token
-   * issued, which the client never received, so the retry leaves one live
-   * token chain instead of two.
-   */
-  private async endFirstRotation(recordId: string): Promise<void> {
-    const used = await prisma.oAuthToken.findUnique({
-      where: { id: recordId },
-      select: { grantId: true, consumedAt: true },
-    });
-    if (!used?.consumedAt) return;
-    const issued = await prisma.oAuthToken.findMany({
-      where: {
-        grantId: used.grantId,
-        id: { not: recordId },
-        createdAt: { gte: used.consumedAt },
-      },
-      select: { id: true, type: true },
-    });
-    await prisma.oAuthToken.deleteMany({
-      where: { id: { in: issued.map((token) => token.id) } },
-    });
-    for (const token of issued) {
-      if (token.type === "ACCESS") {
-        await invalidateGatewayResolveCacheForApiKey(token.id);
-      }
-    }
   }
 
   async destroy(id: string): Promise<void> {

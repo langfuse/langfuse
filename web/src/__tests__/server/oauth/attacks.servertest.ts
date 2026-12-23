@@ -91,10 +91,36 @@ describe("attacks on the authorization server", () => {
       expect(
         await authenticateFor(lost.access_token, getMcpResource()),
       ).toMatchObject({ success: false });
-      expect((await refresh(lost.refresh_token)).status).toBe(400);
       expect(
         await authenticateFor(retried.access_token, getMcpResource()),
       ).toMatchObject({ success: true });
+
+      // Whoever holds the lost refresh token got it some other way: using it
+      // ends the grant, the retried chain included.
+      expect((await refresh(lost.refresh_token)).status).toBe(400);
+      expect(
+        await authenticateFor(retried.access_token, getMcpResource()),
+      ).toMatchObject({ success: false });
+    });
+
+    it("treats a retry after the first answer was already used as replay, and ends the grant", async () => {
+      const { orgId } = await newMember();
+      const client = documentClient();
+      const tokens = await signIn(
+        client,
+        { scope: "traces:read", resource: getMcpResource() },
+        { organizationId: orgId, access: "read" },
+      );
+      const { refresh } = tokenClient(client);
+      const { grantId } = await tokenRow(tokens.refresh_token);
+
+      // The first answer arrived: its refresh token was used in turn.
+      const first = await (await refresh(tokens.refresh_token)).json();
+      expect((await refresh(first.refresh_token)).status).toBe(200);
+
+      const again = await refresh(tokens.refresh_token);
+      expect((await again.json()).error).toBe("invalid_grant");
+      expect(await prisma.oAuthGrant.count({ where: { id: grantId } })).toBe(0);
     });
 
     it("never forks a refresh token: concurrent refreshes get at most one answer and its retry, then the grant ends", async () => {
