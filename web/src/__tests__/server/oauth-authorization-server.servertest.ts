@@ -839,7 +839,6 @@ describe("OAuth authorization server", () => {
     const [connection] = mine.connections;
     expect(connection).toMatchObject({
       clientName: "Example CIMD client",
-      verified: false,
       organization: { id: orgId },
       signIns: 2,
       permissions: [
@@ -922,7 +921,7 @@ describe("OAuth authorization server", () => {
       ).toEqual({ registration: "CIMD", name: "Example CIMD client" });
     });
 
-    it("signs in ChatGPT and Claude Code with the documents they publish, verifying only well-known clients on their own https callbacks", async () => {
+    it("signs in ChatGPT and Claude Code with the documents they publish, verifying only well-known clients on callbacks that end at their own backend", async () => {
       const { orgId } = await newMember();
       /** serveAt publishes a document at a client's real URL. */
       const serveAt = (clientId: string, metadata: Record<string, unknown>) => {
@@ -968,6 +967,27 @@ describe("OAuth authorization server", () => {
           ),
           redirectUri: "http://localhost:3118/callback",
           view: { clientName: "Claude Code", verified: false, local: true },
+        },
+        {
+          // vscode.dev/redirect relays the code to a target named in state,
+          // a loopback port included, so it is not the client's own backend.
+          clientId: serveAt("https://vscode.dev/oauth/client-metadata.json", {
+            client_name: "Visual Studio Code",
+            redirect_uris: [
+              "http://127.0.0.1:33418/",
+              "https://vscode.dev/redirect",
+            ],
+            application_type: "native",
+            grant_types: grantTypes,
+            response_types: ["code"],
+            token_endpoint_auth_method: "none",
+          }),
+          redirectUri: "https://vscode.dev/redirect",
+          view: {
+            clientName: "Visual Studio Code",
+            verified: false,
+            local: false,
+          },
         },
         {
           // Anyone can publish a document for a web client; Langfuse does not know who.

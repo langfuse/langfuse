@@ -28,19 +28,26 @@ const BUILT_IN_CLIENTS: readonly BuiltInClient[] = [
 ];
 
 /**
- * TRUSTED_CLIENT_DOCUMENTS are the metadata document URLs of well-known
- * clients, which publish them on their own domain. Such a client is shown as
- * verified when the code goes to one of its https callbacks; a loopback
- * callback reaches whatever program listens on this device, so it never is.
+ * TRUSTED_CALLBACKS maps the metadata document URLs of well-known clients,
+ * published on their own domain, to the https callbacks known to end at their
+ * own backend. A client is shown as verified only when the code goes to one
+ * of these. Loopback callbacks reach any program on the device, and relays
+ * (such as vscode.dev/redirect, which forwards to a target in `state`) reach
+ * wherever the request says, so neither ever is.
  */
-const TRUSTED_CLIENT_DOCUMENTS: ReadonlySet<string> = new Set([
-  "https://claude.ai/oauth/mcp-oauth-client-metadata",
-  "https://chatgpt.com/oauth/client.json",
-  "https://vscode.dev/oauth/client-metadata.json",
+const TRUSTED_CALLBACKS: ReadonlyMap<string, readonly string[]> = new Map([
+  [
+    "https://claude.ai/oauth/mcp-oauth-client-metadata",
+    ["https://claude.ai/api/mcp/auth_callback"],
+  ],
+  [
+    "https://chatgpt.com/oauth/client.json",
+    ["https://chatgpt.com/connector_platform_oauth_redirect"],
+  ],
 ]);
 
-export function isTrustedClientDocument(clientId: string): boolean {
-  return TRUSTED_CLIENT_DOCUMENTS.has(clientId);
+export function isTrustedCallback(clientId: string, redirectUri: string) {
+  return TRUSTED_CALLBACKS.get(clientId)?.includes(redirectUri) ?? false;
 }
 
 export function findBuiltInClient(clientId: string): BuiltInClient | undefined {
