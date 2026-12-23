@@ -15,6 +15,7 @@ import {
 } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { useHomeGlance } from "@/src/features/dashboard/hooks/useHomeGlance";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
+import { useLangfuseV4WriteMode } from "@/src/features/organizations/hooks";
 import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import {
   useDataHistoryLock,
@@ -84,7 +85,13 @@ function HomeGlancePanel({
   const lookbackLimit = useEntitlementLimit("data-access-days");
   const presetLockedOn = usePresetLockedOn();
   const dataHistoryLock = useDataHistoryLock(range?.from);
-  const metrics = useHomeGlance(projectId, range, lookbackLimit || null);
+  // A legacy deployment writes no events for these numbers to read.
+  const readable = useLangfuseV4WriteMode() !== "legacy";
+  const metrics = useHomeGlance(
+    projectId,
+    readable ? range : null,
+    lookbackLimit || null,
+  );
   const preset = DASHBOARD_AGGREGATION_OPTIONS.find(
     (option) => "range" in timeRange && option === timeRange.range,
   );
@@ -99,25 +106,29 @@ function HomeGlancePanel({
     metrics.findIndex((metric) => metric.label === selected),
   );
   const metric = metrics[picked];
+  const timePicker = (
+    <PageHeaderControlsPortal>
+      <TimeRangePicker
+        timeRange={timeRange}
+        onTimeRangeChange={onTimeRangeChange}
+        timeRangePresets={DASHBOARD_AGGREGATION_OPTIONS}
+        presetLockedOn={presetLockedOn}
+        className="my-0 max-w-full overflow-x-auto"
+        disabled={
+          lookbackLimit
+            ? { before: new Date(Date.now() - lookbackLimit * DAY_MS) }
+            : undefined
+        }
+      />
+    </PageHeaderControlsPortal>
+  );
+  if (!readable) return timePicker;
   return (
     <section
       aria-labelledby="home-glance-title"
       className="flex flex-col gap-3"
     >
-      <PageHeaderControlsPortal>
-        <TimeRangePicker
-          timeRange={timeRange}
-          onTimeRangeChange={onTimeRangeChange}
-          timeRangePresets={DASHBOARD_AGGREGATION_OPTIONS}
-          presetLockedOn={presetLockedOn}
-          className="my-0 max-w-full overflow-x-auto"
-          disabled={
-            lookbackLimit
-              ? { before: new Date(Date.now() - lookbackLimit * DAY_MS) }
-              : undefined
-          }
-        />
-      </PageHeaderControlsPortal>
+      {timePicker}
       <div className="flex items-baseline gap-2 text-sm">
         <h2 id="home-glance-title" className="text-muted-foreground font-bold">
           At a glance
