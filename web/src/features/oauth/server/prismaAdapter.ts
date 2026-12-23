@@ -23,6 +23,12 @@ const USED_REFRESH_TOKEN_RETENTION_MS = 24 * 60 * 60 * 1000;
 const isTokenModel = (model: string): model is TokenModel =>
   Object.hasOwn(TOKEN_TYPES, model);
 
+const isForeignKeyViolation = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  error.code === "P2003";
+
 const epochSeconds = (date: Date) => Math.floor(date.getTime() / 1000);
 
 const isLive = (row: { expiresAt: Date }) => row.expiresAt > new Date();
@@ -86,11 +92,19 @@ export class PrismaOidcAdapter implements Adapter {
         payload: rest as Prisma.InputJsonValue,
         expiresAt,
       };
-      await prisma.oAuthToken.upsert({
-        where: { id: tokenRecordId(id) },
-        create: { id: tokenRecordId(id), ...data },
-        update: data,
-      });
+      await prisma.oAuthToken
+        .upsert({
+          where: { id: tokenRecordId(id) },
+          create: { id: tokenRecordId(id), ...data },
+          update: data,
+        })
+        .catch((error: unknown) => {
+          // The grant ended, say by a disconnect, while the token was issued.
+          if (isForeignKeyViolation(error)) {
+            throw new errors.InvalidGrant("grant is no longer valid");
+          }
+          throw error;
+        });
       if (this.model === "RefreshToken") {
         // Each refresh drops the grant's expired tokens and its refresh
         // tokens used over a day ago, so a connection that refreshes for
