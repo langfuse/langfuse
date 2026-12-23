@@ -1,15 +1,14 @@
-import { type OAuthClient } from "@langfuse/shared/src/db";
 import { type ClientMetadata } from "oidc-provider";
 
-import { GATEWAY_SCOPE } from "../scopes";
+import { type ApiScope, GATEWAY_SCOPE } from "../scopes";
 
-/** ALLOWED_SCOPES_METADATA is the client metadata listing the scopes a client may be granted. */
-export const ALLOWED_SCOPES_METADATA = "langfuse_allowed_scopes";
-
-type BuiltInClient = Pick<
-  OAuthClient,
-  "clientId" | "name" | "redirectUris" | "allowedScopes"
->;
+type BuiltInClient = {
+  clientId: string;
+  name: string;
+  redirectUris: string[];
+  /** allowedScopes are the most a grant to the client may hold. */
+  allowedScopes: ApiScope[];
+};
 
 /**
  * BUILT_IN_CLIENTS are Langfuse's own applications, defined here rather than
@@ -94,9 +93,9 @@ export function findBuiltInClient(clientId: string): BuiltInClient | undefined {
 }
 
 /**
- * findClientMetadata loads a built-in client as a public native PKCE client.
- * Other clients are known by their metadata document, which the provider
- * always reads itself.
+ * findClientMetadata loads a built-in client as a public client; the
+ * provider's client defaults make it a native PKCE client. Other clients are
+ * known by their metadata document, which the provider always reads itself.
  */
 export function findClientMetadata(
   clientId: string,
@@ -107,11 +106,7 @@ export function findClientMetadata(
     client_id: client.clientId,
     client_name: client.name,
     redirect_uris: client.redirectUris,
-    grant_types: ["authorization_code", "refresh_token"],
-    response_types: ["code"],
-    application_type: "native",
     token_endpoint_auth_method: "none",
-    [ALLOWED_SCOPES_METADATA]: client.allowedScopes,
   };
 }
 

@@ -2,20 +2,19 @@ import { ForbiddenError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { OrganizationId } from "@langfuse/shared/rbac";
 import { type IncomingMessage, type ServerResponse } from "http";
-import { type Interaction, type InteractionResults } from "oidc-provider";
+import {
+  type Client,
+  type Interaction,
+  type InteractionResults,
+} from "oidc-provider";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { authorize } from "@/src/features/rbac/authorize";
 
-import { GATEWAY_SCOPE, MCP_SCOPES } from "../scopes";
-import {
-  clientDisplayName,
-  findBuiltInClient,
-  clientTrust,
-  type ClientTrust,
-} from "./clients";
+import { GATEWAY_SCOPE } from "../scopes";
+import { clientDisplayName, clientTrust, type ClientTrust } from "./clients";
 import { consentPagePath } from "./config";
 import { createGrant } from "./grants";
 import { getOAuthProvider } from "./provider";
@@ -186,29 +185,17 @@ async function assertCanGrant(
   }
 }
 
-/** clientRowId returns the oauth_clients row a grant points to, recording a built-in client or one known by its metadata document the first time a user approves it. */
-async function clientRowId(client: {
-  clientId: string;
-  clientName?: string;
-  redirectUris?: readonly string[];
-}): Promise<string> {
-  const builtIn = findBuiltInClient(client.clientId);
-  const registration = builtIn ? "BUILT_IN" : "CIMD";
-  const data = builtIn
-    ? {
-        name: builtIn.name,
-        redirectUris: builtIn.redirectUris,
-        allowedScopes: builtIn.allowedScopes,
-      }
-    : {
-        name: clientDisplayName(client.clientName ?? client.clientId),
-        redirectUris: [...(client.redirectUris ?? [])],
-        allowedScopes: MCP_SCOPES,
-      };
+/** clientRowId returns the oauth_clients row a grant points to, recording the client the first time a user approves it. */
+async function clientRowId(client: Client): Promise<string> {
+  const name = clientDisplayName(client.clientName ?? client.clientId);
   const row = await prisma.oAuthClient.upsert({
     where: { clientId: client.clientId },
-    create: { clientId: client.clientId, registration, ...data },
-    update: data,
+    create: {
+      clientId: client.clientId,
+      registration: client.clientIdMetadataDocument ? "CIMD" : "BUILT_IN",
+      name,
+    },
+    update: { name },
     select: { id: true },
   });
   return row.id;
