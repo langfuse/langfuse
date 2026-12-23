@@ -34,6 +34,7 @@ export function ConnectedSsoConfigsTable({ orgId }: { orgId: string }) {
     onSuccess: (_, { payload }) => {
       utils.ssoConfig.get.invalidate({ orgId });
       const existing = configByDomain.has(payload.domain);
+      // oxlint-disable-next-line typescript/no-deprecated -- Async IdP propagation takes up to 1 hour.
       showSuccessToast({
         operation: existing ? "sso.update" : "sso.configure",
         title: existing ? "SSO updated" : "SSO configured",

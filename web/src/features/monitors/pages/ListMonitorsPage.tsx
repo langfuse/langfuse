@@ -100,7 +100,7 @@ const MainPage = ({ projectId }: { projectId: string }) => {
                 lock="alerts"
                 showUsage
                 icon={
-                  <PlusIcon size="base" color="default" aria-hidden="true" />
+                  <PlusIcon size="base" color="inherit" aria-hidden="true" />
                 }
                 hasAccess={hasCUDAccess}
                 used={monitorCountQuery.data?.count}

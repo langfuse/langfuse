@@ -27,9 +27,10 @@ export function useExperimentFilterOptions({
   const isProjectReady = Boolean(projectId);
 
   // Fetch datasets to get ID -> name mapping
-  const datasets = api.datasets.allDatasetMeta.useQuery(
+  const datasets = api.datasets.allNamesAndIds.useQuery(
     {
       projectId,
+      recentFirst: false,
     },
     { enabled: isProjectReady },
   );

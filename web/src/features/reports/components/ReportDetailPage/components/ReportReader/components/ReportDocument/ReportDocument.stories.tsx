@@ -90,11 +90,35 @@ const defaultLinks = {
   documentTitles: {},
 };
 
+const defaultCta = {
+  halo: {
+    status: "ready" as const,
+    onPrefill: () => {},
+  },
+  codingAgent: {
+    rememberedTool: null,
+    onOpenIn: () => {},
+  },
+};
+
+const defaultPromptContext = {
+  reportId: "setup-guide",
+  reportTitle: "Setup guide",
+  documentId: "doc-setup-guide",
+  revision: 1,
+  reportUrl: "https://cloud.langfuse.com/project/project-1/reports/setup-guide",
+};
+
 export const CodeBlocks = meta.story({
   args: {
     jsonl: codeBlocksDocument.map((block) => JSON.stringify(block)).join("\n"),
     renderBlock: () => null,
     links: defaultLinks,
+    tocIdsByPath: new Map(),
+    sectionTargetsRef: { current: new Map() },
+    registerSectionTarget: () => () => undefined,
+    cta: defaultCta,
+    promptContext: defaultPromptContext,
   },
 });
 

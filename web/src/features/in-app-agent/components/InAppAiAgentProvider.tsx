@@ -46,6 +46,7 @@ import {
   type InAppAgentActivityByConversationId,
 } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import { InAppAgentActivityNotifications } from "@/src/features/in-app-agent/components/InAppAgentActivityNotifications";
+import type { InAppAgentQueuedMessage } from "@/src/features/in-app-agent/components/InAppAgentQueuedMessages";
 import {
   IN_APP_AGENT_TOOL_ERROR_METADATA_KEY,
   InAppAgentBackgroundClient,
@@ -64,7 +65,12 @@ import {
   isInAppAgentRateLimited,
   type InAppAiAgentMessage,
 } from "@/src/features/in-app-agent/components/utils/utils";
-import { useHasEntitlement } from "@/src/features/entitlements/hooks";
+import {
+  useEntitlements,
+  useHasEntitlement,
+} from "@/src/features/entitlements/hooks";
+import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { getHaloSectionAccess } from "@/src/features/in-app-agent/fns/getHaloSectionAccess";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { api } from "@/src/utils/api";
@@ -85,6 +91,8 @@ import {
   getCompletedToolCalls,
   performToolSideEffectsForCompletedToolCalls,
 } from "@/src/features/in-app-agent/components/utils/side-effects";
+import { isHaloChatPathname } from "@/src/features/in-app-agent/fns/isHaloChatPathname";
+import { getHaloSectionRoute } from "@/src/features/in-app-agent/fns/getHaloSectionRoute";
 
 const SELECTED_CONVERSATION_STORAGE_KEY_PREFIX =
   "langfuse:in-app-ai-agent-selected-conversation";
@@ -112,7 +120,14 @@ export type InAppAgentEntryPoint =
   | "v4_migration"
   | "evaluators_empty_state"
   | "skill_editor"
-  | "home_composer";
+  | "topic_facet"
+  | "home_composer"
+  | "report_cta";
+
+export type InAppAgentComposerDraft = {
+  id: number;
+  text: string;
+};
 
 function useBackgroundExecutionView(
   session: BackgroundExecutionSession | null,
@@ -136,6 +151,8 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   open: false,
   setOpen: () => undefined,
   openAssistant: () => false,
+  prefillAssistant: () => false,
+  composerDraft: null,
   isAiFeaturesOff: false,
   layoutMode: "dock-right",
   setLayoutMode: () => undefined,
@@ -143,6 +160,7 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   isSubmitting: false,
   pendingToolApprovals: [],
   isSelectedConversationHydrating: false,
+  isSelectedConversationNotFound: false,
   isSelectedConversationPersisted: false,
   execution: { run: null, isCancelling: false, cancel: () => undefined },
   error: null,
@@ -161,6 +179,9 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   selectConversation: () => undefined,
   deleteConversation: async () => undefined,
   submit: async () => false,
+  queuedMessages: [],
+  queueMessage: async () => false,
+  removeQueuedMessage: () => undefined,
   approveToolCall: async () => undefined,
   approvalMode: undefined,
   setApprovalMode: () => undefined,
@@ -203,6 +224,9 @@ type InAppAiAgentContextType = {
   setOpen: Dispatch<SetStateAction<boolean>>;
   /** Returns false and opens the disabled dialog when AI features are off. */
   openAssistant: (source: InAppAgentEntryPoint) => boolean;
+  /** Opens a fresh conversation and prefills the composer without sending. */
+  prefillAssistant: (prompt: string, source: InAppAgentEntryPoint) => boolean;
+  composerDraft: InAppAgentComposerDraft | null;
   /** The organization has AI features off, so no run can start. */
   isAiFeaturesOff: boolean;
   /** Desktop only; a phone always shows the drawer. */
@@ -212,6 +236,7 @@ type InAppAiAgentContextType = {
   isSubmitting: boolean;
   pendingToolApprovals: InAppAgentPendingToolApproval[];
   isSelectedConversationHydrating: boolean;
+  isSelectedConversationNotFound: boolean;
   /** False until the server acknowledges the selected conversation's first run. */
   isSelectedConversationPersisted: boolean;
   execution: InAppAiAgentExecution;
@@ -237,6 +262,12 @@ type InAppAiAgentContextType = {
     content: string,
     options?: InAppAgentSubmitOptions,
   ) => Promise<boolean>;
+  /** The selected conversation's follow-ups, sent one per turn as each turn
+   * succeeds. After a stopped or failed turn they wait for the next one. */
+  queuedMessages: readonly InAppAgentQueuedMessage[];
+  /** Queues behind the running turn, or sends now when nothing runs. */
+  queueMessage: (content: string) => Promise<boolean>;
+  removeQueuedMessage: (messageId: string) => void;
   approveToolCall: (approvalId: string) => Promise<void>;
   /** The selected conversation's mode; undefined until it is persisted. */
   approvalMode: InAppAgentApprovalMode | undefined;
@@ -254,6 +285,8 @@ type InAppAiAgentContextType = {
     comment?: string | null;
   }) => Promise<void>;
 };
+
+const NO_QUEUED_MESSAGES: readonly InAppAgentQueuedMessage[] = [];
 
 const InAppAiAgentContext = createContext<InAppAiAgentContextType | null>(null);
 
@@ -332,11 +365,46 @@ function InAppAiAgentProviderInner({
   open,
   setOpen,
 }: InAppAiAgentProviderInnerProps) {
+  const router = useRouter();
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
   const session = useSession();
   const canUseAssistant = useCanUseInAppAgent();
   const { organization } = useQueryProjectOrOrganization();
+  const entitlements = useEntitlements();
+  const internalFeaturesEnabled = useInternalFeaturesEnabled();
+  const canViewHaloSection = useMemo(
+    () =>
+      getHaloSectionAccess({
+        session: session.data,
+        projectId,
+        hasOrganization: Boolean(organization),
+        entitlements,
+        internalFeaturesEnabled,
+      }).canViewHaloSection,
+    [
+      entitlements,
+      internalFeaturesEnabled,
+      organization,
+      projectId,
+      session.data,
+    ],
+  );
+  const isHaloChatRoute = isHaloChatPathname(router.pathname);
+  const isHaloSectionRoute = getHaloSectionRoute(router.pathname) !== null;
+  const routeConversationId =
+    isHaloChatRoute && typeof router.query.conversationId === "string"
+      ? router.query.conversationId
+      : null;
+  const isConversationSurfaceVisible = isHaloChatRoute || open;
+  const isConversationListVisible =
+    isConversationSurfaceVisible || isHaloSectionRoute;
+  const haloChatPath = `/project/${encodeURIComponent(projectId)}/halo`;
+  const getHaloConversationPath = useCallback(
+    (conversationId: string) =>
+      `${haloChatPath}/chats/${encodeURIComponent(conversationId)}`,
+    [haloChatPath],
+  );
   const openEnableDialogRef = useRef<
     ((entryPoint: InAppAgentEntryPoint) => void) | null
   >(null);
@@ -345,6 +413,17 @@ function InAppAiAgentProviderInner({
       `${SELECTED_CONVERSATION_STORAGE_KEY_PREFIX}:${projectId}`,
       null,
     );
+  const [pendingRouteConversation, setPendingRouteConversation] = useState<{
+    conversationId: string;
+    fromAsPath: string;
+  } | null>(null);
+  const pendingRouteConversationId =
+    pendingRouteConversation?.fromAsPath === router.asPath
+      ? pendingRouteConversation.conversationId
+      : null;
+  const activeConversationId = isHaloChatRoute
+    ? (pendingRouteConversationId ?? routeConversationId)
+    : _selectedConversationId;
   const [feedbackByConversationId, setFeedbackByConversationId] =
     useSessionStorage<InAppAiAgentFeedbackByConversationId>(
       `${FEEDBACK_STORAGE_KEY_PREFIX}:${projectId}`,
@@ -377,7 +456,46 @@ function InAppAiAgentProviderInner({
   const [loadingEventIds, setLoadingEventIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [error, setError] = useState<InAppAgentError | null>(null);
+  const [errorState, setErrorState] = useState<{
+    conversationId: string | null;
+    error: InAppAgentError;
+  } | null>(null);
+  const error =
+    errorState &&
+    (isInAppAgentRateLimited(errorState.error) ||
+      errorState.conversationId === activeConversationId)
+      ? errorState.error
+      : null;
+  const setError = useCallback(
+    (
+      action:
+        | InAppAgentError
+        | null
+        | ((currentError: InAppAgentError | null) => InAppAgentError | null),
+    ) => {
+      setErrorState((currentState) => {
+        const currentError =
+          currentState &&
+          (isInAppAgentRateLimited(currentState.error) ||
+            currentState.conversationId === activeConversationId)
+            ? currentState.error
+            : null;
+        const nextError =
+          typeof action === "function" ? action(currentError) : action;
+
+        return nextError
+          ? {
+              conversationId: activeConversationId,
+              error: nextError,
+            }
+          : null;
+      });
+    },
+    [activeConversationId],
+  );
+  const [composerDraft, setComposerDraft] =
+    useState<InAppAgentComposerDraft | null>(null);
+  const composerDraftIdRef = useRef(0);
   const backgroundSessionRef = useRef<BackgroundExecutionSession | null>(null);
   const [backgroundSession, setBackgroundSession] =
     useState<BackgroundExecutionSession | null>(null);
@@ -390,22 +508,22 @@ function InAppAiAgentProviderInner({
       { projectId },
       {
         // The server rejects the query while AI features are off.
-        enabled: canUseAssistant && open,
+        enabled: canUseAssistant && isConversationListVisible,
         getNextPageParam: (lastPage) => lastPage.nextCursor,
       },
     );
   const conversationQuery = api.inAppAgent.getConversation.useQuery(
     {
       projectId,
-      conversationId: _selectedConversationId ?? "",
+      conversationId: activeConversationId ?? "",
     },
     {
       // Provisional ids become fetchable after `startRun` acknowledges persistence.
       enabled:
         canUseAssistant &&
-        open &&
-        Boolean(_selectedConversationId) &&
-        !unpersistedConversationIds.has(_selectedConversationId ?? ""),
+        isConversationSurfaceVisible &&
+        Boolean(activeConversationId) &&
+        !unpersistedConversationIds.has(activeConversationId ?? ""),
     },
   );
   const deleteConversationMutation =
@@ -426,10 +544,13 @@ function InAppAiAgentProviderInner({
     conversationQuery.error?.data?.code === "NOT_FOUND";
   const selectedConversationId = isSelectedConversationNotFound
     ? null
-    : _selectedConversationId;
+    : activeConversationId;
   const isSubmitting =
     submittingConversationId !== null &&
     submittingConversationId === selectedConversationId;
+  const queueMessageMutation = api.inAppAgent.queueMessage.useMutation();
+  const removeQueuedMessageMutation =
+    api.inAppAgent.removeQueuedMessage.useMutation();
 
   const conversations = useMemo(
     () =>
@@ -473,8 +594,12 @@ function InAppAiAgentProviderInner({
       attachment: { status: "detached" },
     };
   }, [conversationQuery.data, selectedConversationId]);
+  const activeBackgroundSession =
+    backgroundSession?.conversationId === selectedConversationId
+      ? backgroundSession
+      : null;
   const backgroundExecutionView = useBackgroundExecutionView(
-    backgroundSession,
+    activeBackgroundSession,
     bootstrapBackgroundView,
   );
   const currentBackgroundRun = backgroundExecutionView.currentRun;
@@ -507,7 +632,9 @@ function InAppAiAgentProviderInner({
     enabled: canUseAssistant,
     // Only what the user can actually see counts as looked at; a selected
     // conversation behind a closed window has not been read.
-    visibleConversationId: open ? selectedConversationId : null,
+    visibleConversationId: isConversationSurfaceVisible
+      ? selectedConversationId
+      : null,
   });
 
   // What the window titles itself by. Three sources, because no single one
@@ -573,6 +700,21 @@ function InAppAiAgentProviderInner({
     isBackgroundRunning,
     isSelectedConversationNotFound,
   ]);
+  // The worker starts a queued message as a run whose user message keeps the
+  // queued id, so it leaves the list as soon as it streams in.
+  const queuedMessages = useMemo(() => {
+    const stored =
+      conversationQuery.data?.conversation.id === selectedConversationId
+        ? conversationQuery.data.queuedMessages
+        : undefined;
+    if (!stored || stored.length === 0) {
+      return NO_QUEUED_MESSAGES;
+    }
+    const sentIds = new Set(
+      currentSource.messages.map((message) => message.id),
+    );
+    return stored.filter((message) => !sentIds.has(message.id));
+  }, [conversationQuery.data, currentSource.messages, selectedConversationId]);
   const messagesWithUiState = useMemo(() => {
     // Unpaired tool calls and empty assistant messages are pruned only once the
     // transcript is settled. A live seed must keep them: an in-flight tool call
@@ -726,20 +868,88 @@ function InAppAiAgentProviderInner({
       currentIds.size > 0 ? new Set() : currentIds,
     );
   }, []);
+  // Release only the caller's lock; a newer conversation may own it.
+  const releaseSubmitLock = useCallback((conversationId: string | null) => {
+    if (
+      conversationId !== null &&
+      submitInFlightRef.current !== conversationId
+    ) {
+      return;
+    }
+
+    submitInFlightRef.current = null;
+    setSubmittingConversationId(null);
+  }, []);
+
   const resetAgent = useCallback(() => {
+    const outgoingConversationId =
+      backgroundSessionRef.current?.conversationId ?? null;
+    if (outgoingConversationId) {
+      releaseSubmitLock(outgoingConversationId);
+    }
     backgroundSessionRef.current?.dispose();
     backgroundSessionRef.current = null;
     setBackgroundSession(null);
     toolCallNamesRef.current.clear();
     handledToolCallIdsRef.current.clear();
     clearLoadingEvents();
-  }, [clearLoadingEvents]);
+  }, [clearLoadingEvents, releaseSubmitLock]);
 
   useEffect(() => {
     return () => {
       resetAgent();
     };
   }, [resetAgent]);
+
+  // Sync stored selection and dispose the active SSE background session when URL navigation switches Halo chats.
+  useEffect(() => {
+    const routerEvents = router.events as typeof router.events | undefined;
+    if (!routerEvents) {
+      return;
+    }
+
+    const handleRouteChange = (url: string) => {
+      const [rawPathname = ""] = url.split(/[?#]/);
+      const pathname =
+        router.basePath && rawPathname.startsWith(router.basePath)
+          ? rawPathname.slice(router.basePath.length)
+          : rawPathname;
+      const match = /^\/project\/[^/]+\/halo(?:\/chats\/([^/]+))?\/?$/.exec(
+        pathname,
+      );
+      if (!match) {
+        return;
+      }
+
+      let nextConversationId: string | null = null;
+      if (match[1]) {
+        try {
+          nextConversationId = decodeURIComponent(match[1]);
+        } catch {
+          nextConversationId = match[1];
+        }
+      }
+
+      setSelectedConversationId(nextConversationId);
+
+      const currentSession = backgroundSessionRef.current;
+      if (
+        currentSession &&
+        nextConversationId !== currentSession.conversationId
+      ) {
+        resetAgent();
+      }
+    };
+
+    if (typeof window !== "undefined") {
+      handleRouteChange(window.location.pathname);
+    }
+
+    routerEvents.on("routeChangeComplete", handleRouteChange);
+    return () => {
+      routerEvents.off("routeChangeComplete", handleRouteChange);
+    };
+  }, [resetAgent, router.basePath, router.events, setSelectedConversationId]);
 
   const rateLimitRetryAt = error?.type === "rate_limit" ? error.retryAt : null;
 
@@ -767,7 +977,7 @@ function InAppAiAgentProviderInner({
     return () => {
       window.clearTimeout(timeout);
     };
-  }, [rateLimitRetryAt]);
+  }, [rateLimitRetryAt, setError]);
 
   const sharedAgentSubscriber = useMemo(
     () =>
@@ -823,21 +1033,8 @@ function InAppAiAgentProviderInner({
           setError(getInAppAgentError(event));
         },
       }) satisfies AgentSubscriber,
-    [clearLoadingEvents, updateLoadingEvent, utils],
+    [clearLoadingEvents, setError, updateLoadingEvent, utils],
   );
-
-  // Release only the caller's lock; a newer conversation may own it.
-  const releaseSubmitLock = useCallback((conversationId: string | null) => {
-    if (
-      conversationId !== null &&
-      submitInFlightRef.current !== conversationId
-    ) {
-      return;
-    }
-
-    submitInFlightRef.current = null;
-    setSubmittingConversationId(null);
-  }, []);
 
   const getOrCreateBackgroundSession = useCallback(
     (conversationId: string, initialMessages: AgUiMessage[]) => {
@@ -1016,18 +1213,30 @@ function InAppAiAgentProviderInner({
 
   const selectConversation = useCallback(
     (conversationId: string | null) => {
-      if (conversationId === _selectedConversationId) {
+      setComposerDraft(null);
+      if (conversationId === activeConversationId) {
         return;
       }
 
       setError((currentError) =>
         isInAppAgentRateLimited(currentError) ? currentError : null,
       );
-      releaseSubmitLock(_selectedConversationId);
+      releaseSubmitLock(activeConversationId);
       resetAgent();
-      setSelectedConversationId(conversationId);
 
-      if (conversationId && open) {
+      setSelectedConversationId(conversationId);
+      if (isHaloChatRoute) {
+        setPendingRouteConversation(null);
+        router
+          .push(
+            conversationId
+              ? getHaloConversationPath(conversationId)
+              : haloChatPath,
+          )
+          .catch(() => undefined);
+      }
+
+      if (conversationId && isConversationSurfaceVisible) {
         const entry = activityByConversationId.get(conversationId);
         if (entry?.needsAttention) {
           markConversationHandled(conversationId, entry.activityKey);
@@ -1035,12 +1244,17 @@ function InAppAiAgentProviderInner({
       }
     },
     [
-      _selectedConversationId,
+      activeConversationId,
       activityByConversationId,
+      getHaloConversationPath,
+      haloChatPath,
+      isConversationSurfaceVisible,
+      isHaloChatRoute,
       markConversationHandled,
-      open,
       releaseSubmitLock,
       resetAgent,
+      router,
+      setError,
       setSelectedConversationId,
     ],
   );
@@ -1056,6 +1270,10 @@ function InAppAiAgentProviderInner({
         if (conversationId === selectedConversationId) {
           resetAgent();
           setSelectedConversationId(null);
+          if (isHaloChatRoute) {
+            setPendingRouteConversation(null);
+            router.push(haloChatPath).catch(() => undefined);
+          }
         }
 
         setFeedbackByConversationId((currentFeedback) => {
@@ -1088,8 +1306,11 @@ function InAppAiAgentProviderInner({
     },
     [
       deleteConversationMutation,
+      haloChatPath,
+      isHaloChatRoute,
       projectId,
       resetAgent,
+      router,
       selectedConversationId,
       setFeedbackByConversationId,
       setSelectedConversationId,
@@ -1137,6 +1358,12 @@ function InAppAiAgentProviderInner({
             new Set(current).add(conversationId),
           );
           setSelectedConversationId(conversationId);
+          if (isHaloChatRoute) {
+            setPendingRouteConversation({
+              conversationId,
+              fromAsPath: router.asPath,
+            });
+          }
           if (draftApprovalMode === "auto") {
             autoModeConversationIdsRef.current.add(conversationId);
           }
@@ -1173,9 +1400,29 @@ function InAppAiAgentProviderInner({
                 (activity.state === "running" || activity.state === "approval"),
             ),
           });
+          if (
+            isHaloChatRoute ||
+            (entryPoint === "home_composer" && canViewHaloSection)
+          ) {
+            if (entryPoint === "home_composer") {
+              setOpen(false);
+            }
+            router
+              .push(getHaloConversationPath(conversationId))
+              .catch(() => undefined)
+              .finally(() => {
+                setPendingRouteConversation((current) =>
+                  current?.conversationId === conversationId ? null : current,
+                );
+              });
+          } else if (entryPoint === "home_composer") {
+            setOpen(true);
+            setAgentLayoutMode("full");
+          }
         }
         capture("in_app_agent:new_chat_turn", { entryPoint });
         startedRun = true;
+        setComposerDraft(null);
         clearLoadingEvents();
         execution.catch((error: unknown) => {
           if (backgroundSession.getSnapshot().attachment.status !== "error") {
@@ -1188,25 +1435,106 @@ function InAppAiAgentProviderInner({
         return false;
       } finally {
         if (!startedRun) {
+          setPendingRouteConversation((current) =>
+            current?.conversationId === conversationId ? null : current,
+          );
           releaseSubmitLock(conversationId);
         }
       }
     },
     [
       activityByConversationId,
+      canViewHaloSection,
       conversationQuery.data,
       capture,
       clearLoadingEvents,
       error,
       createRunContext,
       draftApprovalMode,
+      getHaloConversationPath,
       getOrCreateBackgroundSession,
+      isHaloChatRoute,
       isSelectedConversationHydrating,
       isRunning,
       releaseSubmitLock,
+      router,
       selectedConversationId,
+      setAgentLayoutMode,
+      setError,
+      setOpen,
       setSelectedConversationId,
       unpersistedConversationIds,
+    ],
+  );
+
+  const invalidateSelectedConversation = useCallback(
+    (conversationId: string) =>
+      Promise.resolve(
+        utils.inAppAgent.getConversation.invalidate({
+          projectId,
+          conversationId,
+        }),
+      ).catch(() => undefined),
+    [projectId, utils],
+  );
+
+  const queueMessage = useCallback(
+    async (content: string) => {
+      if (!selectedConversationId) {
+        return false;
+      }
+
+      // The reply may still be animating in after its run settled; there is
+      // no turn end left to wait for, so send now.
+      if (!isRunning && !isSubmitting) {
+        return submit(content);
+      }
+
+      try {
+        const { queued } = await queueMessageMutation.mutateAsync({
+          projectId,
+          conversationId: selectedConversationId,
+          message: content,
+          context: [...createRunContext()],
+        });
+        if (!queued) {
+          // The run settled before the message reached the server.
+          return await submit(content);
+        }
+        await invalidateSelectedConversation(selectedConversationId);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [
+      createRunContext,
+      invalidateSelectedConversation,
+      isRunning,
+      isSubmitting,
+      projectId,
+      queueMessageMutation,
+      selectedConversationId,
+      submit,
+    ],
+  );
+
+  const removeQueuedMessage = useCallback(
+    (messageId: string) => {
+      if (!selectedConversationId) {
+        return;
+      }
+      const conversationId = selectedConversationId;
+      removeQueuedMessageMutation
+        .mutateAsync({ projectId, conversationId, messageId })
+        .then(() => invalidateSelectedConversation(conversationId))
+        .catch(() => undefined);
+    },
+    [
+      invalidateSelectedConversation,
+      projectId,
+      removeQueuedMessageMutation,
+      selectedConversationId,
     ],
   );
 
@@ -1288,7 +1616,7 @@ function InAppAiAgentProviderInner({
   attachToConversationRef.current = attachToConversation;
 
   const hydratedActiveRunId =
-    open &&
+    isConversationSurfaceVisible &&
     conversationQuery.data?.conversation.id === selectedConversationId &&
     conversationQuery.data.latestRun &&
     isActiveInAppAgentRunStatus(conversationQuery.data.latestRun.status)
@@ -1319,13 +1647,14 @@ function InAppAiAgentProviderInner({
           reopenInFullPageRef.current = layoutMode === "full";
         }
         leaveFullPage();
+        setComposerDraft(null);
 
         backgroundSessionRef.current?.detach();
         releaseSubmitLock(selectedConversationId);
       }
 
       if (nextOpen) {
-        if (!open && reopenInFullPageRef.current) {
+        if (!open && reopenInFullPageRef.current && !isHaloChatRoute) {
           reopenInFullPageRef.current = false;
           setLayoutMode("full");
         }
@@ -1339,6 +1668,7 @@ function InAppAiAgentProviderInner({
     },
     [
       attachToConversation,
+      isHaloChatRoute,
       layoutMode,
       leaveFullPage,
       open,
@@ -1362,10 +1692,43 @@ function InAppAiAgentProviderInner({
         return false;
       }
 
+      if (isHaloChatRoute) {
+        selectConversation(null);
+        composerDraftIdRef.current += 1;
+        setComposerDraft({
+          id: composerDraftIdRef.current,
+          text: "",
+        });
+        return true;
+      }
+
       setAgentOpen(true);
       return true;
     },
-    [capture, isAiFeaturesOff, setAgentOpen],
+    [
+      capture,
+      isAiFeaturesOff,
+      isHaloChatRoute,
+      selectConversation,
+      setAgentOpen,
+    ],
+  );
+
+  const prefillAssistant = useCallback(
+    (prompt: string, source: InAppAgentEntryPoint) => {
+      if (!openAssistant(source)) {
+        return false;
+      }
+
+      selectConversation(null);
+      composerDraftIdRef.current += 1;
+      setComposerDraft({
+        id: composerDraftIdRef.current,
+        text: prompt,
+      });
+      return true;
+    },
+    [openAssistant, selectConversation],
   );
 
   const isCancellingRun = Boolean(
@@ -1446,7 +1809,7 @@ function InAppAiAgentProviderInner({
         return false;
       }
     },
-    [conversationQuery.data, getOrCreateBackgroundSession],
+    [conversationQuery.data, getOrCreateBackgroundSession, setError],
   );
 
   const resumeToolApproval = useCallback(
@@ -1521,10 +1884,18 @@ function InAppAiAgentProviderInner({
         source: "notification",
         activityType: state ?? "unknown",
       });
-      setAgentOpen(true);
+      if (!isHaloChatRoute) {
+        setAgentOpen(true);
+      }
       selectConversation(conversationId);
     },
-    [activityByConversationId, capture, selectConversation, setAgentOpen],
+    [
+      activityByConversationId,
+      capture,
+      isHaloChatRoute,
+      selectConversation,
+      setAgentOpen,
+    ],
   );
 
   const approveToolCall = useCallback(
@@ -1606,6 +1977,8 @@ function InAppAiAgentProviderInner({
       open,
       setOpen: setAgentOpen,
       openAssistant,
+      prefillAssistant,
+      composerDraft,
       isAiFeaturesOff,
       layoutMode,
       setLayoutMode: setAgentLayoutMode,
@@ -1615,6 +1988,7 @@ function InAppAiAgentProviderInner({
         ? []
         : effectivePendingToolApprovals,
       isSelectedConversationHydrating,
+      isSelectedConversationNotFound,
       isSelectedConversationPersisted:
         Boolean(selectedConversationId) &&
         !unpersistedConversationIds.has(selectedConversationId ?? ""),
@@ -1635,6 +2009,9 @@ function InAppAiAgentProviderInner({
       selectConversation,
       deleteConversation,
       submit,
+      queuedMessages,
+      queueMessage,
+      removeQueuedMessage,
       approveToolCall,
       approvalMode,
       setApprovalMode,
@@ -1669,6 +2046,8 @@ function InAppAiAgentProviderInner({
       messagesWithUiState,
       open,
       openAssistant,
+      prefillAssistant,
+      composerDraft,
       isAiFeaturesOff,
       execution,
       effectivePendingToolApprovals,
@@ -1678,6 +2057,9 @@ function InAppAiAgentProviderInner({
       selectConversation,
       selectedConversationId,
       submit,
+      queuedMessages,
+      queueMessage,
+      removeQueuedMessage,
       submitFeedback,
       unpersistedConversationIds,
     ],
@@ -1697,7 +2079,9 @@ function InAppAiAgentProviderInner({
         <EnableAiFeaturesDialogController
           organizationId={organization?.id}
           onEnabled={() => {
-            setAgentOpen(true);
+            if (!isHaloChatRoute) {
+              setAgentOpen(true);
+            }
           }}
         >
           {({ openDialog }) => {

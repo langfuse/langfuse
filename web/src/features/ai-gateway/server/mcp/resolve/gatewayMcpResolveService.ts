@@ -5,18 +5,26 @@ import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gat
 import { filterGatewayPolicyForServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/filterGatewayPolicyForServer";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
-import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
+import { resolveCachedGuardrails } from "@/src/features/ai-gateway/server/guardrails/resolveCachedGuardrails";
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
-import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
-import { GatewayMcpServerRepository } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
+import {
+  GatewayMcpOAuthService,
+  type OnLoginProviderWait,
+} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
+import {
+  GatewayMcpServerRepository,
+  type GatewayMcpServerWithCredentialsRecord,
+} from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import {
   GatewayResolveBaseAttributionSchema,
+  GatewayResolveGuardrailsSchema,
   gatewayResolveIngestionFields,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { enforceGatewayRateLimits } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import {
-  type CachedMcpServer,
+  type CachedRemoteMcpServer,
+  type CachedVirtualMcpServer,
   GatewayResolveCache,
 } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
@@ -88,23 +96,50 @@ const GatewayMcpToolPolicyWireSchema = z
   })
   .strict();
 
+const GatewayMcpRemoteTargetFieldsSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  url: z.string(),
+  auth_type: GatewayMcpAuthTypeWireSchema,
+  credential_status: GatewayMcpCredentialStatusWireSchema,
+  auth_header: GatewayMcpAuthHeaderWireSchema.nullable(),
+  setup_url: z.url().nullable(),
+  disabled_capabilities: z.array(GatewayMcpCapabilityWireSchema),
+});
+
+const GatewayMcpRemoteServerWireSchema =
+  GatewayMcpRemoteTargetFieldsSchema.extend({
+    type: z.literal("remote"),
+  }).strict();
+
+const GatewayMcpVirtualSourceWireSchema =
+  GatewayMcpRemoteTargetFieldsSchema.extend({
+    updated_at: z.number().int().nonnegative(),
+    tools: z.array(z.string()),
+  }).strict();
+
+const GatewayMcpVirtualServerWireSchema = z
+  .object({
+    type: z.literal("virtual"),
+    id: z.string(),
+    name: z.string(),
+    instructions: z.string().nullable(),
+    sources: z.array(GatewayMcpVirtualSourceWireSchema),
+  })
+  .strict();
+
 export const GatewayMcpResolveResponseSchema = z
   .object({
     version: z.literal(1),
-    server: z
-      .object({
-        id: z.string(),
-        name: z.string(),
-        url: z.string(),
-        auth_type: GatewayMcpAuthTypeWireSchema,
-        credential_status: GatewayMcpCredentialStatusWireSchema,
-        auth_header: GatewayMcpAuthHeaderWireSchema.nullable(),
-        setup_url: z.url().nullable(),
-        disabled_capabilities: z.array(GatewayMcpCapabilityWireSchema),
-      })
-      .strict(),
+    server: z.discriminatedUnion("type", [
+      GatewayMcpRemoteServerWireSchema,
+      GatewayMcpVirtualServerWireSchema,
+    ]),
     tool_policies: z.array(GatewayMcpToolPolicyWireSchema),
+    guardrails: GatewayResolveGuardrailsSchema,
     attribution: GatewayResolveBaseAttributionSchema,
+    // Lets the gateway exclude this wait from its overhead metric.
+    login_provider_wait_ms: z.number().int().nonnegative().optional(),
     ...gatewayResolveIngestionFields,
   })
   .strict();
@@ -113,11 +148,10 @@ export type GatewayMcpResolveResponse = z.infer<
   typeof GatewayMcpResolveResponseSchema
 >;
 
-type ResolvedMcpCredential = {
-  auth_type: z.infer<typeof GatewayMcpAuthTypeWireSchema>;
-  credential_status: z.infer<typeof GatewayMcpCredentialStatusWireSchema>;
-  auth_header: z.infer<typeof GatewayMcpAuthHeaderWireSchema> | null;
-  setup_url: string | null;
+type ResolvedRemoteSourceEntry = {
+  server: CachedRemoteMcpServer;
+  tools: string[];
+  userCredential?: string | null;
 };
 
 export class GatewayMcpResolveService {
@@ -145,14 +179,19 @@ export class GatewayMcpResolveService {
       apiFormat: "openai.responses",
     });
 
-    if (!isGatewayMcpEnabledForOrganization(context.organizationId)) {
+    // Enforce server-level access policy before touching Redis or Postgres so
+    // disallowed callers cannot enumerate server names or fill negative cache.
+    const serverAllowedByPolicy = context.mcpAccessPolicies.some(
+      (policy) =>
+        filterGatewayPolicyForServer(policy, params.serverName) !== null,
+    );
+    if (!serverAllowedByPolicy) {
       throw new GatewayControlPlaneError(
-        "MCP gateway is not enabled in this environment",
+        `MCP server '${params.serverName}' is not allowed by your access policy`,
         403,
-        "mcp_not_enabled",
+        "mcp_server_not_allowed",
       );
     }
-
     // Overlap the server cache lookup with rate limiting so a rate-limited
     // caller never falls through to Postgres.
     const cachedServerPromise = this.cache.getMcpServer({
@@ -182,8 +221,16 @@ export class GatewayMcpResolveService {
     }
 
     const { server } = resolvedServer;
+    const sourceServerNames =
+      server.type === "VIRTUAL"
+        ? server.sources.map((source) => source.serverName)
+        : [];
     const matchingToolPolicies = context.mcpAccessPolicies.flatMap((policy) => {
-      const narrowed = filterGatewayPolicyForServer(policy, server.name);
+      const narrowed = filterGatewayPolicyForServer(
+        policy,
+        server.name,
+        sourceServerNames,
+      );
       return narrowed ? [narrowed] : [];
     });
     if (matchingToolPolicies.length === 0) {
@@ -197,32 +244,46 @@ export class GatewayMcpResolveService {
     const { ingestionMode, ingestionProjectId, deliversToLangfuse } =
       requireGatewayIngestionConfig(context);
 
-    const credential = await this.resolveCredential({
-      organizationId: context.organizationId,
-      userId: context.userId,
-      server,
-      loadedUserCredential: resolvedServer.userCredential,
-    });
+    // Virtual servers resolve their sources in parallel, so waits overlap and must
+    // not be summed.
+    let loginProviderWaitMs = 0;
+    const onLoginProviderWait: OnLoginProviderWait = (waitMs) => {
+      loginProviderWaitMs = Math.max(loginProviderWaitMs, waitMs);
+    };
+
+    const [wireServer, guardrails] = await Promise.all([
+      server.type === "REMOTE"
+        ? this.buildRemoteServerWire({
+            organizationId: context.organizationId,
+            userId: context.userId,
+            server,
+            loadedUserCredential: resolvedServer.userCredential,
+            onLoginProviderWait,
+          })
+        : this.buildVirtualServerWire({
+            organizationId: context.organizationId,
+            userId: context.userId,
+            server,
+            preloadedSources: resolvedServer.resolvedSources,
+            onLoginProviderWait,
+          }),
+      resolveCachedGuardrails(
+        context.guardrails,
+        context.organizationId,
+        "mcp",
+      ),
+    ]);
 
     return {
       version: 1,
-      server: {
-        id: server.id,
-        name: server.name,
-        url: server.url,
-        ...credential,
-        disabled_capabilities: server.disabledCapabilities.map(
-          (capability) =>
-            capability.toLowerCase() as z.infer<
-              typeof GatewayMcpCapabilityWireSchema
-            >,
-        ),
-      },
+      server: wireServer,
       tool_policies: matchingToolPolicies,
+      guardrails,
       attribution: buildGatewayResolveBaseAttribution(
         context,
         ingestionProjectId,
       ),
+      login_provider_wait_ms: loginProviderWaitMs || undefined,
       ...buildGatewayResolveIngestionPayload({
         organizationId: context.organizationId,
         ingestionMode,
@@ -232,15 +293,203 @@ export class GatewayMcpResolveService {
     };
   }
 
+  private async buildRemoteServerWire(params: {
+    organizationId: string;
+    userId: string | null;
+    server: CachedRemoteMcpServer;
+    loadedUserCredential?: string | null;
+    onLoginProviderWait: OnLoginProviderWait;
+  }): Promise<z.infer<typeof GatewayMcpRemoteServerWireSchema>> {
+    const target = await this.resolveRemoteTargetWireFields({
+      organizationId: params.organizationId,
+      userId: params.userId,
+      server: params.server,
+      setupServerId: params.server.id,
+      loadedUserCredential: params.loadedUserCredential,
+      onLoginProviderWait: params.onLoginProviderWait,
+    });
+    return { type: "remote", ...target };
+  }
+
+  private async buildVirtualServerWire(params: {
+    organizationId: string;
+    userId: string | null;
+    server: CachedVirtualMcpServer;
+    preloadedSources?: ResolvedRemoteSourceEntry[];
+    onLoginProviderWait: OnLoginProviderWait;
+  }): Promise<z.infer<typeof GatewayMcpVirtualServerWireSchema>> {
+    const sourceEntries =
+      params.preloadedSources ??
+      (await this.resolveVirtualSources({
+        organizationId: params.organizationId,
+        userId: params.userId,
+        sources: params.server.sources,
+      }));
+
+    const resolvedSources = await Promise.all(
+      sourceEntries.map(async (entry) => ({
+        // User-scoped setup URLs point at the virtual server's Connect tab so
+        // callers authenticate all included sources in one place; shared
+        // credentials are edited on the source server's own Settings tab.
+        ...(await this.resolveRemoteTargetWireFields({
+          organizationId: params.organizationId,
+          userId: params.userId,
+          server: entry.server,
+          setupServerId:
+            entry.server.authType === "API_KEY_USER" ||
+            entry.server.authType === "OAUTH_USER"
+              ? params.server.id
+              : entry.server.id,
+          loadedUserCredential: entry.userCredential,
+          onLoginProviderWait: params.onLoginProviderWait,
+        })),
+        updated_at: entry.server.updatedAt,
+        tools: entry.tools,
+      })),
+    );
+
+    return {
+      type: "virtual",
+      id: params.server.id,
+      name: params.server.name,
+      instructions: params.server.instructions,
+      sources: resolvedSources,
+    };
+  }
+
+  private async resolveRemoteTargetWireFields(params: {
+    organizationId: string;
+    userId: string | null;
+    server: CachedRemoteMcpServer;
+    setupServerId: string;
+    loadedUserCredential?: string | null;
+    onLoginProviderWait: OnLoginProviderWait;
+  }): Promise<z.infer<typeof GatewayMcpRemoteTargetFieldsSchema>> {
+    const credential = await this.resolveCredential(params);
+    return {
+      id: params.server.id,
+      name: params.server.name,
+      url: params.server.url,
+      ...credential,
+      disabled_capabilities: params.server.disabledCapabilities.map(
+        (capability) =>
+          capability.toLowerCase() as z.infer<
+            typeof GatewayMcpCapabilityWireSchema
+          >,
+      ),
+    };
+  }
+
+  private async cacheRemoteServer(params: {
+    organizationId: string;
+    server: CachedRemoteMcpServer;
+    userId: string | null;
+    userEncryptedCredential?: string | null;
+  }) {
+    const writes: Promise<unknown>[] = [
+      this.cache.setMcpServer({
+        organizationId: params.organizationId,
+        name: params.server.name,
+        server: params.server,
+      }),
+    ];
+    if (
+      (params.server.authType === "API_KEY_USER" ||
+        params.server.authType === "OAUTH_USER") &&
+      params.userId
+    ) {
+      writes.push(
+        this.cache.setMcpUserCredential({
+          organizationId: params.organizationId,
+          serverId: params.server.id,
+          serverUpdatedAt: params.server.updatedAt,
+          userId: params.userId,
+          encryptedCredential: params.userEncryptedCredential ?? null,
+        }),
+      );
+    }
+    await Promise.all(writes);
+  }
+
+  private async resolveVirtualSources(params: {
+    organizationId: string;
+    userId: string | null;
+    sources: CachedVirtualMcpServer["sources"];
+  }) {
+    if (params.sources.length === 0) return [];
+
+    const cachedResults = await Promise.all(
+      params.sources.map((source) =>
+        this.cache.getMcpServer({
+          organizationId: params.organizationId,
+          name: source.serverName,
+        }),
+      ),
+    );
+
+    const missingIds: string[] = [];
+    const byId = new Map<string, ResolvedRemoteSourceEntry>();
+    const toolsByServerId = new Map(
+      params.sources.map((source) => [source.serverId, source.tools]),
+    );
+
+    params.sources.forEach((source, index) => {
+      const cached = cachedResults[index];
+      if (
+        cached?.hit &&
+        cached.server?.type === "REMOTE" &&
+        cached.server.id === source.serverId
+      ) {
+        byId.set(source.serverId, {
+          server: cached.server,
+          tools: source.tools,
+        });
+      } else if (!cached?.hit || cached.server?.id !== source.serverId) {
+        missingIds.push(source.serverId);
+      }
+    });
+
+    if (missingIds.length > 0) {
+      const loadedRows = await this.repo.findManyByIdsWithCredentials({
+        organizationId: params.organizationId,
+        ids: missingIds,
+        userId: params.userId ?? undefined,
+      });
+      const loadedEntries = loadedRows.flatMap((loaded) => {
+        const entry = toResolvedSourceEntry(
+          loaded,
+          toolsByServerId.get(loaded.id) ?? [],
+          params.userId,
+        );
+        return entry ? [entry] : [];
+      });
+      for (const entry of loadedEntries) {
+        byId.set(entry.server.id, entry);
+      }
+      await Promise.all(
+        loadedEntries.map((entry) =>
+          this.cacheRemoteServer({
+            organizationId: params.organizationId,
+            server: entry.server,
+            userId: params.userId,
+            userEncryptedCredential: entry.userCredential,
+          }),
+        ),
+      );
+    }
+
+    return params.sources.flatMap((source) => {
+      const entry = byId.get(source.serverId);
+      return entry ? [entry] : [];
+    });
+  }
+
   private async resolveServer(params: {
     organizationId: string;
     serverName: string;
     userId: string | null;
     cached: Awaited<ReturnType<GatewayResolveCache["getMcpServer"]>>;
-  }): Promise<{
-    server: CachedMcpServer;
-    userCredential?: string | null;
-  } | null> {
+  }) {
     if (params.cached.hit) {
       return params.cached.server ? { server: params.cached.server } : null;
     }
@@ -259,41 +508,61 @@ export class GatewayMcpResolveService {
       return null;
     }
 
-    const cacheEntry: CachedMcpServer = {
-      id: loaded.id,
-      name: loaded.name,
-      url: loaded.url,
-      authType: loaded.authType,
-      authHeaderName: loaded.authHeaderName,
-      authHeaderPrefix: loaded.authHeaderPrefix,
-      oauthConfig: loaded.oauthConfig,
-      encryptedCredential: loaded.encryptedCredential,
-      disabledCapabilities: loaded.disabledCapabilities,
-      updatedAt: loaded.updatedAt.getTime(),
-    };
-    const cacheWrites: Promise<unknown>[] = [
-      this.cache.setMcpServer({
-        organizationId: params.organizationId,
-        name: loaded.name,
-        server: cacheEntry,
-      }),
-    ];
-    if (
-      (loaded.authType === "API_KEY_USER" ||
-        loaded.authType === "OAUTH_USER") &&
-      params.userId
-    ) {
-      cacheWrites.push(
-        this.cache.setMcpUserCredential({
-          organizationId: params.organizationId,
-          serverId: loaded.id,
-          serverUpdatedAt: cacheEntry.updatedAt,
-          userId: params.userId,
-          encryptedCredential: loaded.userEncryptedCredential ?? null,
-        }),
+    if (loaded.type === "VIRTUAL") {
+      const preloadedSources = (loaded.resolvedVirtualSources ?? []).flatMap(
+        (source) => {
+          const entry = toResolvedSourceEntry(
+            source.sourceServer,
+            source.tools,
+            params.userId,
+          );
+          return entry ? [entry] : [];
+        },
       );
+
+      const virtualCacheEntry: CachedVirtualMcpServer = {
+        type: "VIRTUAL",
+        id: loaded.id,
+        name: loaded.name,
+        instructions: loaded.instructions,
+        sources: preloadedSources.map((entry) => ({
+          serverId: entry.server.id,
+          serverName: entry.server.name,
+          tools: entry.tools,
+        })),
+        updatedAt: loaded.updatedAt.getTime(),
+      };
+      await Promise.all([
+        this.cache.setMcpServer({
+          organizationId: params.organizationId,
+          name: loaded.name,
+          server: virtualCacheEntry,
+        }),
+        ...preloadedSources.map((entry) =>
+          this.cacheRemoteServer({
+            organizationId: params.organizationId,
+            server: entry.server,
+            userId: params.userId,
+            userEncryptedCredential: entry.userCredential,
+          }),
+        ),
+      ]);
+
+      return {
+        server: virtualCacheEntry,
+        resolvedSources: preloadedSources,
+      };
     }
-    await Promise.all(cacheWrites);
+
+    const cacheEntry = toCachedRemoteServer(loaded);
+    if (!cacheEntry) return null;
+
+    await this.cacheRemoteServer({
+      organizationId: params.organizationId,
+      server: cacheEntry,
+      userId: params.userId,
+      userEncryptedCredential: loaded.userEncryptedCredential,
+    });
 
     return {
       server: cacheEntry,
@@ -307,26 +576,32 @@ export class GatewayMcpResolveService {
   private async resolveCredential(params: {
     organizationId: string;
     userId: string | null;
-    server: CachedMcpServer;
+    server: CachedRemoteMcpServer;
+    setupServerId: string;
     loadedUserCredential?: string | null;
-  }): Promise<ResolvedMcpCredential> {
-    const { organizationId, userId, server } = params;
+    onLoginProviderWait: OnLoginProviderWait;
+  }) {
+    const { organizationId, userId, server, setupServerId } = params;
     if (server.authType === "NONE") {
       return {
-        auth_type: "none",
-        credential_status: "ready",
+        auth_type: "none" as const,
+        credential_status: "ready" as const,
         auth_header: null,
         setup_url: null,
       };
     }
 
     const meta = MCP_AUTH_TYPE_META[server.authType];
-    const setupUrl = buildSetupUrl(organizationId, server.id, meta.setupTab);
+    const setupUrl = buildSetupUrl(
+      organizationId,
+      setupServerId,
+      meta.setupTab,
+    );
 
     if (meta.scope === "user" && !userId) {
       return {
         auth_type: meta.wireAuthType,
-        credential_status: "missing_user_identity",
+        credential_status: "missing_user_identity" as const,
         auth_header: null,
         setup_url: setupUrl,
       };
@@ -350,12 +625,14 @@ export class GatewayMcpResolveService {
         userId,
         userEncryptedCredential,
         isResolvePath: true,
+        onLoginProviderWait: params.onLoginProviderWait,
       });
     } else if (server.authType === "OAUTH_CLIENT_CREDENTIALS") {
       const m2m = await this.oauthService.resolveClientCredentialsBearerHeader({
         organizationId,
         server,
         isResolvePath: true,
+        onLoginProviderWait: params.onLoginProviderWait,
       });
       authHeader = m2m.status === "ready" ? m2m.header : null;
     } else {
@@ -371,7 +648,7 @@ export class GatewayMcpResolveService {
 
     return {
       auth_type: meta.wireAuthType,
-      credential_status: authHeader ? "ready" : meta.missingStatus,
+      credential_status: authHeader ? ("ready" as const) : meta.missingStatus,
       auth_header: authHeader,
       setup_url: setupUrl,
     };
@@ -379,7 +656,7 @@ export class GatewayMcpResolveService {
 
   private async resolveUserEncryptedCredential(params: {
     organizationId: string;
-    server: CachedMcpServer;
+    server: CachedRemoteMcpServer;
     userId: string;
     loadedUserCredential?: string | null;
   }): Promise<string | null> {
@@ -411,6 +688,42 @@ export class GatewayMcpResolveService {
     });
     return encryptedCredential;
   }
+}
+
+function toCachedRemoteServer(
+  record: GatewayMcpServerWithCredentialsRecord,
+): CachedRemoteMcpServer | null {
+  if (record.type !== "REMOTE" || !record.url) return null;
+  return {
+    type: "REMOTE",
+    id: record.id,
+    name: record.name,
+    url: record.url,
+    authType: record.authType,
+    authHeaderName: record.authHeaderName,
+    authHeaderPrefix: record.authHeaderPrefix,
+    oauthConfig: record.oauthConfig,
+    encryptedCredential: record.encryptedCredential,
+    disabledCapabilities: record.disabledCapabilities,
+    updatedAt: record.updatedAt.getTime(),
+  };
+}
+
+function toResolvedSourceEntry(
+  record: GatewayMcpServerWithCredentialsRecord & {
+    userEncryptedCredential?: string | null;
+  },
+  tools: string[],
+  userId: string | null,
+): ResolvedRemoteSourceEntry | null {
+  const server = toCachedRemoteServer(record);
+  if (!server) return null;
+  return {
+    server,
+    tools,
+    userCredential:
+      userId !== null ? (record.userEncryptedCredential ?? null) : undefined,
+  };
 }
 
 function buildSetupUrl(

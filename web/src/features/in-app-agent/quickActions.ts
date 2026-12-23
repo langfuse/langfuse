@@ -83,6 +83,7 @@ export type InAppAgentSubmitOptions = {
     | "command_menu"
     | "evaluators-empty-state"
     | "skill-editor"
+    | "topic-facet-editor"
     | "home_composer";
 };
 

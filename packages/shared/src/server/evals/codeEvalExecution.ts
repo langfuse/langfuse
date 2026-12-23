@@ -27,17 +27,24 @@ import {
 import { z } from "zod";
 import type { ExtractedVariable } from "./extractObservationVariables";
 import { toolCallForEvalSchema } from "../../features/evals/observationForEval";
-import { TRACE_TRANSCRIPT_EVAL_COLUMN } from "../../features/evals/traceTranscriptEval";
-import type { CodeEvalTraceThread } from "../transcript/eval-threads";
+import { TRANSCRIPT_EVAL_COLUMN } from "../../features/evals/traceTranscriptEval";
+import type { CodeEvalThread } from "../transcript/eval-threads";
 
 const INTERNAL_CODE_EVAL_ERROR_MESSAGE = "An internal error occurred";
 const INTERNAL_CODE_EVAL_ERROR_CODE = "INTERNAL_ERROR" as const;
 
-// Python runners deployed before trace targets have no trace fields on ctx.
-const OLD_PYTHON_RUNNER_TRACE_ERROR =
-  /^AttributeError: 'EvaluationContext' object has no attribute '(trace|target_type)'( \(line \d+\))?$/;
-const OLD_PYTHON_RUNNER_TRACE_MESSAGE =
-  "This code evaluator runtime does not support trace evaluators. Update the code eval runners.";
+// Python runners deployed before a target type have no field for it on ctx,
+// and those deployed before trace targets have no target_type either.
+const OLD_PYTHON_RUNNER_MISSING_ATTRIBUTE =
+  /^AttributeError: 'EvaluationContext' object has no attribute '(\w+)'( \(line \d+\))?$/;
+
+function isOldPythonRunnerError(
+  targetType: "trace" | "session",
+  message: string,
+) {
+  const attribute = OLD_PYTHON_RUNNER_MISSING_ATTRIBUTE.exec(message)?.[1];
+  return attribute === targetType || attribute === "target_type";
+}
 
 const INTERNAL_CODE_EVAL_ERROR_CODES = new Set<CodeEvalDispatcherErrorCode>([
   CodeEvalDispatcherErrorCodes.LAMBDA_CONCURRENCY_LIMIT,
@@ -126,14 +133,20 @@ function buildCodeEvalPayload(params: {
   const byName = new Map(
     params.extractedVariables.map((v) => [v.var, v.value]),
   );
+  // Transcript extraction already projects each message to { role, parts }.
   if (params.targetType === "trace") {
-    // Transcript extraction already projects each message to { role, parts }.
     return {
       targetType: "trace",
       trace: {
-        threads: byName.get(
-          TRACE_TRANSCRIPT_EVAL_COLUMN,
-        ) as CodeEvalTraceThread[],
+        threads: byName.get(TRANSCRIPT_EVAL_COLUMN) as CodeEvalThread[],
+      },
+    };
+  }
+  if (params.targetType === "session") {
+    return {
+      targetType: "session",
+      session: {
+        threads: byName.get(TRANSCRIPT_EVAL_COLUMN) as CodeEvalThread[],
       },
     };
   }
@@ -297,11 +310,11 @@ export async function runCodeBasedEvaluationDispatch(params: {
     const visibleError = getCodeEvalUserVisibleError(error);
     if (
       params.version.sourceCodeLanguage === "PYTHON" &&
-      params.targetType === "trace" &&
+      (params.targetType === "trace" || params.targetType === "session") &&
       visibleError.code === CodeEvalDispatcherErrorCodes.USER_CODE_ERROR &&
-      OLD_PYTHON_RUNNER_TRACE_ERROR.test(visibleError.message)
+      isOldPythonRunnerError(params.targetType, visibleError.message)
     ) {
-      visibleError.message = OLD_PYTHON_RUNNER_TRACE_MESSAGE;
+      visibleError.message = `This code evaluator runtime does not support ${params.targetType} evaluators. Update the code eval runners.`;
     }
     const traceError = {
       name: errorDetails.name,

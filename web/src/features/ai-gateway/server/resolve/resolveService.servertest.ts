@@ -8,6 +8,7 @@ import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/aut
 import {
   type GatewayApiFormat,
   GatewayResolveResponseSchema,
+  type GatewayResolveVersion,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { GatewayResolveService } from "./resolveService";
 
@@ -103,7 +104,7 @@ type ResolvePrismaOverrides = {
   apiKey?: unknown;
   roleAssignments?: unknown[];
   policies?: unknown[];
-  guardrails?: unknown[];
+  guardrails?: object[];
   guardrailConnections?: unknown[];
   groupMemberships?: unknown[];
   virtualModels?: unknown[];
@@ -119,15 +120,18 @@ function serviceWith(overrides: ResolvePrismaOverrides = {}) {
     resolve: async (params: {
       fastHashedSecretKey: string;
       apiFormat: GatewayApiFormat;
+      resolveVersion?: GatewayResolveVersion;
     }) => {
+      const { resolveVersion = 1, ...request } = params;
       const context = await contextResolver.authenticateRequest({
-        ...params,
+        ...request,
         model: "Production OpenAI:gpt-4o",
       });
       return service.resolve({
         context,
         apiFormat: params.apiFormat,
         pricing: service.findPricing(context),
+        resolveVersion,
       });
     },
   };
@@ -149,7 +153,14 @@ function createResolvePrisma(overrides: ResolvePrismaOverrides = {}) {
       findFirst: () => Promise.resolve(apiKey === undefined ? row() : apiKey),
     },
     gatewayGuardrail: {
-      findMany: () => Promise.resolve([...(guardrails ?? [])]),
+      findMany: () =>
+        Promise.resolve(
+          (guardrails ?? []).map((guardrail) => ({
+            scope: "LAST_TURN",
+            targets: [],
+            ...guardrail,
+          })),
+        ),
     },
     gatewayPolicy: {
       findMany: () =>
@@ -852,7 +863,7 @@ describe("GatewayResolveService", () => {
     });
   });
 
-  it("partitions input, output, and combined scopes into guardrails and response_guardrails", async () => {
+  it("lists guardrails per side before resolve version 3 and once with runs_on from then on", async () => {
     const service = serviceWith({
       guardrails: [
         {
@@ -927,6 +938,27 @@ describe("GatewayResolveService", () => {
         },
       ],
     });
+
+    const singleList = await service.resolve({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+      resolveVersion: 3,
+    });
+    const { guardrails, ...rest } =
+      GatewayResolveResponseSchema.parse(singleList);
+    expect(rest).toMatchObject({ version: 3 });
+    expect(rest).not.toHaveProperty("response_guardrails");
+    expect(
+      guardrails.map(({ id, scope, runs_on }) => ({ id, scope, runs_on })),
+    ).toEqual([
+      { id: "gr-regex-in", scope: "last_turn", runs_on: ["request"] },
+      { id: "gr-regex-out", scope: undefined, runs_on: ["response"] },
+      {
+        id: "gr-bedrock-both",
+        scope: "entire_input",
+        runs_on: ["request", "response"],
+      },
+    ]);
   });
 
   it("resolves Bedrock IAM role connections and guardrails to aws-sigv4 and fails closed on STS errors", async () => {

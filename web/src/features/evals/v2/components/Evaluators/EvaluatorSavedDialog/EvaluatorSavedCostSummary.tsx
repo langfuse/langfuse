@@ -1,7 +1,7 @@
 import {
-  EvalTargetObject,
   type EvalTemplateType,
   EvalTemplateTypeEnum,
+  isTranscriptTargetObject,
 } from "@langfuse/shared";
 import { InfoIcon } from "@langfuse/icons";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
@@ -46,10 +46,11 @@ export function EvaluatorSavedCostSummary({
         testRunCostUsd: number | null;
         isEstimating: boolean;
       };
-  /** Trace targets have no cost estimate yet, so only sampling is shown. */
+  /** Transcript targets have no cost estimate yet, so only sampling is shown. */
   targetObject?: EvaluatorTargetObject;
 }) {
-  const showsEstimate = targetObject !== EvalTargetObject.TRACE_TRANSCRIPT;
+  const showsEstimate =
+    targetObject === undefined || !isTranscriptTargetObject(targetObject);
   const estimate = estimates[0];
   const sampledObservations = Math.round(matchingObservations * sampling);
   const estimatedCostUsd = (() => {

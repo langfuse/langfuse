@@ -1,19 +1,56 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/router";
+import { useSession } from "next-auth/react";
 
 import Page from "@/src/components/layouts/Page";
 import { HomeBackground } from "@/src/features/dashboard/components/HomeBackground";
 import { HomeBannerCarouselView } from "@/src/features/dashboard/components/HomeBannerCarouselView";
+import { HomeGlance } from "@/src/features/dashboard/components/HomeGlance";
+import { HomeJumpBack } from "@/src/features/dashboard/components/HomeJumpBack";
+import { HomeWidgets } from "@/src/features/dashboard/components/HomeWidgets";
 import { useTracingCheck } from "@/src/features/dashboard/hooks/useTracingCheck";
 import { InAppAgentHomeComposer } from "@/src/features/in-app-agent/components/InAppAgentHomeComposer";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { useRecentViews } from "@/src/features/recent-views/useRecentViews";
 import { useCanViewTopics } from "@/src/features/topics/topicsAccess";
 
-/** Home for people who have Halo: the Ask box, centred, over a banner. */
+const subscribeToNothing = () => () => undefined;
+/** The shared demo account; its name is not a person's, so the greeting leaves it out. */
+const DEMO_USER_EMAIL = "demo@langfuse.com";
+const greetingNow = () => {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  return hour < 18 ? "Good afternoon" : "Good evening";
+};
+
+/**
+ * Home for people who have Halo: a greeting, the box that searches and asks,
+ * a banner, the project's numbers with a few dashboard widgets, and a way
+ * back to the last dashboard.
+ */
 export function HaloHome() {
   const router = useRouter();
   const projectId = router.query.projectId as string;
+
+  // The browser's clock decides the greeting, so the server renders none.
+  const greeting = useSyncExternalStore(
+    subscribeToNothing,
+    greetingNow,
+    () => null,
+  );
+
+  const user = useSession().data?.user;
+  const firstName =
+    user?.email === DEMO_USER_EMAIL
+      ? undefined
+      : user?.name?.trim().split(/\s+/)[0];
+  const canReadDashboards = useHasProjectAccess({
+    projectId,
+    scope: "dashboards:read",
+  });
+  const lastDashboard = useRecentViews(projectId)[0];
 
   const capture = usePostHogClientCapture();
   const { organization } = useQueryProjectOrOrganization();
@@ -21,6 +58,8 @@ export function HaloHome() {
 
   const { hasTracingConfigured } = useTracingCheck(projectId);
   const canViewTopics = useCanViewTopics(projectId);
+
+  const contentRef = useRef<HTMLDivElement | null>(null);
 
   // PostHog is the external system: one view per project shown, once it is
   // known whether the project has traces.
@@ -41,15 +80,6 @@ export function HaloHome() {
     });
   }, [aiFeaturesEnabled, capture, hasTracingConfigured, projectId]);
 
-  // The Ask field's growth stays out of the centring, so the content keeps its
-  // top and only what is under the field moves down.
-  const contentRef = useRef<HTMLDivElement | null>(null);
-  const pinContentTop = useCallback((growthPx: number) => {
-    if (contentRef.current) {
-      contentRef.current.style.marginBottom = `${-growthPx}px`;
-    }
-  }, []);
-
   return (
     <Page headerProps={{ title: "Home", hideTitleRow: true }}>
       <div className="bg-background h-full overflow-y-auto">
@@ -57,14 +87,18 @@ export function HaloHome() {
           <div className="pointer-events-none absolute inset-0">
             <HomeBackground calmRef={contentRef} />
           </div>
-          {/* More room below than above: the content sits a little above the
-              middle, where it reads as centred. */}
-          <div className="relative flex flex-1 flex-col items-center justify-center px-4 pt-16 pb-32 sm:px-6">
+          <div className="@container/home relative flex flex-1 flex-col items-center px-4 pt-20 pb-32 sm:px-6">
             <div
               ref={contentRef}
-              className="flex w-full max-w-190 flex-col gap-18"
+              className="flex w-full max-w-220 flex-col gap-10"
             >
-              <InAppAgentHomeComposer onFieldGrowthChange={pinContentTop} />
+              <div className="flex flex-col gap-5">
+                <h1 className="min-h-7 text-xl font-bold">
+                  {greeting &&
+                    (firstName ? `${greeting}, ${firstName}` : greeting)}
+                </h1>
+                <InAppAgentHomeComposer />
+              </div>
               <HomeBannerCarouselView
                 topicsHref={
                   canViewTopics ? `/project/${projectId}/topics` : undefined
@@ -73,6 +107,13 @@ export function HaloHome() {
                   capture("in_app_agent:home_banner_click", { slide });
                 }}
               />
+              <div className="flex flex-col gap-3">
+                <HomeGlance projectId={projectId} />
+                {canReadDashboards && <HomeWidgets projectId={projectId} />}
+              </div>
+              {canReadDashboards && lastDashboard && (
+                <HomeJumpBack dashboard={lastDashboard} />
+              )}
             </div>
           </div>
         </div>

@@ -8,7 +8,7 @@ import {
   evalFilterFields,
   type ObservationEvalFilterColumnInternal,
 } from "./filterFields";
-import { TRACE_TRANSCRIPT_EVAL_COLUMN } from "./traceTranscriptEval";
+import { TRANSCRIPT_EVAL_COLUMN } from "./traceTranscriptEval";
 
 const flexibleUsageCostSchema = z.record(
   z.string(),
@@ -333,8 +333,8 @@ export function getCodeEvalVariableMapping() {
 export function getTraceCodeEvalVariableMapping() {
   return [
     {
-      templateVariable: TRACE_TRANSCRIPT_EVAL_COLUMN,
-      selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+      templateVariable: TRANSCRIPT_EVAL_COLUMN,
+      selectedColumnId: TRANSCRIPT_EVAL_COLUMN,
       jsonSelector: null,
     },
   ];

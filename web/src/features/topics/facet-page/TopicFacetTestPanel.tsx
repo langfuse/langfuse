@@ -37,6 +37,7 @@ export function TopicFacetTestPanel({
   outputDefinition,
   outputError,
   canRun,
+  onTestStarted,
 }: {
   projectId: string;
   prompt: string;
@@ -44,6 +45,7 @@ export function TopicFacetTestPanel({
   /** Why the labels cannot be tested yet, or null. */
   outputError: string | null;
   canRun: boolean;
+  onTestStarted: () => void;
 }) {
   const [timeRange] = useState(() => {
     const to = new Date();
@@ -67,6 +69,7 @@ export function TopicFacetTestPanel({
 
   const run = async () => {
     if (!selected?.traceId) return;
+    onTestStarted();
     const started = Date.now();
     const value: TestResult = await testFacet
       .mutateAsync({

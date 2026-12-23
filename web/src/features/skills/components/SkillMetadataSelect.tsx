@@ -10,6 +10,7 @@ import {
 } from "@langfuse/icons";
 import { PromptLabelSchema, SKILL_LATEST_LABEL } from "@langfuse/shared";
 import { toPromptLabelListItems } from "@/src/features/prompts/utils";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 import { LabelList } from "@/src/components/design-system/LabelList/LabelList";
 import { Badge, BadgeShell } from "@/src/components/design-system/Badge/Badge";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
@@ -186,7 +187,7 @@ export function SkillLabelsSelect({
                 }
               }}
               placeholder="Search or create label…"
-              className="mb-2 h-8"
+              className="mb-2 h-7"
             />
             <div id={listId} className="max-h-52 overflow-y-auto">
               {visibleLabels.map((label) => (
@@ -412,13 +413,14 @@ export function SkillTagsSelect({
               disabled={isBusy}
               onChange={(event) => handleSearchChange(event.target.value)}
               onKeyDown={(event) => {
+                if (commitsImeComposition(event.nativeEvent)) return;
                 if (event.key === "Enter" && canCreate) {
                   event.preventDefault();
                   createTag();
                 }
               }}
               placeholder="Search or create tag…"
-              className="h-8 min-w-36 flex-1 border-0 px-1 shadow-none focus-visible:ring-0"
+              className="h-7 min-w-36 flex-1 border-0 px-1 shadow-none focus-visible:ring-0"
             />
           </div>
           <div id={listId} className="max-h-52 overflow-y-auto">

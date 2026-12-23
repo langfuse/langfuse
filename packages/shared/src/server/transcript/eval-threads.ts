@@ -3,7 +3,7 @@ import type { Thread, ThreadMessage, Turn } from "./types";
 /** A transcript message as eval variable paths and code evaluators see it. */
 type EvalVariableMessage = Pick<ThreadMessage, "role" | "parts">;
 
-export type CodeEvalTraceThread = { messages: EvalVariableMessage[] };
+export type CodeEvalThread = { messages: EvalVariableMessage[] };
 
 /** Stored JSON, so a thread may lack either message list. */
 type StoredThread = Partial<Pick<Thread, "conversationHistory">> & {

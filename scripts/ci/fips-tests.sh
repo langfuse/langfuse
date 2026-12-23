@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
-# Runs the web or worker test suites with OpenSSL's FIPS provider active, so a
-# code path that needs an algorithm a FIPS host refuses (md5, ...) fails here
-# with ERR_OSSL_EVP_UNSUPPORTED instead of in a customer deployment.
-#
-# Runs inside the UBI toolchain stage of worker/Dockerfile: Red Hat's Node links
-# the system OpenSSL, and OPENSSL_FORCE_FIPS_MODE=1 switches it into FIPS mode
-# without a FIPS host kernel. The databases, migrations and env files must
-# already be set up on the host, as the tests-fips CI job does.
+# Runs the web, worker, or ai-gateway test suites in FIPS mode:
+# - web/worker: inside the UBI toolchain stage of worker/Dockerfile with
+#   OPENSSL_FORCE_FIPS_MODE=1 so Red Hat's OpenSSL runs in FIPS mode without a
+#   FIPS host kernel, and non-approved algorithms (md5, ...) fail with
+#   ERR_OSSL_EVP_UNSUPPORTED. Databases, migrations and env files must already
+#   be set up on the host, as the tests-fips CI job does.
+# - ai-gateway: inside the UBI toolchain stage of ai-gateway/Dockerfile with
+#   `--features fips`, so the Rust suite (including AWS-LC-FIPS and
+#   LANGFUSE_REQUIRE_FIPS=true startup tests) runs against AWS-LC-FIPS on UBI 9.
 #
 # Local run, from the repo root with the dev containers up and migrated:
 #   docker buildx build --load --target toolchain -f worker/Dockerfile -t langfuse-fips-toolchain .
 #   docker run --rm --network host -e OPENSSL_FORCE_FIPS_MODE=1 -v "$PWD:/src:ro" \
 #     langfuse-fips-toolchain bash /src/scripts/ci/fips-tests.sh worker [vitest filters...]
+#
+# Local run for ai-gateway (no dev containers required):
+#   docker buildx build --load --target toolchain -f ai-gateway/Dockerfile -t langfuse-ai-gateway-fips-toolchain .
+#   docker run --rm -v "$PWD:/src:ro" \
+#     langfuse-ai-gateway-fips-toolchain bash /src/scripts/ci/fips-tests.sh ai-gateway [cargo test args...]
 
 set -euo pipefail
 
-readonly SUITE="${1:?usage: fips-tests.sh web|worker [vitest filters...]}"
+readonly SUITE="${1:?usage: fips-tests.sh web|worker|ai-gateway [test filters...]}"
 shift
 readonly SRC_DIR="${FIPS_SOURCE_DIR:-/src}"
 readonly WORK_DIR="/work"
@@ -24,6 +30,25 @@ export HUSKY=0 TURBO_TELEMETRY_DISABLED=1
 
 group() { echo "::group::$*"; }
 endgroup() { echo "::endgroup::"; }
+
+if [ "$SUITE" = "ai-gateway" ]; then
+  group "Copy sources"
+  mkdir -p "$WORK_DIR"
+  tar -C "$SRC_DIR" --exclude=.git --exclude=node_modules --exclude=.next \
+    --exclude=.turbo --exclude=dist --exclude=target -cf - \
+    ai-gateway packages/ai-gateway-guardrail-rules | tar -C "$WORK_DIR" -xf -
+  cd "$WORK_DIR/ai-gateway"
+  endgroup
+
+  cargo test --locked --features fips "$@"
+  exit 0
+fi
+
+# A local filter can match only one of the shared and worker suites. Full
+# runs must fail if Vitest discovers no tests in any required suite.
+if (( $# > 0 )); then
+  set -- --passWithNoTests "$@"
+fi
 
 if ! node -e 'process.exit(require("node:crypto").getFips() === 1 ? 0 : 1)'; then
   echo "The OpenSSL FIPS provider is not active; run with OPENSSL_FORCE_FIPS_MODE=1." >&2
@@ -68,8 +93,9 @@ case "$SUITE" in
     pnpm --filter=worker... run build
     endgroup
 
-    NODE_ENV="test" pnpm --filter @langfuse/shared run test --passWithNoTests "$@"
-    pnpm --filter=worker run test:exclude-llm-connections --passWithNoTests "$@"
+    # Keep every suite on the FIPS-enabled Node runtime.
+    NODE_ENV="test" pnpm --filter @langfuse/shared run test:vitest "$@"
+    pnpm --filter=worker run test:exclude-llm-connections:vitest "$@"
     ;;
 
   web)
@@ -111,11 +137,11 @@ case "$SUITE" in
       vitest run --project server --project server-isolated \
       --project server-shared-source --project server-unit \
       --project server-unit-isolated --project server-shared-source-unit \
-      --maxWorkers="${VITEST_MAX_WORKERS:-8}" --passWithNoTests "$@"
+      --maxWorkers="${VITEST_MAX_WORKERS:-8}" "$@"
     ;;
 
   *)
-    echo "Unknown suite: $SUITE (expected web or worker)" >&2
+    echo "Unknown suite: $SUITE (expected web, worker, or ai-gateway)" >&2
     exit 1
     ;;
 esac

@@ -46,7 +46,7 @@ import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import {
   WORD_JOINER,
   QUERY_LABEL_COLORS,
-} from "../../QueryTokens/QueryTokens.constants";
+} from "../../QueryTokens/QueryTokens.constants.pure";
 import { QueryTokens } from "../../QueryTokens/QueryTokens";
 import {
   textFromRoot,
@@ -444,7 +444,7 @@ function QueryInputSurface({
           // Side padding matches the gap above and below a chip, so the first chip sits evenly.
           size === "large"
             ? "min-h-9 px-1.75 py-1.25"
-            : "min-h-8 px-1.25 py-0.75",
+            : "min-h-7 px-0.75 py-0.25",
           { "pr-20": trailing === "button", "pr-8": trailing === "icon" },
           tone === "muted" && "bg-muted/30",
         )}
@@ -567,7 +567,11 @@ function QueryInputLocked({
   return (
     <div
       ref={blockRef}
-      className="relative min-w-0 self-stretch pr-2"
+      // The divider takes the last pixel, so the chip sits as far from it as from the surface's edge.
+      className={clsx(
+        "relative min-w-0 self-stretch",
+        size === "large" ? "pr-2" : "pr-1",
+      )}
       onMouseDown={onMouseDown}
     >
       <QueryInputText>
@@ -588,7 +592,7 @@ function QueryInputLocked({
                   <span
                     {...getTriggerProps()}
                     tabIndex={0}
-                    className="focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+                    className="focus-visible:ring-ring rounded-xs focus-visible:ring-2 focus-visible:outline-none"
                   >
                     {countToken(
                       shown === "first"
@@ -627,7 +631,7 @@ function QueryInputLocked({
         aria-hidden="true"
         className={clsx(
           "bg-input absolute right-0 w-px",
-          size === "large" ? "-inset-y-1.25" : "-inset-y-0.75",
+          size === "large" ? "-inset-y-1.25" : "-inset-y-0.25",
         )}
       />
     </div>
@@ -1895,7 +1899,8 @@ function QueryInputEditor({
                   // Mirror the surface's right reservation exactly: the "Ask AI"
                   // button (right-20) is hidden while diagnostics show, when the
                   // error icon takes over the top-right corner (right-8).
-                  locked === undefined && "left-2.75",
+                  locked === undefined &&
+                    (size === "large" ? "left-2.75" : "left-2.5"),
                   locked === undefined &&
                     (action !== undefined && !showGlobalDiagnostics
                       ? "right-20"
@@ -2111,8 +2116,8 @@ function QueryInputAction({
       }}
       className={clsx(
         onClick !== undefined && "absolute right-2 z-20",
-        onClick !== undefined && (size === "large" ? "top-1.25" : "top-0.75"),
-        "inline-flex items-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5",
+        onClick !== undefined && (size === "large" ? "top-1.25" : "top-0.25"),
+        "inline-flex items-center gap-1.5 rounded-sm border border-transparent px-1.5 py-0.5",
         "bg-background text-muted-foreground font-sans text-xs",
         "hover:text-foreground transition-colors disabled:opacity-50",
         // Keyboard focus of an outline Button.
@@ -2138,7 +2143,7 @@ function QueryInputAction({
       className={clsx(
         "absolute right-2 z-20",
         hidden ? "hidden" : "flex",
-        size === "large" ? "top-1.25" : "top-0.75",
+        size === "large" ? "top-1.25" : "top-0.25",
       )}
     >
       {action.renderDisabled(button)}

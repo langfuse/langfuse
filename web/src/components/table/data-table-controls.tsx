@@ -845,7 +845,7 @@ export function DataTableControls({
       {/* Collapsed rail: shown when the sidebar is collapsed on desktop, where
           the resizable panel keeps a thin strip (see ResizableFilterLayout).
           Mirrors the trace peek's collapsed-panel rail. */}
-      <div className="bg-surface hidden h-full w-full flex-col items-center border-t group-data-[expanded=false]/controls:flex">
+      <div className="bg-surface border-section hidden h-full w-full flex-col items-center border-t group-data-[expanded=false]/controls:flex">
         {/* Mirror the expanded header's metrics (h-10 row, border-b, 24px
             button) so the toggle icon doesn't shift when collapsing. */}
         <div className="flex h-10 w-full shrink-0 items-center justify-center border-b">
@@ -918,7 +918,7 @@ export function DataTableControls({
       </div>
       <div
         className={cn(
-          "bg-surface flex w-full flex-col border-t",
+          "bg-surface border-section flex w-full flex-col border-t",
           // panel: a bounded, self-scrolling column. inline: natural height so
           // the host's outer scroll owns scrolling (no clip, no forced height).
           layout === "panel" && "h-full overflow-hidden",
@@ -1702,7 +1702,7 @@ function NumericFacet({
                     min={min}
                     step={step ?? "any"}
                     onChange={handleMinInputChange}
-                    className="h-8"
+                    className="h-7"
                   />
                   {unit && (
                     <span className="text-muted-foreground text-xs">
@@ -1727,7 +1727,7 @@ function NumericFacet({
                     min={min}
                     step={step ?? "any"}
                     onChange={handleMaxInputChange}
-                    className="h-8"
+                    className="h-7"
                   />
                   {unit && (
                     <span className="text-muted-foreground text-xs">
@@ -1824,7 +1824,7 @@ function StringFacet({
             value={localValue}
             placeholder="Search"
             onChange={handleInputChange}
-            className="h-8 font-mono text-xs"
+            className="h-7 font-mono text-xs"
           />
         )}
       </div>

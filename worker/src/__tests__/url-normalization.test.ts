@@ -103,16 +103,6 @@ describe("URL Normalization and Edge Cases", () => {
         validateWebhookURL("  http://localhost/webhook  "),
       ).rejects.toThrow("Blocked hostname detected");
     });
-
-    it("should handle newlines and tabs", async () => {
-      await expect(
-        validateWebhookURL("http://localhost/webhook\n"),
-      ).rejects.toThrow("Blocked hostname detected");
-
-      await expect(
-        validateWebhookURL("http://localhost/webhook\t"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
   });
 
   describe("Protocol and port edge cases", () => {

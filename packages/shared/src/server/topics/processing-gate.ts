@@ -3,6 +3,7 @@ import { EvalTargetObject } from "../../features/evals/types";
 import { withTimeout } from "../../utils/withTimeout";
 import { logger } from "../logger";
 import { redis } from "../redis/redis";
+import { getProjectTopicsPolicy } from "./organization-settings";
 
 // Saves and pauses delete the key; the TTL bounds a missed delete or a fill
 // that read Postgres before a concurrent save committed.
@@ -118,24 +119,32 @@ async function lookupProcessingSampling(projectId: string): Promise<number> {
     findActiveTopicRules(projectId),
   ]);
   if (!config || rules.length === 0) return 0;
+  const policy = await getProjectTopicsPolicy(projectId);
+  const modelsAvailable = policy.managedByOrganization
+    ? policy.modelsAvailable
+    : config.summaryLlmApiKeyId &&
+      config.summaryModel &&
+      config.embeddingLlmApiKeyId &&
+      config.embeddingModel &&
+      config.clusteringLlmApiKeyId &&
+      config.clusteringModel;
+  if (!modelsAvailable) return 0;
   // Rules sample on the same deterministic trace-ID value, so the largest rate admits every rule's sample.
   const sampling = Math.max(...rules.map((rule) => Number(rule.sampling)));
-  return Math.min(1, Math.max(0, sampling));
+  return Math.min(policy.maxSamplingRate ?? 1, Math.max(0, sampling));
 }
 
 function findActiveTopicsConfig(projectId: string) {
   return prisma.topicConfig.findFirst({
-    where: {
-      projectId,
-      enabled: true,
-      summaryLlmApiKeyId: { not: null },
-      summaryModel: { not: null },
-      embeddingLlmApiKeyId: { not: null },
-      embeddingModel: { not: null },
-      clusteringLlmApiKeyId: { not: null },
-      clusteringModel: { not: null },
+    where: { projectId, enabled: true, blockedAt: null },
+    select: {
+      summaryLlmApiKeyId: true,
+      summaryModel: true,
+      embeddingLlmApiKeyId: true,
+      embeddingModel: true,
+      clusteringLlmApiKeyId: true,
+      clusteringModel: true,
     },
-    select: { id: true },
   });
 }
 

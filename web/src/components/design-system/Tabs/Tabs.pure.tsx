@@ -35,7 +35,7 @@ const tabsListVariants = cva(
     variants: {
       look: {
         inset:
-          "bg-control-track/60 dark:bg-muted text-foreground-tertiary relative isolate justify-center rounded-md p-0.5",
+          "bg-control-track/60 text-foreground-tertiary relative isolate justify-center rounded-sm p-0.5",
         underline: "h-9 shrink-0 justify-start",
       },
       size: {
@@ -55,7 +55,7 @@ const tabsListVariants = cva(
     },
     compoundVariants: [
       { look: "inset", size: "sm", class: "h-6" },
-      { look: "inset", size: "md", class: "h-8" },
+      { look: "inset", size: "md", class: "h-7" },
       { look: "inset", layout: ["default", "packed"], class: "inline-flex" },
       {
         look: "underline",
@@ -76,7 +76,7 @@ const tabsTriggerVariants = cva(
     variants: {
       look: {
         inset:
-          "relative z-1 min-w-0 rounded-sm dark:data-[state=active]:text-primary",
+          "relative z-1 min-w-0 rounded-inner dark:data-[state=active]:text-primary",
         underline:
           "text-muted-foreground data-[state=active]:border-foreground-secondary rounded-none border-b-2 border-transparent bg-transparent",
       },
@@ -296,7 +296,7 @@ function TabsList({
             ref={indicatorRef}
             data-tabs-indicator=""
             aria-hidden="true"
-            className="bg-background dark:bg-control-track pointer-events-none absolute inset-y-0.5 left-0 z-0 rounded-sm opacity-0 shadow-sm data-[ready=true]:transition-[width,transform] data-[ready=true]:duration-200 data-[ready=true]:ease-out motion-reduce:transition-none dark:shadow-none"
+            className="bg-background dark:bg-control-track rounded-inner pointer-events-none absolute inset-y-0.5 left-0 z-0 opacity-0 shadow-sm data-[ready=true]:transition-[width,transform] data-[ready=true]:duration-200 data-[ready=true]:ease-out motion-reduce:transition-none dark:shadow-none"
           />
         ) : null}
         {children}

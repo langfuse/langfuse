@@ -1,17 +1,22 @@
-import { type ReactNode } from "react";
-
-/** A number in the switch; `corner` sits in its top right corner. */
+/** A number in the switch; `change` sits next to it. */
 export type AgentStatTab = {
   label: string;
   value: string;
   /** Zero or missing: drawn in the faintest text colour. */
   muted?: boolean;
   busy?: boolean;
-  corner?: ReactNode;
+  /** The signed change against the period before, and how it reads. */
+  change?: { text: string; tone: "good" | "bad" | null } | null;
+};
+
+const CHANGE_TONE = {
+  good: "text-dark-green",
+  bad: "text-dark-red",
+  none: "text-muted-foreground",
 };
 
 const CELL =
-  "focus-visible:inset-ring-foreground/40 border-1x flex flex-1 flex-col gap-2 border-x border-b border-transparent p-3 text-left @2xl:-mt-px @2xl:border-t focus-visible:inset-ring focus-visible:outline-hidden";
+  "focus-visible:inset-ring-foreground/40 border-1x flex flex-1 flex-col border-x border-b border-transparent p-3 text-left @2xl:-mt-px @2xl:border-t focus-visible:inset-ring focus-visible:outline-hidden";
 const PICKED = "bg-background rounded-t-md";
 const IDLE = "hover:bg-background border-b-border";
 const FOOT = "pointer-events-none absolute z-10 hidden @2xl:block";
@@ -118,10 +123,13 @@ export function AgentStatTabs({
   stats,
   selected,
   onSelect,
+  compact = false,
 }: {
   stats: AgentStatTab[];
   selected: string;
   onSelect: (label: string) => void;
+  /** Smaller numbers, closer to their labels. */
+  compact?: boolean;
 }) {
   const picked = stats.findIndex((stat) => stat.label === selected);
   return (
@@ -151,6 +159,7 @@ export function AgentStatTabs({
                   onClick={() => onSelect(stat.label)}
                   className={[
                     CELL,
+                    compact ? "gap-0.5" : "gap-2",
                     active ? PICKED : IDLE,
                     !active && side === "left" ? "rounded-tl-md" : "",
                     !active && side === "right" ? "rounded-tr-md" : "",
@@ -159,18 +168,31 @@ export function AgentStatTabs({
                     left || right ? "border-t-border" : "",
                   ].join(" ")}
                 >
-                  <span className="text-muted-foreground flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
-                    <span>{stat.label}</span>
-                    {stat.corner && <span>{stat.corner}</span>}
+                  <span className="text-muted-foreground text-sm">
+                    {stat.label}
                   </span>
-                  <span
-                    className={
-                      "text-2xl font-bold tabular-nums" +
-                      (stat.muted ? " text-foreground-tertiary" : "")
-                    }
-                    aria-busy={stat.busy}
-                  >
-                    {stat.value}
+                  <span className="flex flex-wrap items-baseline gap-x-2">
+                    <span
+                      className={
+                        (compact ? "text-lg" : "text-2xl") +
+                        " font-bold tabular-nums" +
+                        (stat.muted ? " text-foreground-tertiary" : "")
+                      }
+                      aria-busy={stat.busy}
+                    >
+                      {stat.value}
+                    </span>
+                    {stat.change && (
+                      <span
+                        className={
+                          (compact ? "text-xs" : "text-sm") +
+                          " tabular-nums " +
+                          CHANGE_TONE[stat.change.tone ?? "none"]
+                        }
+                      >
+                        {stat.change.text}
+                      </span>
+                    )}
                   </span>
                 </button>
               </div>

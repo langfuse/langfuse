@@ -155,6 +155,7 @@ export type EntityDetailHeaderAction = {
       disabled?: boolean;
       count?: number;
       isLoading?: boolean;
+      shortcut?: React.ComponentProps<typeof HeaderActionButton>["shortcut"];
       onClick: () => void;
     }
   | {
@@ -456,6 +457,7 @@ function EntityDetailHeaderChrome({
             : undefined
         }
         icon={icon}
+        shortcut={action.shortcut}
         count={action.count}
         showLabel={!action.iconOnly && !iconOnly}
         disabled={action.disabled}
@@ -889,7 +891,7 @@ function EntityMetrics({ metrics }: { metrics: readonly HeaderMetric[] }) {
                     }}
                     placeholder="Search details"
                     aria-label="Search details"
-                    className="h-8 pl-8 text-xs"
+                    className="h-7 pl-8 text-xs"
                   />
                 </div>
                 <div

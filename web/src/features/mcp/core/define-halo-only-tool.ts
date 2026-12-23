@@ -1,8 +1,11 @@
 import { ForbiddenError } from "@langfuse/shared";
-import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
+import {
+  OrganizationId,
+  ProjectId,
+  type ProjectAction,
+} from "@langfuse/shared/rbac";
 import { prisma } from "@langfuse/shared/src/db";
 import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
-import type { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { authorize } from "@/src/features/rbac/authorize";
 import type { AuthorizedServerContext, ServerContext } from "../types";
 import {
@@ -27,6 +30,26 @@ function haloUser(context: ServerContext) {
     return principal.userId;
 }
 
+/** Interactive Halo keys must not grant more than their creator can do now. */
+export async function requireHaloUser(
+  context: AuthorizedServerContext,
+  actions: readonly ProjectAction[],
+) {
+  const userId = haloUser(context);
+  if (!userId) throw new ForbiddenError();
+  const policies = [await getPoliciesForUser(prisma, userId)];
+  for (const action of actions) {
+    const decision = authorize(
+      { policies },
+      OrganizationId(context.orgId),
+      action,
+      ProjectId(context.projectId),
+    );
+    if (!decision.success) throw decision.error;
+  }
+  return userId;
+}
+
 export function defineHaloOnlyTool<Input, const Name extends string>(
   options: Omit<DefineToolOptions<Input, Name>, "handler"> & {
     handler: (
@@ -34,24 +57,16 @@ export function defineHaloOnlyTool<Input, const Name extends string>(
       context: AuthorizedServerContext & { userId: string },
       request: Parameters<ToolHandler<Input>>[2],
     ) => Promise<unknown>;
-    action: Exclude<
-      DefineToolOptions<Input, Name>["action"],
-      typeof __dangerouslySkipAuthz
-    >;
+    action: ProjectAction;
   },
 ): [ToolDefinition<Name>, ToolHandler<Input>] {
   const [definition, handler] = defineTool<Input, Name>({
     ...options,
     handler: async (input, context, request) => {
-      const userId = haloUser(context);
-      if (!userId) throw new ForbiddenError();
-      const decision = authorize(
-        { policies: [await getPoliciesForUser(prisma, userId)] },
-        OrganizationId(context.orgId),
+      const userId = await requireHaloUser(context, [
         options.action,
-        ProjectId(context.projectId),
-      );
-      if (!decision.success) throw decision.error;
+        ...(options.additionalActions ?? []),
+      ]);
       return options.handler(input, { ...context, userId }, request);
     },
   });

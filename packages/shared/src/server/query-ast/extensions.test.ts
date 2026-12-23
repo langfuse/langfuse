@@ -46,6 +46,7 @@ import {
   avgIf,
   cast,
   cityHash64,
+  column,
   concat,
   count,
   cube,
@@ -95,6 +96,7 @@ import {
   uniqIf,
   dedup,
   withFill,
+  within,
   withoutDedup,
 } from "./extensions";
 import { FunctionAllowlistPlugin } from "./functionGuard";
@@ -111,6 +113,7 @@ import { NameShadowingPlugin } from "./shadowing";
 import { TenancyInjectionPlugin } from "./tenancy";
 import { defineView, fromView } from "./views";
 import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
+import { parseTimeWindow } from "../../query-ast/timeWindow";
 
 const projectId = "proj-1";
 
@@ -1587,6 +1590,47 @@ describe("time buckets", () => {
 
   it.each([0, 1.5])("interval rejects count %s", (count) => {
     expect(() => interval(count, "day")).toThrow(QueryCompileError);
+  });
+});
+
+describe("time ranges", () => {
+  const from = new Date("2026-01-01T00:00:00.000Z");
+  const to = new Date("2026-01-08T00:00:00.000Z");
+  const window = parseTimeWindow({ from, to }, { maxSpanMs: 7 * 86_400_000 });
+  const spans = () =>
+    getClickhouseKysely().selectFrom("events as e").select("e.span_id");
+  type Spans = ReturnType<typeof spans>;
+  const cases: {
+    name: string;
+    step: (qb: Spans) => Spans;
+    where: string;
+    params: string[];
+  }[] = [
+    {
+      name: "within: half-open",
+      step: (qb) => qb.$call(within(column("e.start_time"), window)),
+      where:
+        "e.project_id = {p1:String} and e.start_time >= {p2:DateTime64(6)} and e.start_time < {p3:DateTime64(6)}",
+      params: ["2026-01-01 00:00:00.000", "2026-01-08 00:00:00.000"],
+    },
+    {
+      name: "within: inclusive end",
+      step: (qb) =>
+        qb.$call(
+          within((eb) => eb.ref("e.start_time"), window, { end: "inclusive" }),
+        ),
+      where:
+        "e.project_id = {p1:String} and e.start_time >= {p2:DateTime64(6)} and e.start_time <= {p3:DateTime64(6)}",
+      params: ["2026-01-01 00:00:00.000", "2026-01-08 00:00:00.000"],
+    },
+  ];
+
+  it.each(cases)("$name", ({ step, where, params }) => {
+    const compiled = compileClickhouseQuery(step(spans()), projectId);
+    expect(compiled.sql).toBe(
+      `select e.span_id from events_core as e where ${where}`,
+    );
+    expect(Object.values(compiled.params).slice(1)).toEqual(params);
   });
 });
 

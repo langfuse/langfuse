@@ -1,4 +1,5 @@
 import { TRPCClientError } from "@trpc/client";
+import { isSerializedData } from "@/src/features/form-validation/validationIssues";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { isTrpcNonJsonBodyError } from "@/src/utils/trpcResponseParseError";
@@ -78,7 +79,7 @@ const getErrorDescription = (httpStatus: number) => {
       if (httpStatus >= 500 && httpStatus < 600) {
         return "Internal server error. We've received an alert about this issue and will be working on fixing it. Please reach out to support if this persists.";
       }
-      return "Internal error";
+      return "The request could not be completed. Please try again.";
   }
 };
 
@@ -110,8 +111,11 @@ export const trpcErrorToast = (error: unknown, operation: ToastOperation) => {
     const traceId =
       typeof error.data?.traceId === "string" ? error.data.traceId : undefined;
     const validationDescription = formatTrpcZodValidationDescription(error);
+    const isReadableMessage =
+      error.message.trim().length > 0 && !isSerializedData(error.message);
     const description =
-      validationDescription ?? error.message ?? getErrorDescription(httpStatus);
+      validationDescription ??
+      (isReadableMessage ? error.message : getErrorDescription(httpStatus));
 
     showErrorToast(
       validationDescription ? "Invalid input" : errorTitle,

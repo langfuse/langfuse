@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  policy: vi.fn(),
   lock: vi.fn(),
   facetCount: vi.fn(),
   findFirst: vi.fn(),
@@ -12,6 +13,10 @@ const mocks = vi.hoisted(() => ({
   invalidate: vi.fn(),
   clearSetup: vi.fn(),
   clearRefresh: vi.fn(),
+}));
+
+vi.mock("./organization-settings", () => ({
+  getProjectTopicsPolicy: mocks.policy,
 }));
 
 vi.mock("../evalJobConfigCache", () => ({
@@ -69,10 +74,42 @@ const savedRow = {
 describe("saveTopicRule", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.policy.mockResolvedValue({ maxSamplingRate: null });
     mocks.facetCount.mockResolvedValue(1);
     mocks.findRules.mockResolvedValue([]);
     mocks.create.mockResolvedValue(savedRow);
     mocks.update.mockResolvedValue(savedRow);
+  });
+
+  it("caps default and explicit sampling at the organization limit", async () => {
+    mocks.policy.mockResolvedValue({ maxSamplingRate: 0.1 });
+    const input = {
+      projectId,
+      facetIds: ["intent"],
+      filter: [],
+    } satisfies Parameters<typeof saveTopicRule>[0];
+    await expect(saveTopicRule({ ...input, sampling: 0.2 })).rejects.toThrow(
+      /sampling/i,
+    );
+    await saveTopicRule(input);
+    expect(mocks.create.mock.calls[0][0].data.sampling).toBe(0.1);
+  });
+
+  it("saves other edits of a map whose stored rate is above a later limit", async () => {
+    mocks.policy.mockResolvedValue({ maxSamplingRate: 0.1 });
+    mocks.findRules.mockResolvedValue([savedRow]);
+    const input = {
+      projectId,
+      id: savedRow.id,
+      facetIds: ["intent"],
+      filter: [],
+    } satisfies Parameters<typeof saveTopicRule>[0];
+
+    await saveTopicRule({ ...input, sampling: savedRow.sampling });
+    expect(mocks.update.mock.calls[0][0].data.sampling).toBe(savedRow.sampling);
+    await expect(saveTopicRule({ ...input, sampling: 0.2 })).rejects.toThrow(
+      /sampling/i,
+    );
   });
 
   it("stores the sampling rate on the rule", async () => {
@@ -100,7 +137,7 @@ describe("saveTopicRule", () => {
   });
 
   it("creates another rule without an id and updates a rule by id", async () => {
-    mocks.findRules.mockResolvedValue([{ id: "rule-a", name: "Topics" }]);
+    mocks.findRules.mockResolvedValue([savedRow]);
     const input = {
       projectId,
       filter: [],
@@ -174,7 +211,7 @@ describe("deleteTopicRule", () => {
       mocks.findFirst.mock.invocationCallOrder[0],
     );
     expect(mocks.deleteRule).toHaveBeenCalledWith({
-      where: { id: "rule-a" },
+      where: { projectId, id: "rule-a" },
     });
     expect(mocks.deleteRuns).toHaveBeenCalledWith({
       where: { projectId, ruleId: "rule-a" },

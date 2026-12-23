@@ -16,7 +16,8 @@
  *     function calls and `metadata[key]` subscripts as real, parameter-bound
  *     nodes — never raw SQL strings — so they escape and compose like any other
  *     expression. They live in the topic modules under `extensions/` and are
- *     re-exported here.
+ *     re-exported here, as is the time-range `$call` step `within`, which
+ *     only adds WHERE conjuncts.
  */
 import {
   expressionBuilder,
@@ -173,6 +174,8 @@ export type { IntervalValue } from "./extensions/dates";
 export { interval } from "./extensions/dates";
 export { minusInterval } from "./extensions/dates";
 export { toStartOfInterval } from "./extensions/dates";
+export { column } from "./extensions/dates";
+export { within } from "./extensions/dates";
 export { metadataMap } from "./extensions/metadata";
 export { metadataValue } from "./extensions/metadata";
 export { firstMetadataValue } from "./extensions/metadata";

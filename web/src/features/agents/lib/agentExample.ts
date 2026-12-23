@@ -258,8 +258,8 @@ export function agentExample(now: Date) {
       { label: "Error rate", value: percent.format(errorCount / runCount) },
     ],
     showTraceActivity: false,
-    runsChange: null,
     runs: {
+      recorded: runCount,
       totals: days.map((day, index) => ({
         time_dimension: day,
         dimension: "Runs",
@@ -267,11 +267,11 @@ export function agentExample(now: Date) {
       })),
       config: RUN_SERIES_COLORS,
       line: {
-        label: "Named traces",
+        label: "Traces",
         color: TRACES_LINE_COLOR,
         data: days.map((day, index) => ({
           time_dimension: day,
-          dimension: "Named traces",
+          dimension: "Traces",
           metric: Math.round((RUNS[index] ?? 0) * (0.7 + 0.02 * (index % 5))),
         })),
       },

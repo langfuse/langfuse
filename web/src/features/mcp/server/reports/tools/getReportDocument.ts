@@ -14,6 +14,6 @@ export const [getReportDocumentTool, handleGetReportDocument] =
     annotations: { readOnlyHint: true },
     handler: (input, { projectId, userId }) =>
       withReportToolErrors(() =>
-        getReportDocumentSlice(input, { projectId, ownerId: userId }),
+        getReportDocumentSlice(input, { projectId, viewerId: userId }),
       ),
   });

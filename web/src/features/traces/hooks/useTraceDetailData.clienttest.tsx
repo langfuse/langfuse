@@ -233,7 +233,7 @@ describe("useTraceDetailData endpoint routing", () => {
     );
   });
 
-  it("silences 404 on both endpoints only when silenceNotFound is enabled", () => {
+  it("silences 401 and 404 on both endpoints only when silenceNotFound is enabled", () => {
     mockUseSession.mockReturnValue({ status: "authenticated" });
 
     renderHook(() =>
@@ -245,7 +245,7 @@ describe("useTraceDetailData endpoint routing", () => {
     );
 
     expect(mockTracesQuery.mock.calls[0]?.[1]).toMatchObject({
-      meta: { silentHttpCodes: [404] },
+      meta: { silentHttpCodes: [401, 404] },
     });
     expect(mockUseEventsTraceData).toHaveBeenCalledWith(
       expect.objectContaining({ silenceNotFound: true }),
