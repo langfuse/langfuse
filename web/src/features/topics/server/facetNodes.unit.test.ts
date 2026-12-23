@@ -1,4 +1,4 @@
-import { facetNodes } from "./facetFlows";
+import { facetNodes } from "./facetNodes";
 
 const topic = (id: string, groupId: string | null, count: number) => ({
   id,

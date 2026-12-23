@@ -217,7 +217,7 @@ export function useTopicGroupView({
   }
   function hiddenGroupIdsOf(facet: Pick<Facet, "facetId" | "groups">) {
     // During a rolling deploy an older server sends no groups.
-    if (!facet.groups?.length) return [];
+    if ((facet.groups?.length ?? 0) === 0) return [];
     const all = [
       ...facet.groups,
       { id: UNGROUPED_ID, collapsedByDefault: false },
