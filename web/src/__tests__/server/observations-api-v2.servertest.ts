@@ -13,6 +13,7 @@ import {
   GetObservationsV2Response,
   encodeCursor,
 } from "@/src/features/public-api/types/observations";
+import { entitlementAccess } from "@langfuse/shared";
 import { randomUUID } from "crypto";
 import { env } from "@/src/env.mjs";
 import waitForExpect from "wait-for-expect";
@@ -109,7 +110,11 @@ describe("/api/public/v2/observations API Endpoint", () => {
 
     it("finds shared traces beyond the Core data access window only with traceIsPublic = true", async () => {
       const fixture = await createOrgProjectAndApiKey({ plan: "Core" });
-      const startTime = Date.now() - 120 * 24 * 60 * 60 * 1000;
+      const coreDataAccessDays = Number(
+        entitlementAccess["cloud:core"].entitlementLimits["data-access-days"],
+      );
+      const startTime =
+        Date.now() - (coreDataAccessDays + 30) * 24 * 60 * 60 * 1000;
       const sharedTraceId = randomUUID();
       const [publicId, childId, unsharedId] = [
         randomUUID(),
