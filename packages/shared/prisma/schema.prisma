@@ -160,7 +160,6 @@ model Organization {
   gatewayGuardrails                   GatewayGuardrail[]
   gatewayGuardrailAssignments         GatewayGuardrailAssignment[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
-  topicConfig                      TopicConfig?
   gatewayVirtualModels                GatewayVirtualModel[]
   organizationLlmApiKeys              LlmApiKeys[]                         @relation("OrganizationLlmApiKeys")
   models                              Model[]
