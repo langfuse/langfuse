@@ -464,8 +464,8 @@ export class GatewayApiKeyAuthenticator {
     }
 
     // An OAuth token ends by deletion, when its grant is revoked or its user
-    // leaves the organization, and nothing evicts this cache then, so a
-    // cached token is checked to still exist.
+    // leaves the organization, or when the OAuth server is switched off, and
+    // nothing evicts this cache then, so a cached token is checked again.
     if (
       cached?.apiKeyId.startsWith(OAUTH_GRANT_KEY_PREFIX) &&
       !(await this.repository.oauthTokenExists(params.fastHashedSecretKey))
