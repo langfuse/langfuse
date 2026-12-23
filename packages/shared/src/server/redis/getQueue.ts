@@ -23,6 +23,7 @@ import { BlobStorageIntegrationProcessingQueue } from "./blobStorageIntegrationP
 import { CoreDataS3ExportQueue } from "./coreDataS3ExportQueue";
 import { DataRetentionQueue } from "./dataRetentionQueue";
 import { DataRetentionProcessingQueue } from "./dataRetentionProcessingQueue";
+import { OAuthCleanupQueue } from "./oauthCleanupQueue";
 import { BatchActionQueue } from "./batchActionQueue";
 import { CreateEvalQueue } from "./createEvalQueue";
 import { ScoreDeleteQueue } from "./scoreDelete";
@@ -98,6 +99,8 @@ export function getQueue(
       return DataRetentionQueue.getInstance();
     case QueueName.DataRetentionProcessingQueue:
       return DataRetentionProcessingQueue.getInstance();
+    case QueueName.OAuthCleanupQueue:
+      return OAuthCleanupQueue.getInstance();
     case QueueName.BatchActionQueue:
       return BatchActionQueue.getInstance();
     case QueueName.CreateEvalQueue:
