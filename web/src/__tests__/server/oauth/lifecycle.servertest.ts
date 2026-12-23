@@ -191,30 +191,46 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     expect((await response.json()).error).toBe("invalid_grant");
   });
 
-  it("deletes a grant's expired tokens and day-old used refresh tokens on each refresh, and expired flow state on each sign-in", async () => {
+  it("keeps used refresh tokens until they expire, so a replay days later still ends the grant", async () => {
+    const { client, tokens } = await signedIn();
+    const { grantId } = await tokenRow(tokens.refresh_token);
+    const { refresh } = tokenClient(client);
+
+    // A thief refreshes with a stolen token; the client comes back days later.
+    const stolen = await (await refresh(tokens.refresh_token)).json();
+    await prisma.oAuthToken.update({
+      where: { id: hashOAuthCredential(tokens.refresh_token) },
+      data: { consumedAt: new Date(Date.now() - 2 * DAY) },
+    });
+    const next = await (await refresh(stolen.refresh_token)).json();
+    expect(next.refresh_token).toBeDefined();
+
+    const replay = await refresh(tokens.refresh_token);
+    expect((await replay.json()).error).toBe("invalid_grant");
+    expect(await prisma.oAuthGrant.count({ where: { id: grantId } })).toBe(0);
+    expect((await refresh(next.refresh_token)).status).toBe(400);
+  });
+
+  it("deletes a grant's expired tokens on each refresh, and expired flow state on each sign-in", async () => {
     const { client, tokens } = await signedIn();
     const { grantId } = await tokenRow(tokens.access_token);
     const { refresh } = tokenClient(client);
 
     const second = await (await refresh(tokens.refresh_token)).json();
-    // Used refresh tokens are kept a day to detect replay; that day has passed.
-    await prisma.oAuthToken.update({
-      where: { id: hashOAuthCredential(tokens.refresh_token) },
-      data: { consumedAt: new Date(Date.now() - DAY - MINUTE) },
-    });
     await prisma.oAuthToken.update({
       where: { id: hashOAuthCredential(tokens.access_token) },
       data: { expiresAt: PAST },
     });
     await refresh(second.refresh_token);
-    const remaining = await prisma.oAuthToken.findMany({
-      where: { grantId },
-      select: { id: true },
-    });
-    const ids = remaining.map((row) => row.id);
-    expect(ids).not.toContain(hashOAuthCredential(tokens.refresh_token));
+    const ids = (
+      await prisma.oAuthToken.findMany({
+        where: { grantId },
+        select: { id: true },
+      })
+    ).map((row) => row.id);
     expect(ids).not.toContain(hashOAuthCredential(tokens.access_token));
-    expect(ids).toContain(hashOAuthCredential(second.refresh_token));
+    // Used, but kept until it expires to detect a replay.
+    expect(ids).toContain(hashOAuthCredential(tokens.refresh_token));
 
     const stale = await prisma.oAuthFlowState.create({
       data: {

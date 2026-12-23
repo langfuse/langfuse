@@ -17,9 +17,6 @@ type TokenModel = keyof typeof TOKEN_TYPES;
  */
 export const REFRESH_RETRY_GRACE_MS = 60 * 1000;
 
-/** Used refresh tokens are kept this long, so a late replay still ends the grant. */
-const USED_REFRESH_TOKEN_RETENTION_MS = 24 * 60 * 60 * 1000;
-
 const isTokenModel = (model: string): model is TokenModel =>
   Object.hasOwn(TOKEN_TYPES, model);
 
@@ -123,26 +120,15 @@ export class PrismaOidcAdapter implements Adapter {
         throw error;
       });
     if (model !== "RefreshToken") return;
-    // Each refresh drops the grant's expired tokens and its refresh tokens
-    // used over a day ago, so a connection that refreshes for months keeps a
-    // bounded number of rows.
+    // Each refresh drops the grant's expired tokens. Used refresh tokens stay
+    // until they expire, so presenting one again ends the grant however late.
     await prisma.$transaction([
       prisma.oAuthGrant.updateMany({
         where: { id: data.grantId },
         data: { lastUsedAt: new Date() },
       }),
       prisma.oAuthToken.deleteMany({
-        where: {
-          grantId: data.grantId,
-          OR: [
-            { expiresAt: { lt: new Date() } },
-            {
-              consumedAt: {
-                lt: new Date(Date.now() - USED_REFRESH_TOKEN_RETENTION_MS),
-              },
-            },
-          ],
-        },
+        where: { grantId: data.grantId, expiresAt: { lt: new Date() } },
       }),
     ]);
   }
@@ -217,7 +203,8 @@ export class PrismaOidcAdapter implements Adapter {
   /**
    * consume marks a code or refresh token used, conditionally, so that two
    * requests presenting it at once cannot both use it. A refresh token gets
-   * one retry within the grace window; any other reuse is replay, which ends
+   * one retry within the grace window, which ends what its first use issued;
+   * any other reuse is replay, which ends
    * the grant (RFC 9700 §4.14.2), as the provider does when a used credential
    * comes back later.
    */
@@ -237,7 +224,10 @@ export class PrismaOidcAdapter implements Adapter {
         },
         data: { retriedAt: new Date() },
       });
-      if (retry.count > 0) return;
+      if (retry.count > 0) {
+        await this.endFirstRotation(recordId);
+        return;
+      }
       const token = await prisma.oAuthToken.findUnique({
         where: { id: recordId },
         select: { grantId: true },
@@ -258,6 +248,35 @@ export class PrismaOidcAdapter implements Adapter {
     const { grantId } = (code?.payload ?? {}) as { grantId?: string };
     if (grantId) await revokeGrant(grantId);
     throw new errors.InvalidGrant(`${this.model} was already used`);
+  }
+
+  /**
+   * endFirstRotation deletes what the first use of a retried refresh token
+   * issued, which the client never received, so the retry leaves one live
+   * token chain instead of two.
+   */
+  private async endFirstRotation(recordId: string): Promise<void> {
+    const used = await prisma.oAuthToken.findUnique({
+      where: { id: recordId },
+      select: { grantId: true, consumedAt: true },
+    });
+    if (!used?.consumedAt) return;
+    const issued = await prisma.oAuthToken.findMany({
+      where: {
+        grantId: used.grantId,
+        id: { not: recordId },
+        createdAt: { gte: used.consumedAt },
+      },
+      select: { id: true, type: true },
+    });
+    await prisma.oAuthToken.deleteMany({
+      where: { id: { in: issued.map((token) => token.id) } },
+    });
+    for (const token of issued) {
+      if (token.type === "ACCESS") {
+        await invalidateGatewayResolveCacheForApiKey(token.id);
+      }
+    }
   }
 
   async destroy(id: string): Promise<void> {

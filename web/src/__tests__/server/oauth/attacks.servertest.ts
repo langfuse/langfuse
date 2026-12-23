@@ -73,6 +73,30 @@ describe("attacks on the authorization server", () => {
       ).toMatchObject({ success: false });
     });
 
+    it("ends what a refresh issued when the client retries it, so only one token chain lives", async () => {
+      const { orgId } = await newMember();
+      const client = documentClient();
+      const tokens = await signIn(
+        client,
+        { scope: "traces:read", resource: getMcpResource() },
+        { organizationId: orgId, access: "read" },
+      );
+      const { refresh } = tokenClient(client);
+
+      // The client lost the first answer and retries within the grace window.
+      const lost = await (await refresh(tokens.refresh_token)).json();
+      const retried = await (await refresh(tokens.refresh_token)).json();
+      expect(retried.refresh_token).toBeDefined();
+
+      expect(
+        await authenticateFor(lost.access_token, getMcpResource()),
+      ).toMatchObject({ success: false });
+      expect((await refresh(lost.refresh_token)).status).toBe(400);
+      expect(
+        await authenticateFor(retried.access_token, getMcpResource()),
+      ).toMatchObject({ success: true });
+    });
+
     it("never forks a refresh token: concurrent refreshes get at most one answer and its retry, then the grant ends", async () => {
       const { orgId } = await newMember();
       const client = documentClient();
