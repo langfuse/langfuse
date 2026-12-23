@@ -438,7 +438,7 @@ export const GroupedLabels = meta.story({
       within(rail).getByRole("button", { name: /^Unassigned/ }),
     ).toBeVisible();
     await userEvent.click(
-      canvas.getByRole("button", { name: /Labels: 2 of 3 shown/ }),
+      canvas.getByRole("button", { name: "Show 2/4 labels" }),
     );
     await userEvent.click(
       await within(document.body).findByRole("button", {
@@ -539,13 +539,10 @@ export const SelectCollapsedGroup = meta.story({
     await expect(
       await canvas.findByRole("table", { name: "Topics in Neutral" }),
     ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: /^Labels: Neutral/ }),
-    ).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect(neutral).toHaveAttribute("aria-pressed", "false");
     await expect(
-      canvas.getByRole("button", { name: /Labels: 2 of 3 shown/ }),
+      canvas.getByRole("button", { name: "Show 2/4 labels" }),
     ).toBeVisible();
   },
 });
@@ -556,7 +553,7 @@ export const AllTopicsLayout = meta.story({
   ...groupedStory(outcomeGroupsStory),
   play: async ({ canvas }) => {
     await userEvent.click(
-      await canvas.findByRole("button", { name: /Groups: 8 of 8 shown/ }),
+      await canvas.findByRole("button", { name: "Show 8/9 groups" }),
     );
     const body = within(document.body);
     await userEvent.click(await body.findByRole("tab", { name: "Topics" }));
@@ -574,7 +571,7 @@ export const HideGroupFromMenu = meta.story({
   ...groupedStory(sentimentGroupsStory),
   play: async ({ canvas }) => {
     await userEvent.click(
-      await canvas.findByRole("button", { name: /Labels: 2 of 3 shown/ }),
+      await canvas.findByRole("button", { name: "Show 2/4 labels" }),
     );
     const body = within(document.body);
     await userEvent.click(
@@ -586,7 +583,7 @@ export const HideGroupFromMenu = meta.story({
       ).not.toBeInTheDocument(),
     );
     await expect(
-      canvas.getByRole("button", { name: /Labels: 1 of 3 shown/ }),
+      canvas.getByRole("button", { name: "Show 1/4 labels" }),
     ).toBeVisible();
   },
 });
@@ -602,7 +599,9 @@ export const HideSelectedGroup = meta.story({
     await expect(
       await canvas.findByRole("table", { name: "Topics in Positive" }),
     ).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: /^Labels: / }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Show \d+\/\d+ labels$/ }),
+    );
     await userEvent.click(
       await within(document.body).findByRole("button", {
         name: "Hide Positive from map",
@@ -620,7 +619,7 @@ export const UngroupFromMenu = meta.story({
   ...groupedStory(outcomeGroupsStory),
   play: async ({ canvas }) => {
     await userEvent.click(
-      await canvas.findByRole("button", { name: /Groups: 8 of 8 shown/ }),
+      await canvas.findByRole("button", { name: "Show 8/9 groups" }),
     );
     const body = within(document.body);
     await userEvent.click(await body.findByRole("tab", { name: "Flat" }));
@@ -656,7 +655,7 @@ export const RailOverflow = meta.story({
   ...groupedStory(outcomeGroupsStory, 420),
   play: async ({ canvas }) => {
     await userEvent.click(
-      await canvas.findByRole("button", { name: /Groups: 8 of 8 shown/ }),
+      await canvas.findByRole("button", { name: "Show 8/9 groups" }),
     );
     const body = within(document.body);
     for (const name of [
@@ -677,8 +676,8 @@ export const RailOverflow = meta.story({
       }),
     );
     await expect(
-      await canvas.findByRole("button", {
-        name: /^Groups: Plan and quota restrictions/,
+      await canvas.findByRole("heading", {
+        name: /Plan and quota restrictions/,
       }),
     ).toBeVisible();
   },
