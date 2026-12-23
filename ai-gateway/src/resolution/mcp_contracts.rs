@@ -4,7 +4,7 @@ use axum::http::{HeaderName, HeaderValue};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
-use crate::mcp::policy::McpToolPolicySet;
+use crate::{guardrails::Guardrail, mcp::policy::McpToolPolicySet};
 
 use super::{
     ResolutionError,
@@ -284,6 +284,8 @@ struct WireMcpResolutionResponse {
     version: u8,
     server: McpServerTarget,
     tool_policies: McpToolPolicySet,
+    #[serde(default)]
+    guardrails: Vec<Guardrail>,
     attribution: GatewayAttribution,
     #[serde(deserialize_with = "string_enum")]
     ingestion_mode: IngestionMode,
@@ -294,6 +296,7 @@ struct WireMcpResolutionResponse {
 pub(crate) struct McpResolvedContext {
     server: McpServerTarget,
     tool_policy: McpToolPolicySet,
+    guardrails: Vec<Guardrail>,
     attribution: GatewayAttribution,
     ingestion_mode: IngestionMode,
     ingestion: Option<IngestionGrant>,
@@ -307,6 +310,10 @@ impl McpResolvedContext {
 
     pub(crate) fn tool_policy(&self) -> &McpToolPolicySet {
         &self.tool_policy
+    }
+
+    pub(crate) fn guardrails(&self) -> &[Guardrail] {
+        &self.guardrails
     }
 
     pub(crate) fn attribution(&self) -> &GatewayAttribution {
@@ -370,6 +377,7 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
         serde_json::from_slice(bytes).map_err(|_| ResolutionError::InvalidResponse)?;
     if wire.version != 1
         || !valid_server_target(&wire.server)
+        || !wire.guardrails.iter().all(Guardrail::is_valid_from_resolve)
         || !wire.attribution.has_valid_identifiers()
         || !valid_ingestion_for_tenant(
             wire.ingestion.as_ref(),
@@ -384,6 +392,7 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
     Ok(McpResolvedContext {
         server: wire.server,
         tool_policy: wire.tool_policies,
+        guardrails: wire.guardrails,
         attribution: wire.attribution,
         ingestion_mode: wire.ingestion_mode,
         ingestion: wire.ingestion,

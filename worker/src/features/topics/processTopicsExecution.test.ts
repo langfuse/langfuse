@@ -2382,7 +2382,16 @@ describe("Topics execution", () => {
     expect(negative(state.runs.get("lagging")!).baseRunId).toBe("lagging");
   });
 
-  it("with parent topics on, a refit keeps the previous parents above its leaves and assigns traces only to leaves", async () => {
+  const splitParents = (run: TopicRun) => ({
+    leaves: run.topics.filter((topic) => topic.type !== "parent"),
+    parentIds: run.topics
+      .filter((topic) => topic.type === "parent")
+      .map((topic) => topic.topicId)
+      .sort(),
+  });
+
+  /** Publishes a map of six leaves under two parents. */
+  async function publishMapWithParents() {
     state.hierarchy.mockImplementation(
       async (_system: string, input: string) => ({
         output: {
@@ -2405,21 +2414,20 @@ describe("Topics execution", () => {
       }),
       coordinates: vectors.map((vector) => vector.slice(0, 2)),
     }));
-    const split = (run: TopicRun) => ({
-      leaves: run.topics.filter((topic) => topic.type !== "parent"),
-      parentIds: run.topics
-        .filter((topic) => topic.type === "parent")
-        .map((topic) => topic.topicId)
-        .sort(),
-    });
     seedSummaries(300);
     await updateSelection("first");
-    const first = split([...state.runs.values()].at(-1)!);
+    const run = [...state.runs.values()].at(-1)!;
+    const first = splitParents(run);
     expect(first.leaves).toHaveLength(6);
     expect(first.parentIds).toHaveLength(2);
+    return { run, first };
+  }
+
+  it("with parent topics on, a refit keeps the previous parents above its leaves and assigns traces only to leaves", async () => {
+    const { first } = await publishMapWithParents();
 
     await refitContinuing("refit");
-    const refit = split(state.runs.get("refit")!);
+    const refit = splitParents(state.runs.get("refit")!);
     expect(refit.parentIds).toEqual(first.parentIds);
     expect(refit.leaves.map((leaf) => leaf.topicId).sort()).toEqual(
       first.leaves.map((leaf) => leaf.topicId).sort(),
@@ -2433,6 +2441,25 @@ describe("Topics execution", () => {
     expect(assigned.length).toBeGreaterThan(0);
     for (const row of assigned)
       expect(leafVersions).toContain(row.topicVersionId);
+  });
+
+  it("starts a refit from scratch when the published map used another embedding model", async () => {
+    const { run, first } = await publishMapWithParents();
+    run.config.embeddingModel = "text-embedding-3-large";
+
+    await refitContinuing("refit");
+    const refit = splitParents(state.runs.get("refit")!);
+    expect(refit.leaves).toHaveLength(6);
+    expect(refit.parentIds).toHaveLength(2);
+    const previousIds = [
+      ...first.parentIds,
+      ...first.leaves.map((leaf) => leaf.topicId),
+    ];
+    for (const id of [
+      ...refit.parentIds,
+      ...refit.leaves.map((leaf) => leaf.topicId),
+    ])
+      expect(previousIds).not.toContain(id);
   });
 
   it.each(["renamed", "repeated", "failed"] as const)(

@@ -13,6 +13,8 @@ import {
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart.pure";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
 import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth.pure";
+import { createLogYAxis } from "@/src/components/design-system/charts/internal/fns/createLogYAxis.pure";
+import { symlogSingleBarAxis } from "@/src/components/design-system/charts/internal/fns/symlogSingleBarAxis.pure";
 import {
   ChartLegend,
   type ChartLegendItem,
@@ -43,6 +45,8 @@ export type SingleBarChartCoreProps = {
   color?: string;
   hideXAxisLabels?: boolean;
   zeroBaseline?: boolean;
+  /** `"linear"` is the ordinary axis. `"symlog"` compresses wide ranges. */
+  yScale?: "linear" | "symlog";
   ariaLabel?: string;
   legend?: { items: ChartLegendItem[] };
   tooltipHeading?: (label: string) => string;
@@ -54,6 +58,8 @@ export type MultiSeriesBarChartCoreProps = {
   data: { key: string; values: Record<string, number | null> }[];
   series: { id: string; label: string; color: string }[];
   valueFormatter?: (value: number) => string;
+  /** `"linear"` is the ordinary axis. `"symlog"` compresses wide ranges. */
+  yScale?: "linear" | "symlog";
   tickFormatter?: (value: string) => string;
   categoryXAxisLabels?: boolean;
   tooltipFormatter?: (value: string) => string;
@@ -123,6 +129,7 @@ function SingleBarChart({
   color = "hsl(var(--chart-fill-1))",
   hideXAxisLabels = false,
   zeroBaseline = true,
+  yScale: yScaleMode = "linear",
   ariaLabel = "Bar chart",
   legend,
   tooltipHeading,
@@ -161,15 +168,22 @@ function SingleBarChart({
                 );
                 const domainPadding = Math.max(Math.abs(domainMin) * 0.1, 1);
                 let plotHeight = measuredPlot.height;
-                const yScale = scaleLinear()
-                  .domain(
-                    domainMin === domainMax
-                      ? [domainMin - domainPadding, domainMax + domainPadding]
-                      : [domainMin, domainMax],
-                  )
-                  .nice(maxYTicks)
-                  .range([measuredPlot.top + plotHeight, measuredPlot.top]);
-                const yTicks = yScale.ticks(maxYTicks);
+                const symlog =
+                  yScaleMode === "symlog" && barSpacing !== "histogram";
+                const logAxis = symlog
+                  ? symlogSingleBarAxis(values, maxYTicks)
+                  : undefined;
+                const yScale = (
+                  logAxis?.scale ??
+                  scaleLinear()
+                    .domain(
+                      domainMin === domainMax
+                        ? [domainMin - domainPadding, domainMax + domainPadding]
+                        : [domainMin, domainMax],
+                    )
+                    .nice(maxYTicks)
+                ).range([measuredPlot.top + plotHeight, measuredPlot.top]);
+                const yTicks = logAxis?.ticks ?? yScale.ticks(maxYTicks);
                 let plot = plotForTicks(yTicks.map(valueFormatter));
                 const leftMargin = plot.left;
                 const plotWidth = plot.width;
@@ -195,9 +209,10 @@ function SingleBarChart({
                   plotHeight = plot.height;
                   yScale.range([plot.top + plotHeight, plot.top]);
                 }
-                const baseline = yScale(
-                  zeroBaseline || min < 0 ? 0 : (yScale.domain()[0] ?? 0),
-                );
+                let baselineValue = yScale.domain()[0] ?? 0;
+                if (logAxis) baselineValue = logAxis.baselineValue;
+                else if (zeroBaseline || min < 0) baselineValue = 0;
+                const baseline = yScale(baselineValue);
 
                 if (
                   width <= 0 ||
@@ -380,6 +395,7 @@ function MultiSeriesBarChart({
   data,
   series,
   valueFormatter = (value) => value.toLocaleString(),
+  yScale: yScaleMode = "linear",
   tickFormatter = (value) => value,
   categoryXAxisLabels = false,
   tooltipFormatter = (value) => value,
@@ -536,14 +552,31 @@ function MultiSeriesBarChart({
               showXAxisLabels={!hideXAxisLabels}
             >
               {({ measuredPlot, maxYTicks, plotForTicks }) => {
-                const y = scaleLinear()
-                  .domain([min, max])
-                  .nice(maxYTicks)
-                  .range([
-                    measuredPlot.top + measuredPlot.height,
-                    measuredPlot.top,
-                  ]);
-                const yTicks = y.ticks(maxYTicks);
+                const logAxis =
+                  yScaleMode === "symlog"
+                    ? createLogYAxis(
+                        [
+                          ...individualValues,
+                          ...drawnLineValues,
+                          ...(layout === "stacked"
+                            ? totals.flatMap(({ positive, negative }) => [
+                                positive,
+                                negative,
+                              ])
+                            : []),
+                        ],
+                        maxYTicks,
+                        { includeZero: true },
+                      )
+                    : undefined;
+                const y = (
+                  logAxis?.scale ??
+                  scaleLinear().domain([min, max]).nice(maxYTicks)
+                ).range([
+                  measuredPlot.top + measuredPlot.height,
+                  measuredPlot.top,
+                ]);
+                const yTicks = logAxis?.ticks ?? y.ticks(maxYTicks);
                 let plot = plotForTicks(yTicks.map(valueFormatter));
                 const x = createBarBandScale(
                   data.length,
@@ -556,6 +589,13 @@ function MultiSeriesBarChart({
                 );
                 const activeIndex = hoveredIndex ?? syncedIndex;
                 let previousTickRight = -Infinity;
+                let previousLabel: string | undefined;
+                // Where the current label's run of bars starts, and the run
+                // the last tick stands for.
+                let runStart = 0;
+                let labelledRunStart: number | undefined;
+                // Bars that share the first label.
+                let firstRunLength: number | undefined;
                 const xTicks: {
                   key: string;
                   x: number;
@@ -565,6 +605,9 @@ function MultiSeriesBarChart({
                 }[] = [];
                 data.forEach((datum, index) => {
                   const label = tickFormatter(datum.key);
+                  const repeatsLabel = label === previousLabel;
+                  previousLabel = label;
+                  if (!repeatsLabel) runStart = index;
                   const center = (x(index) ?? plot.left) + x.bandwidth() / 2;
                   if (layout === "grouped") {
                     const maxWidth = Math.max(0, x.bandwidth() - 16);
@@ -600,6 +643,15 @@ function MultiSeriesBarChart({
                     }
                     return;
                   }
+                  // Bars finer than their label, such as hours under a date,
+                  // are labelled once, where the label changes. A last run
+                  // whose start had no room is labelled at the last bar.
+                  const lastRunNeedsLabel =
+                    index === data.length - 1 && labelledRunStart !== runStart;
+                  if (repeatsLabel && !lastRunNeedsLabel) return;
+                  if (index > 0 && firstRunLength === undefined) {
+                    firstRunLength = index;
+                  }
                   if (index === data.length - 1) {
                     const right = Math.min(width - 8, center + labelWidth / 2);
                     const left = right - labelWidth;
@@ -621,13 +673,28 @@ function MultiSeriesBarChart({
                     return;
                   }
                   const left = center - labelWidth / 2;
-                  if (
-                    left < previousTickRight + 16 ||
-                    center + labelWidth / 2 > width - 8
-                  ) {
-                    return;
+                  if (center + labelWidth / 2 > width - 8) return;
+                  if (left < previousTickRight + 16) {
+                    // A first label that stands for a cut-off run, one shorter
+                    // than the run after it, gives way to that run's label
+                    // when the two would crowd.
+                    let runEnd = index + 1;
+                    while (
+                      runEnd < data.length &&
+                      tickFormatter(data[runEnd]?.key ?? "") === label
+                    ) {
+                      runEnd += 1;
+                    }
+                    const crowdsCutOffFirst =
+                      xTicks.length === 1 &&
+                      xTicks[0]?.key === data[0]?.key &&
+                      index === firstRunLength &&
+                      firstRunLength < runEnd - index;
+                    if (!crowdsCutOffFirst) return;
+                    xTicks.pop();
                   }
                   previousTickRight = center + labelWidth / 2;
+                  labelledRunStart = runStart;
                   xTicks.push({ key: datum.key, x: center, label });
                 });
                 if (!hideXAxisLabels && xTicks.length === 0) {

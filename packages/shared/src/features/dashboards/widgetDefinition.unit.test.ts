@@ -45,6 +45,15 @@ describe("saved widget definitions", () => {
         chartConfig: { type: "NUMBER", thresholds },
       }),
     ).toMatchObject({ config: { display: { thresholds } } });
+    expect(
+      toWidgetDefinition({
+        ...classic,
+        chartType: "LINE_TIME_SERIES",
+        chartConfig: { type: "LINE_TIME_SERIES", yScale: "log" },
+      }),
+    ).toMatchObject({
+      config: { display: { chartType: "LINE_TIME_SERIES", yScale: "log" } },
+    });
   });
 
   it("uses one schema generation for every kind and rejects unknown contracts", () => {

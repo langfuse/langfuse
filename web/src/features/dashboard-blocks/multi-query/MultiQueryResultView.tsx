@@ -3,6 +3,7 @@ import { SeriesLegend } from "./SeriesLegend";
 import {
   chartUnitGroup,
   multiQueryFormatter,
+  multiQuerySeriesLegend,
   prepareMultiQueryUnitVisualization,
 } from "./multiQueryPresentation";
 import { useMemo, useRef, useState } from "react";
@@ -19,7 +20,11 @@ import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { type useMultiQueryWidget } from "./useMultiQueryWidget";
 import { isFormulaSeriesId } from "./multiQueryFormulas";
-import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
+import {
+  type MultiQueryLoadingProgress,
+  type MultiQuerySeries,
+  type MultiQueryValue,
+} from "./multiQueryModel";
 import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
 
 const unitLabel = (unit: string | undefined) =>
@@ -48,6 +53,8 @@ type MultiQueryRuntime = Pick<
 > & {
   /** Absent where the result cannot be fetched again: errors offer no retry. */
   refresh?: () => void;
+  /** Absent for a saved result that is not streaming. */
+  loadingProgress?: MultiQueryLoadingProgress;
 };
 
 export function MultiQueryResultView({
@@ -55,11 +62,13 @@ export function MultiQueryResultView({
   runtime,
   sync,
   asTable = false,
+  yScale,
 }: {
   config: MultiQueryTab;
   runtime: MultiQueryRuntime;
   sync?: ChartProps["sync"];
   asTable?: boolean;
+  yScale?: "linear" | "symlog";
 }) {
   const hidden = runtime.hiddenSeries;
   const [page, setPage] = useState({ pageIndex: 0, pageSize: 50 });
@@ -72,6 +81,7 @@ export function MultiQueryResultView({
   const result = runtime.result;
   const showTable = asTable || config.display.chartType === "PIVOT_TABLE";
   const canToggle =
+    multiQuerySeriesLegend(config.display.chartType, result.series.length) &&
     !showTable &&
     config.display.chartType !== "NUMBER" &&
     config.display.chartType !== "HISTOGRAM" &&
@@ -190,7 +200,11 @@ export function MultiQueryResultView({
     if (failure)
       return { type: "error", message: failure, onRetry: runtime.refresh };
     if (result.pending && result.values.length === 0) {
-      if (!heldChart) return { type: "loading", progress: { type: "spinner" } };
+      if (!heldChart)
+        return {
+          type: "loading",
+          progress: runtime.loadingProgress ?? { type: "spinner" },
+        };
       // A table keeps its rows. Only a chart falls through to the unit chart.
       if (!showTable) return undefined;
     }
@@ -309,6 +323,7 @@ export function MultiQueryResultView({
             values={heldChart?.values ?? visibleValues}
             bucketTimes={heldChart?.bucketTimes ?? result.bucketTimes}
             sync={sync}
+            yScale={yScale}
           />
         )}
       </div>
@@ -346,6 +361,7 @@ function MultiQueryUnitChart({
   values,
   bucketTimes,
   sync,
+  yScale,
 }: {
   config: MultiQueryTab;
   unit: string | undefined;
@@ -353,6 +369,7 @@ function MultiQueryUnitChart({
   values: MultiQueryValue[];
   bucketTimes: string[];
   sync?: ChartProps["sync"];
+  yScale?: "linear" | "symlog";
 }) {
   const ids = new Set(series.map((series) => series.id));
   const rows = values.filter((row) => ids.has(row.seriesId));
@@ -372,6 +389,7 @@ function MultiQueryUnitChart({
   const prepared = usePreparedWidgetChart({
     sync,
     chartType: config.display.chartType,
+    yScale,
     active:
       config.display.chartType !== "HISTOGRAM" &&
       config.display.chartType !== "NUMBER",

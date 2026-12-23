@@ -5,9 +5,36 @@ import { describe, expect, it } from "vitest";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
   DEFAULT_DASHBOARD_AGGREGATION_SELECTION,
+  TABLE_AGGREGATION_OPTIONS,
+  TIME_RANGES,
   rangeToString,
   resolveTimeRange,
 } from "@/src/utils/date-range-utils";
+
+describe("tracing time-range presets", () => {
+  it("includes every Home preset, in the same order, through Past 1 year", () => {
+    const homePresets = [...DASHBOARD_AGGREGATION_OPTIONS];
+    const tracingPresets = TABLE_AGGREGATION_OPTIONS.filter((option) =>
+      homePresets.includes(
+        option as (typeof DASHBOARD_AGGREGATION_OPTIONS)[number],
+      ),
+    );
+
+    expect(tracingPresets).toEqual(homePresets);
+    expect(TABLE_AGGREGATION_OPTIONS.at(-1)).toBe("last1Year");
+    expect(TIME_RANGES.last1Year).toMatchObject({
+      label: "Past 1 year",
+      abbreviation: "1y",
+    });
+    expect(
+      resolveTimeRange(
+        { urlValue: "1y", storedValue: null },
+        TABLE_AGGREGATION_OPTIONS,
+        "last1Day",
+      ),
+    ).toEqual({ range: "last1Year" });
+  });
+});
 
 describe("resolveTimeRange (presence-XOR)", () => {
   const allowed = DASHBOARD_AGGREGATION_OPTIONS;

@@ -25,15 +25,15 @@ use crate::{
     test_support::{FakeServer, ingestion_token, upload_json},
 };
 
-struct TestGateway {
-    url: String,
-    telemetry: Option<Telemetry>,
+pub(super) struct TestGateway {
+    pub(super) url: String,
+    pub(super) telemetry: Option<Telemetry>,
     shutdown: Option<oneshot::Sender<()>>,
     task: JoinHandle<std::io::Result<()>>,
 }
 
 impl TestGateway {
-    async fn start(control_plane_url: &str) -> Self {
+    pub(super) async fn start(control_plane_url: &str) -> Self {
         Self::start_with_redis(control_plane_url, None).await
     }
 
@@ -104,12 +104,12 @@ fn post_json(client: &reqwest::Client, url: &str, body: &Value) -> reqwest::Requ
         .body(body.to_string())
 }
 
-async fn read_json(response: reqwest::Response) -> Value {
+pub(super) async fn read_json(response: reqwest::Response) -> Value {
     let bytes = response.bytes().await.unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
 
-fn mcp_resolve_payload(
+pub(super) fn mcp_resolve_payload(
     upstream_url: &str,
     disabled_capabilities: &[&str],
     ingestion_mode: &str,
@@ -310,7 +310,7 @@ async fn send_mcp_2026(client: &reqwest::Client, endpoint: &str, payload: &Value
     read_json(res).await
 }
 
-fn span_string_attr<'a>(span: &'a Value, key: &str) -> Option<&'a str> {
+pub(super) fn span_string_attr<'a>(span: &'a Value, key: &str) -> Option<&'a str> {
     span["attributes"]
         .as_array()?
         .iter()
@@ -861,7 +861,6 @@ async fn maps_upstream_redirects_to_502_and_preserves_large_json_numbers() {
 async fn skips_sse_filtering_on_error_status_and_records_accepted_notification_without_disconnect()
 {
     let uploaded_spans: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
-    let spans_for_sink = Arc::clone(&uploaded_spans);
 
     let upstream = FakeServer::start(|req| async move {
         let bytes = req.into_body().collect().await.unwrap().to_bytes();
@@ -873,42 +872,23 @@ async fn skips_sse_filtering_on_error_status_and_records_accepted_notification_w
                 .body(Body::from("data: plain upstream error\n\n"))
                 .unwrap();
         }
+        let status = if body["params"]["name"] == "ok" {
+            StatusCode::OK
+        } else {
+            StatusCode::ACCEPTED
+        };
         Response::builder()
-            .status(StatusCode::ACCEPTED)
+            .status(status)
             .body(Body::empty())
             .unwrap()
     })
     .await;
 
-    let upstream_url = upstream.url.clone();
-    let web = FakeServer::start(move |req| {
-        let upstream_url = upstream_url.clone();
-        let spans = Arc::clone(&spans_for_sink);
-        async move {
-            match req.uri().path() {
-                "/api/internal/ai-gateway/v1/mcp/resolve" => {
-                    let payload = mcp_resolve_payload(&upstream_url, &["tools"], "usage");
-                    Response::builder()
-                        .status(StatusCode::OK)
-                        .header(header::CONTENT_TYPE, "application/json")
-                        .body(Body::from(payload.to_string()))
-                        .unwrap()
-                }
-                "/api/public/otel/v1/traces" => {
-                    let bytes = req.into_body().collect().await.unwrap().to_bytes();
-                    spans.lock().unwrap().push(upload_json(&bytes));
-                    Response::builder()
-                        .status(StatusCode::OK)
-                        .body(Body::empty())
-                        .unwrap()
-                }
-                _ => Response::builder()
-                    .status(StatusCode::NOT_FOUND)
-                    .body(Body::empty())
-                    .unwrap(),
-            }
-        }
-    })
+    let web = start_usage_web_server(
+        upstream.url.clone(),
+        &["tools"],
+        Arc::clone(&uploaded_spans),
+    )
     .await;
 
     let mut gateway = TestGateway::start(&web.url).await;
@@ -929,17 +909,19 @@ async fn skips_sse_filtering_on_error_status_and_records_accepted_notification_w
     let sse_error_body = sse_error_res.text().await.unwrap();
     assert_eq!(sse_error_body, "data: plain upstream error\n\n");
 
-    let accepted_res = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "method": "prompts/get", "params": {"name": "welcome"}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2026-07-28")
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(accepted_res.status(), StatusCode::ACCEPTED);
+    for (name, status) in [("welcome", StatusCode::ACCEPTED), ("ok", StatusCode::OK)] {
+        let notification_res = post_json(
+            &client,
+            &endpoint,
+            &json!({"jsonrpc": "2.0", "method": "prompts/get", "params": {"name": name}}),
+        )
+        .header(header::AUTHORIZATION, "Bearer lg_test_key")
+        .header("mcp-protocol-version", "2026-07-28")
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(notification_res.status(), status);
+    }
 
     if let Some(telemetry) = gateway.telemetry.take() {
         telemetry
@@ -948,13 +930,19 @@ async fn skips_sse_filtering_on_error_status_and_records_accepted_notification_w
     }
 
     let batches = uploaded_spans.lock().unwrap();
-    assert_eq!(batches.len(), 1);
-    let span = &batches[0]["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
-    assert_eq!(
-        span_string_attr(span, "langfuse.observation.level"),
-        Some("DEFAULT")
-    );
-    assert!(span_string_attr(span, "langfuse.observation.status_message").is_none());
+    let spans: Vec<_> = batches
+        .iter()
+        .filter_map(|b| b.pointer("/resourceSpans/0/scopeSpans/0/spans")?.as_array())
+        .flatten()
+        .collect();
+    assert_eq!(spans.len(), 2);
+    for span in spans {
+        assert_eq!(
+            span_string_attr(span, "langfuse.observation.level"),
+            Some("DEFAULT")
+        );
+        assert!(span_string_attr(span, "langfuse.observation.status_message").is_none());
+    }
 }
 
 async fn start_usage_web_server(
@@ -2835,7 +2823,7 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
     assert!(seen_calls.lock().unwrap().is_empty());
 }
 
-fn json_ok(body: &Value) -> Response<Body> {
+pub(super) fn json_ok(body: &Value) -> Response<Body> {
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/json")
@@ -2982,7 +2970,7 @@ async fn start_virtual_support_stack() -> VirtualTestStack {
                     "disabled_capabilities": [], "tools": ["search_issues"],
                 },
             ]);
-            let excludes = if key == "lg_deny_sentry" { json!(["support-tools:sentry__*"]) } else { json!([]) };
+            let excludes = if key == "lg_deny_sentry" { json!(["sentry:*"]) } else { json!([]) };
             json_ok(&virtual_resolve_payload(
                 "support-tools",
                 &json!("Use these read-only tools to triage tickets."),
@@ -3049,6 +3037,8 @@ async fn virtual_mcp_server_discovers_lists_routes_and_enforces_allowlist_and_au
     assert_virtual_tool_list(&list, &["linear__list_issues", "sentry__search_issues"]);
     let filtered = list_tools("lg_deny_sentry", 3).await;
     assert_virtual_tool_list(&filtered, &["linear__list_issues"]);
+    let blocked = send("lg_deny_sentry", MODERN, json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "sentry__search_issues", "arguments": {}}}).to_string()).await;
+    assert_eq!(blocked["error"]["data"]["code"], "mcp_tool_not_allowed");
 
     // 3. tools/call rewrites name, preserves big ints, sets unprefixed Mcp-Name, and rejects unpicked tools.
     let call = send("lg_ready", "2026-07-28", r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"linear__list_issues","arguments":{"amount":20000000000000000000001}}}"#.to_owned()).await;
@@ -3564,4 +3554,193 @@ async fn answers_older_initialize_versions_with_2025_11_25() {
         };
         assert_eq!(std::mem::take(&mut *forwarded.lock().unwrap()), expected);
     }
+}
+
+struct AnswerCase {
+    name: &'static str,
+    content_type: &'static str,
+    body: String,
+    level: &'static str,
+    message: Option<&'static str>,
+}
+
+fn answer_cases() -> Vec<AnswerCase> {
+    const JSON: &str = "application/json";
+    const SSE: &str = "text/event-stream";
+    const INVALID: &str =
+        "Upstream MCP server did not return a valid JSON-RPC response to this request";
+    const NO_ANSWER: &str = "Upstream MCP SSE stream ended without a JSON-RPC response";
+    const TOO_LARGE: &str = "Upstream MCP response was too large to capture; its result is unknown";
+    const NO_ID_ERROR: &str =
+        r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"bad"}}"#;
+
+    let answer = r#"{"jsonrpc":"2.0","id":"call-1","result":{"content":[]}}"#;
+    let other_id = answer.replace("call-1", "call-2");
+    let lone_surrogate = answer.replace("[]", r#"[{"type":"text","text":"\ud83d"}]"#);
+    let surrogate_tool_error = lone_surrogate.replace("}]", r#"}],"isError":true"#);
+    let surrogate_error =
+        r#"{"jsonrpc":"2.0","id":"call-1","error":{"code":-32602,"message":"\ud83d"}}"#;
+    let progress = r#"{"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"p","progress":1}}"#;
+    let server_request = r#"{"jsonrpc":"2.0","id":"srv-1","method":"roots/list"}"#;
+    let filler = "x".repeat(crate::capture::MAX_OUTPUT_CAPTURE_BYTES);
+    let large_error = answer.replace(
+        "[]",
+        &format!(r#"[{{"type":"text","text":"{filler}"}}],"isError":true"#),
+    );
+    let large_message = format!(r#"{{"jsonrpc":"2.0","method":"{filler}"}}"#);
+    let events = |payloads: &[&str]| format!("data: {}\n\n", payloads.join("\n\ndata: "));
+
+    let case = |name, content_type, body, level, message| AnswerCase {
+        name,
+        content_type,
+        body,
+        level,
+        message,
+    };
+    let valid = |name, content_type, body| case(name, content_type, body, "DEFAULT", None);
+    let error =
+        |name, content_type, body, message| case(name, content_type, body, "ERROR", Some(message));
+    let null_result = answer.replace(r#"{"content":[]}"#, "null");
+    let messages_first = events(&[progress, server_request, answer]);
+
+    vec![
+        error("html", "text/html", "<html>Down</html>".to_owned(), INVALID),
+        error("empty", JSON, String::new(), INVALID),
+        error("other_json", JSON, r#"{"ok":true}"#.to_owned(), INVALID),
+        error("sse_other_id", SSE, events(&[&other_id]), NO_ANSWER),
+        error("other_id", JSON, other_id, INVALID),
+        error(
+            "no_id",
+            JSON,
+            NO_ID_ERROR.to_owned(),
+            "JSON-RPC error (-32700)",
+        ),
+        error(
+            "surrogate_tool_error",
+            JSON,
+            surrogate_tool_error,
+            "Tool returned isError=true",
+        ),
+        error(
+            "sse_surrogate_error",
+            SSE,
+            events(&[surrogate_error]),
+            "JSON-RPC error (-32602)",
+        ),
+        case(
+            "sse_large_error",
+            SSE,
+            events(&[&large_error]),
+            "WARNING",
+            Some(TOO_LARGE),
+        ),
+        valid("valid", JSON, answer.to_owned()),
+        valid("null_result", JSON, null_result),
+        valid("bom", JSON, format!("\u{feff}{answer}")),
+        valid("sse_surrogate", SSE, events(&[&lone_surrogate])),
+        valid("surrogate", JSON, lone_surrogate),
+        valid("sse_messages_first", SSE, messages_first),
+        valid(
+            "sse_large_message_first",
+            SSE,
+            events(&[&large_message, answer]),
+        ),
+    ]
+}
+
+async fn start_answer_upstream(cases: Arc<[AnswerCase]>) -> FakeServer {
+    FakeServer::start(move |req| {
+        let cases = Arc::clone(&cases);
+        async move {
+            let bytes = req.into_body().collect().await.unwrap().to_bytes();
+            let rpc: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            match rpc["method"].as_str().unwrap_or("DELETE") {
+                "server/discover" => modern_discovery(&rpc["id"]),
+                "tools/call" => {
+                    let case = cases
+                        .iter()
+                        .find(|case| rpc["params"]["name"] == case.name)
+                        .unwrap();
+                    Response::builder()
+                        .header(header::CONTENT_TYPE, case.content_type)
+                        .body(Body::from(case.body.clone()))
+                        .unwrap()
+                }
+                method => legacy_session_response(method, &rpc["id"]),
+            }
+        }
+    })
+    .await
+}
+
+async fn assert_answers_relayed_and_traced(resolved: Value, prefix: &str, cases: &[AnswerCase]) {
+    let batches: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let sink = Arc::clone(&batches);
+    let web = FakeServer::start(move |req| {
+        let (sink, resolved) = (Arc::clone(&sink), resolved.clone());
+        async move {
+            if req.uri().path() == "/api/public/otel/v1/traces" {
+                let bytes = req.into_body().collect().await.unwrap().to_bytes();
+                sink.lock().unwrap().push(upload_json(&bytes));
+            }
+            json_ok(&resolved)
+        }
+    })
+    .await;
+    let mut gateway = TestGateway::start(&web.url).await;
+    let client = McpTestClient::new(&gateway.url);
+    for version in [MODERN, LEGACY] {
+        for case in cases {
+            let name = format!("{prefix}{}", case.name);
+            let call = json!({
+                "jsonrpc": "2.0", "id": "call-1", "method": "tools/call",
+                "params": {"name": name, "arguments": {}}
+            });
+            let response = client.post("lg_ready", Some(version), None, &call).await;
+            assert_eq!(response.status(), StatusCode::OK, "{name}");
+            assert_eq!(response.headers()[header::CONTENT_TYPE], case.content_type);
+            assert!(response.text().await.unwrap() == case.body, "{name}");
+        }
+    }
+    let telemetry = gateway.telemetry.take().unwrap();
+    telemetry
+        .shutdown(Instant::now() + Duration::from_secs(2))
+        .await;
+
+    let batches = batches.lock().unwrap();
+    for case in cases {
+        let name = format!("{prefix}{}", case.name);
+        let traced: Vec<_> = batches
+            .iter()
+            .filter_map(|b| b.pointer("/resourceSpans/0/scopeSpans/0/spans")?.as_array())
+            .flatten()
+            .filter(|span| span["name"] == name)
+            .map(|span| {
+                (
+                    span_string_attr(span, "langfuse.observation.level"),
+                    span_string_attr(span, "langfuse.observation.status_message"),
+                )
+            })
+            .collect();
+        assert_eq!(traced, [(Some(case.level), case.message); 2], "{name}");
+    }
+}
+
+#[tokio::test]
+async fn traces_broken_and_oversized_answers_without_changing_what_the_client_receives() {
+    let cases = Arc::<[AnswerCase]>::from(answer_cases());
+    let upstream = start_answer_upstream(Arc::clone(&cases)).await;
+    let remote = mcp_resolve_payload(&upstream.url, &[], "usage");
+    let sources = json!([{
+        "id": uuid::Uuid::now_v7().to_string(), "updated_at": 1_700_000_000_000_u64,
+        "name": "source", "url": upstream.url, "auth_type": "none", "disabled_capabilities": [],
+        "tools": cases.iter().map(|case| case.name).collect::<Vec<_>>(),
+    }]);
+    let mut virtual_server = virtual_resolve_payload("docs", &Value::Null, &sources, &json!([]));
+    for key in ["ingestion_mode", "ingestion"] {
+        virtual_server[key] = remote[key].clone();
+    }
+
+    assert_answers_relayed_and_traced(remote, "", &cases).await;
+    assert_answers_relayed_and_traced(virtual_server, "source__", &cases).await;
 }

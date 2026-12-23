@@ -211,7 +211,7 @@ const PageHeader = ({
                   )}
                 </div>
                 {actionButtonsLeft && (
-                  <div className="flex flex-wrap items-center gap-1 self-center">
+                  <div className="flex flex-wrap items-center gap-2 self-center">
                     {actionButtonsLeft}
                   </div>
                 )}
@@ -221,7 +221,7 @@ const PageHeader = ({
                 when wrapped actions should retain a shared right edge. */}
               <div
                 className={cn(
-                  "flex flex-wrap items-center gap-1",
+                  "flex flex-wrap items-center gap-2",
                   actionButtonsRightClassName,
                 )}
               >

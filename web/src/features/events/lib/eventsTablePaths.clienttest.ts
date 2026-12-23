@@ -268,3 +268,44 @@ describe("buildEventsTablePathForMetadataFilter", () => {
     ]);
   });
 });
+
+const userFilter: FilterState[number] = {
+  column: "userId",
+  type: "string",
+  operator: "=",
+  value: "user",
+};
+
+describe("buildEventsTablePathForColumnFilter coverTime", () => {
+  it("keeps a source row inside a stable window", () => {
+    const now = Date.now();
+    const recent = new URL(
+      buildEventsTablePathForColumnFilter({
+        currentPath: "/project/p1/traces",
+        projectId: PROJECT,
+        target: "traces",
+        filter: userFilter,
+        coverTime: new Date(now - 4 * 60_000),
+      }),
+      "https://x.local",
+    );
+    expect(recent.searchParams.get("dateRange")).toBe("30m");
+
+    const old = new URL(
+      buildEventsTablePathForColumnFilter({
+        currentPath: "/project/p1/traces",
+        projectId: PROJECT,
+        target: "traces",
+        filter: userFilter,
+        coverTime: new Date(now - 200 * 24 * 60 * 60_000),
+      }),
+      "https://x.local",
+    );
+    const [from, to] = (old.searchParams.get("dateRange") ?? "")
+      .split("-")
+      .map(Number);
+    expect(from).toBeLessThan(now - 200 * 24 * 60 * 60_000);
+    expect(to).toBeGreaterThan(now - 200 * 24 * 60 * 60_000);
+    expect(to - from).toBeLessThanOrEqual(2 * 24 * 60 * 60_000);
+  });
+});

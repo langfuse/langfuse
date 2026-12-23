@@ -1012,6 +1012,62 @@ type ValueStageInput = {
   registry: FieldRegistry;
 };
 
+const MISSING_VALUE_WORDS = ["null", "empty"] as const;
+
+/** True when the typed value is empty, or the user is spelling "null" / "empty". */
+function typedMeansMissing(typed: string): boolean {
+  const query = typed.trim().toLowerCase();
+  if (query.length === 0) return true;
+  return (
+    query.length >= 3 &&
+    MISSING_VALUE_WORDS.some((word) => word.startsWith(query))
+  );
+}
+
+/**
+ * Opt-in rewrite from `<field>:null` / `<field>:empty` to the canonical
+ * `-has:<field>`. Shown in the value list; committing the typed text is unchanged.
+ */
+function missingValueRewrite(
+  field: { id: string; label: string; nullable?: boolean },
+  typed: string,
+  grouped: boolean,
+  tokenSpan: { from: number; to: number },
+  negated: boolean,
+): CompletionOption[] {
+  if (grouped || field.nullable !== true || !typedMeansMissing(typed))
+    return [];
+  // tokenSpan covers a leading `-`, so a negated token rewrites to has:
+  // (the value is present) instead of splicing the dash into -has:.
+  const absent = !negated;
+  return [
+    {
+      id: `presence:${absent ? "empty" : "present"}:${field.id}`,
+      kind: "pattern",
+      label: absent
+        ? `is empty (-has:${field.id})`
+        : `is set (has:${field.id})`,
+      detail: absent ? `${field.label} is missing` : `${field.label} is set`,
+      insert: absent ? `-has:${field.id}` : `has:${field.id}`,
+      replaceSpan: tokenSpan,
+    },
+  ];
+}
+
+function withMissingValue(
+  sections: CompletionSection[],
+  missing: CompletionOption[],
+): CompletionSection[] {
+  if (missing.length === 0) return sections;
+  const presence = section(SECTION_PRESENCE, missing);
+  // Lead only when nothing else matches. A matching value stays first so
+  // Enter does not rewrite `traceName:emp` into -has:traceName.
+  const hasValue = sections.some((item) =>
+    item.options.some((option) => option.kind === "value"),
+  );
+  return hasValue ? [...sections, ...presence] : [...presence, ...sections];
+}
+
 /** Sections for the caret-in-value context, or null when free-form entry. */
 function valueStageSections(input: ValueStageInput): {
   sections: CompletionSection[];
@@ -1283,20 +1339,48 @@ function valueStageSections(input: ValueStageInput): {
         };
       }
       if (f.kind === "number") {
-        if (typed.length > 0) return null; // free numeric entry
+        const missing = missingValueRewrite(
+          f,
+          typed,
+          input.grouped,
+          tokenSpan,
+          negated,
+        );
+        if (typed.length > 0) {
+          return missing.length > 0
+            ? { sections: section(SECTION_PRESENCE, missing), loading: false }
+            : null; // free numeric entry
+        }
         const example = NUMERIC_EXAMPLE[f.id] ?? "10";
         return {
-          sections: section(
-            SECTION_COMPARE_OPS,
-            numberOperatorOptions(f.id, f.unit, example),
+          sections: withMissingValue(
+            section(
+              SECTION_COMPARE_OPS,
+              numberOperatorOptions(f.id, f.unit, example),
+            ),
+            missing,
           ),
           loading: false,
         };
       }
       if (f.kind === "datetime") {
-        if (typed.length > 0) return null;
+        const missing = missingValueRewrite(
+          f,
+          typed,
+          input.grouped,
+          tokenSpan,
+          negated,
+        );
+        if (typed.length > 0) {
+          return missing.length > 0
+            ? { sections: section(SECTION_PRESENCE, missing), loading: false }
+            : null;
+        }
         return {
-          sections: section(SECTION_COMPARE_OPS, datetimeOperatorOptions(f.id)),
+          sections: withMissingValue(
+            section(SECTION_COMPARE_OPS, datetimeOperatorOptions(f.id)),
+            missing,
+          ),
           loading: false,
         };
       }
@@ -1306,6 +1390,13 @@ function valueStageSections(input: ValueStageInput): {
       if (f.syncMode === "textSearch" && !f.suggestObservedValues) {
         // No enumerable values. Once a value is typed, offer glob/exact
         // refinements that wrap it (bare value already means contains).
+        const missing = missingValueRewrite(
+          f,
+          typed,
+          input.grouped,
+          tokenSpan,
+          negated,
+        );
         if (typed.length === 0) return null;
         // input:/output: are full-text scopes too, so also offer switching the
         // whole token to the other scope. NOT when negated: tokenSpan covers the
@@ -1316,15 +1407,18 @@ function valueStageSections(input: ValueStageInput): {
             ? scopeSwitchOptions(f.id, typed, tokenSpan, registry)
             : [];
         return {
-          sections: [
-            ...section(
-              SECTION_MATCH_OPS,
-              // Pure textSearch (input/output): negated exact is representable
-              // and distinct from the bare contains, so offer it.
-              matchOperatorOptions(typed, negated, true),
-            ),
-            ...section(SECTION_SEARCH_IN, scopeSwitches),
-          ],
+          sections: withMissingValue(
+            [
+              ...section(
+                SECTION_MATCH_OPS,
+                // Pure textSearch (input/output): negated exact is representable
+                // and distinct from the bare contains, so offer it.
+                matchOperatorOptions(typed, negated, true),
+              ),
+              ...section(SECTION_SEARCH_IN, scopeSwitches),
+            ],
+            missing,
+          ),
           loading: false,
         };
       }
@@ -1355,7 +1449,23 @@ function valueStageSections(input: ValueStageInput): {
         new Set(observedList.map((option) => option.value)),
         input.grouped,
       );
+      const missing = missingValueRewrite(
+        f,
+        typed,
+        input.grouped,
+        tokenSpan,
+        negated,
+      );
       if (columnIsPending && known.length === 0) {
+        // "null" / "empty" can rewrite before facet values arrive. Keep the
+        // column request so the real values load beside that rewrite.
+        if (missing.length > 0 && typed.trim().length > 0) {
+          return {
+            sections: section(SECTION_PRESENCE, missing),
+            loading: true,
+            requestColumns: [f.id],
+          };
+        }
         return { sections: [], loading: true, requestColumns: [f.id] };
       }
       const all = [
@@ -1384,12 +1494,13 @@ function valueStageSections(input: ValueStageInput): {
         typed.length > 0 && f.syncMode !== "arrayOption"
           ? matchOperatorOptions(typed, negated, f.syncMode === "textSearch")
           : [];
-      if (values.length + ops.length === 0) return null;
+      const valueSections = [
+        ...section(SECTION_VALUES, values),
+        ...section(SECTION_MATCH_OPS, ops),
+      ];
+      if (values.length + ops.length + missing.length === 0) return null;
       return {
-        sections: [
-          ...section(SECTION_VALUES, values),
-          ...section(SECTION_MATCH_OPS, ops),
-        ],
+        sections: withMissingValue(valueSections, missing),
         loading: false,
         ...(columnIsPending ? { requestColumns: [f.id] } : {}),
       };
@@ -2267,7 +2378,7 @@ function planUnscopedInputCompletions(
       from: segFrom,
       to: segTo,
       loading: true,
-      sections: [],
+      sections: staged.sections,
       ...(staged.requestColumns
         ? { requestColumns: staged.requestColumns }
         : {}),
