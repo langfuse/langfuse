@@ -665,9 +665,6 @@ function TopicsWorkspaceContent({
     return stored.isBuiltIn ? "built-in" : `custom, v${version}`;
   };
   const newFacetHref = `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`;
-  const customFacets = api.topics.customFacetsEnabled.useQuery({ projectId });
-  const customFacetsOn = customFacets.data === true;
-  const canCreateFacet = canWrite && customFacetsOn;
   const hasCurrentMap = analysisId
     ? analysisResults.data?.execution.status === "completed"
     : !results.isPlaceholderData;
@@ -732,6 +729,8 @@ function TopicsWorkspaceContent({
   const workspace = (
     <TopicSliceDialogController
       projectId={projectId}
+      settings={modelSettings.stored}
+      settingsError={modelSettings.configure.error}
       facets={facets.data ?? []}
       mapDisabledReason={mapLimitReason}
       onAnalysisStarted={(executionId) =>
@@ -739,7 +738,7 @@ function TopicsWorkspaceContent({
       }
       onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
       onCreateFacet={
-        canCreateFacet
+        canWrite
           ? () =>
               window.open(
                 topicFacetHref(projectId, NEW_TOPIC_FACET_ID),
@@ -791,7 +790,7 @@ function TopicsWorkspaceContent({
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
                   activeMenu={
-                    storedFacet && customFacetsOn
+                    storedFacet
                       ? {
                           kind: facetKind(storedFacet.id),
                           items: [
@@ -809,7 +808,7 @@ function TopicsWorkspaceContent({
                                   .catch(() => undefined);
                               },
                             },
-                            ...(storedFacet.isBuiltIn && canCreateFacet
+                            ...(storedFacet.isBuiltIn && canWrite
                               ? [
                                   {
                                     type: "item" as const,
@@ -830,7 +829,7 @@ function TopicsWorkspaceContent({
                       : undefined
                   }
                   onNewFacet={
-                    canCreateFacet
+                    canWrite
                       ? () => {
                           router.push(newFacetHref).catch(() => undefined);
                         }
@@ -845,11 +844,15 @@ function TopicsWorkspaceContent({
                 )}
                 {canWrite && facetUpdates.offerLabel && (
                   <Button
+                    ref={facetUpdates.offerRef}
                     text={facetUpdates.offerLabel}
                     icon={Sparkles}
                     variant="outline"
                     size="sm"
-                    onClick={() => openSliceDialog({ kind: "facet-update" })}
+                    onClick={() => {
+                      openSliceDialog({ kind: "facet-update" });
+                      facetUpdates.recordDialogOpen();
+                    }}
                   />
                 )}
               </span>

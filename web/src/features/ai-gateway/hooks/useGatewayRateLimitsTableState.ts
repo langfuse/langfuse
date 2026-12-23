@@ -26,7 +26,6 @@ export function useGatewayRateLimitsTableState(organizationId: string) {
     clearSelection: controls.clearSelection,
     clampPageAfterDelete: (deletedCount: number) =>
       controls.clampPageAfterDelete(rateLimits.data?.totalCount, deletedCount),
-    toggleRow: controls.toggleRow,
     search: controls.search,
     pagination: controls.pagination,
   };

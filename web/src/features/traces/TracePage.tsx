@@ -1,6 +1,7 @@
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { useRouter } from "next/router";
 import { ErrorPage } from "@/src/components/ErrorPage";
+import { PublishableResourceAccessDenied } from "@/src/components/PublishableResourceAccessDenied";
 import { TraceDetailActions } from "@/src/features/traces/components/TraceDetailActions";
 import { useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
 import Page from "@/src/components/layouts/Page";
@@ -48,7 +49,9 @@ export function TracePage({
   );
 
   if (trace.isUnauthorized)
-    return <ErrorPage message="You do not have access to this trace." />;
+    return (
+      <PublishableResourceAccessDenied message="You do not have access to this trace." />
+    );
 
   if (trace.isNotFound) {
     const notFoundButtons = [
@@ -237,6 +240,7 @@ export function TracePage({
               context={traceContext}
               truncatedAtObservations={trace.truncatedAtObservations}
               isPlaceholderData={trace.isPlaceholderData}
+              rootIOStatus={trace.rootIOStatus}
               header={{
                 variant: "page",
                 headerProps: {

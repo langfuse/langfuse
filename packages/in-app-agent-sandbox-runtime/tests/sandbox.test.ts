@@ -5,6 +5,8 @@ import { randomUUID } from "node:crypto";
 import Docker from "dockerode";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { IN_APP_AGENT_SANDBOX_COMMANDS } from "../../shared/src/in-app-agent/server/sandboxEnvironment.js";
+
 const IMAGE_TAG = "langfuse-in-app-agent-sandbox:e2e";
 const MICROVM_HOOKS_ROOT = "/aws/lambda-microvms/runtime/v1";
 const HEALTH_TIMEOUT_MS = 30_000;
@@ -127,7 +129,7 @@ describe("sandbox runtime docker container", () => {
         body: JSON.stringify({
           operation: "bash",
           command:
-            "bash -c 'echo ${BASH_VERSINFO[0]}' && rg --version | head -n 1 && for tool in ls find xargs sed; do $tool --version | head -n 1; done",
+            "echo ${BASH_VERSINFO[0]} && rg --version | head -n 1 && for tool in ls find xargs sed; do $tool --version | head -n 1; done",
         }),
       });
       expect(gnuTools.status).toBe(200);
@@ -138,6 +140,17 @@ describe("sandbox runtime docker container", () => {
           ),
           exitCode: 0,
         }),
+      });
+
+      const promptedCommands = await requestJson(baseUrl, "/sandbox", {
+        method: "POST",
+        body: JSON.stringify({
+          operation: "bash",
+          command: `for tool in ${IN_APP_AGENT_SANDBOX_COMMANDS.join(" ")}; do command -v "$tool" > /dev/null || echo "missing: $tool"; done; if echo a | grep -qP a 2> /dev/null; then echo "grep supports -P"; fi`,
+        }),
+      });
+      expect(promptedCommands.body).toEqual({
+        result: expect.objectContaining({ stdout: "", exitCode: 0 }),
       });
 
       const toolCall = await requestJson(baseUrl, "/sandbox", {

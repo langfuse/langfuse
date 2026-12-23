@@ -92,7 +92,6 @@ import {
   logger,
   isLangfuseAITracingConfigured,
   shouldSkipScoresDedup,
-  isForceV3ExperienceProject,
   isSessionEvalsProjectEnabled,
   getOrganizationPlanServerSide,
   getSelfHostedInstancePlanServerSide,
@@ -1042,9 +1041,6 @@ export async function getAuthOptions(
                           retentionDays: project.retentionDays,
                           hasTraces: project.hasTraces,
                           scoreEditsDisabled: shouldSkipScoresDedup(project.id),
-                          forceV3Experience: isForceV3ExperienceProject(
-                            project.id,
-                          ),
                           sessionEvalsEnabled: isSessionEvalsProjectEnabled(
                             project.id,
                           ),

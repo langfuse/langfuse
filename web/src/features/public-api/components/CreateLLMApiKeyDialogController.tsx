@@ -1,12 +1,6 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { type ReactNode, useState } from "react";
 
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import {
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/src/components/ui/dialog";
 import { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
 import {
   CreateLLMApiKeyForm,
@@ -60,22 +54,17 @@ export function CreateLLMApiKeyDialogController({
         onAfterClose?.();
       }}
       renderDialog={({ state: prefill, closeDialog }) => (
-        <DialogContent className="max-h-[90%] min-w-[40vw] overflow-auto">
-          <DialogHeader>
-            <DialogTitle>New LLM Connection</DialogTitle>
-          </DialogHeader>
-          <CreateLLMApiKeyForm
-            key={formKey}
-            owner={owner}
-            onSuccess={() => {
-              closeDialog();
-              onAfterSave?.();
-              onAfterClose?.();
-            }}
-            customization={uiCustomization}
-            prefill={prefill}
-          />
-        </DialogContent>
+        <CreateLLMApiKeyForm
+          key={formKey}
+          owner={owner}
+          onSuccess={() => {
+            closeDialog();
+            onAfterSave?.();
+            onAfterClose?.();
+          }}
+          customization={uiCustomization}
+          prefill={prefill}
+        />
       )}
     >
       {({ openDialog }) =>

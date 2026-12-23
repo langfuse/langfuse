@@ -3274,30 +3274,91 @@ fn only_a_literal_true_stream_member_marks_a_streamed_call() {
 }
 
 #[test]
-fn the_parse_locates_stream_options_for_the_usage_rewrite() {
+fn the_parse_plans_stream_options_for_the_usage_rewrite() {
     let body = br#"{"model":"m","stream":true,"stream_options": {"include_obfuscation":false} }"#;
     let request = parse_request_body(Bytes::from_static(body), ApiFormat::OpenAiChatCompletions)
         .ok()
         .unwrap();
-    let StreamOptions::At(range) = request.stream_options else {
-        panic!("stream_options not located");
+    let StreamOptions::Splice { range, replacement } = request.stream_options else {
+        panic!("stream_options edit not planned");
     };
-    assert_eq!(&body[range], br#"{"include_obfuscation":false}"#);
-    for (body, expected) in [
-        (r#"{"model":"m","stream":true}"#, StreamOptions::Absent),
-        (
-            r#"{"model":"m","stream_options":null,"stream_options":{}}"#,
-            StreamOptions::Duplicated,
+    let mut rewritten = body.to_vec();
+    rewritten.splice(range, replacement.iter().copied());
+    assert_eq!(
+        rewritten,
+        br#"{"model":"m","stream":true,"stream_options": {"include_obfuscation":false,"include_usage":true} }"#
+    );
+
+    let opted_in = parse_request_body(
+        Bytes::from_static(
+            br#"{"model":"m","stream":true,"stream_options":{"include_usage":true}}"#,
         ),
-    ] {
-        let request = parse_request_body(
-            Bytes::from_static(body.as_bytes()),
+        ApiFormat::OpenAiChatCompletions,
+    )
+    .ok()
+    .unwrap();
+    assert_eq!(opted_in.stream_options, StreamOptions::Unchanged);
+
+    let non_streamed = parse_request_body(
+        Bytes::from_static(br#"{"model":"m","stream_options":null,"stream_options":{}}"#),
+        ApiFormat::OpenAiChatCompletions,
+    )
+    .ok()
+    .unwrap();
+    assert_eq!(non_streamed.stream_options, StreamOptions::Unchanged);
+
+    assert!(
+        parse_request_body(
+            Bytes::from_static(
+                br#"{"model":"m","stream":true,"stream_options":null,"stream_options":{}}"#,
+            ),
             ApiFormat::OpenAiChatCompletions,
         )
-        .ok()
-        .unwrap();
-        assert_eq!(request.stream_options, expected, "{body}");
+        .is_err()
+    );
+}
+
+#[tokio::test]
+async fn streamed_chat_completions_reject_ambiguous_or_malformed_stream_options() {
+    let web = FakeServer::start(|_| async {
+        resolution_response_for(ApiFormat::OpenAiChatCompletions, "provider-model")
+    })
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::from("{}")) }).await;
+    let gateway = Gateway::start(Some(InferenceService::for_test(
+        web.control_plane(),
+        ProviderTransport::for_test(format!("{}/v1", provider.url), ProviderLimits::default()),
+    )))
+    .await;
+    let client = reqwest::Client::new();
+
+    for body in [
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":{"include_usage":true},"stream_options":{"include_usage":false}}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":{"include_usage":true},"\u0073tream_options":{"include_usage":false}}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":{"include_usage":true},"Stream_Options":{"include_usage":false}}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"Stream_Options":{"include_usage":false}}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":{"include_usage":true,"include_usage":false}}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":{"include_usage":true,"\u0069nclude_usage":false}}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":{"include_usage":true,"Include_Usage":false}}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":{"INCLUDE_USAGE":false}}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":"invalid"}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":false}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":[]}"#,
+    ] {
+        let response = client
+            .post(format!("{}/openai/v1/chat/completions", gateway.url))
+            .bearer_auth("gateway-key")
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body}");
+        let error: serde_json::Value =
+            serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+        assert_eq!(error["error"]["code"], "invalid_body", "{body}");
     }
+    assert_eq!(web.calls(), 0);
+    assert_eq!(provider.calls(), 0);
 }
 
 #[tokio::test]
@@ -3354,6 +3415,102 @@ async fn only_non_streamed_generations_wait_past_the_stall_for_provider_headers(
             .send()
             .await;
         assert_eq!(response.unwrap().status(), status, "{path} {body}");
+    }
+}
+
+#[tokio::test]
+async fn guardrails_run_on_their_sides_in_both_resolve_formats() {
+    let guardrail = serde_json::json!({
+        "id": "g-secret", "name": "Secret", "type": "regex", "action": "block", "patterns": ["SECRET"]
+    });
+    let one_list = |runs_on: serde_json::Value| {
+        let mut guardrail = guardrail.clone();
+        guardrail["runs_on"] = runs_on;
+        serde_json::json!({"version": 3, "guardrails": [guardrail]})
+    };
+    for (lists, checks_request, checks_response) in [
+        (
+            serde_json::json!({"version": 2, "guardrails": [guardrail], "response_guardrails": []}),
+            true,
+            false,
+        ),
+        (
+            serde_json::json!({"version": 2, "guardrails": [], "response_guardrails": [guardrail]}),
+            false,
+            true,
+        ),
+        (one_list(serde_json::json!(["request"])), true, false),
+        (one_list(serde_json::json!(["response"])), false, true),
+        (
+            one_list(serde_json::json!(["request", "response"])),
+            true,
+            true,
+        ),
+    ] {
+        let resolved = lists.clone();
+        let web = FakeServer::start(move |_| {
+            let lists = resolved.clone();
+            async move {
+                let bytes = to_bytes(resolution_response("provider-secret").into_body(), 4096)
+                    .await
+                    .unwrap();
+                let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                body["steps"] = serde_json::json!([{
+                    "strategy": "weighted",
+                    "targets": [{"connection": body["connection"], "pricing": null, "weight": 100}]
+                }]);
+                body.as_object_mut()
+                    .unwrap()
+                    .extend(lists.as_object().unwrap().clone());
+                Response::new(Body::from(body.to_string()))
+            }
+        })
+        .await;
+        // Answers with the text of the request's metadata, which guardrails do not check.
+        let provider = FakeServer::start(|request| async move {
+            let bytes = to_bytes(request.into_body(), 4096).await.unwrap();
+            let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let response = serde_json::json!({
+                "id": "resp_1", "status": "completed", "output": [{
+                    "type": "message", "role": "assistant",
+                    "content": [{"type": "output_text", "text": request["metadata"]["answer"]}]
+                }]
+            });
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(response.to_string()))
+                .unwrap()
+        })
+        .await;
+        let gateway = Gateway::start(Some(InferenceService::for_test(
+            web.control_plane(),
+            ProviderTransport::for_test(format!("{}/v1", provider.url), ProviderLimits::default()),
+        )))
+        .await;
+        for (input, answer, is_blocked) in [
+            ("SECRET", "fine", checks_request),
+            ("fine", "SECRET", checks_response),
+        ] {
+            let response = gateway
+                .post()
+                .bearer_auth("gateway-key")
+                .body(
+                    serde_json::json!({
+                        "model": "Production key:gpt-4.1", "input": input,
+                        "metadata": {"answer": answer}
+                    })
+                    .to_string(),
+                )
+                .send()
+                .await
+                .unwrap();
+            let expected = if is_blocked {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::OK
+            };
+            assert_eq!(response.status(), expected, "{lists} {input} {answer}");
+        }
     }
 }
 

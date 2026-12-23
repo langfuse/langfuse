@@ -4,23 +4,21 @@ import { toEvalVariables } from "../../server/transcript/eval-threads";
 import { EvalTemplateTypeEnum } from "./types";
 import { extractValueFromObject } from "./utilities";
 
-/** The only source column a trace transcript eval variable can map to. */
-export const TRACE_TRANSCRIPT_EVAL_COLUMN = "threads";
+/** The only source column a transcript eval variable can map to. */
+export const TRANSCRIPT_EVAL_COLUMN = "threads";
 
 /**
- * Evaluator types a trace transcript rule can run. Code evaluators read the
- * fixed threads variable instead of a user mapping.
+ * Evaluator types a trace or session transcript rule can run. Code evaluators
+ * read the fixed threads variable instead of a user mapping.
  */
-export const TRACE_TRANSCRIPT_EVAL_TYPES = [
+export const TRANSCRIPT_EVAL_TYPES = [
   EvalTemplateTypeEnum.LLM_AS_JUDGE,
   EvalTemplateTypeEnum.DECISION_MODEL,
   EvalTemplateTypeEnum.CODE,
 ] as const;
 
-export function isTraceTranscriptEvalType(type: EvalTemplateType) {
-  return (TRACE_TRANSCRIPT_EVAL_TYPES as readonly EvalTemplateType[]).includes(
-    type,
-  );
+export function isTranscriptEvalType(type: EvalTemplateType) {
+  return (TRANSCRIPT_EVAL_TYPES as readonly EvalTemplateType[]).includes(type);
 }
 
 type TranscriptEvalVariableMapping = {
@@ -47,7 +45,7 @@ export function extractTranscriptEvalVariables(
   }
   if (
     variableMapping.some(
-      (mapping) => mapping.selectedColumnId !== TRACE_TRANSCRIPT_EVAL_COLUMN,
+      (mapping) => mapping.selectedColumnId !== TRANSCRIPT_EVAL_COLUMN,
     )
   ) {
     return {
@@ -61,8 +59,8 @@ export function extractTranscriptEvalVariables(
     variables: variableMapping.map((mapping) => ({
       var: mapping.templateVariable,
       value: extractValueFromObject(
-        { [TRACE_TRANSCRIPT_EVAL_COLUMN]: projected },
-        TRACE_TRANSCRIPT_EVAL_COLUMN,
+        { [TRANSCRIPT_EVAL_COLUMN]: projected },
+        TRANSCRIPT_EVAL_COLUMN,
         mapping.jsonSelector ?? undefined,
       ).value,
     })),

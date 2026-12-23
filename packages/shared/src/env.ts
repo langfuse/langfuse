@@ -91,16 +91,6 @@ const EnvSchema = z.object({
         .map((id) => id.trim())
         .filter(Boolean),
     ),
-  // Projects that get experimental Topics features (clustering, facet labels) before they ship to everyone.
-  LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS: z
-    .string()
-    .default("")
-    .transform((value) =>
-      value
-        .split(",")
-        .map((id) => id.trim())
-        .filter(Boolean),
-    ),
   // NextAuth.js falls back to VERCEL_URL when NEXTAUTH_URL is unset; the
   // shared base-URL helper mirrors that (see web/src/env.mjs preprocess).
   VERCEL_URL: z.string().optional(),
@@ -252,6 +242,12 @@ const EnvSchema = z.object({
   // Read-time skip-index evaluation, applied only from the version that fixes
   // the patch-part read bug. See the compatibility rule for details.
   CLICKHOUSE_ENABLE_SKIP_INDEXES_ON_DATA_READ: z
+    .enum(["auto", "true", "false"])
+    .default("auto"),
+  // Sends `analyzer_compatibility_apply_final_to_all_joined_tables = 0`, so
+  // FINAL applies only to the table it is written on. In "auto", only when the
+  // server knows the setting. See the compatibility rule for details.
+  CLICKHOUSE_DISABLE_FINAL_ON_JOINED_TABLES: z
     .enum(["auto", "true", "false"])
     .default("auto"),
   CLICKHOUSE_MAX_BYTES_BEFORE_EXTERNAL_GROUP_BY: z.coerce
@@ -411,11 +407,6 @@ const EnvSchema = z.object({
         ),
     ),
   LANGFUSE_DELETE_SKIP_PROJECT_IDS: z
-    .string()
-    .optional()
-    .transform((s) => (s ? s.split(",").map((id) => id.trim()) : [])),
-  // Has no effect in events_only mode, where the v3 experience cannot work.
-  LANGFUSE_FORCE_V3_EXPERIENCE: z
     .string()
     .optional()
     .transform((s) => (s ? s.split(",").map((id) => id.trim()) : [])),

@@ -5,7 +5,7 @@ import { ConnectedIOTableCell } from "@/src/components/table/ConnectedIOTableCel
 import { useActiveCell } from "@/src/features/datasets/contexts/ActiveCellProvider";
 import { useDatasetCompareFields } from "@/src/features/datasets/contexts/DatasetCompareFieldsProvider";
 import { api } from "@/src/utils/api";
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { cn } from "@/src/utils/tailwind";
 import { ClockIcon, ListTree } from "@langfuse/icons";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";

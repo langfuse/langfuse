@@ -163,6 +163,11 @@ impl<'a> ExternalBlock<'a> {
     }
 }
 
+/// Tool output is untrusted input to the model, also when it is checked as a response.
+pub(super) fn is_tool_output(blocks: &[ExternalBlock<'_>]) -> bool {
+    blocks.iter().all(|block| block.speaker == Speaker::Tool)
+}
+
 /// An external guardrail provider together with its resolved configuration.
 /// Adding a provider means adding a variant here and arms in this impl.
 #[derive(Clone, Debug)]
@@ -295,13 +300,12 @@ impl ExternalGuardrail {
     fn serialize(
         &self,
         blocks: &[ExternalBlock<'_>],
-        texts: &[&str],
         location: GuardrailLocation,
     ) -> Option<Bytes> {
         match self {
-            Self::Bedrock(_) => bedrock::serialize_blocks(texts, location),
-            Self::OpenAiModeration(_) => openai_moderation::serialize_blocks(texts),
-            Self::Lakera(_) => lakera::serialize_blocks(blocks),
+            Self::Bedrock(_) => bedrock::serialize_blocks(blocks, location),
+            Self::OpenAiModeration(_) => openai_moderation::serialize_blocks(blocks),
+            Self::Lakera(_) => lakera::serialize_blocks(blocks, location),
             Self::DecisionModel(_) => decision_model::serialize_blocks(blocks),
         }
     }
@@ -378,7 +382,6 @@ impl ExternalPayloads {
         blocks: &[ExternalBlock<'_>],
         location: GuardrailLocation,
     ) -> Self {
-        let texts: Vec<&str> = blocks.iter().map(|block| block.text).collect();
         let mut payloads = Vec::new();
         for external in guardrails
             .iter()
@@ -391,13 +394,12 @@ impl ExternalPayloads {
             {
                 continue;
             }
-            let payload =
-                external
-                    .serialize(blocks, &texts, location)
-                    .map(|body| ExternalPayload {
-                        body,
-                        blocks: blocks.len(),
-                    });
+            let payload = external
+                .serialize(blocks, location)
+                .map(|body| ExternalPayload {
+                    body,
+                    blocks: blocks.len(),
+                });
             payloads.push((provider, payload));
         }
         Self(payloads)

@@ -20,6 +20,7 @@ export function DeleteSsoConfigDialogController({
   const deleteMutation = api.ssoConfig.delete.useMutation({
     onSuccess: () => {
       utils.ssoConfig.get.invalidate({ orgId });
+      // oxlint-disable-next-line typescript/no-deprecated -- Legacy SSO disable confirmation toast.
       showSuccessToast({
         operation: "sso.disable",
         title: "SSO disabled",

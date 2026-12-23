@@ -31,9 +31,10 @@ const ZERO_COPY_SLICE_THRESHOLD: usize = 1024;
 
 /// Owned parameter-only slice of [`TargetRequestConfig`] passed to `CpuWork` so
 /// secret headers and unrelated target settings are never cloned onto the pool.
+#[derive(Default)]
 pub(super) struct ParamEdits {
     override_params: Option<Map<String, Value>>,
-    drop_params: Vec<String>,
+    pub(super) drop_params: Vec<String>,
 }
 
 impl ParamEdits {

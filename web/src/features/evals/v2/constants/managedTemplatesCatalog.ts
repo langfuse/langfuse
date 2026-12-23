@@ -2030,7 +2030,7 @@ const REQUIRED_TOOLS = ["search_docs", "get_account"];
 function evaluate(
   ctx: EvaluationContext<"trace" | "observation">,
 ): EvaluationResult {
-  if (ctx.targetType === "observation") {
+  if (ctx.targetType !== "trace") {
     throw new Error("Please use trace level targets");
   }
 
@@ -2128,7 +2128,7 @@ const EXPECTED_TOOL_ORDER = [
 function evaluate(
   ctx: EvaluationContext<"trace" | "observation">,
 ): EvaluationResult {
-  if (ctx.targetType === "observation") {
+  if (ctx.targetType !== "trace") {
     throw new Error("Please use trace level targets");
   }
 

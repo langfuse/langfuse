@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -9,17 +10,25 @@ import {
   type ReactNode,
   type RefCallback,
 } from "react";
+import { useRouter } from "next/router";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import {
+  APP_SHELL_CHROME_ROW_CLASS,
+  APP_SHELL_CHROME_ROW_TEST_ID,
+} from "@/src/components/layouts/app-shell-chrome";
+import BreadcrumbComponent from "@/src/components/layouts/breadcrumb";
+import { useAppNavigation } from "@/src/components/nav/AppNavigationProvider";
 import { Drawer, DrawerContent, DrawerTitle } from "@/src/components/ui/drawer";
 import { PageAreaContext } from "@/src/context/PageAreaContext/PageAreaContext";
 import { ControlledInAppAgentWindow } from "@/src/features/in-app-agent/components/ControlledInAppAgentWindow";
-import type { InAppAgentWindowConversation } from "@/src/features/in-app-agent/components/InAppAgentWindow";
+import { ConnectedHaloFullPageSecondaryNav } from "@/src/features/in-app-agent/components/HaloWorkspace/ConnectedHaloFullPageSecondaryNav";
 import { InAppAgentWindowFrame } from "@/src/features/in-app-agent/components/InAppAgentWindowFrame";
 import {
   useInAppAiAgent,
   useIsInAppAgentLauncherVisible,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { isHaloChatPathname } from "@/src/features/in-app-agent/fns/isHaloChatPathname";
 import type { InAppAgentLayoutMode } from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
@@ -147,19 +156,47 @@ function InAppAgentHandheldDrawer({
   );
 }
 
-/** The window: inline beside or in place of the page, or the phone drawer. */
-function InAppAgentWindowHost({
+function HaloFullPageSidebarTopBar() {
+  const appNavigation = useAppNavigation();
+  const SidebarControl = appNavigation?.SidebarControl ?? null;
+
+  return (
+    <div
+      data-testid={APP_SHELL_CHROME_ROW_TEST_ID}
+      className={cn("bg-sidebar shrink-0", APP_SHELL_CHROME_ROW_CLASS)}
+    >
+      <div className="flex h-full w-full items-center gap-2 overflow-hidden px-3 leading-none">
+        {SidebarControl ? (
+          <div className="relative z-10 flex shrink-0 items-center">
+            <SidebarControl />
+          </div>
+        ) : null}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+          <BreadcrumbComponent />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The window: inline beside or in place of the page, or the phone drawer.
+ * Memoized so a drag of the docked edge, which moves the page area on every
+ * frame, does not render the conversation again.
+ */
+const InAppAgentWindowHost = memo(function InAppAgentWindowHost({
   inlineLayoutMode,
   isHandheld,
+  isOpen,
   frameRef,
 }: {
   inlineLayoutMode: InAppAgentLayoutMode | null;
   isHandheld: boolean;
+  isOpen: boolean;
   frameRef: RefCallback<HTMLElement>;
 }) {
   const capture = usePostHogClientCapture();
-  const { deleteConversation, open, setOpen, setLayoutMode } =
-    useInAppAiAgent();
+  const { deleteConversation, setOpen, setLayoutMode } = useInAppAiAgent();
   const [deleteConversationWithLoading, isDeletingConversation] =
     useWatchedPromiseCallback(deleteConversation, [deleteConversation]);
 
@@ -175,7 +212,7 @@ function InAppAgentWindowHost({
   };
 
   return (
-    <ConfirmationDialogController<InAppAgentWindowConversation>
+    <ConfirmationDialogController<{ id: string }>
       title="Delete conversation"
       text="This removes the conversation from your recent conversations. This action cannot be undone."
       confirmLabel="Delete conversation"
@@ -189,6 +226,9 @@ function InAppAgentWindowHost({
         const renderWindow = (isExpanded: boolean) => (
           <ControlledInAppAgentWindow
             isExpanded={isExpanded}
+            showHeaderTitle={!isExpanded}
+            showConversationHistory={!isExpanded}
+            showNewConversationButton={!isExpanded}
             onDeleteConversation={(conversation) => {
               deleteConversationDialog.openDialog(conversation);
             }}
@@ -199,21 +239,49 @@ function InAppAgentWindowHost({
 
         if (isHandheld) {
           return (
-            <InAppAgentHandheldDrawer open={open} onClose={handleClose}>
+            <InAppAgentHandheldDrawer open={isOpen} onClose={handleClose}>
               {renderWindow(false)}
             </InAppAgentHandheldDrawer>
           );
         }
 
-        return inlineLayoutMode ? (
+        if (!inlineLayoutMode) {
+          return null;
+        }
+
+        if (inlineLayoutMode === "full") {
+          return (
+            <InAppAgentWindowFrame ref={frameRef} layoutMode="full">
+              <div className="flex h-full min-h-0 flex-1 overflow-hidden">
+                <aside className="hidden w-60 shrink-0 border-r md:flex md:min-h-0 md:flex-col">
+                  <HaloFullPageSidebarTopBar />
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                    <ConnectedHaloFullPageSecondaryNav
+                      onDeleteConversation={(conversation) => {
+                        deleteConversationDialog.openDialog({
+                          id: conversation.id,
+                        });
+                      }}
+                    />
+                  </div>
+                </aside>
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                  {renderWindow(true)}
+                </div>
+              </div>
+            </InAppAgentWindowFrame>
+          );
+        }
+
+        return (
           <InAppAgentWindowFrame ref={frameRef} layoutMode={inlineLayoutMode}>
-            {renderWindow(inlineLayoutMode === "full")}
+            {renderWindow(false)}
           </InAppAgentWindowFrame>
-        ) : null;
+        );
       }}
     </ConfirmationDialogController>
   );
-}
+});
 
 /**
  * Lays the page content out beside the assistant window and hosts the window.
@@ -225,22 +293,43 @@ function InAppAgentWindowHost({
  * window survives route changes.
  */
 export function InAppAgentDockLayout({ children }: PropsWithChildren) {
+  const router = useRouter();
   const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
+  const isHaloChatRoute = isHaloChatPathname(router?.pathname ?? "");
+  const isOverlayAllowed = isInAppAgentLauncherVisible && !isHaloChatRoute;
   const { open, layoutMode } = useInAppAiAgent();
   const isHandheld = useIsHandheld();
-  // Null while the window is closed or shown as the phone drawer.
+  // Null while the window is closed, suppressed on Halo chat routes, or shown as the phone drawer.
   const inlineLayoutMode =
-    isInAppAgentLauncherVisible && open && !isHandheld ? layoutMode : null;
+    isOverlayAllowed && open && !isHandheld ? layoutMode : null;
   const isDocked = inlineLayoutMode === "dock-right";
   const isFullPage = inlineLayoutMode === "full";
 
-  // The docked width is a class on the frame, so its px value is read off the
-  // element. A new callback per docked state makes React attach it again, in
-  // the commit that docks the window.
+  // The frame owns the docked width, so its px value is read off the element
+  // and followed while the user drags its edge. A new callback per docked state
+  // makes React attach it again, in the commit that docks the window.
   const [dockWidthPx, setDockWidthPx] = useState(0);
   const measureDock = useCallback(
     (frame: HTMLElement | null) => {
-      setDockWidthPx(frame && isDocked ? frame.offsetWidth : 0);
+      if (!frame || !isDocked) {
+        setDockWidthPx(0);
+        return;
+      }
+
+      const measure = () => {
+        setDockWidthPx(frame.offsetWidth);
+      };
+      measure();
+      if (typeof ResizeObserver === "undefined") {
+        return;
+      }
+
+      const observer = new ResizeObserver(measure);
+      observer.observe(frame);
+
+      return () => {
+        observer.disconnect();
+      };
     },
     [isDocked],
   );
@@ -261,11 +350,12 @@ export function InAppAgentDockLayout({ children }: PropsWithChildren) {
         >
           {children}
         </div>
-        {/* Mount only when launcher entry points show. */}
-        {isInAppAgentLauncherVisible ? (
+        {/* Mount only when launcher entry points show and the route isn't a full-page Halo chat. */}
+        {isOverlayAllowed ? (
           <InAppAgentWindowHost
             inlineLayoutMode={inlineLayoutMode}
             isHandheld={isHandheld}
+            isOpen={open}
             frameRef={measureDock}
           />
         ) : null}

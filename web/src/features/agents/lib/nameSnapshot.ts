@@ -2,8 +2,15 @@ const STORAGE_KEY = "langfuse:agent-names:v1";
 const MAX_SCOPES = 6;
 const MAX_NAMES = 50;
 const MAX_AGE_MS = 15 * 60 * 1000;
+/** A snapshot marked empty holds only that a lookup found no names. */
+const MAX_EMPTY_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-type Snapshot = { scope: string; names: string[]; fetchedAt: number };
+type Snapshot = {
+  scope: string;
+  names: string[];
+  fetchedAt: number;
+  empty?: boolean;
+};
 type StorageAccess = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 let generation = 0;
 
@@ -21,11 +28,14 @@ export function createNameSnapshotWriter(
   scope: string,
 ) {
   const startedGeneration = generation;
-  return (names: string[], now: number) => {
+  return (names: string[], now: number, empty = false) => {
     if (startedGeneration === generation)
-      writeNameSnapshot(storage, scope, names, now);
+      writeNameSnapshot(storage, scope, names, now, empty);
   };
 }
+
+const isEmpty = (snapshot: Snapshot) =>
+  snapshot.empty === true && snapshot.names.length === 0;
 
 function snapshots(storage: StorageAccess, now: number): Snapshot[] {
   try {
@@ -38,8 +48,9 @@ function snapshots(storage: StorageAccess, now: number): Snapshot[] {
           typeof value.scope === "string" &&
           typeof value.fetchedAt === "number" &&
           value.fetchedAt <= now &&
-          now - value.fetchedAt < MAX_AGE_MS &&
           Array.isArray(value.names) &&
+          now - value.fetchedAt <
+            (isEmpty(value) ? MAX_EMPTY_AGE_MS : MAX_AGE_MS) &&
           value.names.length <= MAX_NAMES &&
           value.names.every(
             (name: unknown) =>
@@ -66,11 +77,24 @@ export function readNameSnapshot(
   );
 }
 
+/** True when the scope's last complete lookup found no names. */
+export function isNameSnapshotEmpty(
+  storage: StorageAccess,
+  scope: string,
+  now: number,
+): boolean {
+  const snapshot = snapshots(storage, now).find(
+    (snapshot) => snapshot.scope === scope,
+  );
+  return snapshot !== undefined && isEmpty(snapshot);
+}
+
 function writeNameSnapshot(
   storage: StorageAccess,
   scope: string,
   names: string[],
   now: number,
+  empty: boolean,
 ) {
   try {
     const remaining = snapshots(storage, now).filter(
@@ -82,10 +106,15 @@ function writeNameSnapshot(
     storage.setItem(
       STORAGE_KEY,
       JSON.stringify(
-        [{ scope, names: boundedNames, fetchedAt: now }, ...remaining].slice(
-          0,
-          MAX_SCOPES,
-        ),
+        [
+          {
+            scope,
+            names: boundedNames,
+            fetchedAt: now,
+            ...(empty && { empty }),
+          },
+          ...remaining,
+        ].slice(0, MAX_SCOPES),
       ),
     );
   } catch {

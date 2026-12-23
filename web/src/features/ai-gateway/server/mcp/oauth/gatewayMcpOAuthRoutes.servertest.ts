@@ -1,17 +1,17 @@
-import { ForbiddenError } from "@langfuse/shared";
+import { ForbiddenError, Role } from "@langfuse/shared";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   mockGetSession,
-  mockIsMcpEnabled,
+  mockIsGatewayDeployed,
   mockRequireInvoke,
   mockRateLimit,
   mockStartAuth,
   mockCompleteCallback,
 } = vi.hoisted(() => ({
   mockGetSession: vi.fn(),
-  mockIsMcpEnabled: vi.fn(() => true),
+  mockIsGatewayDeployed: vi.fn(() => true),
   mockRequireInvoke: vi.fn(),
   mockRateLimit: vi.fn<
     (res: NextApiResponse, scope: unknown) => Promise<boolean>
@@ -22,13 +22,10 @@ const {
 
 vi.mock("@/src/server/auth", () => ({ getServerAuthSession: mockGetSession }));
 vi.mock("@/src/features/ai-gateway/server/availability", () => ({
-  requireGatewayMcpEnabledForOrganization: vi.fn(),
-}));
-vi.mock("@/src/features/ai-gateway/fns/isGatewayMcpEnabled", () => ({
-  isGatewayMcpEnabled: mockIsMcpEnabled,
+  isGatewayDeployedOnInstance: mockIsGatewayDeployed,
 }));
 vi.mock("@/src/features/ai-gateway/server/gatewayAccess", () => ({
-  requireGatewayMcpInvoke: mockRequireInvoke,
+  requireGatewayInvoke: mockRequireInvoke,
 }));
 vi.mock("@/src/features/ai-gateway/server/resolve/gatewayRateLimit", () => ({
   rejectIfGatewayMcpOAuthRateLimited: mockRateLimit,
@@ -58,6 +55,7 @@ import {
   getFlowCookieName,
   serializeFlowCookie,
 } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import authorizeHandler from "@/src/pages/api/ai-gateway/mcp/oauth/authorize";
 import callbackHandler from "@/src/pages/api/ai-gateway/mcp/oauth/callback";
 import clientMetadataHandler from "@/src/pages/api/ai-gateway/mcp/oauth/client-metadata.json";
@@ -122,13 +120,12 @@ const sameOriginHeaders = {
 describe("MCP OAuth HTTP routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockIsMcpEnabled.mockReturnValue(true);
-    mockGetSession.mockResolvedValue({
-      user: {
-        id: "user-1",
-        organizations: [{ id: "org-1", plan: "cloud:pro" }],
-      },
-    });
+    mockIsGatewayDeployed.mockReturnValue(true);
+    mockGetSession.mockResolvedValue(
+      createSession({
+        organizations: [{ id: "org-1", plan: "cloud:pro", role: Role.MEMBER }],
+      }),
+    );
     mockRateLimit.mockResolvedValue(false);
   });
 
@@ -241,8 +238,8 @@ describe("MCP OAuth HTTP routes", () => {
     expect(limited.status()).toBe(429);
   });
 
-  it("client-metadata.json enforces feature flag and returns CIMD JSON", async () => {
-    mockIsMcpEnabled.mockReturnValueOnce(false);
+  it("client-metadata.json returns 404 when gateway is not deployed and returns CIMD JSON otherwise", async () => {
+    mockIsGatewayDeployed.mockReturnValueOnce(false);
     const disabled = mockReqRes({});
     await clientMetadataHandler(disabled.req, disabled.res);
     expect(disabled.status()).toBe(404);

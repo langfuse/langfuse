@@ -1,29 +1,28 @@
 /**
  * The ```ts recipes of the query-AST README, one `// #region <name>` each.
- * `tsc` checks that they compile; `query-ast-readme.test.ts` checks that each
+ * `tsc` checks that they compile; `query-ast-readme.unit.test.ts` checks that each
  * README block, after its `<!-- region: <name> -->` marker, is its region
  * verbatim. A recipe's free variables (`db`, `from`, `input`, …) are the
  * parameters of the function around its region. Never called at runtime.
  */
 
 // #region new-read
+import { type TimeWindow } from "../../query-ast/timeWindow";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
-import { literal } from "../query-ast/extensions";
+import { column, literal, within } from "../query-ast/extensions";
 import { parseClickhouseUTCDateTimeFormat } from "./clickhouse";
 
 export const getLatestObservationsForTrace = async (props: {
   projectId: string;
   traceId: string;
-  fromTimestamp?: Date;
+  window: TimeWindow;
 }) => {
   const query = getClickhouseKysely()
     .selectFrom("events as e")
     .select(["e.span_id as id", "e.name as name", "e.start_time as startTime"])
     .where("e.trace_id", "=", props.traceId)
-    .$if(props.fromTimestamp != null, (qb) =>
-      qb.where("e.start_time", ">=", props.fromTimestamp!),
-    )
+    .$call(within(column("e.start_time"), props.window))
     .orderBy("e.start_time", "desc")
     .limit(literal(10));
 

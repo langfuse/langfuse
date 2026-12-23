@@ -1,17 +1,7 @@
 import { z } from "zod/v4";
 
 import { GATEWAY_REASONING_LEVELS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
-import { GATEWAY_TARGET_MAX_ASSIGNMENTS } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
-import {
-  createGatewayTargetAssignmentsInputSchema,
-  type GatewayTargetAssignment,
-} from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
-
-export const GatewayModelAccessPolicyAssignmentsInputSchema =
-  createGatewayTargetAssignmentsInputSchema({
-    emptyMessage: "Select who this policy applies to",
-    maxTargets: GATEWAY_TARGET_MAX_ASSIGNMENTS,
-  });
+import type { GatewayTargetAssignment } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 
 export const GatewayReasoningLevelSchema = z.enum(GATEWAY_REASONING_LEVELS);
 export type GatewayReasoningLevel = z.infer<typeof GatewayReasoningLevelSchema>;

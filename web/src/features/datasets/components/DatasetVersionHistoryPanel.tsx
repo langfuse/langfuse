@@ -76,6 +76,7 @@ export function DatasetVersionHistoryPanel({
   const copyVersionTimestamp = (version: Date) => {
     const isoTimestamp = version.toISOString();
     navigator.clipboard.writeText(isoTimestamp);
+    // oxlint-disable-next-line typescript/no-deprecated -- Copy timestamp from a closing dropdown menu.
     showSuccessToast({
       operation: "dataset_version_timestamp.copy",
       title: "Copied!",
@@ -201,7 +202,7 @@ export function DatasetVersionHistoryPanel({
                 {...getTriggerProps()}
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                className="h-7 w-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
               >
                 <MoreVertical size="base" color="default" />
                 <span className="sr-only">Version actions</span>

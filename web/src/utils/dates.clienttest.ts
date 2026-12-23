@@ -3,10 +3,8 @@
 // @vitest-environment jsdom
 
 import { describe, it, expect } from "vitest";
-import {
-  formatCompactRelativeTime,
-  formatIntervalSeconds,
-} from "@/src/utils/dates";
+import { formatCompactRelativeTime } from "@/src/fns/formatting/formatCompactRelativeTime";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 
 describe("formatCompactRelativeTime", () => {
   const ago = (seconds: number) => new Date(Date.now() - seconds * 1000);

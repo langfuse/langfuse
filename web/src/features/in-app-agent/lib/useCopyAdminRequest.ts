@@ -12,6 +12,7 @@ export function useCopyAdminRequest() {
   const copyRequest = (message: string) => {
     copy(message)
       .then(() => {
+        // oxlint-disable-next-line typescript/no-deprecated -- Legacy copy confirmation toast.
         showSuccessToast({
           operation: "in_app_agent_admin_request.copy",
           title: "Request copied",

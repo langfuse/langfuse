@@ -1,5 +1,4 @@
 import { type ComponentProps } from "react";
-import { cn } from "@/src/utils/tailwind";
 import { SessionConversationTimelineTrace } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/components/SessionConversationTimelineTrace/SessionConversationTimelineTrace";
 import { type SessionConversationTimelineController } from "@/src/features/sessions/hooks/useSessionConversationTimelineController";
 import styles from "./SessionConversationTimeline.module.css";
@@ -9,7 +8,10 @@ export type SessionConversationTimelineTraceItem = ComponentProps<
 >;
 
 export type SessionConversationTimelineProps =
-  | { variant: "loading" }
+  | {
+      variant: "loading";
+      surface: "session" | "single-trace" | "embedded-session";
+    }
   | {
       variant: "ready";
       traces: readonly SessionConversationTimelineTraceItem[];
@@ -19,7 +21,25 @@ export type SessionConversationTimelineProps =
 export function SessionConversationTimeline(
   props: SessionConversationTimelineProps,
 ) {
-  if (props.variant === "loading") return <TimelineLoading />;
+  if (props.variant === "loading") {
+    return (
+      <div
+        className={`${styles.timeline} h-full min-h-0 overflow-y-auto [overflow-anchor:none]`}
+      >
+        <SessionConversationTimelineTrace
+          variant={props.surface}
+          trace={{ id: "loading", name: null }}
+          turnNumber={1}
+          state={{
+            type: "loading",
+            header:
+              props.surface === "single-trace" ? undefined : "placeholder",
+          }}
+          scrollTarget={null}
+        />
+      </div>
+    );
+  }
   const { traces, controller } = props;
   const { feedRef, virtualItems, virtualizer } = controller;
   const isSingleTraceView =
@@ -86,43 +106,6 @@ export function SessionConversationTimeline(
             </div>
           );
         })}
-      </div>
-    </div>
-  );
-}
-
-function TimelineLoading() {
-  return (
-    <div
-      role="status"
-      aria-label="Loading messages"
-      className="flex flex-col gap-5 py-2"
-    >
-      <div className="flex items-center gap-2 py-1">
-        <div className="bg-skeleton h-3.5 w-3.5 shrink-0 rounded-full" />
-        <div className="bg-skeleton h-3 w-28 rounded-md" />
-        <div className="bg-skeleton h-3 w-3 shrink-0 rounded-md" />
-      </div>
-      {(["user", "assistant"] as const).map((role) => (
-        <div
-          key={role}
-          className={cn(
-            "flex w-full",
-            role === "user" ? "justify-end" : "justify-start",
-          )}
-        >
-          <div
-            className={cn(
-              "bg-skeleton max-w-[min(85%,48rem)] rounded-2xl",
-              role === "user" ? "h-20 w-3/5" : "h-24 w-4/5",
-            )}
-          />
-        </div>
-      ))}
-      <div className="flex items-center gap-2 py-1">
-        <div className="bg-skeleton h-3.5 w-3.5 shrink-0 rounded-full" />
-        <div className="bg-skeleton h-3 w-24 rounded-md" />
-        <div className="bg-skeleton h-3 w-3 shrink-0 rounded-md" />
       </div>
     </div>
   );

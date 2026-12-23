@@ -16,6 +16,7 @@
 
 # Code review policy
 /REVIEW.md @bezbac
+/context/ @bezbac
 
 # Normalized I/O and transcripts
 /packages/shared/src/utils/normalized-io/ @marliessophie

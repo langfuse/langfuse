@@ -3,14 +3,14 @@ import {
   EvalTemplateType,
   getEvaluatorPromptMessages,
   InvalidRequestError,
-  isTraceTranscriptEvalType,
+  isTranscriptEvalType,
   isTranscriptTargetObject,
   isExperimentEvaluationRule,
   LangfuseConflictError,
   LangfuseNotFoundError,
   normalizeEvaluationRuleTarget,
   observationVariableMappingList,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  TRANSCRIPT_EVAL_COLUMN,
   validateEvaluatorFiltersForTarget,
   type FilterState,
   type ObservationVariableMapping,
@@ -49,7 +49,7 @@ import {
 import * as repository from "./ruleRepository";
 import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
-import { rulesNeedingOverride } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+import { rulesNeedingOverride } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import {
   assertCompleteEvaluatorVariableMapping,
   extractEvaluatorPromptVariables,
@@ -1016,7 +1016,7 @@ function prepareAssignment(
 ): RuleAssignmentInput {
   const transcriptRules = TRANSCRIPT_RULES_LABEL[targetObject];
   const isTranscriptRule = transcriptRules !== undefined;
-  if (isTranscriptRule && !isTraceTranscriptEvalType(evaluator.type)) {
+  if (isTranscriptRule && !isTranscriptEvalType(evaluator.type)) {
     throw new InvalidRequestError(
       `Evaluator "${evaluator.name}" can't run on ${transcriptRules}. ${capitalize(transcriptRules)} support LLM-as-a-judge, decision-model, and code evaluators.`,
     );
@@ -1045,8 +1045,7 @@ function prepareAssignment(
   const unreadableVariables = variableMapping
     .filter(
       ({ selectedColumnId }) =>
-        (selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN) !==
-        isTranscriptRule,
+        (selectedColumnId === TRANSCRIPT_EVAL_COLUMN) !== isTranscriptRule,
     )
     .map(({ templateVariable }) => `"${templateVariable}"`);
   if (unreadableVariables.length > 0) {

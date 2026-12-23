@@ -3,6 +3,7 @@
 // covered by the client-bundle scan.
 export * from "./schema";
 export * from "./approvalEvents";
+export * from "./queuedMessageEvents";
 export * from "./toolPolicies";
 export * from "./batch";
 export * from "./constants";

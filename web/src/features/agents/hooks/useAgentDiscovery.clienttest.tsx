@@ -9,6 +9,7 @@ import {
   readNameSnapshot,
 } from "../lib/nameSnapshot";
 import { orderByAgentCount, useAgentListCounts } from "./useAgentListCounts";
+import { useHeldAgentOrder } from "./useHeldAgentOrder";
 import { useAgentSortValues } from "./useAgentSortValues";
 import { useAgentDiscovery } from "./useAgentDiscovery";
 
@@ -278,6 +279,28 @@ describe("agent name revalidation", () => {
     ).toHaveLength(1);
     client.clear();
   });
+  it("starts a new cycle when the scope changes under a mounted owner", async () => {
+    const client = new QueryClient();
+    const next = "user:project:last30Days";
+    createNameSnapshotWriter(localStorage, SCOPE)(["Warm"], Date.now());
+    createNameSnapshotWriter(localStorage, next)(["Other"], Date.now());
+    fetchFacet.mockImplementation(() => new Promise<never>(() => {}));
+
+    const { result, rerender } = renderHook(
+      ({ scope }) => useAgentDiscovery("project", scope, RANGE),
+      {
+        initialProps: { scope: SCOPE },
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    expect(result.current.names.map((agent) => agent.name)).toEqual(["Warm"]);
+
+    rerender({ scope: next });
+    expect(result.current.names.map((agent) => agent.name)).toEqual(["Other"]);
+    client.clear();
+  });
 });
 
 it("keeps a completed trace count visible during slow and failed sibling requests", async () => {
@@ -311,6 +334,45 @@ it("keeps a completed trace count visible during slow and failed sibling request
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect([...result.current.data!]).toEqual([["Ready", 4]]);
   client.clear();
+});
+
+it("holds the card order while counts load or refresh, then ranks once", () => {
+  const agents = [{ name: "First" }, { name: "Second" }, { name: "Third" }];
+  const loaded = new Map([
+    ["First", 1],
+    ["Second", 5],
+    ["Third", 9],
+  ]);
+  const refreshed = new Map([...loaded, ["First", 100]]);
+  const { result, rerender } = renderHook(
+    (counts: {
+      data: Map<string, number>;
+      isPending: boolean;
+      isFetching: boolean;
+    }) => useHeldAgentOrder(agents, counts),
+    {
+      initialProps: {
+        data: new Map([["Third", 9]]),
+        isPending: true,
+        isFetching: true,
+      },
+    },
+  );
+  expect(result.current).toEqual(agents);
+
+  const ranked = [{ name: "Third" }, { name: "Second" }, { name: "First" }];
+  rerender({ data: loaded, isPending: false, isFetching: false });
+  expect(result.current).toEqual(ranked);
+
+  rerender({ data: refreshed, isPending: false, isFetching: true });
+  expect(result.current).toEqual(ranked);
+
+  rerender({ data: refreshed, isPending: false, isFetching: false });
+  expect(result.current).toEqual([
+    { name: "First" },
+    { name: "Third" },
+    { name: "Second" },
+  ]);
 });
 
 it("keeps known sort values while adding names only within the same metric, period and project", async () => {

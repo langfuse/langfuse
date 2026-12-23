@@ -1,7 +1,8 @@
 import { withAgentFilter } from "@/src/features/agents/lib/agentLinks";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "@/src/utils/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, shouldRetryResourceQuery } from "@/src/utils/api";
+import { isTrpcNotFoundError } from "@/src/features/dashboard/lib/formatDashboardError";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   resolveWidgetRenderVersion,
@@ -91,7 +92,11 @@ export function DashboardWidget(
   });
   const widget = api.dashboardWidgets.get.useQuery(
     { projectId: props.projectId, widgetId: props.placement.widgetId },
-    { enabled: Boolean(props.projectId) },
+    {
+      enabled: Boolean(props.projectId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
   );
   if (widget.isPending)
     return (
@@ -100,6 +105,67 @@ export function DashboardWidget(
         content={{ type: "loading", progress: { type: "spinner" } }}
       />
     );
+  if (widget.isError && isTrpcNotFoundError(widget.error)) {
+    const canRemove =
+      canEdit &&
+      !props.readOnly &&
+      (props.dashboardOwner === "PROJECT" ||
+        Boolean(props.onLockedEditAttempt));
+    const handleRemove = () => props.onDeleteWidget(props.placement.id);
+
+    return (
+      <WidgetChartCard
+        title="Widget unavailable"
+        content={
+          canRemove
+            ? {
+                type: "confirmation",
+                title: "Widget not found",
+                description:
+                  "This widget was deleted or is no longer available.",
+                actionLabel: "Remove from dashboard",
+                onConfirm: handleRemove,
+              }
+            : {
+                type: "error",
+                title: "Widget not found",
+                message: "This widget was deleted or is no longer available.",
+              }
+        }
+        actions={
+          canRemove
+            ? {
+                menu: [
+                  {
+                    id: "remove",
+                    type: "item",
+                    title: "Remove from dashboard",
+                    icon: TrashIcon,
+                    variant: "destructive",
+                    onClick: handleRemove,
+                  },
+                ],
+              }
+            : undefined
+        }
+      />
+    );
+  }
+  if (widget.isError && !widget.data) {
+    return (
+      <WidgetChartCard
+        title="Widget unavailable"
+        content={{
+          type: "error",
+          title: "Couldn't load widget",
+          message: "Please try again.",
+          onRetry: () => {
+            widget.refetch();
+          },
+        }}
+      />
+    );
+  }
   if (widget.data?.invalid)
     return (
       <InvalidWidgetCard
@@ -189,6 +255,8 @@ function ClassicDashboardWidget({
     },
     {
       enabled: Boolean(projectId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
       select: (widget) => (widget.invalid ? null : widget),
     },
   );
@@ -333,12 +401,22 @@ function ClassicDashboardWidget({
     setRetryCount((current) => current + 1);
   }, []);
 
+  // Keep the last settled rows while the next range loads so the chart does
+  // not flash a skeleton or an empty state between the drag and the zoom.
+  const settledRowsRef = useRef(queryResult.data);
+  if (!queryResult.isPending && !queryResult.isError) {
+    settledRowsRef.current = queryResult.data;
+  }
+  const chartRows =
+    queryResult.isPending && settledRowsRef.current !== undefined
+      ? settledRowsRef.current
+      : queryResult.data;
   const transformedData = useMemo<DataPoint[]>(
     () =>
-      widget.data && queryResult.data
-        ? toWidgetChartDataPoints(widget.data, queryResult.data)
+      widget.data && chartRows
+        ? toWidgetChartDataPoints(widget.data, chartRows)
         : [],
-    [queryResult.data, widget.data],
+    [chartRows, widget.data],
   );
 
   const chartPresentation = useMemo(() => {
@@ -582,168 +660,179 @@ function ClassicDashboardWidget({
           isPending={copyMutation.isPending}
         />
       )}
-      <WidgetChartCard
-        chartType={widgetData.chartType}
-        title={widgetData.name}
-        description={widgetData.description}
-        content={(() => {
-          if (!queryValidation.valid)
-            return {
-              type: "error",
-              message: queryValidation.reason,
-              layout: loadingStateLayout,
-            };
-          if (queryResult.isError)
-            return {
-              type: "error",
-              layout: loadingStateLayout,
-              message: chartLoadingState.hintText ?? "Query failed",
-              onRetry: handleRetry,
-            };
-          if (queryResult.isPending)
-            return {
-              type: "loading",
-              layout: loadingStateLayout,
-              progress: loadingProgress,
-              hintText: chartLoadingState.hintText,
-            };
-          return undefined;
-        })()}
-        actions={{
-          draggable: !readOnly && (hasCUDAccess || isLockedEditable),
-          buttons:
-            !readOnly && (hasCUDAccess || isLockedEditable)
-              ? [
-                  {
-                    id: "edit",
-                    label: "Edit widget",
-                    icon: PencilIcon,
-                    onClick: () => {
-                      if (isLockedEditable) {
-                        onLockedEditAttempt?.();
-                        return;
-                      }
-                      if (widgetData.owner === "PROJECT") {
-                        handleEdit();
-                        return;
-                      }
-                      capture("dashboard:widget_copy_first_open", {
-                        widget_id: placement.widgetId,
-                        dashboard_id: dashboardId,
-                      });
-                      setIsCopyDialogOpen(true);
+      <div
+        className={
+          queryResult.isPending && settledRowsRef.current !== undefined
+            ? "flex min-h-0 min-w-0 flex-1 flex-col opacity-60"
+            : "flex min-h-0 min-w-0 flex-1 flex-col"
+        }
+        aria-busy={
+          queryResult.isPending && settledRowsRef.current !== undefined
+        }
+      >
+        <WidgetChartCard
+          chartType={widgetData.chartType}
+          title={widgetData.name}
+          description={widgetData.description}
+          content={(() => {
+            if (!queryValidation.valid)
+              return {
+                type: "error",
+                message: queryValidation.reason,
+                layout: loadingStateLayout,
+              };
+            if (queryResult.isError)
+              return {
+                type: "error",
+                layout: loadingStateLayout,
+                message: chartLoadingState.hintText ?? "Query failed",
+                onRetry: handleRetry,
+              };
+            if (queryResult.isPending && settledRowsRef.current === undefined)
+              return {
+                type: "loading",
+                layout: loadingStateLayout,
+                progress: loadingProgress,
+                hintText: chartLoadingState.hintText,
+              };
+            return undefined;
+          })()}
+          actions={{
+            draggable: !readOnly && (hasCUDAccess || isLockedEditable),
+            buttons:
+              !readOnly && (hasCUDAccess || isLockedEditable)
+                ? [
+                    {
+                      id: "edit",
+                      label: "Edit widget",
+                      icon: PencilIcon,
+                      onClick: () => {
+                        if (isLockedEditable) {
+                          onLockedEditAttempt?.();
+                          return;
+                        }
+                        if (widgetData.owner === "PROJECT") {
+                          handleEdit();
+                          return;
+                        }
+                        capture("dashboard:widget_copy_first_open", {
+                          widget_id: placement.widgetId,
+                          dashboard_id: dashboardId,
+                        });
+                        setIsCopyDialogOpen(true);
+                      },
                     },
-                  },
-                  ...(showDuplicateButton && duplicate
-                    ? [
-                        {
-                          id: "duplicate",
-                          label: "Duplicate widget",
-                          icon: CopyPlusIcon,
-                          onClick: duplicate,
-                        },
-                      ]
-                    : []),
-                ]
-              : [],
-          menu: [
-            ...(tableView
-              ? [
-                  {
-                    type: "item" as const,
-                    id: "view-as-table",
-                    title: viewAsTableHint
-                      ? `View as table (${viewAsTableHint.count} filter${viewAsTableHint.count === 1 ? "" : "s"} not shown in the table)`
-                      : "View as table",
-                    tooltip: viewAsTableHint?.title,
-                    icon: TableIcon,
-                    onClick: handleViewAsTable,
-                  },
-                  {
-                    id: "table-separator",
-                    type: "separator" as const,
-                  },
-                ]
-              : []),
-            {
-              type: "item",
-              id: "copy",
-              title: copyItemTitle,
-              description:
-                copyStatus.kind === "failed"
-                  ? "Clipboard unavailable"
-                  : undefined,
-              icon: isCopied ? Check : CopyIcon,
-              onClick: () => {
-                handleCopyToClipboard();
-                return false;
+                    ...(showDuplicateButton && duplicate
+                      ? [
+                          {
+                            id: "duplicate",
+                            label: "Duplicate widget",
+                            icon: CopyPlusIcon,
+                            onClick: duplicate,
+                          },
+                        ]
+                      : []),
+                  ]
+                : [],
+            menu: [
+              ...(tableView
+                ? [
+                    {
+                      type: "item" as const,
+                      id: "view-as-table",
+                      title: viewAsTableHint
+                        ? `View as table (${viewAsTableHint.count} filter${viewAsTableHint.count === 1 ? "" : "s"} not shown in the table)`
+                        : "View as table",
+                      tooltip: viewAsTableHint?.title,
+                      icon: TableIcon,
+                      onClick: handleViewAsTable,
+                    },
+                    {
+                      id: "table-separator",
+                      type: "separator" as const,
+                    },
+                  ]
+                : []),
+              {
+                type: "item",
+                id: "copy",
+                title: copyItemTitle,
+                description:
+                  copyStatus.kind === "failed"
+                    ? "Clipboard unavailable"
+                    : undefined,
+                icon: isCopied ? Check : CopyIcon,
+                onClick: () => {
+                  handleCopyToClipboard();
+                  return false;
+                },
               },
-            },
-            ...(!showDuplicateButton && duplicate
-              ? [
-                  {
-                    type: "item" as const,
-                    id: "clone",
-                    title: "Clone",
-                    icon: CopyPlusIcon,
-                    onClick: duplicate,
-                  },
-                ]
-              : []),
-            { id: "download-separator", type: "separator" },
-            {
-              type: "item",
-              id: "download-json",
-              title: "Download as JSON",
-              icon: FileJsonIcon,
-              onClick: handleDownloadJson,
-            },
-            {
-              type: "item",
-              id: "download-csv",
-              title: "Download data as CSV",
-              icon: DownloadIcon,
-              disabled: queryResult.isPending
-                ? { reason: "Chart data is still loading" }
-                : undefined,
-              onClick: () =>
-                downloadChartDataCsv(transformedData, widgetData.name),
-            },
-            ...(!readOnly && (hasCUDAccess || isLockedEditable)
-              ? [
-                  {
-                    id: "delete-separator",
-                    type: "separator" as const,
-                  },
-                  {
-                    type: "item" as const,
-                    id: "delete",
-                    title: "Delete",
-                    icon: TrashIcon,
-                    variant: "destructive" as const,
-                    onClick: handleDelete,
-                  },
-                ]
-              : []),
-          ],
-        }}
-        data={transformedData}
-        syncId={dashboardId}
-        sync={chartSync}
-        config={chartMetricConfig}
-        rowLimit={getWidgetRowLimit(widgetData.chartConfig)}
-        chartConfig={chartConfigForRender}
-        sortState={
-          widgetData.chartType === "PIVOT_TABLE" ? sortState : undefined
-        }
-        onSortChange={
-          widgetData.chartType === "PIVOT_TABLE" ? updateSort : undefined
-        }
-        metricFormatter={chartPresentation?.metricFormatter}
-        missingValue={getWidgetMissingBucketValue(
-          widgetData.metrics[0]?.agg ?? "count",
-        )}
-      />
+              ...(!showDuplicateButton && duplicate
+                ? [
+                    {
+                      type: "item" as const,
+                      id: "clone",
+                      title: "Clone",
+                      icon: CopyPlusIcon,
+                      onClick: duplicate,
+                    },
+                  ]
+                : []),
+              { id: "download-separator", type: "separator" },
+              {
+                type: "item",
+                id: "download-json",
+                title: "Download as JSON",
+                icon: FileJsonIcon,
+                onClick: handleDownloadJson,
+              },
+              {
+                type: "item",
+                id: "download-csv",
+                title: "Download data as CSV",
+                icon: DownloadIcon,
+                disabled: queryResult.isPending
+                  ? { reason: "Chart data is still loading" }
+                  : undefined,
+                onClick: () =>
+                  downloadChartDataCsv(transformedData, widgetData.name),
+              },
+              ...(!readOnly && (hasCUDAccess || isLockedEditable)
+                ? [
+                    {
+                      id: "delete-separator",
+                      type: "separator" as const,
+                    },
+                    {
+                      type: "item" as const,
+                      id: "delete",
+                      title: "Delete",
+                      icon: TrashIcon,
+                      variant: "destructive" as const,
+                      onClick: handleDelete,
+                    },
+                  ]
+                : []),
+            ],
+          }}
+          data={transformedData}
+          syncId={dashboardId}
+          sync={chartSync}
+          config={chartMetricConfig}
+          rowLimit={getWidgetRowLimit(widgetData.chartConfig)}
+          chartConfig={chartConfigForRender}
+          sortState={
+            widgetData.chartType === "PIVOT_TABLE" ? sortState : undefined
+          }
+          onSortChange={
+            widgetData.chartType === "PIVOT_TABLE" ? updateSort : undefined
+          }
+          metricFormatter={chartPresentation?.metricFormatter}
+          missingValue={getWidgetMissingBucketValue(
+            widgetData.metrics[0]?.agg ?? "count",
+          )}
+        />
+      </div>
     </>
   );
 }
