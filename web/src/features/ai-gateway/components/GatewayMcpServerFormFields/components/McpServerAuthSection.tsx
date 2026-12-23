@@ -119,6 +119,9 @@ export function McpServerAuthSection({
     authType === "OAUTH_USER" || authType === "OAUTH_CLIENT_CREDENTIALS";
   const isSharedOAuth = authType === "OAUTH_CLIENT_CREDENTIALS";
   const showOAuthClientFields = isSharedOAuth || !isAutomaticOAuth;
+  const callbackUrlDescription = isAutomaticOAuth
+    ? "Some providers require an admin to allow this URL before users can connect."
+    : "Register this redirect URI in your OAuth provider.";
   const canKeepOAuthSecret =
     hasExistingOAuthClientSecret &&
     (!isSharedOAuth || !requiresOAuthClientSecret);
@@ -314,7 +317,7 @@ export function McpServerAuthSection({
             {!isSharedOAuth ? (
               <FormField
                 label="Client"
-                description="Registers Langfuse as a client via metadata document or dynamic client registration, so there's nothing to set up in the provider. Turn off to use a client you registered yourself."
+                description="Registers Langfuse as a client via metadata document or dynamic client registration. Turn off to use a client you registered yourself."
               >
                 {({ id, inputDescribedById }) => (
                   <div className="flex items-center gap-2.5 pt-0.5">
@@ -348,16 +351,16 @@ export function McpServerAuthSection({
               </FormField>
             ) : null}
 
-            {!isSharedOAuth && !isAutomaticOAuth && oauthCallbackUrl ? (
+            {!isSharedOAuth && oauthCallbackUrl ? (
               <FormField
                 label="Callback URL"
-                description="Register this redirect URI in your OAuth provider."
+                description={callbackUrlDescription}
               >
                 {({ id, inputDescribedById }) => (
                   <div className="flex items-center gap-1.5">
                     <div className="min-w-0 flex-1">
                       <DisabledActionTooltip
-                        label="Managed by Langfuse. Copy and register this redirect URI in your OAuth provider."
+                        label={`Managed by Langfuse. ${callbackUrlDescription}`}
                         isFullWidth
                       >
                         <Input
