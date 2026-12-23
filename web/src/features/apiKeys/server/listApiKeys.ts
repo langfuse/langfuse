@@ -145,7 +145,9 @@ function organizationKeysWhere(
   ctx: ServerContext,
   orgId: string,
 ): Prisma.ApiKeyWhereInput[] {
-  if (!canManageOrgApiKeys(ctx, orgId)) return [];
+  if (!hasAccess({ ctx, action: "organization:CRUD_apiKeys", orgId })) {
+    return [];
+  }
   return [{ scope: "ORGANIZATION", orgId }];
 }
 
@@ -180,14 +182,12 @@ function userKeysWhere(
   ctx: ServerContext,
   orgId: string,
 ): Prisma.ApiKeyWhereInput[] {
-  if (canManageOrgApiKeys(ctx, orgId)) return [{ scope: "USER", orgId }];
+  if (hasAccess({ ctx, action: "organization:CRUD_apiKeys", orgId })) {
+    return [{ scope: "USER", orgId }];
+  }
   const userId = principalUserId(ctx.principal);
   if (!userId) return [];
   return [{ scope: "USER", orgId, userId }];
-}
-
-function canManageOrgApiKeys(ctx: ServerContext, orgId: string): boolean {
-  return hasAccess({ ctx, action: "organization:CRUD_apiKeys", orgId });
 }
 
 /** principalUserId is the user a signed-in or ephemeral principal acts as */
