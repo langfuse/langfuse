@@ -248,10 +248,6 @@ const nextConfig = {
         destination: "/api/oauth/.well-known/:document",
       },
       {
-        source: "/.well-known/oauth-protected-resource",
-        destination: "/api/well-known/oauth-protected-resource",
-      },
-      {
         source: "/api/openapi.yaml",
         destination: "/generated/api/openapi.yml",
       },
