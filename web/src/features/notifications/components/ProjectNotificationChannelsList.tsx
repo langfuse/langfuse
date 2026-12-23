@@ -1,6 +1,6 @@
-/* eslint-disable no-nested-ternary */
-import { SiSlack } from "react-icons/si";
-import { Webhook, Plus, Pencil, Trash2 } from "lucide-react";
+/* eslint-disable @repo/no-length-as-boolean */
+import { SiPagerduty, SiSlack } from "@langfuse/icons/si";
+import { Webhook, Plus, Pencil, Trash2 } from "@langfuse/icons";
 
 import { Button } from "@/src/components/ui/button";
 import { type AutomationDomain } from "@langfuse/shared";
@@ -8,14 +8,25 @@ import { type AutomationDomain } from "@langfuse/shared";
 const destinationLabel = (automation: AutomationDomain): string => {
   if (automation.action.type === "SLACK") {
     const config = automation.action.config;
-    return config.type === "SLACK" ? `Slack #${config.channelName}` : "Slack";
+    if (config.type !== "SLACK") return "Slack";
+    return config.isPrivate
+      ? `Slack ${config.channelName}`
+      : `Slack #${config.channelName}`;
   }
   if (automation.action.type === "WEBHOOK") {
     const config = automation.action.config;
     return config.type === "WEBHOOK" ? `Webhook ${config.url}` : "Webhook";
   }
+  if (automation.action.type === "PAGERDUTY") return "PagerDuty";
   return automation.action.type;
 };
+
+/** ChannelIcon renders the icon of a channel's action type. */
+function ChannelIcon({ type }: { type: AutomationDomain["action"]["type"] }) {
+  if (type === "SLACK") return <SiSlack size="base" />;
+  if (type === "PAGERDUTY") return <SiPagerduty size="base" />;
+  return <Webhook size="base" />;
+}
 
 export type ProjectNotificationChannelsListProps = {
   channels: AutomationDomain[] | undefined;
@@ -29,7 +40,7 @@ export type ProjectNotificationChannelsListProps = {
 /**
  * ProjectNotificationChannelsList is the presentational list of configured
  * channels: props in, callbacks out. The create/edit form is the reused
- * <AutomationForm>, rendered by the container instead of this component.
+ * <ConnectedAutomationForm>, rendered by the container instead of this component.
  */
 export function ProjectNotificationChannelsList({
   channels,
@@ -41,9 +52,10 @@ export function ProjectNotificationChannelsList({
 }: ProjectNotificationChannelsListProps) {
   return (
     <div className="flex flex-col gap-4">
-      {isLoading ? (
+      {isLoading && (
         <p className="text-muted-foreground text-sm">Loading channels...</p>
-      ) : !channels || channels.length === 0 ? null : (
+      )}
+      {!isLoading && channels && channels.length > 0 && (
         <div className="flex flex-col gap-3">
           {channels.map((channel) => (
             <div
@@ -51,11 +63,7 @@ export function ProjectNotificationChannelsList({
               className="flex items-center justify-between gap-4 rounded-lg border p-4"
             >
               <div className="flex min-w-0 items-center gap-2">
-                {channel.action.type === "SLACK" ? (
-                  <SiSlack className="icon-base shrink-0" />
-                ) : (
-                  <Webhook className="icon-base shrink-0" />
-                )}
+                <ChannelIcon type={channel.action.type} />
                 <span
                   className="truncate text-sm font-bold"
                   title={destinationLabel(channel)}
@@ -70,7 +78,7 @@ export function ProjectNotificationChannelsList({
                   onClick={() => onEdit(channel)}
                   title="Edit channel"
                 >
-                  <Pencil className="icon-base text-icon-foreground" />
+                  <Pencil size="base" color="default" />
                 </Button>
                 <Button
                   variant="ghost"
@@ -79,7 +87,7 @@ export function ProjectNotificationChannelsList({
                   onClick={() => onDelete(channel.id)}
                   title="Delete channel"
                 >
-                  <Trash2 className="icon-base text-icon-foreground" />
+                  <Trash2 size="base" color="default" />
                 </Button>
               </div>
             </div>
@@ -91,7 +99,7 @@ export function ProjectNotificationChannelsList({
       {!isLoading && !channels?.length && (
         <div>
           <Button variant="secondary" onClick={onAdd}>
-            <Plus className="icon-base mr-2" />
+            <Plus size="base" __rawClassName="mr-2" />
             Add channel
           </Button>
         </div>

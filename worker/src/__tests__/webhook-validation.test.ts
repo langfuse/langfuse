@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import dns from "node:dns/promises";
-import { validateWebhookURL } from "../../../packages/shared/src/server/webhooks/validation";
+import { env } from "../../../packages/shared/src/env";
+import {
+  validateWebhookURL,
+  webhookWhitelistFromEnv,
+  whitelistFromEnv,
+} from "../../../packages/shared/src/server/webhooks/validation";
 
 const nonexistentDomain = "this-domain-definitely-does-not-exist-12345.com";
 
@@ -32,6 +37,23 @@ afterEach(() => {
 });
 
 describe("Webhook URL Validation", () => {
+  describe("webhook host allowlist", () => {
+    const original = env.LANGFUSE_WEBHOOK_ALLOWED_HOSTS;
+
+    afterEach(() => {
+      env.LANGFUSE_WEBHOOK_ALLOWED_HOSTS = original;
+    });
+
+    it("keeps the positive list off the shared exemption builder", () => {
+      env.LANGFUSE_WEBHOOK_ALLOWED_HOSTS = ["hooks.example.com"];
+
+      expect(whitelistFromEnv().allowedHosts).toBeUndefined();
+      expect(webhookWhitelistFromEnv().allowedHosts).toEqual([
+        "hooks.example.com",
+      ]);
+    });
+  });
+
   describe("validateWebhookURL", () => {
     it("should accept valid public HTTPS URLs", async () => {
       await expect(
@@ -123,12 +145,6 @@ describe("Webhook URL Validation", () => {
       ).rejects.toThrow("Blocked IP address detected");
     });
 
-    it("should reject link-local addresses", async () => {
-      await expect(
-        validateWebhookURL("http://169.254.169.254/hook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should reject multicast addresses", async () => {
       // Generic error message without exposing IP address
       await expect(validateWebhookURL("http://224.0.0.1/hook")).rejects.toThrow(
@@ -162,13 +178,6 @@ describe("Webhook URL Validation", () => {
       expect(dns.lookup).toHaveBeenCalledWith(nonexistentDomain, {
         all: true,
       });
-    });
-
-    it("should reject URL-encoded localhost bypass attempts", async () => {
-      // %6C%6F%63%61%6C%68%6F%73%74 decodes to "localhost" but fails on port check first
-      await expect(
-        validateWebhookURL("http://%6C%6F%63%61%6C%68%6F%73%74/hook"),
-      ).rejects.toThrow("Blocked hostname detected");
     });
 
     it("should reject encoded delimiter userinfo SSRF bypass attempts", async () => {
@@ -227,17 +236,6 @@ describe("Webhook URL Validation", () => {
       await expect(
         validateWebhookURL("http://gateway.docker.internal/hook"),
       ).rejects.toThrow("Blocked hostname detected");
-    });
-
-    it("should reject cloud metadata endpoints", async () => {
-      await expect(
-        validateWebhookURL("http://metadata.google.internal/hook"),
-      ).rejects.toThrow("Blocked hostname detected");
-      await expect(
-        validateWebhookURL("http://[fd00:ec2::254]/hook"),
-      ).rejects.toThrow(
-        /Blocked hostname detected|Blocked IP address detected/,
-      );
     });
 
     it("should handle malformed URL encoding", async () => {

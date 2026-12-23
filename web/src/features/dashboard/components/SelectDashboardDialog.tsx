@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import React, { useState } from "react";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import {
@@ -10,7 +10,8 @@ import {
   DialogBody,
 } from "@/src/components/ui/dialog";
 import { Button } from "@/src/components/ui/button";
-import { SimpleDataTable } from "@/src/components/table/simple-data-table";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
+import { Table } from "@/src/components/design-system/table/Table";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 
@@ -72,6 +73,7 @@ export function SelectDashboardDialog({
     },
     {
       enabled: Boolean(projectId) && open,
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -97,25 +99,32 @@ export function SelectDashboardDialog({
           <div className="mt-4 max-h-[400px] overflow-y-auto">
             {dashboards.isLoading ? (
               <div className="py-8 text-center">Loading dashboards...</div>
-            ) : dashboards.isError ? (
-              <div className="text-destructive py-8 text-center">
-                Error: {dashboards.error.message}
+            ) : dashboards.isError && !dashboards.data ? (
+              <div className="flex justify-center py-8">
+                <InlineErrorState
+                  message="Couldn't load dashboards"
+                  onRetry={() => {
+                    dashboards.refetch();
+                  }}
+                  isRetrying={dashboards.isFetching}
+                />
               </div>
             ) : dashboards.data?.dashboards.length === 0 ? (
               <div className="text-muted-foreground py-8 text-center">
                 No dashboards found.
               </div>
             ) : (
-              <SimpleDataTable
+              <Table
+                tableName="Dashboards"
                 columns={columns}
-                data={
-                  dashboards.data?.dashboards.filter(
-                    (dashboard: Dashboard) => dashboard.owner === "PROJECT",
-                  ) ?? []
-                }
-                isLoading={false}
-                noResults={null}
-                rowVariant="muted-hover"
+                data={{
+                  status: "success",
+                  data:
+                    dashboards.data?.dashboards.filter(
+                      (dashboard: Dashboard) => dashboard.owner === "PROJECT",
+                    ) ?? [],
+                }}
+                noResultsMessage={null}
                 selectedRowId={selectedDashboardId}
                 onRowClick={(dashboard) => setSelectedDashboardId(dashboard.id)}
                 getRowLabel={(dashboard) =>

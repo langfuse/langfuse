@@ -1,6 +1,6 @@
-import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/ExpandToggle";
 
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { EvaluatorGallerySectionHeader } from "@/src/features/evals/v2/components/EvaluatorGallerySectionHeader/EvaluatorGallerySectionHeader";
 import { EvaluatorRecommendedCard } from "@/src/features/evals/v2/components/EvaluatorRecommendedCard/EvaluatorRecommendedCard";
 import { EvaluatorRecommendedCards } from "@/src/features/evals/v2/components/EvaluatorRecommendedCards/EvaluatorRecommendedCards";
@@ -16,13 +16,14 @@ import {
   EVALUATOR_GALLERY_SAFETY_CALLOUT,
   EVALUATOR_GALLERY_SAFETY_SECTION_KEY,
 } from "@/src/features/evals/v2/constants/evaluatorGallery";
-import { getGalleryTemplateId } from "@/src/features/evals/v2/fns/templateGallery/galleryTemplatePresentation";
+import { getGalleryTemplateId } from "@/src/features/evals/v2/fns/templateGallery/getGalleryTemplateId";
 
 type EvaluatorGallerySectionProps = {
   section: GallerySection;
   expanded: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   onSelectTemplate: (template: GalleryTemplate, sectionKey: string) => void;
+  showTarget?: boolean;
 };
 
 type ManagedGalleryTemplate = Extract<GalleryTemplate, { source: "managed" }>;
@@ -32,6 +33,7 @@ export function EvaluatorGallerySection({
   expanded,
   onExpandedChange,
   onSelectTemplate,
+  showTarget = false,
 }: EvaluatorGallerySectionProps) {
   const isRecommended =
     section.key === EVALUATOR_GALLERY_RECOMMENDED_SECTION_KEY;
@@ -59,6 +61,7 @@ export function EvaluatorGallerySection({
               key={template.key}
               template={template}
               onSelect={selectTemplate}
+              showTarget={showTarget}
             />
           ))}
         </EvaluatorRecommendedCards>
@@ -68,19 +71,45 @@ export function EvaluatorGallerySection({
           templates={shownTemplates}
           managedTemplates={shownManagedTemplates}
           onSelectTemplate={selectTemplate}
+          showTarget={showTarget}
         />
       )}
       {canToggle ? (
-        <button
-          type="button"
-          className="text-muted-foreground hover:text-foreground flex w-fit items-center gap-1.5 px-1 text-sm"
-          onClick={handleToggleExpanded}
-        >
-          <DropdownIndicator direction={expanded ? "up" : "down"} nudge />
-          {expanded ? "Show fewer" : `Show all ${totalCount} templates`}
-        </button>
+        <GalleryShowAllToggle
+          expanded={expanded}
+          totalCount={totalCount}
+          isProjectRows={section.key === EVALUATOR_GALLERY_PROJECT_SECTION_KEY}
+          onToggle={handleToggleExpanded}
+        />
       ) : null}
     </section>
+  );
+}
+
+type GalleryShowAllToggleProps = {
+  expanded: boolean;
+  totalCount: number;
+  isProjectRows: boolean;
+  onToggle: () => void;
+};
+
+/** Text link under a section; under project rows it cancels the gap, since rows end in their own padding. */
+function GalleryShowAllToggle({
+  expanded,
+  totalCount,
+  isProjectRows,
+  onToggle,
+}: GalleryShowAllToggleProps) {
+  return (
+    <div className={isProjectRows ? "-mt-3" : undefined}>
+      <ExpandToggle
+        variant="underline"
+        expanded={expanded}
+        label={`Show all ${totalCount} templates`}
+        expandedLabel="Show fewer"
+        onExpandedChange={onToggle}
+      />
+    </div>
   );
 }
 
@@ -89,6 +118,7 @@ type GalleryCategoryBlockProps = {
   templates: GalleryTemplate[];
   managedTemplates: ManagedGalleryTemplate[];
   onSelectTemplate: (template: GalleryTemplate) => void;
+  showTarget: boolean;
 };
 
 /** A non-recommended section: project templates as rows, catalog ones as cards. */
@@ -97,6 +127,7 @@ function GalleryCategoryBlock({
   templates,
   managedTemplates,
   onSelectTemplate,
+  showTarget,
 }: GalleryCategoryBlockProps) {
   const isSafety = section.key === EVALUATOR_GALLERY_SAFETY_SECTION_KEY;
   const isProject = section.key === EVALUATOR_GALLERY_PROJECT_SECTION_KEY;
@@ -105,9 +136,10 @@ function GalleryCategoryBlock({
     <>
       <EvaluatorGallerySectionHeader label={section.label}>
         {isSafety ? (
-          <InfoTooltip label={`About ${section.label}`}>
-            {EVALUATOR_GALLERY_SAFETY_CALLOUT}
-          </InfoTooltip>
+          <InfoHint
+            label={`About ${section.label}`}
+            content={EVALUATOR_GALLERY_SAFETY_CALLOUT}
+          />
         ) : null}
       </EvaluatorGallerySectionHeader>
       {isProject ? (
@@ -127,6 +159,7 @@ function GalleryCategoryBlock({
               key={template.key}
               template={template}
               onSelect={onSelectTemplate}
+              showTarget={showTarget}
             />
           ))}
         </div>

@@ -1,4 +1,6 @@
-import { type ColumnDefinition, type FilterState } from "@langfuse/shared";
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+import { type FilterState } from "@langfuse/shared";
+import { type FilterBuilderColumn } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 import { useState } from "react";
 
 import { Button } from "@/src/components/ui/button";
@@ -9,7 +11,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/src/components/ui/dialog";
-import { InlineFilterBuilder } from "@/src/features/filters";
+import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { ScopedPopoverLayer } from "@/src/context/LayerContext/ScopedPopoverLayer";
 
 export type ModernSessionFilterDialogViewActions =
   | { type: "none" }
@@ -27,9 +31,9 @@ export type ModernSessionFilterDialogViewActions =
 
 type ModernSessionFilterDialogContentProps = {
   initialFilters: FilterState;
-  filterColumns: ColumnDefinition[];
-  filterColumnsWithCustomSelect: string[];
+  filterColumns: FilterBuilderColumn[];
   viewActions: ModernSessionFilterDialogViewActions;
+  error?: string;
   onCancel: () => void;
   onApplyFilters: (filters: FilterState) => void;
 };
@@ -37,12 +41,13 @@ type ModernSessionFilterDialogContentProps = {
 export function ModernSessionFilterDialogContent({
   initialFilters,
   filterColumns,
-  filterColumnsWithCustomSelect,
   viewActions,
+  error,
   onCancel,
   onApplyFilters,
 }: ModernSessionFilterDialogContentProps) {
   const [filters, setFilters] = useState(initialFilters);
+  const isUpdating = viewActions.type === "update" && viewActions.isUpdating;
 
   return (
     <DialogContent size="lg">
@@ -50,20 +55,23 @@ export function ModernSessionFilterDialogContent({
         <DialogTitle>Filter observations</DialogTitle>
       </DialogHeader>
       <DialogBody className="overflow-y-auto">
-        <InlineFilterBuilder
-          columns={filterColumns}
-          filterState={filters}
-          onChange={setFilters}
-          columnsWithCustomSelect={filterColumnsWithCustomSelect}
-        />
+        <ScopedPopoverLayer>
+          <FilterBuilderEditor
+            columns={filterColumns}
+            value={filters}
+            onChange={setFilters}
+          />
+        </ScopedPopoverLayer>
+        <FormError message={error ?? null} announce />
       </DialogBody>
       <DialogFooter>
-        <Button variant="outline" onClick={onCancel}>
+        <Button variant="outline" disabled={isUpdating} onClick={onCancel}>
           Cancel
         </Button>
         {viewActions.type !== "none" ? (
           <Button
             variant="outline"
+            disabled={isUpdating}
             onClick={() => viewActions.onCreate(filters)}
           >
             Save as new view
@@ -78,7 +86,9 @@ export function ModernSessionFilterDialogContent({
             Update &quot;{viewActions.viewName}&quot;
           </Button>
         ) : null}
-        <Button onClick={() => onApplyFilters(filters)}>Apply filters</Button>
+        <Button disabled={isUpdating} onClick={() => onApplyFilters(filters)}>
+          Apply filters
+        </Button>
       </DialogFooter>
     </DialogContent>
   );

@@ -4,10 +4,9 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useV4UpgradeUiEnabled } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import type { ProjectMigrationReadiness } from "@/src/features/v4-migration/migrationData";
-import { useQueryProject } from "@/src/features/projects";
 
 export type V4MigrationTargetProject = {
   id: string;
@@ -36,19 +35,11 @@ type V4MigrationPanelContextType = {
 const V4MigrationPanelContext =
   createContext<V4MigrationPanelContextType | null>(null);
 
-interface V4MigrationPanelProviderProps extends PropsWithChildren {
-  defaultOpen?: boolean;
-}
-
 // V4MigrationPanelProvider to allow us to open the panel from anywhere in the app
-export function V4MigrationPanelProvider({
-  children,
-  defaultOpen = false,
-}: V4MigrationPanelProviderProps) {
-  const { project: routeProject } = useQueryProject();
-  const v4UpgradeUiEnabled = useV4UpgradeUiEnabled(routeProject?.id);
+export function V4MigrationPanelProvider({ children }: PropsWithChildren) {
+  const v4UpgradeUiEnabled = useV4UpgradeUiEnabled();
   const capture = usePostHogClientCapture();
-  const [requestedOpen, setRequestedOpen] = useState(defaultOpen);
+  const [requestedOpen, setRequestedOpen] = useState(false);
   const [targetProject, setTargetProject] =
     useState<V4MigrationTargetProject | null>(null);
 

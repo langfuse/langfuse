@@ -5,6 +5,7 @@
 // We wait for 110 seconds to allow the app to finish processing requests. There is no native way to do this in Next.js.
 
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   ClickHouseClientManager,
   logger,
   redis,

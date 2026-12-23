@@ -1,15 +1,14 @@
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { useState } from "react";
 import Decimal from "decimal.js";
 import Link from "next/link";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { ControlledCustomTooltip } from "@/src/components/design-system/ControlledCustomTooltip/ControlledCustomTooltip";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { type Details } from "@/src/features/traces/fns/calculateAggregatedUsage";
-import { ExternalLink } from "lucide-react";
-import { centCostFormatter, usdFormatter } from "@/src/utils/numbers";
+import { SquareArrowOutUpRight, InfoIcon } from "@langfuse/icons";
+
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/src/utils/tailwind";
 
@@ -74,14 +73,25 @@ export const BreakdownTooltip = ({
     const numericValue = value instanceof Decimal ? value.toNumber() : value;
     if (!isCost) return numericValue ? numericValue.toLocaleString() : "0";
 
-    return numericValue === 0 ? "—" : centCostFormatter(numericValue);
+    return numericValue === 0
+      ? "—"
+      : formatUsd(numericValue, { style: "cents" });
   };
   /** Full-precision cost for the value's `title`. */
   const formatExactValue = (value: number | Decimal) =>
     isCost && !new Decimal(value).isZero()
-      ? usdFormatter(value, costFractionDigits, costFractionDigits)
+      ? formatUsd(value, {
+          minimumFractionDigits: costFractionDigits,
+          maximumFractionDigits: costFractionDigits,
+        })
       : undefined;
-  const shareOf = createShareOf(contributionEntries);
+  /** Usage rows show bars and percentages only on the cost breakdown. */
+  const showShares = isCost;
+  const shareOf = showShares ? createShareOf(contributionEntries) : undefined;
+  const waterfallOffsets = shareOf
+    ? createWaterfallOffsets(contributionEntries, shareOf)
+    : undefined;
+  const cacheHitRate = isCost ? null : getCacheHitRate(inputEntries, details);
   const displayedTotal =
     aggregatedDetails.total ??
     (isCost ? sumEntries(contributionEntries) : new Decimal(0));
@@ -89,101 +99,126 @@ export const BreakdownTooltip = ({
   const resolvedCostSource =
     costSource ?? (isCost && priceSource ? "calculated" : undefined);
 
-  const sectionProps = { formatValue, formatExactValue, shareOf };
+  const sectionProps = {
+    formatValue,
+    formatExactValue,
+    shareOf,
+    waterfallOffsets,
+    showShares,
+  };
 
   return (
-    <TooltipProvider>
-      <Tooltip open={isOpen} onOpenChange={setIsOpen}>
-        <TooltipTrigger
-          className="flex cursor-pointer"
-          onClick={() => setIsOpen(!isOpen)}
+    <ControlledCustomTooltip
+      open={isOpen}
+      onOpenChange={setIsOpen}
+      width="fitContent"
+      padding="spacious"
+      content={
+        <div
+          className={cn(
+            "ph-no-capture grid min-w-0 gap-x-3 gap-y-3 max-sm:w-full",
+            showShares
+              ? "grid-cols-[repeat(4,max-content)] max-sm:grid-cols-[minmax(0,1fr)_repeat(3,max-content)]"
+              : "grid-cols-[repeat(2,max-content)] max-sm:grid-cols-[minmax(0,1fr)_max-content]",
+          )}
         >
-          {children}
-        </TooltipTrigger>
-        <TooltipContent className="w-fit max-w-[calc(100vw-2rem)] p-3">
-          <div className="grid min-w-0 grid-cols-[repeat(4,max-content)] gap-x-3 gap-y-3 max-sm:w-full max-sm:grid-cols-[minmax(0,1fr)_repeat(3,max-content)]">
-            <div className="col-span-4 flex min-w-0 flex-col gap-0.5">
-              <span className="text-sm font-bold">
-                {isCost ? "Cost breakdown" : "Usage breakdown"}
+          <div className="col-span-full flex min-w-0 flex-col gap-0.5">
+            <span className="text-sm font-bold">
+              {isCost ? "Cost breakdown" : "Usage breakdown"}
+            </span>
+
+            {isCost && resolvedCostSource === "provided" ? (
+              <span className="text-muted-foreground text-xs">
+                Provided at ingestion
               </span>
+            ) : null}
 
-              {isCost && resolvedCostSource === "provided" ? (
-                <span className="text-muted-foreground text-xs">
-                  Provided at ingestion
-                </span>
-              ) : null}
-
-              {isCost && resolvedCostSource === "calculated" && priceSource ? (
-                <Link
-                  href={`/project/${encodeURIComponent(priceSource.projectId)}/settings/models/${encodeURIComponent(priceSource.modelId)}?pricingTier=${encodeURIComponent(priceSource.pricingTierId)}`}
-                  className="text-muted-foreground inline-flex min-w-0 items-center gap-1 text-xs underline-offset-4 hover:underline"
-                  target="_blank"
-                  rel="noopener noreferrer"
+            {isCost && resolvedCostSource === "calculated" && priceSource ? (
+              <Link
+                href={`/project/${encodeURIComponent(priceSource.projectId)}/settings/models/${encodeURIComponent(priceSource.modelId)}?pricingTier=${encodeURIComponent(priceSource.pricingTierId)}`}
+                className="text-muted-foreground inline-flex min-w-0 items-center gap-1 text-xs underline-offset-4 hover:underline"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span
+                  className="min-w-0 truncate"
+                  title={`Calculated · ${priceSource.pricingTierName} Tier Pricing`}
                 >
-                  <span
-                    className="min-w-0 truncate"
-                    title={`Calculated · ${priceSource.pricingTierName} Tier Pricing`}
-                  >
-                    Calculated · {priceSource.pricingTierName} Tier Pricing
-                  </span>
-                  <ExternalLink className="icon-sm shrink-0" />
-                </Link>
-              ) : null}
-
-              {isCost && resolvedCostSource === "calculated" && !priceSource ? (
-                <span className="text-muted-foreground text-xs">
-                  Calculated from model pricing
+                  Calculated · {priceSource.pricingTierName} Tier Pricing
                 </span>
-              ) : null}
+                <SquareArrowOutUpRight size="sm" />
+              </Link>
+            ) : null}
 
-              {Array.isArray(details) && details.length > 0 && (
-                <span className="text-muted-foreground text-xs">
-                  Aggregate across {details.length}{" "}
-                  {details.length === 1 ? "generation" : "generations"}
-                </span>
-              )}
-              {pricingTierName && (
-                <BreakdownRow
-                  label="Pricing Tier:"
-                  value={pricingTierName}
-                  variant="item"
-                  layout="inline"
-                />
-              )}
-            </div>
+            {isCost && resolvedCostSource === "calculated" && !priceSource ? (
+              <span className="text-muted-foreground text-xs">
+                Calculated from model pricing
+              </span>
+            ) : null}
 
+            {Array.isArray(details) && details.length > 0 && (
+              <span className="text-muted-foreground text-xs">
+                Aggregate across {details.length}{" "}
+                {details.length === 1 ? "generation" : "generations"}
+              </span>
+            )}
+            {pricingTierName && (
+              <BreakdownRow
+                label="Pricing Tier:"
+                value={pricingTierName}
+                variant="item"
+                layout="inline"
+              />
+            )}
+          </div>
+
+          <Section
+            title={isCost ? "Input cost" : "Input usage"}
+            entries={inputEntries}
+            lastRow={
+              cacheHitRate === null ? null : (
+                <CacheHitRateRow rate={cacheHitRate} />
+              )
+            }
+            {...sectionProps}
+          />
+
+          <Section
+            title={isCost ? "Output cost" : "Output usage"}
+            entries={outputEntries}
+            separated
+            {...sectionProps}
+          />
+
+          {otherEntries.length > 0 && (
             <Section
-              title={isCost ? "Input cost" : "Input usage"}
-              entries={inputEntries}
-              {...sectionProps}
-            />
-
-            <Section
-              title={isCost ? "Output cost" : "Output usage"}
-              entries={outputEntries}
+              title={isCost ? "Other cost" : "Other usage"}
+              entries={otherEntries}
               separated
               {...sectionProps}
             />
+          )}
 
-            {otherEntries.length > 0 && (
-              <Section
-                title={isCost ? "Other cost" : "Other usage"}
-                entries={otherEntries}
-                separated
-                {...sectionProps}
-              />
-            )}
-
-            <BreakdownRow
-              label={isCost ? "Total cost" : "Total usage"}
-              value={formatValue(displayedTotal)}
-              exactValue={formatExactValue(displayedTotal)}
-              variant="total"
-            />
-          </div>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+          <BreakdownRow
+            label={isCost ? "Total cost" : "Total usage"}
+            value={formatValue(displayedTotal)}
+            exactValue={formatExactValue(displayedTotal)}
+            variant="total"
+            showShares={showShares}
+          />
+        </div>
+      }
+    >
+      {({ getTriggerProps }) => (
+        <button
+          type="button"
+          className="flex cursor-pointer"
+          {...getTriggerProps({ onClick: () => setIsOpen((open) => !open) })}
+        >
+          {children}
+        </button>
+      )}
+    </ControlledCustomTooltip>
   );
 };
 
@@ -191,7 +226,7 @@ const breakdownRowVariants = cva("min-w-0 items-center text-sm leading-5", {
   variants: {
     layout: {
       inline: "flex gap-3",
-      grid: "col-span-4 grid grid-cols-subgrid",
+      grid: "col-span-full grid grid-cols-subgrid",
     },
     variant: {
       item: "text-muted-foreground",
@@ -212,6 +247,8 @@ function BreakdownRow({
   variant,
   layout = "grid",
   share,
+  offset = 0,
+  showShares = false,
 }: {
   label: string;
   value: string;
@@ -220,8 +257,12 @@ function BreakdownRow({
   layout?: BreakdownRowVariants["layout"];
   /** Share of all components in percent; shown as a bar on item rows. */
   share?: number;
+  /** Where the bar starts: the summed share of the rows before it. */
+  offset?: number;
+  /** The grid carries bar and share columns. */
+  showShares?: boolean;
 }) {
-  const hasBar = layout === "grid" && variant === "item";
+  const hasBar = layout === "grid" && variant === "item" && showShares;
 
   return (
     <div className={breakdownRowVariants({ layout, variant })}>
@@ -229,7 +270,8 @@ function BreakdownRow({
         className={cn(
           "min-w-0 truncate",
           layout === "inline" && "flex-1",
-          layout === "grid" && (hasBar ? "max-w-52" : "col-span-2"),
+          layout === "grid" && variant === "item" && "max-w-52",
+          layout === "grid" && variant !== "item" && showShares && "col-span-2",
         )}
         title={label}
       >
@@ -237,12 +279,12 @@ function BreakdownRow({
       </span>
       {hasBar ? (
         <span
-          className="bg-border relative h-1 w-16 overflow-hidden rounded-sm"
+          className="bg-border relative h-2 w-28 overflow-hidden"
           aria-hidden="true"
         >
           <span
-            className="bg-muted-foreground absolute left-0 h-full rounded-sm"
-            style={{ width: `${share ?? 0}%` }}
+            className="bg-muted-foreground absolute h-full"
+            style={{ left: `${offset}%`, width: `${share ?? 0}%` }}
           />
         </span>
       ) : null}
@@ -266,9 +308,13 @@ interface SectionProps {
   entries: [string, number | undefined][];
   formatValue: (value: number | Decimal) => string;
   formatExactValue: (value: number | Decimal) => string | undefined;
-  shareOf: (value: number | Decimal) => number;
+  /** Omitted when the breakdown shows no shares. */
+  shareOf?: (value: number | Decimal) => number;
+  waterfallOffsets?: Map<string, number>;
+  showShares: boolean;
   /** Hairline above the section, matching the total row. */
   separated?: boolean;
+  lastRow?: React.ReactNode;
 }
 
 const Section = ({
@@ -277,14 +323,17 @@ const Section = ({
   formatValue,
   formatExactValue,
   shareOf,
+  waterfallOffsets,
+  showShares,
   separated = false,
+  lastRow,
 }: SectionProps) => {
   const sectionTotal = sumEntries(entries);
 
   return (
     <div
       className={cn(
-        "col-span-4 grid min-w-0 grid-cols-subgrid gap-y-1",
+        "col-span-full grid min-w-0 grid-cols-subgrid gap-y-1",
         separated && "border-t pt-1.5",
       )}
     >
@@ -293,7 +342,8 @@ const Section = ({
         value={formatValue(sectionTotal)}
         exactValue={formatExactValue(sectionTotal)}
         variant="section"
-        share={shareOf(sectionTotal)}
+        share={shareOf?.(sectionTotal)}
+        showShares={showShares}
       />
       {entries.map(([key, value]) => (
         <BreakdownRow
@@ -302,12 +352,114 @@ const Section = ({
           value={formatValue(value ?? 0)}
           exactValue={formatExactValue(value ?? 0)}
           variant="item"
-          share={shareOf(value ?? 0)}
+          share={shareOf?.(value ?? 0)}
+          offset={waterfallOffsets?.get(key)}
+          showShares={showShares}
         />
       ))}
+      {lastRow}
     </div>
   );
 };
+
+function CacheHitRateRow({ rate }: { rate: number }) {
+  return (
+    <div className="text-muted-foreground col-span-full grid grid-cols-subgrid items-center text-sm leading-5">
+      <span className="inline-flex items-center gap-1">
+        Cache hit rate
+        <CacheHitRateInfo />
+      </span>
+      <span className="text-foreground text-right font-mono text-xs tabular-nums">
+        {formatCacheHitRate(rate)}
+      </span>
+    </div>
+  );
+}
+
+function CacheHitRateInfo() {
+  return (
+    <CustomTooltip
+      placement="top"
+      content={
+        <div className="space-y-1.5">
+          <p>Cache-read tokens divided by total input tokens.</p>
+          <p>
+            For multi-turn interactions, above 90% is common when later turns
+            keep a stable prefix, and about 70% for a single turn with a fixed
+            rubric.
+          </p>
+        </div>
+      }
+    >
+      {({ getTriggerProps }) => (
+        <IconButton
+          {...getTriggerProps()}
+          icon={InfoIcon}
+          label="How cache hit rate is calculated"
+          size="xs"
+          variant="ghost"
+        />
+      )}
+    </CustomTooltip>
+  );
+}
+
+function getCacheHitRate(
+  entries: [string, number | undefined][],
+  details: Details | Details[],
+) {
+  const usageDetails = Array.isArray(details) ? details : [details];
+  const hasInconsistentTotal = usageDetails.some(({ total, ...buckets }) => {
+    if (total === undefined) return false;
+    return (
+      !isUsableTokenCount(total) ||
+      sumEntries(Object.entries(buckets)).gt(total)
+    );
+  });
+  if (hasInconsistentTotal) return null;
+
+  /** Generic read totals may overlap with each other or with modality counts. */
+  const hasOverlappingCacheReads = usageDetails.some((detail) => {
+    const readKeys = Object.entries(detail)
+      .filter(
+        ([key, value]) =>
+          key.includes("input") && isCacheReadKey(key) && (value ?? 0) > 0,
+      )
+      .map(([key]) => key);
+    return (
+      readKeys.length > 1 &&
+      readKeys.some(
+        (key) => !/^input_cached_(text|audio|image)_tokens$/.test(key),
+      )
+    );
+  });
+  if (hasOverlappingCacheReads) return null;
+  if (!entries.some(([key]) => /cache/i.test(key))) return null;
+  if (!entries.some(([key]) => key === "input")) return null;
+  if (entries.some(([, value]) => !isUsableTokenCount(value))) return null;
+
+  const total = sumEntries(entries);
+  if (total.lte(0)) return null;
+
+  const cacheRead = sumEntries(entries.filter(([key]) => isCacheReadKey(key)));
+  if (cacheRead.isNeg()) return null;
+
+  const rate = cacheRead.div(total);
+  return rate.toNumber();
+}
+
+function isUsableTokenCount(value: number | undefined) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isCacheReadKey(key: string) {
+  if (/creation|cache_write/i.test(key)) return false;
+  return /cache_read|cached/i.test(key);
+}
+
+function formatCacheHitRate(rate: number) {
+  return `${(rate * 100).toFixed(1)}%`;
+}
 
 function sortEntriesByValue(entries: [string, number | undefined][]) {
   return entries.toSorted(([, a], [, b]) => (b ?? 0) - (a ?? 0));
@@ -360,6 +512,21 @@ function createShareOf(entries: [string, number | undefined][]) {
     const numericValue = value instanceof Decimal ? value.toNumber() : value;
     return (Math.max(numericValue, 0) / total) * 100;
   };
+}
+
+/** Each row's bar starts where the previous rows' bars end. */
+function createWaterfallOffsets(
+  entries: [string, number | undefined][],
+  shareOf: (value: number | Decimal) => number,
+) {
+  let cumulative = 0;
+  return new Map(
+    entries.map(([key, value]) => {
+      const offset = cumulative;
+      cumulative += shareOf(value ?? 0);
+      return [key, offset];
+    }),
+  );
 }
 
 function formatShare(share: number) {

@@ -22,6 +22,9 @@ import {
 
 import { getRolesForPrincipal } from "@/src/features/rbac/getRolesForPrincipal";
 
+/** testTags marks user assignments that no membership owns, so tests can write them without one. */
+const testTags = ["source:test"];
+
 // Decision-equivalence: resolving policies from system-role assignments must
 // yield the catalog grants bound to the same tenant and resources the key
 // covered before the resolver read from assignments.
@@ -49,7 +52,7 @@ describe("getRolesForPrincipal decision-equivalence", () => {
           ownerKind === "organization"
             ? OrganizationId(orgId)
             : ProjectId(projectId),
-        tags: [],
+        tags: testTags,
       });
 
       const roles = await getRolesForPrincipal(prisma, principalId);
@@ -91,14 +94,14 @@ describe("getRolesForPrincipal decision-equivalence", () => {
       roleId,
       tenantId: OrganizationId(organization.orgId),
       ownerId: OrganizationId(organization.orgId),
-      tags: [],
+      tags: testTags,
     });
     await assignRole(prisma, {
       principalId,
       roleId,
       tenantId: OrganizationId(project.orgId),
       ownerId: ProjectId(project.projectId),
-      tags: [],
+      tags: testTags,
     });
 
     const roles = await getRolesForPrincipal(prisma, principalId);
@@ -112,6 +115,7 @@ describe("getRolesForPrincipal decision-equivalence", () => {
     expect(organizationRole?.policies).toEqual(
       systemRoleAccessRights.VIEWER.policies.map((policy) => ({
         id: `${roleId}:${policy.resourceKind}`,
+        principalId,
         roleId,
         tenantId: OrganizationId(organization.orgId),
         effect: policy.effect,
@@ -127,6 +131,7 @@ describe("getRolesForPrincipal decision-equivalence", () => {
         .filter((policy) => policy.resourceKind === "project")
         .map((policy) => ({
           id: `${roleId}:${policy.resourceKind}`,
+          principalId,
           roleId,
           tenantId: OrganizationId(project.orgId),
           effect: policy.effect,
@@ -142,7 +147,8 @@ describe("getRolesForPrincipal decision-equivalence", () => {
       data: { email: `apikey-creator-${randomUUID()}@example.com` },
     });
     const key = await createApiKey(prisma, {
-      owner: ProjectId(projectId),
+      tenant: OrganizationId(orgId),
+      scope: ProjectId(projectId),
       role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
       createdBy: UserId(creator.id),
     });
@@ -154,6 +160,7 @@ describe("getRolesForPrincipal decision-equivalence", () => {
     expect(policies).toEqual(
       systemRoleAccessRights.LEGACY_PROJECT_API_KEY.policies.map((p) => ({
         id: `${SystemRoleId("LEGACY_PROJECT_API_KEY")}:${p.resourceKind}`,
+        principalId: ApiKeyId(key.id),
         roleId: SystemRoleId("LEGACY_PROJECT_API_KEY"),
         tenantId: OrganizationId(orgId),
         effect: p.effect,
@@ -169,7 +176,8 @@ describe("getRolesForPrincipal decision-equivalence", () => {
       data: { email: `apikey-creator-${randomUUID()}@example.com` },
     });
     const key = await createApiKey(prisma, {
-      owner: OrganizationId(orgId),
+      tenant: OrganizationId(orgId),
+      scope: OrganizationId(orgId),
       role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
       createdBy: UserId(creator.id),
     });
@@ -181,6 +189,7 @@ describe("getRolesForPrincipal decision-equivalence", () => {
     expect(policies).toEqual(
       systemRoleAccessRights.LEGACY_ORGANIZATION_API_KEY.policies.map((p) => ({
         id: `${SystemRoleId("LEGACY_ORGANIZATION_API_KEY")}:${p.resourceKind}`,
+        principalId: ApiKeyId(key.id),
         roleId: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
         tenantId: OrganizationId(orgId),
         effect: p.effect,

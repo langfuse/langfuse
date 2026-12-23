@@ -26,13 +26,20 @@ on:
           - prod-us
           - prod-hipaa
           - prod-jp
+          - prod-in
         required: true
+      ref:
+        description: "Branch, tag, or SHA to deploy — keep 'Use workflow from' on main and enter your branch here (blank = main; non-main on prod-* needs Repo Admin)"
+        type: string
+        required: false
+        default: ""
 
 permissions: {}
 
 concurrency:
   # Support concurrent `push` and `workflow_dispatch`` actions
-  group: deploy-${{ github.event_name }}-${{ github.ref }}
+  # Dispatches to different environments/services must not cancel each other.
+  group: deploy-${{ github.event_name }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-{0}-{1}', inputs.environment, inputs.service) || '' }}
   cancel-in-progress: true
 
 name: Deploy to ECS
@@ -47,17 +54,10 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const services = ["web", "web-ingestion", "web-iso", "worker", "worker-cpu"];
-            const isStaging = context.eventName === "workflow_dispatch"
-              ? context.payload.inputs.environment === "staging"
-              : context.ref === "refs/heads/main";
-            if (isStaging) services.push("ai-gateway");
+            const services = ["web", "web-ingestion", "web-iso", "worker", "worker-cpu", "ai-gateway"];
 
             if (context.eventName === "workflow_dispatch") {
               const service = context.payload.inputs.service;
-              if (service === "ai-gateway" && !isStaging) {
-                throw new Error("AI Gateway deployments are only enabled in staging.");
-              }
               return JSON.stringify(service === "all" ? services : [service]);
             }
             if (context.eventName === "push") {
@@ -92,7 +92,7 @@ jobs:
                 return `["staging"]`
               }
               if (context.ref === "refs/heads/production") {
-                return `["prod-eu", "prod-us", "prod-hipaa", "prod-jp"]`
+                return `["prod-eu", "prod-us", "prod-hipaa", "prod-jp", "prod-in"]`
               }
             }
             return "[]"
@@ -106,16 +106,48 @@ jobs:
           script: |
             console.log('Environments', `${process.env.environments}` ?? 'n/a');
 
-  ecs-deploy:
-    uses: ./.github/workflows/_deploy_ecs_service.yml
-    needs: [affected-services, affected-environments]
+  resolve-ref:
+    runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: Resolve deploy ref
+        id: resolve
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TARGET_REF: ${{ inputs.ref || '' }}
+        with:
+          script: |
+            const rawRef = (process.env.TARGET_REF || "").trim();
+            if (rawRef === "") {
+              core.setOutput("sha", context.sha);
+              return;
+            }
+            const apiRef =
+              rawRef === "main"
+                ? "refs/heads/main"
+                : rawRef === "production"
+                  ? "refs/heads/production"
+                  : rawRef;
+            const { data: sha } = await github.rest.repos.getCommit({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: apiRef,
+              mediaType: { format: "sha" },
+            });
+            core.setOutput("sha", String(sha).trim());
+
+  ecs-deploy:
+    uses: ./.github/workflows/_deploy_ecs_service.yml
+    needs: [affected-services, affected-environments, resolve-ref]
+    permissions:
+      contents: read
+      id-token: write # the called workflow assumes the AWS deploy role via OIDC
     # Environment secrets must be passed explicitly to reusable workflows.
     # See: https://github.com/actions/runner/issues/3206
     secrets:
-      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
       IRONBANK_USER: ${{ secrets.IRONBANK_USER }}
       IRONBANK_PASS: ${{ secrets.IRONBANK_PASS }}
@@ -126,20 +158,35 @@ jobs:
     with:
       service: ${{ matrix.service }}
       environment: ${{ matrix.environment }}
+      ref: ${{ inputs.ref || '' }}
+      sha: ${{ needs.resolve-ref.outputs.sha }}
 
   notify-slack-on-failure:
-    needs: [affected-services, affected-environments, ecs-deploy]
-    if: failure()
+    needs: [affected-services, affected-environments, resolve-ref, ecs-deploy]
+    if: failure() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/production')
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check manual deploy target
+        if: inputs.ref != ''
+        id: target
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DEPLOY_SHA: ${{ needs.resolve-ref.outputs.sha }}
+        with:
+          script: |
+            const { shouldAlertDeploy } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/notify-slack-failure.mjs`);
+            return shouldAlertDeploy(context, github.rest.repos, process.env.DEPLOY_SHA);
       - name: Notify Slack
+        if: steps.target.outputs.result != 'false'
         uses: ./.github/actions/notify-slack-failure
         with:
-          message: "❌ Deploy failed on ${{ github.ref_name }}"
+          message: "❌ Deploy failed on ${{ inputs.ref || github.ref_name }} (${{ needs.resolve-ref.outputs.sha || github.sha }})"
+          severity: ${{ (startsWith(inputs.environment, 'prod-') || (github.event_name == 'push' && github.ref == 'refs/heads/production')) && 'PROD' || 'STAGING' }}
           webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}

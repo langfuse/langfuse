@@ -1,3 +1,6 @@
+// Pins when score reads emit the selective-seek phase, its SQL, its parity
+// with FINAL, and the skip-dedup plain scan.
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A hand-written exec-seam mock (no importOriginal) records each query and keeps
@@ -18,6 +21,10 @@ const recorder = vi.hoisted(() => {
   return { captured, uid };
 });
 
+const mockShouldSkipScoresDedup = vi.hoisted(() =>
+  vi.fn<(projectId: string) => boolean>(() => false),
+);
+
 vi.mock("./clickhouse", () => ({
   queryClickhouse: vi.fn(async (opts: any) => {
     recorder.captured.push({ fn: "queryClickhouse", ...opts });
@@ -37,8 +44,9 @@ vi.mock("./clickhouse", () => ({
 // query-options imports the server barrel, which cannot finish initializing when
 // the graph is entered from this repository file; the events scores path never
 // calls it.
-vi.mock("../queries/clickhouse-sql/query-options", () => ({
+vi.mock("../clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
+  shouldSkipScoresDedup: mockShouldSkipScoresDedup,
 }));
 
 // Import via the server barrel so it initializes in the correct order; entering
@@ -50,12 +58,12 @@ import {
 
 import type { FilterState } from "../../types";
 import {
-  clickhouseFormatAvailable,
   clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
   normalizeCapturedQueries,
   substituteNamedParams,
-} from "./goldenHarness";
+} from "./__tests__/goldenHarness";
 
 const PROJECT_ID = "seek-project";
 const ORDER_BY = { column: "timestamp", order: "DESC" as const };
@@ -115,29 +123,13 @@ async function captureRowsSql(filter: FilterState) {
 const SEEK_TUPLE_IN =
   /\(s\.project_id, toDate\(s\.timestamp\), s\.name, s\.id\) IN \(/;
 
-const describeWithFormat = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-const describeWithLocal = clickhouseLocalAvailable() ? describe : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[scores-seek] `clickhouse format` unavailable — skipping golden SQL tests.",
-  );
-}
-if (!clickhouseLocalAvailable()) {
-  console.warn(
-    "[scores-seek] `clickhouse local` unavailable — skipping parity tests.",
-  );
-}
-
 // ── Emitted SQL shape ───────────────────────────────────────────────────────
 // The full matrix asserts *routing* only (does the seek phase fire for this
 // filter?); whether a filter is eligible is unit-tested in
 // score-seek-eligibility.test.ts. The full SQL text is locked by a single
 // eligible + single ineligible snapshot below — snapshotting every shape just
 // duplicates the same query skeleton.
-describeWithFormat("scores selective-seek: emitted SQL", () => {
+describeGolden("scores selective-seek: emitted SQL", () => {
   beforeEach(() => resetCaptures());
 
   const eligible = [
@@ -211,6 +203,8 @@ describeWithFormat("scores selective-seek: emitted SQL", () => {
       expect(q.query).toContain("JOIN traces e");
       expect(q.query).toContain("s.id AS id");
       expect(q.query).toContain("s.name AS name");
+      // Pins the traces CTE select/where and the traceName filter expression.
+      expect(normalizeCapturedQueries([q])).toMatchSnapshot();
     });
   });
 });
@@ -287,13 +281,15 @@ const ROWS: Array<
   ["f", "n1", "2026-01-10 05:00:00.000", "T2", null, 0.9, 3],
 ];
 
-const insertRows = () => {
-  const values = ROWS.map(
-    ([id, name, ts, traceId, obsId, value, eventTs]) =>
-      `('${id}', '${ts}', '${PROJECT_ID}', '${traceId}', ${
-        obsId === null ? "NULL" : `'${obsId}'`
-      }, '${name}', ${value}, 'API', NULL, NULL, NULL, 'NUMERIC', NULL, NULL, 'default', NULL, NULL, NULL, NULL, NULL, map(), 'pk', 'sdk', '1', '${ts}', '${ts}', toDateTime64(${eventTs}, 3), 0)`,
-  ).join(",\n");
+const insertRows = (rows = ROWS) => {
+  const values = rows
+    .map(
+      ([id, name, ts, traceId, obsId, value, eventTs]) =>
+        `('${id}', '${ts}', '${PROJECT_ID}', '${traceId}', ${
+          obsId === null ? "NULL" : `'${obsId}'`
+        }, '${name}', ${value}, 'API', NULL, NULL, NULL, 'NUMERIC', NULL, NULL, 'default', NULL, NULL, NULL, NULL, NULL, map(), 'pk', 'sdk', '1', '${ts}', '${ts}', toDateTime64(${eventTs}, 3), 0)`,
+    )
+    .join(",\n");
   return `INSERT INTO scores VALUES ${values};`;
 };
 
@@ -304,8 +300,8 @@ const finalCount = (predicate: string) =>
 const finalIds = (predicate: string) =>
   `SELECT id FROM scores FINAL WHERE project_id = '${PROJECT_ID}' AND data_type = 'NUMERIC' AND (${predicate}) ORDER BY id;`;
 
-const runLocal = (sql: string) =>
-  executeClickhouseLocal(`${SCORES_DDL}\n${insertRows()}\n${sql}`);
+const runLocal = (sql: string, rows = ROWS) =>
+  executeClickhouseLocal(`${SCORES_DDL}\n${insertRows(rows)}\n${sql}`);
 
 const sortedLines = (out: string) =>
   out
@@ -314,53 +310,133 @@ const sortedLines = (out: string) =>
     .filter(Boolean)
     .sort();
 
-describeWithLocal("scores selective-seek: parity vs FINAL", () => {
-  // predicate is the equivalent hand-written SQL for the app filter, applied to
-  // the deduped (FINAL) rows.
+describeGolden(
+  "scores selective-seek: parity vs FINAL",
+  { needs: "local" },
+  () => {
+    // predicate is the equivalent hand-written SQL for the app filter, applied to
+    // the deduped (FINAL) rows.
+    const scenarios = [
+      {
+        name: "trace_id = T2 (latest matches)",
+        filter: traceIdEq("T2"),
+        predicate: "trace_id = 'T2'",
+      },
+      {
+        name: "trace_id = T1 (old matched, latest does not)",
+        filter: traceIdEq("T1"),
+        predicate: "trace_id = 'T1'",
+      },
+      {
+        name: "name IN [n1] (spans two day-buckets)",
+        filter: nameIn(["n1"]),
+        predicate: "name = 'n1'",
+      },
+      {
+        name: "observation_id = O1",
+        filter: observationIdEq("O1"),
+        predicate: "observation_id = 'O1'",
+      },
+      {
+        name: "value > 0.5 (ineligible fallback)",
+        filter: valueGt(0.5),
+        predicate: "value > 0.5",
+      },
+    ];
+
+    for (const { name, filter, predicate } of scenarios) {
+      it(`count parity: ${name}`, async () => {
+        const q = await captureCountSql(filter);
+        const appCount = runLocal(
+          substituteNamedParams(q.query, q.params ?? {}),
+        );
+        const refCount = runLocal(finalCount(predicate));
+        expect(appCount.trim()).toBe(refCount.trim());
+      });
+
+      it(`rows parity: ${name}`, async () => {
+        const q = await captureRowsSql(filter);
+        const appOut = runLocal(substituteNamedParams(q.query, q.params ?? {}));
+        const refOut = runLocal(finalIds(predicate));
+        // The app rows query returns the full projection; its first column is id.
+        const appIds = sortedLines(appOut).map((l) => l.split("\t")[0]);
+        const refIds = sortedLines(refOut);
+        expect(appIds).toEqual(refIds);
+      });
+    }
+  },
+);
+
+// Projects listed in LANGFUSE_SKIP_SCORES_DEDUP_PROJECT_IDS never update scores,
+// so a plain scan over single-version rows must match FINAL.
+describe("scores skip-dedup: plain scan", () => {
+  // b, c, d each have one row per dedup key (c spans two day-buckets).
+  const SINGLE_VERSION_ROWS = ROWS.filter(([id]) =>
+    ["b", "c", "d"].includes(id),
+  );
+
+  beforeEach(() => mockShouldSkipScoresDedup.mockReturnValue(true));
+  afterEach(() => mockShouldSkipScoresDedup.mockReturnValue(false));
+
+  it("emits no dedup reconstruction or seek", async () => {
+    const count = await captureCountSql(traceIdEq("T1"));
+    const rows = await captureRowsSql(traceIdEq("T1"));
+    for (const q of [count, rows]) {
+      expect(q.query).not.toContain("argMax");
+      expect(q.query).not.toContain("latest_event_ts");
+      expect(q.query).not.toContain("SELECT DISTINCT");
+    }
+  });
+
+  it("orders a timestamp sort by the sort-key day first", async () => {
+    const rows = await captureRowsSql([]);
+    expect(rows.query).toContain(
+      "ORDER BY toDate(s.timestamp) DESC, s.timestamp DESC, s.id DESC",
+    );
+
+    mockShouldSkipScoresDedup.mockReturnValue(false);
+    const deduped = await captureRowsSql([]);
+    expect(deduped.query).toContain("ORDER BY s.timestamp DESC, s.id DESC");
+    expect(deduped.query).not.toContain("toDate(s.timestamp) DESC");
+  });
+
   const scenarios = [
+    { name: "no filter", filter: [] as FilterState, predicate: "1" },
     {
-      name: "trace_id = T2 (latest matches)",
-      filter: traceIdEq("T2"),
-      predicate: "trace_id = 'T2'",
-    },
-    {
-      name: "trace_id = T1 (old matched, latest does not)",
-      filter: traceIdEq("T1"),
-      predicate: "trace_id = 'T1'",
-    },
-    {
-      name: "name IN [n1] (spans two day-buckets)",
+      name: "name IN [n1]",
       filter: nameIn(["n1"]),
       predicate: "name = 'n1'",
     },
     {
-      name: "observation_id = O1",
-      filter: observationIdEq("O1"),
-      predicate: "observation_id = 'O1'",
-    },
-    {
-      name: "value > 0.5 (ineligible fallback)",
-      filter: valueGt(0.5),
-      predicate: "value > 0.5",
+      name: "trace_id = T1",
+      filter: traceIdEq("T1"),
+      predicate: "trace_id = 'T1'",
     },
   ];
 
   for (const { name, filter, predicate } of scenarios) {
-    it(`count parity: ${name}`, async () => {
-      const q = await captureCountSql(filter);
-      const appCount = runLocal(substituteNamedParams(q.query, q.params ?? {}));
-      const refCount = runLocal(finalCount(predicate));
-      expect(appCount.trim()).toBe(refCount.trim());
-    });
+    it.skipIf(!clickhouseLocalAvailable())(
+      `count parity: ${name}`,
+      async () => {
+        const q = await captureCountSql(filter);
+        const appCount = runLocal(
+          substituteNamedParams(q.query, q.params ?? {}),
+          SINGLE_VERSION_ROWS,
+        );
+        const refCount = runLocal(finalCount(predicate), SINGLE_VERSION_ROWS);
+        expect(appCount.trim()).toBe(refCount.trim());
+      },
+    );
 
-    it(`rows parity: ${name}`, async () => {
+    it.skipIf(!clickhouseLocalAvailable())(`rows parity: ${name}`, async () => {
       const q = await captureRowsSql(filter);
-      const appOut = runLocal(substituteNamedParams(q.query, q.params ?? {}));
-      const refOut = runLocal(finalIds(predicate));
-      // The app rows query returns the full projection; its first column is id.
+      const appOut = runLocal(
+        substituteNamedParams(q.query, q.params ?? {}),
+        SINGLE_VERSION_ROWS,
+      );
+      const refOut = runLocal(finalIds(predicate), SINGLE_VERSION_ROWS);
       const appIds = sortedLines(appOut).map((l) => l.split("\t")[0]);
-      const refIds = sortedLines(refOut);
-      expect(appIds).toEqual(refIds);
+      expect(appIds).toEqual(sortedLines(refOut));
     });
   }
 });

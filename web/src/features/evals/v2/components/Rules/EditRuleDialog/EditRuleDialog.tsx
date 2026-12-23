@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-null-render */
+/* eslint-disable @repo/no-null-render, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { useDebounce } from "@/src/hooks/useDebounce";
@@ -9,7 +9,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/src/components/ui/dialog";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { EditRuleDialogContent } from "@/src/features/evals/v2/components/Rules/EditRuleDialog/components/EditRuleDialogContent/EditRuleDialogContent";
 import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
@@ -100,7 +99,7 @@ export function EditRuleDialog({
         </DialogHeader>
         {rule.isPending || !rule.data ? (
           <DialogBody>
-            <Skeleton className="h-96 w-full" />
+            <div className="bg-skeleton h-96 w-full rounded-md" />
           </DialogBody>
         ) : (
           <EditRuleDialogContent

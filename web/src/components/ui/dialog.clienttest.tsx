@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { DialogController, DialogTitle } from "@/src/components/ui/dialog";
@@ -83,7 +84,11 @@ describe("DialogController", () => {
         size="default"
         renderContent={({ state }) => <DialogTitle>{state}</DialogTitle>}
       >
-        {() => null}
+        {({ openDialog }) => (
+          <button type="button" onClick={() => openDialog(initialState ?? "")}>
+            Open
+          </button>
+        )}
       </DialogController>
     );
     const { rerender } = render(renderController("first"), {

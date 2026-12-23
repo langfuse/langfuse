@@ -1,5 +1,5 @@
-/* eslint-disable no-nested-ternary */
-import { PlusCircle, Trash2 } from "lucide-react";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { PlusCircle, Trash2 } from "@langfuse/icons";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
@@ -62,21 +62,26 @@ export function TierConditionsEditor({
             })
           }
         >
-          <PlusCircle className="icon-base text-icon-foreground mr-1" />
+          <PlusCircle size="base" color="default" __rawClassName="mr-1" />
           Add Condition
         </Button>
       </div>
 
       {fields.length === 0 && (
-        <div className="bg-destructive/10 text-destructive rounded-md p-3 text-sm">
+        <Banner variant="error">
           <strong>Warning:</strong> Non-default tiers require at least one
           condition. This tier will fail validation.
-        </div>
+        </Banner>
       )}
 
       {fields.map((condition, conditionIndex) => {
         const isUsageCondition = "usageDetailPattern" in condition;
         const source = isUsageCondition ? "usage_details" : condition.source;
+        const keyPlaceholder = (() => {
+          if (isUsageCondition) return "^input";
+          if (source === "model_parameters") return "service_tier";
+          return "model_provider";
+        })();
 
         return (
           <div key={condition.id} className="space-y-3 rounded-lg border p-3">
@@ -90,7 +95,7 @@ export function TierConditionsEditor({
                 size="sm"
                 onClick={() => remove(conditionIndex)}
               >
-                <Trash2 className="icon-base text-icon-foreground" />
+                <Trash2 size="base" color="default" />
               </Button>
             </div>
 
@@ -143,13 +148,7 @@ export function TierConditionsEditor({
                     <Input
                       {...field}
                       value={field.value as string}
-                      placeholder={
-                        isUsageCondition
-                          ? "^input"
-                          : source === "model_parameters"
-                            ? "service_tier"
-                            : "model_provider"
-                      }
+                      placeholder={keyPlaceholder}
                     />
                   </FormControl>
                   <FormDescription>

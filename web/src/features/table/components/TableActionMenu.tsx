@@ -1,7 +1,6 @@
-/* eslint-disable no-nested-ternary */
 import { useEffect, useState } from "react";
 import { Button } from "@/src/components/ui/button";
-import { X, Trash, Plus } from "lucide-react";
+import { X, Trash, Plus } from "@langfuse/icons";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import {
   type TableAction,
@@ -9,12 +8,8 @@ import {
 } from "@/src/features/table/types";
 import { TableActionDialog } from "@/src/features/table/components/TableActionDialog";
 import { type BatchExportTableName } from "@langfuse/shared";
-import { numberFormatter } from "@/src/utils/numbers";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 
 type TableActionMenuProps = {
   projectId: string;
@@ -31,9 +26,9 @@ type TableActionMenuProps = {
 
 const getDefaultIcon = (type: TableAction["type"]) => {
   if (type === "create") {
-    return <Plus className="icon-base sm:mr-2" />;
+    return <Plus size="base" __rawClassName="sm:mr-2" />;
   }
-  return <Trash className="icon-base sm:mr-2" />;
+  return <Trash size="base" __rawClassName="sm:mr-2" />;
 };
 
 export function TableActionMenu({
@@ -88,21 +83,24 @@ export function TableActionMenu({
       <div className="pointer-events-none fixed inset-x-0 bottom-16 z-50 flex justify-center">
         <div className="ring-dark-blue/20 dark:border-dark-blue/30 dark:ring-dark-blue/30 bg-background pointer-events-auto flex items-center gap-2 rounded-lg border px-3 py-2 opacity-95 shadow-lg ring-2 backdrop-blur-md dark:shadow-none">
           <div className="text-sm font-bold">
-            {approximateCount ? (
-              <span> All matching selected</span>
-            ) : selectedCount !== null ? (
-              <span> {`${numberFormatter(selectedCount, 0)} selected`}</span>
-            ) : (
+            {approximateCount && <span> All matching selected</span>}
+            {!approximateCount && selectedCount !== null && (
+              <span>
+                {" "}
+                {`${formatNumber(selectedCount, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} selected`}
+              </span>
+            )}
+            {!approximateCount && selectedCount === null && (
               <Spinner size="sm" />
             )}
           </div>
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8"
+            className="h-7 w-7"
             onClick={onClearSelection}
           >
-            <X className="icon-base text-icon-foreground" />
+            <X size="base" color="default" />
           </Button>
           <div className="bg-border h-5 w-px" />
           <div className="flex items-center gap-2">
@@ -112,7 +110,7 @@ export function TableActionMenu({
                   key={action.id}
                   variant="outline"
                   size="sm"
-                  className="h-8"
+                  className="h-7"
                   title={action.label}
                   disabled={action.disabled}
                   onClick={() => handleActionSelect(action)}
@@ -124,13 +122,14 @@ export function TableActionMenu({
 
               if (action.disabled && action.disabledReason) {
                 return (
-                  <Tooltip key={action.id}>
-                    <TooltipTrigger asChild>
-                      <span>{menuItem}</span>
-                    </TooltipTrigger>
-                    <TooltipContent side="left">
-                      {action.disabledReason}
-                    </TooltipContent>
+                  <Tooltip
+                    key={action.id}
+                    label={action.disabledReason}
+                    placement="left"
+                  >
+                    {({ getTriggerProps }) => (
+                      <span {...getTriggerProps()}>{menuItem}</span>
+                    )}
                   </Tooltip>
                 );
               }

@@ -1,6 +1,7 @@
+/* eslint-disable react/no-unstable-nested-components */
 import { useCallback, useMemo, type ReactNode } from "react";
-import { Pencil, PlusIcon, Route, Trash } from "lucide-react";
-import { SiAnthropic, SiOpenai } from "react-icons/si";
+import { Pencil, PlusIcon, Route, Trash } from "@langfuse/icons";
+import { SiAnthropic, SiOpenai } from "@langfuse/icons/si";
 import { LLMAdapter } from "@langfuse/shared";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
@@ -8,9 +9,9 @@ import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { type TableProps } from "@/src/components/design-system/table/Table";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import {
-  SettingsTable,
-  type SettingsTableProps,
-} from "@/src/components/SettingsTable/SettingsTable";
+  TableCard,
+  type TableCardProps,
+} from "@/src/components/TableCard/TableCard";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import type { LlmApiKeyListItem } from "@/src/features/public-api/components/CreateLLMApiKeyForm";
 
@@ -135,21 +136,21 @@ export function LLMApiKeySettingsTable({
     [deleteAction, updateAction],
   );
 
-  const toolbarActions: SettingsTableProps<LLMApiKeySettingsTableRow>["toolbarActions"] =
+  const toolbarActions: TableCardProps<LLMApiKeySettingsTableRow>["toolbarActions"] =
     createAction.hasAccess
       ? [
           {
             id: "add-connection",
             label: createAction.label,
             variant: "secondary",
-            icon: <PlusIcon className="icon-base" aria-hidden="true" />,
+            icon: <PlusIcon size="base" aria-hidden="true" />,
             onClick: createAction.onClick,
           },
         ]
       : undefined;
 
   return (
-    <SettingsTable
+    <TableCard
       tableName={tableName}
       columns={columns}
       actions={actions}
@@ -185,10 +186,10 @@ function AdapterName({ adapter }: { adapter: LLMAdapter }) {
 
 function AdapterIcon({ adapter }: { adapter: LLMAdapter }) {
   if (adapter === LLMAdapter.OpenAI || adapter === LLMAdapter.Azure) {
-    return <SiOpenai className="icon-base" aria-hidden="true" />;
+    return <SiOpenai size="base" aria-hidden="true" />;
   }
   if (adapter === LLMAdapter.Anthropic) {
-    return <SiAnthropic className="icon-base" aria-hidden="true" />;
+    return <SiAnthropic size="base" aria-hidden="true" />;
   }
-  return <Route className="icon-base" aria-hidden="true" />;
+  return <Route size="base" aria-hidden="true" />;
 }

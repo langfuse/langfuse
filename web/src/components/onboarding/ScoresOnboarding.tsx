@@ -1,8 +1,8 @@
 import {
   SplashScreen,
   type ValueProposition,
-} from "@/src/components/ui/splash-screen";
-import { ThumbsUp, Star, LineChart, Code } from "lucide-react";
+} from "@/src/components/ui/SplashScreen";
+import { ThumbsUp, Star, LineChart, Code } from "@langfuse/icons";
 
 export function ScoresOnboarding() {
   const valuePropositions: ValueProposition[] = [
@@ -41,7 +41,7 @@ export function ScoresOnboarding() {
         label: "Learn More",
         href: "https://langfuse.com/docs/evaluation/evaluation-methods/custom-scores",
       }}
-      videoSrc="https://static.langfuse.com/prod-assets/onboarding/scores-overview-v1.mp4"
+      videoSrc="https://static.langfuse.com/prod-assets/onboarding/scores-overview-v2.mp4"
     />
   );
 }

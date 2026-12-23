@@ -1,3 +1,6 @@
+/* oxlint-disable default-param-last -- baseline before rule enablement */
+import { visibleModelsWhere } from "../ingestion/modelVisibility";
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { parseClickhouseUTCDateTimeFormat } from "./clickhouse";
 import { normalizeEventsTraceName } from "../../eventsTable";
 import {
@@ -12,7 +15,7 @@ import {
   PartialEventsObservation,
   PartialObservation,
   ObservationCoreFields,
-} from "../../domain";
+} from "../../domain/observations";
 import { parseMetadataCHRecordToDomain } from "../utils/metadata_conversion";
 import {
   RenderingProps,
@@ -45,7 +48,7 @@ export const createModelCache = (projectId: string) => {
     const model = await prisma.model.findFirst({
       where: {
         id: internalModelId,
-        OR: [{ projectId }, { projectId: null }],
+        ...visibleModelsWhere(projectId),
       },
       include: {
         Price: {
@@ -75,7 +78,7 @@ export function convertNumericRecord(
   if (!record) return {};
   const result: Record<string, number> = {};
   for (const key in record) {
-    if (Object.prototype.hasOwnProperty.call(record, key)) {
+    if (Object.hasOwn(record, key)) {
       result[key] = Number(record[key]);
     }
   }
@@ -408,6 +411,14 @@ export function convertEventsObservation(
   renderingProps: RenderingProps = DEFAULT_RENDERING_PROPS,
   complete: boolean,
 ): EventsObservation | PartialEventsObservation {
+  const skills = {
+    ...(record.skills_available !== undefined && {
+      skillsAvailable: record.skills_available,
+    }),
+    ...(record.skills_resource_loaded !== undefined && {
+      skillsResourceLoaded: record.skills_resource_loaded,
+    }),
+  };
   if (complete) {
     const baseObservation = convertObservationPartial(
       record as ObservationRecordReadType,
@@ -416,6 +427,7 @@ export function convertEventsObservation(
     );
     return {
       ...baseObservation,
+      ...skills,
       userId: record.user_id ?? null,
       sessionId: record.session_id ?? null,
       ...(record.is_root_observation !== undefined && {
@@ -436,6 +448,7 @@ export function convertEventsObservation(
   );
   return {
     ...baseObservation,
+    ...skills,
     ...(record.user_id !== undefined && { userId: record.user_id }),
     ...(record.session_id !== undefined && { sessionId: record.session_id }),
     ...(record.is_root_observation !== undefined && {

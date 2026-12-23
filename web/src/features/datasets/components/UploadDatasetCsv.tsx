@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import {
   Card,
   CardContent,
@@ -5,7 +6,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/src/components/ui/card";
-import { showErrorToast } from "@/src/features/notifications";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { z } from "zod";
 import { parseCsvClient } from "@/src/features/datasets/lib/csv/helpers";
 import { DialogBody } from "@/src/components/ui/dialog";
@@ -57,7 +58,7 @@ export const UploadDatasetCsv = ({
         collectSamples: true,
       });
 
-      if (!Boolean(preview.columns.length)) {
+      if (!Boolean(preview.columns.length > 0)) {
         showErrorToast("Invalid CSV", "CSV must have at least 1 column", {
           operation: "dataset_items.import",
           errorOrigin: "frontend",

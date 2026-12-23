@@ -1,4 +1,5 @@
-import { aggregateScores } from "@/src/features/scores/server";
+/* oxlint-disable prefer-const -- baseline before rule enablement */
+import { aggregateScores } from "@/src/features/scores/lib/aggregateScores";
 import {
   filterAndValidateDbScoreList,
   LISTABLE_SCORE_TYPES,
@@ -6,7 +7,7 @@ import {
 import {
   getObservationsTableWithModelData,
   getScoresForObservations,
-  traceException,
+  logger,
 } from "@langfuse/shared/src/server";
 import { type GetAllGenerationsInput } from "../getAllQueries";
 
@@ -41,7 +42,8 @@ export async function getAllGenerations({
     scores,
     dataTypes: LISTABLE_SCORE_TYPES,
     includeHasMetadata: true,
-    onParseError: traceException,
+    onParseError: (error) =>
+      logger.warn("Invalid score omitted from response", { error }),
   });
 
   const fullGenerations = generations.map((generation) => {

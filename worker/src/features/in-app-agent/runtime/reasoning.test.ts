@@ -32,11 +32,10 @@ describe("getBedrockReasoningProviderOptions", () => {
   it("sends adaptive thinking with medium effort and summarized display to Claude models", () => {
     // Adaptive thinking is the default for every Claude model, including
     // unrecognized future generations, so no model list needs maintenance.
-    // The config must go through additionalModelRequestFields, not
-    // reasoningConfig — @ai-sdk/amazon-bedrock overwrites
-    // additionalModelRequestFields.thinking when reasoningConfig is set,
-    // which would silently drop the summarized display and blank the
-    // reasoning UI.
+    // Claude on Bedrock runs the Anthropic Messages model, which reads the
+    // canonical "anthropic" options and sends `effort` as
+    // `output_config.effort`. Without "summarized" these models omit the
+    // thinking text and the reasoning UI renders blank blocks.
     for (const modelId of [
       "eu.anthropic.claude-opus-4-8",
       "us.anthropic.claude-sonnet-5",
@@ -44,11 +43,9 @@ describe("getBedrockReasoningProviderOptions", () => {
       "anthropic.claude-sonnet-6-20270101-v1:0",
     ]) {
       expect(getBedrockReasoningProviderOptions(modelId)).toEqual({
-        bedrock: {
-          additionalModelRequestFields: {
-            thinking: { type: "adaptive", display: "summarized" },
-            output_config: { effort: "medium" },
-          },
+        anthropic: {
+          thinking: { type: "adaptive", display: "summarized" },
+          effort: "medium",
         },
       });
     }
@@ -72,7 +69,7 @@ describe("OpenAI Chat Completions request shape", () => {
       modelId: "gpt-5.6-sol",
       titleModelId: "gpt-5.6-luna",
       apiKey: "sk-test",
-      baseURL: "https://llm-exec.internal/v1",
+      baseURL: "https://eu.api.openai.com/v1",
       extraHeaders: { "X-LLM-Exec-Token": "proxy-token" },
     };
     const { calls, fetch } = createCaptureFetch(OPENAI_CHAT_RESPONSE);
@@ -85,7 +82,7 @@ describe("OpenAI Chat Completions request shape", () => {
     });
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe("https://llm-exec.internal/v1/chat/completions");
+    expect(calls[0]?.url).toBe("https://eu.api.openai.com/v1/chat/completions");
     expect(calls[0]?.headers.get("authorization")).toBe("Bearer sk-test");
     expect(calls[0]?.headers.get("x-llm-exec-token")).toBe("proxy-token");
     expect(calls[0]?.body).not.toHaveProperty("thinking");

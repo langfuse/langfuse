@@ -12,16 +12,19 @@ import {
   QueueJobs,
   getCurrentSpan,
   classifyEvaluatorLlmError,
+  type EvaluatorLlmErrorClassification,
 } from "@langfuse/shared/src/server";
 import { createEvalJobs, evaluate } from "../features/evaluation/evalService";
-import { processObservationEval } from "../features/evaluation/observationEval";
-import { createW3CTraceId, retryLLMRateLimitError } from "../features/utils";
+import { processEval } from "../features/evaluation/observationEval/observationEvalProcessor";
+import { createW3CTraceId } from "../features/utils/utilities";
+import { retryLLMRateLimitError } from "../features/utils/retry-handler";
 import { isUnrecoverableError } from "../errors/UnrecoverableError";
 import { retryObservationNotFound } from "../features/evaluation/retryObservationNotFound";
 import { isObservationNotFoundError } from "../errors/ObservationNotFoundError";
+import { getLLMRetryDelayMs } from "../features/evaluation/llmConnectionCooldown";
 import { env } from "../env";
 import {
-  getLlmEvalTerminalErrorOutcome,
+  getLlmEvalTerminalErrorAttribution,
   recordEvalTerminalOutcome,
   recordEvalTimeToFirstAttempt,
 } from "../features/evaluation/evalExecutionMetrics";
@@ -217,13 +220,17 @@ export const evalJobExecutorQueueProcessorBuilder = (
           ? SecondaryEvalExecutionQueue.getInstance({ shardName: queueName })
           : EvalExecutionQueue.getInstance({ shardName: queueName });
 
-        const retryResult = await retryLLMRateLimitError(job, {
-          table: "job_executions",
-          idField: "jobExecutionId",
-          queue,
-          queueName,
-          jobName: QueueJobs.EvaluationExecution,
-        });
+        const retryResult = await retryLLMRateLimitError(
+          job,
+          {
+            table: "job_executions",
+            idField: "jobExecutionId",
+            queue,
+            queueName,
+            jobName: QueueJobs.EvaluationExecution,
+          },
+          { providerDelayMs: getLLMRetryDelayMs(e) },
+        );
 
         if (retryResult.outcome === "scheduled") {
           // Use the deterministic execution trace ID to update the job execution
@@ -261,7 +268,13 @@ export const evalJobExecutorQueueProcessorBuilder = (
         },
       });
 
-      if (llmError || isUnrecoverableError(e)) return;
+      if (llmError || isUnrecoverableError(e)) {
+        logger.warn(
+          `${queueName} job ${job.data.payload.jobExecutionId} failed terminally`,
+          getTerminalEvalErrorLogContext(job.data.payload, e, llmError),
+        );
+        return;
+      }
 
       traceException(e);
       logger.error(
@@ -309,7 +322,7 @@ export const llmAsJudgeExecutionQueueProcessorBuilder =
         );
       }
 
-      const outcome = await processObservationEval({
+      const outcome = await processEval({
         event: job.data.payload,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
       });
@@ -336,13 +349,17 @@ export const llmAsJudgeExecutionQueueProcessorBuilder =
         const queue = LLMAsJudgeExecutionQueue.getInstance({
           shardName: queueName,
         });
-        const retryResult = await retryLLMRateLimitError(job, {
-          table: "job_executions",
-          idField: "jobExecutionId",
-          queue,
-          queueName,
-          jobName: QueueJobs.LLMAsJudgeExecution,
-        });
+        const retryResult = await retryLLMRateLimitError(
+          job,
+          {
+            table: "job_executions",
+            idField: "jobExecutionId",
+            queue,
+            queueName,
+            jobName: QueueJobs.LLMAsJudgeExecution,
+          },
+          { providerDelayMs: getLLMRetryDelayMs(e) },
+        );
 
         if (retryResult.outcome === "scheduled") {
           await prisma.jobExecution.update({
@@ -385,10 +402,27 @@ export const llmAsJudgeExecutionQueueProcessorBuilder =
             executionTraceId,
           },
         });
+        const attribution = getLlmEvalTerminalErrorAttribution({
+          error: e,
+          classification: llmError,
+          isUnrecoverable,
+        });
         recordEvalTerminalOutcome(
           EvalTemplateType.LLM_AS_JUDGE,
-          getLlmEvalTerminalErrorOutcome(llmError),
+          attribution.outcome,
+          attribution.reason,
         );
+
+        if (isTerminalError || isMediaNotFoundError) {
+          logger.warn(
+            `LLM-as-Judge execution job ${job.data.payload.jobExecutionId} failed terminally`,
+            {
+              ...getTerminalEvalErrorLogContext(job.data.payload, e, llmError),
+              outcome: attribution.outcome,
+              reason: attribution.reason,
+            },
+          );
+        }
       }
 
       if (isTerminalError || (isMediaNotFoundError && isFinalAttempt)) return;
@@ -402,3 +436,21 @@ export const llmAsJudgeExecutionQueueProcessorBuilder =
       throw e;
     }
   };
+
+function getTerminalEvalErrorLogContext(
+  payload: { projectId: string; jobExecutionId: string },
+  error: unknown,
+  llmError: EvaluatorLlmErrorClassification | null,
+) {
+  return {
+    projectId: payload.projectId,
+    jobExecutionId: payload.jobExecutionId,
+    errorName: error instanceof Error ? error.name : typeof error,
+    errorMessage: (error instanceof Error
+      ? error.message
+      : String(error)
+    ).slice(0, 500),
+    llmErrorKind: llmError?.kind,
+    llmStatusCode: llmError?.statusCode,
+  };
+}

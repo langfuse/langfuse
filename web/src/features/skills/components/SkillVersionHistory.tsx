@@ -1,13 +1,13 @@
 import { type MouseEvent, useState } from "react";
-import { FileDiffIcon, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { FileDiffIcon, PanelLeftClose, PanelLeftOpen } from "@langfuse/icons";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Badge } from "@/src/components/ui/badge";
-import { Button } from "@/src/components/ui/button";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Timeline } from "@/src/components/design-system/Timeline/Timeline";
 import { cn } from "@/src/utils/tailwind";
 import { type SkillEditorStore } from "./skillEditorStore";
 import { SkillLabelsSelect } from "./SkillMetadataSelect";
-import { SkillVersionComparisonController } from "./SkillVersionComparison";
+import { SkillVersionComparisonController } from "./SkillVersionComparisonController";
 
 export function SkillVersionHistory(
   props:
@@ -61,34 +61,29 @@ export function SkillVersionHistory(
     <aside
       className={cn(
         "ph-no-capture bg-muted/10 flex w-full shrink-0 flex-col border-b transition-[width,max-height] md:max-h-none md:border-r md:border-b-0",
-        isCollapsed ? "max-h-11 md:w-11" : "max-h-56 md:w-56",
+        isCollapsed ? "max-h-9 md:w-11" : "max-h-56 md:w-56",
       )}
     >
       <div
         className={cn(
-          "flex min-h-11 items-center border-b px-2",
-          isCollapsed ? "justify-center" : "justify-between",
+          "flex min-h-9 shrink-0 items-center border-b",
+          isCollapsed ? "justify-center px-2" : "justify-between px-4",
         )}
       >
         {isCollapsed ? null : (
           <span className="text-sm font-bold">Versions</span>
         )}
-        <Button
+        <IconButton
           type="button"
           variant="ghost"
-          size="icon-sm"
-          aria-label={
+          size="sm"
+          icon={isCollapsed ? PanelLeftOpen : PanelLeftClose}
+          label={
             isCollapsed ? "Expand version history" : "Collapse version history"
           }
           aria-expanded={!isCollapsed}
           onClick={() => setIsCollapsed((collapsed) => !collapsed)}
-        >
-          {isCollapsed ? (
-            <PanelLeftOpen className="icon-base text-icon-foreground" />
-          ) : (
-            <PanelLeftClose className="icon-base text-icon-foreground" />
-          )}
-        </Button>
+        />
       </div>
       {isCollapsed ? null : (
         <div className="overflow-y-auto p-2">
@@ -108,16 +103,12 @@ export function SkillVersionHistory(
                         await props.onSelectDraft();
                     }}
                   >
-                    <Badge variant="outline" className="w-fit">
-                      Draft
-                    </Badge>
+                    <Badge color="outline" text="Draft" />
                     <Badge
-                      variant="secondary"
-                      className="h-5 w-fit max-w-full truncate px-1.5 text-[10px]"
-                      title="Unreleased local changes"
-                    >
-                      Unreleased local changes
-                    </Badge>
+                      color="filled"
+                      size="md"
+                      text="Unreleased local changes"
+                    />
                   </button>
                   {props.kind === "versions" ? (
                     <SkillVersionComparisonController {...props}>
@@ -166,11 +157,10 @@ export function SkillVersionHistory(
                           onClick={() => selectVersion(version)}
                         >
                           <Badge
-                            variant="outline"
-                            className="bg-background/50 h-6 shrink-0"
-                          >
-                            # {version}
-                          </Badge>
+                            color="outline"
+                            size="lg"
+                            text={`# ${version}`}
+                          />
                         </button>
                         <SkillLabelsSelect
                           showOnlyOnHover
@@ -264,10 +254,9 @@ export function SkillVersionHistory(
                 size="sm"
                 disabled={props.isLoadingMore}
                 loading={props.isLoadingMore}
+                text="Load older versions"
                 onClick={props.onLoadMore}
-              >
-                Load older versions
-              </Button>
+              />
             </div>
           ) : null}
         </div>

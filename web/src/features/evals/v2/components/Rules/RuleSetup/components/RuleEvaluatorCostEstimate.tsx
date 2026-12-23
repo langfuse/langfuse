@@ -1,13 +1,9 @@
-/* eslint-disable no-nested-ternary */
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+/* eslint-disable no-nested-ternary -- Legacy UI usage retained during migration to design-system components. */
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { EvaluatorCostCalculationTooltipContent } from "@/src/features/evals/v2/components/EvaluatorCostCalculationTooltipContent/EvaluatorCostCalculationTooltipContent";
 import { formatEvaluatorCostCalculation } from "@/src/features/evals/v2/fns/formatEvaluatorCostCalculation";
 import type { RuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export function RuleEvaluatorCostEstimate({
   estimate,
@@ -15,21 +11,25 @@ export function RuleEvaluatorCostEstimate({
   estimate: RuleCostEstimate;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="cursor-help font-mono text-sm tabular-nums underline decoration-dotted underline-offset-4">
-          {estimate.estimatedCostUsd === null
-            ? "Unavailable"
-            : estimate.period === "selection"
-              ? `≈ ${usdFormatter(estimate.estimatedCostUsd, 2, 2)}`
-              : `≈ ${usdFormatter(estimate.estimatedCostUsd, 2, 2)} / week`}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-72">
+    <CustomTooltip
+      content={
         <EvaluatorCostCalculationTooltipContent
           {...formatEvaluatorCostCalculation(estimate)}
         />
-      </TooltipContent>
-    </Tooltip>
+      }
+    >
+      {({ getTriggerProps }) => (
+        <span
+          {...getTriggerProps()}
+          className="cursor-help font-mono text-sm tabular-nums underline decoration-dotted underline-offset-4"
+        >
+          {estimate.estimatedCostUsd === null
+            ? "Unavailable"
+            : estimate.period === "selection"
+              ? `≈ ${formatUsd(estimate.estimatedCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+              : `≈ ${formatUsd(estimate.estimatedCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / week`}
+        </span>
+      )}
+    </CustomTooltip>
   );
 }

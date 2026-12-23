@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-style-props, @repo/no-null-render */
+/* eslint-disable @repo/no-style-props, @repo/no-null-render, @typescript-eslint/no-deprecated, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
 import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
 import * as z from "zod";
@@ -14,7 +14,7 @@ import {
   FormMessage,
 } from "@/src/components/ui/form";
 import { api } from "@/src/utils/api";
-import { Plus } from "lucide-react";
+import { Plus } from "@langfuse/icons";
 import {
   useState,
   useMemo,
@@ -24,14 +24,13 @@ import {
   type RefObject,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { showErrorToast } from "@/src/features/notifications";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { type ReactCodeMirrorRef } from "@uiw/react-codemirror";
-import { CodeMirrorEditor } from "@/src/components/editor";
+import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
 import { useMediaTagChips } from "@/src/components/editor/mediaTagWidget";
 import { type Prisma } from "@langfuse/shared";
 import { cn } from "@/src/utils/tailwind";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { DatasetSchemaHoverCard } from "./DatasetSchemaHoverCard";
 import { useDatasetItemValidation } from "../hooks/useDatasetItemValidation";
 import {
@@ -47,7 +46,7 @@ import {
 import { DatasetItemFieldSchemaErrors } from "./DatasetItemFieldSchemaErrors";
 import { generateSchemaExample } from "../lib/generateSchemaExample";
 import { DialogBody, DialogFooter } from "@/src/components/ui/dialog";
-import { MultiSelectTagInput } from "@/src/components/design-system/MultiSelectTagInput/MultiSelectTagInput";
+import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
 import {
   isValidDatasetJson,
   parseDatasetJson,
@@ -206,7 +205,8 @@ export function NewDatasetItemForm(props: NewDatasetItemFormProps) {
       </div>
     );
   }
-  if (!initialValues.data) return <Skeleton className="h-72 w-full" />;
+  if (!initialValues.data)
+    return <div className="bg-skeleton h-72 w-full rounded-md" />;
 
   return (
     <InitializedNewDatasetItemForm
@@ -360,7 +360,7 @@ function InitializedNewDatasetItemForm({
     });
 
   function onSubmit(values: z.infer<typeof formSchema>) {
-    if (submissionOwner.current.pending || pendingUploads.length) return;
+    if (submissionOwner.current.pending || pendingUploads.length > 0) return;
     if (props.traceId) {
       capture("dataset_item:new_from_trace_form_submit", {
         object: props.observationId ? "observation" : "trace",

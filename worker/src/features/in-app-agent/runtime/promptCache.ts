@@ -1,24 +1,21 @@
 import { isRecord } from "@langfuse/shared/in-app-agent/server/toolErrors";
 
 type PromptCacheProvider =
-  | "bedrock"
   | "anthropic"
   | "openai-compatible"
   | "openai-responses";
 
-const BEDROCK_CLAUDE_MODEL_ID_PART = "anthropic.claude";
 const ANTHROPIC_CLAUDE_MODEL_ID_PART = "claude";
 
-const BEDROCK_PROMPT_CACHE_POINT = { type: "default" as const };
 const ANTHROPIC_CACHE_CONTROL = { type: "ephemeral" as const };
 const OPENAI_PROMPT_CACHE_BREAKPOINT = { mode: "explicit" as const };
 
 /**
- * Prompt cache for Claude on Bedrock Converse, native Anthropic Messages,
- * and Claude behind an OpenAI-compatible gateway (Ramp Router, OpenRouter,
- * LiteLLM). Native Messages get `anthropic.cacheControl`. Compatible
- * Chat Completions get `openaiCompatible.cache_control` because that SDK
- * only forwards the `openaiCompatible` namespace. Responses get
+ * Prompt cache for Claude on Anthropic Messages (the Anthropic API and
+ * Bedrock InvokeModel) and Claude behind an OpenAI-compatible gateway (Ramp
+ * Router, OpenRouter, LiteLLM). Native Messages get `anthropic.cacheControl`.
+ * Compatible Chat Completions get `openaiCompatible.cache_control` because
+ * that SDK only forwards the `openaiCompatible` namespace. Responses get
  * `openai.promptCacheBreakpoint`, which the SDK emits as the
  * `prompt_cache_breakpoint` marker; a translating gateway maps it to
  * Anthropic `cache_control`.
@@ -27,18 +24,18 @@ const OPENAI_PROMPT_CACHE_BREAKPOINT = { mode: "explicit" as const };
  * cache-reads only if that prefix is byte-identical. Hits last 5 minutes
  * and refresh on read.
  *
- * Stamp only the matching provider field. Bedrock Converse ignores Anthropic
- * `cacheControl`; Anthropic Messages ignores Bedrock `cachePoint`.
+ * Stamp only the matching provider field: each SDK reads only its own
+ * namespace.
  *
- * Three checkpoints, each for a different prefix:
+ * Up to four checkpoints, each for a different prefix:
  *
- * 1. Last leading system — tools + compiled system. Must stay byte-stable
- *    across turns (user, screen, and clock live on a trailing suffix that
- *    is not persisted).
+ * 1. Last leading system — tools + instructions + stable user context. Also
+ *    checkpoint immediately before user context so shared instructions can
+ *    be reused when identity or language differs between users. Dynamic
+ *    request context is returned by a tool, not inserted in this prefix.
  * 2. Last conversation message — grows as this turn adds tool results so
- *    the next in-loop step can read it. A trailing `<current_time>` suffix
- *    is excluded: that clock changes every request and must not steal this
- *    checkpoint or the previous-turn walk.
+ *    the next in-loop step can read it. Run context stays frozen across these
+ *    requests. A legacy trailing `<current_time>` suffix is excluded.
  * 3. Previous-turn prefix — only when the last conversation message is a
  *    new user turn. The previous write sat on a tool result or prior user,
  *    not the closing assistant (that was model output). Skip trailing
@@ -75,6 +72,7 @@ export function applyPromptCacheToCall<T>({
   };
 }
 
+/** @internal */
 export function applyPromptCachePoints(
   prompt: unknown,
   cacheProvider: PromptCacheProvider,
@@ -84,9 +82,16 @@ export function applyPromptCachePoints(
   }
 
   let lastLeadingSystemIndex = -1;
+  let sharedSystemIndex = -1;
   for (let i = 0; i < prompt.length; i++) {
-    if (getMessageRole(prompt[i]) !== "system") {
+    if (
+      getMessageRole(prompt[i]) !== "system" ||
+      messageStartsWith(prompt[i], "<current_time")
+    ) {
       break;
+    }
+    if (messageStartsWith(prompt[i], "<user_context>")) {
+      sharedSystemIndex = i - 1;
     }
     lastLeadingSystemIndex = i;
   }
@@ -102,6 +107,9 @@ export function applyPromptCachePoints(
 
   if (lastConversationIndex >= 0) {
     addCheckpoint(lastConversationIndex);
+  }
+  if (sharedSystemIndex >= 0) {
+    addCheckpoint(sharedSystemIndex);
   }
   if (lastLeadingSystemIndex >= 0) {
     addCheckpoint(lastLeadingSystemIndex);
@@ -156,12 +164,7 @@ function resolvePromptCacheProvider(
   provider: string,
   modelId: string,
 ): PromptCacheProvider | undefined {
-  if (
-    provider.includes("bedrock") &&
-    modelId.includes(BEDROCK_CLAUDE_MODEL_ID_PART)
-  ) {
-    return "bedrock";
-  }
+  // Also Claude on Bedrock, which reports `bedrock.anthropic.messages`.
   if (
     provider.includes("anthropic") &&
     modelId.includes(ANTHROPIC_CLAUDE_MODEL_ID_PART)
@@ -188,19 +191,20 @@ function getLastConversationIndex(prompt: unknown[]) {
     return -1;
   }
 
-  return isTrailingCurrentTimeMessage(prompt[lastIndex])
+  return getMessageRole(prompt[lastIndex]) === "user" &&
+    messageStartsWith(prompt[lastIndex], "<current_time")
     ? lastIndex - 1
     : lastIndex;
 }
 
-function isTrailingCurrentTimeMessage(message: unknown) {
-  if (getMessageRole(message) !== "user" || !isRecord(message)) {
+function messageStartsWith(message: unknown, prefix: string) {
+  if (!isRecord(message)) {
     return false;
   }
 
   const content = message.content;
   if (typeof content === "string") {
-    return content.startsWith("<current_time");
+    return content.trimStart().startsWith(prefix);
   }
 
   if (!Array.isArray(content)) {
@@ -212,7 +216,7 @@ function isTrailingCurrentTimeMessage(message: unknown) {
       isRecord(part) && part.type === "text" && typeof part.text === "string",
   );
   return isRecord(text) && typeof text.text === "string"
-    ? text.text.startsWith("<current_time")
+    ? text.text.trimStart().startsWith(prefix)
     : false;
 }
 
@@ -230,6 +234,9 @@ function findPreviousTurnCacheIndex(
   }
 
   for (let i = lastConversationIndex - 1; i > lastLeadingSystemIndex; i--) {
+    if (getMessageRole(prompt[i]) === "system") {
+      break;
+    }
     if (getMessageRole(prompt[i]) !== "assistant") {
       return i;
     }
@@ -245,9 +252,6 @@ function getMessageRole(message: unknown) {
 }
 
 function withPromptCache(message: unknown, cacheProvider: PromptCacheProvider) {
-  if (cacheProvider === "bedrock") {
-    return withBedrockCachePoint(message);
-  }
   if (cacheProvider === "openai-compatible") {
     return withOpenAICompatibleCacheControl(message);
   }
@@ -316,34 +320,6 @@ function withLastPartProviderOptions(
   return {
     ...message,
     content: nextContent,
-  };
-}
-
-function withBedrockCachePoint(message: unknown) {
-  if (!isRecord(message)) {
-    return message;
-  }
-
-  const providerOptions = isRecord(message.providerOptions)
-    ? message.providerOptions
-    : {};
-  const bedrock = isRecord(providerOptions.bedrock)
-    ? providerOptions.bedrock
-    : {};
-
-  if (isRecord(bedrock.cachePoint)) {
-    return message;
-  }
-
-  return {
-    ...message,
-    providerOptions: {
-      ...providerOptions,
-      bedrock: {
-        ...bedrock,
-        cachePoint: BEDROCK_PROMPT_CACHE_POINT,
-      },
-    },
   };
 }
 

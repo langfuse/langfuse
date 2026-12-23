@@ -11,7 +11,7 @@ import {
   MessageCircle,
   MoreHorizontal,
   Trash,
-} from "lucide-react";
+} from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import {
   Form,
@@ -29,17 +29,15 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/src/components/ui/popover";
-import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
-import { Badge } from "@/src/components/ui/badge";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import {
-  DropdownMenuController,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-} from "@/src/components/ui/dropdown-menu";
-import { ScoreConfigDetails } from "@/src/features/score-configs/components/ScoreConfigDetails";
+  ControlledDropdownMenu,
+  type DropdownMenuItemDefinition,
+} from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
+import { ScoreConfigDescription } from "./ScoreConfigDescription";
 import { CategoricalScoreInput } from "@/src/features/scores/components/CategoricalScoreInput";
 import {
+  formatScoreRange,
   isTextDataType,
   isNumericDataType,
   isScoreUnsaved,
@@ -87,7 +85,7 @@ function CommentField({
                   onValueChange(null);
                 }}
               >
-                <Trash className="icon-sm text-icon-foreground" />
+                <Trash size="sm" color="default" />
               </Button>
             </PopoverClose>
           )}
@@ -148,6 +146,7 @@ export function AnnotationScoreRow({
   showTarget,
   formRootRef,
   commentSaving,
+  editsDisabled = false,
   targetOptions,
   isActive = true,
   onRemove,
@@ -161,13 +160,18 @@ export function AnnotationScoreRow({
   showTarget: boolean;
   formRootRef: React.RefObject<HTMLDivElement | null>;
   commentSaving: boolean;
+  /** Saved scores in this project are immutable; new scores stay editable. */
+  editsDisabled?: boolean;
   targetOptions: { target: PreparedAnnotationTarget; hasField: boolean }[];
   isActive?: boolean;
   onRemove: () => void;
 }) {
   const [commentOpen, setCommentOpen] = useState(false);
-  const [commentDraft, setCommentDraft] = useState<string | null>(null);
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  // A field update remounts this row. Read the unsaved comment back so a
+  // failed flush does not leave the box empty.
+  const [commentDraft, setCommentDraft] = useState<string | null>(() =>
+    actions.getCommentDraft(fieldKey),
+  );
   const score = useWatch({ control: form.control, name: `scoreData.${index}` });
   const fieldState = useFormState({
     control: form.control,
@@ -186,7 +190,11 @@ export function AnnotationScoreRow({
   const deferredInput = useRef<HTMLInputElement | HTMLTextAreaElement | null>(
     null,
   );
-  const focusFieldKey = useRef(fieldKey);
+  const [scoreActionsOpen, setScoreActionsOpen] = useState(false);
+  const [activeScoreActionId, setActiveScoreActionId] = useState<string | null>(
+    null,
+  );
+  const locked = editsDisabled && !isScoreUnsaved(score.id);
   const hasScoreValue = Boolean(
     score.id || isPresent(score.value) || score.stringValue || score.comment,
   );
@@ -208,7 +216,7 @@ export function AnnotationScoreRow({
       ((next instanceof HTMLElement &&
         row.contains(next) &&
         next.closest("[data-score-actions]")) ||
-        row.querySelector('[data-score-actions][data-state="open"]'));
+        row.querySelector('[data-score-actions][aria-expanded="true"]'));
     if (!ownActions) return false;
     deferredInput.current = event.currentTarget;
     return true;
@@ -220,6 +228,92 @@ export function AnnotationScoreRow({
       actions.saveNumeric(fieldKey, target, input);
     else if (input) actions.saveText(fieldKey, target);
   };
+
+  const selectScoreAction = (action: () => string | void) => () => {
+    const nextFocus = action() ?? fieldKey;
+    commitDeferredScore();
+    if (!isActive) return;
+    requestAnimationFrame(() => {
+      const root = formRootRef.current;
+      const nextRow = root?.querySelector<HTMLElement>(
+        `[data-score-row="${actions.indexOf(nextFocus)}"]`,
+      );
+      (
+        nextRow ?? root?.querySelector<HTMLElement>("[data-add-score]")
+      )?.focus();
+    });
+  };
+
+  const moveTargetItems: DropdownMenuItemDefinition[] = [];
+  const addTargetItems: DropdownMenuItemDefinition[] = [];
+  for (const { target: destination, hasField } of targetOptions) {
+    const targetLabel = destination.label.toLowerCase();
+    const alreadySelected = hasField ? " (already selected)" : "";
+    const targetDisabled = (() => {
+      if (hasField) return { reason: "This target is already selected." };
+      if (config.isArchived) {
+        return { reason: "This score configuration is archived." };
+      }
+      return undefined;
+    })();
+    if (!score.id) {
+      moveTargetItems.push({
+        type: "item",
+        id: `move-${destination.key}`,
+        title: `Score ${targetLabel} instead${alreadySelected}`,
+        disabled:
+          targetDisabled ??
+          (saving || invalid
+            ? { reason: "The score is saving or has an invalid value." }
+            : undefined),
+        onClick: selectScoreAction(() => {
+          const input = deferredInput.current;
+          deferredInput.current = null;
+          const nextKey = actions.changeDraftTarget(fieldKey, destination);
+          if (!nextKey) deferredInput.current = input;
+          return nextKey;
+        }),
+      });
+    }
+    addTargetItems.push({
+      type: "item",
+      id: `add-${destination.key}`,
+      title: `Also score ${targetLabel}${alreadySelected}`,
+      disabled: targetDisabled,
+      onClick: selectScoreAction(() => {
+        commitDeferredScore();
+        return actions.addDraftTarget(fieldKey, destination);
+      }),
+    });
+  }
+  const items = [...moveTargetItems, ...addTargetItems];
+  if (items.length > 0 && (hasScoreValue || invalid || canRemove)) {
+    items.push({ type: "separator", id: "score-actions-separator" });
+  }
+  if (canRemove) {
+    items.push({
+      type: "item",
+      id: "remove",
+      title: "Remove score",
+      disabled: fieldSaving ? { reason: "The score is saving." } : undefined,
+      onClick: selectScoreAction(() => {
+        deferredInput.current = null;
+        onRemove();
+      }),
+    });
+  }
+  if (hasScoreValue || invalid) {
+    items.push({
+      type: "item",
+      id: "clear",
+      title: "Clear score",
+      disabled: saving ? { reason: "A score is saving." } : undefined,
+      onClick: selectScoreAction(() => {
+        deferredInput.current = null;
+        actions.clear(fieldKey, target);
+      }),
+    });
+  }
   return (
     <Form {...form} formState={fieldState}>
       <div
@@ -235,115 +329,99 @@ export function AnnotationScoreRow({
         role="group"
         aria-label={showTarget ? `${score.name} (${target.label})` : score.name}
         className={cn(
-          "group grid w-full grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-center gap-3 rounded-md px-3 py-1 text-left transition-colors outline-none",
+          "group relative grid w-full grid-cols-1 items-start gap-2 rounded-md px-3 py-2 text-left transition-colors outline-none",
           "focus-within:ring-primary/30 focus-within:bg-accent/40 focus-within:ring-1 focus-within:ring-inset",
         )}
       >
-        <div className="flex h-full min-w-0 flex-col items-start justify-center gap-1">
+        <div className="flex min-w-0 flex-col items-start gap-1 pr-8">
           <div className="flex max-w-full min-w-0 items-center gap-1">
-            {config.description ||
-            isPresent(config.maxValue) ||
-            isPresent(config.minValue) ? (
-              <ControlledHoverCard
-                open={isActive && detailsOpen}
-                onOpenChange={setDetailsOpen}
-                content={
-                  <div className="max-h-[60vh] w-64 max-w-64 overflow-y-auto p-3">
-                    <ScoreConfigDetails config={config} />
-                  </div>
-                }
-              >
-                {({ getTriggerProps }) => (
-                  <span
-                    tabIndex={0}
-                    {...getTriggerProps()}
-                    className={cn(
-                      "decoration-muted-gray line-clamp-2 min-w-0 text-xs font-bold wrap-break-word underline decoration-dashed underline-offset-2",
-                      config.isArchived ? "text-foreground/40" : "",
-                    )}
-                  >
-                    {score.name}
-                  </span>
-                )}
-              </ControlledHoverCard>
-            ) : (
-              <span
-                className={cn(
-                  "line-clamp-2 min-w-0 text-xs font-bold wrap-break-word",
-                  config.isArchived ? "text-foreground/40" : "",
-                )}
-                title={score.name}
-              >
-                {score.name}
-              </span>
-            )}
-            <Popover
-              open={isActive && commentOpen}
-              onOpenChange={setCommentOpen}
+            <span
+              className={cn(
+                "line-clamp-2 min-w-0 text-xs font-bold wrap-break-word",
+                config.isArchived ? "text-foreground/40" : "",
+              )}
+              title={score.name}
             >
-              <PopoverTrigger asChild>
-                <Button
-                  variant="link"
-                  type="button"
-                  size="xs"
-                  title="Add or view score comment"
-                  // Center the comment icon vertically
-                  // against the score label instead of stretching
-                  // to the full (possibly multi-line) row height,
-                  // and keep it hugging the label (shrink-0) rather
-                  // than floating in the middle of the row.
-                  className="disabled:text-primary/50 flex h-auto shrink-0 items-center self-center px-0 pl-1 disabled:opacity-100"
-                  disabled={
-                    isScoreUnsaved(score.id) ||
-                    (config.isArchived && !score.comment)
-                  }
+              {score.name}
+            </span>
+            {!isScoreUnsaved(score.id) &&
+              (!config.isArchived || score.comment) && (
+                <Popover
+                  open={isActive && commentOpen}
+                  onOpenChange={setCommentOpen}
                 >
-                  {score.comment ? (
-                    <MessageCircleMore className="icon-sm" />
-                  ) : (
-                    <MessageCircle className="icon-sm" />
-                  )}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent
-                onCloseAutoFocus={(event) => {
-                  if (!isActive) event.preventDefault();
-                }}
-              >
-                <FormField
-                  control={form.control}
-                  name={`scoreData.${index}.comment`}
-                  render={() => (
-                    <FormItem className="space-y-4">
-                      <FormControl>
-                        <CommentField
-                          savedComment={score.comment ?? null}
-                          localValue={commentDraft ?? score.comment ?? ""}
-                          onValueChange={setCommentDraft}
-                          disabled={config.isArchived}
-                          loading={commentSaving}
-                          onSave={(newComment) => {
-                            const trimmed = newComment?.trim();
-                            actions.saveComment(
-                              fieldKey,
-                              target,
-                              trimmed || null,
-                            );
-                          }}
-                        />
-                      </FormControl>
-                      <FormMessage className="text-xs" />
-                    </FormItem>
-                  )}
-                />
-              </PopoverContent>
-            </Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="link"
+                      type="button"
+                      size="xs"
+                      title="Add or view score comment"
+                      // Center the comment icon vertically
+                      // against the score label instead of stretching
+                      // to the full (possibly multi-line) row height,
+                      // and keep it hugging the label (shrink-0) rather
+                      // than floating in the middle of the row.
+                      className="flex h-auto shrink-0 items-center self-center px-0 pl-1"
+                    >
+                      {score.comment ? (
+                        <MessageCircleMore size="sm" />
+                      ) : (
+                        <MessageCircle size="sm" />
+                      )}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    className="ph-no-capture"
+                    onCloseAutoFocus={(event) => {
+                      if (!isActive) event.preventDefault();
+                    }}
+                  >
+                    <FormField
+                      control={form.control}
+                      name={`scoreData.${index}.comment`}
+                      render={() => (
+                        <FormItem className="space-y-4">
+                          <FormControl>
+                            <CommentField
+                              savedComment={score.comment ?? null}
+                              localValue={commentDraft ?? score.comment ?? ""}
+                              onValueChange={(value) => {
+                                setCommentDraft(value);
+                                actions.setCommentDraft(fieldKey, value);
+                              }}
+                              disabled={config.isArchived || locked}
+                              loading={commentSaving}
+                              onSave={(newComment) => {
+                                const trimmed = newComment?.trim();
+                                actions.saveComment(
+                                  fieldKey,
+                                  target,
+                                  trimmed || null,
+                                );
+                              }}
+                            />
+                          </FormControl>
+                          <FormMessage className="text-xs" />
+                        </FormItem>
+                      )}
+                    />
+                  </PopoverContent>
+                </Popover>
+              )}
           </div>
-          {showTarget ? (
-            <Badge variant="outline-solid">{target.label}</Badge>
-          ) : null}
+          {showTarget ? <Badge color="outline" text={target.label} /> : null}
         </div>
-        <div className="grid grid-cols-[minmax(0,1fr)_1.5rem] items-center gap-1 py-1">
+        {config.description?.trim() && (
+          <div className="min-w-0">
+            <ScoreConfigDescription
+              key={config.id}
+              configId={config.id}
+              name={config.name}
+              description={config.description}
+            />
+          </div>
+        )}
+        <div className="min-w-0">
           {/* data-score-control wraps only the value control so
                               keyboard 1-9 scoring targets it, not the in-row
                               comment or score actions. */}
@@ -360,7 +438,7 @@ export function AnnotationScoreRow({
                         value={field.value ?? ""}
                         maxLength={TEXT_SCORE_MAX_LENGTH}
                         className="text-xs"
-                        disabled={config.isArchived}
+                        disabled={config.isArchived || locked}
                         placeholder="Enter free form text..."
                         onBlur={(event) => {
                           field.onBlur();
@@ -396,6 +474,10 @@ export function AnnotationScoreRow({
                           )
                         }
                         type="number"
+                        placeholder={formatScoreRange(
+                          config.minValue,
+                          config.maxValue,
+                        )}
                         // Mirror the config range as native
                         // constraints so out-of-range values are
                         // catchable via the ⌘/Ctrl+Enter complete
@@ -406,8 +488,8 @@ export function AnnotationScoreRow({
                         min={config.minValue ?? undefined}
                         max={config.maxValue ?? undefined}
                         step="any"
-                        className="aria-invalid:border-destructive text-xs"
-                        disabled={config.isArchived}
+                        className="aria-invalid:border-destructive aria-invalid:focus:border-destructive aria-invalid:focus:ring-destructive/40 text-xs"
+                        disabled={config.isArchived || locked}
                         onBlur={(event) => {
                           field.onBlur();
                           if (!isMovingToScoreActions(event))
@@ -437,9 +519,8 @@ export function AnnotationScoreRow({
                         projectId={target.scoreMetadata.projectId}
                         config={config}
                         categories={categories}
-                        name={field.name}
                         value={field.value ?? ""}
-                        disabled={config.isArchived}
+                        disabled={config.isArchived || locked}
                         analyticsData={{
                           ...target.analyticsData,
                           targetType: getAnnotationTargetType(
@@ -462,135 +543,54 @@ export function AnnotationScoreRow({
               />
             ) : null}
           </div>
+          {locked ? (
+            <p className="text-muted-foreground mt-1 text-xs">
+              Saved scores cannot be edited in this project.
+            </p>
+          ) : null}
           {hasScoreValue || invalid || canRemove || targetOptions.length > 0 ? (
-            <DropdownMenuController
-              align="end"
-              isActive={isActive}
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                const nextFocus = focusFieldKey.current;
-                focusFieldKey.current = fieldKey;
-                commitDeferredScore();
-                if (!isActive) return;
-                const nextRow = formRootRef.current?.querySelector<HTMLElement>(
-                  `[data-score-row="${actions.indexOf(nextFocus)}"]`,
-                );
-                const focusTarget =
-                  nextRow ??
-                  formRootRef.current?.querySelector<HTMLElement>(
-                    "[data-add-score]",
-                  );
-                focusTarget?.focus();
-              }}
-              renderMenu={() => (
-                <>
-                  {targetOptions.length > 0 ? (
-                    <>
-                      <DropdownMenuLabel>
-                        Applies to: {target.label}
-                      </DropdownMenuLabel>
-                      {score.id ? (
-                        <div className="text-muted-foreground px-2 pb-2 text-xs">
-                          This score is saved on the{" "}
-                          {target.label.toLowerCase()} and cannot be moved.
-                        </div>
-                      ) : (
-                        targetOptions.map(
-                          ({ target: destination, hasField }) => (
-                            <DropdownMenuItem
-                              key={destination.key}
-                              disabled={
-                                saving ||
-                                invalid ||
-                                hasField ||
-                                config.isArchived
-                              }
-                              onSelect={() => {
-                                const input = deferredInput.current;
-                                deferredInput.current = null;
-                                const nextKey = actions.changeDraftTarget(
-                                  fieldKey,
-                                  destination,
-                                );
-                                if (nextKey) focusFieldKey.current = nextKey;
-                                else deferredInput.current = input;
-                              }}
-                            >
-                              Score {destination.label.toLowerCase()} instead
-                              {hasField ? " (already selected)" : ""}
-                            </DropdownMenuItem>
-                          ),
-                        )
-                      )}
-                      {targetOptions.map(
-                        ({ target: destination, hasField }) => (
-                          <DropdownMenuItem
-                            key={`add-${destination.key}`}
-                            disabled={hasField || config.isArchived}
-                            onSelect={() => {
-                              commitDeferredScore();
-                              const nextKey = actions.addDraftTarget(
-                                fieldKey,
-                                destination,
-                              );
-                              if (nextKey) focusFieldKey.current = nextKey;
-                            }}
-                          >
-                            Also score {destination.label.toLowerCase()}
-                            {hasField ? " (already selected)" : ""}
-                          </DropdownMenuItem>
-                        ),
-                      )}
-                    </>
-                  ) : null}
-                  {(hasScoreValue || invalid || canRemove) &&
-                  targetOptions.length > 0 ? (
-                    <DropdownMenuSeparator />
-                  ) : null}
-                  {canRemove ? (
-                    <DropdownMenuItem
-                      disabled={fieldSaving}
-                      onSelect={() => {
-                        deferredInput.current = null;
-                        onRemove();
-                      }}
-                    >
-                      Remove score
-                    </DropdownMenuItem>
-                  ) : null}
-                  {hasScoreValue || invalid ? (
-                    <DropdownMenuItem
-                      disabled={saving}
-                      onSelect={() => {
-                        deferredInput.current = null;
-                        actions.clear(fieldKey, target);
-                      }}
-                    >
-                      Clear score
-                    </DropdownMenuItem>
-                  ) : null}
-                </>
-              )}
+            <ControlledDropdownMenu
+              ariaLabel="Score actions"
+              placement="bottom-end"
+              open={isActive && scoreActionsOpen}
+              onOpenChange={setScoreActionsOpen}
+              activeItemId={activeScoreActionId}
+              onActiveItemChange={setActiveScoreActionId}
+              title={
+                targetOptions.length > 0
+                  ? `Applies to: ${target.label}`
+                  : undefined
+              }
+              description={
+                targetOptions.length > 0 && score.id
+                  ? `This score is saved on the ${target.label.toLowerCase()} and cannot be moved.`
+                  : undefined
+              }
+              items={items}
             >
-              {({ Trigger }) => (
-                <Trigger asChild>
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    size="icon-xs"
-                    data-score-actions
-                    onBlur={(event) => {
-                      if (event.currentTarget.dataset.state !== "open")
+              {({ getTriggerProps }) => (
+                <Button
+                  {...getTriggerProps({
+                    onBlur: (event) => {
+                      if (
+                        event.currentTarget.getAttribute("aria-expanded") !==
+                        "true"
+                      )
                         commitDeferredScore();
-                    }}
-                    aria-label={`Score actions for ${score.name}${showTarget ? ` (${target.label})` : ""}`}
-                    title="Score actions"
-                  >
-                    <MoreHorizontal className="icon-sm text-icon-foreground" />
-                  </Button>
-                </Trigger>
+                    },
+                  })}
+                  variant="ghost"
+                  type="button"
+                  size="icon-xs"
+                  data-score-actions
+                  className="absolute top-2 right-2"
+                  aria-label={`Score actions for ${score.name}${showTarget ? ` (${target.label})` : ""}`}
+                  title="Score actions"
+                >
+                  <MoreHorizontal size="sm" color="default" />
+                </Button>
               )}
-            </DropdownMenuController>
+            </ControlledDropdownMenu>
           ) : null}
         </div>
       </div>

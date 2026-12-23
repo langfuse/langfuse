@@ -7,6 +7,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { buildEvalScoreWritePayloads } from "./evalScoreEvent";
 import { type EvalExecutionDeps } from "./evalExecutionDeps";
+import { EvalFailureError, EvalFailureReason } from "./evalFailureErrors";
 import {
   recordEvalScorePersistenceOutcome,
   type ObservationEvalExecutionType,
@@ -27,6 +28,7 @@ export type EvalExecutionResult = {
 export async function completeEvalExecution({
   projectId,
   jobExecutionId,
+  scoreTimestamp,
   result,
   traceId,
   observationId,
@@ -36,6 +38,7 @@ export async function completeEvalExecution({
 }: {
   projectId: string;
   jobExecutionId: string;
+  scoreTimestamp: Date;
   result: EvalExecutionResult;
   traceId: string | null;
   observationId: string | null;
@@ -46,6 +49,7 @@ export async function completeEvalExecution({
   const scoreWritePayloads = buildEvalScoreWritePayloads({
     scores: result.scores,
     jobExecutionId,
+    scoreTimestamp,
     traceId,
     observationId,
     environment,
@@ -53,12 +57,8 @@ export async function completeEvalExecution({
     executionMetadata: result.metadata,
     evaluationContext: result.evaluationContext,
   });
-  const [firstScorePayload] = scoreWritePayloads;
-
-  if (!firstScorePayload) {
-    throw new Error(`Evaluation job ${jobExecutionId} returned no scores`);
-  }
-  const jobOutputScoreId = firstScorePayload.scoreId;
+  // Undefined when the evaluator returned no scores; the job still completes.
+  const jobOutputScoreId = scoreWritePayloads[0]?.scoreId;
 
   try {
     await Promise.all(
@@ -85,8 +85,9 @@ export async function completeEvalExecution({
     );
     logger.error(`Failed to persist score: ${e}`, e);
     traceException(e);
-    throw new Error(
+    throw new EvalFailureError(
       `Failed to write score ${jobOutputScoreId} into IngestionQueue`,
+      EvalFailureReason.ScorePersistence,
     );
   }
 

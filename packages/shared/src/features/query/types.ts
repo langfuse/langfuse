@@ -1,3 +1,4 @@
+import { isoDateTime } from "../../utils/zod";
 import { z } from "zod";
 import { singleFilterList } from "../../interfaces/filters";
 
@@ -46,6 +47,8 @@ export const viewDeclaration = z.object({
         .optional(),
       highCardinality: z.boolean().optional(),
       uiHidden: z.boolean().optional(),
+      // A missing value is stored as '' as well as NULL. Filters treat both as missing.
+      emptyEqualsNull: z.boolean().optional(),
       // Expands dimension.sql independently with arrayJoin(), producing one row
       // per array element. Duplicate elements duplicate the source row; use
       // arrayDistinct(...) in sql when the intended grain is entity + distinct value.
@@ -106,6 +109,8 @@ export const viewDeclaration = z.object({
   // Segments are used to apply "constant" filters to the query. For example, if we only want one type of observations.
   segments: singleFilterList,
   timeDimension: z.string(),
+  // False when the view has no keyed `metadata` map to filter on.
+  hasMetadata: z.boolean().optional(),
   // When set, adds a subquery filter to restrict rows to those whose "root event"
   // (matching the condition) has timeDimension in the query window.
   rootEventCondition: z
@@ -118,7 +123,7 @@ export const viewDeclaration = z.object({
     .optional(),
 });
 
-const stringDateTime = z.iso.datetime({ offset: true });
+const stringDateTime = isoDateTime({ offset: true });
 
 export const views = z.enum([
   "traces",
@@ -126,6 +131,7 @@ export const views = z.enum([
   "scores-numeric",
   "scores-categorical",
   "scores-boolean",
+  "billable-units",
   // "sessions",
   // "users",
 ]);
@@ -137,6 +143,7 @@ export const viewsV2 = z.enum([
   "scores-numeric",
   "scores-categorical",
   "scores-boolean",
+  "billable-units",
 ]);
 
 /**
@@ -159,6 +166,7 @@ export const persistedWidgetViewToQueryView = {
   SCORES_NUMERIC: "scores-numeric",
   SCORES_BOOLEAN: "scores-boolean",
   SCORES_CATEGORICAL: "scores-categorical",
+  BILLABLE_UNITS: "billable-units",
 } as const satisfies Record<string, z.infer<typeof views>>;
 
 export const viewVersions = z.enum(["v1", "v2"]);

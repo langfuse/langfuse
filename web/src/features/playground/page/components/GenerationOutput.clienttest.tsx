@@ -2,14 +2,18 @@ import { render, screen } from "@testing-library/react";
 
 import { GenerationOutput } from "./GenerationOutput";
 
-vi.mock("../context", () => ({
+vi.mock("../context/PlaygroundProvider", () => ({
   usePlaygroundContext: () => ({
     output: "customer-generated output",
     outputReasoning: "",
     outputJson: '{"secret":"customer-generated output"}',
+    outputError: null,
     addMessage: vi.fn(),
     outputToolCalls: [],
     scrollToMessage: vi.fn(),
+    handleSubmit: vi.fn(),
+    isStreaming: false,
+    hasContent: true,
   }),
 }));
 

@@ -1,6 +1,6 @@
 import { getLLMErrorInfo } from "../llm/errors";
 import { embedLLMText, type LLMProviderOptions } from "../llm/llmText";
-import { LLMAdapter } from "../llm/types";
+import { LangfuseInternalTraceEnvironment, LLMAdapter } from "../llm/types";
 import { topicEmbeddingConfigSchema } from "../../topics";
 import type { TopicsModel } from "./model-config";
 
@@ -26,7 +26,9 @@ async function embedWithSizeFallback(
       model: { adapter: params.model.adapter, id: params.model.model },
       connection: params.model.connection,
       values: params.summaries,
-      providerOptions: embeddingProviderOptions(params.model, dimensions),
+      dimensions,
+      providerOptions: embeddingProviderOptions(params.model),
+      internalEnvironment: LangfuseInternalTraceEnvironment.Topics,
       maxRetries: 2,
       // Single-text models (Bedrock Titan, Nova) split a batch into one request per text.
       maxParallelCalls: 10,
@@ -36,45 +38,37 @@ async function embedWithSizeFallback(
     return await embed(embeddingDimensions);
   } catch (error) {
     const info = getLLMErrorInfo(error);
-    if (info?.kind === "provider" && info.statusCode === 400)
+    if (
+      info?.kind === "provider" &&
+      (info.statusCode === 400 || info.statusCode === 422)
+    )
       return embed(undefined);
     throw error;
   }
 }
 
 /** Keeps discovery and centroid assignment in the same clustering vector space. */
-function embeddingProviderOptions(
-  model: TopicsModel,
-  dimensions: number | undefined,
-): LLMProviderOptions {
+function embeddingProviderOptions(model: TopicsModel): LLMProviderOptions {
   if (model.adapter === LLMAdapter.Bedrock)
-    return { amazonBedrock: bedrockEmbeddingOptions(model.model, dimensions) };
+    return { amazonBedrock: bedrockEmbeddingOptions(model.model) };
   const google = {
     taskType: "CLUSTERING",
-    ...(dimensions && { outputDimensionality: dimensions }),
   };
   return {
-    openai: dimensions ? { dimensions } : {},
     google,
     vertex: google,
   };
 }
 
-/** The Bedrock SDK validates all options, so send only the model family's size field. */
-function bedrockEmbeddingOptions(
-  modelId: string,
-  dimensions: number | undefined,
-): Record<string, string | number> {
+function bedrockEmbeddingOptions(modelId: string): Record<string, string> {
   if (modelId.includes("nova"))
     return {
       embeddingPurpose: "CLUSTERING",
-      ...(dimensions && { embeddingDimension: dimensions }),
     };
   if (modelId.includes("cohere"))
     return {
       inputType: "clustering",
       truncate: "NONE",
-      ...(dimensions && { outputDimension: dimensions }),
     };
-  return dimensions ? { dimensions } : {};
+  return {};
 }

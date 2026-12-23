@@ -1,3 +1,4 @@
+/* eslint-disable @repo/component-file-structure */
 /**
  * Shared machinery for the Design reference pages (Color, Typography,
  * Layout, Charts). Everything token-shaped is parsed at build time from
@@ -11,7 +12,7 @@
  *   swatch+value side by side and a compact live usage sample. Samples
  *   repaint under the active Storybook theme (toolbar switcher).
  */
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "@langfuse/icons";
 import { type ReactNode, useSyncExternalStore } from "react";
 
 import globalsCss from "../../../src/styles/globals.css?raw";
@@ -125,6 +126,10 @@ export function useTokenContexts() {
 
 export type PageId = "color" | "typography" | "layout" | "charts";
 
+/** `@theme inline` keys that wire a Tailwind utility to a token. */
+export const isTailwindMapping = (name: string): boolean =>
+  /^--(?:color-|border-color-)/.test(name) || name === "--default-border-width";
+
 const rootNames = new Set(rootEntries.map((entry) => entry.name));
 
 const PAGE_TOKEN_MATCHERS: Array<{
@@ -144,7 +149,7 @@ const PAGE_TOKEN_MATCHERS: Array<{
   },
   // Color is the default home: every remaining runtime (:root/.dark) token
   // plus the Tailwind color-utility mappings (including disabled built-ins).
-  { page: "color", test: (n) => rootNames.has(n) || n.startsWith("--color-") },
+  { page: "color", test: (n) => rootNames.has(n) || isTailwindMapping(n) },
 ];
 
 /** Every distinct token name the parser extracted from globals.css. */
@@ -359,7 +364,9 @@ export function CollapsedSection({
       <summary className="flex cursor-pointer list-none items-start gap-2 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           aria-hidden
-          className="text-muted-foreground icon-base mt-1.5 shrink-0 transition-transform group-open:rotate-90"
+          size="base"
+          color="muted"
+          __rawClassName="mt-1.5 transition-transform group-open:rotate-90"
         />
         <div className="flex flex-1 items-baseline justify-between gap-4">
           <div>

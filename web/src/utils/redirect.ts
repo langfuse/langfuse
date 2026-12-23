@@ -123,6 +123,24 @@ export function stripBasePath(path: string): string {
     return cleaned || "/";
   }
 
-  const stripped = cleaned.slice(basePath.length) || "/";
-  return stripped.startsWith("/") ? stripped : `/${stripped}`;
+  // A remainder starting with "//" or "/\" would be protocol-relative.
+  const stripped = cleaned.slice(basePath.length).replace(/^[/\\]+/, "");
+  return `/${stripped}`;
+}
+
+/**
+ * Sign-in URL that returns the visitor to the current page.
+ * Omits `targetPath` when the only safe destination is "/".
+ */
+export function buildSignInRedirectUrl({
+  asPath,
+  pathname,
+}: {
+  asPath?: string;
+  pathname?: string;
+}): string {
+  const rawPath = asPath || pathname || "/";
+  const pathToStore = stripBasePath(getSafeRedirectPath(rawPath));
+  if (pathToStore === "/") return "/auth/sign-in";
+  return `/auth/sign-in?targetPath=${encodeURIComponent(pathToStore)}`;
 }

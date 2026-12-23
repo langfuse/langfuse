@@ -1,30 +1,28 @@
 //! Find media inside the strings selected by `structural_walk`.
 //!
-//! `ValidatedPayload::compact` calls `discover` with validated JSON bytes. The result
-//! is a `MediaManifest`: an edit plan containing source ranges and media metadata.
+//! `ValidatedPayload` calls `discover` after validation and a positive marker check.
+//! The result is a `MediaManifest`: source ranges and media metadata for compaction.
 //!
 //! ```text
 //! discover -> discover_inner
-//!   |-- may_contain_media_candidate        no markers -> empty edit plan
 //!   |-- structural_walk::scan              select quoted-string ranges
-//!   |-- for each Candidate:
-//!   |    |-- String/Text -> discover_string_token
-//!   |    |    |-- Jiter::next_str          decode the selected JSON string
-//!   |    |    `-- discover_string
-//!   |    |         |-- try_discover_embedded_document
-//!   |    |         |    validate_json -> discover_inner -> translate_nested_entries
-//!   |    |         `-- discover_data_uri_candidates
-//!   |    |              data_uri::find_data_uri_candidates -> register_candidate
+//!   |-- for each Candidate -> discover_candidate
+//!   |    |-- borrow plain text / Jiter::next_str for escapes
+//!   |    |-- String/Text -> discover_string
+//!   |    |    |-- try_discover_embedded_document
+//!   |    |    |    validate_json -> discover_inner -> translate_nested_entries
+//!   |    |    `-- discover_data_uri_candidates
+//!   |    |         data_uri::find_data_uri_candidates -> register_candidate
 //!   |    `-- Structured -> discover_structured
-//!   |         Jiter::next_str -> inspect provider body -> register_candidate
+//!   |         inspect provider body -> register_candidate
 //!   `-- sort entries + validate_edit_plan  return non-overlapping source ranges
 //! ```
 //!
-//! Media can appear inside JSON stored as a string. Decoding that string removes
-//! escapes, so offsets found in the inner document cannot be used to edit its
-//! parent. `translate_nested_entries` maps them back through each containing string;
+//! Media can appear inside JSON stored as a string. Decoding that string gives
+//! offsets in the decoded document, while edits target the parent source.
+//! `translate_nested_entries` maps each offset back through its containing string;
 //! see `MediaDiscovery::map_string_boundaries` for the two-cursor algorithm and example.
-//! After `MAX_EMBEDDED_JSON_DEPTH`, only Data URI text is inspected. `payload`
+//! At `MAX_EMBEDDED_JSON_DEPTH`, `discover_data_uri_candidates` scans text for Data URIs. `payload`
 //! applies the resulting edits and retains the text needed for upload/restoration.
 
 use std::collections::HashMap;
@@ -34,34 +32,43 @@ use std::sync::Arc;
 use base64::Engine;
 use jiter::Jiter;
 
-use super::data_uri::{find_data_uri_candidates, parse_data_uri};
+pub(super) use super::data_uri::{find_data_uri_candidates, parse_data_uri};
 use super::encoding::{hash_encoded_data, is_python_bytes_literal, is_valid_base64_syntax, BASE64};
 use super::payload::{
     validate_edit_plan, EarlyMediaError, MediaEncoding, MediaManifest, MediaManifestEntry,
     MediaMetadata, MediaPayloadKind, MediaSource,
 };
 use super::rules::{
-    is_media_reference, is_supported_content_type, may_be_serialized_json,
-    may_contain_media_candidate, may_contain_serialized_media, DATA_URI_PREFIX,
-    MIN_EARLY_MEDIA_BYTES,
+    contains_unicode_escape, find_data_uri_prefix, is_media_reference, is_supported_content_type,
+    may_be_serialized_json, may_contain_serialized_media, DATA_URI_PREFIX,
 };
+use super::structural_walk::Candidate;
 use super::WalkStats;
 
-// Count JSON documents parsed from strings, excluding the outer input, not object/array depth.
-// After two embedded documents, stop interpreting further strings as structured documents;
-// still extract directly recognizable Data URIs from their text.
-const MAX_EMBEDDED_JSON_DEPTH: usize = 2;
+// Count JSON documents parsed from strings; the outer input is depth zero. Object/array nesting
+// uses the separate structural-walk depth limit. At two embedded documents, scan text for Data URIs.
+pub(super) const MAX_EMBEDDED_JSON_DEPTH: usize = 2;
+pub(super) use super::rules::MIN_EARLY_MEDIA_BYTES;
 /// Content metadata shared by the outer document and JSON embedded in its strings.
 #[derive(Default)]
 struct ScanState {
     metadata: HashMap<String, Arc<MediaMetadata>>,
 }
 
-/// Discover media in an already-validated source using an explicit stack.
+/// Discover media in validated text whose media marker check already matched.
 pub(super) fn discover(input: &str) -> Result<MediaManifest, EarlyMediaError> {
+    discover_at_depth(input, 0, MIN_EARLY_MEDIA_BYTES)
+}
+
+pub(super) fn discover_at_depth(
+    input: &str,
+    embedded_depth: usize,
+    min_candidate_bytes: usize,
+) -> Result<MediaManifest, EarlyMediaError> {
     discover_inner(
         input,
-        0,
+        embedded_depth,
+        min_candidate_bytes,
         &mut ScanState::default(),
         &mut WalkStats::default(),
     )
@@ -73,7 +80,7 @@ pub(super) fn discover_measured(
 ) -> Result<(MediaManifest, usize, usize, usize), EarlyMediaError> {
     let mut state = ScanState::default();
     let mut stats = WalkStats::default();
-    let manifest = discover_inner(input, 0, &mut state, &mut stats)?;
+    let manifest = discover_inner(input, 0, MIN_EARLY_MEDIA_BYTES, &mut state, &mut stats)?;
     Ok((
         manifest,
         stats.bytes_walked,
@@ -85,41 +92,27 @@ pub(super) fn discover_measured(
 fn discover_inner(
     input: &str,
     embedded_depth: usize,
+    min_candidate_bytes: usize,
     state: &mut ScanState,
     stats: &mut WalkStats,
 ) -> Result<MediaManifest, EarlyMediaError> {
-    // Most payloads have no media markers. Avoid allocating the structural walk
-    // for those documents.
-    if !may_contain_media_candidate(input) {
-        stats.add_bytes(input.len());
-        return Ok(MediaManifest {
-            entries: Vec::new(),
-        });
-    }
-
-    let candidates = super::structural_walk::scan(input.as_bytes(), embedded_depth == 0, stats)?;
+    let candidates = super::structural_walk::scan(
+        input.as_bytes(),
+        embedded_depth == 0,
+        min_candidate_bytes,
+        stats,
+    )?;
     let mut entries = Vec::new();
     let mut discovery = MediaDiscovery {
-        input: input.as_bytes(),
+        input,
         state,
         stats,
         embedded_depth,
+        min_candidate_bytes,
         entries: &mut entries,
     };
     for candidate in candidates {
-        match candidate {
-            super::structural_walk::Candidate::String(token_range) => {
-                discovery.discover_string_token(token_range, true)?;
-            }
-            super::structural_walk::Candidate::Text(token_range) => {
-                discovery.discover_string_token(token_range, false)?;
-            }
-            super::structural_walk::Candidate::Structured {
-                token_range,
-                content_type,
-                kind,
-            } => discovery.discover_structured(token_range, &content_type, kind)?,
-        }
+        discovery.discover_candidate(candidate)?;
     }
 
     entries.sort_by_key(|entry| entry.edit_range.start);
@@ -129,29 +122,44 @@ fn discover_inner(
 
 /// One document's scan. Entry offsets refer to `input` until a parent maps them back.
 struct MediaDiscovery<'a, 'state, 'stats> {
-    input: &'a [u8],
+    input: &'a str,
     state: &'state mut ScanState,
     stats: &'stats mut WalkStats,
     embedded_depth: usize,
+    min_candidate_bytes: usize,
     entries: &'stats mut Vec<MediaManifestEntry>,
 }
 
 impl MediaDiscovery<'_, '_, '_> {
-    fn discover_string_token(
-        &mut self,
-        token_range: Range<usize>,
-        allow_embedded_json: bool,
-    ) -> Result<(), EarlyMediaError> {
-        let input = self.input;
-        let mut decoder = Jiter::new(&input[token_range.clone()]);
-        let Ok(value) = decoder.next_str() else {
-            // RawValue accepts unpaired escapes such as "\ud800" as JSON syntax,
-            // but Jiter cannot decode them into Rust's Unicode-scalar `str`.
-            // Keep the entire string inline, including any media in it; other
-            // string candidates are still processed.
-            return Ok(());
+    fn discover_candidate(&mut self, candidate: Candidate) -> Result<(), EarlyMediaError> {
+        let token_range = match &candidate {
+            Candidate::String(range) | Candidate::Text(range) => range,
+            Candidate::Structured { token_range, .. } => token_range,
         };
-        self.discover_string(value, token_range, allow_embedded_json)
+        let token = &self.input[token_range.clone()];
+        let mut decoder = Jiter::new(token.as_bytes());
+        // Plain text can be borrowed directly; strings containing escapes use Jiter's decoder.
+        let value = &token[1..token.len() - 1];
+        let value = if value.contains('\\') {
+            let Ok(value) = decoder.next_str() else {
+                // RawValue accepts a lone-surrogate escape such as "\ud800" as JSON syntax,
+                // while Jiter::next_str returns an error because Rust `str` requires Unicode
+                // scalar values. Keep this source string inline and continue with later candidates.
+                return Ok(());
+            };
+            value
+        } else {
+            value
+        };
+        match candidate {
+            Candidate::String(range) => self.discover_string(value, range, true),
+            Candidate::Text(range) => self.discover_string(value, range, false),
+            Candidate::Structured {
+                token_range,
+                content_type,
+                kind,
+            } => self.discover_structured(value, token_range, &content_type, kind),
+        }
     }
 
     fn discover_string(
@@ -180,15 +188,21 @@ impl MediaDiscovery<'_, '_, '_> {
         if !(allow_embedded_json
             && may_be_serialized_json(value)
             && self.embedded_depth < MAX_EMBEDDED_JSON_DEPTH
-            && (value.contains(DATA_URI_PREFIX)
-                || value.contains("\\u")
+            && (find_data_uri_prefix(value).is_some()
+                || contains_unicode_escape(value)
                 || may_contain_serialized_media(value))
             && super::json::validate_json(value).is_ok())
         {
             return Ok(false);
         }
 
-        let mut nested = discover_inner(value, self.embedded_depth + 1, self.state, self.stats)?;
+        let mut nested = discover_inner(
+            value,
+            self.embedded_depth + 1,
+            self.min_candidate_bytes,
+            self.state,
+            self.stats,
+        )?;
         self.translate_nested_entries(value, token_range, &mut nested.entries)?;
         self.entries.extend(nested.entries);
         Ok(true)
@@ -204,7 +218,7 @@ impl MediaDiscovery<'_, '_, '_> {
             || (self.embedded_depth >= MAX_EMBEDDED_JSON_DEPTH && may_be_serialized_json(value));
         let candidates = find_data_uri_candidates(value)
             .into_iter()
-            .filter(|(range, _)| value[range.clone()].len() >= MIN_EARLY_MEDIA_BYTES)
+            .filter(|(range, _)| value[range.clone()].len() >= self.min_candidate_bytes)
             .collect::<Vec<_>>();
         if candidates.is_empty() {
             return Ok(());
@@ -217,7 +231,7 @@ impl MediaDiscovery<'_, '_, '_> {
         let mapped = self.map_string_boundaries(token_range, value, &boundaries)?;
         for (index, (range, content_type)) in candidates.into_iter().enumerate() {
             let source_range = mapped[index * 2]..mapped[index * 2 + 1];
-            // Beyond the document/depth limit we have not parsed all string layers.
+            // The document/depth limit leaves some string layers unparsed.
             // In `data:image/png;name=\u00e9;base64,...`, the \u00e9 might be
             // an inner JSON escape or literal text. Restoring it at the wrong layer
             // changes the spelling or value. Keep escaped candidates inline here.
@@ -225,7 +239,7 @@ impl MediaDiscovery<'_, '_, '_> {
                 && self
                     .input
                     .get(source_range.clone())
-                    .is_some_and(|source| source.contains(&b'\\'))
+                    .is_some_and(|source| source.contains('\\'))
             {
                 continue;
             }
@@ -243,15 +257,11 @@ impl MediaDiscovery<'_, '_, '_> {
 
     fn discover_structured(
         &mut self,
+        content: &str,
         token_range: Range<usize>,
         content_type: &str,
         kind: MediaPayloadKind,
     ) -> Result<(), EarlyMediaError> {
-        let input = self.input;
-        let mut decoder = Jiter::new(&input[token_range.clone()]);
-        let Ok(content) = decoder.next_str() else {
-            return Ok(());
-        };
         if content.starts_with(DATA_URI_PREFIX) {
             let Some(candidate) = parse_data_uri(content, 0) else {
                 return Ok(());
@@ -313,7 +323,7 @@ impl MediaDiscovery<'_, '_, '_> {
         for (index, entry) in entries.iter_mut().enumerate() {
             let parent_range = mapped[index * 2]..mapped[index * 2 + 1];
             if self.embedded_depth > 0
-                && decoded_document.as_bytes().get(entry.edit_range.clone())
+                && decoded_document.get(entry.edit_range.clone())
                     != self.input.get(parent_range.clone())
             {
                 entry.json_decode_layers = entry.original_json_depth;
@@ -332,13 +342,13 @@ impl MediaDiscovery<'_, '_, '_> {
         encoding: MediaEncoding,
         source_range: Range<usize>,
     ) -> Result<(), EarlyMediaError> {
-        if encoded_data.len() < MIN_EARLY_MEDIA_BYTES {
+        if encoded_data.len() < self.min_candidate_bytes {
             return Ok(());
         }
         let same_source_spelling = self
             .input
             .get(source_range.clone())
-            .is_some_and(|bytes| bytes == encoded_data);
+            .is_some_and(|text| text.as_bytes() == encoded_data);
         let Some((reference, sha256_hash)) =
             media_identity_from_encoded(encoded_data, content_type, source, encoding)
         else {
@@ -374,10 +384,10 @@ impl MediaDiscovery<'_, '_, '_> {
     /// Unescaped bytes advance both cursors equally. An escape advances the source
     /// by 2 bytes (`\/`), 6 (`\u0061`), or 12 (a surrogate pair); the decoded cursor
     /// advances by the corresponding character's UTF-8 length. Jiter has already
-    /// decoded/validated the character; this function only counts its source width.
+    /// decoded/validated the character; this function pairs its decoded width with source width.
     ///
-    /// `memchr` skips a run without backslashes in one step. We save positions only
-    /// at the supplied starts/ends of media, rather than allocate a map per byte.
+    /// `memchr` finds the next backslash so both cursors can advance across intervening bytes.
+    /// The method records positions at the requested media boundaries.
     ///
     /// With the opening quote at input byte 0:
     /// ```text
@@ -395,8 +405,8 @@ impl MediaDiscovery<'_, '_, '_> {
         let invalid = |offset, message| EarlyMediaError::InvalidJson { offset, message };
         let content_start = token_range.start + 1;
         let content_end = token_range.end - 1;
-        let raw_content = self
-            .input
+        let input = self.input.as_bytes();
+        let raw_content = input
             .get(content_start..content_end)
             .ok_or_else(|| invalid(token_range.start, "invalid JSON string range"))?;
         let mut boundaries = Vec::with_capacity(decoded_offsets.len());
@@ -417,8 +427,8 @@ impl MediaDiscovery<'_, '_, '_> {
                 if raw_cursor >= content_end {
                     return Err(invalid(raw_cursor, "invalid string boundary"));
                 }
-                if self.input[raw_cursor] == b'\\' {
-                    if self.input.get(raw_cursor + 1) == Some(&b'u') {
+                if input[raw_cursor] == b'\\' {
+                    if input.get(raw_cursor + 1) == Some(&b'u') {
                         let character = decoded
                             .get(decoded_cursor..)
                             .and_then(|text| text.chars().next())
@@ -433,7 +443,7 @@ impl MediaDiscovery<'_, '_, '_> {
                     }
                 } else {
                     let run_end = *plain_run_end.get_or_insert_with(|| {
-                        memchr::memchr(b'\\', &self.input[raw_cursor..content_end])
+                        memchr::memchr(b'\\', &input[raw_cursor..content_end])
                             .map_or(content_end, |length| raw_cursor + length)
                     });
                     let amount = (target - decoded_cursor).min(run_end - raw_cursor);

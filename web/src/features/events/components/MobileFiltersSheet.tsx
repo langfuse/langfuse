@@ -2,9 +2,9 @@
 "use client";
 
 import { type ReactNode } from "react";
-import { SlidersHorizontal, X } from "lucide-react";
+import { SlidersHorizontal, X } from "@langfuse/icons";
 
-import { Badge } from "@/src/components/ui/badge";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
 import {
   Sheet,
@@ -14,7 +14,7 @@ import {
   SheetTrigger,
 } from "@/src/components/ui/sheet";
 import { useDataTableControls } from "@/src/components/table/data-table-controls";
-import { numberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 interface MobileFiltersSheetProps {
   /** Count shown on the trigger badge — active facet columns (+ free-text
@@ -86,13 +86,13 @@ export function MobileFiltersSheet({
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="outline" size="sm" className="h-8 shrink-0 gap-2">
-          <SlidersHorizontal className="icon-base text-icon-foreground" />
+        <Button variant="outline" size="sm" className="h-7 shrink-0 gap-2">
+          <SlidersHorizontal size="base" color="default" />
           <span>Filters</span>
           {activeCount > 0 && (
-            <Badge variant="secondary" className="ml-0.5 h-5 px-1.5 text-xs">
-              {activeCount}
-            </Badge>
+            <span className="ml-0.5">
+              <Badge color="filled" size="md" text={String(activeCount)} />
+            </span>
           )}
         </Button>
       </SheetTrigger>
@@ -121,9 +121,9 @@ export function MobileFiltersSheet({
                 variant="ghost"
                 size="icon"
                 aria-label="Close filters"
-                className="h-8 w-8 shrink-0"
+                className="h-7 w-7 shrink-0"
               >
-                <X className="icon-base text-icon-foreground" />
+                <X size="base" color="default" />
               </Button>
             </SheetClose>
           </div>
@@ -153,7 +153,7 @@ export function MobileFiltersSheet({
           <SheetClose asChild>
             <Button className="flex-1">
               {resultCount != null
-                ? `Show ${numberFormatter(resultCount, 0)} results`
+                ? `Show ${formatNumber(resultCount, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} results`
                 : "Show results"}
             </Button>
           </SheetClose>

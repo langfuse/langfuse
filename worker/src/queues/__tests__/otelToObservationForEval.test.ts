@@ -1100,6 +1100,12 @@ describe("OTEL to ObservationForEval Schema Validation", () => {
                     value: { stringValue: '{"expected": "result"}' },
                   },
                   {
+                    key: "langfuse.experiment.item.metadata",
+                    value: {
+                      stringValue: '{"cohort": null, "split": "train"}',
+                    },
+                  },
+                  {
                     key: "langfuse.observation.input",
                     value: { stringValue: '{"test": "input"}' },
                   },
@@ -1134,6 +1140,11 @@ describe("OTEL to ObservationForEval Schema Validation", () => {
       expect(obs.experiment_item_expected_output).toBe(
         '{"expected": "result"}',
       );
+      // A null value is handed over as the empty string ClickHouse stores.
+      expect(obs.experiment_item_metadata).toEqual({
+        cohort: "",
+        split: "train",
+      });
     });
   });
 
@@ -1870,6 +1881,16 @@ describe("OTEL to ObservationForEval Schema Validation", () => {
         cost: { stringValue: "not json" },
         expectedUsage: { input: 100, output: 200 },
         expectedCost: {},
+      },
+      {
+        name: "non-numeric cost entries",
+        usage: null,
+        cost: {
+          stringValue:
+            '{"total":0.01,"input":"0.004","output":-0.002,"currency":"USD"}',
+        },
+        expectedUsage: {},
+        expectedCost: { total: 0.01, input: 0.004, output: -0.002 },
       },
     ])(
       "should handle $name without data corruption",

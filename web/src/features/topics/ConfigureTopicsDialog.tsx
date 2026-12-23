@@ -1,58 +1,35 @@
-import { useId, useMemo, useState } from "react";
-import { AlertTriangle, ExternalLinkIcon } from "lucide-react";
-import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import DocPopup from "@/src/components/layouts/doc-popup";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { Switch } from "@/src/components/design-system/Switch/Switch";
-import { Button as LegacyButton } from "@/src/components/ui/button";
-import { PopoverTrigger } from "@/src/components/ui/popover";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
-import { ObservationFilterBuilder } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/components/ObservationFilterBuilder/ObservationFilterBuilder";
-import { FilterModeToggle } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/components/FilterModeToggle";
-import { RULE_FIELD_REGISTRY } from "@/src/features/evals/v2/constants/ruleSearchRegistry";
-import {
-  EventsSearchBarRow,
-  toObservedOptions,
-  useEventsSearchBar,
-} from "@/src/features/search-bar";
-import { SectionHeader } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SectionHeader/SectionHeader";
-import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { useId, useState, type ReactNode } from "react";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { Stepper } from "@/src/features/evals/v2/components/Stepper/Stepper";
-import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { Switch } from "@/src/components/design-system/Switch/Switch";
+import { PopoverTrigger } from "@/src/components/ui/popover";
 import {
   JudgeModelPicker,
   JudgeModelPickerTrigger,
 } from "@/src/features/evals/v2/components/Evaluators/JudgeModelPicker/JudgeModelPicker";
 import { type JudgeModel } from "@/src/features/evals/v2/judgeModel";
-import { format } from "date-fns";
 import {
-  eventsEvalFilterColumns,
-  experimentEvalFilterColsWithOptions,
-  observationEvalFilterColsWithOptions,
-  type FilterState,
-  type TimeFilter,
-  type TracingSearchType,
-} from "@langfuse/shared";
-import { useEventsFilterOptions } from "@/src/features/events/hooks/useEventsFilterOptions";
-import { api, sendAsPostOption } from "@/src/utils/api";
-import { relativeTopicTimeRange } from "./time-range";
+  TOPICS_MAX_EMBEDDING_DIMENSIONS,
+  TOPICS_MIN_EMBEDDING_DIMENSIONS,
+} from "@langfuse/shared/topics";
+import { samplingLabel } from "./topic-maps";
 
-type FacetDraft = {
+type TopicsProcessingRule = {
   id: string;
   name: string;
-  description?: string;
-  question: string;
-  builtIn: boolean;
   enabled: boolean;
+  sampling: number;
+  facetCount: number;
 };
 
-const MAX_ENABLED_FACETS = 5;
-const ADD_FACET_TAB = "add-facet";
+/** The stored master switch and maps; the dialog drafts changes until Save. */
+type TopicsProcessingControl = {
+  enabled: boolean;
+  rules: TopicsProcessingRule[];
+};
 
 export type TopicSlotCheck = {
   status: "idle" | "testing" | "ok" | "error";
@@ -64,20 +41,25 @@ export type ConfigureTopicsSaveDraft = {
   embedding: JudgeModel | null;
   embeddingDimensions: string;
   clustering: JudgeModel | null;
-  facets: FacetDraft[];
-  filters: FilterState;
   idleSeconds: string;
+  /** The drafted master switch and only the maps whose switch changed. */
+  processing?: {
+    enabled: boolean;
+    ruleChanges: Array<{ id: string; enabled: boolean }>;
+  };
 };
 
-export type ConfigureTopicsDraft = {
+type ConfigureTopicsDraft = {
   summary: JudgeModel | null;
   embedding: JudgeModel | null;
   embeddingDimensions: string;
   clustering: JudgeModel | null;
-  facets: FacetDraft[];
-  filters: FilterState;
   idleSeconds: string;
-  embeddingLocked: boolean;
+  /**
+   * Summaries were embedded with the saved embedding model and dimensions, so
+   * the server rejects any other.
+   */
+  hasEmbeddings: boolean;
   /**
    * Automatic processing of new traces is on, so Save tests every model.
    * Otherwise Save tests only the models that changed.
@@ -103,9 +85,8 @@ type ConfigureTopicsDialogProps = {
   canWrite?: boolean;
   saving?: boolean;
   saveError?: string | null;
-  projectId?: string;
-  /** Storybook keeps the sample filter. The project page chooses traces when a run starts. */
-  sampleScope?: boolean;
+  /** Shown once Topics is saved, also while the project has no map. */
+  processingControl?: TopicsProcessingControl;
 } & (
   | { notice: "none" }
   | {
@@ -124,7 +105,6 @@ const SLOT_COPY = {
   },
   embedding: {
     label: "Embeddings",
-    lockedHint: "Locked after the first summaries are embedded.",
     recommendation:
       "Choose an embedding model your connection offers, such as text-embedding-3-small.",
   },
@@ -144,13 +124,12 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
     onConfigureProviders,
     onSave,
     onSlotCommit,
-    projectId,
     providerGroups,
     embeddingProviderGroups = providerGroups,
-    sampleScope = true,
     saveError = null,
     saving = false,
     slotChecks,
+    processingControl,
   } = props;
   const paused =
     props.notice === "paused"
@@ -165,12 +144,28 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
   const [embedding, setEmbedding] = useState(draft.embedding);
   const [dimensions, setDimensions] = useState(draft.embeddingDimensions);
   const [clustering, setClustering] = useState(draft.clustering);
-  const [facets, setFacets] = useState(draft.facets);
-  const [browsing, setBrowsing] = useState(facets[0]?.id ?? ADD_FACET_TAB);
   const [idleSeconds, setIdleSeconds] = useState(draft.idleSeconds);
-  const [filters, setFilters] = useState(draft.filters);
+  // Only the switches the user flipped; untouched controls follow live data.
+  const [processingOverride, setProcessingOverride] = useState<boolean | null>(
+    null,
+  );
+  const processingEnabled =
+    processingOverride ??
+    processingControl?.enabled ??
+    draft.automaticProcessing;
+  const [ruleEnabled, setRuleEnabled] = useState<Record<string, boolean>>({});
+  const draftRules = (processingControl?.rules ?? []).map((rule) => ({
+    ...rule,
+    enabled: ruleEnabled[rule.id] ?? rule.enabled,
+  }));
+  const activeRules = draftRules.filter((rule) => rule.enabled);
+  // Pausing or resuming live maps asks first.
+  const confirmProcessing =
+    processingControl !== undefined &&
+    processingEnabled !== processingControl.enabled &&
+    activeRules.length > 0;
+  const confirmCopy = processingConfirmCopy(!processingEnabled, activeRules);
   const modelsReady = Boolean(summary && embedding && clustering);
-  const enabledFacets = facets.filter((facet) => facet.enabled);
   const testsReady =
     !slotChecks ||
     (["summary", "embedding", "clustering"] as const).every(
@@ -187,13 +182,19 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
           (slot === "embedding" && dimensions !== draft.embeddingDimensions)),
     )
     .every((slot) => !slotChecks || slotChecks[slot]?.status === "ok");
+  // The lock covers the model and dimensions, not the connection, so the same
+  // model can still move to another connection.
+  const lockedEmbedding = draft.hasEmbeddings ? draft.embedding : null;
+  const leavesLockedEmbedding =
+    lockedEmbedding !== null &&
+    embedding !== null &&
+    (embedding.model !== lockedEmbedding.model ||
+      Number(dimensions) !== Number(draft.embeddingDimensions));
   const canSave =
     canWrite &&
     !saving &&
-    enabledFacets.length > 0 &&
-    (draft.automaticProcessing ? modelsPass : changedSlotsPass);
-  const browsed = facets.find((facet) => facet.id === browsing) ?? null;
-  const atFacetCap = enabledFacets.length >= MAX_ENABLED_FACETS;
+    !leavesLockedEmbedding &&
+    (processingEnabled ? modelsPass : changedSlotsPass);
   const commitSlot = (
     slot: "summary" | "embedding" | "clustering",
     model: JudgeModel,
@@ -201,26 +202,33 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
   ) => {
     onSlotCommit?.(slot, model, nextDimensions);
   };
-  const setFacetEnabled = (id: string, enabled: boolean) => {
-    setFacets((current) => {
-      const enabledCount = current.filter((facet) => facet.enabled).length;
-      const target = current.find((facet) => facet.id === id);
-      if (
-        enabled &&
-        target &&
-        !target.enabled &&
-        enabledCount >= MAX_ENABLED_FACETS
-      )
-        return current;
-      return current.map((facet) =>
-        facet.id === id ? { ...facet, enabled } : facet,
-      );
-    });
-  };
-
+  const submit = () =>
+    Promise.resolve(
+      onSave({
+        summary,
+        embedding,
+        embeddingDimensions: dimensions,
+        clustering,
+        idleSeconds,
+        ...(processingControl
+          ? {
+              processing: {
+                enabled: processingEnabled,
+                ruleChanges: processingControl.rules
+                  .filter(
+                    (rule) =>
+                      ruleEnabled[rule.id] !== undefined &&
+                      ruleEnabled[rule.id] !== rule.enabled,
+                  )
+                  .map((rule) => ({ id: rule.id, enabled: !rule.enabled })),
+              },
+            }
+          : {}),
+      }),
+    ).then(closeDialog);
   return (
     <Dialog
-      title="Configure Topics"
+      title="Settings"
       size="lg"
       actions={[
         {
@@ -232,156 +240,148 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
         },
       ]}
     >
-      <form
-        id={formId}
-        className="flex min-h-0 flex-1 flex-col"
-        onSubmit={(event) => {
-          event.preventDefault();
-          Promise.resolve(
-            onSave({
-              summary,
-              embedding,
-              embeddingDimensions: dimensions,
-              clustering,
-              facets,
-              filters,
-              idleSeconds,
-            }),
-          )
-            .then(closeDialog)
-            .catch(() => undefined);
-        }}
+      <ConfirmationDialogController
+        title={confirmCopy.title}
+        text={confirmCopy.text}
+        confirmLabel={confirmCopy.confirmLabel}
+        variant={confirmCopy.variant}
+        noCapture
+        loading={saving}
+        error={saveError ?? undefined}
+        onConfirm={submit}
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
-          <p className="text-muted-foreground text-sm">
-            Models, what to look for, and which traces to run.
-          </p>
-          {paused ? (
-            <PausedNotice
-              shortLabel={paused.shortLabel}
-              pausedAgo={paused.pausedAgo}
-              message={paused.message}
-              onConfigureProviders={onConfigureProviders}
-            />
-          ) : null}
-          <Stepper
-            number={1}
-            title="Models"
-            description="The connections and models used for summaries, embeddings, and clustering."
-            compactBottomSpacing
+        {({ openDialog: openConfirm }) => (
+          <form
+            id={formId}
+            className="flex min-h-0 flex-1 flex-col"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (confirmProcessing) openConfirm();
+              else submit().catch(() => undefined);
+            }}
           >
-            <ModelSlot
-              name="summary"
-              model={summary}
-              locked={false}
-              disabled={!canWrite}
-              check={slotChecks?.summary}
-              connectionMissing={paused !== null}
-              providerGroups={providerGroups}
-              onConfigureProviders={onConfigureProviders}
-              onSelect={(model) => {
-                setSummary(model);
-                commitSlot("summary", model);
-              }}
-            />
-            <ModelSlot
-              name="embedding"
-              model={embedding}
-              locked={draft.embeddingLocked}
-              disabled={!canWrite}
-              check={slotChecks?.embedding}
-              dimensions={dimensions}
-              onDimensionsChange={(value) => {
-                setDimensions(value);
-                if (embedding) commitSlot("embedding", embedding, value);
-              }}
-              providerGroups={embeddingProviderGroups}
-              onConfigureProviders={onConfigureProviders}
-              onSelect={(model) => {
-                setEmbedding(model);
-                commitSlot("embedding", model);
-              }}
-            />
-            <ModelSlot
-              name="clustering"
-              model={clustering}
-              locked={false}
-              disabled={!canWrite}
-              check={slotChecks?.clustering}
-              providerGroups={providerGroups}
-              onConfigureProviders={onConfigureProviders}
-              onSelect={(model) => {
-                setClustering(model);
-                commitSlot("clustering", model);
-              }}
-            />
-          </Stepper>
-          <Stepper
-            number={2}
-            title="Facets"
-            description={
-              <>
-                Choose which questions you want answered. Five can be on.
-                <DocPopup description="A facet is one question Topics answers for every trace, such as what the user asked for, how the run ended, or which issues came up. Answers to the same facet are clustered into topics." />
-              </>
-            }
-            compactBottomSpacing
-          >
-            <FacetPicker
-              facets={facets}
-              browsing={browsing}
-              browsed={browsed}
-              atCap={atFacetCap}
-              canWrite={canWrite}
-              onBrowse={setBrowsing}
-              onEnabledChange={setFacetEnabled}
-            />
-          </Stepper>
-          <Stepper
-            number={3}
-            title="Run settings"
-            description="Choose which traces to include and set the idle time."
-            compactBottomSpacing
-          >
-            <div className="flex items-center gap-2">
-              <div className="w-24">
-                <Input
-                  aria-label="Seconds to wait after the last observation"
-                  type="number"
-                  inputMode="numeric"
-                  min={60}
-                  value={idleSeconds}
-                  onChange={(event) => setIdleSeconds(event.target.value)}
+            <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4">
+              <Banner variant="info">
+                Applies to every map in this project. Questions and filters live
+                in Edit map.
+              </Banner>
+              {processingControl ? (
+                <TopicsProcessingSection
+                  enabled={processingEnabled}
+                  rules={draftRules}
+                  canWrite={canWrite}
+                  modelsReady={modelsReady}
+                  onEnabledChange={(enabled) =>
+                    setProcessingOverride(
+                      enabled === processingControl.enabled ? null : enabled,
+                    )
+                  }
+                  onRuleEnabledChange={(id, enabled) =>
+                    setRuleEnabled((current) => ({ ...current, [id]: enabled }))
+                  }
                 />
-              </div>
-              <p className="text-muted-foreground text-sm">
-                seconds to wait after the last observation before considering
-                the trace done and summarizing it.
-              </p>
+              ) : null}
+              {paused ? (
+                <PausedNotice
+                  shortLabel={paused.shortLabel}
+                  pausedAgo={paused.pausedAgo}
+                  message={paused.message}
+                  onConfigureProviders={onConfigureProviders}
+                />
+              ) : null}
+              <SettingsSection
+                title="Models"
+                description="The connections and models used for summaries, embeddings, and clustering."
+              >
+                <ModelSlot
+                  name="summary"
+                  model={summary}
+                  disabled={!canWrite}
+                  check={slotChecks?.summary}
+                  connectionMissing={paused !== null}
+                  providerGroups={providerGroups}
+                  onConfigureProviders={onConfigureProviders}
+                  onSelect={(model) => {
+                    setSummary(model);
+                    commitSlot("summary", model);
+                  }}
+                />
+                <ModelSlot
+                  name="embedding"
+                  model={embedding}
+                  disabled={!canWrite}
+                  check={slotChecks?.embedding}
+                  dimensions={dimensions}
+                  onDimensionsChange={(value) => {
+                    setDimensions(value);
+                    if (embedding) commitSlot("embedding", embedding, value);
+                  }}
+                  providerGroups={embeddingProviderGroups}
+                  onConfigureProviders={onConfigureProviders}
+                  onSelect={(model) => {
+                    setEmbedding(model);
+                    commitSlot("embedding", model);
+                  }}
+                >
+                  {lockedEmbedding && leavesLockedEmbedding ? (
+                    <EmbeddingLockedWarning
+                      model={lockedEmbedding.model}
+                      dimensions={draft.embeddingDimensions}
+                    />
+                  ) : null}
+                </ModelSlot>
+                <ModelSlot
+                  name="clustering"
+                  model={clustering}
+                  disabled={!canWrite}
+                  check={slotChecks?.clustering}
+                  providerGroups={providerGroups}
+                  onConfigureProviders={onConfigureProviders}
+                  onSelect={(model) => {
+                    setClustering(model);
+                    commitSlot("clustering", model);
+                  }}
+                />
+              </SettingsSection>
+              <SettingsSection
+                title="Trace readiness"
+                description="Set when a trace is ready to be summarized across the project."
+              >
+                <div className="flex items-center gap-2">
+                  <div className="w-24 shrink-0">
+                    <Input
+                      aria-label="Seconds to wait after the last observation"
+                      type="number"
+                      inputMode="numeric"
+                      min={60}
+                      max={3600}
+                      value={idleSeconds}
+                      onChange={(event) => setIdleSeconds(event.target.value)}
+                    />
+                  </div>
+                  <p className="text-muted-foreground text-sm">
+                    seconds to wait after the last observation before
+                    considering the trace done and summarizing it.
+                  </p>
+                </div>
+              </SettingsSection>
             </div>
-            {sampleScope ? (
-              <RuleScope
-                projectId={projectId}
-                filters={filters}
-                onFiltersChange={setFilters}
-              />
+            {saveError ? (
+              <p className="text-destructive px-4 pb-2 text-sm">{saveError}</p>
             ) : null}
-          </Stepper>
-        </div>
-        {saveError ? (
-          <p className="text-destructive px-4 pb-2 text-sm">{saveError}</p>
-        ) : null}
-      </form>
+          </form>
+        )}
+      </ConfirmationDialogController>
     </Dialog>
   );
 }
 
 function ModelSlot({
   check,
+  children,
   connectionMissing = false,
   dimensions,
   disabled = false,
-  locked,
   model,
   name,
   onConfigureProviders,
@@ -390,10 +390,11 @@ function ModelSlot({
   providerGroups,
 }: {
   check?: TopicSlotCheck;
+  /** Shown under the fields, as wide as them. */
+  children?: ReactNode;
   connectionMissing?: boolean;
   dimensions?: string;
   disabled?: boolean;
-  locked: boolean;
   model: JudgeModel | null;
   name: keyof typeof SLOT_COPY;
   onConfigureProviders: () => void;
@@ -403,68 +404,57 @@ function ModelSlot({
 }) {
   const [open, setOpen] = useState(false);
   const copy = SLOT_COPY[name];
-  const inactive = locked || disabled;
-  const controls = (
-    <>
-      <div
-        className={`min-w-0 flex-1 [&_button]:w-full ${inactive ? "[&_button]:pointer-events-none" : ""}`}
-      >
-        <JudgeModelPicker
-          purpose="decision"
-          open={open && !inactive}
-          onOpenChange={setOpen}
-          providerGroups={providerGroups}
-          selectedModel={model}
-          onSelect={onSelect}
-          onConfigureProviders={onConfigureProviders}
-        >
-          <PopoverTrigger asChild>
-            <JudgeModelPickerTrigger
-              mode={model ? "custom" : "default"}
-              selectedModel={model}
-              disabled={inactive}
-              modelAvailability={connectionMissing ? "missing" : "available"}
-            />
-          </PopoverTrigger>
-        </JudgeModelPicker>
+  const dimensionsInput =
+    dimensions !== undefined ? (
+      <div className={`w-20 shrink-0 ${disabled ? "pointer-events-none" : ""}`}>
+        <Input
+          aria-label="Embedding dimensions"
+          type="number"
+          inputMode="numeric"
+          min={TOPICS_MIN_EMBEDDING_DIMENSIONS}
+          max={TOPICS_MAX_EMBEDDING_DIMENSIONS}
+          value={dimensions}
+          disabled={disabled}
+          onChange={(event) => onDimensionsChange?.(event.target.value)}
+        />
       </div>
-      {dimensions !== undefined ? (
-        <div
-          className={`w-20 shrink-0 ${inactive ? "pointer-events-none" : ""}`}
-        >
-          <Input
-            aria-label="Embedding dimensions"
-            type="number"
-            inputMode="numeric"
-            value={dimensions}
-            disabled={inactive}
-            onChange={(event) => onDimensionsChange?.(event.target.value)}
-          />
-        </div>
-      ) : null}
-    </>
-  );
-  const fields = (
-    <div className="flex min-w-0 flex-1 items-center gap-2">{controls}</div>
-  );
+    ) : null;
 
   return (
-    <div className="flex items-start gap-2">
-      <p className="flex h-8 w-36 shrink-0 items-center text-sm font-bold">
+    <div className="flex flex-col items-start gap-2 sm:flex-row">
+      <p className="flex shrink-0 items-center text-sm font-bold sm:h-7 sm:w-36">
         {copy.label}
       </p>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        {locked ? (
-          <Tooltip>
-            <TooltipTrigger asChild>{fields}</TooltipTrigger>
-            <TooltipContent side="bottom">
-              {"lockedHint" in copy ? copy.lockedHint : null}
-            </TooltipContent>
-          </Tooltip>
-        ) : (
-          fields
-        )}
+      <div className="flex w-full min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div
+            className={`min-w-0 flex-1 [&_button]:w-full ${disabled ? "[&_button]:pointer-events-none" : ""}`}
+          >
+            <JudgeModelPicker
+              purpose="decision"
+              open={open && !disabled}
+              onOpenChange={setOpen}
+              providerGroups={providerGroups}
+              selectedModel={model}
+              onSelect={onSelect}
+              onConfigureProviders={onConfigureProviders}
+            >
+              <PopoverTrigger asChild>
+                <JudgeModelPickerTrigger
+                  mode={model ? "custom" : "default"}
+                  selectedModel={model}
+                  disabled={disabled}
+                  modelAvailability={
+                    connectionMissing ? "missing" : "available"
+                  }
+                />
+              </PopoverTrigger>
+            </JudgeModelPicker>
+          </div>
+          {dimensionsInput}
+        </div>
         <SlotStatus check={check} recommendation={copy.recommendation} />
+        {children}
       </div>
     </div>
   );
@@ -485,526 +475,22 @@ function SlotStatus({
   return <p className="text-muted-foreground text-xs">{recommendation}</p>;
 }
 
-function FacetPicker({
-  atCap,
-  browsed,
-  browsing,
-  canWrite,
-  facets,
-  onBrowse,
-  onEnabledChange,
+function EmbeddingLockedWarning({
+  dimensions,
+  model,
 }: {
-  atCap: boolean;
-  browsed: FacetDraft | null;
-  browsing: string;
-  canWrite: boolean;
-  facets: FacetDraft[];
-  onBrowse: (id: string) => void;
-  onEnabledChange: (id: string, enabled: boolean) => void;
-}) {
-  const enabledCount = facets.filter((facet) => facet.enabled).length;
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="-m-1 max-w-full overflow-x-auto p-1">
-        <Tabs value={browsing} onValueChange={onBrowse}>
-          <Tabs.List
-            aria-label="Facets"
-            variant="inset"
-            size="sm"
-            layout="packed"
-          >
-            {facets.map((facet) => (
-              <Tabs.Trigger key={facet.id} value={facet.id} title={facet.name}>
-                <span
-                  className={`size-1.5 shrink-0 rounded-full ${facet.enabled ? "bg-dark-green" : "bg-border"}`}
-                />
-                <span className="truncate" title={facet.name}>
-                  {facet.name}
-                </span>
-              </Tabs.Trigger>
-            ))}
-            <Tabs.Trigger value={ADD_FACET_TAB} label="Add my own" />
-          </Tabs.List>
-        </Tabs>
-      </div>
-      {browsed ? (
-        <div className="flex flex-col gap-2">
-          {browsed.description && (
-            <p className="text-muted-foreground text-sm break-words">
-              {browsed.description}
-            </p>
-          )}
-          <div className="bg-muted/50 max-h-48 overflow-y-auto rounded-md border px-3 py-2 text-sm leading-5 break-words whitespace-pre-wrap">
-            {browsed.question}
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <Switch
-              checked={browsed.enabled}
-              disabled={!canWrite || (atCap && !browsed.enabled)}
-              aria-label={`Enable ${browsed.name}`}
-              onCheckedChange={(checked) =>
-                onEnabledChange(browsed.id, checked)
-              }
-            />
-            {browsed.enabled ? "On" : "Off"}
-            {browsed.builtIn ? (
-              <span className="text-muted-foreground text-xs">Built-in</span>
-            ) : null}
-          </label>
-          {atCap && !browsed.enabled ? (
-            <p className="text-muted-foreground text-xs">
-              Five facets can be on. Turn one off to enable another.
-            </p>
-          ) : (
-            <p className="text-muted-foreground text-xs">
-              {enabledCount} of {MAX_ENABLED_FACETS} on
-            </p>
-          )}
-        </div>
-      ) : (
-        <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
-          <Badge text="Coming soon" color="blue" size="sm" />
-          Custom facets with your own questions. This setup uses the built-in
-          facets for now.
-        </p>
-      )}
-    </div>
-  );
-}
-
-const SAMPLE_TRACES_IN_SCOPE = [
-  {
-    start: "2026-10-08 15:58:44",
-    type: "GENERATION",
-    name: "billing-question",
-    input: '{"role":"user","content":"My subscription invoice..."}',
-  },
-  {
-    start: "2026-10-08 15:58:43",
-    type: "GENERATION",
-    name: "weather-question",
-    input: '{"role":"user","content":"I\'m visiting Lisbon this..."}',
-  },
-  {
-    start: "2026-10-08 15:54:02",
-    type: "SPAN",
-    name: "weather-question",
-    input: '{"role":"user","content":"What is the weather in..."}',
-  },
-];
-
-const topicsFilterRegistry = {
-  ...RULE_FIELD_REGISTRY,
-  aiFilterPrompt: true,
-  fields: RULE_FIELD_REGISTRY.fields.filter(
-    (field) => field.id !== "isRootObservation",
-  ),
-  columns: RULE_FIELD_REGISTRY.columns.filter(
-    (column) => column.id !== "isRootObservation",
-  ),
-};
-
-const queryOnlyColumnIds = topicsFilterRegistry.fields
-  .filter((field) => field.directFilter === false)
-  .map((field) => field.filterColumn ?? field.id);
-
-const BUILDER_OPTION_COLUMNS = [
-  "environment",
-  "name",
-  "traceTags",
-  "traceName",
-  "calledToolNames",
-] as const;
-
-function authoredTraceFilters(filters: FilterState): FilterState {
-  return filters.flatMap((filter) => {
-    if (filter.column === "isRootObservation") return [];
-    if (filter.column === "tags")
-      return [{ ...filter, column: "traceTags" as const }];
-    return [filter];
-  });
-}
-
-function matchCountLabel(count: number | null) {
-  if (count === null) return null;
-  const noun = count === 1 ? "match" : "matches";
-  return `(${count} ${noun})`;
-}
-
-function previewStatus(
-  pending: boolean,
-  error: string | undefined,
-  rowCount: number,
-) {
-  if (pending) return "Loading traces…";
-  if (error) return error;
-  if (rowCount === 0) return "No traces match this filter in the last 7 days.";
-  return null;
-}
-
-function RuleScope({
-  projectId,
-  filters,
-  onFiltersChange,
-}: {
-  projectId?: string;
-  filters: FilterState;
-  onFiltersChange: (filters: FilterState) => void;
-}) {
-  if (!projectId)
-    return (
-      <SampleTraceScope filters={filters} onFiltersChange={onFiltersChange} />
-    );
-  return (
-    <ProjectTraceScope
-      projectId={projectId}
-      filters={filters}
-      onFiltersChange={onFiltersChange}
-    />
-  );
-}
-
-function SampleTraceScope({
-  filters,
-  onFiltersChange,
-}: {
-  filters: FilterState;
-  onFiltersChange: (filters: FilterState) => void;
+  dimensions: string;
+  model: string;
 }) {
   return (
-    <TraceScopeFrame
-      projectId={undefined}
-      filters={filters}
-      onFiltersChange={onFiltersChange}
-      countLabel="Sample"
-      rows={SAMPLE_TRACES_IN_SCOPE}
-    />
-  );
-}
-
-function ProjectTraceScope({
-  projectId,
-  filters,
-  onFiltersChange,
-}: {
-  projectId: string;
-  filters: FilterState;
-  onFiltersChange: (filters: FilterState) => void;
-}) {
-  const [range] = useState(() => relativeTopicTimeRange(7));
-  const [mode, setMode] = useState<EvaluatorFilterExperience>("query");
-  const [searchQuery, setSearchQuery] = useState<string | null>(null);
-  const [searchType, setSearchType] = useState<TracingSearchType[]>([]);
-  const startTimeFilter = useMemo<TimeFilter[]>(
-    () => [
-      {
-        column: "startTime",
-        type: "datetime",
-        operator: ">=",
-        value: range.from,
-      },
-      {
-        column: "startTime",
-        type: "datetime",
-        operator: "<",
-        value: range.to,
-      },
-    ],
-    [range],
-  );
-  const authored = useMemo(() => authoredTraceFilters(filters), [filters]);
-  const options = useEventsFilterOptions({
-    projectId,
-    startTimeFilter,
-    refiningFilter: authored,
-    isRootObservation: true,
-    includeApproxCount: true,
-    lazy: mode === "query",
-    columns: mode === "query" ? undefined : [...BUILDER_OPTION_COLUMNS],
-    enabled: true,
-  });
-  const observed = useMemo(
-    () =>
-      toObservedOptions(options.filterOptions, options.isFilterOptionsPending),
-    [options.filterOptions, options.isFilterOptionsPending],
-  );
-  const previewFilters = useMemo<FilterState>(
-    () => [
-      ...authored,
-      {
-        column: "isRootObservation",
-        type: "boolean",
-        operator: "=",
-        value: true,
-      },
-      ...startTimeFilter,
-    ],
-    [authored, startTimeFilter],
-  );
-  const preview = api.events.listCursor.useQuery({
-    projectId,
-    filter: previewFilters,
-    searchQuery,
-    searchType,
-    limit: 10,
-  });
-  const observations = preview.data?.observations ?? [];
-  const ioTargets = observations.flatMap((observation) =>
-    observation.traceId
-      ? [{ id: observation.id, traceId: observation.traceId }]
-      : [],
-  );
-  const startTimes = observations.map((observation) =>
-    observation.startTime.getTime(),
-  );
-  const io = api.events.batchIO.useQuery(
-    {
-      projectId,
-      observations: ioTargets,
-      minStartTime: new Date(
-        startTimes.length > 0 ? Math.min(...startTimes) : 0,
-      ),
-      maxStartTime: new Date(
-        startTimes.length > 0 ? Math.max(...startTimes) : 0,
-      ),
-    },
-    {
-      ...sendAsPostOption,
-      enabled: preview.isSuccess && ioTargets.length > 0,
-    },
-  );
-  const inputById = new Map((io.data ?? []).map((row) => [row.id, row.input]));
-  const builderColumns = useMemo(
-    () =>
-      experimentEvalFilterColsWithOptions(
-        options.filterOptions,
-        observationEvalFilterColsWithOptions(
-          {
-            ...options.filterOptions,
-            tags: options.filterOptions?.traceTags,
-          },
-          [...eventsEvalFilterColumns],
-        ),
-      ).flatMap((column) =>
-        column.id === "isRootObservation" ? [] : [column],
-      ),
-    [options.filterOptions],
-  );
-  const rows = observations.map((observation) => ({
-    id: observation.id,
-    start: format(observation.startTime, "yyyy-MM-dd HH:mm:ss"),
-    type: observation.type,
-    name: observation.name ?? "—",
-    input: inputById.get(observation.id) ?? (io.isPending ? "…" : ""),
-  }));
-  const status = previewStatus(
-    preview.isPending,
-    preview.error?.message,
-    rows.length,
-  );
-
-  return (
-    <TraceScopeFrame
-      projectId={projectId}
-      mode={mode}
-      filters={filters}
-      searchQuery={searchQuery}
-      observed={observed}
-      builderColumns={builderColumns}
-      erroredColumns={options.erroredColumns}
-      onRequestColumns={options.requestColumns}
-      countLabel={matchCountLabel(options.approxTotalCount)}
-      description="Root observations from the last 7 days. Topics summarizes the whole trace."
-      tooltip="The same filter Topics uses when it selects traces, limited to the last 7 days. Only root observations are shown."
-      rows={rows}
-      status={status}
-      searchType={searchType}
-      onModeChange={setMode}
-      onFiltersChange={onFiltersChange}
-      onSearchQueryChange={setSearchQuery}
-      onSearchTypeChange={setSearchType}
-    />
-  );
-}
-
-function TraceScopeFrame({
-  projectId,
-  mode: modeProp,
-  filters: filtersProp,
-  searchQuery: searchQueryProp,
-  searchType: searchTypeProp,
-  observed,
-  builderColumns,
-  erroredColumns,
-  onRequestColumns,
-  countLabel,
-  description,
-  tooltip,
-  rows,
-  status,
-  onModeChange,
-  onFiltersChange,
-  onSearchQueryChange,
-  onSearchTypeChange,
-}: {
-  projectId?: string;
-  mode?: EvaluatorFilterExperience;
-  filters?: FilterState;
-  searchQuery?: string | null;
-  searchType?: TracingSearchType[];
-  observed?: ReturnType<typeof toObservedOptions>;
-  builderColumns?: ReturnType<typeof experimentEvalFilterColsWithOptions>;
-  erroredColumns?: ReadonlySet<string>;
-  onRequestColumns?: (columns: readonly string[]) => void;
-  countLabel?: string | null;
-  description?: string;
-  tooltip?: string;
-  rows: Array<{
-    id?: string;
-    start: string;
-    type: string;
-    name: string;
-    input: string;
-  }>;
-  status?: string | null;
-  onModeChange?: (mode: EvaluatorFilterExperience) => void;
-  onFiltersChange?: (filters: FilterState) => void;
-  onSearchQueryChange?: (query: string | null) => void;
-  onSearchTypeChange?: (searchType: TracingSearchType[]) => void;
-}) {
-  const [localMode, setLocalMode] =
-    useState<EvaluatorFilterExperience>("query");
-  const [localFilters, setLocalFilters] = useState<FilterState>([]);
-  const [localSearchQuery, setLocalSearchQuery] = useState<string | null>(null);
-  const [localSearchType, setLocalSearchType] = useState<TracingSearchType[]>(
-    [],
-  );
-  const mode = modeProp ?? localMode;
-  const filters = filtersProp ?? localFilters;
-  const searchQuery = searchQueryProp ?? localSearchQuery;
-  const searchType = searchTypeProp ?? localSearchType;
-  const setMode = onModeChange ?? setLocalMode;
-  const setFilters = onFiltersChange ?? setLocalFilters;
-  const setSearchQuery = onSearchQueryChange ?? setLocalSearchQuery;
-  const setSearchType = onSearchTypeChange ?? setLocalSearchType;
-  const search = useEventsSearchBar({
-    projectId,
-    tableName: "topics-setup",
-    enabled: true,
-    filterState: filters,
-    searchQuery,
-    searchType,
-    observed,
-    setFilterState: setFilters,
-    setSearchQuery,
-    setSearchType,
-    registry: topicsFilterRegistry,
-  });
-
-  return (
-    <div className="flex flex-col gap-4">
-      <section className="flex flex-col gap-2">
-        <SectionHeader
-          title="Filter traces"
-          meta={<Badge text="Coming soon" color="blue" size="sm" />}
-          description="Topics processes every trace for now; custom trace filters are coming soon."
-          tooltip="Only traces matching this filter will be summarized. Topics always runs on whole traces."
-          trailing={
-            <div inert className="opacity-50">
-              <FilterModeToggle
-                mode={mode}
-                onChange={(next) => {
-                  if (next === "builder" && searchQuery !== null)
-                    search.applyFilters(filters);
-                  setMode(next);
-                }}
-              />
-            </div>
-          }
-        />
-        <div inert aria-disabled className="opacity-50">
-          {mode === "query" ? (
-            <EventsSearchBarRow
-              projectId={projectId}
-              tableName="topics-setup"
-              store={search.store}
-              commit={search.commit}
-              observed={observed}
-              erroredColumns={erroredColumns}
-              registry={topicsFilterRegistry}
-              onApplyFilters={search.applyFilters}
-              onRequestColumns={onRequestColumns}
-              className="p-0"
-            />
-          ) : (
-            <ObservationFilterBuilder
-              columns={builderColumns ?? [...topicsFilterRegistry.columns]}
-              filterState={filters}
-              onChange={setFilters}
-              queryOnlyColumnIds={queryOnlyColumnIds}
-            />
-          )}
-        </div>
-      </section>
-      <section className="flex flex-col gap-2">
-        <SectionHeader
-          title="Matching traces"
-          meta={
-            countLabel ? (
-              <span className="text-muted-foreground text-sm">
-                {countLabel}
-              </span>
-            ) : null
-          }
-          description={
-            description ?? "A sample of traces this setup would include."
-          }
-          tooltip={
-            tooltip ??
-            "A fixed sample. The filter is applied when traces are processed, not in this table."
-          }
-          trailing={null}
-        />
-        <div className="max-h-72 overflow-auto rounded-md border">
-          <table className="w-full text-left text-sm">
-            <thead className="text-muted-foreground bg-background sticky top-0">
-              <tr className="border-b">
-                <th className="px-3 py-2 font-normal">Start time</th>
-                <th className="px-3 py-2 font-normal">Type</th>
-                <th className="px-3 py-2 font-normal">Name</th>
-                <th className="px-3 py-2 font-normal">Input</th>
-              </tr>
-            </thead>
-            <tbody>
-              {status ? (
-                <tr>
-                  <td className="text-muted-foreground px-3 py-2" colSpan={4}>
-                    {status}
-                  </td>
-                </tr>
-              ) : (
-                rows.map((row) => (
-                  <tr
-                    key={row.id ?? `${row.start}-${row.name}`}
-                    className="border-b last:border-b-0"
-                  >
-                    <td className="px-3 py-2 whitespace-nowrap">{row.start}</td>
-                    <td className="px-3 py-2">{row.type}</td>
-                    <td className="px-3 py-2">{row.name}</td>
-                    <td
-                      className="text-muted-foreground max-w-48 truncate px-3 py-2"
-                      title={row.input}
-                    >
-                      {row.input}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
+    <Banner variant="warning">
+      <p>
+        This can&apos;t change once summaries are embedded: vectors from another
+        model or size can&apos;t be grouped with the existing ones. Keep{" "}
+        <span className="font-mono">{model}</span> at {dimensions} dimensions;
+        you can still pick it on another connection.
+      </p>
+    </Banner>
   );
 }
 
@@ -1020,36 +506,180 @@ function PausedNotice({
   shortLabel: string;
 }) {
   return (
-    <section
-      role="alert"
-      className="border-light-yellow bg-light-yellow rounded-lg border"
+    <Banner
+      variant="warning"
+      title="Topics paused"
+      actions={[
+        {
+          text: "Open LLM connections",
+          onClick: onConfigureProviders,
+        },
+      ]}
     >
-      <div className="flex gap-3 p-4">
-        <AlertTriangle className="text-dark-yellow icon-base mt-0.5 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <h2 className="text-foreground text-base font-bold">Topics paused</h2>
-          <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-bold">{shortLabel}</span>
-            <span className="bg-border h-1 w-1 rounded-full" />
-            <span>Paused {pausedAgo}</span>
-          </div>
-          <p className="text-muted-foreground mt-2 text-sm">{message}</p>
-          <p className="text-muted-foreground mt-1 text-sm">
-            Saving here keeps automatic processing paused. Turn it back on from
-            the Topics page once the models work.
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <LegacyButton
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onConfigureProviders}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-bold">{shortLabel}</span>
+        <span className="bg-border h-1 w-1 rounded-full" />
+        <span>Paused {pausedAgo}</span>
+      </div>
+      <p className="mt-2">{message}</p>
+      <p className="mt-1">
+        Saving here keeps automatic processing paused. Turn it back on once the
+        models work.
+      </p>
+    </Banner>
+  );
+}
+
+function processingStatusBadge(enabled: boolean, everyMapPaused: boolean) {
+  if (!enabled) return <Badge text="OFF" size="sm" color="filled" />;
+  if (!everyMapPaused) return <Badge text="ON" size="sm" color="success" />;
+  return <Badge text="ON · 0 ACTIVE" size="sm" color="warning" />;
+}
+
+function processingDescription(
+  enabled: boolean,
+  activeRuleCount: number,
+  ruleCount: number,
+) {
+  if (ruleCount === 0)
+    return enabled
+      ? "Automatic analysis is on for this project. A new live map starts analyzing traces as soon as you create it."
+      : "Automatic analysis is off for this project. Turn it on to create live maps.";
+  const resume =
+    activeRuleCount === 1 ? "1 map resumes" : `${activeRuleCount} maps resume`;
+  if (!enabled)
+    return activeRuleCount > 0
+      ? `Automatic analysis is off for this project, so every map is paused. ${resume} when you turn Topics back on.`
+      : "Automatic analysis is off for this project, and every map is paused.";
+  if (activeRuleCount > 0)
+    return "Automatic analysis is on for this project. Turning it off pauses every map and keeps each map's own setting.";
+  return "Automatic analysis is on, but every map is paused. Turn on the maps you want to run.";
+}
+
+function processingConfirmCopy(
+  confirmingOff: boolean,
+  activeRules: TopicsProcessingRule[],
+) {
+  const count = activeRules.length;
+  const names = activeRules.map((rule) => rule.name).join(", ");
+  const maps =
+    count === 1 ? `1 live map (${names})` : `${count} live maps (${names})`;
+  if (confirmingOff) {
+    return {
+      title: "Turn off Topics?",
+      text: `New traces stop being analyzed for ${maps}. Each map keeps its setting and resumes when you turn Topics back on.`,
+      confirmLabel: "Turn off",
+      variant: "destructive" as const,
+    };
+  }
+  return {
+    title: "Turn on Topics?",
+    text: `This turns Topics processing on and immediately resumes ${maps}.`,
+    confirmLabel:
+      count === 1
+        ? "Turn on and resume 1 map"
+        : `Turn on and resume ${count} maps`,
+    variant: "default" as const,
+  };
+}
+
+function ruleStatusBadge(processingEnabled: boolean, ruleEnabled: boolean) {
+  if (processingEnabled && ruleEnabled)
+    return <Badge text="LIVE" size="sm" color="success" />;
+  return <Badge text="PAUSED" size="sm" color="filled" />;
+}
+
+function TopicsProcessingSection({
+  enabled,
+  rules,
+  canWrite,
+  modelsReady,
+  onEnabledChange,
+  onRuleEnabledChange,
+}: {
+  enabled: boolean;
+  rules: TopicsProcessingRule[];
+  canWrite: boolean;
+  modelsReady: boolean;
+  onEnabledChange: (enabled: boolean) => void;
+  onRuleEnabledChange: (id: string, enabled: boolean) => void;
+}) {
+  const masterId = useId();
+  const activeRuleCount = rules.filter((rule) => rule.enabled).length;
+  const everyMapPaused = rules.length > 0 && activeRuleCount === 0;
+  return (
+    <section className="flex min-w-0 flex-col gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="flex items-center gap-2">
+            <label
+              htmlFor={masterId}
+              className="text-sm leading-none font-bold"
             >
-              <ExternalLinkIcon className="icon-base text-icon-foreground mr-1.5" />
-              Open LLM connections
-            </LegacyButton>
-          </div>
+              Topics processing
+            </label>
+            {processingStatusBadge(enabled, everyMapPaused)}
+          </span>
+          <p className="text-muted-foreground text-sm">
+            {processingDescription(enabled, activeRuleCount, rules.length)}
+          </p>
         </div>
+        <Switch
+          id={masterId}
+          color="green"
+          checked={enabled}
+          disabled={!canWrite || (!enabled && !modelsReady)}
+          onCheckedChange={onEnabledChange}
+        />
+      </div>
+
+      {!enabled && !modelsReady ? (
+        <p className="text-muted-foreground text-xs">
+          Choose all three models below before turning Topics on.
+        </p>
+      ) : null}
+
+      {enabled && everyMapPaused ? (
+        <Banner variant="warning" title="Every map is paused">
+          <p>Turn on the maps below that you want to run.</p>
+        </Banner>
+      ) : null}
+
+      <div className="ph-no-capture divide-y rounded-md border empty:hidden">
+        {rules.map((rule) => (
+          <div
+            key={rule.id}
+            className="flex items-center justify-between gap-3 px-3 py-2.5"
+          >
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="flex items-center gap-2">
+                <span
+                  title={rule.name}
+                  className={
+                    enabled
+                      ? "truncate text-sm font-bold"
+                      : "text-muted-foreground truncate text-sm font-bold"
+                  }
+                >
+                  {rule.name}
+                </span>
+                {ruleStatusBadge(enabled, rule.enabled)}
+              </span>
+              <span className="text-muted-foreground text-xs">
+                {samplingLabel(rule.sampling)} sampled · {rule.facetCount}{" "}
+                {rule.facetCount === 1 ? "facet" : "facets"}
+              </span>
+            </div>
+            <Switch
+              size="sm"
+              color="green"
+              aria-label={`Toggle ${rule.name}`}
+              checked={enabled && rule.enabled}
+              disabled={!canWrite || !enabled}
+              onCheckedChange={(next) => onRuleEnabledChange(rule.id, next)}
+            />
+          </div>
+        ))}
       </div>
     </section>
   );
@@ -1057,4 +687,25 @@ function PausedNotice({
 
 function sameModel(a: JudgeModel | null, b: JudgeModel | null) {
   return a?.provider === b?.provider && a?.model === b?.model;
+}
+
+/** A titled block of the Settings dialog, styled like the scan dialogs' sections. */
+function SettingsSection({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-sm font-bold">{title}</h3>
+        <p className="text-muted-foreground text-sm">{description}</p>
+      </div>
+      {children}
+    </section>
+  );
 }

@@ -13,6 +13,8 @@ import {
   PROMPT_LABEL_REGEX_ERROR,
   LATEST_PROMPT_LABEL,
   PRODUCTION_LABEL,
+  PROMPT_LABELS_MAX_COUNT,
+  PROMPT_LABELS_MAX_COUNT_ERROR,
   PromptLabelSchema,
 } from "@langfuse/shared";
 
@@ -65,6 +67,7 @@ export const ParamPromptTag = z
  */
 export const ParamCreatePromptLabels = z
   .array(PromptLabelSchema)
+  .max(PROMPT_LABELS_MAX_COUNT, PROMPT_LABELS_MAX_COUNT_ERROR)
   .refine((labels) => !labels.includes(PRODUCTION_LABEL), {
     message:
       "The 'production' label cannot be assigned when creating prompts through MCP. Create the prompt first, then use updatePromptLabels only when the user explicitly requests promotion to production.",
@@ -85,9 +88,19 @@ export const ParamNewLabels = z
       .max(PROMPT_LABEL_MAX_LENGTH)
       .regex(PROMPT_LABEL_REGEX, PROMPT_LABEL_REGEX_ERROR),
   )
+  .max(PROMPT_LABELS_MAX_COUNT, PROMPT_LABELS_MAX_COUNT_ERROR)
   .refine((labels) => !labels.includes(LATEST_PROMPT_LABEL), {
     message: "Label 'latest' is always assigned to the latest prompt version",
   })
   .describe(
     "Array of new labels to assign to the prompt version. The 'latest' label is auto-managed and cannot be supplied.",
+  );
+
+export const ParamRemoveLabels = z
+  .array(z.string().min(1).max(PROMPT_LABEL_MAX_LENGTH))
+  .refine((labels) => !labels.includes(LATEST_PROMPT_LABEL), {
+    message: "Label 'latest' is always assigned to the latest prompt version",
+  })
+  .describe(
+    "Array of labels to remove from the prompt version. The 'latest' label is auto-managed and cannot be removed.",
   );

@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import {
   useMemo,
   useEffect,
@@ -24,9 +23,9 @@ import {
   SimpleMultiSectionViewer,
   type SimpleMultiSectionViewerHandle,
 } from "./SimpleMultiSectionViewer";
-import { SectionContextProvider } from "./contexts/SectionContext";
+import { SectionContextProvider } from "./contexts/SectionContextProvider";
 import { searchInTree, getMatchCountsPerNode } from "./utils/searchJson";
-import { type MediaReturnType } from "@/src/features/media";
+import type { MediaReturnType } from "@/src/features/media/validation";
 import { type CommentedPathsByField } from "./utils/commentRanges";
 
 export interface MultiSectionJsonViewerHandle {
@@ -60,9 +59,6 @@ export interface MultiSectionJsonViewerProps {
   enableCopy?: boolean;
   stringWrapMode?: StringWrapMode;
   truncateStringsAt?: number | null;
-
-  /** Styling */
-  className?: string;
 
   /** Scroll container ref (for virtualization) */
   scrollContainerRef?: RefObject<HTMLDivElement>;
@@ -108,7 +104,6 @@ export const MultiSectionJsonViewer = forwardRef<
     enableCopy = true,
     stringWrapMode = "wrap",
     truncateStringsAt = 100,
-    className,
     scrollContainerRef,
     media,
     commentedPathsByField,
@@ -232,13 +227,12 @@ export const MultiSectionJsonViewer = forwardRef<
   );
 
   if (!tree) {
-    return <div className={className}>Building tree...</div>;
+    return <div>Building tree...</div>;
   }
 
   return (
     <SectionContextProvider tree={tree} onToggle={handleToggleSectionExpansion}>
       <div
-        className={className}
         style={{
           display: "flex",
           flexDirection: "column",

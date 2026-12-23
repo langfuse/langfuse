@@ -8,18 +8,18 @@ export function getSessionConversationEntries(
       | RouterOutputs["events"]["transcriptByTraceId"]["transcript"]
       | undefined;
   }[],
+  includeNestedThreads = false,
 ) {
   const visibility = traces.map(({ transcript }) =>
-    getSessionTranscriptThreads(transcript ?? null),
+    getSessionTranscriptThreads(transcript ?? null, includeNestedThreads),
   );
   const useThreadNumbers = visibility.some(
     ({ visibleThreads }) => visibleThreads.length > 1,
   );
   return traces.flatMap(({ trace, transcript }, traceIndex) => {
     const { visibleThreads } = visibility[traceIndex]!;
-    const threads = visibleThreads.length
-      ? visibleThreads
-      : [{ threadIndex: undefined }];
+    const threads =
+      visibleThreads.length > 0 ? visibleThreads : [{ threadIndex: undefined }];
     return threads.map(({ threadIndex }, visibleIndex) => ({
       itemId:
         threadIndex === undefined ? trace.id : `${trace.id}:${threadIndex}`,

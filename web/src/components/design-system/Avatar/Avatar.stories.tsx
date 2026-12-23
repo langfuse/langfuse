@@ -36,6 +36,13 @@ export const Fallback = meta.story({
   },
 });
 
+export const TintedFallback = meta.story({
+  args: {
+    displayName: "Ben Bachem",
+    tone: "tinted",
+  },
+});
+
 export const WithEmail = meta.story({
   args: {
     displayName: "Ada Lovelace",
@@ -68,7 +75,7 @@ export const VariantMatrix = meta.story({
           {allShapes.map((shape) => (
             <Avatar
               key={`${size}-${shape}`}
-              displayName="Lang Fuse"
+              displayName="Mia Wong"
               shape={shape}
               size={size}
             />

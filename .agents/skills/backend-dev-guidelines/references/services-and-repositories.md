@@ -418,13 +418,13 @@ Use these current Langfuse files as repository templates:
 
 - PostgreSQL repository with project-scoped filters:
   `packages/shared/src/server/repositories/comments.ts`
-- ClickHouse repository with project-scoped filters and query helpers:
-  `packages/shared/src/server/repositories/traces.ts`
+- ClickHouse repository on the query AST (the template for new reads): `packages/shared/src/server/repositories/environments.ts`
+- Legacy raw-SQL ClickHouse repository (what most existing reads look like): `packages/shared/src/server/repositories/traces.ts`
 - Repository tests:
   `web/src/__tests__/server/repositories/event-repository.servertest.ts`
 
 Keep data-access concerns in repositories and business decisions in services.
-Project-scoped queries must include `projectId` or `project_id` filters.
+Project-scoped Prisma queries must include a `projectId` filter, and raw-SQL ClickHouse reads write `project_id = {projectId: String}` themselves. Query-AST reads get their `project_id` filter from `compileClickhouseQuery`.
 
 ---
 

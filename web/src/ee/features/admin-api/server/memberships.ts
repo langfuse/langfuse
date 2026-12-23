@@ -1,13 +1,25 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { z } from "zod";
 
-import { getSfdcService } from "@/src/ee/features/sfdc-sync/server";
-import { auditLog } from "@/src/features/audit-logs/server";
+import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
+import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
+import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { deleteSessionViewsWithoutProjectAccess } from "@/src/features/sessions/server/fns/deleteSessionViewsWithoutProjectAccess";
+import {
+  deleteOrgMembership,
+  saveOrgMembership,
+} from "@langfuse/shared/memberships";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { authorize } from "@/src/features/rbac/authorize";
-import { ForbiddenError, Role } from "@langfuse/shared";
+import { assertValidOrgOwnershipChange } from "@/src/features/rbac/server/ownershipChange";
+import { Role } from "@langfuse/shared";
 import { OrganizationId } from "@langfuse/shared/rbac";
-import { prisma, type Prisma } from "@langfuse/shared/src/db";
+import { prisma } from "@langfuse/shared/src/db";
+import { withTransaction } from "@/src/features/context/withTransaction";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
+import { userEmailQuerySchema } from "@/src/ee/features/admin-api/server/userEmailQuery";
 
 // Schema for request body validation
 const MembershipSchema = z.object({
@@ -20,16 +32,23 @@ const DeleteMembershipSchema = z.object({
   userId: z.string(),
 });
 
-// GET - Retrieve all organization memberships
+/**
+ * handleGetMemberships lists the memberships of an organization, optionally
+ * filtered to the user matching the `email` query param.
+ */
 export async function handleGetMemberships(
   req: NextApiRequest,
   res: NextApiResponse,
   orgId: string,
 ) {
+  const query = userEmailQuerySchema.safeParse(req.query);
+  if (!query.success) {
+    return res.status(400).json({ error: "Invalid email" });
+  }
+  const { email } = query.data;
+
   const memberships = await prisma.organizationMembership.findMany({
-    where: {
-      orgId: orgId,
-    },
+    where: { orgId, ...(email && { user: { email } }) },
     include: {
       user: {
         select: {
@@ -81,26 +100,24 @@ export async function handleUpdateMembership(
   }
 
   const membership = await prisma.$transaction(async (tx) => {
-    await lockOrganization(tx, orgId);
     const before = await tx.organizationMembership.findUnique({
       where: { orgId_userId: { orgId, userId: validatedBody.data.userId } },
     });
     assertAuthorizeMembershipChange(context, orgId);
-    await assertValidOwnershipChange({
+    await assertValidOrgOwnershipChange({
       tx,
       context,
       orgId,
       from: before?.role,
       to: validatedBody.data.role,
     });
-    const after = await tx.organizationMembership.upsert({
-      where: { orgId_userId: { orgId, userId: validatedBody.data.userId } },
-      update: { role: validatedBody.data.role },
-      create: {
-        orgId,
-        userId: validatedBody.data.userId,
-        role: validatedBody.data.role,
-      },
+    if (before?.role !== validatedBody.data.role) {
+      requireGatewayEnabledForRole(orgId, validatedBody.data.role);
+    }
+    const after = await saveOrgMembership(tx, {
+      orgId,
+      userId: validatedBody.data.userId,
+      role: validatedBody.data.role,
     });
     await auditLog(
       {
@@ -114,7 +131,15 @@ export async function handleUpdateMembership(
       },
       tx,
     );
+    await deleteSessionViewsWithoutProjectAccess(tx, {
+      userId: validatedBody.data.userId,
+      orgId,
+    });
     return after;
+  });
+  await evictUserAccessCaches(prisma, {
+    orgId,
+    userIds: [membership.userId],
   });
 
   await getSfdcService()?.setUserRole({
@@ -148,22 +173,20 @@ export async function handleDeleteMembership(
     });
   }
 
-  const deleted = await prisma.$transaction(async (tx) => {
-    await lockOrganization(tx, orgId);
+  const callerCtx = withPrisma(context);
+  const deleted = await withTransaction(callerCtx, async (txCtx, tx) => {
     const before = await tx.organizationMembership.findUnique({
       where: { orgId_userId: { orgId, userId: validatedBody.data.userId } },
     });
     assertAuthorizeMembershipChange(context, orgId);
     if (!before) return false;
-    await assertValidOwnershipChange({
+    await assertValidOrgOwnershipChange({
       tx,
       context,
       orgId,
       from: before.role,
     });
-    await tx.organizationMembership.delete({
-      where: { id: before.id, orgId },
-    });
+    await deleteOrgMembership(tx, { orgId, userId: before.userId });
     await auditLog(
       {
         orgId,
@@ -175,6 +198,17 @@ export async function handleDeleteMembership(
       },
       tx,
     );
+    await deleteApiKeys({
+      ctx: txCtx,
+      input: {
+        userId: before.userId,
+        orgId,
+      },
+    });
+    await deleteSessionViewsWithoutProjectAccess(tx, {
+      userId: validatedBody.data.userId,
+      orgId,
+    });
     return true;
   });
 
@@ -196,11 +230,6 @@ export async function handleDeleteMembership(
   });
 }
 
-/** lockOrganization serializes membership API mutations before reading owner state. */
-async function lockOrganization(tx: Prisma.TransactionClient, orgId: string) {
-  await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${orgId} FOR UPDATE`;
-}
-
 function assertAuthorizeMembershipChange(
   context: AuthorizationContext,
   orgId: string,
@@ -213,55 +242,4 @@ function assertAuthorizeMembershipChange(
     organization,
   );
   if (!membershipAccess.success) throw membershipAccess.error;
-}
-
-/** assertValidOwnershipChange checks ownership permission and preserves an owner under the organization lock. */
-async function assertValidOwnershipChange({
-  tx,
-  context,
-  orgId,
-  from,
-  to,
-}: {
-  tx: Prisma.TransactionClient;
-  context: AuthorizationContext;
-  orgId: string;
-  from: Role | undefined;
-  to?: Role;
-}) {
-  if (from === Role.OWNER || to === Role.OWNER) {
-    assertAuthorizeOwnershipChange(context, orgId);
-  }
-  if (from === Role.OWNER && to !== Role.OWNER) {
-    await assertOtherOwners(tx, orgId);
-  }
-}
-
-function assertAuthorizeOwnershipChange(
-  context: AuthorizationContext,
-  orgId: string,
-) {
-  const organization = OrganizationId(orgId);
-  const ownershipAccess = authorize(
-    context,
-    organization,
-    "organizationMembers:manageOwnership",
-    organization,
-  );
-  if (!ownershipAccess.success) throw ownershipAccess.error;
-}
-
-/** assertOtherOwners requires another owner before removing ownership under the organization lock. */
-async function assertOtherOwners(tx: Prisma.TransactionClient, orgId: string) {
-  const ownerCount = await tx.organizationMembership.count({
-    where: {
-      orgId,
-      role: Role.OWNER,
-    },
-  });
-  if (ownerCount < 2) {
-    throw new ForbiddenError(
-      "Cannot remove the last owner of an organization. Assign new owner or delete organization.",
-    );
-  }
 }

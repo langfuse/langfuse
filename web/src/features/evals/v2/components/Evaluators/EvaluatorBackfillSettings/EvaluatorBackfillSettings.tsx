@@ -10,7 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/src/components/ui/select";
-import { numberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { cn } from "@/src/utils/tailwind";
 
 export type EvaluatorBackfillWindow =
@@ -65,6 +65,7 @@ export function EvaluatorBackfillSettings({
   maxItems,
   maxAllowedItems,
   matchingObservations,
+  sampling,
   isEstimating,
   onEnabledChange,
   onWindowChange,
@@ -78,6 +79,7 @@ export function EvaluatorBackfillSettings({
   maxItems: number;
   maxAllowedItems: number;
   matchingObservations: number;
+  sampling: number;
   isEstimating: boolean;
   onEnabledChange: (enabled: boolean) => void;
   onWindowChange: (window: EvaluatorBackfillWindow) => void;
@@ -85,6 +87,10 @@ export function EvaluatorBackfillSettings({
   onMaxItemsChange: (maxItems: number) => void;
 }) {
   const cappedCount = Math.min(matchingObservations, maxItems);
+  const samplingNote =
+    sampling < 1 && cappedCount > 0
+      ? ` At ${Math.round(sampling * 100)}% sampling, about ${formatNumber(Math.round(cappedCount * sampling), { minimumFractionDigits: 0, maximumFractionDigits: 0 })} will be scored.`
+      : "";
   const rangeDays = Math.max(
     1,
     Math.ceil(
@@ -187,8 +193,8 @@ export function EvaluatorBackfillSettings({
             {isEstimating
               ? "Counting matching observations..."
               : matchingObservations > maxItems
-                ? `${numberFormatter(matchingObservations, 0)} observations in ${rangeDescription} — capping at ${numberFormatter(cappedCount, 0)}, newest first.`
-                : `${numberFormatter(matchingObservations, 0)} observations in ${rangeDescription}, all within your limit.`}
+                ? `${formatNumber(matchingObservations, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} observations in ${rangeDescription} — capping at ${formatNumber(cappedCount, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}, newest first.${samplingNote}`
+                : `${formatNumber(matchingObservations, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} observations in ${rangeDescription}, all within your limit.${samplingNote}`}
           </p>
         </div>
       ) : null}

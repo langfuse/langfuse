@@ -1,5 +1,5 @@
 import React from "react";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { SquareArrowOutUpRight, RefreshCw } from "@langfuse/icons";
 import { expect, userEvent, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
@@ -14,7 +14,7 @@ const variants = Object.keys({
 } satisfies Record<Variant, true>) as Variant[];
 
 const envCode = `LANGFUSE_SECRET_KEY="sk-lf-..."
-LANGFUSE_PUBLIC_KEY="pk-lf-..."
+LANGFUSE_PUBLIC_KEY="<your-project-id>"
 LANGFUSE_BASE_URL="https://cloud.langfuse.com"`;
 
 const longCode = Array.from(
@@ -23,8 +23,12 @@ const longCode = Array.from(
     `line ${index + 1}: const value${index + 1} = compute(${index + 1});`,
 ).join("\n");
 
+const shellCode = `# List the models the key can reach
+curl -s "$LANGFUSE_GATEWAY_HOST/openai/v1/models" \\
+  -H "Authorization: Bearer $LANGFUSE_GATEWAY_KEY"`;
+
 const longLine =
-  "Authorization: Basic cGstbGYtMDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAwOnNrLWxmLTAwMDAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwMA==";
+  "Authorization: Basic Y2x4MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA6c2stbGYtMDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw";
 
 const meta = preview.meta({
   component: CodeSection,
@@ -67,7 +71,7 @@ export const WithActions = meta.story({
     content: "whsec_0000000000000000000000000000",
     actions: [
       { icon: RefreshCw, label: "Regenerate", onClick: () => {} },
-      { icon: ExternalLink, label: "Open docs", onClick: () => {} },
+      { icon: SquareArrowOutUpRight, label: "Open docs", onClick: () => {} },
     ],
   },
 });
@@ -107,6 +111,15 @@ export const LongLineWithoutWrap = meta.story({
     variant: "outline",
     shouldWrapLines: false,
     content: longLine,
+  },
+});
+
+export const WithLanguage = meta.story({
+  args: {
+    variant: "outline",
+    language: "sh",
+    shouldWrapLines: false,
+    content: shellCode,
   },
 });
 

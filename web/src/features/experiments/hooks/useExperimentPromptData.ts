@@ -22,6 +22,25 @@ export type ExperimentPromptModelConfig = {
   model: string;
 };
 
+const PromptConfigSchema = ZodModelConfig.extend({
+  provider: z.string().min(1).optional(),
+  model: z.string().min(1),
+});
+
+const getPromptModelConfig = (
+  config: unknown,
+): ExperimentPromptModelConfig | null => {
+  const parsedConfig = PromptConfigSchema.safeParse(config);
+
+  if (!parsedConfig.success) return null;
+
+  const { provider, model } = parsedConfig.data;
+  return {
+    ...(provider ? { provider } : {}),
+    model,
+  };
+};
+
 export function useExperimentPromptData({
   projectId,
   form,
@@ -89,22 +108,3 @@ export function useExperimentPromptData({
     selectedPromptToolConfig,
   };
 }
-
-const PromptConfigSchema = ZodModelConfig.extend({
-  provider: z.string().min(1).optional(),
-  model: z.string().min(1),
-});
-
-const getPromptModelConfig = (
-  config: unknown,
-): ExperimentPromptModelConfig | null => {
-  const parsedConfig = PromptConfigSchema.safeParse(config);
-
-  if (!parsedConfig.success) return null;
-
-  const { provider, model } = parsedConfig.data;
-  return {
-    ...(provider ? { provider } : {}),
-    model,
-  };
-};

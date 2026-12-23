@@ -33,28 +33,33 @@ describe("/models API Endpoints", () => {
     const limit = 100;
     const pending = new Set(modelIds);
     const found = new Map<string, PublicModel>();
-    let page = 1;
-    let totalPages = 1;
 
-    while (page <= totalPages && pending.size > 0) {
-      const models = await makeZodVerifiedAPICall(
-        GetModelsV1Response,
-        "GET",
-        `/api/public/models?page=${page}&limit=${limit}`,
-        undefined,
-        authHeader,
-      );
+    // Offset pagination shares the models table with parallel test files, so a
+    // concurrent insert/delete can shift a row across a page boundary.
+    for (let attempt = 0; attempt < 2 && pending.size > 0; attempt += 1) {
+      let page = 1;
+      let totalPages = 1;
 
-      totalPages = models.body.meta.totalPages;
+      while (page <= totalPages && pending.size > 0) {
+        const models = await makeZodVerifiedAPICall(
+          GetModelsV1Response,
+          "GET",
+          `/api/public/models?page=${page}&limit=${limit}`,
+          undefined,
+          authHeader,
+        );
 
-      for (const model of models.body.data) {
-        if (pending.has(model.id)) {
-          found.set(model.id, model);
-          pending.delete(model.id);
+        totalPages = models.body.meta.totalPages;
+
+        for (const model of models.body.data) {
+          if (pending.has(model.id)) {
+            found.set(model.id, model);
+            pending.delete(model.id);
+          }
         }
-      }
 
-      page += 1;
+        page += 1;
+      }
     }
 
     return found;
@@ -68,12 +73,15 @@ describe("/models API Endpoints", () => {
     projectId = newProjectId;
     modelOneId = v4();
     modelTwoId = v4();
-    fixtureModelName = `gpt-3.5-turbo-${v4()}`;
+    // Prefix with "000-" so fixture rows sort on page 1 instead of near a
+    // pagination boundary as default-model-prices.json grows.
+    fixtureModelName = `000-gpt-3.5-turbo-${v4()}`;
 
     // create some default models that do not belong to a project
     await prisma.model.create({
       data: {
         id: modelOneId,
+        scope: "LANGFUSE",
         modelName: fixtureModelName,
         inputPrice: "0.0010",
         outputPrice: "0.0020",
@@ -124,6 +132,7 @@ describe("/models API Endpoints", () => {
     await prisma.model.create({
       data: {
         id: modelTwoId,
+        scope: "LANGFUSE",
         modelName: fixtureModelName,
         inputPrice: "0.0020",
         outputPrice: "0.0040",
@@ -226,6 +235,41 @@ describe("/models API Endpoints", () => {
     expect(models.body.meta.limit).toBe(1);
     expect(models.body.meta.totalItems).toBeGreaterThanOrEqual(2);
     expect(models.body.meta.totalPages).toBeGreaterThanOrEqual(2);
+  });
+
+  it("GET /models pagination returns every model once when sort keys tie", async () => {
+    // Rows sharing modelName, unit and startDate tie on the sort keys.
+    const tiedName = `000-tie-${v4()}`;
+    const tiedIds = Array.from({ length: 30 }, () => v4());
+    await prisma.model.createMany({
+      data: tiedIds.map((id) => ({
+        id,
+        scope: "PROJECT" as const,
+        projectId,
+        modelName: tiedName,
+        matchPattern: `^${tiedName}$`,
+        unit: "TOKENS",
+      })),
+    });
+
+    const seen: string[] = [];
+    let passedTiedRows = false;
+    for (let page = 1; !passedTiedRows; page += 1) {
+      const models = await makeZodVerifiedAPICall(
+        GetModelsV1Response,
+        "GET",
+        `/api/public/models?page=${page}&limit=7`,
+        undefined,
+        auth,
+      );
+      for (const model of models.body.data) {
+        if (model.modelName === tiedName) seen.push(model.id);
+        else if (seen.length > 0) passedTiedRows = true;
+      }
+      if (page >= models.body.meta.totalPages) passedTiedRows = true;
+    }
+
+    expect(seen.sort()).toEqual([...tiedIds].sort());
   });
 
   it("Create and get custom model", async () => {

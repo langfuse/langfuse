@@ -128,6 +128,7 @@ flowchart TB
 - `InAppAgentWindow` receives an execution-UI value derived from that session.
 - Display pacing remains in `useSmoothStreamingMessages`; canonical AG-UI
   messages are never rewritten for animation.
+- Follow-ups queued during a turn are `CUSTOM` events in the conversation's event log. The worker starts the oldest pending one in the transaction that marks the previous run succeeded, so the queue drains without an open tab. A turn parked on a tool approval can't be queued behind.
 - Messages and their display state always come from the same source. The
   provider selects both together, so a live transcript can never be folded
   against persisted display state or the reverse.
@@ -137,9 +138,9 @@ background state mirror.
 
 ## Consumers And Stability Boundaries
 
-`InAppAgentWindowHost` and the drawer shell mount the provider-backed controlled
-window. Presentational components must remain context-free and consume explicit
-props.
+`InAppAgentDockLayout` mounts the provider-backed controlled window, inline on
+desktop and in the phone drawer. Presentational components must remain
+context-free and consume explicit props.
 
 Streaming publications and background session snapshots are high-frequency.
 Keep their subscription boundary narrow, derive status/notice values during
@@ -154,9 +155,10 @@ separate click event would answer.
 Rollback is a code revert; background execution does not require a schema
 rollback.
 
-Workers with `LANGFUSE_IN_APP_AGENT_ENABLED` set consume the run queue and
-reconcile stale runs; without it, runs commit as `QUEUED` and die at
-`queue_timeout`. Cloud is on unless the flag is `"false"`. Split-role workers
+Workers with `LANGFUSE_IN_APP_AGENT_ENABLED` set consume the run queue.
+Stale-run reconciliation runs independently of assistant enablement so abandoned
+runs cannot block retention after opt-out; it never executes agent work.
+Cloud is on unless the flag is `"false"`. Split-role workers
 can keep the instance on and set
 `QUEUE_CONSUMER_IN_APP_AGENT_RUN_QUEUE_IS_ENABLED=false` (and
 `LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_ENABLED=false`) to skip those
@@ -166,6 +168,14 @@ its default of 20 equals full US capacity and exceeds JP and staging.
 
 Conversation switching, detached invalidations, retry, and conversation-list run
 statuses remain separate project concerns.
+
+Assistant conversation retention runs independently of ingestion retention mode
+and assistant enablement, under an enterprise license. It is enabled by default;
+`QUEUE_CONSUMER_DATA_RETENTION_QUEUE_IS_ENABLED=false` no longer pauses assistant
+retention. Set `LANGFUSE_IN_APP_AGENT_RETENTION_CLEANER_ENABLED=false` on every
+worker to pause it. Conversations with unfinished runs remain excluded until
+reconciliation settles them. Keep at least one integrity runner enabled for
+stale-run reconciliation, including after assistant opt-out.
 
 Environment ownership:
 
@@ -209,6 +219,8 @@ Runtime HTTP surface:
 
 `POST /sandbox` is the narrow control surface for the current tool set: `read`, `write`, `edit`, and `bash`. Before each request, the provider rebuilds `tool_calls/` from persisted non-sandbox tool calls so the runtime always sees the same readonly context regardless of provider.
 
+Each `tool_calls/<toolName>_<toolCallId>.json` file holds `toolName`, `toolCallId`, `createdAt`, `request` and `response`, built by `createSandboxToolCallFileAccumulator`. `response` is plain JSON that jq can query: an all-text MCP result is replaced by its parsed text (keeping `isError` next to it); UI-only `_meta` is dropped, as everywhere the model reads tool results. For `getObservation` and `listObservations`, which return observation IO as raw strings, `input`, `output` and `metadata` strings that encode a JSON object or array are parsed too; other tools keep stored JSON strings as strings. Failed calls get no file. Only these sandbox files are reshaped; the MCP server, the model-facing tool output and persisted events keep the raw shape.
+
 ## Sandbox Persistence And Cleanup
 
 Sandbox state is stored on the conversation row as `providerSessionId`. The configured sandbox provider is assumed to remain stable for the lifetime of the database.
@@ -236,11 +248,11 @@ MCP registry behavior:
 - In-app-agent keys can call read-only tools directly when the tool has `readOnlyHint: true`.
 - In-app-agent keys need a valid tool override to call named non-read-only Langfuse MCP tools.
 
-RBAC is the first gate for Langfuse MCP tools. Before a tool is exposed to the model, shared `mcpPolicy.ts` checks the signed-in user's `projectRole` and `isAdmin` against the tool's required `ProjectScope` with `hasProjectAccess()`. That means the assistant never sees tools the user could not use manually in the product UI or APIs. Human approval is a second gate on top of RBAC for tools classified as `"approval"`: approval can allow one execution of a tool the user already has access to, but it does not widen the user's project permissions.
+RBAC is the first gate for Langfuse MCP tools. Before a tool is exposed to the model, shared `mcpPolicy.ts` checks the signed-in user's `projectRole` against the tool's required `ProjectScope` with `hasProjectAccessByRole()`. That means the assistant never sees tools the user could not use manually in the product UI or APIs. Human approval is a second gate on top of RBAC for tools classified as `"ask"` or `"always"`: approval can allow one execution of a tool the user already has access to, but it does not widen the user's project permissions.
 
-Human approval is separate from the MCP tool override. Shared `mcpPolicy.ts` classifies every Langfuse MCP tool in `IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES`, using unprefixed MCP registry names and either `"auto"` or `"approval"`. The web in-app-agent server test imports the MCP registry's `McpToolName` contract and verifies both type equality and runtime registry equality, so adding a Langfuse MCP tool requires an explicit in-app agent approval classification without making MCP bootstrap depend on the in-app agent.
+Human approval is separate from the MCP tool override. Shared, client-safe `toolPolicies.ts` classifies every Langfuse MCP tool in `IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES`, using unprefixed MCP registry names and one approval level: `"none"` (never asks), `"ask"` (asks unless auto mode is on) or `"always"` (asks even in auto mode). The web in-app-agent server test imports the MCP registry's `McpToolName` contract and verifies both type equality and runtime registry equality, so adding a Langfuse MCP tool requires an explicit in-app agent approval classification without making the MCP registry depend on the in-app agent.
 
-The internal auto-approval set is derived from that map by prefixing Langfuse MCP tools with `langfuse_` and adding local tools such as `IN_APP_AGENT_REDIRECT_TOOL_NAME`; docs MCP tools are auto-approved by the `langfuseDocs_` prefix. The worker runtime agent marks every other tool with Mastra `requireApproval: true`. Mastra emits an interrupt, the browser asks the user, and the router records the decision for a durable worker continuation. The browser-safe `interrupts.ts` parser adapts Mastra's runtime payload into the Langfuse-owned `tool_approval_request` contract from `schema.ts`; browser, web server, and worker all consume that same parser.
+The internal auto-approval set is derived from that map by prefixing Langfuse MCP tools with `langfuse_` and adding local tools such as `IN_APP_AGENT_PRODUCT_URL_TOOL_NAME`; the docs MCP server's read-only tools (`searchLangfuseDocs`, `getLangfuseDocsPage`, `getLangfuseOverview`, prefixed `langfuseDocs_`) are auto-approved by name, and any other docs tool needs approval. The worker runtime agent marks every other tool with Mastra `requireApproval: true`. Mastra emits an interrupt, the browser asks the user, and the router records the decision for a durable worker continuation. The browser-safe `interrupts.ts` parser adapts Mastra's runtime payload into the Langfuse-owned `tool_approval_request` contract from `schema.ts`; browser, web server, and worker all consume that same parser.
 
 The `InAppAgentPendingToolApproval` table is not used by background execution.
 It remains temporarily so existing rows and Prisma relations stay valid.

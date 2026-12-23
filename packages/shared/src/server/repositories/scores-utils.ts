@@ -1,11 +1,16 @@
-import { ScoreDataTypeType, ScoreDomain, ScoreSourceType } from "../../domain";
+import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
+import {
+  ScoreDataTypeType,
+  ScoreDomain,
+  ScoreSourceType,
+} from "../../domain/scores";
 import { PreferredClickhouseService } from "../clickhouse/client";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "./clickhouse";
 import { ScoreRecordReadType } from "./definitions";
 import { convertClickhouseScoreToDomain } from "./scores_converters";
 
 /**
- * @internal
  * Internal utility function for getting scores by ID.
  * Do not use directly - use ScoresApiService or repository functions instead.
  */
@@ -35,7 +40,7 @@ export const _handleGetScoreById = async ({
   ${source ? `AND s.source = {source: String}` : ""}
   ${scoreScope === "traces_only" ? "AND s.session_id IS NULL AND s.dataset_run_id IS NULL" : ""}
   ORDER BY s.event_ts DESC
-  LIMIT 1 BY s.id, s.project_id
+  ${shouldSkipScoresDedup(projectId) ? "" : "LIMIT 1 BY s.id, s.project_id"}
   LIMIT 1
 `;
 
@@ -56,7 +61,6 @@ export const _handleGetScoreById = async ({
 };
 
 /**
- * @internal
  * Internal utility function for getting scores by ID.
  * Do not use directly - use ScoresApiService or repository functions instead.
  */
@@ -84,7 +88,7 @@ export const _handleGetScoresByIds = async ({
   ${scoreScope === "traces_only" ? "AND s.session_id IS NULL AND s.dataset_run_id IS NULL" : ""}
   ${dataTypes ? `AND s.data_type IN ({dataTypes: Array(String)})` : ""}
   ORDER BY s.event_ts DESC
-  LIMIT 1 BY s.id, s.project_id
+  ${shouldSkipScoresDedup(projectId) ? "" : "LIMIT 1 BY s.id, s.project_id"}
 `;
 
   const rows = await queryClickhouse<ScoreRecordReadType>({

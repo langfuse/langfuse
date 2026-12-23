@@ -2,7 +2,7 @@ import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "@langfuse/icons";
 import { v4 as uuidv4 } from "uuid";
 import { JsonPathInput } from "./JsonPathInput";
 import { SourceFieldSelector } from "./SourceFieldSelector";
@@ -231,7 +231,7 @@ export function CustomMappingEditor({
             onClick={handleAddEntry}
             className="w-full"
           >
-            <Plus className="icon-base text-icon-foreground mr-2" />
+            <Plus size="base" color="default" __rawClassName="mr-2" />
             Add field
           </Button>
         </div>
@@ -282,7 +282,7 @@ function KeyValueEntryRow({
             value={entry.key}
             onChange={(e) => onKeyChange(e.target.value)}
             placeholder="field_name"
-            className="mt-1 h-8"
+            className="mt-1 h-7"
             readOnly={isSchemaField}
             disabled={isSchemaField}
           />
@@ -294,7 +294,7 @@ function KeyValueEntryRow({
             size="sm"
             onClick={onRemove}
             disabled={!canRemove}
-            className="h-8 w-8 p-0"
+            className="h-7 w-7 p-0"
             title={
               isSchemaField && isRequired
                 ? "Required schema field cannot be removed"
@@ -302,8 +302,8 @@ function KeyValueEntryRow({
             }
           >
             <Trash2
-              className={cn(
-                "icon-base",
+              size="base"
+              __rawClassName={cn(
                 canRemove
                   ? "text-muted-foreground"
                   : "text-muted-foreground/30",

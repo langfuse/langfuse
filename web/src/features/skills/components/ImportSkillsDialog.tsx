@@ -8,16 +8,23 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { showSuccessToast } from "@/src/features/notifications";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { api, getTrpcErrorCode, type RouterOutputs } from "@/src/utils/api";
+import {
+  api,
+  getTrpcErrorCode,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+  type RouterOutputs,
+} from "@/src/utils/api";
 
 import { LocalSkillImportSource } from "./LocalSkillImportSource";
+import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
 import { CliSkillImportInstructions } from "./CliSkillImportInstructions";
 import type { ComparedSkill, SkillImportDiscovery } from "./skillImportTypes";
 import { compareImportedSkills } from "../utils/compare-imported-skills";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 
 type ImportResult =
   | { status: "success"; version: number }
@@ -40,7 +47,9 @@ export function ImportSkillsDialog({
   >();
   const [scanError, setScanError] = useState<string>();
   const [isScanning, setIsScanning] = useState(false);
-  const createVersion = api.skills.createVersion.useMutation();
+  const createVersion = api.skills.createVersion.useMutation({
+    onError: (error) => reportTrpcErrorWithoutToast(error, "skills"),
+  });
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [results, setResults] = useState<Record<string, ImportResult>>({});
@@ -137,7 +146,7 @@ export function ImportSkillsDialog({
   };
 
   const importSelected = async (closeDialog: () => void) => {
-    if (inFlight.current || !discovery || !selectedSkills.length) return;
+    if (inFlight.current || !discovery || selectedSkills.length === 0) return;
     inFlight.current = true;
     setIsImporting(true);
     const source = discovery;
@@ -164,15 +173,16 @@ export function ImportSkillsDialog({
             return next;
           });
         } catch (error) {
+          reportNonTrpcError(error, "skills");
           // Preserve successful imports so retrying only submits remaining skills.
           setResults((current) => ({
             ...current,
             [skill.path]: {
               status: "error",
-              message:
-                error instanceof Error
-                  ? error.message
-                  : "Import failed. Please try again.",
+              message: formatInlineActionError(
+                error,
+                "Couldn't import this skill. Try again.",
+              ),
             },
           }));
         }
@@ -183,11 +193,6 @@ export function ImportSkillsDialog({
           source: source.source,
         });
         utils.skills.invalidate();
-        showSuccessToast({
-          operation: "skills.import",
-          title: `Imported ${importedCount} ${importedCount === 1 ? "skill" : "skills"}`,
-          description: "The imported copies are available in your skills list.",
-        });
       }
     } finally {
       inFlight.current = false;
@@ -269,16 +274,12 @@ export function ImportSkillsDialog({
                 layout="full"
                 aria-label="Import method"
               >
-                <Tabs.Trigger
-                  value="local"
-                  label="Local files"
-                  disabled={busy}
-                />
+                <Tabs.Trigger value="local" label="Upload" disabled={busy} />
                 <Tabs.Trigger value="cli" label="CLI" disabled={busy} />
               </Tabs.List>
               <div className="pt-4">
                 <Tabs.Content value="cli">
-                  <CliSkillImportInstructions projectId={projectId} />
+                  <CliSkillImportTab projectId={projectId} />
                 </Tabs.Content>
                 <Tabs.Content value="local">
                   <div className="flex flex-col gap-4">
@@ -381,8 +382,8 @@ export function ImportSkillsDialog({
                                         }
                                         color={
                                           skill.exists && !skill.hasChanges
-                                            ? "yellow"
-                                            : "blue"
+                                            ? "warning"
+                                            : "info"
                                         }
                                         size="sm"
                                       />
@@ -390,7 +391,7 @@ export function ImportSkillsDialog({
                                     {!skill.error ? (
                                       <Badge
                                         text={`${skill.files.length} ${skill.files.length === 1 ? "file" : "files"}`}
-                                        color="primary"
+                                        color="outline"
                                         size="sm"
                                       />
                                     ) : null}
@@ -445,4 +446,9 @@ export function ImportSkillsDialog({
       {({ openDialog }) => children(createOpenHandler(openDialog))}
     </DialogController>
   );
+}
+
+function CliSkillImportTab({ projectId }: { projectId: string }) {
+  const host = useLangfuseBaseUrl();
+  return <CliSkillImportInstructions projectId={projectId} host={host} />;
 }

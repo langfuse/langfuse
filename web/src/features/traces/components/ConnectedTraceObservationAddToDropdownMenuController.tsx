@@ -1,20 +1,21 @@
 import { AnnotationQueueObjectType, type Prisma } from "@langfuse/shared";
-import { Database, PlusIcon, Terminal } from "lucide-react";
+import { Database, PlusIcon, Terminal } from "@langfuse/icons";
 import { type ComponentProps, type ReactNode, useMemo } from "react";
 
 import {
   DropdownMenu,
   type DropdownMenuItemDefinition,
 } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
-import { AnnotationQueueSubmenuItemController } from "@/src/features/annotation-queues";
+import { ConnectedAnnotationQueueSubmenuItemController } from "@/src/features/annotation-queues/components/ConnectedAnnotationQueueSubmenuItemController";
 import { CreateDatasetDialogController } from "@/src/features/datasets/components/CreateDatasetDialogController";
-import { NewDatasetItemFromExistingObjectDialogController } from "@/src/features/datasets";
+import { NewDatasetItemFromExistingObjectDialogController } from "@/src/features/datasets/components/NewDatasetItemFromExistingObjectDialogController";
 import {
   type JumpToPlaygroundSourceProps,
   useJumpToPlayground,
 } from "@/src/features/playground/page/components/JumpToPlaygroundDropdownMenuController";
-import { useHasProjectAccess } from "@/src/features/rbac";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { getJumpToPlaygroundMenuItems } from "@/src/features/playground/page/components/JumpToPlaygroundMenu";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { type AnalyticsData } from "@/src/features/scores/types";
 import { api } from "@/src/utils/api";
 import type { MetadataDomainClient } from "@/src/utils/clientSideDomainTypes";
@@ -79,7 +80,7 @@ export function ConnectedTraceObservationAddToDropdownMenuController(
             disabled: createDatasetDisabled,
             openDialog: openDatasetDialog,
           }) => (
-            <AnnotationQueueSubmenuItemController
+            <ConnectedAnnotationQueueSubmenuItemController
               projectId={props.projectId}
               objectId={objectId}
               objectType={objectType}
@@ -94,7 +95,7 @@ export function ConnectedTraceObservationAddToDropdownMenuController(
                   openDatasetItemDialog={openDatasetItemDialog}
                 />
               )}
-            </AnnotationQueueSubmenuItemController>
+            </ConnectedAnnotationQueueSubmenuItemController>
           )}
         </CreateDatasetDialogController>
       )}
@@ -129,7 +130,10 @@ function ConnectedTraceObservationAddToDropdownMenuControllerContent({
   >[0]["openDialog"];
 }) {
   const capture = usePostHogClientCapture();
-  const datasets = api.datasets.allDatasetMeta.useQuery({ projectId });
+  const datasets = api.datasets.allNamesAndIds.useQuery({
+    projectId,
+    recentFirst: false,
+  });
   const hasDatasetAccess = useHasProjectAccess({
     projectId,
     scope: "datasets:CUD",
@@ -218,31 +222,12 @@ function ConnectedTraceObservationAddToDropdownMenuControllerContent({
         title: "Playground",
         icon: Terminal,
         disabled: playgroundDisabled ? { reason: playgroundTitle } : undefined,
-        items: [
-          {
-            type: "item",
-            id: "fresh-playground",
-            title: "Fresh playground",
-            onClick: () => handlePlaygroundAction("fresh"),
-          },
-          {
-            type: "item",
-            id: "existing-playground",
-            title: "Add to existing",
-            onClick: () => handlePlaygroundAction("existing"),
-          },
-          {
-            type: "separator",
-            id: "playground-separator",
-          },
-          {
-            type: "checkbox",
-            id: "include-output",
-            title: "Include output",
-            checked: includeOutput,
-            onCheckedChange: setIncludeOutput,
-          },
-        ],
+        items: getJumpToPlaygroundMenuItems({
+          source: "generation",
+          onPlaygroundAction: handlePlaygroundAction,
+          includeOutput,
+          onIncludeOutputChange: setIncludeOutput,
+        }),
       });
     }
 

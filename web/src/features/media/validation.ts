@@ -69,6 +69,7 @@ export const GetMediaUploadUrlResponseSchema = z.object({
   mediaId: z.string(),
 });
 
+/** @internal */
 export type GetMediaUploadUrlResponse = z.infer<
   typeof GetMediaUploadUrlResponseSchema
 >;
@@ -95,14 +96,14 @@ export const GetMediaResponseSchema = z.object({
   urlExpiry: z.string(),
 });
 
+/** @internal */
 export type GetMediaResponse = z.infer<typeof GetMediaResponseSchema>;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Used via z.infer
 const MediaReturnSchema = z.object({
   mediaId: z.string(),
   contentType: z.enum(MediaContentType),
   contentLength: z.coerce.number(),
-  url: z.string(),
+  url: z.string().nullable(),
   urlExpiry: z.string(),
   field: z.enum(MediaEnabledFields),
 });

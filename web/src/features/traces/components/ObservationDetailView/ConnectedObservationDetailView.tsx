@@ -19,55 +19,55 @@
  */
 
 import { type ObservationReturnTypeWithMetadata } from "@/src/server/api/routers/traces";
+import { useRefreshTraceScores } from "@/src/features/traces/hooks/useRefreshTraceScores";
+import { api } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
 import { useCallback, useMemo, useState } from "react";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
   CommentDrawerController,
   getCommentDrawerInitialStateFromUrl,
-  useCommentedPaths,
-} from "@/src/features/comments";
+} from "@/src/features/comments/CommentDrawerController";
+import { useCommentedPaths } from "@/src/features/comments/hooks/useCommentedPaths";
 import { useRouter } from "next/router";
 import { TraceDetailTabsBarList } from "../TraceDetailTabsBarList";
 import { getDetailTabs } from "../../fns/getDetailTabs";
 import { resolveDetailTab } from "../../fns/resolveDetailTab";
-import { ScoresTable } from "@/src/features/scores";
-import { getMostRecentCorrection } from "@/src/features/corrections";
-import { useJsonExpansion } from "@/src/features/traces/contexts/JsonExpansionContext";
+import { default as ScoresTable } from "@/src/features/scores/ScoresTable";
+import { getMostRecentCorrection } from "@/src/features/corrections/utils/getMostRecentCorrection";
+import { useJsonExpansion } from "@/src/features/traces/contexts/JsonExpansionProvider";
 import { useMedia } from "@/src/features/traces/hooks/useMedia";
 import {
   type DetailTab,
   useSelection,
-} from "@/src/features/traces/contexts/SelectionContext";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+} from "@/src/features/traces/contexts/SelectionProvider";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useTraceAnalyticsDimensions } from "@/src/features/traces/hooks/useTraceAnalyticsDimensions";
-import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesContext";
+import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 import {
   jsonViewToggleTab,
   normalizeJsonViewPreference,
 } from "@/src/components/ui/jsonViewPreference";
 
 // Contexts and hooks
-import { useTraceData } from "@/src/features/traces/contexts/TraceDataContext";
+import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import { useParsedObservation } from "@/src/features/traces/hooks/useParsedObservation";
-import { api } from "@/src/utils/api";
 
 // Extracted components
 import { ObservationDetailViewHeader } from "@/src/features/traces/components/ObservationDetailView/components/ObservationDetailViewHeader/ObservationDetailViewHeader";
 import { TraceLogView } from "../TraceLogView/TraceLogView";
-import { useReadPath } from "@/src/features/events";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { TRACE_VIEW_CONFIG } from "@/src/features/traces/constants/traceViewConfig";
-import {
-  aggregateTraceMetrics,
-  getDescendantIds,
-} from "@/src/features/traces/fns/traceAggregation";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { aggregateTraceMetrics } from "@/src/features/traces/fns/aggregateTraceMetrics";
+import { getDescendantIds } from "@/src/features/traces/fns/getDescendantIds";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useSession } from "next-auth/react";
 import { ObservationPreview } from "./ObservationPreview";
-import { useInternalFeaturesEnabled } from "@/src/features/feature-flags";
-import { TraceMessagesView } from "../TraceMessagesView/TraceMessagesView";
+import type { IOPreviewPretty } from "../IOPreview/IOPreviewPretty";
+import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
 import { DetailAttributesTab } from "../DetailAttributesTab";
 import { buildModelParameters } from "@/src/features/traces/fns/buildModelParameters";
 import { buildObservationAttributes } from "@/src/features/traces/fns/buildObservationAttributes";
@@ -89,7 +89,6 @@ export function ConnectedObservationDetailView({
     selectedTab: globalSelectedTab,
     setSelectedTab: setGlobalSelectedTab,
   } = useSelection();
-  const utils = api.useUtils();
   const capture = usePostHogClientCapture();
   const analyticsDimensions = useTraceAnalyticsDimensions();
 
@@ -145,9 +144,17 @@ export function ConnectedObservationDetailView({
   // so they are omitted rather than guessed. A merged-in row whose parent is also
   // past the cap sits AMONG the roots without being one — root chrome there would
   // assert a position we don't know.
-  const treeNode = nodeMap.get(observation.id);
+  const treeNode =
+    nodeMap.get(`${traceId}:${observation.id}`) ?? nodeMap.get(observation.id);
   const isRoot =
-    roots.some((root) => root.id === observation.id) &&
+    !!treeNode &&
+    roots.some(
+      (root) =>
+        root.id === treeNode.id ||
+        (root.type === "TRACE" &&
+          root.traceId === traceId &&
+          root.children.some((child) => child.id === treeNode.id)),
+    ) &&
     !(
       detachedObservationIsMisplaced && observation.id === detachedObservationId
     );
@@ -164,27 +171,24 @@ export function ConnectedObservationDetailView({
   const subtreeMetrics = useMemo(() => {
     if (!isRoot || !treeNode) return null;
     const descendantIds = getDescendantIds(treeNode);
-    const descendantIdSet = new Set(descendantIds);
+    const descendantIdSet = new Set(
+      descendantIds.map((id) => nodeMap.get(id)?.observationId ?? id),
+    );
 
-    const descendants = observations.filter((obs) =>
-      descendantIdSet.has(obs.id),
+    const descendants = observations.filter(
+      (obs) => obs.traceId === traceId && descendantIdSet.has(obs.id),
     );
     const allObservations = [observation, ...descendants];
     return aggregateTraceMetrics(allObservations);
-  }, [isRoot, treeNode, observations, observation]);
+  }, [isRoot, treeNode, observations, observation, nodeMap, traceId]);
 
   const selectedTab = resolveDetailTab(globalSelectedTab, tabs);
 
-  const refreshTraceScores = useCallback(() => {
-    utils.traces.byIdWithObservationsAndScores.invalidate({
-      projectId,
-      traceId,
-    });
-    utils.events.scoresForTrace.invalidate({
-      projectId,
-      traceId,
-    });
-  }, [projectId, traceId, utils]);
+  const refreshTraceScores = useRefreshTraceScores({
+    projectId,
+    traceId,
+    sessionId: observation.sessionId,
+  });
 
   const setSelectedTab = (tab: DetailTab) => {
     if (tab === "scores") {
@@ -255,15 +259,31 @@ export function ConnectedObservationDetailView({
     setAdvancedJsonExpansion,
   } = useJsonExpansion();
   const observationScores = useMemo(
-    () => scores.filter((s) => s.observationId === observation.id),
-    [scores, observation.id],
+    () =>
+      scores.filter(
+        (s) => s.traceId === traceId && s.observationId === observation.id,
+      ),
+    [scores, traceId, observation.id],
   );
   const observationCorrections = useMemo(
-    () => corrections.filter((c) => c.observationId === observation.id),
-    [corrections, observation.id],
+    () =>
+      corrections.filter(
+        (c) => c.traceId === traceId && c.observationId === observation.id,
+      ),
+    [corrections, traceId, observation.id],
+  );
+  // Trace-level CORRECTIONs (null observationId) — do not merge into obs list.
+  const traceCorrections = useMemo(
+    () => corrections.filter((c) => !c.observationId),
+    [corrections],
   );
 
   const outputCorrection = getMostRecentCorrection(observationCorrections);
+  // Null-obs CORRECTIONs CRUD/view only on the root observation (pass-through).
+  // Child spans keep obs-scoped corrections + tree presence badges only.
+  const traceOutputCorrection = isRoot
+    ? getMostRecentCorrection(traceCorrections)
+    : undefined;
 
   // Fetch and parse observation input/output in background (Web Worker)
   // This combines tRPC fetch + non-blocking JSON parsing
@@ -274,6 +294,10 @@ export function ConnectedObservationDetailView({
     parsedMetadata,
     isLoadingObservation,
     isWaitingForParsing,
+    isError: isObservationError,
+    isTooLarge: isObservationTooLarge,
+    isRetrying: isRetryingObservation,
+    refetch: refetchObservation,
   } = useParsedObservation({
     observationId: observation.id,
     traceId: traceId,
@@ -288,6 +312,32 @@ export function ConnectedObservationDetailView({
     observationWithIORaw && "type" in observationWithIORaw
       ? observationWithIORaw
       : undefined;
+
+  const showObservationError = isObservationError && !observationWithIO;
+  const observationErrorPayload = isObservationTooLarge
+    ? ({ kind: "too-large" } as const)
+    : ({
+        kind: "error",
+        onRetry: refetchObservation,
+        isRetrying: isRetryingObservation,
+      } as const);
+  const observationErrorState = (
+    <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center p-6">
+      {isObservationTooLarge ? (
+        <p role="status" className="text-muted-foreground text-center text-sm">
+          This observation is too large to show here
+        </p>
+      ) : (
+        <InlineErrorState
+          message="Couldn't load this observation"
+          onRetry={refetchObservation}
+          isRetrying={isRetryingObservation}
+        />
+      )}
+    </div>
+  );
+  const hasBaseAttributes =
+    Object.keys(attributes).length > 0 || Boolean(modelParameters);
 
   // For backward compatibility, create observationWithIO query-like object
   const observationWithIOCompat = {
@@ -333,6 +383,13 @@ export function ConnectedObservationDetailView({
     }
     return null;
   }, [observation.latency, observation.startTime, observation.endTime]);
+
+  const previewSkills = getPreviewSkills({
+    skillManagementEnabled: isV4Enabled,
+    observationType: observation.type,
+    skillsAvailable: observationWithIO?.skillsAvailable,
+    skillsResourceLoaded: observationWithIO?.skillsResourceLoaded,
+  });
 
   return (
     <CommentDrawerController
@@ -383,8 +440,11 @@ export function ConnectedObservationDetailView({
                     "flex shrink-0 items-center",
                     !(
                       selectedTab === "log" ||
-                      selectedTab === "attributes" ||
-                      (selectedTab === "preview" && isPrettyViewAvailable)
+                      (selectedTab === "attributes" &&
+                        (!showObservationError || hasBaseAttributes)) ||
+                      (selectedTab === "preview" &&
+                        isPrettyViewAvailable &&
+                        !showObservationError)
                     ) && "invisible",
                   )}
                 >
@@ -404,7 +464,7 @@ export function ConnectedObservationDetailView({
                         onCheckedChange={handleBetaToggle}
                       />
                       <span className="text-muted-foreground text-xs">
-                        Beta
+                        Optimized
                       </span>
                     </div>
                   )}
@@ -469,82 +529,82 @@ export function ConnectedObservationDetailView({
               }
             />
 
-            {selectedTab === "messages" && (
-              <Tabs.Content value="messages" layout="fill">
-                <div className="min-h-0 flex-1 overflow-auto px-4">
-                  <TraceMessagesView />
-                </div>
-              </Tabs.Content>
-            )}
             <Tabs.Content value="preview" layout="fill">
-              <ObservationPreview
-                currentView={currentView}
-                previewKey={observation.id}
-                onPrettyViewAvailabilityChange={setIsPrettyViewAvailable}
-                previewProps={{
-                  observationName: observation.name ?? undefined,
-                  observationType: observation.type,
-                  input: observationWithIOCompat.data?.input ?? undefined,
-                  output: observationWithIOCompat.data?.output ?? undefined,
-                  status: observation.statusMessage
-                    ? {
-                        level: observation.level,
-                        message: observation.statusMessage,
-                      }
-                    : undefined,
-                  outputCorrection,
-                  metadata: observationWithIOCompat.data?.metadata ?? undefined,
-                  parsedInput,
-                  parsedOutput,
-                  parsedMetadata,
-                  isLoading: observationWithIOCompat.isLoading,
-                  isParsing: isWaitingForParsing,
-                  media: observationMedia.data,
-                  inputExpansionState: formattedExpansion.input,
-                  outputExpansionState: formattedExpansion.output,
-                  metadataExpansionState: formattedExpansion.metadata,
-                  onInputExpansionChange: (exp) =>
-                    setFormattedFieldExpansion(
-                      "input",
-                      exp as Record<string, boolean>,
-                    ),
-                  onOutputExpansionChange: (exp) =>
-                    setFormattedFieldExpansion(
-                      "output",
-                      exp as Record<string, boolean>,
-                    ),
-                  onMetadataExpansionChange: (exp) =>
-                    setFormattedFieldExpansion(
-                      "metadata",
-                      exp as Record<string, boolean>,
-                    ),
-                  advancedJsonExpansionState: advancedJsonExpansion,
-                  onAdvancedJsonExpansionChange: setAdvancedJsonExpansion,
-                  jsonInputExpanded: jsonExpansion.input,
-                  jsonOutputExpanded: jsonExpansion.output,
-                  jsonMetadataExpanded: jsonExpansion.metadata,
-                  onJsonInputExpandedChange: (expanded) =>
-                    setJsonFieldExpansion("input", expanded),
-                  onJsonOutputExpandedChange: (expanded) =>
-                    setJsonFieldExpansion("output", expanded),
-                  onJsonMetadataExpandedChange: (expanded) =>
-                    setJsonFieldExpansion("metadata", expanded),
-                  enableInlineComments: true,
-                  onAddInlineComment: (selection) =>
-                    openDrawer({
-                      type: "inline-comment",
-                      selection,
-                      objectId: observation.id,
-                      objectType: "OBSERVATION",
-                      objectStartTime: observation.startTime,
-                    }),
-                  commentedPathsByField,
-                  observationId: observation.id,
-                  projectId,
-                  traceId,
-                  environment: observation.environment,
-                }}
-              />
+              {showObservationError ? (
+                observationErrorState
+              ) : (
+                <ObservationPreview
+                  currentView={currentView}
+                  previewKey={observation.id}
+                  onPrettyViewAvailabilityChange={setIsPrettyViewAvailable}
+                  previewProps={{
+                    observationName: observation.name ?? undefined,
+                    observationType: observation.type,
+                    skills: previewSkills,
+                    input: observationWithIOCompat.data?.input ?? undefined,
+                    output: observationWithIOCompat.data?.output ?? undefined,
+                    status: observation.statusMessage
+                      ? {
+                          level: observation.level,
+                          message: observation.statusMessage,
+                        }
+                      : undefined,
+                    outputCorrection,
+                    traceOutputCorrection,
+                    metadata:
+                      observationWithIOCompat.data?.metadata ?? undefined,
+                    parsedInput,
+                    parsedOutput,
+                    parsedMetadata,
+                    isLoading: observationWithIOCompat.isLoading,
+                    isParsing: isWaitingForParsing,
+                    media: observationMedia.data,
+                    inputExpansionState: formattedExpansion.input,
+                    outputExpansionState: formattedExpansion.output,
+                    metadataExpansionState: formattedExpansion.metadata,
+                    onInputExpansionChange: (exp) =>
+                      setFormattedFieldExpansion(
+                        "input",
+                        exp as Record<string, boolean>,
+                      ),
+                    onOutputExpansionChange: (exp) =>
+                      setFormattedFieldExpansion(
+                        "output",
+                        exp as Record<string, boolean>,
+                      ),
+                    onMetadataExpansionChange: (exp) =>
+                      setFormattedFieldExpansion(
+                        "metadata",
+                        exp as Record<string, boolean>,
+                      ),
+                    advancedJsonExpansionState: advancedJsonExpansion,
+                    onAdvancedJsonExpansionChange: setAdvancedJsonExpansion,
+                    jsonInputExpanded: jsonExpansion.input,
+                    jsonOutputExpanded: jsonExpansion.output,
+                    jsonMetadataExpanded: jsonExpansion.metadata,
+                    onJsonInputExpandedChange: (expanded) =>
+                      setJsonFieldExpansion("input", expanded),
+                    onJsonOutputExpandedChange: (expanded) =>
+                      setJsonFieldExpansion("output", expanded),
+                    onJsonMetadataExpandedChange: (expanded) =>
+                      setJsonFieldExpansion("metadata", expanded),
+                    enableInlineComments: true,
+                    onAddInlineComment: (selection) =>
+                      openDrawer({
+                        type: "inline-comment",
+                        selection,
+                        objectId: observation.id,
+                        objectType: "OBSERVATION",
+                        objectStartTime: observation.startTime,
+                      }),
+                    commentedPathsByField,
+                    observationId: observation.id,
+                    projectId,
+                    traceId,
+                    environment: observation.environment,
+                  }}
+                />
+              )}
             </Tabs.Content>
 
             <Tabs.Content value="attributes" layout="fill">
@@ -555,6 +615,9 @@ export function ConnectedObservationDetailView({
                   modelParameters,
                 }}
                 metadata={observationWithIOCompat.data?.metadata ?? undefined}
+                metadataError={
+                  showObservationError ? observationErrorPayload : undefined
+                }
                 parsedMetadata={parsedMetadata}
                 objectId={observation.id}
                 projectId={projectId}
@@ -602,3 +665,30 @@ export function ConnectedObservationDetailView({
     </CommentDrawerController>
   );
 }
+
+function getPreviewSkills({
+  skillManagementEnabled,
+  observationType,
+  skillsAvailable,
+  skillsResourceLoaded,
+}: PreviewSkillsInput): React.ComponentProps<typeof IOPreviewPretty>["skills"] {
+  if (!skillManagementEnabled) return undefined;
+  if (observationType === "GENERATION") {
+    return { kind: "available", items: skillsAvailable ?? [] };
+  }
+  if (observationType === "TOOL") {
+    return { kind: "loaded", items: skillsResourceLoaded ?? [] };
+  }
+  return undefined;
+}
+
+type PreviewSkillsInput = {
+  skillManagementEnabled: boolean;
+  observationType: ObservationReturnTypeWithMetadata["type"];
+  skillsAvailable:
+    | ObservationReturnTypeWithMetadata["skillsAvailable"]
+    | undefined;
+  skillsResourceLoaded:
+    | ObservationReturnTypeWithMetadata["skillsResourceLoaded"]
+    | undefined;
+};

@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
 /* eslint-disable @repo/no-null-render */
 import { MAX_SELECTED_EXPERIMENTS } from "@/src/features/experiments/constants/comparison";
 import { DataTable } from "@/src/components/table/data-table";
@@ -12,15 +12,14 @@ import {
 } from "@/src/components/table/data-table-controls";
 import { StickySearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
-import {
-  useQueryFilterState,
-  useSidebarFilterState,
-} from "@/src/features/filters";
+import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
+import { useSidebarFilterState } from "@/src/features/filters/hooks/useSidebarFilterState";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import { experimentsFieldRegistry } from "@/src/features/experiments/constants/experimentsSearchRegistry";
 import { awaitsDatasetNames } from "@/src/features/experiments/fns/awaitsDatasetNames";
 import { withDatasetNamesResolved } from "@/src/features/experiments/fns/datasetNameFilter";
-import { TableSearchBar, toObservedOptions } from "@/src/features/search-bar";
+import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
+import { toObservedOptions } from "@/src/features/search-bar/lib/observed-options";
 import {
   getExperimentsFilterConfig,
   getExperimentsColumnName,
@@ -35,8 +34,8 @@ import {
   BatchActionType,
   buildExperimentPath,
 } from "@langfuse/shared";
-import { numberFormatter } from "@/src/utils/numbers";
-import { useOrderByState } from "@/src/features/orderBy";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import {
   customRowHeightMenu,
   isCompactRowHeight,
@@ -45,42 +44,42 @@ import {
 } from "@/src/components/table/data-table-row-height-switch";
 import { useTableDateRange } from "@/src/hooks/useTableDateRange";
 import { toAbsoluteTimeRange } from "@/src/utils/date-range-utils";
-import { TableHeaderControls } from "@/src/components/table/table-header-controls";
-import {
-  useColumnOrder,
-  useColumnVisibility,
-} from "@/src/features/column-visibility";
-import { GitCompareArrows, LightbulbIcon } from "lucide-react";
+import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
+import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
+import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
+import { GitCompareArrows, LightbulbIcon } from "@langfuse/icons";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import Link from "next/link";
-import {
-  TableActionMenu,
-  type TableAction,
-  TableSelectionManager,
-} from "@/src/features/table";
-import { Badge } from "@/src/components/ui/badge";
+import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { type TableAction } from "@/src/features/table/types";
+import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { type VisibilityState } from "@tanstack/react-table";
 import { useStore } from "zustand";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { useDetailPageLists } from "@/src/features/navigate-detail-pages";
+import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { useRouter } from "next/router";
 import {
   collectPresentScoreKeys,
-  collectScoreNameCoverage,
   revealScoreColumns,
   scoreFilters,
-  useScoreColumns,
-} from "@/src/features/scores";
+} from "@/src/features/scores/lib/scoreColumns";
+import { collectScoreNameCoverage } from "@/src/features/scores/lib/aggregateScores";
+import { useScoreColumns } from "@/src/features/scores/hooks/useScoreColumns";
 import { useExperimentsTableData } from "../../hooks/useExperimentsTableData";
 import { type ExperimentsTableRow, type ExperimentsTableProps } from "./types";
 import { useExperimentFilterOptions } from "../../hooks/useExperimentFilterOptions";
-import { RunEvaluationDialog } from "@/src/features/batch-actions";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { RunEvaluationDialog } from "@/src/features/batch-actions/components/RunEvaluationDialog/index";
+import {
+  formatQueuedEvaluationMessage,
+  QueuedEvaluationStatus,
+} from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
+import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { ExperimentChartsLayout } from "../ExperimentChartsLayout";
 import { metricOptionsFromScoreColumns } from "../../fns/metricOptionsFromScoreColumns";
 import {
@@ -89,13 +88,13 @@ import {
 } from "@/src/features/experiments/store/experimentsTableStore";
 import { useExperimentsTableSelectionSync } from "@/src/features/experiments/hooks/useExperimentsTableSelectionSync";
 import { createExperimentMetricColumn } from "./createExperimentMetricColumn";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   baselineChangedProps,
   comparisonChangedProps,
   scoreColumnScopeToggledProps,
 } from "@/src/features/experiments/lib/analytics";
-import { type ColumnGroupTogglePayload } from "@/src/components/table/data-table-column-visibility-filter";
+import { type ColumnGroupTogglePayload } from "@/src/components/table/DataTableColumnVisibilityFilter";
 
 /**
  * LFE-10460: the metadata column's default position moved from last to right
@@ -140,6 +139,7 @@ function ExperimentsMultiSelectActionMenu({
   const router = useRouter();
   const capture = usePostHogClientCapture();
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
+  const queuedEvaluation = useExperimentLaunchStatus(projectId);
   // Page-scoped and in table order, so the first id is the topmost selected
   // row — the compare baseline.
   const selectedExperimentIds = useStore(
@@ -218,7 +218,9 @@ function ExperimentsMultiSelectActionMenu({
     );
   };
 
-  if (selectedExperimentIds.length === 0) return null;
+  const hasQueuedEvaluation = queuedEvaluation.status.kind === "started";
+
+  if (selectedExperimentIds.length === 0 && !hasQueuedEvaluation) return null;
 
   // Build table actions - Compare is disabled (not hidden) when >MAX_SELECTED_EXPERIMENTS rows selected
   const tooManySelected =
@@ -229,7 +231,7 @@ function ExperimentsMultiSelectActionMenu({
       type: BatchActionType.Create,
       label: "Compare",
       description: "Compare selected experiments",
-      icon: <GitCompareArrows className="icon-base sm:mr-2" />,
+      icon: <GitCompareArrows size="base" __rawClassName="sm:mr-2" />,
       customDialog: true,
       disabled: tooManySelected,
       disabledReason: tooManySelected
@@ -246,7 +248,7 @@ function ExperimentsMultiSelectActionMenu({
             type: BatchActionType.Create,
             label: "Run Evaluator",
             description: "Run evaluators on selected experiments",
-            icon: <LightbulbIcon className="icon-base sm:mr-2" />,
+            icon: <LightbulbIcon size="base" __rawClassName="sm:mr-2" />,
             customDialog: true,
             accessCheck: {
               scope: "evaluationRule:CUD",
@@ -258,20 +260,32 @@ function ExperimentsMultiSelectActionMenu({
 
   return (
     <>
-      <TableActionMenu
-        projectId={projectId}
-        actions={tableActions}
-        tableName={BatchExportTableName.Sessions}
-        selectedCount={selectedExperimentIds.length}
-        onClearSelection={clearSelection}
-        onCustomAction={(actionId) => {
-          if (actionId === ActionId.ExperimentCompare) {
-            handleCompareSelected();
-          } else if (actionId === ActionId.ObservationBatchEvaluation) {
-            setShowRunEvaluationDialog(true);
-          }
-        }}
-      />
+      {queuedEvaluation.status.kind === "started" ? (
+        <QueuedEvaluationStatus
+          ref={queuedEvaluation.setStatusRef}
+          projectId={projectId}
+          label={queuedEvaluation.status.label}
+          onDismiss={queuedEvaluation.dismiss}
+          onPauseReset={queuedEvaluation.onPauseReset}
+          onResumeReset={queuedEvaluation.onResumeReset}
+        />
+      ) : null}
+      {selectedExperimentIds.length > 0 ? (
+        <TableActionMenu
+          projectId={projectId}
+          actions={tableActions}
+          tableName={BatchExportTableName.Sessions}
+          selectedCount={selectedExperimentIds.length}
+          onClearSelection={clearSelection}
+          onCustomAction={(actionId) => {
+            if (actionId === ActionId.ExperimentCompare) {
+              handleCompareSelected();
+            } else if (actionId === ActionId.ObservationBatchEvaluation) {
+              setShowRunEvaluationDialog(true);
+            }
+          }}
+        />
+      ) : null}
       {showRunEvaluationDialog && (
         <RunEvaluationDialog
           projectId={projectId}
@@ -282,7 +296,15 @@ function ExperimentsMultiSelectActionMenu({
           onClose={() => {
             setShowRunEvaluationDialog(false);
           }}
-          onSuccess={clearSelection}
+          onCloseAutoFocus={queuedEvaluation.onDialogCloseAutoFocus}
+          onSuccess={(summary) => {
+            clearSelection();
+            if (summary) {
+              queuedEvaluation.markStarted({
+                label: formatQueuedEvaluationMessage(summary),
+              });
+            }
+          }}
           sourceTable="experiments"
         />
       )}
@@ -316,12 +338,7 @@ function ExperimentPromptBadges({
           rel="noopener noreferrer"
           className="shrink-0"
         >
-          <Badge
-            variant="secondary"
-            className="hover:bg-secondary/80 cursor-pointer"
-          >
-            {name}
-          </Badge>
+          <Badge color="filled" text={name} />
         </Link>
       ))}
     </div>
@@ -330,10 +347,8 @@ function ExperimentPromptBadges({
 
 export default function ExperimentsTable({
   projectId,
-  defaultFilter,
   fixedFilter = [],
   sessionFilterContextId,
-  showControlsInPageHeader = false,
 }: ExperimentsTableProps) {
   const router = useRouter();
 
@@ -430,19 +445,6 @@ export default function ExperimentsTable({
     // v4-only surface — drives `isV4` on filters:* analytics.
     isV4: true,
   });
-
-  // Apply default filter on mount (only if no existing filter)
-  const hasAppliedDefaultFilter = useRef(false);
-  useEffect(() => {
-    if (
-      defaultFilter &&
-      defaultFilter.length > 0 &&
-      !hasAppliedDefaultFilter.current
-    ) {
-      hasAppliedDefaultFilter.current = true;
-      queryFilter.setFilterState(defaultFilter, { origin: "system" });
-    }
-  }, [defaultFilter, queryFilter]);
 
   // Create ref-based wrapper to avoid stale closure when queryFilter updates
   const queryFilterRef = useRef(queryFilter);
@@ -561,6 +563,7 @@ export default function ExperimentsTable({
     prefix: "Trace",
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.traceItem,
+    compactRows,
   });
 
   // Observation-level item scores (scores on observations, observation_id IS NOT NULL)
@@ -584,6 +587,7 @@ export default function ExperimentsTable({
         : [],
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.observationItem,
+    compactRows,
   });
 
   // Experiment-level scores (direct dataset_run_id match)
@@ -606,6 +610,7 @@ export default function ExperimentsTable({
     prefix: "Experiment",
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.experiment,
+    compactRows,
   });
 
   const availableMetricOptions = useMemo(
@@ -660,7 +665,11 @@ export default function ExperimentsTable({
       accessorKey: "itemCount",
       header: getExperimentsColumnName("itemCount"),
       size: 100,
-      formatter: (value) => numberFormatter(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     {
       accessorKey: "errorCount",
@@ -669,17 +678,13 @@ export default function ExperimentsTable({
       size: 100,
       cell: ({ row }) => {
         const value: number = row.getValue("errorCount");
-        const formatted = numberFormatter(value, 0);
+        const formatted = formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        });
 
         if (value <= 0) {
-          return (
-            <Badge
-              variant="secondary"
-              className="max-w-fit rounded-sm px-1 font-normal"
-            >
-              {formatted}
-            </Badge>
-          );
+          return <Badge color="filled" text={formatted} />;
         }
 
         return (
@@ -698,12 +703,7 @@ export default function ExperimentsTable({
             })}
             aria-label={`View ${formatted} failing items`}
           >
-            <Badge
-              variant="destructive"
-              className="hover:bg-destructive/80 max-w-fit cursor-pointer rounded-sm px-1 font-normal"
-            >
-              {formatted}
-            </Badge>
+            <Badge color="error" text={formatted} />
           </Link>
         );
       },
@@ -737,12 +737,7 @@ export default function ExperimentsTable({
             target="_blank"
             rel="noopener noreferrer"
           >
-            <Badge
-              variant="secondary"
-              className="hover:bg-secondary/80 max-w-full cursor-pointer"
-            >
-              {datasetName}
-            </Badge>
+            <Badge color="filled" text={datasetName} />
           </Link>
         );
       },
@@ -773,7 +768,8 @@ export default function ExperimentsTable({
       headerTooltip: {
         description: "Average duration of the root span per experiment item.",
       },
-      formatter: (value) => `Ø ${numberFormatter(value / 1000, 4)}s`,
+      formatter: (value) =>
+        `Ø ${formatNumber(value / 1000, { minimumFractionDigits: 4, maximumFractionDigits: 4 })}s`,
       metricsLoading,
     }),
     createExperimentMetricColumn<ExperimentsTableRow>({
@@ -782,7 +778,8 @@ export default function ExperimentsTable({
       header: getExperimentsColumnName("totalCost"),
       size: 100,
       enableHiding: true,
-      formatter: (value) => `$${numberFormatter(value, 6)}`,
+      formatter: (value) =>
+        `$${formatNumber(value, { minimumFractionDigits: 6, maximumFractionDigits: 6 })}`,
       metricsLoading,
     }),
     {
@@ -792,7 +789,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isTraceItemScoreLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: traceItemScoreColumns,
@@ -804,7 +801,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isObservationItemScoreLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: observationItemScoreColumns,
@@ -816,7 +813,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isExperimentScoreColumnLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: experimentScoreColumns,
@@ -996,201 +993,195 @@ export default function ExperimentsTable({
   });
 
   return (
-    <>
-      <DataTableControlsProvider tableName={filterConfig.tableName}>
-        <div className="flex h-full w-full flex-col">
-          {showControlsInPageHeader && (
-            <TableHeaderControls
+    <DataTableControlsProvider tableName={filterConfig.tableName}>
+      <div className="flex h-full w-full flex-col">
+        <TableHeaderControls
+          timeRange={timeRange}
+          setTimeRange={setTimeRange}
+          desktopOnly
+        />
+        <StickySearchableTableFilterLayout
+          search={
+            <TableSearchBar
+              spacing="page"
+              size="large"
+              key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
+              isV4={true}
+              filterState={queryFilter.searchBarFilterState}
+              setFilterState={setFiltersWrapper}
+              projectId={projectId}
+              tableName={filterConfig.tableName}
+              observed={observedOptions}
+              registry={searchRegistry}
+            />
+          }
+          toolbar={
+            <DataTableToolbar
+              className="px-3"
+              rowClassName="my-1"
+              columns={columns}
+              filterState={queryFilter.filterState}
+              viewConfig={{
+                tableName: TableViewPresetTableName.Experiments,
+                projectId,
+                controllers: viewControllers,
+              }}
+              tableName={filterConfig.tableName}
+              isV4={true}
+              onColumnGroupToggle={handleColumnGroupToggle}
+              columnsWithCustomSelect={["name", "datasetId"]}
+              columnVisibility={columnVisibility}
+              setColumnVisibility={handleColumnVisibilityChange}
+              columnOrder={columnOrder}
+              setColumnOrder={handleColumnOrderChange}
+              orderByState={orderByState}
+              rowHeight={rowHeight}
+              setRowHeight={setRowHeight}
+              customRowHeight={customRowHeightMenu(rowHeights)}
+              actionButtons={[
+                <ExperimentsMultiSelectActionMenu
+                  key="experiments-multi-select-actions"
+                  projectId={projectId}
+                  store={experimentsTableStore}
+                  datasetIdByExperimentId={datasetIdByExperimentId}
+                />,
+              ]}
+              hideMobileFilterControls
+            />
+          }
+          mobileControls={
+            <DataTableMobileFilterControls
+              viewConfig={{
+                tableName: TableViewPresetTableName.Experiments,
+                projectId,
+                controllers: viewControllers,
+              }}
+              orderByState={orderByState}
+              filterState={queryFilter.filterState}
+              columnOrder={columnOrder}
+              columnVisibility={columnVisibility}
               timeRange={timeRange}
               setTimeRange={setTimeRange}
-              desktopOnly
             />
-          )}
-          <StickySearchableTableFilterLayout
-            search={
-              <TableSearchBar
-                size={showControlsInPageHeader ? "large" : "default"}
-                key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
-                isV4={true}
-                filterState={queryFilter.searchBarFilterState}
-                setFilterState={setFiltersWrapper}
-                projectId={projectId}
-                tableName={filterConfig.tableName}
-                observed={observedOptions}
-                registry={searchRegistry}
-              />
-            }
-            toolbar={
-              <DataTableToolbar
-                rowClassName="my-1"
-                columns={columns}
-                filterState={queryFilter.filterState}
-                viewConfig={{
-                  tableName: TableViewPresetTableName.Experiments,
-                  projectId,
-                  controllers: viewControllers,
-                }}
-                tableName={filterConfig.tableName}
-                isV4={true}
-                onColumnGroupToggle={handleColumnGroupToggle}
-                columnsWithCustomSelect={["name", "datasetId"]}
-                columnVisibility={columnVisibility}
-                setColumnVisibility={handleColumnVisibilityChange}
-                columnOrder={columnOrder}
-                setColumnOrder={handleColumnOrderChange}
-                orderByState={orderByState}
-                rowHeight={rowHeight}
-                setRowHeight={setRowHeight}
-                customRowHeight={customRowHeightMenu(rowHeights)}
-                timeRange={showControlsInPageHeader ? undefined : timeRange}
-                setTimeRange={
-                  showControlsInPageHeader ? undefined : setTimeRange
-                }
-                actionButtons={[
-                  <ExperimentsMultiSelectActionMenu
-                    key="experiments-multi-select-actions"
-                    projectId={projectId}
-                    store={experimentsTableStore}
-                    datasetIdByExperimentId={datasetIdByExperimentId}
-                  />,
-                ]}
-                hideMobileFilterControls
-              />
-            }
-            mobileControls={
-              <DataTableMobileFilterControls
-                viewConfig={{
-                  tableName: TableViewPresetTableName.Experiments,
-                  projectId,
-                  controllers: viewControllers,
-                }}
-                orderByState={orderByState}
-                filterState={queryFilter.filterState}
-                columnOrder={columnOrder}
-                columnVisibility={columnVisibility}
-                timeRange={timeRange}
-                setTimeRange={setTimeRange}
-              />
-            }
-            nonStickyContent={
-              isShowingMostRecent ? (
-                <div className="text-muted-foreground border-t px-3 py-1.5 text-xs">
-                  No experiments started in the selected time range. Showing the{" "}
-                  {mostRecentCount === 1
-                    ? "most recent run"
-                    : `${mostRecentCount} most recent runs`}{" "}
-                  instead.
-                </div>
-              ) : null
-            }
-          >
-            <DataTableControls
-              // Remount the sidebar when the saved view changes so the new view's filters replace any stale draft UI state.
-              key={viewControllers.filterEditorResetKey}
-              queryFilter={queryFilter}
-            />
+          }
+          nonStickyContent={
+            isShowingMostRecent ? (
+              <div className="text-muted-foreground border-t px-3 py-1.5 text-xs">
+                No experiments started in the selected time range. Showing the{" "}
+                {mostRecentCount === 1
+                  ? "most recent run"
+                  : `${mostRecentCount} most recent runs`}{" "}
+                instead.
+              </div>
+            ) : null
+          }
+        >
+          <DataTableControls
+            // Remount the sidebar when the saved view changes so the new view's filters replace any stale draft UI state.
+            key={viewControllers.filterEditorResetKey}
+            queryFilter={queryFilter}
+          />
 
-            <div className="flex flex-1 flex-col overflow-hidden">
-              {/* Table-width, like the events table's pulse strip: inside the
+          <div className="flex flex-1 flex-col overflow-hidden">
+            {/* Table-width, like the events table's pulse strip: inside the
                   layout so the facet sidebar keeps its full height and the
                   strip resizes with the table. */}
-              <ExperimentChartsLayout
-                projectId={projectId}
-                experiments={chartExperiments}
-                fromTimestamp={chartDateRange?.from}
-                toTimestamp={chartDateRange?.to}
-                isExternalLoading={experiments.status === "loading"}
-                scoreCoverage={scoreCoverage}
-                availableMetricOptions={availableMetricOptions}
-                isMetricOptionsLoading={
-                  metricsLoading ||
-                  isObservationItemScoreLoading ||
-                  isExperimentScoreColumnLoading
+            <ExperimentChartsLayout
+              projectId={projectId}
+              experiments={chartExperiments}
+              fromTimestamp={chartDateRange?.from}
+              toTimestamp={chartDateRange?.to}
+              isExternalLoading={experiments.status === "loading"}
+              scoreCoverage={scoreCoverage}
+              availableMetricOptions={availableMetricOptions}
+              isMetricOptionsLoading={
+                metricsLoading ||
+                isObservationItemScoreLoading ||
+                isExperimentScoreColumnLoading
+              }
+              metricOptionsError={
+                metricsError?.message ??
+                observationScoreOptionsError?.message ??
+                experimentScoreOptionsError?.message ??
+                null
+              }
+              onRetryMetricOptions={() => {
+                refetchMetrics();
+                refetchObservationScoreOptions();
+                refetchExperimentScoreOptions();
+              }}
+            >
+              <DataTable
+                key={`experiments-table-${dataUpdatedAt}`}
+                tableName="experiments"
+                columns={columns}
+                data={
+                  experiments.status === "loading" || isViewLoading
+                    ? { isLoading: true, isError: false }
+                    : experiments.status === "error"
+                      ? {
+                          isLoading: false,
+                          isError: true,
+                          error: "",
+                        }
+                      : {
+                          isLoading: false,
+                          isError: false,
+                          data: rows,
+                        }
                 }
-                metricOptionsError={
-                  metricsError?.message ??
-                  observationScoreOptionsError?.message ??
-                  experimentScoreOptionsError?.message ??
-                  null
-                }
-                onRetryMetricOptions={() => {
-                  refetchMetrics();
-                  refetchObservationScoreOptions();
-                  refetchExperimentScoreOptions();
+                pagination={{
+                  totalCount,
+                  onChange: (updater) => {
+                    const newState =
+                      typeof updater === "function"
+                        ? updater({
+                            pageIndex: paginationState.page - 1,
+                            pageSize: paginationState.limit,
+                          })
+                        : updater;
+                    setPaginationState({
+                      page: newState.pageIndex + 1,
+                      limit: newState.pageSize,
+                    });
+                  },
+                  state: {
+                    pageIndex: paginationState.page - 1,
+                    pageSize: paginationState.limit,
+                  },
                 }}
-              >
-                <DataTable
-                  key={`experiments-table-${dataUpdatedAt}`}
-                  tableName="experiments"
-                  columns={columns}
-                  data={
-                    experiments.status === "loading" || isViewLoading
-                      ? { isLoading: true, isError: false }
-                      : experiments.status === "error"
-                        ? {
-                            isLoading: false,
-                            isError: true,
-                            error: "",
-                          }
-                        : {
-                            isLoading: false,
-                            isError: false,
-                            data: rows,
-                          }
+                selectionStore={experimentsTableStore}
+                setOrderBy={handleOrderByChange}
+                orderBy={orderByState}
+                columnOrder={columnOrder}
+                onColumnOrderChange={handleColumnOrderChange}
+                columnVisibility={columnVisibility}
+                onColumnVisibilityChange={handleColumnVisibilityChange}
+                rowHeight={rowHeight}
+                customRowHeightPx={rowHeights.activeHeightPx}
+                onCustomRowHeightChange={rowHeights.setCustomPx}
+                onSelectRowHeight={setRowHeight}
+                onRowClick={(row, event) => {
+                  // Handle Command/Ctrl+click to open experiment in new tab
+                  if (event && (event.metaKey || event.ctrlKey)) {
+                    event.preventDefault();
+                    const experimentId = row.id;
+                    const experimentUrl = `/project/${projectId}/experiments/results?baseline=${encodeURIComponent(experimentId)}`;
+                    const fullUrl = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}${experimentUrl}`;
+                    window.open(fullUrl, "_blank");
                   }
-                  pagination={{
-                    totalCount,
-                    onChange: (updater) => {
-                      const newState =
-                        typeof updater === "function"
-                          ? updater({
-                              pageIndex: paginationState.page - 1,
-                              pageSize: paginationState.limit,
-                            })
-                          : updater;
-                      setPaginationState({
-                        page: newState.pageIndex + 1,
-                        limit: newState.pageSize,
-                      });
-                    },
-                    state: {
-                      pageIndex: paginationState.page - 1,
-                      pageSize: paginationState.limit,
-                    },
-                  }}
-                  selectionStore={experimentsTableStore}
-                  setOrderBy={handleOrderByChange}
-                  orderBy={orderByState}
-                  columnOrder={columnOrder}
-                  onColumnOrderChange={handleColumnOrderChange}
-                  columnVisibility={columnVisibility}
-                  onColumnVisibilityChange={handleColumnVisibilityChange}
-                  rowHeight={rowHeight}
-                  customRowHeightPx={rowHeights.activeHeightPx}
-                  onCustomRowHeightChange={rowHeights.setCustomPx}
-                  onSelectRowHeight={setRowHeight}
-                  onRowClick={(row, event) => {
-                    // Handle Command/Ctrl+click to open experiment in new tab
-                    if (event && (event.metaKey || event.ctrlKey)) {
-                      event.preventDefault();
-                      const experimentId = row.id;
-                      const experimentUrl = `/project/${projectId}/experiments/results?baseline=${encodeURIComponent(experimentId)}`;
-                      const fullUrl = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}${experimentUrl}`;
-                      window.open(fullUrl, "_blank");
-                    }
-                    // For normal clicks, navigate to experiment detail page
-                    else {
-                      router.push(
-                        `/project/${projectId}/experiments/results?baseline=${encodeURIComponent(row.id)}`,
-                      );
-                    }
-                  }}
-                />
-              </ExperimentChartsLayout>
-            </div>
-          </StickySearchableTableFilterLayout>
-        </div>
-      </DataTableControlsProvider>
-    </>
+                  // For normal clicks, navigate to experiment detail page
+                  else {
+                    router.push(
+                      `/project/${projectId}/experiments/results?baseline=${encodeURIComponent(row.id)}`,
+                    );
+                  }
+                }}
+              />
+            </ExperimentChartsLayout>
+          </div>
+        </StickySearchableTableFilterLayout>
+      </div>
+    </DataTableControlsProvider>
   );
 }

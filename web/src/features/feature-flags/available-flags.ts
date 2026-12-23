@@ -1,9 +1,5 @@
 import { assertUnreachable } from "@langfuse/shared";
 
-export const organizationOnlyFeaturePreviewFlags = [
-  "externalMediaStorage",
-] as const;
-
 export const userFeaturePreviewFlags = [
   "sessionViewV2",
   "sessionViewV2Timeline",
@@ -16,34 +12,28 @@ export const defaultOnFeaturePreviewFlags = [
   "sessionViewV2Timeline",
 ] as const;
 
-export const featurePreviewFlags = [
-  ...organizationOnlyFeaturePreviewFlags,
-  ...userFeaturePreviewFlags,
-] as const;
+export const featurePreviewFlags = [...userFeaturePreviewFlags] as const;
 
 export type FeaturePreviewFlag = (typeof featurePreviewFlags)[number];
 
-export const isOrganizationOnlyFeaturePreviewFlag = (
-  flag: FeaturePreviewFlag,
-): flag is (typeof organizationOnlyFeaturePreviewFlags)[number] =>
-  organizationOnlyFeaturePreviewFlags.some(
-    (organizationFlag) => organizationFlag === flag,
-  );
-
-const adminOnlyFeaturePreviewFlags = ["langfuseTopics"] as const;
+const internalFeaturePreviewFlags = [
+  "reports",
+  "haloAutomations",
+  "sessionTranscriptEvals",
+] as const;
 
 export const personalFeaturePreviewFlags = [
   ...userFeaturePreviewFlags,
-  ...adminOnlyFeaturePreviewFlags,
+  ...internalFeaturePreviewFlags,
 ] as const;
 
 export type PersonalFeaturePreviewFlag =
   (typeof personalFeaturePreviewFlags)[number];
 
-export const isAdminOnlyFeaturePreviewFlag = (
+export const isInternalFeaturePreviewFlag = (
   flag: string,
-): flag is (typeof adminOnlyFeaturePreviewFlags)[number] =>
-  adminOnlyFeaturePreviewFlags.some((adminFlag) => adminFlag === flag);
+): flag is (typeof internalFeaturePreviewFlags)[number] =>
+  internalFeaturePreviewFlags.some((internalFlag) => internalFlag === flag);
 
 const restrictedFlags = ["aiGateway"] as const;
 
@@ -76,10 +66,11 @@ export const filterFeaturePreviewFlags = (
 ): FeaturePreviewFlag[] => flags.filter(isFeaturePreviewFlag);
 
 export const featurePreviewLabels = {
-  externalMediaStorage: "External Media Storage",
+  reports: "Reports",
+  haloAutomations: "Halo automations",
   sessionViewV2: "Redesigned Session View",
   sessionViewV2Timeline: "Session Timeline",
-  langfuseTopics: "Langfuse Topics",
+  sessionTranscriptEvals: "Session evals",
 } satisfies Record<FeaturePreviewFlag | PersonalFeaturePreviewFlag, string>;
 
 export type FeaturePreviewAvailabilityContext = {
@@ -90,9 +81,6 @@ export const isFeaturePreviewAvailable = (
   flag: FeaturePreviewFlag,
   context: FeaturePreviewAvailabilityContext,
 ) => {
-  if (flag === "externalMediaStorage") {
-    return true;
-  }
   if (flag === "sessionViewV2" || flag === "sessionViewV2Timeline") {
     return context.v4BetaEnabled;
   }
@@ -102,13 +90,10 @@ export const isFeaturePreviewAvailable = (
 
 export const availableFlags = [
   ...featurePreviewFlags,
-  ...adminOnlyFeaturePreviewFlags,
+  ...internalFeaturePreviewFlags,
   ...restrictedFlags,
   INTERNAL_FEATURE_FLAG,
-  "searchBar",
   "templateFlag",
-  "excludeClickhouseRead",
   "v4BetaToggleVisible",
-  "observationEvals",
   "experimentsV4Enabled",
 ] as const;

@@ -2,16 +2,23 @@ import { env } from "@/src/env.mjs";
 import { createUserEmailPassword } from "@/src/features/auth-credentials/lib/credentialsServerUtils";
 import { prisma } from "@langfuse/shared/src/db";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
-import { hasEntitlementBasedOnPlan } from "@/src/features/entitlements/server";
-import { getOrganizationPlanServerSide } from "@/src/features/entitlements/server/getPlan";
-import { CloudConfigSchema } from "@langfuse/shared";
-import { ProjectId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import {
-  initializeClickhouseCompatibility,
+  saveOrgMembership,
+  saveProjectMembership,
+} from "@langfuse/shared/memberships";
+import { hasEntitlementBasedOnPlan, CloudConfigSchema } from "@langfuse/shared";
+import {
+  getOrganizationPlanServerSide,
+  getSelfHostedInstancePlanServerSide,
   logger,
 } from "@langfuse/shared/src/server";
-
-await initializeClickhouseCompatibility();
+import { isPublicSharingDisabledByInstance } from "@/src/ee/features/public-sharing/server/publicSharing";
+import {
+  OrganizationId,
+  ProjectId,
+  SystemRoleId,
+  UserId,
+} from "@langfuse/shared/rbac";
 
 // Warn if LANGFUSE_INIT_* variables are set but LANGFUSE_INIT_ORG_ID is missing
 if (!env.LANGFUSE_INIT_ORG_ID) {
@@ -35,6 +42,27 @@ if (!env.LANGFUSE_INIT_ORG_ID) {
         `Set LANGFUSE_INIT_ORG_ID to enable initialization.`,
     );
   }
+}
+
+if (
+  env.LANGFUSE_DISABLE_PUBLIC_SHARING === "true" &&
+  !isPublicSharingDisabledByInstance()
+) {
+  logger.warn(
+    "LANGFUSE_DISABLE_PUBLIC_SHARING is set but has no effect: it requires a Langfuse Enterprise license.",
+  );
+}
+
+if (
+  env.LANGFUSE_UI_BOOK_A_CALL_HREF &&
+  !hasEntitlementBasedOnPlan({
+    plan: getSelfHostedInstancePlanServerSide(),
+    entitlement: "self-host-ui-customization",
+  })
+) {
+  logger.warn(
+    "LANGFUSE_UI_BOOK_A_CALL_HREF is set but has no effect: it requires a Langfuse Enterprise license.",
+  );
 }
 
 // Create Organization
@@ -136,16 +164,10 @@ if (env.LANGFUSE_INIT_ORG_ID) {
     initUserId = userId;
 
     // Create OrgMembership: Org -> OrgMembership <- User
-    const orgMembership = await prisma.organizationMembership.upsert({
-      where: {
-        orgId_userId: { userId, orgId: org.id },
-      },
-      update: { role: "OWNER" },
-      create: {
-        userId,
-        orgId: org.id,
-        role: "OWNER",
-      },
+    const orgMembership = await saveOrgMembership(prisma, {
+      userId,
+      orgId: org.id,
+      role: "OWNER",
     });
 
     // On EE plans with rbac-project-roles, createUserEmailPassword ->
@@ -159,20 +181,12 @@ if (env.LANGFUSE_INIT_ORG_ID) {
         entitlement: "rbac-project-roles",
       })
     ) {
-      await prisma.projectMembership.upsert({
-        where: {
-          projectId_userId: {
-            projectId: env.LANGFUSE_INIT_PROJECT_ID,
-            userId,
-          },
-        },
-        update: { role: "OWNER" },
-        create: {
-          userId,
-          orgMembershipId: orgMembership.id,
-          projectId: env.LANGFUSE_INIT_PROJECT_ID,
-          role: "OWNER",
-        },
+      await saveProjectMembership(prisma, {
+        orgId: org.id,
+        userId,
+        orgMembershipId: orgMembership.id,
+        projectId: env.LANGFUSE_INIT_PROJECT_ID,
+        role: "OWNER",
       });
     }
   }
@@ -204,7 +218,8 @@ if (env.LANGFUSE_INIT_ORG_ID) {
       existingApiKey.projectId !== env.LANGFUSE_INIT_PROJECT_ID
     ) {
       await createApiKey(prisma, {
-        owner: ProjectId(env.LANGFUSE_INIT_PROJECT_ID),
+        tenant: OrganizationId(env.LANGFUSE_INIT_ORG_ID),
+        scope: ProjectId(env.LANGFUSE_INIT_PROJECT_ID),
         role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
         createdBy: initUserId ? UserId(initUserId) : "system",
         name: "Provisioned API Key",

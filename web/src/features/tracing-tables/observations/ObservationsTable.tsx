@@ -1,7 +1,7 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable no-nested-ternary, react/no-unstable-nested-components, @typescript-eslint/no-use-before-define */
 import { api } from "@/src/utils/api";
 import { DataTable } from "@/src/components/table/data-table";
-import { TRACING_PAGE_SIZE_OPTIONS } from "@/src/components/table/data-table-pagination";
+import { TRACING_PAGE_SIZE_OPTIONS } from "@/src/components/table/DataTablePagination";
 import { DataTableToolbar } from "@/src/components/table/data-table-toolbar";
 import {
   DataTableControlsProvider,
@@ -16,18 +16,22 @@ import {
   useRef,
   useCallback,
 } from "react";
+import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
 import {
-  useQueryFilterState,
   type UseSidebarFilterStateOptions,
   useSidebarFilterState,
+} from "@/src/features/filters/hooks/useSidebarFilterState";
+
+import {
   getObservationsFilterConfig,
   OBSERVATION_COLUMN_TO_BACKEND_KEY,
   type ObservationsOmittableFilterColumn,
-  buildSidebarFilterSessionContextId,
-  transformFiltersForBackend,
-  sortOptionValues,
-  observationsFieldRegistry,
-} from "@/src/features/filters";
+} from "@/src/features/filters/config/observations-config";
+
+import { buildSidebarFilterSessionContextId } from "@/src/features/filters/lib/persistedSidebarFilterQuery";
+import { transformFiltersForBackend } from "@/src/features/filters/lib/filter-transform";
+import { sortOptionValues } from "@/src/features/filters/lib/option-sort";
+import { observationsFieldRegistry } from "@/src/features/filters/config/tracingSearchRegistry";
 
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import { useFacetOptionsWithObservedMetadata } from "@/src/hooks/useObservedMetadata";
@@ -50,20 +54,18 @@ import {
   buildTracePath,
 } from "@langfuse/shared";
 
-import { formatIntervalSeconds } from "@/src/utils/dates";
-import {
-  useColumnVisibility,
-  useColumnOrder,
-} from "@/src/features/column-visibility";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
+import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
+import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
-import { ObservationLevelTag } from "@/src/components/level-colors";
-import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { ObservationLevelTag } from "@/src/components/ObservationLevelTag";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
   formatObservationCost,
   isObservationCostDisplayable,
 } from "@/src/utils/observationCost";
-import { useOrderByState } from "@/src/features/orderBy";
+import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import {
   customRowHeightMenu,
   isCompactRowHeight,
@@ -73,61 +75,57 @@ import { EmptyValue } from "@/src/components/design-system/table/components/Empt
 import { ConnectedIOTableCell } from "@/src/components/table/ConnectedIOTableCell";
 import { useTableDateRange } from "@/src/hooks/useTableDateRange";
 import { tablePlaceholderOptions } from "@/src/components/table/utils/tablePlaceholder";
-import { usePeekTableState } from "@/src/components/table/peek/contexts/PeekTableStateContext";
+import { usePeekTableState } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
 import {
   toAbsoluteTimeRange,
   type TableDateRange,
 } from "@/src/utils/date-range-utils";
-import { TableHeaderControls } from "@/src/components/table/table-header-controls";
+import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
 import { BatchExportTableButton } from "@/src/components/BatchExportTableButton";
-import { useHasProjectAccess } from "@/src/features/rbac";
-import {
-  BreakdownTooltip,
-  calculateAggregatedUsage,
-} from "@/src/features/traces";
-import { InfoIcon } from "lucide-react";
-import { ProvidedModelNameCell } from "@/src/features/models";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
+import { calculateAggregatedUsage } from "@/src/features/traces/fns/calculateAggregatedUsage";
+import { InfoIcon } from "@langfuse/icons";
+import { ProvidedModelNameCell } from "@/src/features/models/components/ProvidedModelNameCell";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
 import { createDurationTableColumn } from "@/src/components/design-system/table/columns/createDurationTableColumn";
-import { createItemBadgeTableColumn } from "@/src/components/design-system/table/columns/createItemBadgeTableColumn";
+import { createLangfuseEntityBadgeTableColumn } from "@/src/components/design-system/table/columns/createLangfuseEntityBadgeTableColumn.pure";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTagsTableColumn } from "@/src/components/design-system/table/columns/createTagsTableColumn";
 import { createTokenUsageTableColumn } from "@/src/components/design-system/table/columns/createTokenUsageTableColumn";
-import { TablePeekViewObservationDetail } from "@/src/components/table/peek/peek-observation-detail";
+import { TablePeekViewObservationDetail } from "@/src/components/table/peek/TablePeekViewObservationDetail";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import {
   detailPageListKeys,
   useDetailPageLists,
-} from "@/src/features/navigate-detail-pages";
+} from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
-import {
-  TableSearchBar,
-  toObservedOptions,
-  useFullTextSearch,
-} from "@/src/features/search-bar";
+import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
+import { toObservedOptions } from "@/src/features/search-bar/lib/observed-options";
+import { useFullTextSearch } from "@/src/features/search-bar/hooks/useFullTextSearch";
 
 import { useRouter } from "next/router";
-import {
-  TableSelectionManager,
-  TableActionMenu,
-  type TableAction,
-} from "@/src/features/table";
-import { showSuccessToast } from "@/src/features/notifications";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
+import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import type { TableAction } from "@/src/features/table/types";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { type DataTablePeekViewProps } from "@/src/components/table/peek";
-import { useScoreColumns, scoreFilters } from "@/src/features/scores";
-import { AddObservationsToDatasetDialog } from "@/src/features/batch-actions";
+import { useScoreColumns } from "@/src/features/scores/hooks/useScoreColumns";
+import { scoreFilters } from "@/src/features/scores/lib/scoreColumns";
+import { AddObservationsToDatasetDialog } from "@/src/features/batch-actions/components/AddObservationsToDatasetDialog/AddObservationsToDatasetDialog";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { getSafeRedirectPath } from "@/src/utils/redirect";
 import {
   REFRESH_INTERVALS,
   type RefreshInterval,
 } from "@/src/components/table/utils/refresh-intervals";
+import { useEffectiveRefreshInterval } from "@/src/components/table/hooks/useEffectiveRefreshInterval";
 import {
   ObservationsTableStoreProvider,
   useObservationsTableStore,
@@ -253,18 +251,19 @@ export default function ObservationsTable({
     },
     [allowedValues, setRawRefreshInterval],
   );
+  const effectiveRefreshInterval = useEffectiveRefreshInterval(refreshInterval);
 
   const [refreshTick, setRefreshTick] = useState(0);
   const [manualRefreshTrigger, setManualRefreshTrigger] = useState(0); // resets the interval when manual refresh is called
 
   // Auto-increment refresh tick to force date range recalculation
   useEffect(() => {
-    if (!refreshInterval) return;
+    if (!effectiveRefreshInterval) return;
     const id = setInterval(() => {
       setRefreshTick((t) => t + 1);
-    }, refreshInterval);
+    }, effectiveRefreshInterval);
     return () => clearInterval(id);
-  }, [refreshInterval, manualRefreshTrigger]);
+  }, [effectiveRefreshInterval, manualRefreshTrigger]);
 
   const handleRefresh = useCallback(() => {
     setRefreshTick((t) => t + 1);
@@ -687,6 +686,7 @@ export default function ObservationsTable({
           ...(variables.isBatchAction ? {} : { itemCount: data.createdCount }),
         });
       }
+      // oxlint-disable-next-line typescript/no-deprecated -- Queued off-screen annotation queue job with destination link.
       showSuccessToast({
         operation: "observation.add_to_annotation_queue",
         title: "Observations added to queue",
@@ -796,7 +796,7 @@ export default function ObservationsTable({
       enableHiding: true,
       enableSorting,
     }),
-    createItemBadgeTableColumn<ObservationsTableRow>({
+    createLangfuseEntityBadgeTableColumn<ObservationsTableRow>({
       accessorKey: "type",
       header: "Type",
       size: 50,
@@ -869,7 +869,7 @@ export default function ObservationsTable({
       },
       enableHiding: true,
       enableSorting,
-      loadingCell: <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
       renderCell: (level) =>
         level ? <ObservationLevelTag level={level} /> : <EmptyValue />,
     }),
@@ -912,8 +912,8 @@ export default function ObservationsTable({
             pricingTierName={row.original.usagePricingTierName ?? undefined}
           >
             <div className="flex items-center gap-1">
-              <span>{usdFormatter(value)}</span>
-              <InfoIcon className="icon-sm" />
+              <span>{formatUsd(value)}</span>
+              <InfoIcon size="sm" />
             </div>
           </BreakdownTooltip>
         );
@@ -928,7 +928,11 @@ export default function ObservationsTable({
       enableHiding: true,
       enableSorting,
       defaultHidden: true,
-      formatter: (value) => numberFormatter(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     createNumberTableColumn<ObservationsTableRow>({
       accessorKey: "toolCalls",
@@ -937,7 +941,11 @@ export default function ObservationsTable({
       enableHiding: true,
       enableSorting,
       defaultHidden: true,
-      formatter: (value) => numberFormatter(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     {
       accessorKey: "timeToFirstToken",
@@ -1069,7 +1077,9 @@ export default function ObservationsTable({
       enableHiding: true,
       defaultHidden: true,
       cell: () => {
-        return isColumnLoading ? <Skeleton className="h-4 w-1/2" /> : null;
+        return isColumnLoading ? (
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
+        ) : null;
       },
       columns: scoreColumns,
     },
@@ -1124,7 +1134,7 @@ export default function ObservationsTable({
       size: 100,
       headerTooltip: {
         description: "Track changes via the version tag.",
-        href: "https://langfuse.com/docs/experimentation",
+        href: "https://langfuse.com/docs/observability/features/releases-and-versioning",
       },
       enableHiding: true,
       enableSorting,
@@ -1138,19 +1148,24 @@ export default function ObservationsTable({
       defaultHidden: true,
       cell: () => {
         return generations.isPending ? (
-          <Skeleton className="h-4 w-1/2" />
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
         ) : null;
       },
       columns: [
         createNumberTableColumn<ObservationsTableRow>({
           id: "tokensPerSecond",
           accessorFn: (row) => {
-            if (!row.latency || !row.usage.outputUsage) return null;
+            if (!row.latency || row.latency <= 0 || !row.usage.outputUsage)
+              return null;
             return row.usage.outputUsage / row.latency;
           },
-          header: "Tokens per second",
+          header: "Output tokens per second",
           size: 200,
-          formatter: (value) => numberFormatter(value, 0, 1),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 1,
+            }),
           defaultHidden: true,
           enableHiding: true,
           enableSorting,
@@ -1163,7 +1178,11 @@ export default function ObservationsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => numberFormatter(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
         createNumberTableColumn<ObservationsTableRow>({
           accessorFn: (row) => row.usage.outputUsage,
@@ -1173,7 +1192,11 @@ export default function ObservationsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => numberFormatter(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
         createNumberTableColumn<ObservationsTableRow>({
           accessorFn: (row) => row.usage.totalUsage,
@@ -1183,7 +1206,11 @@ export default function ObservationsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => numberFormatter(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
       ] satisfies LangfuseColumnDef<ObservationsTableRow>[],
     },
@@ -1195,7 +1222,7 @@ export default function ObservationsTable({
       defaultHidden: true,
       cell: () => {
         return generations.isPending ? (
-          <Skeleton className="h-4 w-1/2" />
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
         ) : null;
       },
       columns: [
@@ -1409,6 +1436,9 @@ export default function ObservationsTable({
                 tableName={observationsFilterConfig.tableName}
                 registry={searchRegistry}
                 filterState={queryFilter.searchBarFilterState}
+                managedEnvironmentPolicy={
+                  queryFilter.managedEnvironmentPolicyConfig
+                }
                 setFilterState={queryFilter.setFilterState}
                 observed={observedOptions}
                 isV4={false}

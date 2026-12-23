@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useArgs } from "storybook/preview-api";
-import { fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 
 import preview from "../../../../../../../../../.storybook/preview";
 import { EvalTemplateTypeEnum, type EvalTemplateType } from "@langfuse/shared";
@@ -53,6 +53,25 @@ export const Narrow = meta.story({
   args: { value: EvalTemplateTypeEnum.LLM_AS_JUDGE, onValueChange: fn() },
   render: StatefulEvaluationTypeToggle,
 });
+export const SwitchesToDropdownInNarrowSlot = meta.story({
+  name: "(Test) Switches to a dropdown in a narrow slot",
+  args: { value: EvalTemplateTypeEnum.LLM_AS_JUDGE, onValueChange: fn() },
+  render: StatefulEvaluationTypeToggle,
+  decorators: [
+    (Story) => (
+      <div className="flex w-80">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("combobox", { name: "Evaluation type" }),
+    ).toBeVisible();
+    await expect(canvas.queryByRole("tab")).toBeNull();
+  },
+});
 export const LockedForEdit = meta.story({
   args: {
     value: EvalTemplateTypeEnum.LLM_AS_JUDGE,
@@ -83,40 +102,38 @@ export const WithJudgeModel = meta.story({
           onValueChange={setEvaluatorType}
         />
         {evaluatorType === EvalTemplateTypeEnum.LLM_AS_JUDGE ? (
-          <>
-            <JudgeModelPicker
-              open={modelPickerOpen}
-              onOpenChange={setModelPickerOpen}
-              mode={judgeModelMode}
-              defaultModel={{ provider: "OpenAI", model: "gpt-4.1-mini" }}
-              providerGroups={[
-                ["OpenAI", ["gpt-4.1-mini", "gpt-4.1"]],
-                ["Anthropic", ["claude-sonnet-4"]],
-              ]}
-              selectedModel={selectedModel}
-              onModeChange={setJudgeModelMode}
-              onSelectCustom={(model) => {
-                setSelectedModel(model);
-                setJudgeModelMode("custom");
-              }}
-              onConfigureProviders={fn()}
-              onConfigureModel={fn()}
-              canSetProjectDefault
-              onSetProjectDefault={fn()}
-            >
-              <PopoverTrigger asChild>
-                <JudgeModelPickerTrigger
-                  mode={judgeModelMode}
-                  defaultModel={{
-                    provider: "OpenAI",
-                    model: "gpt-4.1-mini",
-                  }}
-                  selectedModel={selectedModel}
-                  disabled={false}
-                />
-              </PopoverTrigger>
-            </JudgeModelPicker>
-          </>
+          <JudgeModelPicker
+            open={modelPickerOpen}
+            onOpenChange={setModelPickerOpen}
+            mode={judgeModelMode}
+            defaultModel={{ provider: "OpenAI", model: "gpt-4.1-mini" }}
+            providerGroups={[
+              ["OpenAI", ["gpt-4.1-mini", "gpt-4.1"]],
+              ["Anthropic", ["claude-sonnet-4"]],
+            ]}
+            selectedModel={selectedModel}
+            onModeChange={setJudgeModelMode}
+            onSelectCustom={(model) => {
+              setSelectedModel(model);
+              setJudgeModelMode("custom");
+            }}
+            onConfigureProviders={fn()}
+            onConfigureModel={fn()}
+            canSetProjectDefault
+            onSetProjectDefault={fn()}
+          >
+            <PopoverTrigger asChild>
+              <JudgeModelPickerTrigger
+                mode={judgeModelMode}
+                defaultModel={{
+                  provider: "OpenAI",
+                  model: "gpt-4.1-mini",
+                }}
+                selectedModel={selectedModel}
+                disabled={false}
+              />
+            </PopoverTrigger>
+          </JudgeModelPicker>
         ) : null}
       </div>
     );

@@ -1,173 +1,37 @@
 # Topics UI
 
-Topics requires explicit opt-in through **Profile → Feature Previews → Langfuse
-Topics**. Only platform administrators see or change this personal flag. The
-sidebar, direct page, and Topics API also require deployment enablement and
-project permissions. Processing additionally requires the project allowlist.
+Web owns configuration, map and snapshot controls, and result exploration. Processing and storage contracts live in the [worker README](../../../../worker/src/features/topics/README.md).
 
-- `TopicsPage.tsx` owns facet configuration, the execution history drawer,
-  the current-results query and facet selection. A compact header keeps the facet
-  picker, time range and processing action on one row; configuration, history and
-  refresh live in the overflow menu. `CurrentTopics.tsx` owns the map query, trace
-  navigation and summary inspector; `CurrentTopicsView.tsx` presents the selected
-  facet in independently scrolling panels: map and groups on the left, traces on
-  the right. Narrow views keep the map above Topics/Traces tabs, with readable
-  summary rows on phones and all processing controls in the mobile overflow
-  menu. Selecting a group filters traces without changing the active tab.
-  `useTopicTraceFilters.ts` owns URL-backed facet selection; filters and search
-  live only in localStorage, scoped to each project/facet. Switching facets
-  restores that facet's state, defaulting to unfiltered on first visit. Filter
-  and search URL parameters are neither read nor written.
-  `TopicsTraceToolbar.tsx` uses the shared search bar for topic, assignment, and
-  text filtering. `topic-trace-filters.ts` owns its registry and local evaluation:
-  literal phrase search across summaries, topic names and trace IDs, OR within
-  a selection and AND between fields. Filtering applies before pagination.
-  Saved topic IDs absent from current options remain editable as unavailable
-  topics; their matching semantics are preserved across date-range changes.
-  Table results determine matching map IDs without changing saved positions or
-  the camera; nonmatching dots remain faint and inspectable. The map reports
-  its own matching count because its saved cohort can differ from current rows.
-  Fit/Home/Escape retain table filters; editing or removing search tokens updates
-  the same saved facet state. Search actions reuse metadata-only filter analytics with
-  `tableName: topics` and `isV4: false`. Query text and topic names remain
-  blocked from replay by the shared search bar.
-  Peek defaults to the trace panel width and has its own resize preference.
-  The results workspace stays mounted, including
-  while a run's status is open. Execution URL parameters open progress, errors
-  and retry controls in the drawer; returning to the run list or closing the
-  drawer removes only that parameter. Historical map comparison is not exposed.
-  Current results poll while work runs, including a selected run outside recent
-  history. Once idle, a status response selects a fresh results query so an older
-  in-flight poll cannot satisfy completion. The query retains the tRPC prefix
-  for mutation and manual invalidation.
-  The polling/completion race is covered directly by a frontend hook test.
-  Configure Topics opens a side sheet for models, facets, and which traces to run.
-  Saving it stores the models, creates the four built-in facets as evaluators
-  with a first version, and saves one rule for the filter, idle time, and
-  sampling rate. A project can have only one Topics rule.
-  Process traces or Update topics opens its own run dialog. Overlay owners stay
-  outside the responsive header menu. Facet versions contain only prompts;
-  processing settings and embedding dimensions are frozen on executions.
-  Built-in facets are read-only; custom facets are added on their own page.
-- `useTopicPipelineForm` owns the run dialog, operation, facet versions and
-  submission. The workspace renders its header action and dialog separately;
-  closing the dialog preserves the current results and selection. Its state
-  stays mounted when the dialog closes. Preview trace clicks close the run
-  dialog before opening the trace peek in the panel layer.
-  Every available facet starts selected. Process traces is the default operation:
-  it summarizes, embeds, and assigns only the selected batch to current topics.
-  Without a compatible map, summaries wait for an explicit Update topics run.
-  Update topics reads compatible stored summaries directly; each selected facet
-  shows its available summary count. It has clustering settings but no trace
-  picker, source-execution selector, or target-map selector. Embedding dimensions
-  are configured per execution; updates select matching stored embeddings and
-  never regenerate them. History and progress responses omit trace IDs, summary
-  IDs, and per-trace errors, using aggregate counts for progress.
-  Expanding Trace errors loads failed trace IDs and reasons on demand from
-  retained queue state. When it expires, the UI says so; permanent counts remain.
-  The run dialog chooses facets and traces for one run. It does not save that
-  choice. Sampling and its limit stay specific to each execution.
-  These local PoC operations add no product analytics event.
-- `useTopicTraceSelector` reuses the eval filter builder and query editor, with
-  a time range, all matching traces selected by default, and optional random/latest
-  sampling with a user-chosen size. Changing the operation resets the
-  trace-selection draft while retaining sampling settings; dates stay specific
-  to each execution.
-  The hook supplies selection, criteria and controls so the dialog can unmount
-  without losing the reviewed cohort. Explicit preview counts the cohort;
-  changing criteria invalidates it. Rows can be excluded across preview pages.
-  The form submits reviewed criteria and exclusions. Paste IDs remains available.
-  `server/traceSelection.ts` applies canonical observation filters within a
-  maximum 93-day window, then deduplicates traces before counting and optional
-  sampling. There is no total trace cap. Preview rows and current results render
-  in pages of 20; selected IDs are frozen by the server at submission. All predicates match
-  the same observation; the worker reads the
-  whole containing trace, including observations outside the selection window.
-  Preview only reads identifiers and display metadata and never calls a model.
-  Matching counts can change between preview and submission, and source trace
-  content can change before the worker loads it. Preview responses are not a
-  historical trace snapshot.
-- `SummaryInspector.tsx` displays the current transcript for a saved summary.
-  The current-results table owns its dialog and fetches only when inspection is
-  open. It uses the same deterministic transcript loader as the worker, does
-  not run inference, and explains when the source is unavailable or may differ
-  from the original input. Transcript content is marked `ph-no-capture`.
-- `TopicEmbeddingMap.tsx` renders the published map's loading, error and ready states
-  from supplied query data and trace-navigation callbacks.
-  `EmbeddingMapView.tsx` preserves the controlled selection contract as a drop-in
-  adapter to `map/TopicMapExplorer.tsx`. The renderer owns no queries or clustering.
-  `map/prepare-topic-map.ts` prepares topic zones, colors, mapped-cohort counts,
-  camera geometry and collision-bounded node footprints. Saved coordinates are
-  the fixed world centers at every zoom; fitting and camera movement use one
-  uniform scale. Zones represent existing topics, not a new clustering hierarchy;
-  halos and deterministic depth are decorative, not density, severity or quality
-  measures. Subtle pointer parallax fades as detail grows; it does not change
-  stored positions, topic membership or the spatial arrangement.
-  The bird's-eye cloud keeps group labels hidden. Only individual traces show
-  hover hints; group context comes from the in-space labels. Each trace grows around
-  its fixed center, retaining a filled abstract shape until its actual footprint
-  allows summary text. Text starts small, increases with available space and
-  fades in as the shape becomes a rounded card. Neighbor
-  clearance constrains expansion, including foreign and offscreen neighbors.
-  Dense or coincident points keep their hover and trace-table paths. Zoom can reach
-  128 times the fitted overview so dense regions can reveal detail without packing
-  points into a grid. Background text contains only existing group names and
-  descriptions, including Outliers, with one label per group. Labels follow fixed
-  zone centers and stay within the visible part of each zone as users pan and
-  zoom. Overlapping labels fade instead of searching for new positions.
-  Hover hints fade and scale gently while summaries lack inline space. These
-  translucent hints always ignore pointer events, so moving across them targets
-  the underlying map. Inline trace content remains selectable. Camera movement
-  clears hover until fresh physical pointer movement, and the same painted frame
-  supplies Canvas, inline content and hit testing. Zone selection uses a slow
-  eased camera flight, including selection from the group panel. Hover never
-  changes the map layout. Clicking a trace opens peek directly; trace-table links
-  also expose dense and coincident points without mounting thousands of focusable
-  dots.
-  `map/TopicMapCanvas.tsx` interpolates camera, pointer parallax and hover emphasis
-  via a frame-batched subscription to a per-mount vanilla store. Inline summaries,
-  background text and animated hover hints subscribe to its shared presentation.
-  The measured stage fills its container and expands with native browser fullscreen,
-  retaining the camera. Opening a trace exits fullscreen before using the peek panel.
-  `usePanZoomGestures` shares wheel input with the timeline: scroll pans, pinch or
-  Ctrl/Command-scroll zooms at the pointer, and two touch contacts pinch and pan.
-  Drag capture starts after a threshold so clicks remain clicks. Arrow keys pan,
-  +/- zoom and 0/Home return to the full map. Zoom, fit and fullscreen controls
-  overlay the chart without reserving a header row. OS reduced motion disables focus
-  flights, presentation interpolation and pointer parallax, with immediate hints.
-  Unpositioned summaries remain available in the trace table. The compact mapped-count
-  tooltip reports points without summaries and summaries without coordinates, without
-  reserving a footer row. This internal PoC adds no
-  analytics events for camera/hover/fullscreen; the entire renderer is blocked
-  from session replay. Browser fullscreen denial is expected UI state.
-- `server/currentResults.ts` joins latest per-trace/facet assignments to their
-  exact topic versions, including assignments from older maps. Summary states
-  identify terminal no-topic results. An assignment applies only when its stored
-  summary processing time matches the current summary; a newer usable summary
-  waits for classification and clears the previous displayed membership. Each trace
-  uses its latest processed facet version, even when a newer version has not been
-  processed. Readiness counts include only the current facet version. This view exports
-  no embedding vectors; the scatter remains the latest map's discovery snapshot.
-- `server/topicsRouter.ts` owns project authorization and the public result
-  contract. The map joins persisted assignment coordinates and summaries by ID
-  in the persisted discovery cohort’s order. It returns only map points and counts for
-  missing or unpositioned summaries, never embedding vectors.
-  History and detail reads reconcile interrupted/queued retries with the queue.
-  Current results return summaries and their applicable assignments; inspection
-  accepts a saved summary identity scoped to the project. Maps read their original
-  discovery cohort and coordinates while summary text reflects the latest stored
-  result. These reads survive transient job state expiry.
-  Resume requeues retained job inputs; if they have expired, start a new run.
-  Facet prompt edits are a separate page from this setup.
-- `parse-trace-input.ts` validates pasted trace IDs and links without fetching.
-  Trace IDs are opaque data; URL path segments are decoded once, while internal
-  execution identifiers retain the restricted ID format.
+## Access
 
-The plot is an approximate 2D view, separate from clustering and classification.
-It always shows the original discovery cohort. Later assignment batches keep
-their results in the trace table because the PoC does not retain a UMAP
-transform. The map only renders saved coordinates; missing source summaries do
-not change the remaining points' coordinates.
+Topics is a beta feature available on every deployment. The page, sidebar, in-app agent, and tRPC routes use [topicsAccess.ts](topicsAccess.ts) to check `topics:read`. Mutations additionally require `topics:CUD`.
 
-Runtime and numerical pipeline:
-[`worker/src/features/topics/README.md`](../../../../worker/src/features/topics/README.md).
+The [public reads](server/publicApi.ts) require `topics:read`. The [management service](server/management.ts) backs MCP and the [unstable REST API](../../../../fern/apis/server/definition/unstable/topics.yml). Mutations also require `topics:CUD`; previews and single-trace facet tests require `traces:read`. Facet tests are MCP-only, accept a draft or saved facet and may incur charges. Halo requires approval for paid tests and mutations.
+
+For configured projects, preview matching trace references before saving a custom facet. Snapshots pin saved versions and only generate new summaries with an explicit limit. Live maps start without a backfill and follow the latest facet version for future traces. A manual refresh reclusters existing summaries. A user pause does not disable explicit one-off work or change the project's automatic processing setting.
+
+MCP exposes `createLiveTopicMap` and `createTopicSnapshot` separately. REST uses a single `POST /unstable/topic-maps` with `kind: "live"` or `kind: "snapshot"`. Read `revision` from the detail endpoint and send it as `ifRevision` on edits and deletion. When editing a facet, omit `outputDefinition` to keep its labels or send `{}` to remove them.
+
+Live maps and snapshots are visible to everyone with `topics:read` in the project. Interactive Halo attributes creation to the verified user and also records the temporary key ID in the audit log.
+
+Creates and refreshes use `requestId` to replay the original receipt for the same project, caller, operation and input for 24 hours. Ordinary API keys are separate callers. Interactive Halo uses the verified user across runs, rechecking current access on every call. Pass the original `requestId` as `refreshRequestId` when reading the map to check each attempt in `refresh.runs`. A failed or skipped attempt does not replace the published `clusteringRunId`.
+
+## Results and maps
+
+- [TopicsMapPicker.tsx](TopicsMapPicker.tsx) switches the page between maps via `?map=live_<id>` or `?map=snapshot_<executionId>` (legacy `?map=rule:<id>` and `?map=analysis:<executionId>` links are still accepted) ([topic-maps.ts](topic-maps.ts)). A rule map is live and lists only traces its run assigned; an analysis is a fixed snapshot. [TopicSliceDialogController.tsx](TopicSliceDialogController.tsx) owns the New map and New snapshot dialogs (map picker footer, or the ⋮ menu while onboarding hides the picker) and the Edit map dialog (header button). It also owns Refresh map (the ⋮ at the top right of a live map's preview card in the picker, next to Edit map and Delete; phones have no preview pane, so each map's row carries that ⋮ instead; not snapshots), which calls `topics.refreshRuleMap`; the maps overview reports each rule's `refresh` (running, cooldown). Opening the picker loads the estimated cost for the previewed map or snapshot. A live map combines its share of summary and embedding costs with the naming costs of topic versions its fits created. Only maps that requested a summary share its price. Reusing a summary or topic version leaves its cost with its original owners. Missing prices and results can understate the estimate, and duplicate records can overstate it. The first live preview loads all live map costs in one request. Snapshot previews share their run-cost cache with history and run details. The client caches live map and completed snapshot estimates for five minutes.
+- [server/currentResults.ts](server/currentResults.ts) separates approximate per-facet/topic counts from paged trace rows. The page has no time picker; each facet's window starts at its published map's cohort start, bounded by `TOPICS_MAX_TIME_RANGE_MS`, and ends now. Without a map it uses the last seven days.
+- Current assignments belong to the published run and must match the current summary's facet version and processing time. An older map's assignment does not make a trace assigned in the current results.
+- [useFacetTopicTraces.ts](useFacetTopicTraces.ts) injects server pagination into the views; stories inject fixture rows. Follow `nextCursor`, including on short pages. Selected traces outside loaded pages can be fetched separately and pinned. Search matches topic names or an exact trace ID, not summary text.
+- The map is the published run's original discovery cohort, with saved coordinates and the latest available summary text. Later assignment batches appear in trace lists, not as new map points. Missing summaries must not reposition other points. The map response contains no embedding vectors.
+- [scatter/TopicMapExplorer.tsx](scatter/TopicMapExplorer.tsx) renders supplied data; clustering stays outside the browser. Coordinates remain fixed world centers during zoom and pan. Decorative zones, depth, and halos do not encode quality or introduce another clustering hierarchy. Keep summary content replay-blocked.
+- [TopicTreemap.tsx](TopicTreemap.tsx) zooms with a pinch or Ctrl/⌘ + scroll by multiplying the layout height at a fixed width and laying the tiles out again: relative areas hold, positions may shift (the tile under the pinch or cursor stays under it), and the treemap grows downward so every tile stays reachable by scrolling its panel. It never pans: a pinch only zooms, and one-finger touch and plain scroll stay native.
+- [scatter/TopicMapCanvas.tsx](scatter/TopicMapCanvas.tsx) owns animation through the per-mount map store. Canvas, DOM overlays and hit testing must use the same painted frame; reduced-motion mode skips interpolation and parallax.
+
+## State and execution boundaries
+
+- [TopicsPage.tsx](TopicsPage.tsx) owns dialogs and history; [CurrentTopics.tsx](CurrentTopics.tsx) selects desktop/mobile renderers and owns result queries. Opening history keeps the results workspace mounted. History lists snapshots only: a live map's fits (setup, nightly refit, refresh) are rule-owned clustering runs, not executions, and never appear there.
+- On completion, `useCurrentTopics` must issue a fresh counts request and reset trace pagination; an older in-flight poll cannot satisfy that refresh. Polling a busy run preserves already-loaded trace pages.
+- [useTopicTraceFilters.ts](useTopicTraceFilters.ts) owns URL-backed facet selection and filters stored per project/map in localStorage, so a topic filter stays across facet tabs in the same map and never follows you to another map. Desktop map selection uses its own project-scoped session entry and stays across facet changes even when the destination cannot show it. Mobile trace selection uses a separate project-scoped entry: the same facet keeps it across reloads, and a facet change clears it. `TopicMobileTraceList` opens the page that contains a newly selected trace, including after that row finishes loading, and leaves a manually chosen page in place. Mobile charts preview on first tap and select on the second; the trace list opens peek.
+- [server/traceSelection.ts](server/traceSelection.ts) uses the shared bounded selector for preview and submission. Preview calls no models and is not a snapshot: the server resolves trace IDs again at submission, and source content can change before the worker reads it. Preserve the reviewed time bounds and exclusions; selection predicates match one observation, while processing loads the containing trace.
+
+For setup changes, start with [TopicSetupFlowController.tsx](TopicSetupFlowController.tsx) and [useTopicSettings.ts](useTopicSettings.ts).

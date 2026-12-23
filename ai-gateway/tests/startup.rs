@@ -3,15 +3,27 @@ use std::{net::TcpListener, process::Command};
 #[test]
 fn invalid_configuration_exits_without_disclosing_the_value() {
     // Occupy the listener so an ignored setting cannot leave a child server running.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "synchronous test has no Tokio runtime"
+    )]
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     for name in [
         "LANGFUSE_AI_GATEWAY_AUTO_INCREMENT_LISTEN_PORT",
+        "LANGFUSE_AI_GATEWAY_CONNECTION_DRAIN_TIMEOUT_SECONDS",
         "LANGFUSE_AI_GATEWAY_SHUTDOWN_TIMEOUT_SECONDS",
+        "LANGFUSE_AI_GATEWAY_TELEMETRY_SHUTDOWN_TIMEOUT_SECONDS",
         "LANGFUSE_LOG_LEVEL",
         "LANGFUSE_LOG_FORMAT",
         "LANGFUSE_AI_GATEWAY_WEB_URL",
-        "LANGFUSE_AI_GATEWAY_MAX_ACTIVE_REQUESTS",
-        "LANGFUSE_AI_GATEWAY_MAX_CONCURRENT_RESOLUTIONS",
+        "LANGFUSE_AI_GATEWAY_MAX_REQUEST_BYTES",
+        "LANGFUSE_AI_GATEWAY_MEMORY_BUDGET_BYTES",
+        "LANGFUSE_AI_GATEWAY_REQUEST_MEMORY_OVERHEAD_BYTES",
+        "LANGFUSE_AI_GATEWAY_MAX_EXECUTION_SECONDS",
+        "LANGFUSE_AI_GATEWAY_STALL_TIMEOUT_SECONDS",
+        "LANGFUSE_AI_GATEWAY_EXTERNAL_GUARDRAIL_TIMEOUT_SECONDS",
+        "LANGFUSE_AI_GATEWAY_GUARDRAIL_MAX_SCAN_BYTES",
+        "LANGFUSE_REQUIRE_FIPS",
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_ai-gateway"))
             .env_clear()
@@ -32,6 +44,10 @@ fn invalid_configuration_exits_without_disclosing_the_value() {
 
 #[test]
 fn occupied_listener_exits_unsuccessfully() {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "synchronous test has no Tokio runtime"
+    )]
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_ai-gateway"))
         .env_clear()
@@ -58,6 +74,10 @@ fn occupied_listener_uses_next_port_when_enabled() {
         time::Duration,
     };
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "synchronous test has no Tokio runtime"
+    )]
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let occupied_address = listener.local_addr().unwrap();
     assert_ne!(occupied_address.port(), u16::MAX);
@@ -147,4 +167,79 @@ fn lifecycle_logs_follow_the_shared_format() {
             );
         }
     }
+}
+
+#[cfg(feature = "fips")]
+#[test]
+fn starts_when_fips_mode_is_required() {
+    use std::{
+        io::{BufRead, BufReader},
+        process::Stdio,
+        sync::mpsc,
+        time::Duration,
+    };
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ai-gateway"))
+        .env_clear()
+        .env("LANGFUSE_AI_GATEWAY_LISTEN_ADDRESS", "127.0.0.1:0")
+        .env("LANGFUSE_REQUIRE_FIPS", "true")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut collected = Vec::new();
+        for line in BufReader::new(stdout).lines() {
+            match line {
+                Ok(line) => {
+                    let listening = line.contains("gateway listening");
+                    collected.push(line);
+                    if listening {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    let _ = sender.send(Err(error));
+                    return;
+                }
+            }
+        }
+        let _ = sender.send(Ok(collected));
+    });
+    let result = receiver.recv_timeout(Duration::from_secs(10));
+    let _ = child.kill();
+    child.wait().unwrap();
+    reader.join().unwrap();
+    let lines = result
+        .expect("gateway must start with LANGFUSE_REQUIRE_FIPS=true")
+        .unwrap();
+    assert!(
+        lines.iter().any(|line| {
+            line.contains("FIPS 140-3 mode active")
+                && line.contains("fips_module=\"AWS-LC-FIPS\"")
+                && line.contains("awslc_version=")
+        }),
+        "missing FIPS active log with module identity: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|line| line.contains("gateway listening")),
+        "missing listening log: {lines:?}"
+    );
+}
+
+#[cfg(not(feature = "fips"))]
+#[test]
+fn fails_closed_when_fips_mode_is_required_without_fips_feature() {
+    let output = Command::new(env!("CARGO_BIN_EXE_ai-gateway"))
+        .env_clear()
+        .env("LANGFUSE_AI_GATEWAY_LISTEN_ADDRESS", "127.0.0.1:0")
+        .env("LANGFUSE_REQUIRE_FIPS", "true")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("LANGFUSE_REQUIRE_FIPS=true"), "{error}");
+    assert!(output.stdout.is_empty());
 }

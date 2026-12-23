@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { EventType } from "@ag-ui/core";
 import { Buffer } from "node:buffer";
 import { getInternalTracingHandler, logger } from "@langfuse/shared/src/server";
@@ -19,7 +20,12 @@ import {
 import { ResumeForwardedPropsSchema, type AgUiRunAgentInput } from "./types";
 import { compactTextMessageChunks } from "@langfuse/shared/in-app-agent/server/eventCompaction";
 import type { InAppAgentUserAccess } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
-import { assertUnreachable } from "@langfuse/shared";
+import type { InAppAgentBatchTracedCall } from "./batchTool";
+import {
+  assertUnreachable,
+  SkillsAvailableInputSchema,
+  type SkillsAvailableInput,
+} from "@langfuse/shared";
 
 export type InAppAgentTracingConfig = {
   environment: string;
@@ -28,10 +34,9 @@ export type InAppAgentTracingConfig = {
     id: string;
     email?: string | null;
     projectRole?: InAppAgentUserAccess["projectRole"];
-    // Global Langfuse admin flag. This bypasses project membership checks.
-    isAdmin: boolean;
   };
   runId: string;
+  runStartedAt: Date;
   targetProjectId: string;
   prompt?: InAppAgentPromptMetadata;
 };
@@ -40,6 +45,7 @@ export type InAppAgentInstrumentationParams = {
   input: AgUiRunAgentInput;
   tracing?: InAppAgentTracingConfig;
   model?: string;
+  agentName: string;
 };
 
 export type InAppAgentPromptMetadata = {
@@ -50,10 +56,6 @@ export type InAppAgentPromptMetadata = {
 const IN_APP_AGENT_TURN_NAME = "agent-turn";
 const IN_APP_AGENT_LLM_CALL_NAME = "invoke-model";
 type InternalTracingHandler = ReturnType<typeof getInternalTracingHandler>;
-type InAppAgentTrace = ReturnType<
-  InternalTracingHandler["handler"]["langfuse"]["trace"]
->;
-type InAppAgentLangfuse = InternalTracingHandler["handler"]["langfuse"];
 type AgentRunToolCall = {
   id: string;
   name: string;
@@ -87,26 +89,9 @@ type AgentRunChatMessage = {
   tool_calls?: AgentRunToolCall[];
   tool_call_id?: string;
 };
-type ObservationBody = {
-  id: string;
-  traceId: string;
-  parentObservationId?: string | null;
-  name: string;
-  startTime: Date;
-  endTime: Date;
-  completionStartTime?: Date;
-  input?: unknown;
-  output?: unknown;
-  model?: string;
-  usageDetails?: Record<string, number>;
-  level?: "DEFAULT" | "ERROR";
-  statusMessage?: string | null;
-  metadata?: Record<string, unknown>;
-  promptName?: string;
-  promptVersion?: number;
-  userId?: string;
-  sessionId?: string;
-};
+type ObservationBody = Parameters<
+  InternalTracingHandler["recordObservation"]
+>[1];
 type ToolCallApprovalStatus = "approved" | "rejected";
 type AgentRunToolSpan = {
   name: string;
@@ -122,6 +107,12 @@ type ModelToolCall = {
   toolName: string;
   args: unknown;
 };
+type ProviderToolResult = {
+  toolCallId: string;
+  toolName: string;
+  result: unknown;
+  isError?: true;
+};
 type OpenModelCall = {
   callNumber: number;
   startTime: Date;
@@ -129,6 +120,7 @@ type OpenModelCall = {
   completionStartTime?: Date;
   textDeltas: string[];
   toolCalls: ModelToolCall[];
+  providerToolResults: ProviderToolResult[];
   modelId?: string;
   streamErrorMessage?: string;
 };
@@ -142,6 +134,7 @@ type ApprovalContinuation = {
   rootRunId: string;
   toolCallId: string;
   toolName: string;
+  modelObservationId?: string;
   traceStartedAt?: Date;
   approvalRequestedAt?: Date;
   approvalDecidedAt?: Date;
@@ -152,6 +145,7 @@ export function createInAppAgentInstrumentation({
   input,
   tracing,
   model,
+  agentName,
 }: InAppAgentInstrumentationParams) {
   if (!tracing?.targetProjectId) {
     return undefined;
@@ -164,12 +158,13 @@ export function createInAppAgentInstrumentation({
       userId: tracing.user.id,
       userEmail: tracing.user.email,
       userProjectRole: tracing.user.projectRole,
-      userIsAdmin: tracing.user.isAdmin,
       runId: tracing.runId,
+      runStartedAt: tracing.runStartedAt,
       targetProjectId: tracing.targetProjectId,
       environment: tracing.environment,
       prompt: tracing.prompt,
       model,
+      agentName,
     });
   } catch (error) {
     logger.warn("Failed to initialize in-app agent Langfuse tracing", error);
@@ -177,11 +172,11 @@ export function createInAppAgentInstrumentation({
   }
 }
 
+/** @internal */
 export class InAppAgentInstrumentation {
   private readonly processTracedEvents: () => Promise<void>;
   private flushPromise?: Promise<void>;
-  private readonly langfuse: InAppAgentLangfuse;
-  private readonly trace: InAppAgentTrace;
+  private readonly recordObservation: InternalTracingHandler["recordObservation"];
   private readonly runId: string;
   private readonly traceId: string;
   private readonly rootObservationId: string;
@@ -190,7 +185,6 @@ export class InAppAgentInstrumentation {
   private readonly traceStartTime: Date;
   private readonly agentRunStartTime: Date;
   private agentRunInput: unknown;
-  private readonly wrappingRootInput: string | undefined;
   private readonly approvalContinuation?: ApprovalContinuation;
   private readonly prompt?: InAppAgentPromptMetadata;
   private readonly toolSpans = new Map<string, AgentRunToolSpan>();
@@ -207,6 +201,8 @@ export class InAppAgentInstrumentation {
   private openModelObservationId?: string;
   private lastModelObservationId?: string;
   private readonly metadata: Record<string, unknown>;
+  private readonly targetProjectId: string;
+  private skillsAvailable: SkillsAvailableInput = [];
   private readonly agentRunOutputMessages: AgentRunChatMessage[] = [];
   private readonly agentRunToolCalls: AgentRunToolCall[] = [];
   private output = "";
@@ -214,6 +210,7 @@ export class InAppAgentInstrumentation {
   private pendingThinking: AgentRunThinkingPart[] = [];
   private ended = false;
   private readonly model?: string;
+  private readonly agentName: string;
   private nextModelCallNumber = 0;
   private openModelCall?: OpenModelCall;
 
@@ -223,21 +220,29 @@ export class InAppAgentInstrumentation {
     userId: string;
     userEmail?: string | null;
     userProjectRole?: InAppAgentUserAccess["projectRole"];
-    userIsAdmin: boolean;
     runId: string;
+    runStartedAt: Date;
     targetProjectId: string;
     environment: string;
     prompt?: InAppAgentPromptMetadata;
     model?: string;
+    agentName: string;
   }) {
     this.approvalContinuation = getApprovalContinuation(params.input);
+    // The approved tool runs in this continuation, but the generation that
+    // requested it was emitted by the parent run.
+    if (this.approvalContinuation?.modelObservationId) {
+      this.toolCallToModelObservationId.set(
+        this.approvalContinuation.toolCallId,
+        this.approvalContinuation.modelObservationId,
+      );
+    }
     this.metadata = {
       ...params.metadata,
       ...(params.userEmail ? { langfuse_user_email: params.userEmail } : {}),
       ...(params.userProjectRole
         ? { langfuse_user_project_role: params.userProjectRole }
         : {}),
-      langfuse_user_is_admin: params.userIsAdmin,
       ...(params.prompt
         ? {
             prompt_name: params.prompt.name,
@@ -252,9 +257,10 @@ export class InAppAgentInstrumentation {
         : {}),
     };
     this.agentRunInput = getAgentRunInput(params.input);
-    this.wrappingRootInput = getWrappingRootUserText(params.input);
     this.prompt = params.prompt;
+    this.targetProjectId = params.targetProjectId;
     this.model = params.model;
+    this.agentName = params.agentName;
     this.runId = params.runId;
     this.userId = params.userId;
     this.sessionId = params.input.threadId;
@@ -263,8 +269,10 @@ export class InAppAgentInstrumentation {
     this.rootObservationId =
       getInAppAgentInstrumentationObservationId(rootRunId);
     this.agentRunStartTime = new Date();
+    // V4 replacement keys include exact start_time; continuations must reuse
+    // the persisted root timestamp rather than instrumentation initialization.
     this.traceStartTime =
-      this.approvalContinuation?.traceStartedAt ?? this.agentRunStartTime;
+      this.approvalContinuation?.traceStartedAt ?? params.runStartedAt;
 
     const traceSinkParams = {
       targetProjectId: params.targetProjectId,
@@ -275,23 +283,11 @@ export class InAppAgentInstrumentation {
       sessionId: params.input.threadId,
       metadata: this.metadata,
       prompt: params.prompt,
-      aiFeatureOtelIngestion: true,
     };
-    const { handler, processTracedEvents } =
+    const { recordObservation, processTracedEvents } =
       getInternalTracingHandler(traceSinkParams);
     this.processTracedEvents = processTracedEvents;
-    this.langfuse = handler.langfuse;
-
-    this.trace = this.langfuse.trace({
-      id: this.traceId,
-      name: IN_APP_AGENT_TURN_NAME,
-      userId: params.userId,
-      sessionId: params.input.threadId,
-      timestamp: this.traceStartTime,
-      input: this.wrappingRootInput,
-      metadata: this.metadata,
-      tags: ["in-app-agent"],
-    });
+    this.recordObservation = recordObservation;
 
     // Create the root observation immediately so tool/generation children
     // emitted during the run have a parent that already exists (avoids
@@ -329,6 +325,10 @@ export class InAppAgentInstrumentation {
     );
   }
 
+  getModelObservationIdForToolCall(toolCallId: string): string | undefined {
+    return this.toolCallToModelObservationId.get(toolCallId);
+  }
+
   recordToolCallApproval(approval?: {
     toolCallId: string;
     status: ToolCallApprovalStatus;
@@ -364,6 +364,50 @@ export class InAppAgentInstrumentation {
     this.toolExecutionTimes.set(toolCallId, times);
   }
 
+  /**
+   * Records one MCP call made inside a batch as a child of the batch tool
+   * observation, which shares the batch's tool call id.
+   */
+  recordBatchToolCall(call: InAppAgentBatchTracedCall) {
+    if (this.ended) {
+      return;
+    }
+
+    const id = [
+      call.batchToolCallId,
+      call.stepId,
+      ...(call.page !== undefined ? [`p${call.page}`] : []),
+    ].join("-");
+    const output =
+      call.output === undefined ? undefined : normalizeToolOutput(call.output);
+
+    this.enqueueObservation("TOOL", {
+      id,
+      traceId: this.traceId,
+      parentObservationId: call.batchToolCallId,
+      name: call.toolName,
+      startTime: call.startTime,
+      endTime: call.endTime,
+      completionStartTime: call.startTime,
+      input: call.args,
+      output:
+        output === undefined
+          ? undefined
+          : {
+              role: "tool",
+              name: call.toolName,
+              tool_call_id: id,
+              content: output,
+            },
+      ...(call.error ? { level: "ERROR", statusMessage: call.error } : {}),
+      metadata: {
+        batchToolCallId: call.batchToolCallId,
+        batchStepId: call.stepId,
+        ...(call.page !== undefined ? { batchPage: call.page } : {}),
+      },
+    });
+  }
+
   recordModelCallStart(options: unknown) {
     if (this.ended) {
       return;
@@ -382,6 +426,7 @@ export class InAppAgentInstrumentation {
       input: getModelCallInput(options),
       textDeltas: [],
       toolCalls: [],
+      providerToolResults: [],
     };
   }
 
@@ -423,6 +468,23 @@ export class InAppAgentInstrumentation {
       return;
     }
 
+    // The model stream only carries results of tools the provider ran itself,
+    // such as tool search. They are part of the model response, so they stay
+    // on the generation; Halo's own tool outputs live on TOOL observations.
+    if (type === "tool-result") {
+      const toolCallId = getStringValue(part.toolCallId);
+      const toolName = getStringValue(part.toolName);
+      if (toolCallId && toolName) {
+        this.openModelCall.providerToolResults.push({
+          toolCallId,
+          toolName,
+          result: part.result,
+          ...(part.isError === true ? { isError: true as const } : {}),
+        });
+      }
+      return;
+    }
+
     if (type === "error") {
       this.openModelCall.streamErrorMessage = getErrorMessage(part.error);
       return;
@@ -445,6 +507,23 @@ export class InAppAgentInstrumentation {
     if (this.ended) {
       return;
     }
+
+    const catalogue = SkillsAvailableInputSchema.safeParse(
+      skills.flatMap((skill) => {
+        if (!isRecord(skill)) return [];
+        const metadata = isRecord(skill.metadata) ? skill.metadata : {};
+        const reference = SkillsAvailableInputSchema.element.safeParse({
+          name: skill.name,
+          // Foreign-project skills remain visible without resolving to a local version.
+          version:
+            metadata.langfuseProjectId === this.targetProjectId
+              ? metadata.langfuseSkillVersion
+              : undefined,
+        });
+        return reference.success ? [reference.data] : [];
+      }),
+    );
+    this.skillsAvailable = catalogue.success ? catalogue.data : [];
 
     const availableSkills = getAgentRunAvailableSkills(skills);
 
@@ -475,11 +554,6 @@ export class InAppAgentInstrumentation {
         error: message,
       },
     });
-    this.trace.update({
-      input: this.wrappingRootInput,
-      output: this.getWrappingRootOutput(),
-      metadata: { ...this.metadata, error: message },
-    });
     this.ended = true;
   }
 
@@ -501,11 +575,6 @@ export class InAppAgentInstrumentation {
       ...(params?.result ? { result: params.result } : {}),
     };
     this.emitRootAgentObservation({ metadata });
-    this.trace.update({
-      input: this.wrappingRootInput,
-      output: this.getWrappingRootOutput(),
-      metadata,
-    });
     this.ended = true;
   }
 
@@ -520,6 +589,10 @@ export class InAppAgentInstrumentation {
   }
 
   private recordEvent(event: AgUiEvent) {
+    if (!Object.values(EventType).includes(event.type)) {
+      return;
+    }
+
     if (
       event.type === EventType.TEXT_MESSAGE_CHUNK ||
       event.type === EventType.TEXT_MESSAGE_CONTENT
@@ -608,16 +681,9 @@ export class InAppAgentInstrumentation {
       event.type === EventType.REASONING_START ||
       event.type === EventType.REASONING_END ||
       event.type === EventType.REASONING_ENCRYPTED_VALUE ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_START ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_END ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_TEXT_MESSAGE_START ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_TEXT_MESSAGE_CONTENT ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_TEXT_MESSAGE_END
+      event.type === EventType.SUBAGENT_STARTED ||
+      event.type === EventType.SUBAGENT_FINISHED ||
+      event.type === EventType.SUBAGENT_ERROR
     ) {
       return;
     }
@@ -729,7 +795,15 @@ export class InAppAgentInstrumentation {
       endTime,
       completionStartTime: startTime,
       input,
-      output,
+      output:
+        output === undefined
+          ? undefined
+          : {
+              role: "tool",
+              name: tool.name,
+              tool_call_id: toolCallId,
+              content: output,
+            },
       ...(failureMessage
         ? { level: "ERROR", statusMessage: failureMessage }
         : {}),
@@ -750,7 +824,7 @@ export class InAppAgentInstrumentation {
     this.toolCallApprovalSources.delete(toolCallId);
     this.toolExecutionTimes.delete(toolCallId);
 
-    this.enqueueObservation("tool-create", body);
+    this.enqueueObservation("TOOL", body);
   }
 
   private emitRootAgentObservation(params: {
@@ -758,10 +832,11 @@ export class InAppAgentInstrumentation {
     level?: "ERROR";
     statusMessage?: string;
   }) {
-    this.enqueueObservation("agent-create", {
+    this.enqueueObservation("AGENT", {
       id: this.rootObservationId,
       traceId: this.traceId,
       name: IN_APP_AGENT_TURN_NAME,
+      tags: ["in-app-agent"],
       startTime: this.traceStartTime,
       endTime: new Date(),
       input: this.getTraceInput(),
@@ -797,17 +872,21 @@ export class InAppAgentInstrumentation {
       this.toolCallToModelObservationId.set(toolCall.toolCallId, id);
     }
     const text = call.textDeltas.join("");
+    const hasProviderToolResults = call.providerToolResults.length > 0;
     const output =
-      text || call.toolCalls.length > 0
+      text || call.toolCalls.length > 0 || hasProviderToolResults
         ? {
             ...(text ? { text } : {}),
             ...(call.toolCalls.length > 0
               ? { tool_calls: call.toolCalls }
               : {}),
+            ...(hasProviderToolResults
+              ? { tool_results: call.providerToolResults }
+              : {}),
           }
         : undefined;
 
-    this.enqueueObservation("generation-create", {
+    this.enqueueObservation("GENERATION", {
       id,
       traceId: this.traceId,
       parentObservationId: this.rootObservationId,
@@ -912,15 +991,19 @@ export class InAppAgentInstrumentation {
     );
   }
 
-  private enqueueObservation(type: string, body: ObservationBody) {
-    (
-      this.langfuse as unknown as {
-        enqueue: (type: string, body: ObservationBody) => void;
-      }
-    ).enqueue(type, {
+  private enqueueObservation(
+    type: Parameters<InternalTracingHandler["recordObservation"]>[0],
+    body: ObservationBody,
+  ) {
+    this.recordObservation(type, {
       ...body,
+      ...((type === "GENERATION" || type === "TOOL") &&
+      this.skillsAvailable.length > 0
+        ? { skillsAvailable: this.skillsAvailable }
+        : {}),
       userId: this.userId,
       sessionId: this.sessionId,
+      agentName: this.agentName,
       metadata: { ...this.metadata, ...body.metadata },
     });
   }
@@ -1019,23 +1102,6 @@ export class InAppAgentInstrumentation {
     }
   }
 
-  private getWrappingRootOutput(): string | undefined {
-    const texts = this.getAgentRunOutputMessages().flatMap((message) => {
-      if (message.role !== "assistant") {
-        return [];
-      }
-
-      const text = getRenderedMessageText(message.content);
-      return text.trim() ? [text] : [];
-    });
-
-    if (texts.length === 0) {
-      return undefined;
-    }
-
-    return texts.join("\n\n");
-  }
-
   private getAgentRunOutput() {
     const messages = this.getAgentRunOutputMessages();
 
@@ -1065,7 +1131,17 @@ export class InAppAgentInstrumentation {
         ? getPriorAgentRunOutputMessages(this.agentRunInput.messages)
         : [];
 
-    return [...priorMessages, ...this.agentRunOutputMessages];
+    const messages = [...priorMessages, ...this.agentRunOutputMessages];
+    return messages.map((message) => {
+      if (message.role !== "tool") {
+        return message;
+      }
+
+      return {
+        ...message,
+        content: `Output recorded in TOOL observation ${message.tool_call_id}.`,
+      };
+    });
   }
 
   private emitApprovalWaitObservation() {
@@ -1082,10 +1158,11 @@ export class InAppAgentInstrumentation {
     const endTime =
       decidedAt.getTime() < requestedAt.getTime() ? requestedAt : decidedAt;
 
-    this.enqueueObservation("span-create", {
+    this.enqueueObservation("SPAN", {
       id: `${this.runId}-approval-wait`,
       traceId: this.traceId,
-      parentObservationId: this.rootObservationId,
+      parentObservationId:
+        continuation.modelObservationId ?? this.rootObservationId,
       name: `waiting for user approval for tool ${continuation.toolName}`,
       startTime: requestedAt,
       endTime,
@@ -1127,6 +1204,9 @@ function getApprovalContinuation(
     rootRunId,
     toolCallId: approvalRequest.toolCallId,
     toolName: approvalRequest.toolName,
+    ...(approvalRequest.modelObservationId
+      ? { modelObservationId: approvalRequest.modelObservationId }
+      : {}),
     ...(traceStartedAt ? { traceStartedAt: new Date(traceStartedAt) } : {}),
     ...(approvalRequestedAt
       ? { approvalRequestedAt: new Date(approvalRequestedAt) }
@@ -1161,37 +1241,6 @@ function getPriorAgentRunOutputMessages(
       isRecord(message) &&
       (message.role === "assistant" || message.role === "tool"),
   );
-}
-
-function getWrappingRootUserText(input: AgUiRunAgentInput): string | undefined {
-  const lastUserMessage = input.messages.findLast(
-    (message) => message.role === "user",
-  );
-
-  if (!lastUserMessage) {
-    return undefined;
-  }
-
-  const text = getRenderedMessageText(lastUserMessage.content);
-  return text.length > 0 ? text : undefined;
-}
-
-function getRenderedMessageText(content: unknown): string {
-  if (typeof content === "string") {
-    return content;
-  }
-
-  if (Array.isArray(content)) {
-    return content
-      .flatMap((part) =>
-        isRecord(part) && part.type === "text" && typeof part.text === "string"
-          ? [part.text]
-          : [],
-      )
-      .join("");
-  }
-
-  return "";
 }
 
 function getAgentRunInput(input: AgUiRunAgentInput): unknown {
@@ -1422,10 +1471,45 @@ function getModelCallInput(options: unknown): unknown {
     providerOptions: options.providerOptions,
   });
 
-  // The prompt is the exact provider-bound payload. Preserve it losslessly in
-  // tracing; this copy does not affect the options passed to the model.
+  // Only change telemetry, never the provider-bound prompt. Stable tool-result
+  // IDs let session transcripts attach the full TOOL observation output.
+  const messages = Array.isArray(options.prompt)
+    ? options.prompt.map((message: unknown) => {
+        if (!isRecord(message) || message.role !== "tool") {
+          return message;
+        }
+
+        if (!Array.isArray(message.content)) {
+          return {
+            ...message,
+            content: "Output recorded in the corresponding TOOL observation.",
+          };
+        }
+
+        return {
+          ...message,
+          content: message.content.map((part: unknown) => {
+            if (!isRecord(part) || part.type !== "tool-result") {
+              return part;
+            }
+
+            // Allowlist fields: Mastra also duplicates the payload in
+            // providerOptions.mastra.modelOutput.
+            return {
+              type: part.type,
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              output: {
+                type: "text",
+                value: `Output recorded in TOOL observation ${part.toolCallId}.`,
+              },
+            };
+          }),
+        };
+      })
+    : options.prompt;
   return {
-    ...(options.prompt === undefined ? {} : { messages: options.prompt }),
+    ...(messages === undefined ? {} : { messages }),
     ...(isRecord(serializedOptions) ? serializedOptions : {}),
   };
 }

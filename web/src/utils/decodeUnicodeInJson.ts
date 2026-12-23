@@ -1,9 +1,10 @@
-import { decodeUnicodeEscapesOnly } from "@/src/utils/unicode";
+import { decodeUnicodeEscapesOnly } from "@langfuse/shared";
 
 // Guards to keep decoding bounded on very large payloads. Exceeding either
 // limit returns the remainder undecoded (preserving browser responsiveness
 // over decoding completeness).
 export const DECODE_UNICODE_MAX_NODES = 50_000;
+/** @internal */
 export const DECODE_UNICODE_MAX_DEPTH = 200;
 
 // Mirrors the anti-prototype-pollution guard in deepParseJson (see
@@ -18,7 +19,7 @@ const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
  * Iteratively decode \uXXXX escape sequences in all string values of a parsed JSON
  * structure. Used so that traces ingested via Python SDK's json.dumps(ensure_ascii=True)
  * display non-ASCII characters (e.g. Japanese, Chinese) correctly in the trace detail
- * view. Mirrors the approach used in IOTableCell and batch export (see PR #12882).
+ * view. Mirrors the approach used in IOTableCell.
  *
  * Uses greedy mode to handle both \uXXXX (single-escaped) and \\uXXXX (double-escaped)
  * forms that can appear depending on the ingest path.

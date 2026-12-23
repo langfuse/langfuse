@@ -9,11 +9,11 @@ const mocks = vi.hoisted(() => ({
   setSupportDrawerOpen: vi.fn(),
 }));
 
-vi.mock("@/src/features/posthog-analytics", () => ({
+vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => mocks.capture,
 }));
 
-vi.mock("@/src/features/support-chat", () => ({
+vi.mock("@/src/features/support-chat/SupportDrawerProvider", () => ({
   useSupportDrawer: () => ({ setOpen: mocks.setSupportDrawerOpen }),
 }));
 
@@ -21,7 +21,7 @@ vi.mock("@/src/features/v4-migration/V4MigrationPanelProvider", () => ({
   useV4MigrationPanel: () => ({ setOpen: mocks.setMigrationPanelOpen }),
 }));
 
-vi.mock("@/src/hooks/useCopyToClipboard", () => ({
+vi.mock("@/src/hooks/useCopyToClipboard.pure", () => ({
   useCopyToClipboard: () => ({ copy: mocks.copy, isCopied: false }),
 }));
 

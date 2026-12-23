@@ -1,12 +1,12 @@
 import { LISTABLE_SCORE_TYPES } from "../../domain/scores";
 import { env } from "../../env";
-import {
-  compileClickhouseQuery,
-  type ExecutionContext,
-} from "../query-ast/compile";
+import { queryClickhouseAst } from "../query-ast/exec";
 import { getClickhouseKysely } from "../query-ast/dialect";
-import { includeDeleted } from "../query-ast/extensions";
-import { queryClickhouse } from "./clickhouse";
+import { literal, withoutDedup } from "../query-ast/extensions";
+
+/** Why the DISTINCT environment reads below skip dedup. */
+const DISTINCT_VALUES_REASON =
+  "distinct environments: an old row version adds at most an environment the project once used";
 
 export type EnvironmentFilterProps = {
   projectId: string;
@@ -19,11 +19,9 @@ export const getEnvironmentsForProject = async (
   const { projectId, fromTimestamp } = props;
   const writeMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
   const db = getClickhouseKysely();
-  // Tenancy is applied at compile time: compileClickhouseQuery injects
-  // `project_id = {projectId}` into every tenanted relation and refuses to
-  // compile an unscoped query, so the query bodies below carry no project_id
-  // filter of their own.
-  const ctx: ExecutionContext = { projectId };
+  // The query bodies below carry no project_id filter of their own:
+  // compileClickhouseQuery injects `project_id = {projectId}` into every
+  // tenanted relation.
 
   // In dual/events_only write modes all tracing data lands in events_core (the
   // only populated source under events_only), so one scan covers traces and
@@ -34,6 +32,7 @@ export const getEnvironmentsForProject = async (
           .selectFrom("traces")
           .select("environment")
           .distinct()
+          .$call(withoutDedup(["traces"], DISTINCT_VALUES_REASON))
           .$if(fromTimestamp != null, (qb) =>
             qb.where("timestamp", ">=", fromTimestamp!),
           )
@@ -42,13 +41,13 @@ export const getEnvironmentsForProject = async (
               .selectFrom("observations")
               .select("environment")
               .distinct()
+              .$call(withoutDedup(["observations"], DISTINCT_VALUES_REASON))
               .$if(fromTimestamp != null, (qb) =>
                 qb.where("start_time", ">=", fromTimestamp!),
               ),
           )
       : db
-          .selectFrom("events_core")
-          .$call(includeDeleted())
+          .selectFrom("events")
           .select("environment")
           .distinct()
           .$if(fromTimestamp != null, (qb) =>
@@ -59,29 +58,29 @@ export const getEnvironmentsForProject = async (
     .selectFrom("scores")
     .select("environment")
     .distinct()
-    .where("data_type", "in", [...LISTABLE_SCORE_TYPES])
+    .$call(withoutDedup(["scores"], DISTINCT_VALUES_REASON))
+    .where(
+      "data_type",
+      "in",
+      LISTABLE_SCORE_TYPES.map((t) => literal(t)),
+    )
     .$if(fromTimestamp != null, (qb) =>
       qb.where("timestamp", ">=", fromTimestamp!),
     );
 
-  const tracing = compileClickhouseQuery(tracingQuery, ctx);
-  const scores = compileClickhouseQuery(scoresQuery, ctx);
-
   // The events read may route to a dedicated ClickHouse service
   // (CLICKHOUSE_EVENTS_READ_ONLY_URL) while scores always read the primary, so
   // the two cannot share one query.
-  const tracingEnvironmentsPromise = queryClickhouse<{ environment: string }>({
-    query: tracing.sql,
-    params: tracing.params,
-    tags: { projectId, route: "environments.getEnvironmentsForProject" },
+  const tracingEnvironmentsPromise = queryClickhouseAst(tracingQuery, {
+    projectId,
+    tags: { route: "environments.getEnvironmentsForProject" },
     preferredClickhouseService:
       writeMode === "legacy" ? "ReadOnly" : "EventsReadOnly",
   });
 
-  const scoreEnvironmentsPromise = queryClickhouse<{ environment: string }>({
-    query: scores.sql,
-    params: scores.params,
-    tags: { projectId, route: "environments.getEnvironmentsForProject" },
+  const scoreEnvironmentsPromise = queryClickhouseAst(scoresQuery, {
+    projectId,
+    tags: { route: "environments.getEnvironmentsForProject" },
     preferredClickhouseService: "ReadOnly",
   });
 

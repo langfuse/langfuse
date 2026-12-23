@@ -6,12 +6,15 @@ import {
 } from "@/src/server/api/trpc";
 import {
   getScoresGroupedByNameSourceType,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   convertDateToClickhouseDateTime,
+  shouldSkipScoresDedup,
 } from "@langfuse/shared/src/server";
 import { buildEstimateQuery } from "./buildEstimateQuery";
 import { buildScoreComparisonQuery } from "./buildScoreComparisonQuery";
 
+/** @internal */
 export const createScoreAnalyticsRouter = ({
   adaptiveFinalThreshold = 100_000,
   samplingThreshold = 100_000,
@@ -267,6 +270,7 @@ export const createScoreAnalyticsRouter = ({
         // Adaptive FINAL logic: Only use FINAL for small datasets to avoid expensive merge
         // For large datasets, skip FINAL to improve performance (scores can be updated, so accuracy matters for recent data)
         const shouldUseFinal =
+          !shouldSkipScoresDedup(projectId) &&
           estimates.score1Count < adaptiveFinalThreshold &&
           estimates.score2Count < adaptiveFinalThreshold;
 

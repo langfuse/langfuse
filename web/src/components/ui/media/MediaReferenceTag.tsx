@@ -1,19 +1,23 @@
-import { useState } from "react";
+import { useSession } from "next-auth/react";
 import { MediaTag, type MediaTagProps } from "../../MediaTag/MediaTag";
 import { useResolvedMedia } from "./useResolvedMedia";
 import { useResolvedExternalMedia } from "./useResolvedExternalMedia";
 import { type MediaDescriptor } from "./mediaUtils";
 import { OBSERVATION_FIELD_SIZE_LIMIT_MEDIA_SOURCE } from "@langfuse/shared";
-import { useIsFeatureEnabled } from "@/src/features/feature-flags";
+import { useHasExternalMediaStorageAccess } from "@/src/ee/features/external-media-storage/hooks/useHasExternalMediaStorageAccess";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
+import { useMediaPeek } from "@/src/features/media/hooks/useMediaPeek";
+import { useValidatedMediaUrl } from "@/src/features/media/hooks/useValidatedMediaUrl";
 
 type LangfuseRefDescriptor = Extract<MediaDescriptor, { kind: "langfuseRef" }>;
 type S3Descriptor = Extract<MediaDescriptor, { kind: "s3" }>;
+type UrlDescriptor = Extract<MediaDescriptor, { kind: "url" }>;
 
 /**
  * Container that connects a classified media value to the pure `MediaTag`: it
- * arms the lazy fetch the first time the peek opens (hover/focus) and keeps it
- * armed so re-hovers read from the query cache instead of re-fetching.
+ * arms the lazy fetch the first time the peek opens (hover/focus), serves
+ * re-hovers from the query cache, and renews the URL on an open once it nears
+ * expiry.
  */
 export function MediaReferenceTag({
   descriptor,
@@ -28,7 +32,11 @@ export function MediaReferenceTag({
     return <S3MediaTag descriptor={descriptor} label={label} size={size} />;
   }
 
-  if (descriptor.kind !== "langfuseRef") {
+  if (descriptor.kind === "url") {
+    return <UrlMediaTag descriptor={descriptor} size={size} />;
+  }
+
+  if (descriptor.kind === "dataUri") {
     return (
       <MediaTag
         contentType={descriptor.contentType}
@@ -52,37 +60,17 @@ function S3MediaTag({
   size?: MediaTagProps["size"];
 }) {
   const projectId = useProjectIdFromURL();
-  const isFeatureEnabled = useIsFeatureEnabled("externalMediaStorage", {
-    enableForAdmins: false,
-    projectId,
-  });
-  const [armed, setArmed] = useState(false);
-  const [open, setOpen] = useState(false);
+  const isFeatureEnabled = useHasExternalMediaStorageAccess(projectId);
+  const peek = useMediaPeek();
   const { status, url, refreshIfNeeded } = useResolvedExternalMedia(
     descriptor,
-    {
-      enabled: isFeatureEnabled && armed,
-    },
+    { enabled: isFeatureEnabled && peek.armed },
   );
-  const handleOpenChange = (nextOpen: boolean) => {
-    setOpen(nextOpen);
-    if (!nextOpen) return;
-
-    if (armed) {
-      refreshIfNeeded().catch(() => undefined);
-    }
-    setArmed(true);
-  };
+  const handleOpenChange = (open: boolean) =>
+    peek.onOpenChange(open, refreshIfNeeded);
 
   if (!isFeatureEnabled) {
-    return (
-      <span
-        className="inline-block max-w-full min-w-0 truncate align-middle"
-        title={descriptor.uri}
-      >
-        {descriptor.uri}
-      </span>
-    );
+    return <MediaUriText uri={descriptor.uri} />;
   }
 
   return (
@@ -93,7 +81,54 @@ function S3MediaTag({
       status={status}
       url={url}
       errorDetail={descriptor.uri}
-      open={open}
+      open={peek.open}
+      onOpenChange={handleOpenChange}
+    />
+  );
+}
+
+/**
+ * External URLs come from untrusted trace payloads, so the browser never
+ * fetches them on public (unauthenticated) views.
+ */
+function UrlMediaTag({
+  descriptor,
+  size,
+}: {
+  descriptor: UrlDescriptor;
+  size?: MediaTagProps["size"];
+}) {
+  const session = useSession();
+
+  if (session.status !== "authenticated") {
+    return <MediaUriText uri={descriptor.src} />;
+  }
+
+  return <ValidatedUrlMediaTag descriptor={descriptor} size={size} />;
+}
+
+function ValidatedUrlMediaTag({
+  descriptor,
+  size,
+}: {
+  descriptor: UrlDescriptor;
+  size?: MediaTagProps["size"];
+}) {
+  const peek = useMediaPeek();
+  const { status, url, refreshIfNeeded } = useValidatedMediaUrl(descriptor, {
+    enabled: peek.armed,
+  });
+  const handleOpenChange = (open: boolean) =>
+    peek.onOpenChange(open, refreshIfNeeded);
+
+  return (
+    <MediaTag
+      contentType={descriptor.contentType}
+      size={size}
+      status={status}
+      url={url}
+      errorDetail={descriptor.src}
+      open={peek.open}
       onOpenChange={handleOpenChange}
     />
   );
@@ -106,17 +141,15 @@ function LangfuseRefMediaTag({
   descriptor: LangfuseRefDescriptor;
   size?: MediaTagProps["size"];
 }) {
-  const [armed, setArmed] = useState(false);
-  const [open, setOpen] = useState(false);
-  const { status, url, contentLength } = useResolvedMedia(descriptor, {
-    enabled: armed,
-  });
+  const peek = useMediaPeek();
+  const { status, url, contentLength, refreshIfNeeded } = useResolvedMedia(
+    descriptor,
+    { enabled: peek.armed },
+  );
+  const handleOpenChange = (open: boolean) =>
+    peek.onOpenChange(open, refreshIfNeeded);
   const isOversizedField =
     descriptor.source === OBSERVATION_FIELD_SIZE_LIMIT_MEDIA_SOURCE;
-  const handleOpenChange = (nextOpen: boolean) => {
-    setOpen(nextOpen);
-    if (nextOpen) setArmed(true);
-  };
 
   return (
     <MediaTag
@@ -133,8 +166,20 @@ function LangfuseRefMediaTag({
       }
       openActionLabel={isOversizedField ? "Open original" : undefined}
       intent={isOversizedField ? "attachment" : undefined}
-      open={open}
+      open={peek.open}
       onOpenChange={handleOpenChange}
     />
+  );
+}
+
+/** Blocked from session replay: the URI is customer data and may carry signed tokens. */
+function MediaUriText({ uri }: { uri: string }) {
+  return (
+    <span
+      className="ph-no-capture inline-block max-w-full min-w-0 truncate align-middle"
+      title={uri}
+    >
+      {uri}
+    </span>
   );
 }

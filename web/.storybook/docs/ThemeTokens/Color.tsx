@@ -9,7 +9,7 @@
  * rows show light and dark side by side with a compact live usage sample;
  * samples repaint under the active Storybook theme (toolbar switcher).
  */
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "@langfuse/icons";
 import { type CSSProperties, type ReactNode } from "react";
 
 import {
@@ -26,6 +26,7 @@ import {
   type TokenContext,
   TokenRow,
   TokenSection,
+  isTailwindMapping,
   unassignedTokens,
   useTokenContexts,
 } from "./shared";
@@ -42,6 +43,7 @@ type SectionId =
   | "qlang"
   | "sidebar"
   | "findMatch"
+  | "category"
   | "other";
 
 /**
@@ -67,6 +69,7 @@ const SECTION_MATCHERS: Array<{
   { id: "qlang", test: (n) => n.startsWith("--qlang-") },
   { id: "sidebar", test: (n) => n.startsWith("--sidebar-") },
   { id: "findMatch", test: (n) => n.startsWith("--find-match-") },
+  { id: "category", test: (n) => n.startsWith("--category-") },
   { id: "controls", test: (n) => n.startsWith("--control-") },
   {
     id: "brand",
@@ -74,7 +77,8 @@ const SECTION_MATCHERS: Array<{
   },
   {
     id: "borders",
-    test: (n) => /^--(?:border|border-contrast|input|ring)$/.test(n),
+    test: (n) =>
+      /^--(?:border|border-hairline|border-contrast|input|ring)$/.test(n),
   },
   {
     id: "fills",
@@ -86,7 +90,7 @@ const SECTION_MATCHERS: Array<{
   {
     id: "surfaces",
     test: (n) =>
-      /^--(?:background|foreground|foreground-secondary|foreground-tertiary|icon|muted|surface-code(?:-header)?|popover|card|modal|header)(?:-foreground)?$/.test(
+      /^--(?:background|foreground|foreground-secondary|foreground-tertiary|icon|muted|surface-code(?:-header)?|surface-section|popover|card|modal|header)(?:-foreground)?$/.test(
         n,
       ),
   },
@@ -137,6 +141,11 @@ const VISIBLE_SECTIONS: SectionDef[] = [
     id: "sidebar",
     title: "Sidebar",
     blurb: "Side navigation chrome, nav-item states and its hairline.",
+  },
+  {
+    id: "category",
+    title: "Category fills",
+    blurb: "Tint, highlight and foreground sets for categorical colors.",
   },
 ];
 
@@ -211,7 +220,7 @@ function InteractionStatesSection({ ctx }: { ctx: TokenContext }) {
           state="Hover · row"
           classes="hover:bg-muted/50"
           tokens="--muted at 50%"
-          seenIn="DataTable / SimpleDataTable"
+          seenIn="DataTable"
           sample={
             <div
               className="flex flex-col rounded-md border text-xs"
@@ -231,7 +240,7 @@ function InteractionStatesSection({ ctx }: { ctx: TokenContext }) {
           state="Selected · row"
           classes="data-[state=selected]:bg-muted"
           tokens="--muted"
-          seenIn="DataTable / SimpleDataTable"
+          seenIn="DataTable"
           sample={
             <div
               className="flex flex-col rounded-md border text-xs"
@@ -556,7 +565,7 @@ function renderSample(
         >
           {/* checked checkbox */}
           <span
-            className="flex size-4 items-center justify-center rounded-sm text-[10px] font-bold"
+            className="flex size-4 items-center justify-center rounded-xs text-[10px] font-bold"
             style={{
               background: color("--control-fill"),
               color: color("--background"),
@@ -571,7 +580,7 @@ function renderSample(
           </span>
           {/* unchecked checkbox */}
           <span
-            className="size-4 rounded-sm border"
+            className="size-4 rounded-xs border"
             style={{
               borderColor: color("--control-border"),
               outline:
@@ -756,7 +765,7 @@ const SECTION_SAMPLES: Partial<
 /** Tailwind color mappings from @theme inline (collapsed, low traffic). */
 function ColorMappingsSection({ ctx }: { ctx: TokenContext }) {
   const colorMappings = parsed.inlineTokens.filter(
-    (t) => t.name.startsWith("--color-") && t.value !== "initial",
+    (t) => isTailwindMapping(t.name) && t.value !== "initial",
   );
   const disabled = parsed.inlineTokens.filter((t) => t.value === "initial");
 
@@ -765,7 +774,9 @@ function ColorMappingsSection({ ctx }: { ctx: TokenContext }) {
       <summary className="flex cursor-pointer list-none items-start gap-2 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           aria-hidden
-          className="text-muted-foreground icon-base mt-1.5 shrink-0 transition-transform group-open:rotate-90"
+          size="base"
+          color="muted"
+          __rawClassName="mt-1.5 transition-transform group-open:rotate-90"
         />
         <div className="flex flex-1 items-baseline justify-between gap-4">
           <div>

@@ -1,5 +1,6 @@
 import { BaseError, type Plan } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
+import { interactiveRunWhere } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import {
   IN_APP_AGENT_HEARTBEAT_STALE_MS,
   IN_APP_AGENT_QUEUE_TIMEOUT_MS,
@@ -58,6 +59,7 @@ export async function assertInAppAgentRunCapacity(params: {
   const activeRunsByUser = await params.prisma.inAppAgentRun.groupBy({
     by: ["triggeredByUserId"],
     where: {
+      AND: interactiveRunWhere,
       project: { orgId: params.orgId },
       finishedAt: null,
       OR: [
@@ -84,13 +86,13 @@ export async function assertInAppAgentRunCapacity(params: {
     if (userActiveRuns >= perUser) {
       return {
         limit: "user" as const,
-        message: `You already have ${perUser} assistant runs in progress. Wait for one to finish.`,
+        message: `You already have ${perUser} Halo runs in progress. Wait for one to finish.`,
       };
     }
     if (orgActiveRuns >= perOrg) {
       return {
         limit: "org" as const,
-        message: `Your organization is at its limit of ${perOrg} assistant runs in progress. Try again shortly.`,
+        message: `Your organization is at its limit of ${perOrg} Halo runs in progress. Try again shortly.`,
       };
     }
     return null;

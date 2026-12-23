@@ -1,7 +1,7 @@
 import React from "react";
-import { CheckCircle, AlertCircle } from "lucide-react";
-import { Badge } from "@/src/components/ui/badge";
-import { Button } from "@/src/components/ui/button";
+import { CheckCircle, Unlink } from "@langfuse/icons";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Button } from "@/src/components/design-system/Button/Button";
 import {
   Card,
   CardContent,
@@ -9,10 +9,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/src/components/ui/card";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { api } from "@/src/utils/api";
 import { SlackConnectButton } from "@/src/features/slack/components/SlackConnectButton";
-import { SlackDisconnectButton } from "@/src/features/slack/components/SlackDisconnectButton";
+import { SlackDisconnectDialogController } from "@/src/features/slack/components/SlackDisconnectDialogController";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
 /**
  * Props for the SlackConnectionCard component
@@ -24,8 +25,6 @@ interface SlackConnectionCardProps {
   disabled?: boolean;
   /** Optional callback when connection status changes */
   onConnectionChange?: (connected: boolean) => void;
-  /** Whether to show the connect button in the card */
-  showConnectButton?: boolean;
 }
 
 /**
@@ -42,14 +41,19 @@ interface SlackConnectionCardProps {
  * @param projectId - The project ID for the Slack integration
  * @param disabled - Whether the component should be disabled
  * @param onConnectionChange - Optional callback when connection status changes
- * @param showConnectButton - Whether to show the connect button in the card (default: true)
  */
 export const SlackConnectionCard: React.FC<SlackConnectionCardProps> = ({
   projectId,
   disabled = false,
   onConnectionChange,
-  showConnectButton = true,
 }) => {
+  // Connecting and disconnecting a workspace is project integration config,
+  // separate from managing the automations that use it.
+  const canManageIntegration = useHasProjectAccess({
+    projectId,
+    scope: "integrations:CRUD",
+  });
+
   // Get Slack integration status
   const {
     data: integrationStatus,
@@ -102,11 +106,9 @@ export const SlackConnectionCard: React.FC<SlackConnectionCardProps> = ({
           <CardDescription>Error loading connection status</CardDescription>
         </CardHeader>
         <CardContent>
-          <Alert icon={AlertCircle}>
-            <Alert.Description>
-              Failed to load Slack integration status. Please try again.
-            </Alert.Description>
-          </Alert>
+          <Banner variant="error">
+            Failed to load Slack integration status. Please try again.
+          </Banner>
         </CardContent>
       </Card>
     );
@@ -126,9 +128,7 @@ export const SlackConnectionCard: React.FC<SlackConnectionCardProps> = ({
         </CardHeader>
         <CardContent className="space-y-4">
           {integrationStatus?.error && (
-            <Alert icon={AlertCircle}>
-              <Alert.Description>{integrationStatus.error}</Alert.Description>
-            </Alert>
+            <Banner variant="error">{integrationStatus.error}</Banner>
           )}
 
           <div className="space-y-2">
@@ -137,16 +137,20 @@ export const SlackConnectionCard: React.FC<SlackConnectionCardProps> = ({
               your automations.
             </p>
 
-            {showConnectButton && (
-              <SlackConnectButton
-                projectId={projectId}
-                disabled={disabled}
-                onSuccess={() => handleConnectionChange(true)}
-                onError={(error: Error) => {
-                  console.error("Slack connection error:", error);
-                }}
-              />
+            {!canManageIntegration && (
+              <p className="text-muted-foreground text-sm">
+                Ask a project admin to connect Slack.
+              </p>
             )}
+
+            <SlackConnectButton
+              projectId={projectId}
+              disabled={disabled || !canManageIntegration}
+              onSuccess={() => handleConnectionChange(true)}
+              onError={(error: Error) => {
+                console.error("Slack connection error:", error);
+              }}
+            />
           </div>
         </CardContent>
       </Card>
@@ -165,7 +169,7 @@ export const SlackConnectionCard: React.FC<SlackConnectionCardProps> = ({
       <CardContent className="space-y-4">
         {/* Connection Status */}
         <div className="flex items-center gap-2">
-          <CheckCircle className="icon-base text-green-500" />
+          <CheckCircle size="base" __rawClassName="text-green-500" />
           <span className="text-sm font-bold">Connected</span>
         </div>
 
@@ -173,47 +177,50 @@ export const SlackConnectionCard: React.FC<SlackConnectionCardProps> = ({
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <span className="text-sm font-bold">Workspace:</span>
-            <Badge variant="secondary" className="text-xs">
-              {integrationStatus.teamName}
-            </Badge>
+            <Badge color="filled" text={integrationStatus.teamName ?? ""} />
           </div>
 
           <div className="flex items-center gap-2">
             <span className="text-sm font-bold">Team ID:</span>
-            <Badge variant="outline" className="font-mono text-xs">
-              {integrationStatus.teamId}
-            </Badge>
+            <Badge color="outline" text={integrationStatus.teamId ?? ""} />
           </div>
 
           {integrationStatus.botUserId && (
             <div className="flex items-center gap-2">
               <span className="text-sm font-bold">Bot User:</span>
-              <Badge variant="outline" className="font-mono text-xs">
-                {integrationStatus.botUserId}
-              </Badge>
+              <Badge color="outline" text={integrationStatus.botUserId} />
             </div>
           )}
         </div>
 
         {/* Management Actions */}
         <div className="flex gap-2 pt-2">
-          <SlackDisconnectButton
+          <SlackDisconnectDialogController
             projectId={projectId}
-            disabled={disabled}
             onSuccess={() => handleConnectionChange(false)}
             onError={(error: Error) => {
               console.error("Slack disconnection error:", error);
             }}
-          />
+          >
+            {({ isPending, openDialog }) => (
+              <Button
+                text="Disconnect"
+                icon={Unlink}
+                variant="destructive"
+                size="sm"
+                onClick={openDialog}
+                disabled={disabled || isPending || !canManageIntegration}
+              />
+            )}
+          </SlackDisconnectDialogController>
 
           <Button
-            variant="outline"
+            text="Refresh Status"
+            variant="secondary"
             size="sm"
             onClick={() => refetchStatus()}
             disabled={disabled}
-          >
-            Refresh Status
-          </Button>
+          />
         </div>
       </CardContent>
     </Card>

@@ -1,22 +1,51 @@
+/* eslint-disable boundaries/dependencies -- TODO: component privacy */
 /** Trace metadata, or observation attributes, model parameters and metadata. */
 
+import { JsonViewController } from "@/src/components/ui/JsonViewController";
+import { FoldVertical, UnfoldVertical } from "@langfuse/icons";
 import { useMemo } from "react";
-import { type MediaReturnType } from "@/src/features/media";
+import { useRouter } from "next/router";
+import type { MediaReturnType } from "@/src/features/media/validation";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 
-import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
+import { PrettyJsonViewContent } from "@/src/components/ui/PrettyJsonViewContent";
+import { IOSection } from "@/src/components/ui/IOSection";
 import { cn } from "@/src/utils/tailwind";
-import { IO_SECTIONS_FLUSH_CLASS } from "@/src/features/traces/constants/ioSectionClasses";
-import { type MetadataFilterActions } from "@/src/components/table/ValueCell";
-import { AttributeRowActions } from "./ObservationDetailView/AttributeRowActions";
+import { IO_STICKY_HEADERS_CLASS } from "@/src/features/traces/constants/ioSectionClasses";
+import { getMetadataRowActions } from "@/src/features/traces/fns/getMetadataRowActions";
+import { getAttributeRowActions } from "@/src/features/traces/fns/getAttributeRowActions";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { LargeJsonFieldFallback } from "@/src/features/traces/components/IOPreview/components/LargeJsonFieldFallback";
 import {
   JSON_VIEW_RENDER_CHAR_LIMIT,
   probeJsonField,
 } from "@/src/features/traces/components/IOPreview/fns/jsonViewSizeGate";
 
+type DetailAttributesMetadataError =
+  | { kind: "too-large" }
+  | { kind: "error"; onRetry: () => void; isRetrying: boolean };
+
+function renderMetadataError(error: DetailAttributesMetadataError) {
+  if (error.kind === "too-large") {
+    return (
+      <p role="status" className="text-muted-foreground text-center text-sm">
+        This observation is too large to show here
+      </p>
+    );
+  }
+  return (
+    <InlineErrorState
+      message="Couldn't load this observation"
+      onRetry={error.onRetry}
+      isRetrying={error.isRetrying}
+    />
+  );
+}
+
 export function DetailAttributesTab({
   observation,
   metadata,
+  metadataError,
   parsedMetadata,
   objectId,
   projectId,
@@ -33,6 +62,7 @@ export function DetailAttributesTab({
     modelParameters: Record<string, unknown> | null;
   };
   metadata: unknown;
+  metadataError?: DetailAttributesMetadataError;
   /** Avoids re-parsing. */
   parsedMetadata?: unknown;
   objectId: string;
@@ -44,10 +74,8 @@ export function DetailAttributesTab({
   jsonMetadataExpanded?: boolean;
   onJsonMetadataExpandedChange?: (expanded: boolean) => void;
 }) {
-  const metadataActions: MetadataFilterActions = {
-    projectId,
-    filterTarget: observation ? "observations" : "traces",
-  };
+  const router = useRouter();
+  const capture = usePostHogClientCapture();
   const hasAttributes =
     observation && Object.keys(observation.attributes).length > 0;
   const hasMetadata =
@@ -59,51 +87,127 @@ export function DetailAttributesTab({
   const metadataTooLarge = metadataProbe.size > JSON_VIEW_RENDER_CHAR_LIMIT;
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col overflow-auto px-4 pb-4">
-      <div className={cn("space-y-3 pt-3", IO_SECTIONS_FLUSH_CLASS)}>
+    <div
+      className={cn(
+        "flex min-h-0 w-full flex-1 flex-col overflow-auto px-4 pb-4",
+        IO_STICKY_HEADERS_CLASS,
+      )}
+    >
+      <div className="space-y-2 pt-3">
         {observation && hasAttributes ? (
-          <PrettyJsonView
-            title="Attributes"
+          <JsonViewController
             json={observation.attributes}
             currentView={currentView}
-            rowActions={(row) => (
-              <AttributeRowActions
-                row={row}
-                projectId={projectId}
-                filterTarget="observations"
-                anchorTime={observation.attributesAnchorTime}
-                analyticsTable="attributes"
-              />
+          >
+            {(state) => (
+              <IOSection
+                title="Metadata"
+                onCopy={state.copy}
+                actions={
+                  state.contentKind === "table" && state.hasExpandableRows
+                    ? [
+                        {
+                          icon: state.allRowsExpanded
+                            ? FoldVertical
+                            : UnfoldVertical,
+                          label: state.allRowsExpanded
+                            ? "Collapse all rows"
+                            : "Expand all rows",
+                          onClick: state.toggleAllRows,
+                        },
+                      ]
+                    : undefined
+                }
+                variant={state.contentKind === "table" ? "table" : "text"}
+              >
+                <PrettyJsonViewContent
+                  state={state}
+                  title="Metadata"
+                  borderless
+                  rowActions={(row) =>
+                    getAttributeRowActions({
+                      row,
+                      projectId,
+                      filterTarget: "observations",
+                      anchorTime: observation.attributesAnchorTime,
+                      analyticsTable: "attributes",
+                      router,
+                      capture,
+                    })
+                  }
+                />
+              </IOSection>
             )}
-          />
+          </JsonViewController>
         ) : null}
         {observation?.modelParameters ? (
-          <PrettyJsonView
-            title="Model parameters"
+          <JsonViewController
             json={observation.modelParameters}
             currentView={currentView}
-          />
+          >
+            {(state) => (
+              <IOSection
+                title="Model parameters"
+                onCopy={state.copy}
+                actions={
+                  state.contentKind === "table" && state.hasExpandableRows
+                    ? [
+                        {
+                          icon: state.allRowsExpanded
+                            ? FoldVertical
+                            : UnfoldVertical,
+                          label: state.allRowsExpanded
+                            ? "Collapse all rows"
+                            : "Expand all rows",
+                          onClick: state.toggleAllRows,
+                        },
+                      ]
+                    : undefined
+                }
+                variant={state.contentKind === "table" ? "table" : "text"}
+              >
+                <PrettyJsonViewContent
+                  state={state}
+                  title="Model parameters"
+                  borderless
+                />
+              </IOSection>
+            )}
+          </JsonViewController>
         ) : null}
-        {hasMetadata ? (
+        {metadataError &&
+        (hasAttributes || Boolean(observation?.modelParameters)) ? (
+          <IOSection title="Custom Metadata">
+            <div className="flex items-center justify-center py-4">
+              {renderMetadataError(metadataError)}
+            </div>
+          </IOSection>
+        ) : null}
+        {metadataError && !hasAttributes && !observation?.modelParameters ? (
+          <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center p-6">
+            {renderMetadataError(metadataError)}
+          </div>
+        ) : null}
+        {!metadataError && hasMetadata ? (
           <div>
             {metadataTooLarge ? (
-              <LargeJsonFieldFallback
-                title="Metadata"
-                serialized={metadataProbe.serialized}
-                isString={metadataProbe.isString}
-                charCount={metadataProbe.size}
-                downloadFileBase={`metadata-${objectId}`}
-              />
+              <IOSection title="Custom Metadata">
+                <LargeJsonFieldFallback
+                  title="Custom Metadata"
+                  serialized={metadataProbe.serialized}
+                  isString={metadataProbe.isString}
+                  charCount={metadataProbe.size}
+                  downloadFileBase={`metadata-${objectId}`}
+                />
+              </IOSection>
             ) : (
-              <PrettyJsonView
-                title="Metadata"
+              <JsonViewController
                 json={metadata}
                 parsedJson={parsedMetadata}
-                currentView={currentView}
-                metadataActions={metadataActions}
                 media={media?.filter(
                   (attachment) => attachment.field === "metadata",
                 )}
+                currentView={currentView}
                 externalExpansionState={
                   currentView === "pretty"
                     ? metadataExpansionState
@@ -116,11 +220,51 @@ export function DetailAttributesTab({
                   }
                   onMetadataExpansionChange?.(expansion);
                 }}
-              />
+              >
+                {(state) => (
+                  <IOSection
+                    title="Custom Metadata"
+                    onCopy={state.copy}
+                    actions={
+                      state.contentKind === "table" && state.hasExpandableRows
+                        ? [
+                            {
+                              icon: state.allRowsExpanded
+                                ? FoldVertical
+                                : UnfoldVertical,
+                              label: state.allRowsExpanded
+                                ? "Collapse all rows"
+                                : "Expand all rows",
+                              onClick: state.toggleAllRows,
+                            },
+                          ]
+                        : undefined
+                    }
+                    variant={state.contentKind === "table" ? "table" : "text"}
+                  >
+                    <PrettyJsonViewContent
+                      state={state}
+                      title="Custom Metadata"
+                      borderless
+                      rowActions={(row) =>
+                        getMetadataRowActions({
+                          row,
+                          projectId,
+                          filterTarget: observation ? "observations" : "traces",
+                          router,
+                        })
+                      }
+                    />
+                  </IOSection>
+                )}
+              </JsonViewController>
             )}
           </div>
         ) : null}
-        {!hasAttributes && !observation?.modelParameters && !hasMetadata ? (
+        {!hasAttributes &&
+        !observation?.modelParameters &&
+        !hasMetadata &&
+        !metadataError ? (
           <p className="text-muted-foreground text-base">
             {observation
               ? "No attributes, model parameters or metadata on this observation."

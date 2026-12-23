@@ -1,38 +1,59 @@
 import { OrderByState } from "../../interfaces/orderBy";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { scoreBooleansAggregation } from "../queries/clickhouse-sql/query-fragments";
-import { tracesTableUiColumnDefinitions } from "../tableMappings";
+import { tracesTableUiColumnDefinitions } from "../tableMappings/mapTracesTable";
 import { tracesTableCols } from "../../tableDefinitions/tracesTable";
-import { findUiColumnMapping } from "../../tableDefinitions";
+import { findUiColumnMapping } from "../../tableDefinitions/types";
 import { FilterState } from "../../types";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringOptionsFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   DateTimeFilter,
 } from "../queries/clickhouse-sql/clickhouse-filter";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   getProjectIdDefaultFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   createFilterFromFilterState,
 } from "../queries/clickhouse-sql/factory";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { clickhouseSearchCondition } from "../queries/clickhouse-sql/search";
 import { TraceRecordReadType } from "../repositories/definitions";
 import Decimal from "decimal.js";
-import { ScoreAggregate } from "../../features/scores";
+import { ScoreAggregate } from "../../features/scores/interfaces/ui/types";
 import {
   OBSERVATIONS_TO_TRACE_INTERVAL,
   SCORE_TO_TRACE_OBSERVATIONS_INTERVAL,
-  parseClickhouseUTCDateTimeFormat,
-  queryClickhouse,
-  reduceUsageOrCostDetails,
-} from "../repositories";
-import { TracingSearchType } from "../../interfaces/search";
-import { ObservationLevelType, TraceDomain } from "../../domain";
-import { ClickHouseClientConfigOptions } from "@clickhouse/client";
-import { shouldSkipObservationsFinal } from "../queries/clickhouse-sql/query-options";
-import { convertDateToClickhouseDateTime } from "../clickhouse/client";
-import type { TraceDeleteBatchActionCursor } from "../../features/batchAction/types";
+} from "../repositories/constants";
 import {
+  parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  queryClickhouse,
+} from "../repositories/clickhouse";
+import { reduceUsageOrCostDetails } from "../repositories/observations_converters";
+import { TracingSearchType } from "../../interfaces/search";
+import { ObservationLevelType } from "../../domain/observations";
+import { TraceDomain } from "../../domain/traces";
+import { ClickHouseClientConfigOptions } from "@clickhouse/client";
+import {
+  shouldSkipObservationsFinal,
+  shouldSkipScoresDedup,
+} from "../clickhouse/queryOptions";
+import {
+  bindUtcDateTimeParam,
+  convertDateToClickhouseDateTime,
+} from "../clickhouse/client";
+import type { TraceDeleteBatchActionCursor } from "../../features/batchAction/types";
+import { traceDeleteCutoffFilter } from "../../features/batchAction/traceDeletePredicate";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   planScoreFilterPushdown,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   resolveScoreDataRequirement,
 } from "../queries/clickhouse-sql/score-filter-pushdown";
 
@@ -280,6 +301,9 @@ async function getTracesTableGeneric(props: FetchTracesTableProps) {
     (f) =>
       f.field === "timestamp" && (f.operator === ">=" || f.operator === ">"),
   ) as DateTimeFilter | undefined;
+  const traceTimestampParam = timeStampFilter
+    ? bindUtcDateTimeParam("traceTimestamp", timeStampFilter.value)
+    : undefined;
 
   const ordersByScoreData =
     findUiColumnMapping(tracesTableUiColumnDefinitions, orderBy?.column)
@@ -327,7 +351,7 @@ async function getTracesTableGeneric(props: FetchTracesTableProps) {
         project_id
       FROM observations o ${skipObservationsDedup ? "" : "FINAL"}
       WHERE o.project_id = {projectId: String}
-        ${timeStampFilter ? `AND o.start_time >= {traceTimestamp: DateTime64(3)} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
+        ${traceTimestampParam ? `AND o.start_time >= ${traceTimestampParam.placeholder} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
         ${observationsFilter ? `AND ${observationFilterRes.query}` : ""}
       GROUP BY trace_id, project_id
     ),
@@ -354,10 +378,10 @@ async function getTracesTableGeneric(props: FetchTracesTableProps) {
                     data_type,
                     string_value,
                     avg(value) as avg_value
-                  FROM scores s FINAL
+                  FROM scores s ${shouldSkipScoresDedup(projectId) ? "" : "FINAL"}
                   WHERE
                     project_id = {projectId: String}
-                    ${timeStampFilter ? `AND s.timestamp >= {traceTimestamp: DateTime64(3)} - ${SCORE_TO_TRACE_OBSERVATIONS_INTERVAL}` : ""}
+                    ${traceTimestampParam ? `AND s.timestamp >= ${traceTimestampParam.placeholder} - ${SCORE_TO_TRACE_OBSERVATIONS_INTERVAL}` : ""}
                     ${scoresFilterRes ? `AND ${scoresFilterRes.query}` : ""}
                     ${scoreRowsFilter ? `AND ${scoreRowsFilter.query}` : ""}
                   GROUP BY
@@ -525,7 +549,9 @@ async function getTracesTableGeneric(props: FetchTracesTableProps) {
     params: {
       limit: limit,
       offset: limit && page ? limit * page : 0,
-      traceTimestamp: timeStampFilter?.value.getTime(),
+      ...(traceTimestampParam
+        ? { traceTimestamp: traceTimestampParam.value }
+        : {}),
       ...(traceDeleteCursor
         ? {
             cursorTimestamp: convertDateToClickhouseDateTime(
@@ -675,12 +701,7 @@ export const getTraceDeleteCursorPageFromTraces = async (props: {
     projectId: props.projectId,
     filter: [
       ...props.filter,
-      {
-        column: "timestamp",
-        operator: "<" as const,
-        value: props.cutoffCreatedAt,
-        type: "datetime" as const,
-      },
+      traceDeleteCutoffFilter("traces", props.cutoffCreatedAt),
     ],
     searchQuery: props.searchQuery,
     searchType: props.searchType,

@@ -65,6 +65,7 @@ export function internalTraceEventToOtelAttributes(
     | "providedCostDetails"
     | "promptName"
     | "promptVersion"
+    | "skillsAvailable"
     | "completionStartTime"
     | "userId"
     | "sessionId"
@@ -143,6 +144,12 @@ export function internalTraceEventToOtelAttributes(
             eventInput.promptVersion,
         }
       : {}),
+    ...(eventInput.skillsAvailable !== undefined
+      ? {
+          [LangfuseOtelSpanAttributes.OBSERVATION_SKILLS_AVAILABLE]:
+            JSON.stringify(eventInput.skillsAvailable),
+        }
+      : {}),
     ...(eventInput.completionStartTime !== undefined
       ? {
           [LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME]:
@@ -193,6 +200,7 @@ export function internalTraceEventToOtelAttributes(
  */
 export async function publishOtelResourceSpans(params: {
   resourceSpans: ResourceSpan[];
+  decodedBodyBytes?: number;
   projectId: string;
   sdkName: string;
   ingestionVersion?: string;
@@ -209,7 +217,10 @@ export async function publishOtelResourceSpans(params: {
     isLangfuseInternal: params.isLangfuseInternal,
   });
 
-  await processor.publishToOtelIngestionQueue(params.resourceSpans);
+  await processor.publishToOtelIngestionQueue(
+    params.resourceSpans,
+    params.decodedBodyBytes,
+  );
 }
 
 /**
@@ -240,6 +251,7 @@ export async function publishInternalOtelSpans(params: {
 
   await publishOtelResourceSpans({
     resourceSpans,
+    decodedBodyBytes: serialized.byteLength,
     projectId: params.projectId,
     sdkName: params.sdkName,
     // Opt into the v4-native direct events write like a modern SDK batch:
@@ -260,7 +272,7 @@ export async function publishInternalOtelSpans(params: {
 
 /**
  * Exactly the `InternalTraceEventInput` fields this writer maps onto OTel
- * spans. Narrowed so a caller with richer inputs (cost, prompt, experiment
+ * spans. Narrowed so a caller with richer inputs (prompt, experiment
  * linkage, ...) gets a compile-time surface mismatch instead of silent drops.
  */
 export type InternalOtelSpanInput = Pick<
@@ -284,6 +296,7 @@ export type InternalOtelSpanInput = Pick<
   | "modelName"
   | "modelParameters"
   | "providedUsageDetails"
+  | "providedCostDetails"
   | "userId"
   | "sessionId"
 >;

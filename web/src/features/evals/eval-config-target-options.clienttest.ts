@@ -4,7 +4,7 @@ import {
   EvalTargetObject,
   LangfuseInternalTraceEnvironment,
 } from "@langfuse/shared";
-import { resolveCheckboxOperator } from "@/src/features/filters";
+import { resolveCheckboxOperator } from "@/src/features/filters/lib/sidebar-filter-actions";
 import { evalConfigFilterColumns } from "@/src/server/api/definitions/evalConfigsTable";
 import {
   DEFAULT_OBSERVATION_FILTER,
@@ -26,8 +26,14 @@ describe("eval config target behavior", () => {
         : [];
 
     expect(availableValues).toEqual(
-      expect.arrayContaining(Object.values(EvalTargetObject)),
+      expect.arrayContaining([
+        EvalTargetObject.TRACE,
+        EvalTargetObject.DATASET,
+        EvalTargetObject.EVENT,
+        EvalTargetObject.EXPERIMENT,
+      ]),
     );
+    expect(availableValues).not.toContain(EvalTargetObject.TRACE_TRANSCRIPT);
 
     const result = resolveCheckboxOperator({
       colType: "stringOptions",

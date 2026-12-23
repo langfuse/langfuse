@@ -1,3 +1,5 @@
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { type ReactNode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
@@ -11,8 +13,11 @@ const mocks = vi.hoisted(() => ({
   reportTrpcErrorWithoutToast: vi.fn(),
 }));
 
-vi.mock("@/src/features/posthog-analytics", () => ({
+vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => vi.fn(),
+}));
+vi.mock("@/src/features/entitlements/hooks", () => ({
+  useHasEntitlement: () => false,
 }));
 vi.mock("@/src/utils/api", () => {
   const mutation = { useMutation: () => ({ mutateAsync: vi.fn() }) };
@@ -28,6 +33,7 @@ vi.mock("@/src/utils/api", () => {
           useMutation: () => ({ mutateAsync: mocks.testProject }),
         },
         testUpdate: mutation,
+        bedrockIamRoleAuth: { useQuery: () => ({ data: undefined }) },
       },
       organizationLlmApiKey: {
         all: { useQuery: () => ({ data: { data: [] } }) },
@@ -35,6 +41,7 @@ vi.mock("@/src/utils/api", () => {
         update: mutation,
         test: mutation,
         testUpdate: mutation,
+        bedrockIamRoleAuth: { useQuery: () => ({ data: undefined }) },
       },
       useUtils: () => ({
         llmApiKey: { invalidate: vi.fn() },
@@ -84,7 +91,7 @@ describe("CreateLLMApiKeyForm", () => {
         mode="update"
         existingKey={existingKey}
       />,
-      { wrapper: LayerProvider },
+      { wrapper: OpenDialog },
     );
 
     fireEvent.click(screen.getByRole("radio", { name: "OpenRouter" }));
@@ -110,7 +117,7 @@ describe("CreateLLMApiKeyForm", () => {
         onSuccess={vi.fn()}
         customization={null}
       />,
-      { wrapper: LayerProvider },
+      { wrapper: OpenDialog },
     );
 
     fireEvent.change(screen.getByRole("textbox", { name: "Provider name" }), {
@@ -129,3 +136,11 @@ describe("CreateLLMApiKeyForm", () => {
     expect(mocks.reportNonTrpcError).not.toHaveBeenCalled();
   });
 });
+
+function OpenDialog({ children }: { children: ReactNode }) {
+  return (
+    <LayerProvider>
+      <DialogPrimitive.Root open>{children}</DialogPrimitive.Root>
+    </LayerProvider>
+  );
+}

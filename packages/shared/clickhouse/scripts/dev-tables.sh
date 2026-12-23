@@ -123,79 +123,6 @@ SELECT
     byteSize(*) AS total_size
 FROM traces;
 
--- Billing ledger: one row per billable unit (observation, trace, score) each
--- time it is ingested. A unit is billed once in a billing window of
--- ingested_at when its id appears there and not in the 24 hours before the
--- window starts (getBillableUnitCountsByProjectInWindow).
-CREATE TABLE IF NOT EXISTS billable_events (
-    ingested_at DateTime('UTC') DEFAULT now(),
-    project_id String,
-    event_type LowCardinality(String),
-    event_id String,
-    event_time DateTime64(3),
-    event_bytes UInt64
-) ENGINE = MergeTree
-PARTITION BY toYYYYMM(ingested_at)
-ORDER BY (toStartOfFifteenMinutes(ingested_at), project_id, event_type, event_id);
-
--- The billing MVs only take rows created in the last 48 hours, so re-inserts
--- of historic rows that keep their created_at (v4 backfills, updates) are not
--- new usage. Rows with is_deleted = 1 are tombstones, not usage.
-
--- MV: events_full -> billable_events (observations). Dual-write trace spans
--- (span_id 't-<trace_id>') only count as a trace. Span ids are only unique
--- within their trace, and ingestion API clients choose them, so event_id is
--- '<length(trace_id)>:<trace_id><span_id>'. The length prefix keeps distinct
--- (trace_id, span_id) pairs from concatenating to the same id.
-CREATE MATERIALIZED VIEW IF NOT EXISTS billable_events_observations_mv
-TO billable_events AS
-SELECT
-    now() AS ingested_at,
-    project_id,
-    'observation' AS event_type,
-    concat(toString(length(trace_id)), ':', trace_id, span_id) AS event_id,
-    start_time AS event_time,
-    event_bytes
-FROM events_full
-WHERE is_deleted = 0
-  AND (
-    span_id != concat('t-', trace_id)
-    AND source NOT LIKE '%-dual-write'
-  )
-  AND created_at >= now() - INTERVAL 48 HOUR;
-
--- MV: events_full -> billable_events (traces), one row per trace per insert
--- block. event_bytes carries the dual-write trace span, which has no
--- observation row, so event_bytes over all rows adds up to events_full.
-CREATE MATERIALIZED VIEW IF NOT EXISTS billable_events_traces_mv
-TO billable_events AS
-SELECT
-    now() AS ingested_at,
-    project_id,
-    'trace' AS event_type,
-    trace_id AS event_id,
-    min(start_time) AS event_time,
-    sumIf(event_bytes, span_id = concat('t-', trace_id)) AS event_bytes
-FROM events_full
-WHERE is_deleted = 0
-  AND trace_id != ''
-  AND created_at >= now() - INTERVAL 48 HOUR
-GROUP BY project_id, trace_id;
-
--- MV: scores -> billable_events.
-CREATE MATERIALIZED VIEW IF NOT EXISTS billable_events_scores_mv
-TO billable_events AS
-SELECT
-    now() AS ingested_at,
-    project_id,
-    'score' AS event_type,
-    id AS event_id,
-    timestamp AS event_time,
-    byteSize(*) AS event_bytes
-FROM scores
-WHERE is_deleted = 0
-  AND created_at >= now() - INTERVAL 48 HOUR;
-
 -- PROD ROLLOUT: unlike analytics_scores (managed via numbered migrations),
 -- this view is NOT migration-managed because it is a Cloud-only diagnostic
 -- over events_core. Any change here must be applied manually as DROP VIEW IF
@@ -237,7 +164,14 @@ SELECT
   sumMap(map(if(scope_name = '', '-', concat(scope_name, '-', scope_version)), toUInt64(1))) AS count_scopes,
   sumMap(map(if(telemetry_sdk_language = '', '-', telemetry_sdk_language), toUInt64(1))) AS count_telemetry_sdk_languages,
   sumMap(map(if(telemetry_sdk_name = '', '-', concat(telemetry_sdk_language, '-', telemetry_sdk_name, '-', telemetry_sdk_version)), toUInt64(1))) AS count_sdk_telemetry_sdks,
-  sumMap(map(concat(if(ingestion_sdk_name = '', 'unknown', ingestion_sdk_name), '@', if(ingestion_sdk_version = '', 'unknown', ingestion_sdk_version)), toUInt64(1))) AS ingested_sdks
+  sumMap(map(concat(if(ingestion_sdk_name = '', 'unknown', ingestion_sdk_name), '@', if(ingestion_sdk_version = '', 'unknown', ingestion_sdk_version)), toUInt64(1))) AS ingested_sdks,
+  uniqIf(release, release != '') AS count_releases,
+  uniqIf(version, version != '') AS count_versions,
+  -- Distinct skill names per project and hour. Managed skills are those resolved to a skill stored in the project.
+  uniqArray(arrayMap(s -> s.skillName, skills_available)) AS count_skills_available,
+  uniqArray(arrayMap(s -> s.skillName, arrayFilter(s -> s.langfuseSkillId IS NOT NULL, skills_available))) AS count_langfuse_managed_skills_available,
+  uniqArray(arrayMap(s -> s.skillName, skills_resource_loaded)) AS count_skills_loaded,
+  uniqArray(arrayMap(s -> s.skillName, arrayFilter(s -> s.langfuseSkillId IS NOT NULL, skills_resource_loaded))) AS count_langfuse_managed_skills_loaded
 FROM events_core
 WHERE toStartOfHour(start_time) <= toStartOfHour(subtractHours(now(), 1))
 GROUP BY project_id, hour;

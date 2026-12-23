@@ -4,6 +4,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { prisma, Prisma } from "@langfuse/shared/src/db";
 import { makeAPICall } from "@/src/__tests__/test-utils";
 import { v4 as uuidv4, v4 } from "uuid";
+import waitForExpect from "wait-for-expect";
 import {
   type Prompt,
   PromptType,
@@ -15,8 +16,39 @@ import {
   createOrgProjectAndApiKey,
   getObservationById,
 } from "@langfuse/shared/src/server";
-import { createPromptForApi } from "@/src/features/prompts/server";
+import { createPromptForApi } from "@/src/features/prompts/server/prompt-api-service";
 import handler from "@/src/pages/api/public/prompts";
+
+type PromptWithIsActive = Prompt & { isActive: boolean };
+
+const isPrompt = (x: unknown): x is PromptWithIsActive => {
+  if (typeof x !== "object" || x === null) return false;
+  const prompt = x as PromptWithIsActive;
+  return (
+    typeof prompt.id === "string" &&
+    typeof prompt.name === "string" &&
+    typeof prompt.version === "number" &&
+    typeof prompt.prompt === "string" &&
+    typeof prompt.isActive === "boolean" &&
+    typeof prompt.projectId === "string" &&
+    typeof prompt.createdBy === "string" &&
+    typeof prompt.config === "object" &&
+    Object.values(PromptType).includes(prompt.type as PromptType)
+  );
+};
+
+const validatePrompt = (
+  obj: Record<string, unknown>,
+): LegacyValidatedPrompt => {
+  Object.keys(obj).forEach((key) => {
+    obj[key] =
+      key === "createdAt" || key === "updatedAt"
+        ? new Date(obj[key] as string)
+        : obj[key];
+  });
+
+  return LegacyPromptSchema.parse(obj);
+};
 
 describe("/api/public/prompts API Endpoint", () => {
   let auth: string;
@@ -79,7 +111,6 @@ describe("/api/public/prompts API Endpoint", () => {
             projectId,
             orgId: "test-org",
             apiKeyId: "test-api-key",
-            accessLevel: "project",
           },
           input: {
             name: "concurrent-prompt",
@@ -541,16 +572,17 @@ describe("/api/public/prompts API Endpoint", () => {
 
     expect(response.status).toBe(207);
 
-    // Delay to allow for async processing
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // Ingestion is asynchronous: the worker writes the generation to
+    // ClickHouse after the API has already answered.
+    await waitForExpect(async () => {
+      const dbGeneration = await getObservationById({
+        id: generationId,
+        projectId,
+      });
 
-    const dbGeneration = await getObservationById({
-      id: generationId,
-      projectId,
-    });
-
-    expect(dbGeneration?.id).toBe(generationId);
-    expect(dbGeneration?.promptId).toBe(promptId);
+      expect(dbGeneration?.id).toBe(generationId);
+      expect(dbGeneration?.promptId).toBe(promptId);
+    }, 15_000);
   });
 
   it("should fail if prompt version is missing", async () => {
@@ -818,34 +850,3 @@ describe("/api/public/prompts API Endpoint", () => {
     });
   });
 });
-
-type PromptWithIsActive = Prompt & { isActive: boolean };
-
-const isPrompt = (x: unknown): x is PromptWithIsActive => {
-  if (typeof x !== "object" || x === null) return false;
-  const prompt = x as PromptWithIsActive;
-  return (
-    typeof prompt.id === "string" &&
-    typeof prompt.name === "string" &&
-    typeof prompt.version === "number" &&
-    typeof prompt.prompt === "string" &&
-    typeof prompt.isActive === "boolean" &&
-    typeof prompt.projectId === "string" &&
-    typeof prompt.createdBy === "string" &&
-    typeof prompt.config === "object" &&
-    Object.values(PromptType).includes(prompt.type as PromptType)
-  );
-};
-
-const validatePrompt = (
-  obj: Record<string, unknown>,
-): LegacyValidatedPrompt => {
-  Object.keys(obj).forEach((key) => {
-    obj[key] =
-      key === "createdAt" || key === "updatedAt"
-        ? new Date(obj[key] as string)
-        : obj[key];
-  });
-
-  return LegacyPromptSchema.parse(obj);
-};

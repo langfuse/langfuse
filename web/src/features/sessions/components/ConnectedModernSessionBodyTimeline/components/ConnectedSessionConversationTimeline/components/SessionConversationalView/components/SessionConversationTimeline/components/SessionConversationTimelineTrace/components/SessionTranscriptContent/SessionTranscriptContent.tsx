@@ -6,40 +6,70 @@ import { type TranscriptMessageGroup } from "@/src/features/sessions/components/
 import { getSessionTranscriptRows } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptRows";
 import { getSessionTranscriptThreads } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptThreads";
 import { SessionTimelineToolRow } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/components/SessionConversationTimelineTrace/components/SessionTranscriptContent/components/SessionTimelineToolRow/SessionTimelineToolRow";
-import { Wrench } from "lucide-react";
+import { Wrench } from "@langfuse/icons";
 import { getSessionToolOutputPreview } from "./components/SessionTimelineToolRow/getSessionToolOutputPreview";
 import { type NormalizedMessage } from "@langfuse/shared/src/utils/normalized-io";
 import { type SessionTraceTranscriptState } from "@/src/features/sessions/hooks/useSessionTraceTranscripts";
 import { SessionTimelineContentMessage } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/components/SessionConversationTimelineTrace/components/SessionTranscriptContent/components/SessionTimelineContentMessage/SessionTimelineContentMessage";
 import { SessionTimelineSystemMessage } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/components/SessionConversationTimelineTrace/components/SessionTranscriptContent/components/SessionTimelineSystemMessage/SessionTimelineSystemMessage";
 import { SessionTimelineCollapsibleRow } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/components/SessionConversationTimelineTrace/components/SessionTranscriptContent/components/SessionTimelineCollapsibleRow/SessionTimelineCollapsibleRow";
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { groupConsecutiveTools } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/fns/groupConsecutiveTools";
 import { cn } from "@/src/utils/tailwind";
 import { SessionToolTooltip } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionToolTooltip/SessionToolTooltip";
 import { getSessionToolStatus } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/fns/getSessionToolStatus";
 import { SessionToolStatusCountBadge } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionToolStatusCountBadge/SessionToolStatusCountBadge";
 
-export function SessionTranscriptContent({
-  result,
-  onOpenObservation,
-  scrollTarget,
-  threadIndex: selectedThreadIndex,
-}: {
-  threadIndex?: number;
-  result: Extract<SessionTraceTranscriptState, { state: "loaded" }>;
-  onOpenObservation: (observationId: string) => void;
-  scrollTarget: {
-    observationId: string;
-    rowId?: string;
-    requestId: number;
-  } | null;
-}) {
-  const rows = getSessionTranscriptRows(result.transcript).filter(
+/** Space before a full message that follows another full message. */
+const sessionFullMessageGapClassName = "mt-4";
+
+type SessionMessageLayout = "session" | "single-trace";
+
+export function SessionTranscriptContent(
+  props:
+    | { variant: "loading" }
+    | {
+        includeNestedThreads?: boolean;
+        variant?: SessionMessageLayout;
+        threadIndex?: number;
+        result: Extract<SessionTraceTranscriptState, { state: "loaded" }>;
+        onOpenObservation?: (observationId: string) => void;
+        scrollTarget: {
+          observationId: string;
+          rowId?: string;
+          requestId: number;
+        } | null;
+      },
+) {
+  if (props.variant === "loading") {
+    return (
+      <div role="status" aria-label="Loading messages">
+        <SessionTimelineContentMessage variant="loading" role="user" />
+        <div className={sessionFullMessageGapClassName}>
+          <SessionTimelineContentMessage variant="loading" role="assistant" />
+        </div>
+      </div>
+    );
+  }
+  const {
+    result,
+    onOpenObservation,
+    scrollTarget,
+    threadIndex: selectedThreadIndex,
+    variant,
+    includeNestedThreads = false,
+  } = props;
+  const rows = getSessionTranscriptRows(
+    result.transcript,
+    includeNestedThreads,
+  ).filter(
     ({ threadIndex }) =>
       selectedThreadIndex === undefined || threadIndex === selectedThreadIndex,
   );
-  const { visibleThreads } = getSessionTranscriptThreads(result.transcript);
+  const { visibleThreads } = getSessionTranscriptThreads(
+    result.transcript,
+    includeNestedThreads,
+  );
   return (
     <div className="ph-no-capture space-y-4">
       {rows.length === 0 && (
@@ -59,6 +89,7 @@ export function SessionTranscriptContent({
               </h3>
             )}
             <SessionTranscriptThread
+              variant={variant}
               rows={rows.filter((row) => row.threadIndex === threadIndex)}
               onOpenObservation={onOpenObservation}
               scrollTarget={scrollTarget}
@@ -80,11 +111,13 @@ type DisplayMessage = NormalizedMessage & {
 
 function SessionTranscriptThread({
   rows,
+  variant,
   onOpenObservation,
   scrollTarget,
 }: {
   rows: ReturnType<typeof getSessionTranscriptRows>;
-  onOpenObservation: (observationId: string) => void;
+  variant?: SessionMessageLayout;
+  onOpenObservation?: (observationId: string) => void;
   scrollTarget: {
     observationId: string;
     rowId?: string;
@@ -124,13 +157,15 @@ function SessionTranscriptThread({
           (() => {
             const previousIsCompact = displayGroups[index - 1]!.isCompact;
             if (isCompact && previousIsCompact) return "mt-1";
-            if (!isCompact && !previousIsCompact) return "mt-4";
+            if (!isCompact && !previousIsCompact)
+              return sessionFullMessageGapClassName;
             return "mt-6";
           })(),
       )}
     >
       {group.type === "tools" ? (
         <SessionTranscriptToolGroup
+          variant={variant}
           summary={group.summary}
           title={group.title}
           rows={group.rows}
@@ -139,6 +174,7 @@ function SessionTranscriptThread({
         />
       ) : (
         <SessionTranscriptRow
+          variant={variant}
           item={group.row}
           onOpenObservation={onOpenObservation}
           scrollTarget={scrollTarget}
@@ -150,6 +186,7 @@ function SessionTranscriptThread({
 
 function SessionTranscriptRow({
   item,
+  variant,
   onOpenObservation,
   scrollTarget,
 }: {
@@ -166,10 +203,12 @@ function SessionTranscriptRow({
   const timing = row.message.timing;
   const isTool = row.type === "tool";
   const isSystem = row.message.role === "system";
+  // Invisible metadata still takes width, so on phones it only joins the
+  // layout once the row is expanded, leaving room for the label.
   const metadata = (isTool || isSystem) &&
     (timing || row.message.observationId) && (
-      <div className="text-muted-foreground flex items-center gap-3 font-mono text-xs opacity-0 group-hover/collapsible-row:opacity-100 group-has-[:focus-visible]/collapsible-row:opacity-100 group-data-[expanded=true]/collapsible-row:opacity-100">
-        {row.message.observationId && (
+      <div className="text-muted-foreground hidden items-center gap-3 font-mono text-xs opacity-0 group-hover/collapsible-row:opacity-100 group-has-[:focus-visible]/collapsible-row:opacity-100 group-data-[expanded=true]/collapsible-row:flex group-data-[expanded=true]/collapsible-row:opacity-100 sm:flex pointer-coarse:opacity-100">
+        {row.message.observationId && onOpenObservation && (
           <button
             type="button"
             className="hover:text-foreground hover:underline"
@@ -186,7 +225,10 @@ function SessionTranscriptRow({
           </span>
         )}
         {timing && (isTool || isSystem) && (
-          <time dateTime={timing.startTime.toISOString()}>
+          <time
+            className="hidden sm:inline"
+            dateTime={timing.startTime.toISOString()}
+          >
             {timing.startTime.toLocaleTimeString()}
           </time>
         )}
@@ -207,6 +249,7 @@ function SessionTranscriptRow({
         <SessionTranscriptTool row={row} trailingContent={metadata} />
       ) : (
         <SessionTranscriptMessage
+          variant={variant}
           expandRequestId={scrollRequestId}
           message={row.message}
           trailingContent={isSystem ? metadata : null}
@@ -280,7 +323,7 @@ function SessionTranscriptToolGroup({
       labelTitle={title}
       showHoverDivider={false}
       labelActionName={`${isOpen ? "Hide" : "Show"} tools: ${title}`}
-      icon={<Wrench className="icon-base text-observation-tool shrink-0" />}
+      icon={<Wrench size="base" __rawClassName="text-observation-tool" />}
       isExpanded={isOpen}
       onExpandedChange={(isExpanded) =>
         setExpansion({
@@ -397,13 +440,15 @@ function SessionTranscriptTool({
 
 function SessionTranscriptMessage({
   message,
+  variant,
   trailingContent,
   onOpenObservation,
   expandRequestId,
 }: {
   message: DisplayMessage;
+  variant?: SessionMessageLayout;
   trailingContent: ReactNode;
-  onOpenObservation: (observationId: string) => void;
+  onOpenObservation?: (observationId: string) => void;
   expandRequestId?: number;
 }) {
   if (message.role === "system") {
@@ -417,13 +462,14 @@ function SessionTranscriptMessage({
   }
   return (
     <SessionTimelineContentMessage
+      variant={variant}
       expandRequestId={expandRequestId}
       role={message.role}
       parts={message.parts}
       senderName={message.senderName}
       timestamp={message.timing?.startTime ?? null}
       onOpenObservation={
-        message.observationId
+        message.observationId && onOpenObservation
           ? () => onOpenObservation(message.observationId!)
           : undefined
       }

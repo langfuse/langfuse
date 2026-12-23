@@ -1,14 +1,33 @@
 import { useCallback, useMemo } from "react";
-import { Pencil, Trash } from "lucide-react";
+import { Pencil, SquareArrowOutUpRight, Trash } from "@langfuse/icons";
 
+import { type SystemRole } from "@langfuse/shared/src/db";
+
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { type TableProps } from "@/src/components/design-system/table/Table";
+import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
-import { SettingsTable } from "@/src/components/SettingsTable/SettingsTable";
+import {
+  TableCard,
+  type TableCardProps,
+} from "@/src/components/TableCard/TableCard";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
-import { isApiKeyExpired } from "@/src/features/apiKey";
+import { isApiKeyExpired } from "@/src/features/apiKey/helpers/isApiKeyExpired";
+import { apiKeyPermissionSetDisplay } from "@/src/features/apiKey/fns/apiKeyPermissionSetDisplay";
+import { apiKeyResourceKinds } from "@/src/features/apiKey/fns/apiKeyResourceKinds";
+import { rolePermissionCountLabel } from "@/src/features/rbac/components/RolePermissionList";
+import { type RoleDisplay } from "@/src/features/rbac/components/roleDisplay";
 import { type RouterOutput } from "@/src/utils/types";
+
+const EXCLUDE_GATEWAY_KEYS = "exclude-gateway";
+const ALL_KEYS = "all";
+
+const GATEWAY_KEY_FILTER_OPTIONS = [
+  { value: EXCLUDE_GATEWAY_KEYS, label: "Exclude gateway keys" },
+  { value: ALL_KEYS, label: "All API keys" },
+];
 
 export type ApiKeySettingsTableRow =
   | RouterOutput["projectApiKeys"]["byProjectId"][number]
@@ -16,20 +35,13 @@ export type ApiKeySettingsTableRow =
 
 export function ApiKeySettingsTable({
   editNameAction,
+  permissionsAction,
   hasWriteAccess,
   onDelete,
+  search,
+  gatewayKeyFilter,
   ...tableProps
-}: Pick<
-  TableProps<ApiKeySettingsTableRow>,
-  "data" | "loadingRowCount" | "noResultsMessage"
-> & {
-  editNameAction: {
-    hasAccess: boolean;
-    onClick: (apiKey: ApiKeySettingsTableRow) => void;
-  };
-  hasWriteAccess: boolean;
-  onDelete: (apiKey: ApiKeySettingsTableRow) => void;
-}) {
+}: ApiKeySettingsTableProps) {
   const columns = useMemo<LangfuseColumnDef<ApiKeySettingsTableRow>[]>(
     () => [
       createTextTableColumn<ApiKeySettingsTableRow>({
@@ -47,6 +59,9 @@ export function ApiKeySettingsTable({
             }
           : undefined,
       }),
+      ...(permissionsAction
+        ? [createPermissionsColumn(permissionsAction)]
+        : []),
       createUserTableColumn<ApiKeySettingsTableRow>({
         accessorKey: "createdByUser",
         header: "Created By",
@@ -98,7 +113,7 @@ export function ApiKeySettingsTable({
         enableResizing: false,
       }),
     ],
-    [editNameAction],
+    [editNameAction, permissionsAction],
   );
 
   const actions = useCallback<
@@ -121,12 +136,136 @@ export function ApiKeySettingsTable({
   );
 
   return (
-    <SettingsTable
+    <TableCard
       tableName="API keys"
-      columnOrderKey="apiKeysColumnOrder-v2"
+      columnOrderKey="apiKeysColumnOrder-v3"
       columns={columns}
       actions={actions}
+      search={{ ...search, placeholder: "Search by name" }}
+      filters={
+        gatewayKeyFilter
+          ? [toGatewayKeySettingsFilter(gatewayKeyFilter)]
+          : undefined
+      }
       {...tableProps}
     />
   );
 }
+
+/** PermissionsCell shows a key's permission set and opens its permissions on click. */
+function PermissionsCell({
+  role,
+  permissionsAction,
+}: {
+  role: SystemRole;
+  permissionsAction: PermissionsAction;
+}) {
+  const permissionSet = apiKeyPermissionSetDisplay(
+    role,
+    permissionsAction.scope,
+  );
+  const countLabel = rolePermissionCountLabel(
+    role,
+    apiKeyResourceKinds(permissionsAction.scope),
+  );
+
+  return (
+    <button
+      type="button"
+      onClick={() => permissionsAction.onClick(role)}
+      aria-label={`View ${permissionSet?.name ?? countLabel}`}
+      className="group/permissions focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2"
+    >
+      <span className="flex min-w-0 flex-col items-start gap-0.5 leading-tight">
+        {permissionSet && <PermissionSetLabel permissionSet={permissionSet} />}
+        <span
+          className="text-muted-foreground max-w-full truncate text-[0.625rem] leading-tight"
+          title={countLabel}
+        >
+          {countLabel}
+        </span>
+      </span>
+      <SquareArrowOutUpRight
+        size="sm"
+        color="muted"
+        __rawClassName="shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-visible/permissions:opacity-100"
+      />
+    </button>
+  );
+}
+
+/** PermissionSetLabel shows a named permission set's name. */
+function PermissionSetLabel({ permissionSet }: { permissionSet: RoleDisplay }) {
+  return (
+    <span className="max-w-full truncate" title={permissionSet.name}>
+      {permissionSet.name}
+    </span>
+  );
+}
+
+/** createPermissionsColumn renders each key's permission set; rows without a role stay empty. */
+function createPermissionsColumn(permissionsAction: PermissionsAction) {
+  return createTableColumn<ApiKeySettingsTableRow, SystemRole>({
+    id: "role",
+    accessorFn: (apiKey) => apiKey.role,
+    header: "Permissions",
+    enableResizing: false,
+    loadingCell: <SkeletonText length={14} />,
+    renderCell: (role) => renderPermissionsCell(role, permissionsAction),
+  });
+}
+
+/** renderPermissionsCell renders the permissions cell for a role, if any. */
+function renderPermissionsCell(
+  role: SystemRole | null | undefined,
+  permissionsAction: PermissionsAction,
+) {
+  if (!role) return null;
+  return <PermissionsCell role={role} permissionsAction={permissionsAction} />;
+}
+
+function toGatewayKeySettingsFilter({
+  includeGatewayKeys,
+  onIncludeGatewayKeysChange,
+}: GatewayKeyFilter): SettingsTableFilter {
+  return {
+    type: "select",
+    id: "gatewayKeys",
+    label: "Gateway keys",
+    placeholder: "Exclude gateway keys",
+    options: GATEWAY_KEY_FILTER_OPTIONS,
+    value: includeGatewayKeys ? ALL_KEYS : EXCLUDE_GATEWAY_KEYS,
+    onChange: (value) => onIncludeGatewayKeysChange(value === ALL_KEYS),
+  };
+}
+
+type ApiKeySettingsTableProps = Pick<
+  TableProps<ApiKeySettingsTableRow>,
+  "data" | "loadingRowCount" | "noResultsMessage"
+> & {
+  editNameAction: {
+    hasAccess: boolean;
+    onClick: (apiKey: ApiKeySettingsTableRow) => void;
+  };
+  /** permissionsAction adds a permissions column whose cells open the key's permissions. */
+  permissionsAction?: PermissionsAction;
+  hasWriteAccess: boolean;
+  onDelete: (apiKey: ApiKeySettingsTableRow) => void;
+  search: { value: string; onChange: (value: string) => void };
+  gatewayKeyFilter?: GatewayKeyFilter;
+};
+
+type GatewayKeyFilter = {
+  includeGatewayKeys: boolean;
+  onIncludeGatewayKeysChange: (includeGatewayKeys: boolean) => void;
+};
+
+type SettingsTableFilter = NonNullable<
+  TableCardProps<ApiKeySettingsTableRow>["filters"]
+>[number];
+
+/** PermissionsAction opens the permissions of a key's role. */
+type PermissionsAction = {
+  scope: "project" | "organization";
+  onClick: (role: SystemRole) => void;
+};

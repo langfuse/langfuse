@@ -1,3 +1,8 @@
+import {
+  hasAgentIdentityInUrl,
+  sanitizeAgentsTelemetryPayload,
+} from "@/src/features/posthog-analytics/agentsTelemetryPrivacy";
+import { stopReplayForAgentNavigation } from "@/src/utils/sentryAgentPrivacy";
 import * as Sentry from "@sentry/nextjs";
 import {
   isDenylistedNoiseEvent,
@@ -8,10 +13,25 @@ import {
   isReactDevtoolsInternalEvent,
   isStaleChunkLoadErrorEvent,
   isStaleChunkParseErrorEvent,
+  scrubEmailFromSpanAttributes,
+  scrubUserEmailFromEvent,
   STALE_CHUNK_LOAD_FINGERPRINT,
   STALE_CHUNK_PARSE_FINGERPRINT,
 } from "@/src/utils/sentryFilters";
 import { applyCachedV4BetaEnabledSentryTag } from "@/src/utils/sentryV4BetaTag";
+
+const sensitiveFieldNames = [
+  "forwarded",
+  "-ip",
+  "remote-",
+  "via",
+  "-user",
+  "email",
+];
+
+const tracesSampleRate = Number(
+  process.env.NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE ?? 0,
+);
 
 // Isolation-scope tags are copied onto the pageload transaction at start.
 // Session hydrate (and the v4 flag) arrives after that, so apply the last-known
@@ -22,6 +42,26 @@ Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
   environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
   release: process.env.NEXT_PUBLIC_BUILD_ID,
+
+  // Automatic collection excludes user information, request bodies and model content.
+  dataCollection: {
+    userInfo: false,
+    cookies: false,
+    httpHeaders: {
+      request: false,
+      response: false,
+    },
+    httpBodies: [],
+    urlQueryParams: { deny: sensitiveFieldNames },
+    genAI: { inputs: false, outputs: false },
+    databaseQueryData: false,
+    queues: false,
+    graphQL: { document: false, variables: false },
+  },
+  // Noise filters classify message events using their supplied frames.
+  attachStacktrace: false,
+  // Pageload and navigation transactions carry the cached scope tags.
+  traceLifecycle: "static",
 
   beforeSend(event) {
     // Drop React DevTools' internal probes against React's private fiber
@@ -40,10 +80,11 @@ Sentry.init({
       return null;
     }
 
-    // Drop httpClient 502/503/504 (ALB/nginx/Cloudflare could not reach the
-    // app). The tRPC seam already breadcrumbs the matching HTML-body parse
-    // failure; this removes the duplicate unhandled HTTP Client Error. HTTP 500
-    // on tRPC/public API is kept. See isNoisyHttpClientGatewayEvent.
+    // Drop httpClient 502/503/504 and Cloudflare origin-error 520–530
+    // (ALB/nginx/Cloudflare could not reach the app). The tRPC seam already
+    // breadcrumbs the matching HTML-body parse failure; this removes the
+    // duplicate unhandled HTTP Client Error. HTTP 500 on tRPC/public API is
+    // kept. See isNoisyHttpClientGatewayEvent.
     if (isNoisyHttpClientGatewayEvent(event)) {
       return null;
     }
@@ -92,16 +133,39 @@ Sentry.init({
       event.fingerprint = [STALE_CHUNK_LOAD_FINGERPRINT];
     }
 
-    return event;
+    scrubUserEmailFromEvent(event);
+    return sanitizeAgentsTelemetryPayload(event);
   },
 
-  // Replay may only be enabled for the client-side
+  // Pageload/navigation use traceLifecycle: "static", so wrap for SpanJSON.data.
+  // Scope user email is not set (see _app setUser); this still strips any
+  // email-named span attributes before they leave the browser.
+  beforeBreadcrumb: (breadcrumb) => sanitizeAgentsTelemetryPayload(breadcrumb),
+  beforeSendSpan: Sentry.withStaticSpan((span) => {
+    scrubEmailFromSpanAttributes(span.data);
+    return sanitizeAgentsTelemetryPayload(span);
+  }),
+
   integrations: [
-    Sentry.replayIntegration({
-      maskAllText: true,
-      maskAllInputs: true,
-      blockAllMedia: true,
-    }),
+    // Event processors also cover static transactions and replay metadata.
+    {
+      name: "AgentIdentityPrivacy",
+      processEvent: sanitizeAgentsTelemetryPayload,
+    },
+    ...(process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "HIPAA" ||
+    (typeof window !== "undefined" &&
+      hasAgentIdentityInUrl(window.location?.href ?? ""))
+      ? []
+      : [
+          Sentry.replayIntegration({
+            maskAllText: true,
+            maskAllInputs: true,
+            blockAllMedia: true,
+            block: [".ph-no-capture"],
+            beforeAddRecordingEvent: (event) =>
+              sanitizeAgentsTelemetryPayload(event),
+          }),
+        ]),
     Sentry.browserTracingIntegration(),
     Sentry.httpClientIntegration(),
     // Sentry.debugIntegration(),
@@ -111,27 +175,14 @@ Sentry.init({
     Sentry.browserProfilingIntegration(),
   ],
 
-  // Set tracesSampleRate to 1.0 to capture 100%
-  // of transactions for performance monitoring.
-  // We recommend adjusting this value in production
-  tracesSampleRate: process.env.NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE
-    ? Number(process.env.NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE)
-    : 0,
-
-  // Capture Replay for 100% of all sessions,
-  // plus for 100% of sessions with an error
-  replaysSessionSampleRate: process.env.NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE
-    ? Number(process.env.NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE)
-    : 0,
-  replaysOnErrorSampleRate: 1.0,
+  tracesSampleRate,
+  replaysSessionSampleRate: tracesSampleRate,
+  replaysOnErrorSampleRate: 1,
   debug: false,
 
-  // Set profilesSampleRate to 1.0 to profile every transaction.
-  // Since profilesSampleRate is relative to tracesSampleRate,
-  // the final profiling rate can be computed as tracesSampleRate * profilesSampleRate
-  // For example, a tracesSampleRate of 0.5 and profilesSampleRate of 0.5 would
-  // result in 25% of transactions being profiled (0.5*0.5=0.25)
-  profilesSampleRate: 0.5,
+  // Profile half of browser sessions while a sampled trace is active.
+  profileSessionSampleRate: 0.5,
+  profileLifecycle: "trace",
 
   // Filter out browser extension errors
   // see: https://docs.sentry.io/platforms/javascript/configuration/filtering/#using-allowurls-and-denyurls
@@ -157,4 +208,8 @@ Sentry.init({
 });
 
 // Export router transition start hook for navigation instrumentation
-export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
+export const onRouterTransitionStart: typeof Sentry.captureRouterTransitionStart =
+  (...args) => {
+    stopReplayForAgentNavigation(args[0]);
+    return Sentry.captureRouterTransitionStart(...args);
+  };

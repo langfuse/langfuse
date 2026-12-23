@@ -1,3 +1,5 @@
+/* eslint-disable @repo/no-length-as-boolean */
+/* oxlint-disable radix -- baseline before rule enablement */
 import { v4 } from "uuid";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -559,6 +561,9 @@ describe("trpc.sessions", () => {
   it("LFE-4113: should GET correct metrics for a list of sessions without observations", async () => {
     const { projectId } = await createOrgProjectAndApiKey();
     const sessionId = v4();
+    // One base for every trace and observation time. Session duration counts
+    // second boundaries from the earliest start to the latest end.
+    const baseTimestamp = Date.parse("2024-01-01T00:00:00.000Z");
 
     await prisma.traceSession.createMany({
       data: [
@@ -574,25 +579,29 @@ describe("trpc.sessions", () => {
         session_id: sessionId,
         project_id: projectId,
         user_id: "user1",
+        timestamp: baseTimestamp,
       }),
       createTrace({
         session_id: sessionId,
         project_id: projectId,
         user_id: "user3",
+        timestamp: baseTimestamp,
       }),
     ];
 
-    // Only trace 2 has observations
+    // Only trace 2 has observations, spanning exactly one second.
     const observations = [
       createObservation({
         trace_id: traces[1].id,
         project_id: projectId,
-        start_time: new Date().getTime() - 1000,
+        start_time: baseTimestamp,
+        end_time: baseTimestamp + 1000,
       }),
       createObservation({
         trace_id: traces[1].id,
         project_id: projectId,
-        start_time: new Date().getTime(),
+        start_time: baseTimestamp + 1000,
+        end_time: baseTimestamp + 1000,
       }),
     ];
 
@@ -878,6 +887,53 @@ maybeEventsTable("parity: sessions metrics from events vs legacy", () => {
     expect(tableRows[0].session_id).toEqual(sessionIdWithTrueScore);
   });
 
+  it("pages through sessions from events with each page's own fields", async () => {
+    const { projectId } = await createOrgProjectAndApiKey();
+    const now = Date.now();
+    // Newest first: session i starts i+1 minutes ago and has i+1 traces.
+    const sessionIds = [v4(), v4(), v4()];
+    const traces = sessionIds.flatMap((sessionId, i) =>
+      Array.from({ length: i + 1 }, () =>
+        createTrace({
+          session_id: sessionId,
+          project_id: projectId,
+          timestamp: now - (i + 1) * 60_000,
+        }),
+      ),
+    );
+
+    await createTracesCh(traces);
+    await createEventsCh(buildMatchingEvents(traces, []));
+
+    const pages = await Promise.all(
+      [0, 1, 2].map((page) =>
+        getSessionsTableFromEvents({
+          projectId,
+          filter: [
+            {
+              column: "createdAt",
+              type: "datetime",
+              operator: ">=",
+              value: new Date(now - 3_600_000),
+            },
+          ],
+          fields: ["session_id", "trace_count"],
+          orderBy: { column: "createdAt", order: "DESC" },
+          limit: 1,
+          page,
+        }),
+      ),
+    );
+
+    expect(
+      pages.map((rows) => rows.map((row) => [row.session_id, row.trace_count])),
+    ).toEqual([
+      [[sessionIds[0], 1]],
+      [[sessionIds[1], 2]],
+      [[sessionIds[2], 3]],
+    ]);
+  });
+
   it("honours the same filter so only the targeted session is returned", async () => {
     const { projectId } = await createOrgProjectAndApiKey();
     const targetId = v4();
@@ -954,11 +1010,60 @@ maybeEventsTable("sessions from events: metadata filters", () => {
     ];
 
     const [rows, count] = await Promise.all([
-      getSessionsTableFromEvents({ projectId, filter, fields: ["session_id"] }),
+      getSessionsTableFromEvents({
+        projectId,
+        filter,
+        fields: ["session_id"],
+        limit: 50,
+        page: 0,
+      }),
       getSessionsTableCountFromEvents({ projectId, filter }),
     ]);
 
     expect(rows.map((row) => row.session_id)).toEqual([matchingSessionId]);
     expect(count).toBe(1);
   });
+});
+
+maybeEventsTable("sessions from events: tool filters", () => {
+  it.each(["toolNames", "calledToolNames"])(
+    "%s filter does not return sessions from another project",
+    async (column) => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      const { projectId: otherProjectId } = await createOrgProjectAndApiKey();
+      const ownSessionId = v4();
+      const otherSessionId = v4();
+      const toolName = `tool-${v4()}`;
+
+      await createEventsCh(
+        [
+          { project_id: projectId, session_id: ownSessionId },
+          { project_id: otherProjectId, session_id: otherSessionId },
+        ].map((event) =>
+          createEvent({
+            ...event,
+            parent_span_id: "",
+            tool_definitions: { [toolName]: "{}" },
+            tool_call_names: [toolName],
+          }),
+        ),
+      );
+
+      const filter: FilterState = [
+        { column, type: "arrayOptions", operator: "any of", value: [toolName] },
+      ];
+
+      const [rows, count] = await Promise.all([
+        getSessionsTableFromEvents({
+          projectId,
+          filter,
+          fields: ["session_id"],
+        }),
+        getSessionsTableCountFromEvents({ projectId, filter }),
+      ]);
+
+      expect(rows.map((row) => row.session_id)).toEqual([ownSessionId]);
+      expect(count).toBe(1);
+    },
+  );
 });

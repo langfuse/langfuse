@@ -5,16 +5,13 @@ import {
   observationsTableCols,
   tracesTableCols,
 } from "@langfuse/shared";
-import {
-  normalizeFilterColumnNames,
-  observationFilterConfig,
-  traceFilterConfig,
-} from "@/src/features/filters";
+import { normalizeFilterColumnNames } from "@/src/features/filters/lib/filter-transform";
+import { observationFilterConfig } from "@/src/features/filters/config/observations-config";
+import { traceFilterConfig } from "@/src/features/filters/config/traces-config";
 import {
   getEventsColumnName,
   observationEventsFilterConfig,
 } from "@/src/features/events/config/filter-config";
-
 describe("observation status display name", () => {
   it("uses Status for both the table column and the sidebar filter", () => {
     expect(getEventsColumnName("level")).toBe("Status");

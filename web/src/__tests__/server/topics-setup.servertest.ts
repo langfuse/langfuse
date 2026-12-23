@@ -6,11 +6,12 @@ import { LLMAdapter } from "@langfuse/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  testModelCall: vi.fn(),
+  generateTopicText: vi.fn(),
   generateTopicEmbeddings: vi.fn(),
 }));
-vi.mock("@langfuse/shared/src/server/llm/testModelCall", () => ({
-  testModelCall: mocks.testModelCall,
+vi.mock("@langfuse/shared/src/server/topics/text", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  generateTopicText: mocks.generateTopicText,
 }));
 vi.mock(
   "@langfuse/shared/src/server/topics/embeddings",
@@ -21,8 +22,12 @@ vi.mock(
 );
 
 import {
+  createTopicFacet,
+  deleteTopicRule,
   listTopicRules,
+  saveTopicRule,
   saveTopicsSetup,
+  setTopicRuleEnabled,
   setTopicsAutomaticProcessing,
 } from "@langfuse/shared/topics/server";
 
@@ -47,7 +52,7 @@ async function topicsProject(
       displaySecretKey: "...key",
     },
   });
-  const slot = (model: string) => ({ llmApiKeyId: connection.id, model });
+  const slot = (model: string) => ({ provider: connection.provider, model });
   await prisma.topicConfig.create({
     data: {
       projectId,
@@ -80,7 +85,13 @@ const storedConfig = (projectId: string) =>
   prisma.topicConfig.findUniqueOrThrow({ where: { projectId } });
 
 const modelsWork = () => {
-  mocks.testModelCall.mockResolvedValue(undefined);
+  mocks.generateTopicText.mockImplementation(async ({ model }) => ({
+    output:
+      model.slot === "summary"
+        ? { summary: "Account access", status: "applicable" }
+        : { name: "Account access", description: "Sign-in questions" },
+    usage: {},
+  }));
   mocks.generateTopicEmbeddings.mockImplementation(
     async ({ summaries, dimensions }) => ({
       embeddings: summaries.map(() => Array(dimensions).fill(0.1)),
@@ -88,15 +99,48 @@ const modelsWork = () => {
   );
 };
 const modelsFail = () => {
-  mocks.testModelCall.mockRejectedValue(new Error("Invalid API key."));
+  mocks.generateTopicText.mockRejectedValue(new Error("Invalid API key."));
   mocks.generateTopicEmbeddings.mockRejectedValue(
     new Error("Invalid API key."),
   );
 };
 
 beforeEach(() => {
-  mocks.testModelCall.mockReset();
+  mocks.generateTopicText.mockReset();
   mocks.generateTopicEmbeddings.mockReset();
+});
+
+it("creates a paused map and accepts only one concurrent edit of its revision", async () => {
+  const { projectId } = await topicsProject({ enabled: true });
+  const facet = await createTopicFacet({
+    projectId,
+    name: "Intent",
+    description: "",
+    prompt: "Identify the request.",
+  });
+  const rule = await saveTopicRule({
+    projectId,
+    facetIds: [facet.id],
+    enabled: false,
+  });
+  expect(rule.enabled).toBe(false);
+  const edits = await Promise.allSettled(
+    ["First", "Second"].map((name) =>
+      saveTopicRule({ ...rule, name, ifRevision: rule.updatedAt }),
+    ),
+  );
+  expect(edits.filter((result) => result.status === "fulfilled")).toHaveLength(
+    1,
+  );
+  expect(
+    edits.find((result) => result.status === "rejected")?.reason,
+  ).toMatchObject({ httpCode: 409 });
+  expect(await listTopicRules(projectId)).toMatchObject([{ enabled: false }]);
+
+  // A facet attachment can still hold the rule as it was before a resume.
+  await setTopicRuleEnabled(projectId, rule.id, true);
+  const saved = await saveTopicRule({ ...rule, name: "Renamed" });
+  expect(saved.enabled).toBe(true);
 });
 
 describe("saveTopicsSetup", () => {
@@ -119,7 +163,7 @@ describe("saveTopicsSetup", () => {
 
     await saveTopicsSetup(projectId, setup);
 
-    expect(mocks.testModelCall).not.toHaveBeenCalled();
+    expect(mocks.generateTopicText).not.toHaveBeenCalled();
     expect(mocks.generateTopicEmbeddings).not.toHaveBeenCalled();
     expect(await storedConfig(projectId)).toMatchObject({ enabled: true });
   });
@@ -133,7 +177,7 @@ describe("saveTopicsSetup", () => {
 
     await saveTopicsSetup(projectId, setup);
 
-    expect(mocks.testModelCall).not.toHaveBeenCalled();
+    expect(mocks.generateTopicText).not.toHaveBeenCalled();
     expect(mocks.generateTopicEmbeddings).not.toHaveBeenCalled();
     expect(await storedConfig(projectId)).toMatchObject({
       enabled: false,
@@ -165,7 +209,7 @@ describe("saveTopicsSetup", () => {
   });
 
   it("tests only the changed models while off", async () => {
-    mocks.testModelCall.mockRejectedValue(new Error("Unknown model."));
+    mocks.generateTopicText.mockRejectedValue(new Error("Unknown model."));
     const { projectId, setup } = await topicsProject();
 
     await expect(
@@ -174,15 +218,17 @@ describe("saveTopicsSetup", () => {
         clustering: { ...setup.clustering, model: "gpt-unknown" },
       }),
     ).rejects.toThrow("Unknown model.");
-    expect(mocks.testModelCall).toHaveBeenCalledOnce();
+    expect(mocks.generateTopicText).toHaveBeenCalledOnce();
     expect(mocks.generateTopicEmbeddings).not.toHaveBeenCalled();
   });
 
   it("keeps the rule's sampling rate", async () => {
     const { projectId, setup } = await topicsProject();
-    const { id: ruleId } = await saveTopicsSetup(projectId, setup);
+    const saved = await saveTopicsSetup(projectId, setup);
+    const ruleId = saved?.id;
     await setTopicsAutomaticProcessing(projectId, {
       enabled: false,
+      ruleId,
       sampling: 0.25,
     });
 
@@ -190,6 +236,74 @@ describe("saveTopicsSetup", () => {
 
     const [rule] = await listTopicRules(projectId);
     expect(rule?.sampling).toBe(0.25);
+  });
+
+  it("leaves every rule alone on a settings-only save with several rules", async () => {
+    const { projectId, setup } = await twoRuleProject();
+    const before = await listTopicRules(projectId);
+    const settingsOnly = { ...setup, facets: undefined, filter: undefined };
+
+    await expect(saveTopicsSetup(projectId, settingsOnly)).resolves.toBeNull();
+
+    expect(await listTopicRules(projectId)).toEqual(before);
+  });
+
+  it("adds a rule when setup runs again on a project with rules", async () => {
+    const { projectId, setup } = await twoRuleProject();
+
+    const created = await saveTopicsSetup(projectId, {
+      ...setup,
+      name: "Billing",
+    });
+
+    const rules = await listTopicRules(projectId);
+    expect(rules).toHaveLength(3);
+    expect(rules.find((rule) => rule.id === created?.id)?.name).toBe("Billing");
+  });
+});
+
+/** A saved setup plus a second, filtered rule with a lower sample rate. */
+async function twoRuleProject() {
+  const project = await topicsProject();
+  const first = await saveTopicsSetup(project.projectId, project.setup);
+  await saveTopicRule({
+    projectId: project.projectId,
+    name: "Support",
+    filter: [
+      {
+        column: "environment",
+        type: "stringOptions",
+        operator: "any of",
+        value: ["production"],
+      },
+    ],
+    facetIds: first?.facetIds.slice(0, 1) ?? [],
+    sampling: 0.5,
+  });
+  return project;
+}
+
+describe("saveTopicsSetup filter", () => {
+  it("keeps the rule's filter when a save omits it, as Configure Topics does", async () => {
+    const { projectId, setup } = await topicsProject();
+    const filter = [
+      {
+        column: "traceName",
+        type: "stringOptions" as const,
+        operator: "any of" as const,
+        value: ["rag.answer"],
+      },
+    ];
+    const saved = await saveTopicsSetup(projectId, { ...setup, filter });
+
+    await saveTopicsSetup(projectId, {
+      ...setup,
+      filter: undefined,
+      ruleId: saved?.id,
+    });
+
+    const [rule] = await listTopicRules(projectId);
+    expect(rule?.filter).toEqual(filter);
   });
 });
 
@@ -204,18 +318,19 @@ describe("setTopicsAutomaticProcessing", () => {
     const cacheKey = `langfuse:topics:processing-active:${projectId}`;
     await redis?.set(cacheKey, "0");
 
+    const ruleId = (await listTopicRules(projectId))[0]?.id;
     const { ruleBefore, ruleAfter } = await setTopicsAutomaticProcessing(
       projectId,
-      { enabled: true, sampling: 0.5 },
+      { enabled: true, ruleId, sampling: 0.5 },
     );
 
-    expect(mocks.testModelCall).toHaveBeenCalledTimes(2);
+    expect(mocks.generateTopicText).toHaveBeenCalledTimes(2);
     expect(mocks.generateTopicEmbeddings).toHaveBeenCalledOnce();
     expect(await storedConfig(projectId)).toMatchObject({
       enabled: true,
       ...clearedBlock,
     });
-    expect([ruleBefore.sampling, ruleAfter.sampling]).toEqual([1, 0.5]);
+    expect([ruleBefore?.sampling, ruleAfter?.sampling]).toEqual([1, 0.5]);
     expect(await redis?.get(cacheKey)).toBeNull();
   });
 
@@ -251,7 +366,7 @@ describe("setTopicsAutomaticProcessing", () => {
     });
   });
 
-  it("turns off and clears a pause without testing the models", async () => {
+  it("dismisses the notice without lifting a provider block or bypassing the next model test", async () => {
     modelsFail();
     const { projectId, setup } = await topicsProject({
       enabled: false,
@@ -261,18 +376,60 @@ describe("setTopicsAutomaticProcessing", () => {
 
     await setTopicsAutomaticProcessing(projectId, { enabled: false });
 
-    expect(mocks.testModelCall).not.toHaveBeenCalled();
+    expect(mocks.generateTopicText).not.toHaveBeenCalled();
     expect(await storedConfig(projectId)).toMatchObject({
       enabled: false,
-      ...clearedBlock,
+      ...pause,
+      blockMessage: null,
     });
+    await expect(
+      setTopicsAutomaticProcessing(projectId, { enabled: true }),
+    ).rejects.toThrow("Invalid API key.");
+  });
+
+  it("writes sampling only to the named rule", async () => {
+    const { projectId } = await twoRuleProject();
+    const before = await listTopicRules(projectId);
+
+    await expect(
+      setTopicsAutomaticProcessing(projectId, {
+        enabled: false,
+        sampling: 0.1,
+      }),
+    ).rejects.toThrow("Choose the Topics rule");
+    await setTopicsAutomaticProcessing(projectId, { enabled: false });
+    expect(await listTopicRules(projectId)).toEqual(before);
+
+    await setTopicsAutomaticProcessing(projectId, {
+      enabled: false,
+      ruleId: before[1]?.id,
+      sampling: 0.1,
+    });
+    expect(
+      (await listTopicRules(projectId)).map((rule) => rule.sampling),
+    ).toEqual([before[0]?.sampling, 0.1]);
   });
 
   it("refuses before the setup was saved", async () => {
     const { projectId } = await topicsProject();
+    await prisma.topicConfig.delete({ where: { projectId } });
 
     await expect(
       setTopicsAutomaticProcessing(projectId, { enabled: true }),
     ).rejects.toThrow("Save the Topics setup");
+  });
+
+  it("turns on after the project's last map was deleted", async () => {
+    const { projectId, setup } = await topicsProject();
+    const saved = await saveTopicsSetup(projectId, setup);
+    await deleteTopicRule(projectId, saved!.id);
+    modelsWork();
+
+    await setTopicsAutomaticProcessing(projectId, { enabled: true });
+
+    expect(await storedConfig(projectId)).toMatchObject({
+      enabled: true,
+      ...clearedBlock,
+    });
   });
 });

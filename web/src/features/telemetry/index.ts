@@ -1,15 +1,25 @@
-import { VERSION } from "@/src/constants";
+import { VERSION } from "@/src/constants/VERSION";
 import { ServerPosthog } from "@/src/features/posthog-analytics/ServerPosthog";
-import { Prisma, prisma } from "@langfuse/shared/src/db";
+import {
+  Prisma,
+  prisma,
+  type GatewayGuardrailAction,
+  type GatewayGuardrailType,
+} from "@langfuse/shared/src/db";
 import { v4 as uuidv4 } from "uuid";
 import {
   getDatasetRunItemCountsByProjectInCreationInterval,
+  getDetectedClickHouseVersion,
   getObservationCountsByProjectInCreationInterval,
   getScoreCountsByProjectInCreationInterval,
+  getTopicFacetSummaryCountsByProjectInCreationInterval,
   getTraceCountsByProjectInCreationInterval,
+  getTracingCountsByProjectInCreationIntervalFromEventsTable,
   logger,
+  getSelfHostedInstancePlanServerSide,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
+import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
 
 // Interval between jobs in minutes
 const JOB_INTERVAL_MINUTES = Prisma.raw("720"); // 12 hours
@@ -17,18 +27,34 @@ const JOB_INTERVAL_MINUTES = Prisma.raw("720"); // 12 hours
 // Timeout for job in minutes, if job is not finished in this time, it will be retried
 const JOB_TIMEOUT_MINUTES = Prisma.raw("10"); // 10 minutes
 
+export const TELEMETRY_CRON_JOB_NAME = "telemetry";
+
+/**
+ * Whether this self-hosted deployment is configured to send telemetry.
+ * Langfuse Cloud uses separate telemetry and always returns false.
+ */
+export function isSelfHostedTelemetryEnabled() {
+  if (env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION !== undefined) return false;
+  // Plans with the telemetry opt-out entitlement never send telemetry
+  if (
+    hasEntitlementBasedOnPlan({
+      plan: getSelfHostedInstancePlanServerSide(),
+      entitlement: "self-host-telemetry-opt-out",
+    })
+  )
+    return false;
+  // TELEMETRY_ENABLED=false is ignored when an EE license key is set
+  return !(
+    env.TELEMETRY_ENABLED === "false" &&
+    env.LANGFUSE_EE_LICENSE_KEY === undefined
+  );
+}
+
 export async function telemetry() {
   try {
     // Only run in prod
     if (process.env.NODE_ENV !== "production") return;
-    // Do not run in Langfuse cloud, separate telemetry is used
-    if (env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION !== undefined) return;
-    // Check if telemetry is not disabled, except for EE
-    if (
-      env.TELEMETRY_ENABLED === "false" &&
-      env.LANGFUSE_EE_LICENSE_KEY === undefined
-    )
-      return;
+    if (!isSelfHostedTelemetryEnabled()) return;
     // Do not run in CI
     if (process.env.CI) return;
 
@@ -47,7 +73,7 @@ export async function telemetry() {
 
       // Update cron_jobs table
       await prisma.cronJobs.update({
-        where: { name: "telemetry" },
+        where: { name: TELEMETRY_CRON_JOB_NAME },
         data: { lastRun: jobStartedAt, state: clientId, jobStartedAt: null },
       });
     }
@@ -146,6 +172,45 @@ async function jobScheduler(): Promise<
   return { shouldRunJob: true, jobStartedAt, lastRun, clientId };
 }
 
+/**
+ * Counts traces, observations and AI gateway requests created in `[start, end)`
+ * from the tables the worker writes: under `events_only` the legacy
+ * traces/observations tables are empty, so the events table is the only
+ * source. Gateway requests are reported only there: legacy tables do not mark
+ * gateway rows, and in `dual` mode a second full events scan would cost too
+ * much for that one number.
+ */
+async function countTracing({ start, end }: { start: Date; end: Date }) {
+  if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "events_only") {
+    const counts =
+      await getTracingCountsByProjectInCreationIntervalFromEventsTable({
+        start,
+        end,
+      });
+    return {
+      countTraces: counts.reduce((acc, curr) => acc + curr.traces, 0),
+      countObservations: counts.reduce(
+        (acc, curr) => acc + curr.observations,
+        0,
+      ),
+      countGatewayRequests: counts.reduce(
+        (acc, curr) => acc + curr.gatewayRequests,
+        0,
+      ),
+    };
+  }
+
+  const [traces, observations] = await Promise.all([
+    getTraceCountsByProjectInCreationInterval({ start, end }),
+    getObservationCountsByProjectInCreationInterval({ start, end }),
+  ]);
+  return {
+    countTraces: traces.reduce((acc, curr) => acc + curr.count, 0),
+    countObservations: observations.reduce((acc, curr) => acc + curr.count, 0),
+    countGatewayRequests: undefined,
+  };
+}
+
 async function posthogTelemetry({
   startTimeframe,
   endTimeframe,
@@ -164,16 +229,28 @@ async function posthogTelemetry({
       },
     });
 
-    // Count traces
-    const countTracesClickhouse =
-      await getTraceCountsByProjectInCreationInterval({
+    // All existing AI gateway keys, including expired ones, not only those created in the timeframe
+    const totalGatewayKeys = await prisma.gatewayApiKeyAssociation.count();
+
+    // All existing AI gateway guardrails, grouped by type and action
+    const gatewayGuardrailGroups = await prisma.gatewayGuardrail.groupBy({
+      by: ["type", "action"],
+      _count: {
+        _all: true,
+      },
+    });
+    const {
+      totalGatewayGuardrails,
+      gatewayGuardrailsByType,
+      gatewayGuardrailsByAction,
+    } = aggregateGatewayGuardrailCounts(gatewayGuardrailGroups);
+
+    // Count traces, observations and AI gateway requests
+    const { countTraces, countObservations, countGatewayRequests } =
+      await countTracing({
         start: startTimeframe ?? new Date(0),
         end: endTimeframe,
       });
-    const countTraces = countTracesClickhouse.reduce(
-      (acc, curr) => acc + curr.count,
-      0,
-    );
 
     // Count scores
     const countScoresClickhouse =
@@ -182,17 +259,6 @@ async function posthogTelemetry({
         end: endTimeframe,
       });
     const countScores = countScoresClickhouse.reduce(
-      (acc, curr) => acc + curr.count,
-      0,
-    );
-
-    // Count observations
-    const countObservationsClickhouse =
-      await getObservationCountsByProjectInCreationInterval({
-        start: startTimeframe ?? new Date(0),
-        end: endTimeframe,
-      });
-    const countObservations = countObservationsClickhouse.reduce(
       (acc, curr) => acc + curr.count,
       0,
     );
@@ -248,6 +314,18 @@ async function posthogTelemetry({
       },
     });
 
+    // Count Topics facet summaries as billing does: all but those written without a model call.
+    // Counted unconditionally, like Assistant runs: zero means no Topics usage.
+    const countTopicFacetSummariesClickhouse =
+      await getTopicFacetSummaryCountsByProjectInCreationInterval({
+        start: startTimeframe ?? new Date(0),
+        end: endTimeframe,
+      });
+    const countTopicFacetSummaries = countTopicFacetSummariesClickhouse.reduce(
+      (acc, curr) => acc + curr.count,
+      0,
+    );
+
     // Domains (no PII)
     const domains = await prisma.$queryRaw<Array<{ domain: string }>>`
       SELECT
@@ -267,6 +345,10 @@ async function posthogTelemetry({
         langfuseVersion: VERSION,
         userDomains: domains,
         totalProjects: totalProjects,
+        totalGatewayKeys: totalGatewayKeys,
+        totalGatewayGuardrails: totalGatewayGuardrails,
+        gatewayGuardrailsByType: gatewayGuardrailsByType,
+        gatewayGuardrailsByAction: gatewayGuardrailsByAction,
         traces: countTraces,
         scores: countScores,
         observations: countObservations,
@@ -275,15 +357,21 @@ async function posthogTelemetry({
         datasetRuns: countDatasetRuns,
         datasetRunItems: countDatasetRunItems,
         assistantRuns: countAssistantRuns,
+        topicFacetSummaries: countTopicFacetSummaries,
+        gatewayRequests: countGatewayRequests,
         startTimeframe: startTimeframe?.toISOString(),
         endTimeframe: endTimeframe.toISOString(),
         eeLicenseKey: env.LANGFUSE_EE_LICENSE_KEY,
         langfuseCloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+        writeMode: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
+        clickhouseVersion: getDetectedClickHouseVersion(),
         $set: {
           environment: process.env.NODE_ENV,
           userDomains: domains,
           docker: true,
           langfuseVersion: VERSION,
+          writeMode: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
+          clickhouseVersion: getDetectedClickHouseVersion(),
         },
       },
     });
@@ -292,4 +380,34 @@ async function posthogTelemetry({
   } catch (error) {
     logger.error(error);
   }
+}
+
+function aggregateGatewayGuardrailCounts(
+  groups: Array<{
+    type: GatewayGuardrailType;
+    action: GatewayGuardrailAction;
+    _count: { _all: number };
+  }>,
+) {
+  let totalGatewayGuardrails = 0;
+  const gatewayGuardrailsByType: Partial<Record<GatewayGuardrailType, number>> =
+    {};
+  const gatewayGuardrailsByAction: Partial<
+    Record<GatewayGuardrailAction, number>
+  > = {};
+
+  for (const group of groups) {
+    const count = group._count._all;
+    totalGatewayGuardrails += count;
+    gatewayGuardrailsByType[group.type] =
+      (gatewayGuardrailsByType[group.type] ?? 0) + count;
+    gatewayGuardrailsByAction[group.action] =
+      (gatewayGuardrailsByAction[group.action] ?? 0) + count;
+  }
+
+  return {
+    totalGatewayGuardrails,
+    gatewayGuardrailsByType,
+    gatewayGuardrailsByAction,
+  };
 }

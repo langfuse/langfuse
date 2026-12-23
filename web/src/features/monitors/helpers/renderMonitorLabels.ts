@@ -2,6 +2,7 @@ import { startCase } from "lodash";
 import { type z } from "zod";
 
 import { type metricAggregations } from "@langfuse/shared";
+import { measureLabelOverride } from "@langfuse/shared/query";
 import {
   type MonitorThresholdOperator,
   type MonitorView,
@@ -32,7 +33,7 @@ export const aggregationLabel = (
 const metricSubject = (view: MonitorView, measure: string): string =>
   measure === "count"
     ? viewLabels[view]
-    : `${viewLabels[view]} ${startCase(measure)}`;
+    : `${viewLabels[view]} ${startCase(measureLabelOverride(measure) ?? measure)}`;
 
 /** renderMetricDescription renders a metric as prose, e.g. "Sum of Observations Latency". */
 const renderMetricDescription = (

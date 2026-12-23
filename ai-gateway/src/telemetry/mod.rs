@@ -2,6 +2,7 @@
 mod batch;
 mod context;
 mod mapping;
+mod mcp_mapping;
 mod otlp;
 mod retry;
 mod worker;
@@ -9,7 +10,7 @@ mod worker;
 use std::{
     io::{self, Write},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -27,13 +28,18 @@ use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 use crate::{
     capture::{InferenceFacts, InputOmissionReason},
-    resolution::{ControlPlaneConfig, ResolutionError, ResolvedRequestContext},
+    resolution::{
+        ControlPlaneConfig, McpResolvedContext, ProjectId, ResolutionError, ResolvedRequestContext,
+    },
 };
+pub(crate) use batch::DEFAULT_BATCH_LINGER_MS;
 use batch::{BatchPolicy, Batches, Pending};
 use context::GenerationContext;
-pub(crate) use context::take_agent_client_metadata;
+pub(crate) use context::{agent_client_metadata, session_id_from_request};
+pub(crate) use mcp_mapping::{McpCallFacts, McpObservationKind, McpObservationLevel};
 use otlp::Uploader;
 use retry::RetryPolicy;
+use secrecy::{ExposeSecret, SecretString};
 use worker::{Message, Uploads};
 
 const MAX_UPLOADS: usize = 32;
@@ -46,9 +52,10 @@ const _: () = assert!(MAX_RECORD_BYTES < otlp::MAX_PAYLOAD_BYTES);
 pub(crate) const DEFAULT_RETAINED_BYTES: usize = 64 * 1024 * 1024;
 const MAX_QUEUED_RECORDS: usize = 1024;
 
+#[derive(Clone)]
 struct Grant {
-    project_id: String,
-    access_token: String,
+    project_id: ProjectId,
+    access_token: SecretString,
     expires_at: u64,
 }
 
@@ -61,32 +68,68 @@ impl Grant {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct DeliveryContext {
     grant: Grant,
     generation: GenerationContext,
 }
 
 impl DeliveryContext {
-    pub fn from_resolved(
+    /// `None` when the request has nothing to deliver to, as in ingestion mode `none`.
+    pub(crate) fn from_resolved(
         context: &ResolvedRequestContext,
         headers: &HeaderMap,
         client_metadata: Option<&Map<String, Value>>,
-    ) -> Self {
-        Self {
+    ) -> Option<Self> {
+        let (project_id, ingestion) = context.delivery_target()?;
+        Some(Self {
             grant: Grant {
-                project_id: context.attribution().project_id().to_owned(),
-                access_token: context.ingestion().access_token().to_owned(),
-                expires_at: context.ingestion().expires_at(),
+                project_id: project_id.clone(),
+                access_token: ingestion.access_token().clone(),
+                expires_at: ingestion.expires_at(),
             },
             generation: GenerationContext::from_request(headers, client_metadata),
+        })
+    }
+
+    /// `None` when the request has nothing to deliver to, as in ingestion mode `none`.
+    pub(crate) fn from_mcp(context: &McpResolvedContext, headers: &HeaderMap) -> Option<Self> {
+        let (project_id, ingestion) = context.delivery_target()?;
+        Some(Self {
+            grant: Grant {
+                project_id: project_id.clone(),
+                access_token: ingestion.access_token().clone(),
+                expires_at: ingestion.expires_at(),
+            },
+            generation: GenerationContext::from_request(headers, None),
+        })
+    }
+
+    /// Creates a sibling generation context sharing the same trace ID and parent
+    /// span ID, with a fresh observation ID for the next routing attempt.
+    pub(crate) fn for_next_attempt(&self) -> Self {
+        Self {
+            grant: self.grant.clone(),
+            generation: self.generation.with_new_observation_id(),
         }
     }
 
-    pub fn generation_ids(&self) -> crate::correlation::GenerationIds {
+    pub(crate) fn observation_metadata(&self, facts: &InferenceFacts) -> Map<String, Value> {
+        mapping::observation_metadata(facts, &self.generation)
+    }
+
+    pub(crate) fn generation_ids(&self) -> crate::correlation::GenerationIds {
         crate::correlation::GenerationIds {
             trace_id: self.generation.trace_id.clone(),
             observation_id: self.generation.observation_id.clone(),
         }
+    }
+
+    pub(crate) fn session_id(&self) -> Option<&str> {
+        self.generation
+            .attributes
+            .get("session.id")
+            .and_then(Value::as_str)
     }
 }
 
@@ -125,6 +168,7 @@ fn crosses_report_threshold(before: u64, after: u64) -> bool {
 
 struct Delivery {
     queue: mpsc::Sender<Message>,
+    uploader: Arc<Uploader>,
     retained: Arc<Semaphore>,
     record_limit: usize,
     worker: Mutex<Option<JoinHandle<()>>>,
@@ -138,12 +182,16 @@ impl Telemetry {
     pub(crate) fn new(
         config: &ControlPlaneConfig,
         retained_bytes: usize,
+        batch_linger: Duration,
     ) -> Result<Self, ResolutionError> {
         Ok(Self::with_uploader(
             Uploader::new(config)?,
             MAX_UPLOADS,
             retained_bytes,
-            BatchPolicy::default(),
+            BatchPolicy {
+                linger: batch_linger,
+                ..BatchPolicy::default()
+            },
             RetryPolicy::default(),
         ))
     }
@@ -174,13 +222,15 @@ impl Telemetry {
     ) -> Self {
         let (queue, receiver) = mpsc::channel(MAX_QUEUED_RECORDS);
         let stats = Arc::new(Stats::default());
+        let uploader = Arc::new(uploader);
         let worker = tokio::spawn(worker::run_worker(
             receiver,
             Batches::new(policy),
-            Uploads::new(uploader, uploads, retry, stats.clone()),
+            Uploads::new(uploader.clone(), uploads, retry, stats.clone()),
         ));
         Self(Arc::new(Delivery {
             queue,
+            uploader,
             retained: Arc::new(Semaphore::new(bytes)),
             record_limit: MAX_RECORD_BYTES.min(bytes),
             worker: Mutex::new(Some(worker)),
@@ -189,58 +239,70 @@ impl Telemetry {
     }
 
     pub(crate) fn record(&self, context: DeliveryContext, facts: InferenceFacts) {
+        let span = mapping::span(facts, &context.generation);
+        self.enqueue_span(context.grant, span);
+    }
+
+    pub(crate) fn record_mcp(&self, context: DeliveryContext, facts: McpCallFacts) {
+        let span = mcp_mapping::mcp_span(facts, &context.generation);
+        self.enqueue_span(context.grant, span);
+    }
+
+    fn enqueue_span(&self, grant: Grant, mut span: Value) {
         let link = tracing::Span::current()
             .context()
             .span()
             .span_context()
             .clone();
-        let mut span = mapping::span(facts, &context.generation);
-        let credentials = context.grant.access_token.len() + context.grant.project_id.len();
+        let credentials =
+            grant.access_token.expose_secret().len() + grant.project_id.as_str().len();
         let limit = self.0.record_limit.saturating_sub(credentials);
         let acquire = |bytes: usize| {
-            self.0.retained.clone().try_acquire_many_owned(
-                u32::try_from(bytes + credentials).expect("bounded record bytes"),
-            )
+            let permits = u32::try_from(bytes + credentials).ok()?;
+            self.0.retained.clone().try_acquire_many_owned(permits).ok()
         };
-        let mut size = serialized_size(&span, limit);
-        if size.is_none() && mapping::omit_input(&mut span, InputOmissionReason::RecordLimit) {
-            size = serialized_size(&span, limit);
-        }
-        let Some(mut bytes) = size else {
-            self.0.stats.record_dropped(1, "size");
-            return;
+        // A record that does not fit loses its input, then its output, so usage and
+        // cost are still delivered.
+        let omit_content = |span: &mut Value, reason| {
+            mapping::omit_input(span, reason) || mapping::omit_output(span, reason)
         };
-        let mut retained = acquire(bytes).ok();
-        if retained.is_none()
-            && mapping::omit_input(&mut span, InputOmissionReason::TelemetryBuffer)
-            && let Some(reduced) = serialized_size(&span, limit)
-        {
-            bytes = reduced;
-            retained = acquire(bytes).ok();
-        }
-        let Some(retained) = retained else {
-            self.0.stats.record_dropped(1, "bytes");
-            return;
+        let (bytes, retained) = loop {
+            let Some(bytes) = serialized_size(&span, limit) else {
+                if omit_content(&mut span, InputOmissionReason::RecordLimit) {
+                    continue;
+                }
+                self.0.stats.record_dropped(1, "size");
+                return;
+            };
+            if let Some(retained) = acquire(bytes) {
+                break (bytes, retained);
+            }
+            if !omit_content(&mut span, InputOmissionReason::TelemetryBuffer) {
+                self.0.stats.record_dropped(1, "bytes");
+                return;
+            }
         };
         let item = Pending::new(span, bytes, link, retained);
-        match self.0.queue.try_send(Message::Record(context.grant, item)) {
+        match self.0.queue.try_send(Message::Record(grant, item)) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => self.0.stats.record_dropped(1, "capacity"),
             Err(TrySendError::Closed(_)) => self.0.stats.record_dropped(1, "shutdown"),
         }
     }
 
-    /// Stop accepting work, flush open batches, and finish uploads within the existing
-    /// process drain deadline.
-    ///
-    /// # Panics
-    /// Panics if the worker handle lock was poisoned.
+    /// Open a pooled connection to Web so the first export skips connection setup.
+    /// Returns whether Web answered.
+    pub(crate) async fn open_connection(&self) -> bool {
+        self.0.uploader.open_connection().await
+    }
+
+    /// Stop accepting work, flush open batches, and finish uploads before `deadline`.
     pub async fn shutdown(&self, deadline: Instant) {
         let worker = self
             .0
             .worker
             .lock()
-            .expect("telemetry worker lock poisoned")
+            .unwrap_or_else(PoisonError::into_inner)
             .take();
         let Some(worker) = worker else {
             return;
@@ -284,7 +346,7 @@ impl Write for SizeCounter {
 
 pub(crate) fn debug_record(facts: &InferenceFacts) {
     tracing::debug!(
-        api_format = facts.api_format,
+        api_format = facts.api_format.as_str(),
         outcome = facts.outcome.as_str(),
         http_status = facts.http_status,
         duration_ms = u64::try_from(facts.duration_ms).unwrap_or(u64::MAX),

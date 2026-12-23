@@ -1,8 +1,21 @@
-import { CircleAlert, Loader2 } from "lucide-react";
+import { CircleAlert, Loader2 } from "@langfuse/icons";
 import { type ReactNode } from "react";
 
 import { cn } from "@/src/utils/tailwind";
 import type { InAppAgentActivityState } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
+
+const ACTIVITY_LABELS = {
+  approval: "Needs your approval",
+  running: "Working",
+  "failed-unread": "Failed",
+  "done-unread": "Finished",
+} as const satisfies Record<InAppAgentActivityState, string>;
+
+export function getConversationActivityLabel(
+  state: InAppAgentActivityState,
+): string {
+  return ACTIVITY_LABELS[state];
+}
 
 /**
  * Trailing state for one recent-conversation row. Exactly one can show, so the
@@ -13,26 +26,26 @@ export function ConversationActivityIndicator({
 }: {
   state: InAppAgentActivityState;
 }) {
+  const label = ACTIVITY_LABELS[state];
+
   if (state === "approval") {
     return (
-      <ConversationActivityIndicatorSlot label="Needs your approval">
-        <CircleAlert className="text-primary-accent icon-sm" />
+      <ConversationActivityIndicatorSlot label={label}>
+        <CircleAlert size="sm" __rawClassName="text-primary-accent " />
       </ConversationActivityIndicatorSlot>
     );
   }
 
   if (state === "running") {
     return (
-      <ConversationActivityIndicatorSlot label="Working">
-        <Loader2 className="text-muted-foreground icon-sm animate-spin" />
+      <ConversationActivityIndicatorSlot label={label}>
+        <Loader2 size="sm" color="muted" __rawClassName="animate-spin" />
       </ConversationActivityIndicatorSlot>
     );
   }
 
   return (
-    <ConversationActivityIndicatorSlot
-      label={state === "failed-unread" ? "Failed" : "Finished"}
-    >
+    <ConversationActivityIndicatorSlot label={label}>
       <span
         className={cn(
           "size-1.5 rounded-full",

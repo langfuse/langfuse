@@ -33,13 +33,13 @@
 
 import { useState, useMemo, useCallback } from "react";
 import { TRACE_VIEW_CONFIG } from "@/src/features/traces/constants/traceViewConfig";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useTraceAnalyticsDimensions } from "@/src/features/traces/hooks/useTraceAnalyticsDimensions";
-import { useTraceData } from "@/src/features/traces/contexts/TraceDataContext";
-import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesContext";
+import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
+import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 import { type JsonViewPreference } from "@/src/components/ui/jsonViewPreference";
-import { useJsonExpansion } from "@/src/features/traces/contexts/JsonExpansionContext";
-import { JSONTableView } from "@/src/features/traces/components/JSONTableView";
+import { useJsonExpansion } from "@/src/features/traces/contexts/JsonExpansionProvider";
+import { JSONTableView } from "@/src/features/traces/components/JSONTableView/JSONTableView";
 import { type FlatLogItem } from "./log-view-types";
 import { LogViewToolbar } from "./LogViewToolbar";
 import { LogViewExpandedContent } from "./LogViewExpandedContent";
@@ -95,7 +95,29 @@ export const TraceLogView = ({
   currentView = "pretty",
   target = "trace",
 }: TraceLogViewProps) => {
-  const { roots, observations } = useTraceData();
+  const {
+    roots: contextRoots,
+    observations: contextObservations,
+    scope,
+    truncatedAtObservations,
+  } = useTraceData();
+  const isSessionScope = scope.type === "session";
+  const roots = useMemo(
+    () =>
+      isSessionScope
+        ? contextRoots.filter((root) => root.traceId === traceId)
+        : contextRoots,
+    [contextRoots, isSessionScope, traceId],
+  );
+  const observations = useMemo(
+    () =>
+      isSessionScope
+        ? contextObservations.filter(
+            (observation) => observation.traceId === traceId,
+          )
+        : contextObservations,
+    [contextObservations, isSessionScope, traceId],
+  );
   const { logViewMode, logViewTreeStyle } = useViewPreferences();
   const { formattedExpansion, setFormattedFieldExpansion } = useJsonExpansion();
   const capture = usePostHogClientCapture();
@@ -294,15 +316,18 @@ export const TraceLogView = ({
   });
 
   // Copy handler
-  const { handleCopyJson: copyJson, isActionLoading: isCopyOrDownloadLoading } =
-    useLogViewDownload({
-      isCacheOnly: isCopyOrDownloadCacheOnly,
-      allObservationsData: allObservationsIO.data,
-      isLoadingAllData: allObservationsIO.isLoading,
-      failedObservationIds: allObservationsIO.failedObservationIds,
-      loadAllData: allObservationsIO.loadAllData,
-      buildDataFromCache: allObservationsIO.buildDataFromCache,
-    });
+  const {
+    handleCopyJson: copyJson,
+    isActionLoading: isCopyOrDownloadLoading,
+    copyStatus,
+  } = useLogViewDownload({
+    isCacheOnly: isCopyOrDownloadCacheOnly,
+    allObservationsData: allObservationsIO.data,
+    isLoadingAllData: allObservationsIO.isLoading,
+    failedObservationIds: allObservationsIO.failedObservationIds,
+    loadAllData: allObservationsIO.loadAllData,
+    buildDataFromCache: allObservationsIO.buildDataFromCache,
+  });
 
   const handleCopyJson = useCallback(() => {
     captureLogView("copy_json", { cacheOnly: isCopyOrDownloadCacheOnly });
@@ -323,6 +348,17 @@ export const TraceLogView = ({
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
+      {isSessionScope && !!truncatedAtObservations && (
+        <div
+          role="status"
+          className="text-muted-foreground bg-muted/40 shrink-0 border-b px-3 py-2 text-xs"
+        >
+          Logs may be incomplete. Only the first{" "}
+          {truncatedAtObservations.toLocaleString()} observations in this
+          session are loaded, ordered by start time. Find later observations in
+          the observations table.
+        </div>
+      )}
       {/* Toolbar with search and actions */}
       <LogViewToolbar
         searchQuery={searchQuery}
@@ -334,6 +370,7 @@ export const TraceLogView = ({
         onToggleExpandAll={handleToggleExpandAll}
         allRowsExpanded={allRowsExpanded}
         onCopyJson={handleCopyJson}
+        copyStatus={copyStatus.kind}
         isCopyOrDownloadLoading={isCopyOrDownloadLoading}
         isCopyOrDownloadCacheOnly={isCopyOrDownloadCacheOnly}
         currentView={currentView}
@@ -384,12 +421,10 @@ export const TraceLogView = ({
           items={flatItems}
           columns={columns}
           getItemKey={(item) => item.node.id}
-          expandable
           renderExpanded={renderExpanded}
           expandedKeys={expandedKeys}
           onExpandedKeysChange={handleExpandedKeysChange}
           virtualized={isVirtualized}
-          overscan={100}
           collapsedRowHeight={COLLAPSED_ROW_HEIGHT}
           expandedRowHeight={EXPANDED_ROW_HEIGHT}
           renderRowPrefix={renderRowPrefix}

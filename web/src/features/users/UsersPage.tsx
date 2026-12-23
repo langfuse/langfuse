@@ -1,51 +1,33 @@
-import { useRouter } from "next/router";
-import Page from "@/src/components/layouts/page";
-import { UsersOnboarding } from "@/src/components/onboarding/UsersOnboarding";
-import { useReadPath } from "@/src/features/events";
-import { api } from "@/src/utils/api";
+import Page from "@/src/components/layouts/Page";
+import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
+import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { TableReveal } from "@/src/features/onboarding/featureState/components/TableReveal/TableReveal";
+import { ConnectedFeatureEmptyState } from "@/src/features/onboarding/featureState/ConnectedFeatureEmptyState";
+import { FEATURE_ENTRIES } from "@/src/features/onboarding/featureState/constants/featureEntries";
+import { resolveFeatureState } from "@/src/features/onboarding/featureState/fns/resolveFeatureState";
+import { useFeatureFacts } from "@/src/features/onboarding/featureState/hooks/useFeatureFacts";
 import { UsersTable } from "@/src/features/users/UsersTable";
 
 export default function UsersPage() {
-  const router = useRouter();
-  const projectId = router.query.projectId as string;
+  const route = useReadyRouteParams(["projectId"]);
+  if (!route.ready) return <RouteParamsPendingFallback />;
+  return <UsersPageContent projectId={route.params.projectId} />;
+}
+
+function UsersPageContent({ projectId }: { projectId: string }) {
   const { isV4 } = useReadPath();
 
-  // Check if the user has any users
-  const { data: hasAnyUser, isLoading } = api.users.hasAny.useQuery(
-    { projectId },
-    {
-      enabled: !!projectId && !isV4,
-      trpc: {
-        context: {
-          skipBatch: true,
-        },
-      },
-      refetchInterval: 10_000,
-    },
-  );
-
-  const { data: hasAnyUserFromEvents, isLoading: isLoadingFromEvents } =
-    api.users.hasAnyFromEvents.useQuery(
-      { projectId },
-      {
-        enabled: !!projectId && isV4,
-        trpc: {
-          context: {
-            skipBatch: true,
-          },
-        },
-        refetchInterval: 10_000,
-      },
-    );
-
-  const hasUsers = isV4 ? hasAnyUserFromEvents : hasAnyUser;
-  const isLoadingUsers = isV4 ? isLoadingFromEvents : isLoading;
-  const showOnboarding = !isLoadingUsers && !hasUsers;
+  const { facts, retry } = useFeatureFacts("users", projectId);
+  const state = resolveFeatureState(FEATURE_ENTRIES.users, facts);
+  // The table loads while the checks answer, hidden; only an answer shows the empty state.
+  const isTableMounted = state.name === "loading" || state.name === "ready";
 
   return (
     <Page
       headerProps={{
         title: "Users",
+        divider: false,
         help: {
           description: (
             <>
@@ -66,13 +48,22 @@ export default function UsersPage() {
           href: "https://langfuse.com/docs/observability/features/users",
         },
       }}
-      scrollable={showOnboarding}
+      scrollable={!isTableMounted}
     >
-      {/* Show onboarding screen if user has no users */}
-      {showOnboarding ? (
-        <UsersOnboarding />
-      ) : (
-        <UsersTable isV4={isV4} showControlsInPageHeader />
+      {isTableMounted && (
+        <TableReveal key={projectId} isAnswered={state.name === "ready"}>
+          {(isShown) => (
+            <UsersTable isV4={isV4} showControlsInPageHeader={isShown} />
+          )}
+        </TableReveal>
+      )}
+      {!isTableMounted && (
+        <ConnectedFeatureEmptyState
+          feature="users"
+          projectId={projectId}
+          state={state}
+          onRetry={retry}
+        />
       )}
     </Page>
   );

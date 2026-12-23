@@ -19,8 +19,7 @@ describe("InAppAgentWidgetComposer", () => {
     render(
       <InAppAgentWidgetComposer
         onSubmitted={onSubmitted}
-        openAssistant={openAssistant}
-        submit={submit}
+        halo={{ status: "ready", openAssistant, submit }}
       />,
     );
 
@@ -28,7 +27,7 @@ describe("InAppAgentWidgetComposer", () => {
       target: { value: "  Show p95 latency by model  " },
     });
     fireEvent.click(
-      screen.getByRole("button", { name: "Add with Langfuse Assistant" }),
+      screen.getByRole("button", { name: "Add with Langfuse Halo" }),
     );
 
     await waitFor(() => {
@@ -45,8 +44,7 @@ describe("InAppAgentWidgetComposer", () => {
     render(
       <InAppAgentWidgetComposer
         onSubmitted={vi.fn()}
-        openAssistant={openAssistant}
-        submit={submit}
+        halo={{ status: "ready", openAssistant, submit }}
       />,
     );
 
@@ -55,7 +53,7 @@ describe("InAppAgentWidgetComposer", () => {
     });
 
     expect(
-      screen.getByRole("button", { name: "Add with Langfuse Assistant" }),
+      screen.getByRole("button", { name: "Add with Langfuse Halo" }),
     ).toBeDisabled();
   });
 
@@ -64,8 +62,7 @@ describe("InAppAgentWidgetComposer", () => {
     render(
       <InAppAgentWidgetComposer
         onSubmitted={onSubmitted}
-        openAssistant={openAssistant}
-        submit={submit}
+        halo={{ status: "ready", openAssistant, submit }}
       />,
     );
 
@@ -73,7 +70,7 @@ describe("InAppAgentWidgetComposer", () => {
       target: { value: "Show p95 latency" },
     });
     const submitButton = screen.getByRole("button", {
-      name: "Add with Langfuse Assistant",
+      name: "Add with Langfuse Halo",
     });
 
     expect(submitButton).toBeEnabled();
@@ -91,15 +88,14 @@ describe("InAppAgentWidgetComposer", () => {
     render(
       <InAppAgentWidgetComposer
         onSubmitted={onSubmitted}
-        openAssistant={openAssistant}
-        submit={submit}
+        halo={{ status: "ready", openAssistant, submit }}
       />,
     );
 
     const input = screen.getByLabelText("Describe the widget you want");
     fireEvent.change(input, { target: { value: "Show error rate" } });
     fireEvent.click(
-      screen.getByRole("button", { name: "Add with Langfuse Assistant" }),
+      screen.getByRole("button", { name: "Add with Langfuse Halo" }),
     );
 
     await waitFor(() => {
