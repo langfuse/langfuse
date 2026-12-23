@@ -137,6 +137,12 @@ describe("OAuth consent page", () => {
     expect(
       screen.getByText("ada@example.com").closest(".ph-no-capture"),
     ).not.toBeNull();
+    for (const element of [
+      screen.getByRole("button", { name: /^Authorize / }),
+      screen.getByRole("combobox", { name: "Organization" }),
+    ]) {
+      expect(element.closest(".ph-no-capture")).not.toBeNull();
+    }
   });
 
   it("starts at read access and sends exactly the scopes the user picks", async () => {
