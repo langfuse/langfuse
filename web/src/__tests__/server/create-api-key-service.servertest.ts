@@ -4,6 +4,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   ForbiddenError,
   InvalidRequestError,
+  LangfuseNotFoundError,
   type Role,
 } from "@langfuse/shared";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
@@ -28,7 +29,12 @@ describe("createApiKey", () => {
         role: "NONE",
         projects: [{ id: projectId, role }],
       });
-    const input = { scope: "PROJECT", projectId, role: "VIEWER" } as const;
+    const input = {
+      scope: "PROJECT",
+      orgId,
+      projectId,
+      role: "VIEWER",
+    } as const;
 
     await expect(
       createApiKey({ ctx: asProjectRole("MEMBER"), input }),
@@ -42,6 +48,31 @@ describe("createApiKey", () => {
       createdByUserId: user.id,
       roleAssignments: [{ systemRole: "VIEWER", orgId, projectId }],
     });
+  });
+
+  it("rejects a project key whose project is outside the claimed organization", async () => {
+    const [{ orgId, projectId }, { orgId: otherOrgId }] = await Promise.all([
+      createOrg(),
+      createOrg(),
+    ]);
+    const user = await createUser();
+    const ctx = memberContext(user.id, {
+      id: orgId,
+      role: "OWNER",
+      projects: [{ id: projectId, role: "OWNER" }],
+    });
+
+    await expect(
+      createApiKey({
+        ctx,
+        input: {
+          scope: "PROJECT",
+          orgId: otherOrgId,
+          projectId,
+          role: "VIEWER",
+        },
+      }),
+    ).rejects.toBeInstanceOf(LangfuseNotFoundError);
   });
 
   it("requires organization:CRUD_apiKeys for an organization key", async () => {
@@ -135,7 +166,7 @@ describe("createApiKey", () => {
       });
       const resource =
         scope === "PROJECT"
-          ? ({ scope, projectId } as const)
+          ? ({ scope, orgId, projectId } as const)
           : ({ scope, orgId, userId: user.id } as const);
 
       await expect(

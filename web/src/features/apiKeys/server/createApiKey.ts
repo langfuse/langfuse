@@ -7,7 +7,7 @@ import {
   LangfuseNotFoundError,
   StringNoHTML,
 } from "@langfuse/shared";
-import { type Prisma, type SystemRole } from "@langfuse/shared/src/db";
+import { type SystemRole } from "@langfuse/shared/src/db";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   ApiKeyId,
@@ -47,6 +47,7 @@ const organizationRole = z.enum(apiKeyRolesOfferedForScope("organization"));
 export const CreateApiKeySchema = z.discriminatedUnion("scope", [
   z.object({
     scope: z.literal("PROJECT"),
+    orgId: z.string(),
     projectId: z.string(),
     role: projectRole,
     ...settings,
@@ -75,10 +76,10 @@ export async function createApiKey({
   input: CreateApiKeyInput;
 }) {
   assertRoleOfferedForScope(input);
+  authorizeCreate(ctx, input);
   return withTransaction(ctx, async (txCtx, tx) => {
-    const orgId = await authorizeCreate(txCtx, tx, input);
     const created = await apiKeyRepository.createApiKey(tx, {
-      tenant: OrganizationId(orgId),
+      tenant: OrganizationId(input.orgId),
       scope: toScopeId(input),
       role: SystemRoleId(input.role),
       createdBy: toCreatorId(txCtx.principal),
@@ -93,7 +94,7 @@ export async function createApiKey({
         resourceId: created.id,
         action: "create",
         after: { role: input.role, expiresAt: input.expiresAt ?? null },
-        orgId,
+        orgId: input.orgId,
         projectId: projectIdOf(input),
       },
     });
@@ -125,28 +126,37 @@ function rolesForScope(scope: CreateApiKeyInput["scope"]): SystemRole[] {
   }
 }
 
-/** authorizeCreate throws a 401, 403, or 404 unless the caller may create the key, and returns the key's organization */
-async function authorizeCreate(
-  ctx: ServerContext,
-  tx: Prisma.TransactionClient,
-  input: CreateApiKeyInput,
-): Promise<string> {
+/** authorizeCreate throws a 401, 403, or 404 unless the caller may create the key */
+function authorizeCreate(ctx: ServerContext, input: CreateApiKeyInput) {
   switch (input.scope) {
     case "PROJECT":
-      assertAccess({ ctx, action: "apiKeys:CUD", projectId: input.projectId });
-      return findProjectOrgId(tx, input.projectId);
+      assertProjectInOrg(ctx.principal, input);
+      return assertAccess({
+        ctx,
+        action: "apiKeys:CUD",
+        projectId: input.projectId,
+      });
     case "ORGANIZATION":
       assertAccess({
         ctx,
         action: "organization:CRUD_apiKeys",
         orgId: input.orgId,
       });
-      assertAdminApiEntitlement(ctx.principal, input.orgId);
-      return input.orgId;
+      return assertAdminApiEntitlement(ctx.principal, input.orgId);
     case "USER":
-      assertOwnUserKey(ctx, input);
-      return input.orgId;
+      return assertOwnUserKey(ctx, input);
   }
+}
+
+/** assertProjectInOrg throws a 404 unless the project belongs to the claimed organization; admins reach every project */
+function assertProjectInOrg(
+  principal: Principal,
+  { orgId, projectId }: Extract<CreateApiKeyInput, { scope: "PROJECT" }>,
+) {
+  if (principal.kind === "admin") return;
+  const org = principal.organizations.find((org) => org.orgId === orgId);
+  if (org?.projectIds.includes(projectId)) return;
+  throw new LangfuseNotFoundError("Project not found");
 }
 
 /** assertAdminApiEntitlement throws a 403 unless the organization's plan includes organization-scoped keys */
@@ -179,19 +189,6 @@ function principalUserId(principal: Principal): string | undefined {
   return undefined;
 }
 
-/** findProjectOrgId loads the organization of a live project, throwing a 404 for a missing one */
-async function findProjectOrgId(
-  tx: Prisma.TransactionClient,
-  projectId: string,
-): Promise<string> {
-  const project = await tx.project.findFirst({
-    where: { id: projectId, deletedAt: null },
-    select: { orgId: true },
-  });
-  if (!project) throw new LangfuseNotFoundError("Project not found");
-  return project.orgId;
-}
-
 /** toScopeId maps the input's scope to the repository's scope id */
 function toScopeId(input: CreateApiKeyInput) {
   switch (input.scope) {
@@ -220,7 +217,7 @@ function projectIdOf(input: CreateApiKeyInput): string | undefined {
 
 /** CreateApiKeyInput names the resource a new api key belongs to and its settings, as tRPC and the public REST routes send them */
 export type CreateApiKeyInput = (
-  | { scope: "PROJECT"; projectId: string }
+  | { scope: "PROJECT"; orgId: string; projectId: string }
   | { scope: "ORGANIZATION"; orgId: string }
   | { scope: "USER"; orgId: string; userId: string }
 ) & {

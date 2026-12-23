@@ -54,6 +54,7 @@ export async function handleCreateApiKey(
   req: NextApiRequest,
   res: NextApiResponse,
   projectId: string,
+  orgId: string,
   ctx: ServerContext,
 ) {
   const validationResult = projectApiKeyCreationSchema.safeParse(req.body);
@@ -79,6 +80,7 @@ export async function handleCreateApiKey(
       ctx,
       input: {
         scope: "PROJECT",
+        orgId,
         projectId,
         role,
         name,
