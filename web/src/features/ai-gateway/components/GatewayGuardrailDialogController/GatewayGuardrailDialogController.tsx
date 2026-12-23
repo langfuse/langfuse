@@ -626,7 +626,7 @@ function CreateGuardrailFormSkeleton() {
   return (
     <div className="flex flex-col gap-4 p-5">
       <SkeletonText length={10} />
-      <div className="bg-skeleton h-8 w-full rounded-sm" />
+      <div className="bg-skeleton h-7 w-full rounded-sm" />
       <SkeletonText length={14} />
       <div className="bg-skeleton h-24 w-full rounded-sm" />
     </div>
