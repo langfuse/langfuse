@@ -815,7 +815,7 @@ function TopicsWorkspaceContent({
                           router
                             .push(
                               storedFacet
-                                ? topicFacetHref(projectId, storedFacet.id)
+                                ? `${topicFacetHref(projectId, storedFacet.id)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`
                                 : newFacetHref,
                             )
                             .catch(() => undefined);

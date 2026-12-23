@@ -30,16 +30,14 @@ export function TopicsFacetTabs({
         </Tabs.List>
       </Tabs>
       {onCustomize && selected && (
-        // Matches the 24px tabs; the shared Button has no size that small.
-        <span className="flex [&>button]:h-6">
-          <Button
-            text="Customize facets"
-            icon={Pencil}
-            variant="ghost"
-            size="sm"
-            onClick={onCustomize}
-          />
-        </span>
+        <Button
+          text="Customize facets"
+          icon={Pencil}
+          variant="ghost"
+          size="sm"
+          disabled={Boolean(inactiveReason)}
+          onClick={onCustomize}
+        />
       )}
     </div>
   );
@@ -51,6 +49,6 @@ type TopicsFacetTabsProps = {
   onSelectFacet: (facetId: string) => void;
   /** Opens the selected facet's page, where it is viewed, edited or duplicated. */
   onCustomize?: () => void;
-  /** Shows the tabs with none selected and none selectable, e.g. while a view shows every facet. */
+  /** Shows the tabs with none selected and none selectable, and Customize disabled, e.g. while a view shows every facet. */
   inactiveReason?: string;
 };
