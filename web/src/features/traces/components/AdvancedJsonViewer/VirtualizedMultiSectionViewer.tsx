@@ -15,6 +15,7 @@ import type {
   StringWrapMode,
   JsonSection,
   SectionContext,
+  SearchMatch,
 } from "./types";
 import { MultiSectionJsonViewerHeader } from "./components/MultiSectionJsonViewerHeader";
 import type { TreeState } from "./utils/treeStructure";
@@ -26,9 +27,8 @@ import {
 } from "./utils/treeNavigation";
 import { JsonRowFixed } from "./components/JsonRowFixed";
 import { JsonRowScrollable } from "./components/JsonRowScrollable";
-import { useJsonSearch } from "./hooks/useJsonSearch";
+import { EMPTY_SEARCH_MATCHES, useJsonSearch } from "./hooks/useJsonSearch";
 import { useJsonViewerLayout } from "./hooks/useJsonViewerLayout";
-import { searchInTree } from "./utils/searchJson";
 import { useMonospaceCharWidth } from "./hooks/useMonospaceCharWidth";
 import {
   getCommentRangesForRow,
@@ -50,7 +50,7 @@ export interface VirtualizedMultiSectionViewerProps {
   defaultRenderHeader?: (
     context: SectionContext & { title: string },
   ) => React.ReactNode;
-  searchQuery?: string;
+  searchMatches?: SearchMatch[];
   currentMatchIndex?: number;
   matchCounts?: Map<string, number>;
   showLineNumbers?: boolean;
@@ -73,7 +73,7 @@ const VirtualizedMultiSectionViewerInner = forwardRef<
     expansionVersion,
     theme,
     defaultRenderHeader,
-    searchQuery,
+    searchMatches = EMPTY_SEARCH_MATCHES,
     currentMatchIndex = 0,
     matchCounts,
     showLineNumbers = true,
@@ -168,12 +168,6 @@ const VirtualizedMultiSectionViewerInner = forwardRef<
     if (!containerWidth) return totalContentWidth;
     return Math.max(totalContentWidth, containerWidth);
   }, [totalContentWidth, containerWidth]);
-
-  // Search matches
-  const searchMatches = useMemo(() => {
-    if (!searchQuery || !tree) return [];
-    return searchInTree(tree, searchQuery);
-  }, [tree, searchQuery]);
 
   const { matchMap, currentMatch, currentMatchIndexInRow } = useJsonSearch(
     searchMatches,
