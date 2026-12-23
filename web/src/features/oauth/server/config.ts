@@ -10,6 +10,10 @@ export const REFRESH_TOKEN_PREFIX = "lf_ort_";
 
 export const OAUTH_MOUNT_PATH = "/api/oauth";
 
+/** The paths of the protected resources below the issuer. */
+export const MCP_RESOURCE_PATH = "/api/public/mcp";
+export const GATEWAY_RESOURCE_PATH = "/ai-gateway";
+
 /** OAUTH_GRANT_KEY_PREFIX names a grant where an API key id is expected, as in rate limits and the gateway's resolve context. */
 export const OAUTH_GRANT_KEY_PREFIX = "oauth-grant:";
 
@@ -42,12 +46,12 @@ export function getIssuer(): string {
 
 /** getMcpResource is the audience of tokens for the MCP server. */
 export function getMcpResource(): string {
-  return `${getIssuer()}/api/public/mcp`;
+  return `${getIssuer()}${MCP_RESOURCE_PATH}`;
 }
 
 /** getGatewayResource is the audience of tokens for the AI gateway, wherever it is deployed. */
 export function getGatewayResource(): string {
-  return `${getIssuer()}/ai-gateway`;
+  return `${getIssuer()}${GATEWAY_RESOURCE_PATH}`;
 }
 
 /**
@@ -56,7 +60,7 @@ export function getGatewayResource(): string {
  * Without one it is also the RFC's default location.
  */
 export function getMcpResourceMetadataUrl(): string {
-  return `${getIssuer()}/.well-known/oauth-protected-resource/api/public/mcp`;
+  return `${getIssuer()}/.well-known/oauth-protected-resource${MCP_RESOURCE_PATH}`;
 }
 
 export function withBasePath(path: string): string {
@@ -64,9 +68,11 @@ export function withBasePath(path: string): string {
 }
 
 export function interactionPath(uid: string): string {
-  return withBasePath(`${OAUTH_MOUNT_PATH}/interaction/${uid}`);
+  return withBasePath(
+    `${OAUTH_MOUNT_PATH}/interaction/${encodeURIComponent(uid)}`,
+  );
 }
 
 export function consentPagePath(uid: string): string {
-  return withBasePath(`/oauth/consent/${uid}`);
+  return withBasePath(`/oauth/consent/${encodeURIComponent(uid)}`);
 }

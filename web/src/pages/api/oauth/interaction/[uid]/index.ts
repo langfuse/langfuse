@@ -3,6 +3,4 @@ import { interactionRedirectRoute } from "@/src/features/oauth/server/interactio
 
 // The provider's interaction cookie is scoped to this path, so the consent
 // page's requests go to endpoints below it.
-export default interactionRedirectRoute(({ req, res, uid, userId }) =>
-  resumeInteraction({ req, res }, uid, userId),
-);
+export default interactionRedirectRoute(resumeInteraction);

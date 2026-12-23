@@ -1,8 +1,8 @@
-import { type NextApiRequest, type NextApiResponse } from "next";
+import { type IncomingHttpHeaders, type IncomingMessage } from "http";
 
+import { oauthApiRoute } from "@/src/features/oauth/server/apiRoute";
 import {
   getIssuer,
-  isOAuthServerEnabled,
   OAUTH_MOUNT_PATH,
   withBasePath,
 } from "@/src/features/oauth/server/config";
@@ -11,36 +11,36 @@ import { getOAuthCallback } from "@/src/features/oauth/server/provider";
 // oidc-provider reads request bodies itself.
 export const config = { api: { bodyParser: false, externalResolver: true } };
 
-/**
- * Serves the OAuth 2.1 authorization server under /api/oauth. The provider
- * sees the path below the mount, and derives the mount from `originalUrl`, so
- * the URLs it builds keep the /api/oauth prefix. The server metadata reaches
- * this route through a rewrite of /.well-known/oauth-authorization-server.
- */
-export default async function handler(
-  req: NextApiRequest,
-  res: NextApiResponse,
-) {
-  if (!isOAuthServerEnabled()) {
-    res.status(404).json({ error: "not_found" });
-    return;
-  }
-  const segments = req.query.oidc;
-  const path = `/${(Array.isArray(segments) ? segments : [segments]).join("/")}`;
-  const search = new URL(req.url ?? "/", "http://localhost").searchParams;
-  search.delete("oidc");
-  const query = search.size > 0 ? `?${search.toString()}` : "";
-
-  const request = req as NextApiRequest & { originalUrl?: string };
-  request.originalUrl = withBasePath(`${OAUTH_MOUNT_PATH}${path}${query}`);
-  request.url = `${path}${query}`;
-  // The URLs the provider builds and its cookies' Secure flag follow the
-  // issuer, never a Host or X-Forwarded-* header a caller sent.
+/** pinToIssuer makes the URLs the provider builds, and its cookies' Secure flag, follow the issuer, never a Host or X-Forwarded-* header a caller sent. */
+function pinToIssuer(headers: IncomingHttpHeaders): void {
   const issuer = new URL(getIssuer());
-  request.headers.host = issuer.host;
-  request.headers["x-forwarded-proto"] = issuer.protocol.slice(0, -1);
-  delete request.headers["x-forwarded-host"];
-  await (
-    await getOAuthCallback()
-  )(request, res);
+  headers.host = issuer.host;
+  headers["x-forwarded-proto"] = issuer.protocol.slice(0, -1);
+  delete headers["x-forwarded-host"];
 }
+
+/**
+ * mountAtOAuthPath has the provider see the request below /api/oauth, as
+ * Express mounting does: oidc-provider builds its URLs below the part of
+ * `originalUrl` before `url`. Next.js leaves the base path out of `url`, and
+ * keeps the requested URL for the well-known rewrites, which the provider
+ * serves as they are.
+ */
+function mountAtOAuthPath(
+  req: IncomingMessage & { originalUrl?: string },
+): void {
+  const url = req.url ?? "/";
+  const path = url.startsWith(`${OAUTH_MOUNT_PATH}/`)
+    ? url.slice(OAUTH_MOUNT_PATH.length)
+    : url;
+  req.originalUrl = withBasePath(`${OAUTH_MOUNT_PATH}${path}`);
+  req.url = path;
+}
+
+/** Serves the OAuth 2.1 authorization server under /api/oauth, and its metadata at the well-known URLs that rewrite here. */
+export default oauthApiRoute(async (req, res) => {
+  pinToIssuer(req.headers);
+  mountAtOAuthPath(req);
+  const callback = await getOAuthCallback();
+  await callback(req, res);
+});
