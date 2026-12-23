@@ -25,15 +25,15 @@ use crate::{
     test_support::{FakeServer, ingestion_token, upload_json},
 };
 
-struct TestGateway {
-    url: String,
-    telemetry: Option<Telemetry>,
+pub(super) struct TestGateway {
+    pub(super) url: String,
+    pub(super) telemetry: Option<Telemetry>,
     shutdown: Option<oneshot::Sender<()>>,
     task: JoinHandle<std::io::Result<()>>,
 }
 
 impl TestGateway {
-    async fn start(control_plane_url: &str) -> Self {
+    pub(super) async fn start(control_plane_url: &str) -> Self {
         Self::start_with_redis(control_plane_url, None).await
     }
 
@@ -104,12 +104,12 @@ fn post_json(client: &reqwest::Client, url: &str, body: &Value) -> reqwest::Requ
         .body(body.to_string())
 }
 
-async fn read_json(response: reqwest::Response) -> Value {
+pub(super) async fn read_json(response: reqwest::Response) -> Value {
     let bytes = response.bytes().await.unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
 
-fn mcp_resolve_payload(
+pub(super) fn mcp_resolve_payload(
     upstream_url: &str,
     disabled_capabilities: &[&str],
     ingestion_mode: &str,
@@ -310,7 +310,7 @@ async fn send_mcp_2026(client: &reqwest::Client, endpoint: &str, payload: &Value
     read_json(res).await
 }
 
-fn span_string_attr<'a>(span: &'a Value, key: &str) -> Option<&'a str> {
+pub(super) fn span_string_attr<'a>(span: &'a Value, key: &str) -> Option<&'a str> {
     span["attributes"]
         .as_array()?
         .iter()
@@ -2823,7 +2823,7 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
     assert!(seen_calls.lock().unwrap().is_empty());
 }
 
-fn json_ok(body: &Value) -> Response<Body> {
+pub(super) fn json_ok(body: &Value) -> Response<Body> {
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/json")
@@ -2970,7 +2970,7 @@ async fn start_virtual_support_stack() -> VirtualTestStack {
                     "disabled_capabilities": [], "tools": ["search_issues"],
                 },
             ]);
-            let excludes = if key == "lg_deny_sentry" { json!(["support-tools:sentry__*"]) } else { json!([]) };
+            let excludes = if key == "lg_deny_sentry" { json!(["sentry:*"]) } else { json!([]) };
             json_ok(&virtual_resolve_payload(
                 "support-tools",
                 &json!("Use these read-only tools to triage tickets."),
@@ -3037,6 +3037,8 @@ async fn virtual_mcp_server_discovers_lists_routes_and_enforces_allowlist_and_au
     assert_virtual_tool_list(&list, &["linear__list_issues", "sentry__search_issues"]);
     let filtered = list_tools("lg_deny_sentry", 3).await;
     assert_virtual_tool_list(&filtered, &["linear__list_issues"]);
+    let blocked = send("lg_deny_sentry", MODERN, json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "sentry__search_issues", "arguments": {}}}).to_string()).await;
+    assert_eq!(blocked["error"]["data"]["code"], "mcp_tool_not_allowed");
 
     // 3. tools/call rewrites name, preserves big ints, sets unprefixed Mcp-Name, and rejects unpicked tools.
     let call = send("lg_ready", "2026-07-28", r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"linear__list_issues","arguments":{"amount":20000000000000000000001}}}"#.to_owned()).await;

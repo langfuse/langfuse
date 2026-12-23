@@ -131,6 +131,10 @@ vi.mock("@/src/components/ErrorPage", () => ({
 vi.mock("@/src/features/topics/topicsAccess", () => ({
   useCanViewTopics: () => state.canViewTopics,
 }));
+vi.mock(
+  "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled",
+  () => ({ useInternalFeaturesEnabled: () => false }),
+);
 vi.mock("./ConfigureTopicsDialogController", () => ({
   ConfigureTopicsDialogController: ({
     children,
@@ -741,6 +745,18 @@ it.each([
     expect(deleteItem.getAttribute("aria-disabled") === "true").toBe(!canWrite);
   },
 );
+
+it("allows first setup with organization models even when project connections are unavailable", () => {
+  state.hasStoredSummaries = false;
+  state.settings = {
+    ...state.settings,
+    enabled: null,
+    managedByOrganization: true,
+  };
+  state.configurationFailure = "connections";
+  renderTopicsPage();
+  expect(screen.getByRole("button", { name: "Set up topics" })).toBeEnabled();
+});
 
 it("shows the setup landing until the project's first stored summary exists", () => {
   state.hasStoredSummaries = false;

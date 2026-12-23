@@ -21,9 +21,11 @@ import {
   ensureDefaultTopicFacets,
   getTopicRule,
   listTopicRules,
+  validateTopicRuleSampling,
   writeTopicRule,
   type TopicRuleInput,
 } from "./postgres";
+import { getProjectTopicsPolicy } from "./organization-settings";
 import {
   invalidateTopicsProcessingActive,
   topicRuleWhere,
@@ -177,6 +179,12 @@ export async function setTopicsAutomaticProcessing(
   const rule = ruleId ? rules.find((item) => item.id === ruleId) : undefined;
   if (ruleId && !rule)
     throw new LangfuseNotFoundError("Topic rule not found in this project.");
+  if (rule && sampling !== undefined)
+    validateTopicRuleSampling(
+      await getProjectTopicsPolicy(projectId),
+      sampling,
+      rule.sampling,
+    );
   if (enabled) await checkStoredTopicsModels(config);
 
   await prisma.$transaction(async (tx) => {

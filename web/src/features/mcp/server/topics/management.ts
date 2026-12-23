@@ -7,12 +7,14 @@ import {
   TOPICS_PREVIEW_MAX_DAYS,
   TOPICS_PREVIEW_MAX_EXAMPLES,
 } from "@langfuse/shared/topics";
+import type { ServerContext as McpRequestContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { recordMcpAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
 import { requireHaloUser } from "@/src/features/mcp/core/define-halo-only-tool";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
 import { McpAdvancedFilterBaseSchema } from "@/src/features/mcp/core/filter-schema";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
+import { createTaskResult } from "@/src/features/mcp/core/tasks";
 import type { AuthorizedServerContext } from "@/src/features/mcp/types";
 import { StructuredPublicApiError } from "@/src/features/public-api/types/structuredPublicApiError";
 import {
@@ -32,6 +34,7 @@ import {
 } from "@/src/features/public-api/types/unstable-topics";
 import * as management from "@/src/features/topics/server/management";
 import { TOPICS_SNAPSHOT_MAX_DAYS } from "@/src/features/topics/topicInputSchemas";
+import { topicSnapshotTaskKind } from "./snapshotTasks";
 import { runFacetTest, testFacetBase, testFacetInput } from "./testTopicFacet";
 
 const read = {
@@ -63,7 +66,11 @@ function topicTool<const Name extends string, Input>(options: {
   access: typeof read | typeof write | typeof preview | typeof test;
   inputSchema: z.ZodType<Input>;
   baseSchema?: z.ZodType;
-  run: (context: TopicContext, input: Input) => Promise<unknown>;
+  run: (
+    context: TopicContext,
+    input: Input,
+    request?: McpRequestContext,
+  ) => Promise<unknown>;
 }) {
   const { name, description, access, inputSchema, run } = options;
   const [definition, handler] = defineTool({
@@ -72,7 +79,7 @@ function topicTool<const Name extends string, Input>(options: {
     ...access,
     inputSchema,
     baseSchema: options.baseSchema ?? inputSchema,
-    handler: async (input, context) => {
+    handler: async (input, context, request) => {
       try {
         return await runMcpTool({
           spanName: `mcp.topics.${name}`,
@@ -87,7 +94,7 @@ function topicTool<const Name extends string, Input>(options: {
                     ...access.additionalActions,
                   ])
                 : undefined;
-            return run({ ...context, haloUserId }, input);
+            return run({ ...context, haloUserId }, input, request);
           },
         });
       } catch (error) {
@@ -231,12 +238,23 @@ export const topicManagementTools = [
   topicTool({
     name: "createTopicSnapshot",
     description:
-      "Create a one-off Topics snapshot that groups historical traces in a window by pinned facetId/version pairs. Reuses existing summaries unless summarize requests up to 1,000 new traces. Summarizing and clustering may incur charges. Reuse requestId only for identical retries.",
+      "Create a one-off Topics snapshot that groups historical traces in a window by pinned facetId/version pairs. Reuses existing summaries unless summarize requests up to 1,000 new traces. Summarizing and clustering may incur charges. Reuse requestId only for identical retries. Clients with the MCP tasks extension get a task that follows the snapshot until it is ready; others get the map, to poll with getTopicMap.",
     access: write,
     baseSchema: createSnapshot.extend({ filter, window }),
     inputSchema: createSnapshot,
-    run: (context, input) =>
-      management.createTopicMap(actor(context), { ...input, kind: "snapshot" }),
+    run: async (context, input, request) => {
+      const map = await management.createTopicMap(actor(context), {
+        ...input,
+        kind: "snapshot",
+      });
+      const task = await createTaskResult({
+        context,
+        request,
+        kind: topicSnapshotTaskKind,
+        ref: map.id,
+      });
+      return task ?? map;
+    },
   }),
   topicTool({
     name: "updateTopicMap",

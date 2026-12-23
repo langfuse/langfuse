@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { type ComponentProps } from "react";
+import { type FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import Header from "@/src/components/layouts/header";
 import { Button } from "@/src/components/ui/button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
@@ -36,10 +37,12 @@ import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
 import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
+import { OrganizationTopicsSettings } from "@/src/features/organizations/components/OrganizationTopicsSettings";
 
 type OrganizationSettingsPage = {
   title: string;
   slug: string;
+  releaseStatus?: ComponentProps<typeof FeatureReleaseStatus>["status"];
   section?: string;
   show?: boolean | (() => boolean);
   cmdKKeywords?: string[];
@@ -291,6 +294,15 @@ const getOrganizationSettingsPages = ({
     cmdKKeywords: ["models", "pricing", "prices", "tokenizer"],
     content: <OrganizationModelsSettings organizationId={organization.id} />,
     show: showOrganizationModels,
+  },
+  {
+    title: "Topics",
+    slug: "topics",
+    releaseStatus: "beta",
+    section: "Organization",
+    cmdKKeywords: ["models", "embeddings", "sampling", "filters"],
+    content: <OrganizationTopicsSettings orgId={organization.id} />,
+    show: showOrganizationLlmConnections,
   },
   {
     title: "Members",

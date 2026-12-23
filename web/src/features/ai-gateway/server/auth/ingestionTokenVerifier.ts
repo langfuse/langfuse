@@ -1,3 +1,4 @@
+import { type NextApiRequest } from "next";
 import { env } from "@/src/env.mjs";
 import {
   getOrganizationPlanServerSide,
@@ -20,6 +21,7 @@ import { verifyGatewayRequestSignature } from "./gatewayRequestSignatureVerifier
 
 /** Outlives the gateway's default ten-minute execution ceiling plus upload batching. */
 export const GATEWAY_INGESTION_TOKEN_TTL_SECONDS = 15 * 60;
+const GATEWAY_INGESTION_PATH = "/api/public/otel/v1/traces";
 
 const GatewayIngestionClaimsSchema = z.strictObject({
   version: z.literal(1),
@@ -109,11 +111,10 @@ function createGatewayIngestionTokenVerifier() {
 }
 
 export async function verifyGatewayIngestionAuthorization(
-  authorization: string | undefined,
-  gatewayAuthorization: string | string[] | undefined,
+  req: Pick<NextApiRequest, "headers" | "method" | "url">,
   database: PrismaClient = prisma,
 ): Promise<GatewayProjectAuth | null> {
-  const [scheme, token, ...additionalParts] = (authorization ?? "")
+  const [scheme, token, ...additionalParts] = (req.headers.authorization ?? "")
     .trim()
     .split(/\s+/);
   if (scheme !== "Bearer" || !token || additionalParts.length > 0) return null;
@@ -132,11 +133,13 @@ export async function verifyGatewayIngestionAuthorization(
       : []),
   ];
   if (
-    Array.isArray(gatewayAuthorization) ||
     !verifyGatewayRequestSignature(
       {
         credential: token,
-        gatewayAuthorization,
+        gatewayAuthorization: req.headers["langfuse-gateway-authorization"],
+        method: req.method ?? "",
+        routePath: GATEWAY_INGESTION_PATH,
+        requestUrl: req.url,
       },
       serviceKeys,
     )

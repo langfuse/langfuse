@@ -9,6 +9,7 @@ import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavi
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { ScatterTopicsView } from "./scatter/ScatterTopicsView";
 import { TopicTreemapView } from "./TopicTreemapView";
+import { TopicSankeyView } from "./sankey/TopicSankeyView";
 import {
   type MobileTopicsVisualization,
   type TopicsResultsView,
@@ -46,6 +47,7 @@ export function CurrentTopics({
   traceFilters,
   showUnassigned,
   groupControls,
+  hiddenGroupIdsOf,
   mapActions,
 }: CurrentTopicsProps) {
   const selectedFacet = result.data?.facets.find(
@@ -102,6 +104,7 @@ export function CurrentTopics({
           traceFilters={traceFilters}
           showUnassigned={showUnassigned}
           groupControls={groupControls}
+          hiddenGroupIdsOf={hiddenGroupIdsOf}
           mapActions={mapActions}
         />
       )}
@@ -119,6 +122,7 @@ function CurrentFacet({
   traceFilters,
   showUnassigned,
   groupControls,
+  hiddenGroupIdsOf,
   mapActions,
 }: CurrentFacetProps) {
   const isHandheld = useIsHandheld();
@@ -203,6 +207,24 @@ function CurrentFacet({
           tracePanelRef={tracePanelRef}
           useTraces={useFacetTopicTraces}
           onOpenTrace={peekNavigation.openPeek}
+        />
+      );
+    if (view === "sankey")
+      return (
+        <TopicSankeyView
+          // Picked columns belong to one map.
+          key={scope.analysisId ?? scope.ruleId}
+          projectId={projectId}
+          scope={scope}
+          facets={allFacets
+            .filter((each) => each.map)
+            .map((each) => ({
+              facetId: each.facetId,
+              name: each.name,
+              hasGroups: (each.groups?.length ?? 0) > 0,
+              hiddenGroupIds: hiddenGroupIdsOf(each),
+            }))}
+          showUnassigned={showUnassigned}
         />
       );
     return (
@@ -347,6 +369,8 @@ type CurrentTopicsProps = {
   showUnassigned: boolean;
   /** The user's view of the selected facet's groups. */
   groupControls?: TopicGroupControls;
+  /** Groups of a facet the user's view hides. */
+  hiddenGroupIdsOf: (facet: Facet) => string[];
   /** Offered on phones under an empty topic list. */
   mapActions: TopicsActions;
 };
@@ -361,6 +385,8 @@ type CurrentFacetProps = {
   traceFilters: TopicTraceFilters;
   showUnassigned: boolean;
   groupControls?: TopicGroupControls;
+  /** Groups of a facet the user's view hides. */
+  hiddenGroupIdsOf: (facet: Facet) => string[];
   /** Offered on phones under an empty topic list. */
   mapActions: TopicsActions;
 };

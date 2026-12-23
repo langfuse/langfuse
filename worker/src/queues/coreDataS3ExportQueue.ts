@@ -1494,6 +1494,7 @@ export const coreDataTableExports: Array<
       /** Omits the LLM connection ids and the block message, and allowlists the model names. */
       fetchPage: ({ lastRow, take }: TablePageArgs<{ id: string }>) =>
         prisma.topicConfig.findMany({
+          where: { projectId: { not: null } },
           take,
           ...(lastRow ? { cursor: { id: lastRow.id }, skip: 1 } : {}),
           orderBy: { id: "asc" },

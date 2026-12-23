@@ -8,7 +8,9 @@ import {
   ObservationMcpFilterBaseSchema,
   OptionalStartTimeRangeShape,
 } from "../../observations/filter-schema";
+import { createTaskResult } from "../../../core/tasks";
 import { createMcpBatchEvaluationService } from "../batch-evaluation-service";
+import { batchEvaluationTaskKind } from "../batchEvaluationTasks";
 
 const { evaluatorIds, sampling, rowLimit } =
   CreateObservationBatchEvaluationActionSchema.shape;
@@ -53,21 +55,23 @@ export const [runBatchEvaluationTool, handleRunBatchEvaluation] = defineTool({
   description: [
     "Run one or more saved evaluators over the existing observations that match a filter in the current Langfuse project, like Run Evaluation in the observations table.",
     "Preview the selection with listObservations using the same filter and time range before running. Observations older than the plan's data-access window are never evaluated.",
-    "The run is queued and processed asynchronously; this returns the batch action id. Results are written as scores on the evaluated observations, and each score and evaluator trace carries the batch action id as batch_action_id metadata.",
+    "The run is queued and processed asynchronously. Clients with the MCP tasks extension get a task that completes once an evaluator job is scheduled for every observation; others get the batch action id. Each job writes its scores on its observation when it finishes, after the task completes, and each score and evaluator trace carries the batch action id as batch_action_id metadata.",
     "This executes every selected evaluator on every selected observation and may incur model or code execution cost.",
   ].join(" "),
   action: "evaluationRule:CUD",
   baseSchema: RunBatchEvaluationBaseSchema,
   inputSchema: RunBatchEvaluationInputSchema,
-  handler: (input, context) =>
+  handler: (input, context, request) =>
     runMcpTool({
       spanName: "mcp.evaluators.run_batch",
       context,
       attributes: {
         "mcp.evaluator_count": input.evaluatorIds.length,
       },
-      fn: () =>
-        createMcpBatchEvaluationService(context).create(
+      fn: async () => {
+        const batchAction = await createMcpBatchEvaluationService(
+          context,
+        ).create(
           {
             projectId: context.projectId,
             query: { filter: input.filter, orderBy: null },
@@ -78,6 +82,14 @@ export const [runBatchEvaluationTool, handleRunBatchEvaluation] = defineTool({
             rowLimit: input.rowLimit,
           },
           { userId: context.userId ?? context.apiKeyId, plan: context.plan },
-        ),
+        );
+        const task = await createTaskResult({
+          context,
+          request,
+          kind: batchEvaluationTaskKind,
+          ref: batchAction.id,
+        });
+        return task ?? batchAction;
+      },
     }),
 });

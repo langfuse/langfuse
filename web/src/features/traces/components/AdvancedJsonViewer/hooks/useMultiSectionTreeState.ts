@@ -9,14 +9,12 @@ import {
   exportExpansionState,
   applyExpansionState,
 } from "../utils/treeExpansion";
-import { searchInTree } from "../utils/searchJson";
 import { useMonospaceCharWidth } from "./useMonospaceCharWidth";
 import type { ExpansionState } from "../types";
 
 export interface UseMultiSectionTreeStateProps {
   /** Data configurations (no presentation logic) */
   sectionConfigs: SectionConfig[];
-  searchQuery?: string;
   /** Indent size in pixels (default: 12) */
   indentSizePx?: number;
   /** External expansion state (full paths like "input.messages.0") */
@@ -36,11 +34,9 @@ export interface UseMultiSectionTreeStateProps {
  * - Tracks expansion version for re-renders
  * - Handles node toggle (JSON nodes)
  * - Handles section toggle (section headers)
- * - Auto-expands sections with search matches
  */
 export function useMultiSectionTreeState({
   sectionConfigs,
-  searchQuery,
   indentSizePx = 12,
   externalExpansionState,
   onExpansionChange,
@@ -81,34 +77,56 @@ export function useMultiSectionTreeState({
   // - Must apply saved state in both cases
   const prevExternalStateRef = useRef<ExpansionState | null>(null);
   const prevTreeRef = useRef<typeof tree | null>(null);
+  // Set when this viewer publishes expansion. The parent echoes that state
+  // back as a new object; re-applying it walks every node again.
+  const suppressExternalApplyRef = useRef(false);
   useEffect(() => {
     const stateChanged =
       prevExternalStateRef.current !== externalExpansionState;
     const treeChanged = prevTreeRef.current !== tree;
 
-    if (externalExpansionState && (stateChanged || treeChanged)) {
+    if (treeChanged) {
+      suppressExternalApplyRef.current = false;
+    }
+
+    if (!externalExpansionState || (!stateChanged && !treeChanged)) {
+      return;
+    }
+
+    if (!treeChanged && suppressExternalApplyRef.current) {
+      suppressExternalApplyRef.current = false;
       prevExternalStateRef.current = externalExpansionState;
       prevTreeRef.current = tree;
-      applyExpansionState(tree, externalExpansionState);
-      updateSpacerHeights(tree, 14);
-      setExpansionVersion((v) => v + 1);
+      return;
     }
+
+    prevExternalStateRef.current = externalExpansionState;
+    prevTreeRef.current = tree;
+    applyExpansionState(tree, externalExpansionState);
+    updateSpacerHeights(tree, 14);
+    setExpansionVersion((v) => v + 1);
   }, [externalExpansionState, tree]);
+
+  const commitExpansion = useCallback(() => {
+    updateSpacerHeights(tree, 14);
+    setExpansionVersion((v) => v + 1);
+  }, [tree]);
+
+  const publishExpansion = useCallback(() => {
+    if (!onExpansionChange) return;
+    const newState = exportExpansionState(tree);
+    suppressExternalApplyRef.current = true;
+    onExpansionChange(newState);
+  }, [tree, onExpansionChange]);
 
   // Toggle expansion of any node (JSON nodes within sections)
   const handleToggleExpansion = useCallback(
     (nodeId: string) => {
       toggleNodeExpansion(tree, nodeId);
-      updateSpacerHeights(tree, 14); // Update spacer heights after toggle
-      setExpansionVersion((v) => v + 1);
-
-      // Export expansion state for persistence
-      if (onExpansionChange) {
-        const newState = exportExpansionState(tree);
-        onExpansionChange(newState);
-      }
+      commitExpansion();
+      publishExpansion();
     },
-    [tree, onExpansionChange],
+    [tree, commitExpansion, publishExpansion],
   );
 
   // Toggle section expansion (section headers)
@@ -116,52 +134,17 @@ export function useMultiSectionTreeState({
     (sectionKey: string) => {
       const headerNodeId = `${sectionKey}__header`;
       toggleNodeExpansion(tree, headerNodeId);
-      updateSpacerHeights(tree, 14); // Update spacer heights after toggle
-      setExpansionVersion((v) => v + 1);
-
-      // Export expansion state for persistence
-      if (onExpansionChange) {
-        const newState = exportExpansionState(tree);
-        onExpansionChange(newState);
-      }
+      commitExpansion();
+      publishExpansion();
     },
-    [tree, onExpansionChange],
+    [tree, commitExpansion, publishExpansion],
   );
-
-  // Auto-expand sections with search matches
-  useEffect(() => {
-    if (!searchQuery || searchQuery.trim() === "") return;
-
-    const matches = searchInTree(tree, searchQuery);
-    const sectionsWithMatches = new Set<string>();
-
-    matches.forEach((match) => {
-      const node = tree.nodeMap.get(match.rowId);
-      if (node?.sectionKey) {
-        sectionsWithMatches.add(node.sectionKey);
-      }
-    });
-
-    // Expand sections that have matches but are collapsed
-    let needsUpdate = false;
-    sectionsWithMatches.forEach((sectionKey) => {
-      const headerNode = tree.nodeMap.get(`${sectionKey}__header`);
-      if (headerNode && !headerNode.isExpanded) {
-        toggleNodeExpansion(tree, headerNode.id);
-        needsUpdate = true;
-      }
-    });
-
-    if (needsUpdate) {
-      updateSpacerHeights(tree, 14); // Update spacer heights after auto-expand
-      setExpansionVersion((v) => v + 1);
-    }
-  }, [tree, searchQuery]);
 
   return {
     tree,
     expansionVersion,
     handleToggleExpansion,
     handleToggleSectionExpansion,
+    commitExpansion,
   };
 }

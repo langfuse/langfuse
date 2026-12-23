@@ -172,6 +172,7 @@ model Organization {
   gatewayMcpServers                GatewayMcpServer[]
   gatewayMcpUserCredentials        GatewayMcpUserCredential[]
   organizationLlmApiKeys           LlmApiKeys[]             @relation("OrganizationLlmApiKeys")
+  topicConfig                      TopicConfig?
   models                           Model[]
   roleAssignments                  RoleAssignment[]         @relation("RoleAssignmentTenant")
   groups                           Group[]
@@ -564,6 +565,14 @@ enum GatewayGuardrailScope {
   ENTIRE_INPUT_AND_OUTPUT
 }
 
+enum GatewayGuardrailTarget {
+  LAST_TURN
+  ENTIRE_INPUT
+  OUTPUT
+  TOOL_CALL_ARGUMENTS
+  TOOL_CALL_RESULTS
+}
+
 enum GatewayGuardrailAssignmentScope {
   ORGANIZATION
   API_KEY
@@ -580,7 +589,9 @@ model GatewayGuardrail {
   name                String
   type                GatewayGuardrailType         @default(REGEX)
   action              GatewayGuardrailAction
+  // Legacy single-enum model scope; ignored once targets is populated.
   scope               GatewayGuardrailScope        @default(LAST_TURN)
+  targets             GatewayGuardrailTarget[]     @default([])
   // For REGEX: { "presets": [...], "secretPrefixes": [...], "containsWords": [...], "customRegex": "..." };
   // For BEDROCK: { "guardrailId": "...", "guardrailVersion": "...", "region": "..." };
   // For OPENAI_MODERATION: { "region": "us" | "eu" };
@@ -2002,8 +2013,8 @@ model DefaultLlmModel {
   @@map("default_llm_models")
 }
 
-// Per-project Topics configuration: the switch, pause state, and the three model
-// slots, each referencing one of the project's LLM connections.
+// Exactly one owner. Projects own processing state; organizations can enforce
+// model choices and bounds on the maps their projects create.
 model TopicConfig {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now()) @map("created_at")
@@ -2014,8 +2025,12 @@ model TopicConfig {
   updatedBy     String? @map("updated_by")
   updatedByUser User?   @relation("UpdatedByUser", fields: [updatedBy], references: [id], onDelete: SetNull)
 
-  projectId String  @unique @map("project_id")
-  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId      String?       @unique @map("project_id")
+  project        Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  organizationId String?       @unique @map("organization_id")
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  maxSamplingRate Float? @map("max_sampling_rate")
 
   // Kill switch for automatic trace processing; facet rules are kept while off.
   enabled      Boolean               @default(false)
