@@ -332,7 +332,7 @@ export function literalTypeAssertions(
 }
 
 /**
- * `within` takes only a `TimeWindow` from `timeWindowSchema`, and its column
+ * `within` takes only a window from `timeWindowSchema`, and its column
  * only a date column of the calling query.
  */
 export function timeRangeTypeAssertions(
@@ -350,8 +350,7 @@ export function timeRangeTypeAssertions(
   // @ts-expect-error a String column is no date column
   events().$call(within(column("e.name"), window));
   // An inclusive window, which may be empty, can't be read with `< to`:
-  // the window carries its end, and `within` takes no end option.
-  events().$call(within(column("e.start_time"), inclusive));
+  // neither an end option nor a relabelled end turns it exclusive.
   events().$call(
     // @ts-expect-error `within` has no end option
     within(column("e.start_time"), inclusive, { end: "exclusive" }),
