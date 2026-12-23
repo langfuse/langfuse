@@ -5,7 +5,7 @@ import { type Action } from "@langfuse/shared/rbac";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
-import { ApiKeysEmptyState } from "@/src/features/apiKeys/components/ApiKeysEmptyState/ApiKeysEmptyState";
+import { apiKeysEmptyState } from "@/src/features/apiKeys/fns/apiKeysEmptyState";
 import {
   ApiKeyNameDialogController,
   type ApiKeyTarget,
@@ -86,11 +86,9 @@ export function ConnectedUserApiKeyTable({
               <UserApiKeyTable
                 data={tableData}
                 loadingRowCount={pagination.state.pageSize}
-                emptyState={
-                  <UserApiKeysEmptyState
-                    isFiltered={isFiltered(searchQuery, filter)}
-                  />
-                }
+                tableEmptyState={userApiKeysEmptyState(
+                  isFiltered(searchQuery, filter),
+                )}
                 orderBy={orderBy}
                 setOrderBy={setOrderBy}
                 pagination={{
@@ -120,22 +118,19 @@ export function ConnectedUserApiKeyTable({
   );
 }
 
-/** UserApiKeysEmptyState is the placeholder card for an empty or filtered-out list */
-function UserApiKeysEmptyState({ isFiltered }: { isFiltered: boolean }) {
+/** userApiKeysEmptyState is the placeholder for an empty or filtered-out list */
+function userApiKeysEmptyState(isFiltered: boolean) {
   if (isFiltered) {
-    return (
-      <ApiKeysEmptyState
-        title="No matching API keys"
-        description="No user API keys match the current search or filters."
-      />
-    );
+    return apiKeysEmptyState({
+      title: "No matching API keys",
+      description: "No user API keys match the current search or filters.",
+    });
   }
-  return (
-    <ApiKeysEmptyState
-      title="No user API keys"
-      description="Create one to call the API with your own permissions. It stops working if you leave the organization."
-    />
-  );
+  return apiKeysEmptyState({
+    title: "No user API keys",
+    description:
+      "Create one to call the API with your own permissions. It stops working if you leave the organization.",
+  });
 }
 
 /** useTableData maps the list query onto the table's rows */

@@ -30,7 +30,7 @@ export function ServiceAccountApiKeyTable({
   ComponentProps<typeof TableCard<ServiceAccountApiKeyRow>>,
   | "data"
   | "loadingRowCount"
-  | "emptyState"
+  | "tableEmptyState"
   | "orderBy"
   | "setOrderBy"
   | "pagination"

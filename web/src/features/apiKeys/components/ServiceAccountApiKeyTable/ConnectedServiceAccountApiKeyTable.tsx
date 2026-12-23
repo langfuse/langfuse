@@ -4,7 +4,7 @@ import { type FilterState } from "@langfuse/shared";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
-import { ApiKeysEmptyState } from "@/src/features/apiKeys/components/ApiKeysEmptyState/ApiKeysEmptyState";
+import { apiKeysEmptyState } from "@/src/features/apiKeys/fns/apiKeysEmptyState";
 import {
   ApiKeyNameDialogController,
   type ApiKeyTarget,
@@ -91,11 +91,9 @@ export function ConnectedServiceAccountApiKeyTable({
               <ServiceAccountApiKeyTable
                 data={tableData}
                 loadingRowCount={pagination.state.pageSize}
-                emptyState={
-                  <ServiceAccountApiKeysEmptyState
-                    isFiltered={isFiltered(searchQuery, filter)}
-                  />
-                }
+                tableEmptyState={serviceAccountApiKeysEmptyState(
+                  isFiltered(searchQuery, filter),
+                )}
                 orderBy={orderBy}
                 setOrderBy={setOrderBy}
                 pagination={{
@@ -125,26 +123,20 @@ export function ConnectedServiceAccountApiKeyTable({
   );
 }
 
-/** ServiceAccountApiKeysEmptyState is the placeholder card for an empty or filtered-out list */
-function ServiceAccountApiKeysEmptyState({
-  isFiltered,
-}: {
-  isFiltered: boolean;
-}) {
+/** serviceAccountApiKeysEmptyState is the placeholder for an empty or filtered-out list */
+function serviceAccountApiKeysEmptyState(isFiltered: boolean) {
   if (isFiltered) {
-    return (
-      <ApiKeysEmptyState
-        title="No matching API keys"
-        description="No service account API keys match the current search or filters."
-      />
-    );
+    return apiKeysEmptyState({
+      title: "No matching API keys",
+      description:
+        "No service account API keys match the current search or filters.",
+    });
   }
-  return (
-    <ApiKeysEmptyState
-      title="No service account API keys"
-      description="Create one for services and integrations, scoped to the organization or a project."
-    />
-  );
+  return apiKeysEmptyState({
+    title: "No service account API keys",
+    description:
+      "Create one for services and integrations, scoped to the organization or a project.",
+  });
 }
 
 /** useTableData maps the list query onto the table's rows, marking those the viewer may change */

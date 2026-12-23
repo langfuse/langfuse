@@ -1,7 +1,7 @@
 import { fn } from "storybook/test";
 
 import preview from "../../../../../.storybook/preview";
-import { ApiKeysEmptyState } from "@/src/features/apiKeys/components/ApiKeysEmptyState/ApiKeysEmptyState";
+import { apiKeysEmptyState } from "@/src/features/apiKeys/fns/apiKeysEmptyState";
 import { UserApiKeyTable } from "./UserApiKeyTable";
 
 const meta = preview.meta({ component: UserApiKeyTable });
@@ -68,11 +68,10 @@ export const Empty = meta.story({
   args: {
     ...callbacks,
     data: { status: "success", data: [] },
-    emptyState: (
-      <ApiKeysEmptyState
-        title="No user API keys"
-        description="Create one to call the API with your own permissions. It stops working if you leave the organization."
-      />
-    ),
+    tableEmptyState: apiKeysEmptyState({
+      title: "No user API keys",
+      description:
+        "Create one to call the API with your own permissions. It stops working if you leave the organization.",
+    }),
   },
 });

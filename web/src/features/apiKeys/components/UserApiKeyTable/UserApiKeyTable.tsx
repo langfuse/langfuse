@@ -30,7 +30,7 @@ export function UserApiKeyTable({
   ComponentProps<typeof TableCard<UserApiKeyRow>>,
   | "data"
   | "loadingRowCount"
-  | "emptyState"
+  | "tableEmptyState"
   | "orderBy"
   | "setOrderBy"
   | "pagination"

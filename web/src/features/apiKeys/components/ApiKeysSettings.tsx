@@ -58,7 +58,7 @@ function ApiKeysSettingsContent({
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0 flex-1">
+        <div className="w-full max-w-md min-w-0">
           <TableSearchBar
             tableName="api-keys"
             registry={registry}
@@ -67,6 +67,7 @@ function ApiKeysSettingsContent({
             observed={undefined}
             isV4={false}
             inset
+            searchIcon
             search={{ query: searchQuery, setQuery: setSearchQuery }}
           />
         </div>
