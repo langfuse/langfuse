@@ -128,11 +128,11 @@ async function visibleScopeWhere(
 ): Promise<Prisma.ApiKeyWhereInput[]> {
   switch (scope) {
     case "ORGANIZATION":
-      return organizationKeysWhere(ctx, orgId);
+      return organizationApiKeysWhere(ctx, orgId);
     case "PROJECT":
-      return projectKeysWhere(ctx, orgId, projectId);
+      return projectApiKeysWhere(ctx, orgId, projectId);
     case "USER":
-      return userKeysWhere(ctx, orgId);
+      return userApiKeysWhere(ctx, orgId);
     default: {
       const unknownScope: never = scope;
       throw new Error(`Unknown api key scope ${String(unknownScope)}`);
@@ -140,8 +140,8 @@ async function visibleScopeWhere(
   }
 }
 
-/** organizationKeysWhere shows the org's own keys to holders of organization:CRUD_apiKeys */
-function organizationKeysWhere(
+/** organizationApiKeysWhere shows the org's own keys to holders of organization:CRUD_apiKeys */
+function organizationApiKeysWhere(
   ctx: ServerContext,
   orgId: string,
 ): Prisma.ApiKeyWhereInput[] {
@@ -151,34 +151,25 @@ function organizationKeysWhere(
   return [{ scope: "ORGANIZATION", orgId }];
 }
 
-/** projectKeysWhere shows the keys of each org project where the caller holds apiKeys:read */
-async function projectKeysWhere(
+/** projectApiKeysWhere shows the keys of each org project, narrowed to projectId, where the caller holds apiKeys:read */
+async function projectApiKeysWhere(
   ctx: ServerContext,
   orgId: string,
   projectId: string | undefined,
 ): Promise<Prisma.ApiKeyWhereInput[]> {
-  const projectIds = await readableProjectIds(ctx, orgId, projectId);
-  if (projectIds.length === 0) return [];
-  return [{ scope: "PROJECT", projectId: { in: projectIds } }];
-}
-
-/** readableProjectIds are the org's projects, narrowed to projectId, whose keys the caller may read */
-async function readableProjectIds(
-  ctx: ServerContext,
-  orgId: string,
-  projectId: string | undefined,
-): Promise<string[]> {
   const projects = await ctx.prisma.project.findMany({
     where: { orgId, id: projectId },
     select: { id: true },
   });
-  return projects
+  const projectIds = projects
     .map(({ id }) => id)
     .filter((id) => hasAccess({ ctx, action: "apiKeys:read", projectId: id }));
+  if (projectIds.length === 0) return [];
+  return [{ scope: "PROJECT", projectId: { in: projectIds } }];
 }
 
-/** userKeysWhere shows every member's user keys to org key managers, and others only their own */
-function userKeysWhere(
+/** userApiKeysWhere shows every member's user keys to org key managers, and others only their own */
+function userApiKeysWhere(
   ctx: ServerContext,
   orgId: string,
 ): Prisma.ApiKeyWhereInput[] {
