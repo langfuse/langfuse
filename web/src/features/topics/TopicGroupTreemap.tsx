@@ -424,6 +424,7 @@ function NestedGroups({
             </span>
           </button>
           <div
+            data-topic-peek-source
             className="relative"
             style={{
               marginLeft: FRAME_PADDING,
