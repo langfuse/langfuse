@@ -317,6 +317,8 @@ type DropdownMenuProps = {
   placement?: Placement;
   search?: { placeholder: string };
   title?: string;
+  /** Path of a small square image shown before the title. */
+  titleImageSrc?: string;
   /** Compact link at the right of the header; `tooltip` is also its accessible name. */
   headerAction?: {
     text: string;
@@ -408,6 +410,7 @@ function DropdownMenuNode({
   placement = "bottom-start",
   search,
   title,
+  titleImageSrc,
   activeItemId,
   onActiveItemChange,
   onOpenChange,
@@ -1024,6 +1027,13 @@ function DropdownMenuNode({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
+                      {titleImageSrc ? (
+                        <img
+                          src={titleImageSrc}
+                          alt=""
+                          className="size-5 shrink-0"
+                        />
+                      ) : null}
                       {title}
                       {internal ? (
                         <FeatureReleaseStatus status="internal" />

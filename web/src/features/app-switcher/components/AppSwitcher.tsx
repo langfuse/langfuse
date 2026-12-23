@@ -1,9 +1,10 @@
-import { Grip } from "@langfuse/icons";
+import { Check, Grip } from "@langfuse/icons";
 import {
   DropdownMenu,
   type DropdownMenuItemDefinition,
 } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { env } from "@/src/env.mjs";
 import { APP_SWITCHER_APPS } from "@/src/features/app-switcher/appSwitcherApps";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
@@ -19,7 +20,12 @@ export function AppSwitcher() {
       description: app.description,
     };
     return app.href === undefined
-      ? { ...item, selected: true, onClick: () => undefined }
+      ? {
+          ...item,
+          selected: true,
+          badge: <Check color="default" aria-label="Selected" />,
+          onClick: () => undefined,
+        }
       : {
           ...item,
           href: app.href,
@@ -32,6 +38,7 @@ export function AppSwitcher() {
     <DropdownMenu
       ariaLabel="Switch app"
       title="All ClickHouse products"
+      titleImageSrc={`${env.NEXT_PUBLIC_BASE_PATH ?? ""}/assets/app-switcher/clickhouse.svg`}
       items={items}
       width="wide"
       maxHeight="24rem"
