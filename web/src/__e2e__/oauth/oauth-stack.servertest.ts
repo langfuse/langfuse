@@ -3,7 +3,7 @@ import * as oauth from "oauth4webapi";
 /*
  * The authorization server on the running Langfuse, as CI starts it: Next.js
  * rewrites, the real NextAuth sign-in and the consent page, with the built-in
- * AI gateway client, which CI enables with LANGFUSE_AI_GATEWAY_DEPLOYED.
+ * AI gateway client, which CI enables with LANGFUSE_AI_GATEWAY_ENABLED.
  * Clients known by a metadata document need an https host to fetch it from;
  * the in-process suites in src/__tests__/server/oauth cover them.
  */
