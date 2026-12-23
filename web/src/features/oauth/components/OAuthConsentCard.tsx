@@ -2,12 +2,13 @@ import {
   ChevronRight,
   FileText,
   Gauge,
-  type IconComponent,
   Info,
   LayoutDashboard,
   Link,
   ListTree,
   Sparkles,
+  TriangleAlert,
+  type IconComponent,
 } from "@langfuse/icons";
 import { type ReactNode, useState } from "react";
 
@@ -42,6 +43,8 @@ const ACCESS_DESCRIPTIONS: Record<AccessLevel | "custom", string> = {
 type OAuthConsentCardProps = {
   clientName: string;
   verified: boolean;
+  /** The code goes to a program on this device, which can claim any name. */
+  local: boolean;
   /** The host that published the client's metadata document, if it has one. */
   clientHost: string | null;
   redirectTarget: string;
@@ -285,6 +288,7 @@ function Section({
 export function OAuthConsentCard({
   clientName,
   verified,
+  local,
   clientHost,
   redirectTarget,
   userEmail,
@@ -346,8 +350,8 @@ export function OAuthConsentCard({
           <span
             title={
               verified
-                ? "This is one of Langfuse's own applications."
-                : "Langfuse has not verified who runs this client. Only continue if you started this connection."
+                ? "A well-known application, receiving access on its own website."
+                : "Langfuse cannot confirm who runs this application."
             }
           >
             <span
@@ -437,6 +441,31 @@ export function OAuthConsentCard({
               {error}
             </p>
           ) : null}
+          {verified ? null : (
+            <p
+              role="note"
+              className="bg-light-yellow text-dark-yellow ph-no-capture flex items-start gap-2 rounded-md px-3 py-2 text-xs"
+            >
+              <span className="flex h-lh shrink-0 items-center">
+                <TriangleAlert size="sm" color="inherit" aria-hidden />
+              </span>
+              {local ? (
+                <span>
+                  This app identifies itself as{" "}
+                  <span className="font-bold">{clientName}</span>. Continue only
+                  if you started this sign-in from{" "}
+                  <span className="font-bold">{clientName}</span>.
+                </span>
+              ) : (
+                <span>
+                  Langfuse has not verified{" "}
+                  <span className="font-bold">{clientName}</span>
+                  {clientHost ? ` (published by ${clientHost})` : ""}. Continue
+                  only if you trust it and started this sign-in from it.
+                </span>
+              )}
+            </p>
+          )}
           <p className="text-muted-foreground text-xs">
             Once you authorize, you will be redirected to{" "}
             <span className="text-foreground ph-no-capture font-bold break-all">

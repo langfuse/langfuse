@@ -10,7 +10,11 @@ import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/serve
 import { authorize } from "@/src/features/rbac/authorize";
 
 import { GATEWAY_SCOPE, MCP_SCOPES } from "../scopes";
-import { clientDisplayName, findBuiltInClient } from "./clients";
+import {
+  clientDisplayName,
+  findBuiltInClient,
+  isTrustedClientDocument,
+} from "./clients";
 import { consentPagePath } from "./config";
 import { createGrant } from "./grants";
 import { getOAuthProvider } from "./provider";
@@ -19,8 +23,10 @@ type Http = { req: IncomingMessage; res: ServerResponse };
 
 export type ConsentRequest = {
   clientName: string;
-  /** True for Langfuse's own clients. */
+  /** True for a well-known client receiving the code at its own https callback. */
   verified: boolean;
+  /** True when the code goes to a program on this device, which can claim to be any client. */
+  local: boolean;
   /** For a client known by its metadata document, the host that published it, since anyone can choose the client name. */
   clientHost: string | null;
   redirectTarget: string;
@@ -118,9 +124,12 @@ export async function readConsentRequest(
   const clientId = String(interaction.params.client_id);
   const client = await provider.Client.find(clientId);
   const isDocument = Boolean(client?.clientIdMetadataDocument);
+  const local =
+    URL.parse(String(interaction.params.redirect_uri))?.protocol !== "https:";
   return {
     clientName: clientDisplayName(client?.clientName ?? clientId),
-    verified: findBuiltInClient(clientId) !== undefined,
+    verified: !local && isTrustedClientDocument(clientId),
+    local,
     clientHost: isDocument ? new URL(clientId).host : null,
     redirectTarget: describeRedirectTarget(interaction.params.redirect_uri),
     scopes: requestedScopes(interaction).scopes,

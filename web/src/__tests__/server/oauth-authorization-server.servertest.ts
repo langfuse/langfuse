@@ -402,6 +402,7 @@ describe("OAuth authorization server", () => {
     expect(consent.view).toEqual({
       clientName: "Example CIMD client",
       verified: false,
+      local: true,
       clientHost: "client.example",
       redirectTarget: "127.0.0.1",
       scopes: ["prompts:read", "prompts:write"],
@@ -529,13 +530,15 @@ describe("OAuth authorization server", () => {
     ).toMatchObject({ success: false, error: expect.any(UnauthorizedError) });
   });
 
-  it("issues gateway tokens to the built-in client, unregistered and verified, that the AI gateway resolves as the user and nothing else accepts", async () => {
+  it("issues gateway tokens to the built-in client, unregistered, that the AI gateway resolves as the user and nothing else accepts", async () => {
     const { orgId, user } = await newMember();
     const client = gatewayClient;
     const consent = await openConsent(client, { scope: "gateway:invoke" });
+    // A local program could claim to be the helper, so the user is warned.
     expect(consent.view).toMatchObject({
       clientName: "Langfuse AI gateway",
-      verified: true,
+      verified: false,
+      local: true,
       clientHost: null,
       scopes: ["gateway:invoke"],
     });
@@ -919,12 +922,18 @@ describe("OAuth authorization server", () => {
       ).toEqual({ registration: "CIMD", name: "Example CIMD client" });
     });
 
-    it("signs in ChatGPT and Claude Code with the documents they publish", async () => {
+    it("signs in ChatGPT and Claude Code with the documents they publish, verifying only well-known clients on their own https callbacks", async () => {
       const { orgId } = await newMember();
+      /** serveAt publishes a document at a client's real URL. */
+      const serveAt = (clientId: string, metadata: Record<string, unknown>) => {
+        documents.set(clientId, { client_id: clientId, ...metadata });
+        return clientId;
+      };
+      const grantTypes = ["authorization_code", "refresh_token"];
       const clients = [
         {
           // ChatGPT lists none and private_key_jwt; none is the one this server allows.
-          clientId: publishDocument({
+          clientId: serveAt("https://chatgpt.com/oauth/client.json", {
             client_name: "ChatGPT",
             client_uri: "https://chatgpt.com/",
             redirect_uris: [
@@ -934,28 +943,48 @@ describe("OAuth authorization server", () => {
             token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
             token_endpoint_auth_signing_alg: "RS256",
             jwks_uri: "https://chatgpt.com/oauth/jwks.json",
-            grant_types: ["authorization_code", "refresh_token"],
+            grant_types: grantTypes,
             response_types: ["code"],
           }),
           redirectUri: "https://chatgpt.com/connector_platform_oauth_redirect",
+          view: { clientName: "ChatGPT", verified: true, local: false },
         },
         {
-          // Claude Code registers a port-less loopback callback and listens on any port.
-          clientId: publishDocument({
-            client_name: "Claude Code",
-            redirect_uris: ["http://localhost/callback"],
-            grant_types: ["authorization_code", "refresh_token"],
-            response_types: ["code"],
-            token_endpoint_auth_method: "none",
-          }),
+          // Claude Code registers port-less loopback callbacks and listens on
+          // any port; any program on the device could claim to be it.
+          clientId: serveAt(
+            "https://claude.ai/oauth/claude-code-client-metadata",
+            {
+              client_name: "Claude Code",
+              redirect_uris: [
+                "http://localhost/callback",
+                "http://127.0.0.1/callback",
+              ],
+              application_type: "native",
+              grant_types: grantTypes,
+              response_types: ["code"],
+              token_endpoint_auth_method: "none",
+            },
+          ),
           redirectUri: "http://localhost:3118/callback",
+          view: { clientName: "Claude Code", verified: false, local: true },
+        },
+        {
+          // Anyone can publish a document for a web client; Langfuse does not know who.
+          clientId: publishDocument({
+            client_name: "Some web tool",
+            redirect_uris: ["https://tool.example/callback"],
+          }),
+          redirectUri: "https://tool.example/callback",
+          view: { clientName: "Some web tool", verified: false, local: false },
         },
       ];
-      for (const client of clients) {
+      for (const { view, ...client } of clients) {
         const consent = await openConsent(client, {
           scope: "prompts:read",
           resource: getMcpResource(),
         });
+        expect(consent.view).toMatchObject(view);
         const { tokens } = await approve(client, consent, {
           organizationId: orgId,
           access: "read",
