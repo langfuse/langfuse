@@ -44,10 +44,17 @@ export function InAppAgentHomeComposer({
     position: number;
   } | null>(null);
 
+  const [debouncedRequest, setDebouncedRequest] = useState("");
+  const debounceRequest = useDebounce(setDebouncedRequest, 300, false);
+
   const { request, setRequest, send } = useNewConversationRequest({
     entryPoint: "home_composer",
     submit,
     onAfterStart: (sentRequest) => {
+      // The field is empty again, so the search it fed starts over too.
+      debounceRequest.cancel();
+      setDebouncedRequest("");
+
       const picked = pickedStarterRef.current;
       pickedStarterRef.current = null;
 
@@ -63,8 +70,6 @@ export function InAppAgentHomeComposer({
     },
   });
 
-  const [debouncedRequest, setDebouncedRequest] = useState("");
-  const debounceRequest = useDebounce(setDebouncedRequest, 300, false);
   const changeRequest = (nextRequest: string) => {
     setRequest(nextRequest);
     debounceRequest(nextRequest);
