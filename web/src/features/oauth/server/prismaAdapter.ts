@@ -1,14 +1,21 @@
-import { prisma, type Prisma } from "@langfuse/shared/src/db";
-import { type Adapter, type AdapterPayload, errors } from "oidc-provider";
+import {
+  type OAuthToken,
+  type OAuthTokenType,
+  prisma,
+  Prisma,
+} from "@langfuse/shared/src/db";
+import {
+  type Adapter,
+  type AdapterFactory,
+  type AdapterPayload,
+  errors,
+} from "oidc-provider";
 
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 
 import { findClientMetadata } from "./clients";
-import { hashOAuthCredential as tokenRecordId } from "./config";
+import { hashOAuthCredential } from "./config";
 import { revokeGrant } from "./grants";
-
-const TOKEN_TYPES = { AccessToken: "ACCESS", RefreshToken: "REFRESH" } as const;
-type TokenModel = keyof typeof TOKEN_TYPES;
 
 /**
  * A used-up refresh token presented again this soon is a client retrying a
@@ -17,311 +24,361 @@ type TokenModel = keyof typeof TOKEN_TYPES;
  */
 export const REFRESH_RETRY_GRACE_MS = 60 * 1000;
 
-const isTokenModel = (model: string): model is TokenModel =>
-  Object.hasOwn(TOKEN_TYPES, model);
+/** GrantBoundPayload is how the provider saves tokens and codes: always within a grant. */
+type GrantBoundPayload = AdapterPayload & { grantId: string };
 
-const isForeignKeyViolation = (error: unknown) =>
-  typeof error === "object" &&
-  error !== null &&
-  "code" in error &&
-  error.code === "P2003";
-
-const epochSeconds = (date: Date) => Math.floor(date.getTime() / 1000);
-
+const expiresAfter = (seconds: number) => new Date(Date.now() + seconds * 1000);
 const isLive = (row: { expiresAt: Date }) => row.expiresAt > new Date();
-
-const retryGraceStart = () => new Date(Date.now() - REFRESH_RETRY_GRACE_MS);
-
-/** mayRetry reports whether a used refresh token still has its one retry. */
-const mayRetry = (token: { consumedAt: Date | null; retriedAt: Date | null }) =>
-  token.consumedAt !== null &&
-  token.retriedAt === null &&
-  token.consumedAt > retryGraceStart();
+const epochSeconds = (date: Date) => Math.floor(date.getTime() / 1000);
+const toJson = (payload: AdapterPayload) => payload as Prisma.InputJsonValue;
+const payloadOf = (row: { payload: Prisma.JsonValue }) =>
+  row.payload as AdapterPayload;
 
 /** withoutJti drops the token or code itself, which is never stored; find() puts it back as jti. */
 const withoutJti = ({ jti: _jti, ...rest }: AdapterPayload) => rest;
+
+async function endGrant(grantId: string): Promise<void> {
+  await revokeGrant(grantId);
+}
+
+async function notCalled(): Promise<never> {
+  throw new Error("The OAuth provider is configured not to call this");
+}
+
+/** NOT_CALLED answers what the provider, as configured, never asks of a kind of state. */
+const NOT_CALLED: Adapter = {
+  upsert: notCalled,
+  find: notCalled,
+  findByUid: notCalled,
+  findByUserCode: notCalled,
+  consume: notCalled,
+  destroy: notCalled,
+  revokeByGrantId: notCalled,
+};
+
+/** Clients are built in or known by their metadata document, which the provider reads itself. */
+const builtInClients: Adapter = {
+  ...NOT_CALLED,
+  find: async (clientId) => findClientMetadata(clientId),
+};
+
+/** Grants: the consent decision created the row, with its organization membership, scopes and resources. */
+const grants: Adapter = {
+  ...NOT_CALLED,
+  async upsert(id, payload, expiresIn: number) {
+    await prisma.oAuthGrant.update({
+      where: { id },
+      data: { payload: toJson(payload), expiresAt: expiresAfter(expiresIn) },
+    });
+  },
+  async find(id) {
+    const grant = await prisma.oAuthGrant.findUnique({ where: { id } });
+    return grant && isLive(grant) ? payloadOf(grant) : undefined;
+  },
+  destroy: endGrant,
+};
+
+/** saveToken stores a token under the hash of its value. */
+async function saveToken(
+  type: OAuthTokenType,
+  id: string,
+  payload: GrantBoundPayload,
+  expiresIn: number,
+): Promise<void> {
+  try {
+    await prisma.oAuthToken.create({
+      data: {
+        id: hashOAuthCredential(id),
+        type,
+        grantId: payload.grantId,
+        resource: typeof payload.aud === "string" ? payload.aud : null,
+        scopes: payload.scope?.split(" ").filter(Boolean) ?? [],
+        payload: toJson(withoutJti(payload)),
+        expiresAt: expiresAfter(expiresIn),
+      },
+    });
+  } catch (error) {
+    // The grant ended, say by a disconnect, while the token was issued.
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2003"
+    ) {
+      throw new errors.InvalidGrant("grant is no longer valid");
+    }
+    throw error;
+  }
+}
+
+const retryGraceStart = () => new Date(Date.now() - REFRESH_RETRY_GRACE_MS);
+
+/** hasRetry reports whether a used refresh token still has its one retry. */
+const hasRetry = (token: Pick<OAuthToken, "consumedAt" | "retriedAt">) =>
+  token.retriedAt === null &&
+  token.consumedAt !== null &&
+  token.consumedAt > retryGraceStart();
+
+/** findToken reads a live token. A used one reads as unused while it has its retry, so the provider rotates it again. */
+async function findToken(id: string): Promise<AdapterPayload | undefined> {
+  const token = await prisma.oAuthToken.findUnique({
+    where: { id: hashOAuthCredential(id) },
+  });
+  if (!token || !isLive(token)) return undefined;
+  const payload = { ...payloadOf(token), jti: id };
+  return token.consumedAt && !hasRetry(token)
+    ? { ...payload, consumed: epochSeconds(token.consumedAt) }
+    : payload;
+}
+
+async function deleteToken(id: string): Promise<void> {
+  await prisma.oAuthToken.deleteMany({
+    where: { id: hashOAuthCredential(id) },
+  });
+}
+
+/**
+ * recordRefresh notes the grant's use and drops its expired tokens. Used
+ * refresh tokens stay until they expire, so presenting one again ends the
+ * grant however late.
+ */
+async function recordRefresh(grantId: string): Promise<void> {
+  const now = new Date();
+  await Promise.all([
+    prisma.oAuthGrant.updateMany({
+      where: { id: grantId },
+      data: { lastUsedAt: now },
+    }),
+    prisma.oAuthToken.deleteMany({
+      where: { grantId, expiresAt: { lt: now } },
+    }),
+  ]);
+}
+
+/** markUsed marks an unused token used, and reports whether it was unused. */
+async function markUsed(recordId: string): Promise<boolean> {
+  const { count } = await prisma.oAuthToken.updateMany({
+    where: { id: recordId, consumedAt: null },
+    data: { consumedAt: new Date() },
+  });
+  return count > 0;
+}
 
 /**
  * endFirstRotation ends what the first use of a retried refresh token issued,
  * which the client never received, so the retry leaves one live token chain.
  * Its access tokens are deleted; its refresh token is kept as used, so whoever
- * presents it later ends the grant. If that refresh token was already used,
- * the first answer did arrive and the retry is replay.
+ * presents it later ends the grant. Returns the deleted access tokens, or null
+ * when that refresh token was already used: the first answer did arrive, and
+ * the retry is replay.
  */
 async function endFirstRotation(
   tx: Prisma.TransactionClient,
-  recordId: string,
-): Promise<{
-  grantId: string;
-  replayed: boolean;
-  endedAccessTokens: string[];
-}> {
-  const used = await tx.oAuthToken.findUniqueOrThrow({
-    where: { id: recordId },
-    select: { grantId: true, consumedAt: true },
-  });
+  used: { id: string; grantId: string; usedAt: Date },
+): Promise<string[] | null> {
   const issued = await tx.oAuthToken.findMany({
     where: {
       grantId: used.grantId,
-      id: { not: recordId },
-      createdAt: { gte: used.consumedAt ?? new Date() },
+      // Another instance's clock may have stamped the used token's creation later.
+      id: { not: used.id },
+      createdAt: { gte: used.usedAt },
     },
-    select: { id: true, type: true, consumedAt: true },
+    select: { id: true, type: true },
   });
-  const grantId = used.grantId;
-  if (issued.some((token) => token.type === "REFRESH" && token.consumedAt)) {
-    return { grantId, replayed: true, endedAccessTokens: [] };
-  }
-  const accessTokens = issued
-    .filter((token) => token.type === "ACCESS")
-    .map((token) => token.id);
-  const refreshTokens = issued
-    .filter((token) => token.type === "REFRESH")
-    .map((token) => token.id);
+  const idsOf = (type: OAuthTokenType) =>
+    issued.filter((token) => token.type === type).map((token) => token.id);
+  const refreshTokens = idsOf("REFRESH");
   const now = new Date();
-  // Only unused: if one was used since it was read, the answer did arrive.
   const { count } = await tx.oAuthToken.updateMany({
     where: { id: { in: refreshTokens }, consumedAt: null },
     data: { consumedAt: now, retriedAt: now },
   });
-  if (count < refreshTokens.length) {
-    return { grantId, replayed: true, endedAccessTokens: [] };
-  }
+  if (count < refreshTokens.length) return null;
+  const accessTokens = idsOf("ACCESS");
   await tx.oAuthToken.deleteMany({ where: { id: { in: accessTokens } } });
-  return { grantId, replayed: false, endedAccessTokens: accessTokens };
+  return accessTokens;
+}
+
+/**
+ * retry takes a used refresh token's one retry, while the grace window is
+ * open, and ends what its first use issued. Returns the access tokens it
+ * ended, or null when the token has no retry left or the retry is replay.
+ */
+function retry(recordId: string): Promise<string[] | null> {
+  return prisma.$transaction(async (tx) => {
+    const [used] = await tx.oAuthToken.updateManyAndReturn({
+      where: {
+        id: recordId,
+        retriedAt: null,
+        consumedAt: { gt: retryGraceStart() },
+      },
+      data: { retriedAt: new Date() },
+      select: { grantId: true, consumedAt: true },
+    });
+    return used?.consumedAt
+      ? endFirstRotation(tx, {
+          id: recordId,
+          grantId: used.grantId,
+          usedAt: used.consumedAt,
+        })
+      : null;
+  });
+}
+
+/** endGrantOfToken ends the grant of a token that is still stored. */
+async function endGrantOfToken(recordId: string): Promise<void> {
+  const token = await prisma.oAuthToken.findUnique({
+    where: { id: recordId },
+    select: { grantId: true },
+  });
+  if (token) await revokeGrant(token.grantId);
+}
+
+/**
+ * consumeRefreshToken marks a refresh token used, conditionally, so that two
+ * requests presenting it at once cannot both use it. It gets one retry
+ * within the grace window; any other reuse is replay, which ends the grant
+ * (RFC 9700 §4.14.2), as the provider does when a used token comes back later.
+ */
+async function consumeRefreshToken(id: string): Promise<void> {
+  const recordId = hashOAuthCredential(id);
+  if (await markUsed(recordId)) return;
+  const endedAccessTokens = await retry(recordId);
+  if (endedAccessTokens) {
+    await Promise.all(
+      endedAccessTokens.map(invalidateGatewayResolveCacheForApiKey),
+    );
+    return;
+  }
+  await endGrantOfToken(recordId);
+  throw new errors.InvalidGrant("RefreshToken was already used");
+}
+
+/** Access tokens: deleting one also drops the AI gateway's cached copy. */
+const accessTokens: Adapter = {
+  ...NOT_CALLED,
+  async upsert(id, payload: GrantBoundPayload, expiresIn: number) {
+    await saveToken("ACCESS", id, payload, expiresIn);
+  },
+  find: findToken,
+  async destroy(id) {
+    await deleteToken(id);
+    await invalidateGatewayResolveCacheForApiKey(hashOAuthCredential(id));
+  },
+  revokeByGrantId: endGrant,
+};
+
+const refreshTokens: Adapter = {
+  ...NOT_CALLED,
+  async upsert(id, payload: GrantBoundPayload, expiresIn: number) {
+    await saveToken("REFRESH", id, payload, expiresIn);
+    await recordRefresh(payload.grantId);
+  },
+  find: findToken,
+  consume: consumeRefreshToken,
+  destroy: deleteToken,
+  revokeByGrantId: endGrant,
+};
+
+const AUTHORIZATION_CODE = "AuthorizationCode";
+
+const codeKey = (id: string) => ({
+  kind: AUTHORIZATION_CODE,
+  id: hashOAuthCredential(id),
+});
+
+/** consumeCode marks a code used, conditionally, so that two exchanges at once cannot both redeem it; the second ends the grant. */
+async function consumeCode(id: string): Promise<void> {
+  const key = codeKey(id);
+  const { count } = await prisma.oAuthFlowState.updateMany({
+    where: { ...key, consumedAt: null },
+    data: { consumedAt: new Date() },
+  });
+  if (count > 0) return;
+  const code = await prisma.oAuthFlowState.findUniqueOrThrow({
+    where: { kind_id: key },
+    select: { payload: true },
+  });
+  await revokeGrant((code.payload as GrantBoundPayload).grantId);
+  throw new errors.InvalidGrant("AuthorizationCode was already used");
+}
+
+/** Authorization codes live beside the flow state for their minute, under the hash of their value. */
+const authorizationCodes: Adapter = {
+  ...NOT_CALLED,
+  async upsert(id, payload: GrantBoundPayload, expiresIn: number) {
+    await prisma.oAuthFlowState.create({
+      data: {
+        ...codeKey(id),
+        payload: toJson(withoutJti(payload)),
+        expiresAt: expiresAfter(expiresIn),
+      },
+    });
+  },
+  async find(id) {
+    const code = await prisma.oAuthFlowState.findUnique({
+      where: { kind_id: codeKey(id) },
+    });
+    if (!code || !isLive(code)) return undefined;
+    const payload = { ...payloadOf(code), jti: id };
+    return code.consumedAt
+      ? { ...payload, consumed: epochSeconds(code.consumedAt) }
+      : payload;
+  },
+  consume: consumeCode,
+  revokeByGrantId: endGrant,
+};
+
+/** flowState keeps what a sign-in needs for minutes: its interaction and the browser's session. */
+function flowState(kind: string): Adapter {
+  const key = (id: string) => ({ kind_id: { kind, id } });
+  return {
+    ...NOT_CALLED,
+    async upsert(id, payload, expiresIn: number) {
+      const data = {
+        uid: payload.uid ?? null,
+        payload: toJson(payload),
+        expiresAt: expiresAfter(expiresIn),
+      };
+      await prisma.oAuthFlowState.upsert({
+        where: key(id),
+        create: { kind, id, ...data },
+        update: data,
+      });
+    },
+    async find(id) {
+      const row = await prisma.oAuthFlowState.findUnique({ where: key(id) });
+      return row && isLive(row) ? payloadOf(row) : undefined;
+    },
+    async findByUid(uid) {
+      const row = await prisma.oAuthFlowState.findFirst({
+        where: { kind, uid },
+      });
+      return row && isLive(row) ? payloadOf(row) : undefined;
+    },
+    async destroy(id) {
+      await prisma.oAuthFlowState.deleteMany({ where: { kind, id } });
+    },
+  };
 }
 
 /**
  * PrismaOidcAdapter stores the authorization server's state in typed tables:
  * grants and tokens, keyed by a hash of the token, and short-lived flow state,
- * where authorization codes are hashed too. Clients are built in or known by
- * their metadata document; nothing registers a client through it.
+ * where authorization codes are hashed too. Nothing registers a client
+ * through it.
  */
-export class PrismaOidcAdapter implements Adapter {
-  constructor(private readonly model: string) {}
-
-  private flowStateId(id: string): string {
-    return this.model === "AuthorizationCode" ? tokenRecordId(id) : id;
+export const PrismaOidcAdapter: AdapterFactory = (name) => {
+  switch (name) {
+    case "Client":
+      return builtInClients;
+    case "Grant":
+      return grants;
+    case "AccessToken":
+      return accessTokens;
+    case "RefreshToken":
+      return refreshTokens;
+    case AUTHORIZATION_CODE:
+      return authorizationCodes;
+    default:
+      return flowState(name);
   }
-
-  async upsert(
-    id: string,
-    payload: AdapterPayload,
-    expiresIn: number,
-  ): Promise<void> {
-    const expiresAt = new Date(Date.now() + expiresIn * 1000);
-    if (this.model === "Client") {
-      throw new Error(
-        "OAuth clients are built in or known by their metadata document",
-      );
-    }
-    if (this.model === "Grant") return this.upsertGrant(id, payload, expiresAt);
-    if (isTokenModel(this.model)) {
-      return this.upsertToken(this.model, id, payload, expiresAt);
-    }
-    return this.upsertFlowState(id, payload, expiresAt);
-  }
-
-  private async upsertGrant(
-    id: string,
-    payload: AdapterPayload,
-    expiresAt: Date,
-  ): Promise<void> {
-    const resources = (payload.resources ?? {}) as Record<string, string>;
-    // The consent decision created the row, with its organization membership.
-    await prisma.oAuthGrant.update({
-      where: { id },
-      data: {
-        payload: payload as Prisma.InputJsonValue,
-        resources: Object.keys(resources),
-        scopes: [
-          ...new Set(Object.values(resources).flatMap((s) => s.split(" "))),
-        ].filter(Boolean),
-        expiresAt,
-      },
-    });
-  }
-
-  private async upsertToken(
-    model: TokenModel,
-    id: string,
-    payload: AdapterPayload,
-    expiresAt: Date,
-  ): Promise<void> {
-    const data = {
-      type: TOKEN_TYPES[model],
-      grantId: payload.grantId as string,
-      resource: typeof payload.aud === "string" ? payload.aud : null,
-      scopes: (payload.scope ?? "").split(" ").filter(Boolean),
-      payload: withoutJti(payload) as Prisma.InputJsonValue,
-      expiresAt,
-    };
-    await prisma.oAuthToken
-      .upsert({
-        where: { id: tokenRecordId(id) },
-        create: { id: tokenRecordId(id), ...data },
-        update: data,
-      })
-      .catch((error: unknown) => {
-        // The grant ended, say by a disconnect, while the token was issued.
-        if (isForeignKeyViolation(error)) {
-          throw new errors.InvalidGrant("grant is no longer valid");
-        }
-        throw error;
-      });
-    if (model !== "RefreshToken") return;
-    // Each refresh drops the grant's expired tokens. Used refresh tokens stay
-    // until they expire, so presenting one again ends the grant however late.
-    await prisma.$transaction([
-      prisma.oAuthGrant.updateMany({
-        where: { id: data.grantId },
-        data: { lastUsedAt: new Date() },
-      }),
-      prisma.oAuthToken.deleteMany({
-        where: { grantId: data.grantId, expiresAt: { lt: new Date() } },
-      }),
-    ]);
-  }
-
-  private async upsertFlowState(
-    id: string,
-    payload: AdapterPayload,
-    expiresAt: Date,
-  ): Promise<void> {
-    const data = {
-      uid: payload.uid ?? null,
-      payload: (this.model === "AuthorizationCode"
-        ? withoutJti(payload)
-        : payload) as Prisma.InputJsonValue,
-      expiresAt,
-    };
-    const key = { kind: this.model, id: this.flowStateId(id) };
-    await prisma.oAuthFlowState.upsert({
-      where: { kind_id: key },
-      create: { ...key, ...data },
-      update: data,
-    });
-  }
-
-  async find(id: string): Promise<AdapterPayload | undefined> {
-    if (this.model === "Client") return findClientMetadata(id);
-    if (this.model === "Grant") {
-      const grant = await prisma.oAuthGrant.findUnique({ where: { id } });
-      return grant && isLive(grant)
-        ? (grant.payload as AdapterPayload)
-        : undefined;
-    }
-    if (isTokenModel(this.model)) {
-      const token = await prisma.oAuthToken.findUnique({
-        where: { id: tokenRecordId(id) },
-      });
-      if (!token || !isLive(token)) return undefined;
-      const consumed =
-        token.consumedAt && !mayRetry(token)
-          ? { consumed: epochSeconds(token.consumedAt) }
-          : {};
-      return { ...(token.payload as AdapterPayload), ...consumed, jti: id };
-    }
-    const row = await prisma.oAuthFlowState.findUnique({
-      where: { kind_id: { kind: this.model, id: this.flowStateId(id) } },
-    });
-    if (!row || !isLive(row)) return undefined;
-    return {
-      ...(row.payload as AdapterPayload),
-      ...(row.consumedAt ? { consumed: epochSeconds(row.consumedAt) } : {}),
-      ...(this.model === "AuthorizationCode" ? { jti: id } : {}),
-    };
-  }
-
-  async findByUid(uid: string): Promise<AdapterPayload | undefined> {
-    const row = await prisma.oAuthFlowState.findFirst({
-      where: { kind: this.model, uid },
-    });
-    return row && isLive(row) ? (row.payload as AdapterPayload) : undefined;
-  }
-
-  async findByUserCode(): Promise<undefined> {
-    return undefined;
-  }
-
-  /**
-   * consume marks a code or refresh token used, conditionally, so that two
-   * requests presenting it at once cannot both use it. A refresh token gets
-   * one retry within the grace window, which ends what its first use issued;
-   * any other reuse is replay, which ends
-   * the grant (RFC 9700 §4.14.2), as the provider does when a used credential
-   * comes back later.
-   */
-  async consume(id: string): Promise<void> {
-    if (isTokenModel(this.model)) {
-      const recordId = tokenRecordId(id);
-      const { count } = await prisma.oAuthToken.updateMany({
-        where: { id: recordId, consumedAt: null },
-        data: { consumedAt: new Date() },
-      });
-      if (count > 0) return;
-      const retry = await prisma.$transaction(async (tx) => {
-        const { count } = await tx.oAuthToken.updateMany({
-          where: {
-            id: recordId,
-            retriedAt: null,
-            consumedAt: { gt: retryGraceStart() },
-          },
-          data: { retriedAt: new Date() },
-        });
-        return count > 0 ? endFirstRotation(tx, recordId) : null;
-      });
-      if (retry?.replayed) {
-        await revokeGrant(retry.grantId);
-        throw new errors.InvalidGrant(`${this.model} was already used`);
-      }
-      if (retry) {
-        for (const id of retry.endedAccessTokens) {
-          await invalidateGatewayResolveCacheForApiKey(id);
-        }
-        return;
-      }
-      const token = await prisma.oAuthToken.findUnique({
-        where: { id: recordId },
-        select: { grantId: true },
-      });
-      if (token) await revokeGrant(token.grantId);
-      throw new errors.InvalidGrant(`${this.model} was already used`);
-    }
-    const key = { kind: this.model, id: this.flowStateId(id) };
-    const { count } = await prisma.oAuthFlowState.updateMany({
-      where: { ...key, consumedAt: null },
-      data: { consumedAt: new Date() },
-    });
-    if (count > 0 || this.model !== "AuthorizationCode") return;
-    const code = await prisma.oAuthFlowState.findUnique({
-      where: { kind_id: key },
-      select: { payload: true },
-    });
-    const { grantId } = (code?.payload ?? {}) as { grantId?: string };
-    if (grantId) await revokeGrant(grantId);
-    throw new errors.InvalidGrant(`${this.model} was already used`);
-  }
-
-  async destroy(id: string): Promise<void> {
-    if (this.model === "Grant") {
-      await revokeGrant(id);
-      return;
-    }
-    if (isTokenModel(this.model)) {
-      const recordId = tokenRecordId(id);
-      await prisma.oAuthToken.deleteMany({ where: { id: recordId } });
-      if (this.model === "AccessToken") {
-        await invalidateGatewayResolveCacheForApiKey(recordId);
-      }
-      return;
-    }
-    await prisma.oAuthFlowState.deleteMany({
-      where: { kind: this.model, id: this.flowStateId(id) },
-    });
-  }
-
-  async revokeByGrantId(grantId: string): Promise<void> {
-    await revokeGrant(grantId);
-  }
-}
+};
