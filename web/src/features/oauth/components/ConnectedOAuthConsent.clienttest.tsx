@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
-  cleanup,
   fireEvent,
   render,
   screen,
@@ -71,6 +70,12 @@ function renderConsent() {
 const authorizeButton = () =>
   screen.findByRole("button", { name: /^Authorize / });
 
+/** sortScopes ignores the order the page lists scopes in; what matters is which ones. */
+const sortScopes = (decision: unknown) => {
+  const { scopes, ...rest } = decision as { scopes: string[] };
+  return { ...rest, scopes: [...scopes].sort() };
+};
+
 beforeEach(() => {
   session.organizations = ONE_ORG;
   push.mockReset();
@@ -139,17 +144,26 @@ describe("OAuth consent page", () => {
     ).not.toBeNull();
   });
 
-  it("starts at read access and sends exactly the scopes the user picks", async () => {
+  it("grants read access by default and then continues the sign-in", async () => {
     const decisions = answer();
     renderConsent();
 
     fireEvent.click(await authorizeButton());
+
     await waitFor(() =>
       expect(push).toHaveBeenCalledWith("/api/oauth/auth/resume"),
     );
+    expect(decisions.map(sortScopes)).toEqual([
+      {
+        approve: true,
+        organizationId: "org-1",
+        scopes: ["prompts:read", "traces:read"],
+      },
+    ]);
+  });
 
-    // Once answered the page waits to navigate; a fresh one picks again.
-    cleanup();
+  it("sends exactly the scopes the user picks", async () => {
+    const decisions = answer();
     renderConsent();
     await authorizeButton();
     fireEvent.click(screen.getByRole("radio", { name: "Read and write" }));
@@ -159,20 +173,11 @@ describe("OAuth consent page", () => {
         screen.getByRole("radiogroup", { name: "Traces and sessions access" }),
       ).getByRole("radio", { name: "None" }),
     );
-    fireEvent.click(await authorizeButton());
-    await waitFor(() => expect(decisions).toHaveLength(2));
 
-    // Scopes go in display order; what matters is which ones.
-    const sorted = (decisions as { scopes: string[] }[]).map((d) => ({
-      ...d,
-      scopes: [...d.scopes].sort(),
-    }));
-    expect(sorted).toEqual([
-      {
-        approve: true,
-        organizationId: "org-1",
-        scopes: ["prompts:read", "traces:read"],
-      },
+    fireEvent.click(await authorizeButton());
+
+    await waitFor(() => expect(decisions).toHaveLength(1));
+    expect(decisions.map(sortScopes)).toEqual([
       {
         approve: true,
         organizationId: "org-1",
@@ -181,42 +186,51 @@ describe("OAuth consent page", () => {
     ]);
   });
 
-  it("blocks authorizing until an organization is picked and something is granted", async () => {
+  it("asks a user in several organizations to pick one before authorizing", async () => {
     session.organizations = [...ONE_ORG, { id: "org-2", name: "Globex" }];
     answer();
+
     renderConsent();
+
     expect(await authorizeButton()).toBeDisabled();
     expect(
       screen.getByText("Select an organization to continue"),
     ).toBeInTheDocument();
+  });
 
-    cleanup();
-    session.organizations = ONE_ORG;
+  it("blocks authorizing when the user grants nothing", async () => {
+    answer();
     renderConsent();
-    const single = await authorizeButton();
-    expect(single).toBeEnabled();
+    const authorize = await authorizeButton();
+    expect(authorize).toBeEnabled();
+
     for (const group of screen.getAllByRole("radiogroup", {
       name: /access$/,
     })) {
       const none = within(group).queryByRole("radio", { name: "None" });
       if (none) fireEvent.click(none);
     }
-    expect(single).toBeDisabled();
+
+    expect(authorize).toBeDisabled();
     expect(
       screen.getByText("Grant at least one permission"),
     ).toBeInTheDocument();
   });
 
-  it("explains an expired request and a refused decision", async () => {
+  it("explains an expired request", async () => {
     answer({ details: { status: 410, body: { error: "expired" } } });
-    renderConsent();
-    expect(await screen.findByText("Request expired")).toBeInTheDocument();
 
-    cleanup();
-    vi.restoreAllMocks();
+    renderConsent();
+
+    expect(await screen.findByText("Request expired")).toBeInTheDocument();
+  });
+
+  it("explains a refused decision and stays on the page", async () => {
     answer({ decision: { status: 403, body: { error: "forbidden" } } });
     renderConsent();
+
     fireEvent.click(await authorizeButton());
+
     expect(
       await screen.findByText(
         "You do not have access to that. Pick another organization.",
