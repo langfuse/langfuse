@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useEffectEvent, useMemo } from "react";
 import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
 
@@ -30,6 +30,8 @@ export function ConnectedHaloOverviewPage() {
     isAiFeaturesOff,
     deleteConversation,
     openAssistant,
+    setOpen,
+    setLayoutMode,
   } = useInAppAiAgent();
 
   const projectId = project?.id;
@@ -46,7 +48,7 @@ export function ConnectedHaloOverviewPage() {
     [entitlements, internalFeaturesEnabled, organization, projectId, session],
   );
 
-  const fallbackHref =
+  const sectionFallbackHref =
     projectId &&
     access.canViewHaloSection &&
     !access.canViewChat &&
@@ -57,13 +59,30 @@ export function ConnectedHaloOverviewPage() {
           encodeURIComponent(projectId),
         )
       : null;
+  // Without the Halo section, chat lives in the docked panel only. A link to
+  // this page (for example one an MCP client was given) then opens the panel
+  // maximized on the project's home page, on the conversation the link names:
+  // the provider stores the route's conversation as the selected one.
+  const opensChatInPanel = !access.canViewHaloSection && access.canViewChat;
+  const fallbackHref =
+    sectionFallbackHref ??
+    (projectId && opensChatInPanel
+      ? `/project/${encodeURIComponent(projectId)}`
+      : null);
+  const openChatPanel = useEffectEvent(() => {
+    setOpen(true);
+    setLayoutMode("full");
+  });
 
   useEffect(() => {
     if (status === "loading" || !fallbackHref) {
       return;
     }
+    if (opensChatInPanel) {
+      openChatPanel();
+    }
     router.replace(fallbackHref);
-  }, [fallbackHref, router, status]);
+  }, [fallbackHref, opensChatInPanel, router, status]);
 
   if (status === "loading" || !projectId || fallbackHref) {
     return <RouteParamsPendingFallback />;
