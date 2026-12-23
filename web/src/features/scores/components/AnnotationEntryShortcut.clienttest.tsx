@@ -1,0 +1,52 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { AnnotationEntryShortcut } from "./AnnotationEntryShortcut";
+
+describe("AnnotationEntryShortcut", () => {
+  it("opens annotation with a, unless typing, a form, or a dialog is in the way", () => {
+    const page = vi.fn();
+    const detail = vi.fn();
+    const { rerender, unmount } = render(
+      <div role="dialog">
+        <AnnotationEntryShortcut enabled variant="page" onOpen={page} />
+        <AnnotationEntryShortcut enabled variant="detail" onOpen={detail} />
+        <input aria-label="Comment" />
+      </div>,
+    );
+
+    fireEvent.keyDown(document.body, { key: "a" });
+    expect(detail).toHaveBeenCalledOnce();
+    expect(page).not.toHaveBeenCalled();
+
+    detail.mockClear();
+    fireEvent.keyDown(document.body, { key: "a", metaKey: true });
+    fireEvent.keyDown(document.body, { key: "A" });
+    const comment = screen.getByRole("textbox", { name: "Comment" });
+    comment.focus();
+    fireEvent.keyDown(comment, { key: "a" });
+    expect(detail).not.toHaveBeenCalled();
+
+    comment.blur();
+    rerender(
+      <>
+        <AnnotationEntryShortcut enabled onOpen={detail} />
+        <div data-annotation-form tabIndex={-1} />
+        <div role="dialog" />
+      </>,
+    );
+    fireEvent.keyDown(document.body, { key: "a" });
+    expect(detail).not.toHaveBeenCalled();
+
+    rerender(
+      <>
+        <div role="dialog" />
+        <AnnotationEntryShortcut enabled onOpen={detail} />
+      </>,
+    );
+    fireEvent.keyDown(document.body, { key: "a" });
+    expect(detail).not.toHaveBeenCalled();
+
+    unmount();
+    fireEvent.keyDown(document.body, { key: "a" });
+    expect(detail).not.toHaveBeenCalled();
+  });
+});

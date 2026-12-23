@@ -134,3 +134,42 @@ export function hasModifier(event: KeyboardEvent): boolean {
     return false;
   return event.metaKey || (event.ctrlKey && !event.altKey);
 }
+
+/**
+ * True for a bare letter or digit shortcut. Shift, Alt, and platform modifiers
+ * stay with the browser. AltGr still counts as bare: on international layouts
+ * it is how those keys are produced.
+ */
+export function isPlainKey(event: KeyboardEvent, key: string): boolean {
+  if (event.key !== key || event.repeat || event.isComposing) return false;
+  if (hasModifier(event) || event.shiftKey) return false;
+  if (
+    event.altKey &&
+    !(event.getModifierState && event.getModifierState("AltGraph"))
+  )
+    return false;
+  return true;
+}
+
+/**
+ * True when a bare annotation shortcut would steal a key the user is typing
+ * or using to move through an open list.
+ *
+ * A closed combobox trigger is the score control itself, so `1`-`9` still
+ * pick its option. An open list moves focus to the listbox, an option, or
+ * the search box, and those keep the key.
+ */
+export function blocksAnnotationShortcut(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.getAttribute("role") === "combobox") return false;
+  return isTypingTarget(target);
+}
+
+/** A form that is mounted and not inside a closed, hidden, or inert surface. */
+export function isAvailableAnnotationForm(node: Element | null): boolean {
+  return (
+    node instanceof HTMLElement &&
+    node.isConnected &&
+    !node.closest('[hidden], [inert], [data-state="closed"]')
+  );
+}
