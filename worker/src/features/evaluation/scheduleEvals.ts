@@ -13,6 +13,7 @@ import {
 } from "./observationEval/scheduleObservationEvals";
 import type { ObservationForScheduling } from "./observationEval/types";
 import type { EvalRules } from "./fetchEvalRules";
+import type { TranscriptDispatchRule } from "./transcriptDispatchRules";
 import {
   getMatchingTraceDispatchRuleIds,
   prepareTraceDispatchRules,
@@ -46,14 +47,23 @@ export function createEvalSchedulerDeps(projectId: string, rules: EvalRules) {
     });
     return [];
   });
+  let sessionTranscriptRules: TranscriptDispatchRule[] = [];
+  try {
+    sessionTranscriptRules = prepareSessionDispatchRules(
+      projectId,
+      rules.sessionTranscriptRules,
+    );
+  } catch (error) {
+    logger.warn("Failed to prepare session transcript rules", {
+      projectId,
+      error,
+    });
+  }
 
   return {
     ...createObservationEvalSchedulerDeps(),
     traceTranscriptRules,
-    sessionTranscriptRules: prepareSessionDispatchRules(
-      projectId,
-      rules.sessionTranscriptRules,
-    ),
+    sessionTranscriptRules,
     collectTraceActivity: (activity: TraceSpanActivity): void => {
       traceActivity.push(activity);
     },
