@@ -139,8 +139,32 @@ function consentRefusal(interaction: Interaction): string | undefined {
   return undefined;
 }
 
+/**
+ * awaitsConsent tells whether the provider is asking this user for consent.
+ * Otherwise it still has to sign them in: its login prompt is up, or another
+ * account is signed in.
+ */
+function awaitsConsent(interaction: Interaction, userId: string): boolean {
+  return (
+    interaction.prompt.name === "consent" &&
+    interaction.session?.accountId === userId
+  );
+}
+
+async function loadInteraction({ req, res }: Http, uid: string) {
+  const { provider } = getOAuthServer();
+  const interaction = await provider.interactionDetails(req, res);
+  if (interaction.uid !== uid) {
+    throw new InteractionMismatchError("This sign-in request is not current");
+  }
+  return { provider, interaction };
+}
+
 /** answerOnce runs the step that answers a sign-in request, refusing any other answer to it, even a concurrent one. */
-async function answerOnce<T>(uid: string, answer: () => Promise<T>) {
+async function answerOnce(
+  uid: string,
+  answer: () => Promise<string>,
+): Promise<string> {
   const key = { kind: "Interaction", id: uid };
   const { count } = await prisma.oAuthFlowState.updateMany({
     where: { ...key, consumedAt: null },
@@ -158,73 +182,6 @@ async function answerOnce<T>(uid: string, answer: () => Promise<T>) {
     });
     throw error;
   }
-}
-
-/** needsLogin tells whether the provider still has to sign the user in: its login prompt is up, or another account is signed in. Otherwise the prompt is consent. */
-function needsLogin(interaction: Interaction, userId: string): boolean {
-  return (
-    interaction.prompt.name === "login" ||
-    interaction.session?.accountId !== userId
-  );
-}
-
-async function loadInteraction({ req, res }: Http, uid: string) {
-  const { provider } = getOAuthServer();
-  const interaction = await provider.interactionDetails(req, res);
-  if (interaction.uid !== uid) {
-    throw new InteractionMismatchError("This sign-in request is not current");
-  }
-  return { provider, interaction };
-}
-
-export async function readConsentRequest(
-  http: Http,
-  uid: string,
-  userId: string,
-): Promise<ConsentRequest> {
-  const { provider, interaction } = await loadInteraction(http, uid);
-  if (needsLogin(interaction, userId)) {
-    throw new InteractionMismatchError("Sign in again from the application");
-  }
-  const clientId = String(interaction.params.client_id);
-  const client = await provider.Client.find(clientId);
-  const redirectUri = String(interaction.params.redirect_uri);
-  const redirectUrl = new URL(redirectUri);
-  return {
-    clientName: client?.clientName ?? clientId,
-    trust: clientTrust(clientId, redirectUri),
-    local: redirectUrl.protocol !== "https:",
-    clientHost: client?.clientIdMetadataDocument
-      ? new URL(clientId).host
-      : null,
-    redirectTarget: redirectUrl.host,
-    scopes: scopesOf(promptedScopes(interaction).resourceScopes),
-  };
-}
-
-/** resumeInteraction signs the Langfuse user in to the authorization server when needed, otherwise sends them to the consent page. */
-export async function resumeInteraction(
-  http: Http,
-  uid: string,
-  userId: string,
-): Promise<string> {
-  const { provider, interaction } = await loadInteraction(http, uid);
-  if (needsLogin(interaction, userId)) {
-    // A sign-in starts over: nothing an earlier answer held, such as another
-    // account's consent, carries into it.
-    return provider.interactionResult(
-      http.req,
-      http.res,
-      { login: { accountId: userId } },
-      { mergeWithLastSubmission: false },
-    );
-  }
-  const refusal = consentRefusal(interaction);
-  if (!refusal) return consentPagePath(uid);
-  return provider.interactionResult(http.req, http.res, {
-    error: "invalid_scope",
-    error_description: refusal,
-  });
 }
 
 /** grantedScopes narrows the requested scopes, per API, to those the user kept, leaving out APIs with none left. */
@@ -378,6 +335,56 @@ async function saveGrant(
   return grantId;
 }
 
+/** resumeInteraction signs the Langfuse user in to the authorization server when needed, otherwise sends them to the consent page. */
+export async function resumeInteraction(
+  http: Http,
+  uid: string,
+  userId: string,
+): Promise<string> {
+  const { provider, interaction } = await loadInteraction(http, uid);
+  if (!awaitsConsent(interaction, userId)) {
+    // A sign-in starts over: nothing an earlier answer held, such as another
+    // account's consent, carries into it.
+    return provider.interactionResult(
+      http.req,
+      http.res,
+      { login: { accountId: userId } },
+      { mergeWithLastSubmission: false },
+    );
+  }
+  const refusal = consentRefusal(interaction);
+  if (!refusal) return consentPagePath(uid);
+  return provider.interactionResult(http.req, http.res, {
+    error: "invalid_scope",
+    error_description: refusal,
+  });
+}
+
+export async function readConsentRequest(
+  http: Http,
+  uid: string,
+  userId: string,
+): Promise<ConsentRequest> {
+  const { provider, interaction } = await loadInteraction(http, uid);
+  if (!awaitsConsent(interaction, userId)) {
+    throw new InteractionMismatchError("Sign in again from the application");
+  }
+  const clientId = String(interaction.params.client_id);
+  const client = await provider.Client.find(clientId);
+  const redirectUri = String(interaction.params.redirect_uri);
+  const redirectUrl = new URL(redirectUri);
+  return {
+    clientName: client?.clientName ?? clientId,
+    trust: clientTrust(clientId, redirectUri),
+    local: redirectUrl.protocol !== "https:",
+    clientHost: client?.clientIdMetadataDocument
+      ? new URL(clientId).host
+      : null,
+    redirectTarget: redirectUrl.host,
+    scopes: scopesOf(promptedScopes(interaction).resourceScopes),
+  };
+}
+
 /** decideInteraction records the user's answer to the consent prompt. What a token can do in each project still follows the user's roles at request time. */
 export async function decideInteraction(
   http: Http,
@@ -386,10 +393,7 @@ export async function decideInteraction(
   decision: ConsentDecision,
 ): Promise<string> {
   const { provider, interaction } = await loadInteraction(http, uid);
-  if (
-    interaction.prompt.name !== "consent" ||
-    interaction.session?.accountId !== userId
-  ) {
+  if (!awaitsConsent(interaction, userId)) {
     throw new ForbiddenError("This sign-in request is not awaiting consent");
   }
   if (!decision.approve) {

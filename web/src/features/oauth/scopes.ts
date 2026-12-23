@@ -156,7 +156,7 @@ const API_SCOPES = {
 
 export type ApiScope = keyof typeof API_SCOPES;
 
-export const API_SCOPE_NAMES = Object.keys(API_SCOPES) as ApiScope[];
+export const API_SCOPE_NAMES = Object.keys(API_SCOPES).filter(isApiScope);
 
 const MCP_TOOL_SCOPES = [
   "project:read",
@@ -222,8 +222,8 @@ export type PermissionGroup = {
   scopes: Partial<Record<Exclude<PermissionLevel, "none">, string>>;
 };
 
-/** RESOURCES names each resource and its section; their order is the display order. */
-const RESOURCES: Record<string, { label: string; section: string }> = {
+/** PERMISSION_GROUPS label each group of scopes and place it in a section; their order is the display order. */
+const PERMISSION_GROUPS: Record<string, { label: string; section: string }> = {
   project: { label: "Project", section: "Observability" },
   traces: { label: "Traces and sessions", section: "Observability" },
   media: { label: "Media", section: "Observability" },
@@ -251,14 +251,14 @@ export function groupScopes(scopes: string[]): PermissionGroup[] {
     const [key = scope, action] = scope.split(":");
     const group = groups.get(key) ?? {
       key,
-      ...(RESOURCES[key] ?? { label: key, section: "Other" }),
+      ...(PERMISSION_GROUPS[key] ?? { label: key, section: "Other" }),
       scopes: {},
     };
     const level = action === "read" || action === "write" ? action : "allow";
     group.scopes[level] = scope;
     groups.set(key, group);
   }
-  const order = Object.keys(RESOURCES);
+  const order = Object.keys(PERMISSION_GROUPS);
   const rank = (g: PermissionGroup) => {
     const index = order.indexOf(g.key);
     return index < 0 ? order.length : index;
@@ -286,8 +286,8 @@ export function scopesForLevels(
     const level = levels[group.key] ?? "none";
     if (level === "none") return [];
     if (level === "write") {
-      return [group.scopes.read, group.scopes.write].filter((s): s is string =>
-        Boolean(s),
+      return [group.scopes.read, group.scopes.write].filter(
+        (scope) => scope !== undefined,
       );
     }
     const scope = group.scopes[level];
