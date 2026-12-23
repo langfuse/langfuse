@@ -1,6 +1,7 @@
 import { fn } from "storybook/test";
 
 import preview from "../../../../../.storybook/preview";
+import { ApiKeysEmptyState } from "@/src/features/apiKeys/components/ApiKeysEmptyState/ApiKeysEmptyState";
 import { ServiceAccountApiKeyTable } from "./ServiceAccountApiKeyTable";
 
 const meta = preview.meta({ component: ServiceAccountApiKeyTable });
@@ -74,4 +75,17 @@ export const ReadOnly = meta.story({
 
 export const Loading = meta.story({
   args: { ...callbacks, data: { status: "loading" }, loadingRowCount: 5 },
+});
+
+export const Empty = meta.story({
+  args: {
+    ...callbacks,
+    data: { status: "success", data: [] },
+    emptyState: (
+      <ApiKeysEmptyState
+        title="No service account API keys"
+        description="Create one for services and integrations, scoped to the organization or a project."
+      />
+    ),
+  },
 });

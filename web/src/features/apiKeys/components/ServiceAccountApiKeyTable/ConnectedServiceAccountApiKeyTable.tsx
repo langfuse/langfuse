@@ -7,6 +7,7 @@ import { FilterInput } from "@/src/components/design-system/fields/FilterInput/F
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { apiKeyFilterColumns } from "@/src/features/apiKeys/apiKeyFilterColumns";
+import { ApiKeysEmptyState } from "@/src/features/apiKeys/components/ApiKeysEmptyState/ApiKeysEmptyState";
 import {
   ApiKeyNameDialogController,
   type ApiKeyTarget,
@@ -100,7 +101,11 @@ export function ConnectedServiceAccountApiKeyTable({
               <ServiceAccountApiKeyTable
                 data={tableData}
                 loadingRowCount={pagination.state.pageSize}
-                noResultsMessage={noResultsMessage(searchQuery, filter)}
+                emptyState={
+                  <ServiceAccountApiKeysEmptyState
+                    isFiltered={isFiltered(searchQuery, filter)}
+                  />
+                }
                 orderBy={orderBy}
                 setOrderBy={setOrderBy}
                 pagination={{
@@ -142,6 +147,28 @@ export function ConnectedServiceAccountApiKeyTable({
         resourceKinds={apiKeyResourceKinds(viewedScope(viewedPermissions))}
       />
     </>
+  );
+}
+
+/** ServiceAccountApiKeysEmptyState is the placeholder card for an empty or filtered-out list */
+function ServiceAccountApiKeysEmptyState({
+  isFiltered,
+}: {
+  isFiltered: boolean;
+}) {
+  if (isFiltered) {
+    return (
+      <ApiKeysEmptyState
+        title="No matching API keys"
+        description="No service account API keys match the current search or filters."
+      />
+    );
+  }
+  return (
+    <ApiKeysEmptyState
+      title="No service account API keys"
+      description="Create one for services and integrations, scoped to the organization or a project."
+    />
   );
 }
 
@@ -213,12 +240,9 @@ function isSortableColumn(column: string): column is SortableColumn {
   return sortableColumns.some((sortable) => sortable === column);
 }
 
-/** noResultsMessage tells a filtered empty list apart from an empty one */
-function noResultsMessage(searchQuery: string, filter: FilterState) {
-  if (searchQuery.trim() || filter.length > 0) {
-    return "No API keys match the current search.";
-  }
-  return "No service account API keys";
+/** isFiltered reports whether a search or filter narrows the list */
+function isFiltered(searchQuery: string, filter: FilterState) {
+  return Boolean(searchQuery.trim()) || filter.length > 0;
 }
 
 /** viewedScope is the scope whose permissions the popup lists */
