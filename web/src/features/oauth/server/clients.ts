@@ -110,6 +110,24 @@ export function findClientMetadata(
   };
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * isCimdRedirectUri reports whether a client known by its metadata document
+ * may use a redirect URI: https, or http on loopback, which native clients use
+ * on any port (RFC 8252 §7.3), and without credentials. The provider has
+ * already refused URIs that do not parse or carry a fragment. The consent
+ * page names the redirect host.
+ */
+export function isCimdRedirectUri(uri: string): boolean {
+  const url = new URL(uri);
+  if (url.username || url.password) return false;
+  return (
+    url.protocol === "https:" ||
+    (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname))
+  );
+}
+
 /** clientDisplayName is a client's name as it can be shown: without control or formatting characters, which can make it read as another name, and bounded. */
 export function clientDisplayName(name: string): string {
   return name
