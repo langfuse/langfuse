@@ -13,7 +13,7 @@ export function createTagTableColumn<TData extends RowData>({
 }: TableColumnOptions<TData, string> & { nullValue?: string }) {
   return createTableColumn<TData, string>({
     ...options,
-    loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
+    loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-xs" />,
     renderCell: (value) => {
       if (!value) {
         return nullValue ? (

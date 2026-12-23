@@ -81,7 +81,7 @@ export function createBadgeListTableColumn<
 >({ getBadge, range, ...options }: BadgeListTableColumnOptions<TData, TItem>) {
   return createTableColumn<TData, TItem[]>({
     ...options,
-    loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
+    loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-xs" />,
     renderCell: (values, context) => {
       if (values == null || values.length === 0) return <EmptyValue />;
 
