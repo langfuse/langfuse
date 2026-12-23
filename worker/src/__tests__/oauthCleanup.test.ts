@@ -73,11 +73,16 @@ const flowState = (expiresAt: Date) =>
   });
 
 describe("daily OAuth cleanup", () => {
-  it("deletes expired tokens, grants and flow state, and keeps live ones, including used refresh tokens that have not expired", async () => {
+  it("deletes tokens, grants and flow state expired over a day ago, and keeps the rest, including used refresh tokens that have not expired", async () => {
     // A connection whose client never came back: one expired token.
     const live = await connection(future());
     const expiredAccess = await token(live.id, "ACCESS", past());
     const liveAccess = await token(live.id, "ACCESS", future());
+    const recentlyExpiredAccess = await token(
+      live.id,
+      "ACCESS",
+      new Date(Date.now() - HOUR),
+    );
     // Kept to detect a replay until it expires.
     const usedRefresh = await token(live.id, "REFRESH", future(), past());
 
@@ -100,6 +105,7 @@ describe("daily OAuth cleanup", () => {
             in: [
               expiredAccess.id,
               liveAccess.id,
+              recentlyExpiredAccess.id,
               usedRefresh.id,
               tokenOfExpiredGrant.id,
             ],
@@ -108,7 +114,9 @@ describe("daily OAuth cleanup", () => {
         select: { id: true },
       })
     ).map((row) => row.id);
-    expect(tokenIds.sort()).toEqual([liveAccess.id, usedRefresh.id].sort());
+    expect(tokenIds.sort()).toEqual(
+      [liveAccess.id, recentlyExpiredAccess.id, usedRefresh.id].sort(),
+    );
 
     expect(
       await prisma.oAuthGrant.count({

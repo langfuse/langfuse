@@ -15,7 +15,7 @@ async function deleteInBatches(
   }
 }
 
-/** GRACE keeps rows a day past expiry, more than any database timezone offset. */
+/** GRACE_MS keeps rows a day past expiry, more than any named timezone's offset. */
 const GRACE_MS = 24 * 60 * 60 * 1000;
 
 /**
