@@ -137,7 +137,7 @@ function ApiKeyCreateForm({
   const [serviceResource, setServiceResource] = useState(defaultResource);
   const resource = issuedResource(issuedAs, userKeyOrgId, serviceResource);
   const scope = resourceScope(resource);
-  const roles = apiKeyRolesOfferedForScope(scope);
+  const roles = apiKeyRolesOfferedForScope(roleScope(issuedAs, scope));
   const resourceKinds = apiKeyResourceKinds(scope);
   const limit = issuedAs === "user" ? permissionLimit : undefined;
 
@@ -174,13 +174,13 @@ function ApiKeyCreateForm({
   const handleIssuedAsChange = (value: ApiKeyIssuedAs) => {
     setIssuedAs(value);
     const next = issuedResource(value, userKeyOrgId, serviceResource);
-    setRole(roleOfferedFor(role, resourceScope(next)));
+    setRole(roleOfferedFor(role, roleScope(value, resourceScope(next))));
     onClearErrors?.();
   };
 
   const handleResourceChange = (value: ApiKeyResource) => {
     setServiceResource(value);
-    setRole(roleOfferedFor(role, resourceScope(value)));
+    setRole(roleOfferedFor(role, roleScope(issuedAs, resourceScope(value))));
     onClearErrors?.();
   };
 
@@ -424,10 +424,19 @@ function resourceScope(resource: ApiKeyResource): "project" | "organization" {
   return "organization";
 }
 
+/** roleScope is the scope whose roles a key may take: user keys get their own, narrower set */
+function roleScope(
+  issuedAs: ApiKeyIssuedAs,
+  scope: "project" | "organization",
+): "project" | "organization" | "user" {
+  if (issuedAs === "user") return "user";
+  return scope;
+}
+
 /** roleOfferedFor keeps the role when the scope offers it, else falls back to the default role. */
 function roleOfferedFor(
   role: SystemRole,
-  scope: "project" | "organization",
+  scope: "project" | "organization" | "user",
 ): SystemRole {
   if (apiKeyRolesOfferedForScope(scope).includes(role)) return role;
   return DEFAULT_ROLE;
