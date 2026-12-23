@@ -1,6 +1,10 @@
 import type { z } from "zod";
 import { singleFilterList } from "@langfuse/shared";
 import {
+  dashboardFieldLabelAliases,
+  dashboardFieldLabels,
+} from "./dashboardFieldLabels";
+import {
   isNumericMetadataFilter,
   mappedViewFilters,
   type MappedViewFilter,
@@ -65,6 +69,32 @@ const defineField = (
   legacy,
 });
 
+const traceTagsField = defineField(
+  "tags",
+  sourceSpec(dashboardFieldLabels.tags, {
+    uiTableId: "traceTags",
+    aliases: dashboardFieldLabelAliases.tags,
+  }),
+);
+
+const userField = defineField(
+  "userId",
+  sourceSpec(dashboardFieldLabels.user, {
+    uiTableId: "user",
+    aliases: dashboardFieldLabelAliases.user,
+  }),
+  sourceSpec(dashboardFieldLabelAliases.user[0], { uiTableId: "userId" }),
+);
+
+const sessionField = defineField(
+  "sessionId",
+  sourceSpec(dashboardFieldLabels.session, {
+    uiTableId: "session",
+    aliases: dashboardFieldLabelAliases.session,
+  }),
+  sourceSpec(dashboardFieldLabelAliases.session[0], { uiTableId: "sessionId" }),
+);
+
 const evaluatorFilterDefinitions = [
   defineField(
     "evaluatorId",
@@ -102,17 +132,9 @@ const viewFilterDefinitions: Record<
     // no scoreName dimension.
     // The legacy *Name->name fallback would silently rewrite this to traces.name.
     // Filter on the scores-numeric / scores-categorical views instead.
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    traceTagsField,
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField("release", sourceSpec("Release", { uiTableId: "release" })),
     defineField("version", sourceSpec("Version", { uiTableId: "version" })),
@@ -132,19 +154,11 @@ const viewFilterDefinitions: Record<
     ),
     // scoreName intentionally omitted: observations:scores is 1:n, and
     // observationsView has no scoreName dimension. See LFE-9773.
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField("type", sourceSpec("Type", { uiTableId: "type" })),
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
+    traceTagsField,
     defineField(
       "providedModelName",
       sourceSpec("Model", { uiTableId: "model" }),
@@ -233,21 +247,13 @@ const viewFilterDefinitions: Record<
       "dataType",
       sourceSpec("Scores Data Type", { uiTableId: "scoreDataType" }),
     ),
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
+    traceTagsField,
     defineField(
       "environment",
       sourceSpec("Environment", { uiTableId: "environment" }),
     ),
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField(
       "traceName",
@@ -281,21 +287,13 @@ const viewFilterDefinitions: Record<
       "dataType",
       sourceSpec("Scores Data Type", { uiTableId: "scoreDataType" }),
     ),
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
+    traceTagsField,
     defineField(
       "environment",
       sourceSpec("Environment", { uiTableId: "environment" }),
     ),
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField(
       "traceName",
@@ -329,21 +327,13 @@ const viewFilterDefinitions: Record<
       "dataType",
       sourceSpec("Scores Data Type", { uiTableId: "scoreDataType" }),
     ),
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
+    traceTagsField,
     defineField(
       "environment",
       sourceSpec("Environment", { uiTableId: "environment" }),
     ),
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField(
       "traceName",

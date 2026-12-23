@@ -28,6 +28,10 @@ import { TimeRangePicker } from "@/src/components/date-picker";
 import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { EnvironmentSelect } from "@/src/features/dashboard/EnvironmentSelect";
 import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
+import {
+  dashboardFieldLabelAliases,
+  dashboardFieldLabels,
+} from "@/src/features/dashboard/lib/dashboardFieldLabels";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
@@ -1306,25 +1310,28 @@ function DashboardDetailView({
       internal: "internalValue",
     },
     {
-      name: "Tags",
+      name: dashboardFieldLabels.tags,
       id: "tags",
       type: "arrayOptions",
       options: tagsOptions,
       internal: "internalValue",
+      aliases: [...dashboardFieldLabelAliases.tags],
     },
     {
-      name: "User",
+      name: dashboardFieldLabels.user,
       id: "user",
       type: "string",
       internal: "internalValue",
       nullable: true,
+      aliases: [...dashboardFieldLabelAliases.user],
     },
     {
-      name: "Session",
+      name: dashboardFieldLabels.session,
       id: "session",
       type: "string",
       internal: "internalValue",
       nullable: true,
+      aliases: [...dashboardFieldLabelAliases.session],
     },
     {
       name: "Metadata",

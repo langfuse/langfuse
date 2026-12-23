@@ -4,6 +4,10 @@ import {
 } from "@langfuse/shared";
 import { type ViewVersion, type views } from "@langfuse/shared/query";
 
+import {
+  dashboardFieldLabelAliases,
+  dashboardFieldLabels,
+} from "@/src/features/dashboard/lib/dashboardFieldLabels";
 import { viewLowersNumericMetadata } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 
 import { type z } from "zod";
@@ -103,6 +107,7 @@ const getMetricsFilterColumnSpecs = ({
             type: "string",
             internal: "internalValue",
             ...presence,
+            ...(aliases ? { aliases } : {}),
           },
         };
   };
@@ -142,16 +147,29 @@ const getMetricsFilterColumnSpecs = ({
     // actually resolves them to a real dimension.
     {
       column: {
-        name: "Tags",
+        name: dashboardFieldLabels.tags,
         id: "tags",
         type: "arrayOptions",
         options: tagsOptions,
         internal: "internalValue",
+        aliases: [...dashboardFieldLabelAliases.tags],
       },
       customSelect: true,
     },
-    suggestString("User", "user", userOptions, undefined, true),
-    suggestString("Session", "session", sessionOptions, undefined, true),
+    suggestString(
+      dashboardFieldLabels.user,
+      "user",
+      userOptions,
+      [...dashboardFieldLabelAliases.user],
+      true,
+    ),
+    suggestString(
+      dashboardFieldLabels.session,
+      "session",
+      sessionOptions,
+      [...dashboardFieldLabelAliases.session],
+      true,
+    ),
     {
       column: {
         name: "Metadata",

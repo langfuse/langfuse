@@ -10,6 +10,19 @@ import {
   partitionWidgetQueryFiltersToView,
 } from "./dashboardUiTableToViewMapping";
 
+const stringFilter = (column: string, value: string) =>
+  ({
+    column,
+    type: "string" as const,
+    operator: "=" as const,
+    value,
+  }) as const;
+
+const mappedColumns = (
+  view: "observations" | "traces",
+  filters: Parameters<typeof mapLegacyUiTableFilterToView>[1],
+) => mapLegacyUiTableFilterToView(view, filters).map((filter) => filter.column);
+
 describe("partitionWidgetQueryFiltersToView", () => {
   const numericMetadata = {
     column: "metadata",
@@ -109,13 +122,57 @@ describe("displayNameForFilterColumn", () => {
     ["model", "Model"],
     ["Model", "Model"],
     ["isRootObservation", "Is Root Observation"],
-    ["userId", "User"],
+    ["userId", "User ID"],
+    ["User", "User ID"],
+    ["sessionId", "Session ID"],
+    ["Session", "Session ID"],
+    ["tags", "Trace Tags"],
+    ["Tags", "Trace Tags"],
     ["calledToolNames", "Tool Names (Called)"],
     ["level", "Status"],
     ["Level", "Status"],
     ["Status", "Status"],
   ])("resolves %s to %s", (column, expected) => {
     expect(displayNameForFilterColumn(column)).toBe(expected);
+  });
+
+  it("keeps saved User, Session, and Tags filters on the same view fields as the canonical labels", () => {
+    const saved = [
+      stringFilter("User", "u"),
+      stringFilter("Session", "s"),
+      {
+        column: "Tags",
+        type: "arrayOptions" as const,
+        operator: "any of" as const,
+        value: ["beta"],
+      },
+    ];
+    const canonical = [
+      stringFilter("User ID", "u"),
+      stringFilter("Session ID", "s"),
+      {
+        column: "Trace Tags",
+        type: "arrayOptions" as const,
+        operator: "any of" as const,
+        value: ["beta"],
+      },
+    ];
+
+    expect(mappedColumns("observations", saved)).toEqual([
+      "userId",
+      "sessionId",
+      "tags",
+    ]);
+    expect(mappedColumns("observations", canonical)).toEqual([
+      "userId",
+      "sessionId",
+      "tags",
+    ]);
+    expect(mappedColumns("traces", saved)).toEqual([
+      "userId",
+      "sessionId",
+      "tags",
+    ]);
   });
 
   it("unmapped column: falls back to the raw column", () => {
