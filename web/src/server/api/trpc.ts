@@ -358,12 +358,6 @@ const withOtelTracingProcedure = t.procedure
 
 export const publicProcedure = withOtelTracingProcedure.use(withErrorHandling);
 
-/**
- * Public procedure for secret-bearing inputs such as passwords and OTPs.
- * Unlike `publicProcedure`, its input and result are not collected in traces.
- */
-export const publicProcedureWithoutTracing = t.procedure.use(withErrorHandling);
-
 /** Reusable middleware that enforces users are logged in before running the procedure. */
 const enforceUserIsAuthed = t.middleware(({ ctx, next }) => {
   if (!ctx.session || !ctx.session.user || !ctx.session.principal) {
@@ -393,11 +387,6 @@ const enforceUserIsAuthed = t.middleware(({ ctx, next }) => {
  * @see https://trpc.io/docs/procedures
  */
 export const authenticatedProcedure = withOtelTracingProcedure
-  .use(withErrorHandling)
-  .use(enforceUserIsAuthed);
-
-/** @internal */
-export const protectedProcedureWithoutTracing = t.procedure
   .use(withErrorHandling)
   .use(enforceUserIsAuthed);
 
@@ -495,11 +484,6 @@ export const requireV4Writes = t.middleware(({ next }) => {
   return next();
 });
 
-export const protectedProjectProcedureWithoutTracing = t.procedure
-  .use(withErrorHandling)
-  .use(withAccessAuditLog)
-  .use(enforceUserIsAuthedAndProjectMember("UNAUTHORIZED"));
-
 /** Project access for endpoints that distinguish unauthenticated users from non-members. */
 export const protectedProjectProcedureWithForbiddenNonMember = t.procedure
   .use(withErrorHandling)
@@ -559,10 +543,6 @@ const enforceIsAuthedAndOrgMember = t.middleware(async (opts) => {
 });
 
 export const protectedOrganizationProcedure = withOtelTracingProcedure
-  .use(withErrorHandling)
-  .use(enforceIsAuthedAndOrgMember);
-
-export const protectedOrganizationProcedureWithoutTracing = t.procedure
   .use(withErrorHandling)
   .use(enforceIsAuthedAndOrgMember);
 

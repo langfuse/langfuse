@@ -39,7 +39,6 @@ import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizati
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
-  protectedOrganizationProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 
 const organizationInput = z.object({ orgId: z.string() });
@@ -339,7 +338,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       });
     }),
 
-  previewRegex: protectedOrganizationProcedureWithoutTracing
+  previewRegex: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
         presets: z
@@ -372,7 +371,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       });
     }),
 
-  test: protectedOrganizationProcedureWithoutTracing
+  test: protectedOrganizationProcedure
     .input(testGuardrailInput)
     .mutation(async ({ input, ctx }) => {
       requireGatewayAdmin({
@@ -396,7 +395,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       }
     }),
 
-  create: protectedOrganizationProcedureWithoutTracing
+  create: protectedOrganizationProcedure
     .input(createGuardrailInput)
     .mutation(async ({ input, ctx }) => {
       requireGatewayAdmin({
@@ -443,7 +442,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       });
     }),
 
-  update: protectedOrganizationProcedureWithoutTracing
+  update: protectedOrganizationProcedure
     .input(updateGuardrailInput)
     .mutation(async ({ input, ctx }) => {
       requireGatewayAdmin({

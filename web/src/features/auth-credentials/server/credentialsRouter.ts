@@ -1,14 +1,11 @@
 import { z } from "zod";
-import {
-  createTRPCRouter,
-  publicProcedureWithoutTracing,
-} from "@/src/server/api/trpc";
+import { createTRPCRouter, publicProcedure } from "@/src/server/api/trpc";
 import { setPasswordWithEmailCode } from "@/src/features/auth-credentials/lib/credentialsServerUtils";
 import { TRPCError } from "@trpc/server";
 import { passwordSchema } from "@/src/features/auth/lib/signupSchema";
 
 export const credentialsRouter = createTRPCRouter({
-  resetPassword: publicProcedureWithoutTracing
+  resetPassword: publicProcedure
     .input(
       z.object({
         email: z.email(),

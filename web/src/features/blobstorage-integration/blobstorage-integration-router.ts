@@ -6,7 +6,6 @@ import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAc
 import {
   createTRPCRouter,
   protectedProjectProcedure,
-  protectedProjectProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 import { blobStorageIntegrationFormSchemaBase } from "@/src/features/blobstorage-integration/types";
 import {
@@ -113,8 +112,7 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
       }
     }),
 
-  // Untraced: the response is the decrypted external ID.
-  getExternalId: protectedProjectProcedureWithoutTracing
+  getExternalId: protectedProjectProcedure
     .input(z.object({ projectId: z.string() }))
     .query(async ({ input, ctx }) => {
       assertBlobStorageIntegrationAccess({

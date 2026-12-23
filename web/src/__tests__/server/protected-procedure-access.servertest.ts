@@ -15,7 +15,7 @@ vi.mock("@langfuse/shared/src/server", async () => {
 import {
   createTRPCRouter,
   createInnerTRPCContext,
-  protectedProjectProcedureWithoutTracing,
+  protectedProjectProcedure,
   protectedGetEventsTraceProcedure,
   protectedGetSessionProcedure,
 } from "@/src/server/api/trpc";
@@ -25,7 +25,7 @@ import {
 } from "@langfuse/shared/src/server";
 
 const middlewareTestRouter = createTRPCRouter({
-  project: protectedProjectProcedureWithoutTracing
+  project: protectedProjectProcedure
     .input(z.object({ projectId: z.string() }))
     .query(() => ({ ok: true })),
   eventsTrace: protectedGetEventsTraceProcedure
