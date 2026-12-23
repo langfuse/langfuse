@@ -94,6 +94,9 @@ export async function pollInAppAgentTask(
     enqueueRun: (projectId: string, runId: string) => Promise<void>;
   },
 ): Promise<void> {
+  // Once an ended task's outcome is read, every later poll carries it, so a
+  // retry reports what was read even if the task expires or is forgotten.
+  let current = poll;
   try {
     // Nothing is read or reported once the conversation is gone or its user
     // may no longer use the project; the poll chain ends here.
@@ -124,14 +127,22 @@ export async function pollInAppAgentTask(
       await enqueueNext(poll, poll.pollIntervalMs);
       return;
     }
-    await deliverOutcome(poll, outcome, deps.enqueueRun);
+    const ended = {
+      status: outcome.status,
+      body: outcome.body.slice(
+        0,
+        IN_APP_AGENT_TASK_NOTIFICATION_MAX_BODY_CHARS + 1,
+      ),
+    };
+    current = { ...poll, outcome: ended };
+    await deliverOutcome(current, ended, deps.enqueueRun);
   } catch (error) {
     logger.error("Failed to poll in-app agent task", {
       error,
       projectId: poll.projectId,
       taskId: poll.taskId,
     });
-    await enqueueNext(poll, retryDelay(poll));
+    await enqueueNext(current, retryDelay(current));
   }
 }
 
@@ -230,21 +241,7 @@ async function deliverOutcome(
   );
 
   if (delivery.status === "busy") {
-    // The outcome travels with the next poll, so it is reported as read
-    // even if the task expires or the server forgets it meanwhile.
-    await enqueueNext(
-      {
-        ...poll,
-        outcome: {
-          status: outcome.status,
-          body: outcome.body.slice(
-            0,
-            IN_APP_AGENT_TASK_NOTIFICATION_MAX_BODY_CHARS + 1,
-          ),
-        },
-      },
-      MIN_TASK_POLL_INTERVAL_MS,
-    );
+    await enqueueNext(poll, MIN_TASK_POLL_INTERVAL_MS);
     return;
   }
   logger.info("In-app agent task ended", {
