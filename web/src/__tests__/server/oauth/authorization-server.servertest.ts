@@ -460,53 +460,13 @@ describe("OAuth authorization server", () => {
       expect(answer.status).toBe(410);
       expect(await grantsIn(orgId)).toBe(0);
     });
-    const { tokens, exchange } = await approve(client, consent, {
-      organizationId: orgId,
-      access: "read",
-    });
-    expect((await (await exchange()).json()).error).toBe("invalid_grant");
-    expect(
-      await authenticateFor(tokens.access_token, getMcpResource()),
-    ).toMatchObject({ success: false });
-  });
 
-  it("lists the user's own connections, one per application and organization with what they may do, and lets only them disconnect one", async () => {
-    const { orgId, projectId, user } = await newMember();
-    const client = documentClient();
-    const signInWith = (scope: string) =>
-      signIn(
-        client,
-        { scope, resource: getMcpResource() },
-        { organizationId: orgId, access: "write" },
-      );
-    // Signing in again, say from another machine, adds a sign-in, not a row.
-    const tokens = [
-      await signInWith("traces:read"),
-      await signInWith("prompts:read prompts:write"),
-    ];
-
-    const callerFor = async (role: Role, userId?: string) => {
-      const id =
-        userId ??
-        (
-          await prisma.user.create({
-            data: { email: `oauth-${randomUUID()}@example.com` },
-          })
-        ).id;
-      if (!userId) {
-        await createOrgMembership(prisma, { orgId, userId: id, role });
-      }
-      const session = createSession({
-        user: { id },
-        organizations: [{ id: orgId, role, projects: [{ id: projectId }] }],
     it("refuses the consent once another Langfuse user is signed in", async () => {
       const { orgId } = await newMember();
       const consent = await openConsent(documentClient(), TRACES);
       const other = await prisma.user.create({
         data: { email: `oauth-${randomUUID()}@example.com` },
       });
-      return appRouter.createCaller({
-        ...createInnerTRPCContext({ session, headers: {} }),
       await createOrgMembership(prisma, {
         orgId,
         userId: other.id,
@@ -546,65 +506,113 @@ describe("OAuth authorization server", () => {
       expect(await grantsIn(orgId)).toBe(0);
     });
   });
+
+  describe("connected applications", () => {
+    /** callerAs calls the tRPC API as a user with a role in the organization. */
+    const callerAs = (
+      userId: string,
+      organization: { orgId: string; projectId: string; role: Role },
+    ) =>
+      appRouter.createCaller({
+        ...createInnerTRPCContext({
+          session: createSession({
+            user: { id: userId },
+            organizations: [
+              {
+                id: organization.orgId,
+                role: organization.role,
+                projects: [{ id: organization.projectId }],
+              },
+            ],
+          }),
+          headers: {},
+        }),
         prisma,
       });
-    };
 
-    const owner = await callerFor(Role.MEMBER, user.id);
-    const mine = await owner.oauthConnections.list();
-    expect(mine.connections).toHaveLength(1);
-    const [connection] = mine.connections;
-    expect(connection).toMatchObject({
-      clientName: "Example CIMD client",
-      organization: { id: orgId },
-      signIns: 2,
-      permissions: [
-        { label: "Traces and sessions", level: "read" },
-        { label: "Prompts", level: "write" },
-      ],
-    });
-    const target = {
-      applicationId: connection.applicationId,
-      organizationId: orgId,
-    };
-
-    // Connections belong to the user: not even an admin sees or revokes them.
-    const admin = await callerFor(Role.ADMIN);
-    expect((await admin.oauthConnections.list()).connections).toEqual([]);
-    await expect(admin.oauthConnections.revoke(target)).rejects.toMatchObject({
-      code: "NOT_FOUND",
+      const { orgId, projectId, user } = await newMember();
+      const client = documentClient();
+      // Signing in again, say from another machine, adds a sign-in, not a row.
+      await connect(client, TRACES, { organizationId: orgId });
+      await connect(
+        client,
+        { scope: "prompts:read prompts:write", resource: getMcpResource() },
+        { organizationId: orgId },
       );
-      expect(location).toBeNull();
-      return { status, body };
-    }
+      await connect(gatewayClient, GATEWAY, { organizationId: orgId });
 
-    it("lets a client sign in without registering, names its host, caps it at the MCP scopes and records it on approval", async () => {
+      const { connections } = await callerAs(user.id, {
+        orgId,
+        projectId,
+        role: Role.MEMBER,
+      }).oauthConnections.list();
+
+      expect(connections).toHaveLength(2);
+      expect(connections).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            clientName: "Example CIMD client",
+            clientHost: "client.example",
+            organization: expect.objectContaining({ id: orgId }),
+            signIns: 2,
+            permissions: [
+              { label: "Traces and sessions", level: "read" },
+              { label: "Prompts", level: "write" },
+            ],
+          }),
+          expect.objectContaining({
+            clientName: "Langfuse AI gateway",
+            clientHost: null,
+            signIns: 1,
+            permissions: [{ label: "AI gateway", level: "allow" }],
+          }),
+        ]),
+      );
+    });
+
         organizationId: orgId,
-        access: "read",
       });
-      expect(tokens.scope).toBe("prompts:read");
-      expect(
-        await prisma.oAuthClient.findUniqueOrThrow({
-          where: { clientId },
-          select: { registration: true, name: true },
-        }),
-      ).toEqual({ registration: "CIMD", name: "Example CIMD client" });
     });
 
+    it("lets only the user disconnect a connection, which ends every sign-in to it", async () => {
+      const { orgId, projectId, user } = await newMember();
+      const client = documentClient();
+      const signIns = [
+        await connect(client, TRACES, { organizationId: orgId }),
+        await connect(client, TRACES, { organizationId: orgId }),
       ];
+      const owner = callerAs(user.id, { orgId, projectId, role: Role.MEMBER });
+      const [connection] = (await owner.oauthConnections.list()).connections;
+      const target = {
+        applicationId: connection.applicationId,
+        organizationId: orgId,
+      };
+      const admin = await prisma.user.create({
+        data: { email: `oauth-${randomUUID()}@example.com` },
       });
+      await createOrgMembership(prisma, {
+        orgId,
+        userId: admin.id,
+        role: Role.ADMIN,
       });
-      }
-    });
+      const asAdmin = callerAs(admin.id, {
+        orgId,
+        projectId,
+        role: Role.ADMIN,
+      });
 
-    it("does not connect to internal addresses to fetch a document", async () => {
-      let connections = 0;
-      const listener = createNetServer((socket) => {
-        connections++;
-        socket.destroy();
-      });
-      await new Promise<void>((resolve) =>
-        listener.listen(0, "127.0.0.1", resolve),
+      // Connections belong to the user: not even an admin sees or revokes them.
+      expect((await asAdmin.oauthConnections.list()).connections).toEqual([]);
+      await expect(
+        asAdmin.oauthConnections.revoke(target),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+      await owner.oauthConnections.revoke(target);
+
+      for (const { access_token } of signIns) {
+        expect(await mcpAccepts(access_token)).toBe(false);
+      }
+      expect((await owner.oauthConnections.list()).connections).toEqual([]);
     });
   });
 });
