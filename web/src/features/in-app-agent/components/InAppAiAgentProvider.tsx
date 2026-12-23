@@ -70,10 +70,11 @@ import {
   useHasEntitlement,
 } from "@/src/features/entitlements/hooks";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { BackgroundExecutionConnectionError } from "@/src/features/in-app-agent/lib/backgroundExecutionErrors";
 import { getHaloSectionAccess } from "@/src/features/in-app-agent/fns/getHaloSectionAccess";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
-import { api } from "@/src/utils/api";
+import { api, getTrpcErrorCode } from "@/src/utils/api";
 import {
   createInAppAgentScreenContext,
   createInAppAgentUserContext,
@@ -1102,6 +1103,13 @@ function InAppAiAgentProviderInner({
           ),
           eventCursor: initialCursor,
           currentRun: initialRun,
+          pendingToolApprovals:
+            conversationQuery.data?.conversation.id === conversationId
+              ? conversationQuery.data.pendingToolApprovals.map((approval) => ({
+                  ...approval,
+                  status: "pending" as const,
+                }))
+              : [],
         },
         hydrate: async () => {
           const snapshot = await utils.inAppAgent.getConversation.fetch({
@@ -1382,6 +1390,8 @@ function InAppAiAgentProviderInner({
           conversationId,
           initialMessages,
         );
+        const replacesApproval =
+          backgroundSession.getSnapshot().pendingToolApprovals.length > 0;
         const execution = backgroundSession.run({
           message: content,
           context: createRunContext(),
@@ -1425,6 +1435,20 @@ function InAppAiAgentProviderInner({
         setComposerDraft(null);
         clearLoadingEvents();
         execution.catch((error: unknown) => {
+          const wasSent = error instanceof BackgroundExecutionConnectionError;
+          if (
+            replacesApproval &&
+            !wasSent &&
+            backgroundSessionRef.current === backgroundSession
+          ) {
+            composerDraftIdRef.current += 1;
+            setComposerDraft({ id: composerDraftIdRef.current, text: content });
+            // The approval was answered first, for example in another tab. The
+            // toast says so, and the session already follows the resumed run.
+            if (getTrpcErrorCode(error) === "CONFLICT") {
+              return;
+            }
+          }
           if (backgroundSession.getSnapshot().attachment.status !== "error") {
             setError(getInAppAgentError(error));
           }
@@ -1805,6 +1829,14 @@ function InAppAiAgentProviderInner({
         });
         return true;
       } catch (error) {
+        if (getTrpcErrorCode(error) === "CONFLICT") {
+          // Already answered or replaced, for example in another tab. Load the
+          // conversation so its buttons do not stay behind.
+          backgroundSessionRef.current
+            ?.hydrateAndAttach()
+            .catch(() => undefined);
+          return false;
+        }
         setError(getInAppAgentError(error));
         return false;
       }

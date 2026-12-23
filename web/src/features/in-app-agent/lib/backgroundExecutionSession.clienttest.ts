@@ -524,6 +524,64 @@ describe("BackgroundExecutionSessionController", () => {
     ]);
   });
 
+  it("replaces a waiting approval, and restores it when the message is refused", async () => {
+    const parkedView = {
+      ...runningView,
+      currentRun: {
+        ...runningView.currentRun,
+        status: InAppAgentRunStatus.AWAITING_APPROVAL,
+      },
+      pendingToolApprovals: [
+        {
+          runId: "run-1",
+          status: "pending" as const,
+          approvalRequest: {
+            type: "tool_approval_request" as const,
+            toolCallId: "tool-call-1",
+            toolName: "dangerousTool",
+            runId: "run-1",
+          },
+        },
+      ],
+    };
+    let refuseMessage: (error: Error) => void = () => undefined;
+    const session = new BackgroundExecutionSessionController({
+      agent: {
+        ...createAgent(),
+        runAgent: vi.fn(
+          () =>
+            new Promise<void>((_, reject) => {
+              refuseMessage = reject;
+            }),
+        ),
+      },
+      hydrate: vi.fn().mockResolvedValue(parkedView),
+      cancelRun: vi.fn(),
+      decideApproval: vi.fn(),
+      initialView: parkedView,
+    });
+
+    const execution = session.run({ message: "do this instead", context: [] });
+
+    expect(session.getSnapshot()).toMatchObject({
+      pendingToolApprovals: [],
+      messages: [
+        message,
+        { role: "assistant", toolCalls: [{ id: "tool-call-1" }] },
+        { role: "tool", toolCallId: "tool-call-1" },
+        { role: "user", content: "do this instead" },
+      ],
+    });
+
+    const conflict = new Error("Halo is already responding");
+    refuseMessage(conflict);
+    await expect(execution).rejects.toBe(conflict);
+    expect(session.getSnapshot()).toMatchObject({
+      messages: [message],
+      pendingToolApprovals: parkedView.pendingToolApprovals,
+    });
+  });
+
   it("keeps run-start failures outside attachment state", async () => {
     const startError = new Error("start failed");
     const agent = {

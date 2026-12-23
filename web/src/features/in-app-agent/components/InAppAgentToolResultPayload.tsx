@@ -8,6 +8,7 @@ const TOOL_CALL_RESULT_PRESENTATION = {
   succeeded: { label: "Result", variant: "default" },
   failed: { label: "Error", variant: "failed" },
   denied: { label: "Denied", variant: "denied" },
+  cancelled: { label: "Cancelled", variant: "default" },
 } as const satisfies Record<
   InAppAgentToolCallContent["status"],
   {

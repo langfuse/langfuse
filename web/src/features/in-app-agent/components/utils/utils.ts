@@ -7,6 +7,7 @@ import { safeJsonParse, stableJsonStringify } from "@langfuse/shared";
 import {
   IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
+  IN_APP_AGENT_TOOL_REJECTION_SUPERSEDED_REASON,
   AgUiMessageSchema,
   type AgUiMessage,
   InAppAgentRateLimitErrorResponseSchema,
@@ -36,7 +37,8 @@ export type InAppAgentToolCallContent = {
   type: "tool";
   name: string;
   args: string;
-  status: "running" | "succeeded" | "failed" | "denied";
+  /** `cancelled`: a new message replaced the approval this call waited for. */
+  status: "running" | "succeeded" | "failed" | "denied" | "cancelled";
   result?: string;
   error?: string;
   approval?: {
@@ -291,6 +293,7 @@ export function getInAppAgentActivityProgressLabel(
 
 const InAppAgentToolRejectionErrorSchema = z.object({
   code: z.literal(IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE),
+  reason: z.string().optional(),
   message: z.string(),
 });
 
@@ -299,6 +302,7 @@ const LEGACY_IN_APP_AGENT_TOOL_REJECTION_MESSAGE =
   "Tool call was not approved by the user.";
 
 const TOOL_CALL_STATUS_BY_RESULT_STATE = {
+  superseded: "cancelled",
   rejected: "denied",
   error: "failed",
   result: "succeeded",
@@ -565,7 +569,12 @@ export function getDrawerMessages({
               }
 
               let resultState: keyof typeof TOOL_CALL_STATUS_BY_RESULT_STATE;
-              if (isRejected) {
+              if (
+                rejectionError.data?.reason ===
+                IN_APP_AGENT_TOOL_REJECTION_SUPERSEDED_REASON
+              ) {
+                resultState = "superseded";
+              } else if (isRejected) {
                 resultState = "rejected";
               } else if (toolError !== undefined) {
                 resultState = "error";
