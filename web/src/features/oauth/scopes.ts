@@ -22,10 +22,6 @@ const API_SCOPES = {
     description: "Read traces, observations and sessions",
     actions: ["traces:read", "sessions:read"],
   },
-  "traces:write": {
-    description: "Send and delete traces and observations",
-    actions: ["traces:read", "sessions:read", "traces:create", "traces:delete"],
-  },
   "scores:read": {
     description: "Read scores and score configs",
     actions: ["scores:read", "scoreConfigs:read"],
@@ -89,10 +85,6 @@ const API_SCOPES = {
     description: "Read media attached to traces",
     actions: ["media:read"],
   },
-  "media:write": {
-    description: "Upload media",
-    actions: ["media:read", "media:create"],
-  },
   "metrics:read": {
     description: "Query usage, cost and score metrics",
     actions: ["metrics:read"],
@@ -100,15 +92,6 @@ const API_SCOPES = {
   "llm_connections:read": {
     description: "Read LLM connections, without their secret keys",
     actions: ["llmApiKeys:read"],
-  },
-  "llm_connections:write": {
-    description: "Create, update and delete LLM connections",
-    actions: [
-      "llmApiKeys:read",
-      "llmApiKeys:create",
-      "llmApiKeys:update",
-      "llmApiKeys:delete",
-    ],
   },
   "dashboards:read": {
     description: "Read dashboards and their widgets",

@@ -510,7 +510,6 @@ describe("OAuth authorization server", () => {
       const { orgId } = await newMember();
       const clientId = publishDocument({
         client_name: "Example CIMD client",
-        langfuse_allowed_scopes: ["llm_connections:write"],
       });
       const client = {
         clientId,

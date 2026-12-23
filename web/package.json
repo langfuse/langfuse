@@ -236,7 +236,6 @@
     "jsdom": "^27.4.0",
     "node-mocks-http": "^1.17.2",
     "oauth4webapi": "3.8.9",
-    "openid-client": "6.9.1",
     "oxfmt": "^0.78.0",
     "prettier": "^3.8.3",
     "raw-loader": "^4.0.2",
