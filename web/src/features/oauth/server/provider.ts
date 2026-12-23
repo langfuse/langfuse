@@ -32,12 +32,10 @@ import {
   PrismaOidcAdapter,
 } from "./storage";
 import {
-  ACCESS_TOKEN_PREFIX,
   getGatewayResource,
   getIssuer,
   getMcpResource,
   interactionPath,
-  REFRESH_TOKEN_PREFIX,
 } from "./utils";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -246,15 +244,6 @@ async function unusedSigningKeys(): Promise<JWKS> {
   return { keys: [{ ...(await exportJWK(privateKey)), alg: "ES256" }] };
 }
 
-/** prefixTokenIds starts a token model's values with a prefix, through generateTokenId, the models' undocumented hook for the opaque value. */
-function prefixTokenIds(Token: { prototype: object }, prefix: string): void {
-  const model = Token.prototype as { generateTokenId(): string };
-  const generateTokenId = model.generateTokenId;
-  model.generateTokenId = function () {
-    return prefix + generateTokenId.call(this);
-  };
-}
-
 /** serverMetadata turns the provider's discovery document into RFC 8414 server metadata, listing the API scopes. */
 function serverMetadata(discovery: Record<string, unknown>) {
   return {
@@ -269,8 +258,6 @@ async function createOAuthServer() {
     jwks: await unusedSigningKeys(),
   });
   provider.proxy = true;
-  prefixTokenIds(provider.AccessToken, ACCESS_TOKEN_PREFIX);
-  prefixTokenIds(provider.RefreshToken, REFRESH_TOKEN_PREFIX);
   provider.use(async (ctx, next) => {
     await next();
     // ctx.oidc is only set on the provider's own routes.

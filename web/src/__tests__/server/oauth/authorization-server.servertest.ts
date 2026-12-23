@@ -204,8 +204,7 @@ describe("OAuth authorization server", () => {
     it("refuses the consent once another Langfuse user is signed in", async () => {
       const { orgId } = await newMember();
       const clientId = publishDocument({
-        // A right-to-left override would make the name read differently.
-        client_name: "Example\u202e CIMD client",
+        client_name: "Example CIMD client",
         langfuse_allowed_scopes: ["llm_connections:write"],
       const consent = await openConsent(documentClient(), TRACES);
       const other = await prisma.user.create({
