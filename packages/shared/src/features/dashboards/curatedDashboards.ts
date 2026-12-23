@@ -453,7 +453,7 @@ for (const key of ["home-v3", "home-v4"]) {
           : query("totalCost", "sum", ["name"], [], "traces")),
         orderBy: [{ field: "sum_totalCost", direction: "desc" }],
       },
-      "VERTICAL_BAR",
+      "HORIZONTAL_BAR",
     ),
   );
 }
