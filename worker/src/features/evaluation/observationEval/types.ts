@@ -121,7 +121,7 @@ export interface ObservationEvalSchedulerDeps {
     jobInputObservationId: string;
     jobTemplateId: string | null;
     status: JobExecutionStatus;
-  }) => Promise<{ id: string }>;
+  }) => Promise<{ id: string; created: boolean }>;
 
   /** Upload observation data to S3 for later retrieval */
   uploadObservationToS3: (params: {
@@ -152,8 +152,8 @@ export interface ObservationEvalSchedulerDeps {
   }) => Promise<void>;
 
   /**
-   * Remove a PENDING execution whose queue job was never created, so a later
-   * scheduling pass can recreate it instead of leaving the row stuck.
+   * Remove a PENDING execution this scheduling attempt created and never
+   * enqueued. Callers must not use this for a pre-existing row.
    */
   deletePendingJobExecution: (params: {
     id: string;

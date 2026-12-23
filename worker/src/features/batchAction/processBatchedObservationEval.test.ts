@@ -262,7 +262,9 @@ describe("processBatchedObservationEval", () => {
     const enqueueError = new Error("Simulated queue enqueue failure");
     const schedulerDeps: ObservationEvalSchedulerDeps = {
       uploadObservationToS3: vi.fn().mockResolvedValue("observation.json"),
-      upsertJobExecution: vi.fn().mockResolvedValue({ id: "execution-1" }),
+      upsertJobExecution: vi
+        .fn()
+        .mockResolvedValue({ id: "execution-1", created: true }),
       enqueueEvalJob: vi.fn().mockRejectedValue(enqueueError),
       deletePendingJobExecution: vi.fn().mockResolvedValue(undefined),
     };

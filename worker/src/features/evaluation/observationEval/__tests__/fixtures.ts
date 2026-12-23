@@ -153,7 +153,7 @@ export function createMockSchedulerDeps(
       overrides.upsertJobExecution ??
       vi
         .fn<ObservationEvalSchedulerDeps["upsertJobExecution"]>()
-        .mockResolvedValue({ id: `job-exec-${randomUUID()}` }),
+        .mockResolvedValue({ id: `job-exec-${randomUUID()}`, created: true }),
     uploadObservationToS3:
       overrides.uploadObservationToS3 ??
       vi
@@ -363,7 +363,7 @@ export function createFullyMockedEvalPipeline(
   const schedulerDeps: MockSchedulerDeps = {
     upsertJobExecution: vi
       .fn<ObservationEvalSchedulerDeps["upsertJobExecution"]>()
-      .mockResolvedValue({ id: `job-exec-${randomUUID()}` }),
+      .mockResolvedValue({ id: `job-exec-${randomUUID()}`, created: true }),
     uploadObservationToS3: vi
       .fn<ObservationEvalSchedulerDeps["uploadObservationToS3"]>()
       .mockImplementation(async (params) => {

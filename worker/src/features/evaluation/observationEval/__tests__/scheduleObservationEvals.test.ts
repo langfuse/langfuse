@@ -121,7 +121,7 @@ describe("scheduleObservationEvals", () => {
   const createMockSchedulerDeps = (): ObservationEvalSchedulerDeps => ({
     upsertJobExecution: vi
       .fn<ObservationEvalSchedulerDeps["upsertJobExecution"]>()
-      .mockResolvedValue({ id: "job-exec-1" }),
+      .mockResolvedValue({ id: "job-exec-1", created: true }),
     uploadObservationToS3: vi
       .fn<ObservationEvalSchedulerDeps["uploadObservationToS3"]>()
       .mockResolvedValue("observations/project-789/obs-123.json"),
@@ -558,6 +558,33 @@ describe("scheduleObservationEvals", () => {
       });
     });
 
+    it("should not delete a pre-existing job execution when a later enqueue fails", async () => {
+      const schedulerDeps = createMockSchedulerDeps();
+      schedulerDeps.upsertJobExecution = vi
+        .fn<ObservationEvalSchedulerDeps["upsertJobExecution"]>()
+        .mockResolvedValue({ id: "job-exec-1", created: false });
+      schedulerDeps.enqueueEvalJob = vi
+        .fn<ObservationEvalSchedulerDeps["enqueueEvalJob"]>()
+        .mockRejectedValue(new Error("Queue unavailable"));
+      const observation = createMockObservation();
+      const config = createMockConfig();
+
+      await expect(
+        scheduleObservationEvals({
+          observation,
+          loadSnapshot: () => observation,
+          configs: [config],
+          schedulerDeps,
+        }),
+      ).rejects.toMatchObject({
+        name: "AggregateError",
+        message: expect.stringContaining("Queue unavailable"),
+      });
+
+      expect(schedulerDeps.enqueueEvalJob).toHaveBeenCalledTimes(1);
+      expect(schedulerDeps.deletePendingJobExecution).not.toHaveBeenCalled();
+    });
+
     it("should pass code template type to the scheduler deps", async () => {
       const schedulerDeps = createMockSchedulerDeps();
       const observation = createMockObservation();
@@ -981,9 +1008,9 @@ describe("scheduleObservationEvals", () => {
       const schedulerDeps = createMockSchedulerDeps();
       schedulerDeps.upsertJobExecution = vi
         .fn<ObservationEvalSchedulerDeps["upsertJobExecution"]>()
-        .mockResolvedValueOnce({ id: "job-exec-1" })
-        .mockResolvedValueOnce({ id: "job-exec-2" })
-        .mockResolvedValueOnce({ id: "job-exec-3" });
+        .mockResolvedValueOnce({ id: "job-exec-1", created: true })
+        .mockResolvedValueOnce({ id: "job-exec-2", created: true })
+        .mockResolvedValueOnce({ id: "job-exec-3", created: true });
       const observation = createMockObservation();
 
       await scheduleObservationEvals({

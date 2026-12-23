@@ -277,7 +277,7 @@ async function processMatchingConfig(
   const jobExecutionId = createW3CTraceId(JSON.stringify(jobIdentity));
 
   // Create job execution
-  await schedulerDeps.upsertJobExecution({
+  const { created } = await schedulerDeps.upsertJobExecution({
     id: jobExecutionId,
     projectId: observation.project_id,
     jobConfigurationId: matchingConfig.id,
@@ -314,18 +314,25 @@ async function processMatchingConfig(
       ...(batchActionId ? { batchActionId } : {}),
     });
   } catch (error) {
-    // The row exists but nothing will ever pick it up. Without this
-    // compensating delete a later delivery would upsert the same PENDING
-    // execution while the original enqueue failure may already have been
-    // swallowed by ingestion, stranding the eval with no queue job.
-    logger.warn(
-      `Failed to enqueue observation eval execution ${jobExecutionId}, removing the orphaned job execution so a later delivery can recreate it`,
-      error,
-    );
-    await schedulerDeps.deletePendingJobExecution({
-      id: jobExecutionId,
-      projectId: observation.project_id,
-    });
+    // Only the attempt that inserted the row may delete it. A later delivery
+    // or concurrent worker can fail enqueue against a row an earlier
+    // successful enqueue still owns, including one upsert reset from a
+    // terminal status.
+    if (created) {
+      logger.warn(
+        `Failed to enqueue observation eval execution ${jobExecutionId}, removing the orphaned job execution so a later delivery can recreate it`,
+        error,
+      );
+      await schedulerDeps.deletePendingJobExecution({
+        id: jobExecutionId,
+        projectId: observation.project_id,
+      });
+    } else {
+      logger.warn(
+        `Failed to enqueue observation eval execution ${jobExecutionId} for a pre-existing execution; leaving the row in place`,
+        error,
+      );
+    }
     throw error;
   }
 
