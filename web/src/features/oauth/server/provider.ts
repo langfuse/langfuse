@@ -270,7 +270,8 @@ function createOAuthServer() {
     logger.warn("OAuth sign-in refused", {
       clientId: ctx.oidc.params?.client_id,
       error: error.error,
-      detail: error.error_detail ?? error.error_description,
+      description: error.error_description,
+      detail: error.error_detail,
     });
   });
   // Refused code exchanges and refreshes, replays included, leave a trace.
