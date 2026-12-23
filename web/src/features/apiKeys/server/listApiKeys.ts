@@ -76,6 +76,7 @@ export const ListApiKeysSchema = z.object({
   orgId: z.string(),
   scopes: z.array(z.enum(ApiKeyScope)).min(1),
   filter: singleFilterList.nullish(),
+  searchQuery: z.string().max(2048).nullish(),
   page: z.coerce.number().int().nonnegative().default(0),
   limit: paginationLimitZod,
   orderBy: z
@@ -198,17 +199,17 @@ function gatewayKeysWhere(
   return excludeGatewayApiKeys;
 }
 
-/** filteredApiKeysWhere narrows to the org's keys that match the filter */
+/** filteredApiKeysWhere narrows to the org's keys that match the filter and search text */
 async function filteredApiKeysWhere(
   ctx: ServerContext,
-  { orgId, filter }: ListApiKeysInput,
+  { orgId, filter, searchQuery }: ListApiKeysInput,
 ): Promise<Prisma.ApiKeyWhereInput> {
-  if (!filter || filter.length === 0) return {};
+  if ((!filter || filter.length === 0) && !searchQuery?.trim()) return {};
   const rows = await ctx.prisma.$queryRaw<{ id: string }[]>`
     SELECT ak.id FROM api_keys ak
     LEFT JOIN projects p ON p.id = ak.project_id
     WHERE COALESCE(ak.organization_id, p.org_id) = ${orgId}
-    AND ${apiKeyFilterToSql(filter)}`;
+    AND ${apiKeyFilterToSql({ filter, searchQuery })}`;
   return { id: { in: rows.map((row) => row.id) } };
 }
 
@@ -252,13 +253,14 @@ function soleRole(roleAssignments: { systemRole: SystemRole }[]) {
   return roleAssignments[0]?.systemRole ?? null;
 }
 
-/** ListApiKeysInput is the org, the key scopes to list, an optional project narrowing, the page and the sort */
+/** ListApiKeysInput is the org, the key scopes to list, an optional project narrowing, the filter and search text, the page and the sort */
 export type ListApiKeysInput = {
   orgId: string;
   scopes: ApiKeyScope[];
   projectId?: string;
   includeGatewayKeys?: boolean;
   filter?: FilterState | null;
+  searchQuery?: string | null;
   page?: number;
   limit?: number;
   orderBy?: ApiKeyListOrderBy | null;

@@ -30,48 +30,30 @@ describe("apiKeyFilterToSql", () => {
     expect(found).toEqual([keys.orgAdmin]);
   });
 
-  it("matches keys holding any, or none, of the roles", async () => {
-    const anyOf = await findKeys(keys, [
-      {
-        column: "role",
-        type: "stringOptions",
-        operator: "any of",
-        value: ["ADMIN", "VIEWER"],
-      },
+  it("matches a permission by role display name or by individual action", async () => {
+    const byName = await findKeys(keys, [
+      permission("any of", ["Full access", "viewer"]),
     ]);
-    const noneOf = await findKeys(keys, [
-      {
-        column: "role",
-        type: "stringOptions",
-        operator: "none of",
-        value: ["ADMIN", "VIEWER"],
-      },
+    const notByName = await findKeys(keys, [
+      permission("none of", ["Full access", "Viewer"]),
     ]);
-
-    expect(anyOf).toEqual(sorted([keys.orgAdmin, keys.userViewer]));
-    expect(noneOf).toEqual(sorted([keys.projectScores, keys.projectApp]));
-  });
-
-  it("matches keys whose catalog role grants the permission", async () => {
     const keyAdmins = await findKeys(keys, [
-      {
-        column: "permission",
-        type: "stringOptions",
-        operator: "any of",
-        value: ["apiKeys:CUD"],
-      },
+      permission("any of", ["apiKeys:CUD"]),
     ]);
     const nonScorers = await findKeys(keys, [
-      {
-        column: "permission",
-        type: "stringOptions",
-        operator: "none of",
-        value: ["scores:save"],
-      },
+      permission("none of", ["scores:save"]),
     ]);
+    const mixed = await findKeys(keys, [
+      permission("any of", ["Viewer", "apiKeys:CUD"]),
+    ]);
+    const byRoleId = await findKeys(keys, [permission("any of", ["ADMIN"])]);
 
+    expect(byName).toEqual(sorted([keys.orgAdmin, keys.userViewer]));
+    expect(notByName).toEqual(sorted([keys.projectScores, keys.projectApp]));
     expect(keyAdmins).toEqual([keys.orgAdmin]);
     expect(nonScorers).toEqual([keys.userViewer]);
+    expect(mixed).toEqual(sorted([keys.orgAdmin, keys.userViewer]));
+    expect(byRoleId).toEqual([]);
   });
 
   it("matches the creator's or the bound user's name", async () => {
@@ -93,16 +75,30 @@ describe("apiKeyFilterToSql", () => {
     );
   });
 
+  it("searches the text across names, users and permissions", async () => {
+    expect(await searchKeys(keys, "GAMMA")).toEqual([keys.projectApp]);
+    expect(await searchKeys(keys, "jane")).toEqual(
+      sorted([keys.userViewer, keys.projectApp]),
+    );
+    expect(await searchKeys(keys, "scores ingestion")).toEqual([
+      keys.projectScores,
+    ]);
+    expect(await searchKeys(keys, "apiKeys:CUD")).toEqual([keys.orgAdmin]);
+    expect(await searchKeys(keys, "100%")).toEqual([]);
+  });
+
   it("rejects an unknown column and a filter type the column does not take", () => {
     expect(() =>
-      apiKeyFilterToSql([
-        { column: "secret", type: "string", operator: "=", value: "x" },
-      ]),
+      apiKeyFilterToSql({
+        filter: [
+          { column: "secret", type: "string", operator: "=", value: "x" },
+        ],
+      }),
     ).toThrow(InvalidRequestError);
     expect(() =>
-      apiKeyFilterToSql([
-        { column: "name", type: "number", operator: "=", value: 1 },
-      ]),
+      apiKeyFilterToSql({
+        filter: [{ column: "name", type: "number", operator: "=", value: 1 }],
+      }),
     ).toThrow(InvalidRequestError);
   });
 });
@@ -150,12 +146,34 @@ async function findKeys(
   keys: Record<string, string>,
   filter: FilterState,
 ): Promise<string[]> {
+  return queryKeys(keys, apiKeyFilterToSql({ filter }));
+}
+
+/** searchKeys lists, sorted, the ids of the given keys that match the search text */
+async function searchKeys(
+  keys: Record<string, string>,
+  searchQuery: string,
+): Promise<string[]> {
+  return queryKeys(keys, apiKeyFilterToSql({ searchQuery }));
+}
+
+async function queryKeys(
+  keys: Record<string, string>,
+  condition: Prisma.Sql,
+): Promise<string[]> {
   const rows = await prisma.$queryRaw<{ id: string }[]>`
     SELECT ak.id FROM api_keys ak
     WHERE ak.id IN (${Prisma.join(Object.values(keys))})
-    AND ${apiKeyFilterToSql(filter)}
+    AND ${condition}
     ORDER BY ak.id`;
   return rows.map((row) => row.id);
+}
+
+function permission(
+  operator: "any of" | "none of",
+  value: string[],
+): FilterState[number] {
+  return { column: "permission", type: "stringOptions", operator, value };
 }
 
 async function createUser(name: string) {
