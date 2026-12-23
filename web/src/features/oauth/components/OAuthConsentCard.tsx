@@ -235,53 +235,70 @@ function Section({
       </div>
       {open ? (
         <ul id={panelId} className="pb-2">
-          {groups.map((group) => {
-            const level = levels[group.key] ?? "none";
-            return (
-              <li
-                key={group.key}
-                className="flex items-center justify-between gap-3 py-1.5 pr-4 pl-[4.25rem]"
-              >
-                <span
-                  className={cn(
-                    "flex min-w-0 items-center gap-1 text-sm",
-                    level === "none" && "text-muted-foreground",
-                  )}
-                >
-                  <span className="truncate" title={group.label}>
-                    {group.label}
-                  </span>
-                  <span
-                    title={description(group)}
-                    aria-label={description(group)}
-                    role="img"
-                    className="text-muted-foreground flex shrink-0 cursor-help"
-                  >
-                    <Info size="sm" color="inherit" />
-                  </span>
-                </span>
-                <span className="flex shrink-0">
-                  <PermissionLevelPicker
-                    label={`${group.label} access`}
-                    options={rowOptions(group)}
-                    value={level}
-                    onValueChange={(next) =>
-                      onLevelsChange({ ...levels, [group.key]: next })
-                    }
-                    disabled={disabled}
-                  />
-                  {/* Keeps None and Read in line with rows that offer Write. */}
-                  {group.scopes.read && !group.scopes.write ? (
-                    <span aria-hidden className="invisible px-2 text-xs">
-                      Write
-                    </span>
-                  ) : null}
-                </span>
-              </li>
-            );
-          })}
+          {groups.map((group) => (
+            <ResourceRow
+              key={group.key}
+              group={group}
+              level={levels[group.key] ?? "none"}
+              onLevelChange={(next) =>
+                onLevelsChange({ ...levels, [group.key]: next })
+              }
+              disabled={disabled}
+            />
+          ))}
         </ul>
       ) : null}
+    </li>
+  );
+}
+
+function ResourceRow({
+  group,
+  level,
+  onLevelChange,
+  disabled,
+}: {
+  group: PermissionGroup;
+  level: PermissionLevel;
+  onLevelChange: (level: PermissionLevel) => void;
+  disabled: boolean;
+}) {
+  const details = description(group);
+  return (
+    <li className="flex items-center justify-between gap-3 py-1.5 pr-4 pl-[4.25rem]">
+      <span
+        className={cn(
+          "flex min-w-0 items-center gap-1 text-sm",
+          level === "none" && "text-muted-foreground",
+        )}
+      >
+        <span className="truncate" title={group.label}>
+          {group.label}
+        </span>
+        <span
+          title={details}
+          aria-label={details}
+          role="img"
+          className="text-muted-foreground flex shrink-0 cursor-help"
+        >
+          <Info size="sm" color="inherit" />
+        </span>
+      </span>
+      <span className="flex shrink-0">
+        <PermissionLevelPicker
+          label={`${group.label} access`}
+          options={rowOptions(group)}
+          value={level}
+          onValueChange={onLevelChange}
+          disabled={disabled}
+        />
+        {/* Keeps None and Read in line with rows that offer Write. */}
+        {group.scopes.read && !group.scopes.write ? (
+          <span aria-hidden className="invisible px-2 text-xs">
+            Write
+          </span>
+        ) : null}
+      </span>
     </li>
   );
 }
