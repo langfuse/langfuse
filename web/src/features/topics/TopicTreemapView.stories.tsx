@@ -641,6 +641,29 @@ export const HideGroupFromMenu = meta.story({
   },
 });
 
+/** A hidden group cannot stay selected, and no other group takes its place. */
+export const HideSelectedGroup = meta.story({
+  name: "(Test) Hiding the selected group selects none",
+  ...groupedStory(sentimentGroupsStory),
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /^Positive, \d+ topics/ }),
+    );
+    await expect(
+      await canvas.findByRole("table", { name: "Topics in Positive" }),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: /^Labels: / }));
+    await userEvent.click(
+      await within(document.body).findByRole("button", {
+        name: "Hide Positive from map",
+      }),
+    );
+    await expect(
+      await canvas.findByRole("table", { name: "All topics" }),
+    ).toBeVisible();
+  },
+});
+
 /** Generated groups can be switched off in the menu; the button stays to switch them back on. */
 export const UngroupFromMenu = meta.story({
   name: "(Test) Flat in the menu lists the topics ungrouped and Grouped brings the groups back",

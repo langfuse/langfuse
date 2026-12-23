@@ -193,29 +193,34 @@ export function useTopicGroupView({
     "topicsTreemapGroupLayout",
     "groups",
   );
-  // Switching map, facet or view forgets the open group.
-  const openKey = `${viewKey}:${view}`;
-  const [open, setOpen] = useState<{ key: string; id: string | null } | null>(
-    null,
-  );
+  // Each view keeps its own open group; switching map or facet forgets them all.
+  const [open, setOpen] = useState<{
+    key: string;
+    byView: Record<string, string | null>;
+  }>({ key: viewKey, byView: {} });
+  const openByView = open.key === viewKey ? open.byView : {};
   const overrides = stored[viewKey];
   const shownGroupIds = resolveShownGroups(groups, overrides);
   const grouped = overrides?.[GROUPED_KEY] ?? true;
+  const opened: string | null | undefined = openByView[view];
   const openGroupId =
-    open?.key === openKey &&
-    (open.id === null || groups.some((group) => group.id === open.id))
-      ? open.id
+    opened === null || groups.some((group) => group.id === opened)
+      ? opened
       : undefined;
+  function openGroup(groupId: string | null) {
+    // Opening a collapsed group leaves it collapsed.
+    setOpen({ key: viewKey, byView: { ...openByView, [view]: groupId } });
+  }
+  function forgetOpenGroups() {
+    setOpen({ key: viewKey, byView: {} });
+  }
   function setGroupShown(groupId: string, shown: boolean) {
     setStored((current) => ({
       ...current,
       [viewKey]: { ...current[viewKey], [groupId]: shown },
     }));
-    if (!shown && openGroupId === groupId) setOpen(null);
-  }
-  function openGroup(groupId: string | null) {
-    // Opening a collapsed group leaves it collapsed.
-    setOpen({ key: openKey, id: groupId });
+    // Hiding the open group leaves none open.
+    if (!shown && openGroupId === groupId) openGroup(null);
   }
   function reset() {
     setStored((current) =>
@@ -223,7 +228,7 @@ export function useTopicGroupView({
         Object.entries(current).filter(([key]) => key !== viewKey),
       ),
     );
-    setOpen(null);
+    forgetOpenGroups();
   }
   function hiddenGroupIdsOf(facet: Pick<Facet, "facetId" | "groups">) {
     // During a rolling deploy an older server sends no groups.
@@ -248,7 +253,7 @@ export function useTopicGroupView({
     setLayout,
     setGrouped: (next) => {
       setGroupShown(GROUPED_KEY, next);
-      if (!next) setOpen(null);
+      if (!next) forgetOpenGroups();
     },
     setShowUnassigned: (shown) => setGroupShown(UNASSIGNED_TOPIC_ID, shown),
     reset,

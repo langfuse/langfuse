@@ -5,7 +5,7 @@ import { type TopicDisplay } from "./prepare-topic-display";
 
 /** The outer cells sit 16px from the list's edges, in line with its header. */
 const HEAD =
-  "bg-surface text-muted-foreground sticky top-0 z-10 h-9 border-b px-3 text-left align-middle font-bold whitespace-nowrap first:pl-4 last:pr-4";
+  "bg-surface text-muted-foreground sticky top-0 z-1 h-9 border-b px-3 text-left align-middle font-bold whitespace-nowrap first:pl-4 last:pr-4";
 const CELL = "border-b px-3 py-2 align-middle first:pl-4 last:pr-4";
 
 /** The topic takes the width the other columns leave; a narrow list drops the group. */
