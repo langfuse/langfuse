@@ -8,6 +8,7 @@ import {
 } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { detailPageNavigation } from "@/src/features/navigate-detail-pages/fns/detailPageNavigation";
 import { cn } from "@/src/utils/tailwind";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from "@langfuse/icons";
 import { useRouter } from "next/router";
@@ -125,12 +126,17 @@ export const DetailPageNav = (props: {
         return;
       }
 
-      router.push(
+      const navigation = detailPageNavigation(
+        router.asPath,
         path({
           id: encodeURIComponent(entry.id),
           params: entry.params,
         }),
       );
+      router.push(navigation.href, undefined, {
+        shallow: navigation.shallow,
+        scroll: navigation.scroll,
+      });
     },
     [onNavigate, path, router, capture, listKey, isV4],
   );
