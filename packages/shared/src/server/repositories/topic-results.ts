@@ -866,7 +866,7 @@ function countScope<DB, TB extends keyof DB>(
     const eb = expressionBuilder(qb);
     const column = columns(eb);
     return qb
-      .$call(within((eb) => columns(eb).unitStartTime, window))
+      .$call(within(() => column.unitStartTime, window))
       .where(column.isTrace)
       .where(eb(column.facetId, "in", facetIds))
       .$call(excludeInternalEvalEnvironments(() => column.environment));
