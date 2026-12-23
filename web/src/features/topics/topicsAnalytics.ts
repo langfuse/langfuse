@@ -147,7 +147,7 @@ type TopicsEventProperties = {
     previousView: string;
     surface?: "mobile";
   };
-  /** A group of topics zoomed into, from its tile, map zone, rail or the groups menu. */
+  /** A group of topics selected on the treemap or zoomed into on the scatter, from its tile, map zone, rail or the groups menu. */
   "topics:group_opened": { view: TopicsMapView; groupKind: TopicsGroupKind };
   /** A group shown or collapsed in the user's own view. */
   "topics:group_visibility_changed": {

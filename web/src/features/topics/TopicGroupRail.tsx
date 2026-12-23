@@ -27,7 +27,7 @@ export function groupNoun(groups: readonly TopicGroupDisplay[]) {
   return groups.every((group) => group.kind === "label") ? "labels" : "groups";
 }
 
-/** Collapsed groups and Unassigned beside the map; none while a group is open. */
+/** Collapsed groups and Unassigned beside the map. */
 export function railItems({
   groups,
   total,
@@ -44,7 +44,6 @@ export function railItems({
   selectedTopicId?: string | null;
   onSelectTopic?: (topicId: string) => void;
 }): RailItem[] {
-  if (controls.openGroupId) return [];
   const items: RailItem[] = [];
   const value = (count: number) => topicValue(count, total).primary;
   const counts = (count: number) =>
@@ -57,6 +56,7 @@ export function railItems({
       detail: value(group.count),
       count: group.count,
       counts: counts(group.count),
+      selected: controls.openGroupId === group.id,
       onClick: () => controls.openGroup(group.id),
     });
   }

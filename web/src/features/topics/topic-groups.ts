@@ -142,8 +142,11 @@ export type TopicGroupLayout = "groups" | "topics";
 /** One user's view of a map's groups; it never changes the facet's shared defaults. */
 export type TopicGroupControls = {
   shownGroupIds: ReadonlySet<string>;
-  /** The group shown full size; null shows every shown group. */
-  openGroupId: string | null;
+  /**
+   * The group the scatter zooms into and the treemap selects. Null is none;
+   * undefined until the user opens or closes one in this view.
+   */
+  openGroupId: string | null | undefined;
   layout: TopicGroupLayout;
   /** False lists the topics flat, without their groups. */
   grouped: boolean;
@@ -182,12 +185,15 @@ export function useTopicGroupView({
   projectId,
   mapKey,
   facetId,
+  view,
   groups,
 }: {
   projectId: string;
   /** The map and facet the switches belong to. */
   mapKey: string;
   facetId: string;
+  /** The results view the open group belongs to; each view has its own. */
+  view: string;
   groups: readonly TopicGroupDisplay[];
 }): TopicGroupControls & {
   /** Hidden groups of any facet of the map, for views that show several. */
@@ -202,25 +208,43 @@ export function useTopicGroupView({
     "topicsTreemapGroupLayout",
     "groups",
   );
-  // Switching map or facet closes an open group.
-  const [open, setOpen] = useState<{ key: string; id: string } | null>(null);
+  // Each view keeps its own open group; switching map or facet forgets them all.
+  const [open, setOpen] = useState<{
+    key: string;
+    byView: Record<string, string | null>;
+  }>({ key: viewKey, byView: {} });
+  const openByView = open.key === viewKey ? open.byView : {};
   const overrides = stored[viewKey];
   const shownGroupIds = resolveShownGroups(groups, overrides);
   const grouped = overrides?.[GROUPED_KEY] ?? true;
+  const opened: string | null | undefined = openByView[view];
   const openGroupId =
-    open?.key === viewKey && groups.some((group) => group.id === open.id)
-      ? open.id
-      : null;
+    opened === null || groups.some((group) => group.id === opened)
+      ? opened
+      : undefined;
+  function openGroup(groupId: string | null) {
+    // Opening a collapsed group leaves it collapsed.
+    setOpen({ key: viewKey, byView: { ...openByView, [view]: groupId } });
+  }
+  function forgetOpenGroups() {
+    setOpen({ key: viewKey, byView: {} });
+  }
   function setGroupShown(groupId: string, shown: boolean) {
     setStored((current) => ({
       ...current,
       [viewKey]: { ...current[viewKey], [groupId]: shown },
     }));
-    if (!shown && openGroupId === groupId) setOpen(null);
-  }
-  function openGroup(groupId: string | null) {
-    // Opening a collapsed group leaves it collapsed.
-    setOpen(groupId ? { key: viewKey, id: groupId } : null);
+    // Hiding a group closes it in every view.
+    if (!shown && Object.values(openByView).includes(groupId))
+      setOpen({
+        key: viewKey,
+        byView: Object.fromEntries(
+          Object.entries(openByView).map(([openView, id]) => [
+            openView,
+            id === groupId ? null : id,
+          ]),
+        ),
+      });
   }
   function reset() {
     setStored((current) =>
@@ -228,7 +252,7 @@ export function useTopicGroupView({
         Object.entries(current).filter(([key]) => key !== viewKey),
       ),
     );
-    setOpen(null);
+    forgetOpenGroups();
   }
   function hiddenGroupIdsOf(facet: Pick<Facet, "facetId" | "groups">) {
     // During a rolling deploy an older server sends no groups.
@@ -253,7 +277,7 @@ export function useTopicGroupView({
     setLayout,
     setGrouped: (next) => {
       setGroupShown(GROUPED_KEY, next);
-      if (!next) setOpen(null);
+      if (!next) forgetOpenGroups();
     },
     setShowUnassigned: (shown) => setGroupShown(UNASSIGNED_TOPIC_ID, shown),
     reset,

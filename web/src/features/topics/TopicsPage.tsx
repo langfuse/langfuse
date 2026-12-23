@@ -590,6 +590,7 @@ function TopicsWorkspaceContent({
     projectId,
     mapKey: analysisId ?? selectedRule?.id ?? "default",
     facetId: selectedFacetId ?? "",
+    view: resultsView,
     groups: facetGroups.groups,
   });
   const groupKind = (groupId: string) =>
