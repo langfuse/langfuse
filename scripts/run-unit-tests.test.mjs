@@ -12,7 +12,11 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 
 import { createCheckEnv } from "./check.mjs";
-import { bunWorkers, unitTestFiles } from "./run-unit-tests.mjs";
+import {
+  bunWorkers,
+  clientTestFiles,
+  unitTestFiles,
+} from "./run-unit-tests.mjs";
 
 const root = join(import.meta.dirname, "..");
 const files = execFileSync(
@@ -31,31 +35,6 @@ test("web tests use a suffix picked up by Bun or Vitest", () => {
     [],
     "Use .unit.test.ts or the package's Vitest suffix",
   );
-});
-
-test("Bun client lists select tracked tests once in their Vitest environment", () => {
-  const clients = new Set(
-    files.filter((file) => /\.clienttest\.tsx?$/.test(file)),
-  );
-  for (const environment of ["jsdom", "node"]) {
-    const selected = readFileSync(
-      join(root, `web/bun-${environment}-tests.txt`),
-      "utf8",
-    )
-      .trimEnd()
-      .split(/\r?\n/);
-    for (const file of selected) {
-      // Vitest interprets exclusions as globs, Bun reads literal paths.
-      assert.match(file, /^src\/[\w./-]+\.clienttest\.tsx?$/);
-      assert.ok(
-        clients.delete(`web/${file}`),
-        `Missing or duplicate test: ${file}`,
-      );
-      const source = readFileSync(join(root, "web", file), "utf8");
-      const pragma = source.match(/@(?:vitest|jest)-environment\s+(\S+)/);
-      assert.equal(pragma?.[1] ?? "jsdom", environment, file);
-    }
-  }
 });
 
 test("unit tests keep Vitest imports for filtered and FIPS runs", () => {
@@ -77,20 +56,31 @@ test("Bun respects the pnpm check worker limit without scaling up to the Vitest 
   assert.equal(bunWorkers(ci), 4);
 });
 
-test("web client and server partition the Bun suite without picking up Vitest or build output", (t) => {
+test("web test discovery separates units and client tests and ignores build output", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "web-tests-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const clients = [
+  const clientUnits = [
     ".storybook/docs/example.unit.test.ts",
     "src/a.unit.test.ts",
   ];
+  const clients = [
+    ".storybook/docs/example.test.ts",
+    ".storybook/docs/nested/example.test.tsx",
+    "src/c.clienttest.ts",
+    "src/nested/d.clienttest.tsx",
+  ];
   const server = "src/__tests__/server/unit/nested/b.unit.test.ts";
   for (const file of [
+    ...clientUnits,
     ...clients,
     server,
-    "src/c.clienttest.ts",
+    "src/__tests__/server/unit/e.clienttest.ts",
     "src/__tests__/server/unit/d.servertest.ts",
     "dist/src/a.unit.test.ts",
+    "dist/src/c.clienttest.ts",
+    "src/dist/c.clienttest.ts",
+    "src/node_modules/dependency/a.unit.test.ts",
+    ".storybook/docs/dist/example.test.tsx",
   ]) {
     mkdirSync(dirname(join(cwd, file)), { recursive: true });
     writeFileSync(join(cwd, file), "");
@@ -98,11 +88,12 @@ test("web client and server partition the Bun suite without picking up Vitest or
 
   assert.deepEqual(
     unitTestFiles("web", "test-client:vitest", cwd).sort(),
-    clients,
+    clientUnits,
   );
+  assert.deepEqual(clientTestFiles(cwd).sort(), clients);
   assert.deepEqual(unitTestFiles("web", "test:vitest", cwd), [server]);
   assert.deepEqual(
     unitTestFiles("web", "--unit", cwd).sort(),
-    [...clients, server].sort(),
+    [...clientUnits, server].sort(),
   );
 });

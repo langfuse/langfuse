@@ -26,14 +26,6 @@ export default defineConfig({
     alias: [
       // Tests and stories are excluded from the tsconfig discovered by tsconfigPaths.
       { find: /^@\//, replacement: `${import.meta.dirname}/` },
-      // Inline the ESM entry so vi.mock("next/router") intercepts this adapter.
-      {
-        find: /^next-query-params\/pages$/,
-        replacement: join(
-          import.meta.dirname,
-          "node_modules/next-query-params/dist/pages.esm.js",
-        ),
-      },
       {
         find: /^next\/font\/local$/,
         replacement: join(
@@ -54,8 +46,7 @@ export default defineConfig({
     testTimeout: 30_000,
     server: {
       deps: {
-        // Inlining lets client tests mock next/router inside the adapter.
-        inline: [/@langfuse\//, "next-query-params"],
+        inline: [/@langfuse\//],
       },
     },
   },

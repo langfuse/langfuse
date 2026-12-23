@@ -721,7 +721,7 @@ describe("InAppAgentWindow activity", () => {
     ).toBeVisible();
   });
 
-  it("keeps the activity drawer collapsed and shows technical names when opened", () => {
+  it("keeps the activity drawer collapsed and shows technical names when opened", async () => {
     render(
       windowElement({
         isAssistantTurnInProgress: true,
@@ -798,7 +798,9 @@ describe("InAppAgentWindow activity", () => {
     fireEvent.click(headline);
     expect(headline).toHaveAttribute("aria-expanded", "true");
     expect(screen.getAllByText("Thought")).toHaveLength(2);
-    expect(screen.getByLabelText("getObservation: succeeded")).toBeVisible();
+    expect(
+      await screen.findByLabelText("getObservation: succeeded"),
+    ).toBeVisible();
     expect(screen.getByLabelText("listObservations: running")).toBeVisible();
     expect(screen.queryByText("Calling 1 tool")).not.toBeInTheDocument();
   });
@@ -873,7 +875,7 @@ describe("InAppAgentWindow composer", () => {
     );
   });
 
-  it("does not settle mid-turn assistant text while the run is still working", () => {
+  it("does not settle mid-turn assistant text while the run is still working", async () => {
     render(
       windowElement({
         isAssistantTurnInProgress: true,
@@ -927,7 +929,9 @@ describe("InAppAgentWindow composer", () => {
       screen.getByRole("button", { name: "Browsing observations" }),
     );
     expect(
-      screen.getByText("Let me confirm by inspecting a couple of payloads."),
+      await screen.findByText(
+        "Let me confirm by inspecting a couple of payloads.",
+      ),
     ).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Copy message" }),
