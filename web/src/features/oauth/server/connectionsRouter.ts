@@ -1,3 +1,4 @@
+import { type Prisma } from "@langfuse/shared/src/db";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
@@ -23,6 +24,41 @@ function permissionsOf(scopes: string[]) {
   }));
 }
 
+const signInSelect = {
+  scopes: true,
+  createdAt: true,
+  lastUsedAt: true,
+  client: {
+    select: { id: true, name: true, clientId: true, registration: true },
+  },
+  organizationMembership: {
+    select: { organization: { select: { id: true, name: true } } },
+  },
+} satisfies Prisma.OAuthGrantSelect;
+
+type SignIn = Prisma.OAuthGrantGetPayload<{ select: typeof signInSelect }>;
+
+/** toConnection describes one application in one organization from the sign-ins to it. */
+function toConnection(id: string, signIns: SignIn[]) {
+  const { client, organizationMembership } = signIns[0];
+  return {
+    id,
+    applicationId: client.id,
+    clientName: client.name,
+    clientHost:
+      client.registration === "CIMD"
+        ? (URL.parse(client.clientId)?.host ?? null)
+        : null,
+    organization: organizationMembership.organization,
+    permissions: permissionsOf(signIns.flatMap((g) => g.scopes)),
+    signIns: signIns.length,
+    createdAt: new Date(Math.min(...signIns.map((g) => g.createdAt.getTime()))),
+    lastActiveAt: new Date(
+      Math.max(...signIns.map((g) => (g.lastUsedAt ?? g.createdAt).getTime())),
+    ),
+  };
+}
+
 /**
  * Lists and revokes the signed-in user's own OAuth connections, across all
  * their organizations. A connection is one application in one organization;
@@ -37,55 +73,18 @@ export const oauthConnectionsRouter = createTRPCRouter({
         expiresAt: { gt: new Date() },
         organizationMembership: { userId: ctx.session.user.id },
       },
-      select: {
-        scopes: true,
-        createdAt: true,
-        lastUsedAt: true,
-        client: {
-          select: { id: true, name: true, clientId: true, registration: true },
-        },
-        organizationMembership: {
-          select: { organization: { select: { id: true, name: true } } },
-        },
-      },
+      select: signInSelect,
       orderBy: { createdAt: "desc" },
       take: 1000,
     });
-
-    const connections = new Map<string, typeof grants>();
-    for (const grant of grants) {
-      const key = `${grant.client.id}:${grant.organizationMembership.organization.id}`;
-      const signIns = connections.get(key);
-      if (signIns) signIns.push(grant);
-      else connections.set(key, [grant]);
-    }
-
+    const connections = Map.groupBy(
+      grants,
+      (g) => `${g.client.id}:${g.organizationMembership.organization.id}`,
+    );
     return {
-      connections: [...connections.entries()].map(([id, signIns]) => {
-        const { client, organizationMembership } = signIns[0];
-        return {
-          id,
-          applicationId: client.id,
-          clientName: client.name,
-          clientHost:
-            client.registration === "CIMD"
-              ? (URL.parse(client.clientId)?.host ?? null)
-              : null,
-          organization: organizationMembership.organization,
-          permissions: permissionsOf([
-            ...new Set(signIns.flatMap((g) => g.scopes)),
-          ]),
-          signIns: signIns.length,
-          createdAt: new Date(
-            Math.min(...signIns.map((g) => g.createdAt.getTime())),
-          ),
-          lastActiveAt: new Date(
-            Math.max(
-              ...signIns.map((g) => (g.lastUsedAt ?? g.createdAt).getTime()),
-            ),
-          ),
-        };
-      }),
+      connections: [...connections].map(([id, signIns]) =>
+        toConnection(id, signIns),
+      ),
     };
   }),
 
