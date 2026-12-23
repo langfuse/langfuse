@@ -10,6 +10,8 @@ import { type SankeyColumn, TopicSankeyControls } from "./TopicSankeyControls";
 
 /** As many columns as the chart draws. */
 const MAX_FACETS = 5;
+/** Topics or groups per facet; the rest fold into Other. */
+const TOP_NODES = 5;
 
 /** The map's facets side by side, in the order and selection the user picks. */
 export function TopicSankeyView({
@@ -57,6 +59,7 @@ export function TopicSankeyView({
       analysisId: scope.analysisId,
       facetIds,
       grouped,
+      maxNodes: TOP_NODES,
       hiddenGroupIds: Object.fromEntries(
         facets
           .filter((facet) => facetIds.includes(facet.facetId))
@@ -74,6 +77,7 @@ export function TopicSankeyView({
       />
     );
   }
+  const hasGroups = facets.some((facet) => facet.hasGroups);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="px-4 pt-3">
@@ -81,9 +85,7 @@ export function TopicSankeyView({
           columns={columns}
           maxShown={MAX_FACETS}
           onColumnsChange={setPicked}
-          grouped={
-            facets.some((facet) => facet.hasGroups) ? grouped : undefined
-          }
+          grouped={hasGroups ? grouped : undefined}
           onGroupedChange={setGrouped}
         />
       </div>
@@ -106,6 +108,11 @@ export function TopicSankeyView({
     return (
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-6">
         <TopicSankey flows={flows.data} showUnassigned={showUnassigned} />
+        <p className="text-muted-foreground pt-2 text-xs">
+          Showing the top {TOP_NODES}{" "}
+          {hasGroups && grouped ? "groups" : "topics"} per facet. All others are
+          in Other.
+        </p>
       </div>
     );
   }
