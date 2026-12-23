@@ -102,7 +102,6 @@ describe("apiKeys.update", () => {
       await callerFor(member, "MEMBER", "ADMIN").apiKeys.update({
         scope: "PROJECT",
         projectId: projectId,
-        orgId,
         id: key.id,
         name: "renamed",
       });
@@ -117,7 +116,6 @@ describe("apiKeys.update", () => {
         callerFor(member, "MEMBER", "MEMBER").apiKeys.update({
           scope: "PROJECT",
           projectId: projectId,
-          orgId,
           id: key.id,
           name: "renamed",
         }),
@@ -132,7 +130,6 @@ describe("apiKeys.update", () => {
         callerFor(member, "MEMBER", "ADMIN").apiKeys.update({
           scope: "PROJECT",
           projectId: otherProjectId,
-          orgId,
           id: key.id,
           name: "renamed",
         }),
@@ -226,7 +223,6 @@ describe("apiKeys.update", () => {
       callerFor(owner, "OWNER").apiKeys.update({
         scope: "PROJECT",
         projectId,
-        orgId,
         id: key.id,
         name: "renamed",
       }),
@@ -254,7 +250,6 @@ describe("apiKeys.update", () => {
     await callerFor(owner, "OWNER").apiKeys.update({
       scope: "PROJECT",
       projectId,
-      orgId,
       id: key.id,
       name: "renamed",
     });

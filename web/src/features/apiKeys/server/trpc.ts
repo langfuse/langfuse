@@ -9,6 +9,7 @@ import {
   updateApiKey,
 } from "@/src/features/apiKeys/server/updateApiKey";
 import {
+  authenticatedProcedure,
   createTRPCRouter,
   protectedOrganizationProcedure,
 } from "@/src/server/api/trpc";
@@ -18,7 +19,7 @@ export const apiKeysRouter = createTRPCRouter({
   delete: protectedOrganizationProcedure
     .input(DeleteApiKeySchema.and(z.object({ orgId: z.string() })))
     .mutation(deleteApiKey),
-  update: protectedOrganizationProcedure
-    .input(UpdateApiKeySchema.and(z.object({ orgId: z.string() })))
+  update: authenticatedProcedure
+    .input(UpdateApiKeySchema)
     .mutation(updateApiKey),
 });
