@@ -9,20 +9,24 @@ import {
 } from "@langfuse/shared/src/server";
 import { exportJWK, generateKeyPair } from "jose";
 import Provider, {
+  type Client,
   type Configuration,
   errors,
+  type JWKS,
   type KoaContextWithOIDC,
+  type ResourceServer,
 } from "oidc-provider";
 
 import { env } from "@/src/env.mjs";
 
 import {
   API_SCOPE_NAMES,
+  type ApiScope,
   GATEWAY_SCOPE,
   isApiScope,
   MCP_SCOPES,
 } from "../scopes";
-import { ALLOWED_SCOPES_METADATA } from "./clients";
+import { findBuiltInClient, isCimdRedirectUri } from "./clients";
 import {
   ACCESS_TOKEN_PREFIX,
   getGatewayResource,
@@ -33,14 +37,13 @@ import {
 } from "./config";
 import { GRANT_TTL_SECONDS } from "./grants";
 import { PrismaOidcAdapter } from "./prismaAdapter";
-import { isCimdRedirectUri } from "./redirectUris";
 
 const MINUTE = 60;
 const DAY = 24 * 60 * MINUTE;
 const ACCESS_TOKEN_TTL = 15 * MINUTE;
 
-/** The RFC 8414 metadata Langfuse serves; OpenID Connect fields are left out. */
-const DISCOVERY_FIELDS = [
+/** METADATA_FIELDS are the RFC 8414 server metadata Langfuse serves; OpenID Connect fields are left out. */
+const METADATA_FIELDS = [
   "issuer",
   "authorization_endpoint",
   "token_endpoint",
@@ -53,30 +56,45 @@ const DISCOVERY_FIELDS = [
   "revocation_endpoint_auth_methods_supported",
   "authorization_response_iss_parameter_supported",
   "client_id_metadata_document_supported",
-  "scopes_supported",
 ];
-
-function requestedScopes(ctx: KoaContextWithOIDC): string[] {
-  const scope = ctx.oidc.params?.scope;
-  return typeof scope === "string" ? scope.split(" ") : [];
-}
 
 /** defaultResourceFor picks the API when the client names none: the gateway when only its scope is asked, else MCP. */
 function defaultResourceFor(ctx: KoaContextWithOIDC): string | undefined {
-  const apiScopes = requestedScopes(ctx).filter(isApiScope);
+  const scope = ctx.oidc.params?.scope;
+  const apiScopes = (typeof scope === "string" ? scope.split(" ") : []).filter(
+    isApiScope,
+  );
   if (apiScopes.length === 0) return undefined;
-  return apiScopes.every((scope) => scope === GATEWAY_SCOPE)
+  return apiScopes.every((s) => s === GATEWAY_SCOPE)
     ? getGatewayResource()
     : getMcpResource();
 }
 
 /** allowedScopes lists what a client may be granted: a built-in client's own list, or for a client known by its metadata document, the MCP scopes. */
-function allowedScopes(client: {
-  clientIdMetadataDocument?: boolean;
-  [key: string]: unknown;
-}): string[] {
+function allowedScopes(client: Client): readonly ApiScope[] {
   if (client.clientIdMetadataDocument) return MCP_SCOPES;
-  return (client[ALLOWED_SCOPES_METADATA] as string[] | undefined) ?? [];
+  return findBuiltInClient(client.clientId)?.allowedScopes ?? [];
+}
+
+/** resourceServerInfo describes the tokens for one API. The gateway scope is granted for the gateway only, and nothing else is. */
+function resourceServerInfo(
+  _ctx: KoaContextWithOIDC,
+  resource: string,
+  client: Client,
+): ResourceServer {
+  const forGateway = resource === getGatewayResource();
+  if (!forGateway && resource !== getMcpResource()) {
+    throw new errors.InvalidTarget();
+  }
+  const scopes = allowedScopes(client).filter(
+    (scope) => (scope === GATEWAY_SCOPE) === forGateway,
+  );
+  return {
+    scope: scopes.join(" "),
+    audience: resource,
+    accessTokenFormat: "opaque",
+    accessTokenTTL: ACCESS_TOKEN_TTL,
+  };
 }
 
 const CLIENT_DOCUMENT_LOG_CONTEXT = "OAuth client metadata document";
@@ -110,159 +128,135 @@ async function fetchClientMetadataDocument(
   );
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
+const configuration: Configuration = {
+  adapter: PrismaOidcAdapter,
+  cookies: {
+    keys: [
+      createHmac("sha256", env.NEXTAUTH_SECRET ?? "")
+        .update("langfuse-oauth-cookies")
+        .digest("base64url"),
+    ],
+  },
+  scopes: [],
+  responseTypes: ["code"],
+  pkce: { required: () => true },
+  allowOmittingSingleRegisteredRedirectUri: false,
+  clientDefaults: {
+    // Native clients may use their loopback callbacks on any port (RFC 8252
+    // §7.3). MCP clients' metadata documents rarely declare a type.
+    application_type: "native",
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    id_token_signed_response_alg: "ES256",
+  },
+  clientAuthMethods: ["none"],
+  routes: {
+    authorization: "/authorize",
+    token: "/token",
+    revocation: "/revoke",
+  },
+  features: {
+    devInteractions: { enabled: false },
+    userinfo: { enabled: false },
+    dPoP: { enabled: false },
+    revocation: { enabled: true },
+    rpInitiatedLogout: { enabled: false },
+    pushedAuthorizationRequests: { enabled: false },
+    clientIdMetadataDocument: {
+      enabled: true,
+      ack: "draft-03",
+      // A document on this server's own origin could pass for a client of it.
+      allowFetch: (_ctx, clientId) =>
+        new URL(clientId).origin !== new URL(getIssuer()).origin,
+      allowClient: (_ctx, client) =>
+        client.redirectUris?.every(isCimdRedirectUri) ?? false,
+      cacheDuration: { min: MINUTE, max: 60 * MINUTE },
+    },
+    resourceIndicators: {
+      enabled: true,
+      defaultResource: (ctx, _client, oneOf) =>
+        oneOf ?? defaultResourceFor(ctx),
+      useGrantedResource: () => true,
+      getResourceServerInfo: resourceServerInfo,
+    },
+  },
+  ttl: {
+    AccessToken: ACCESS_TOKEN_TTL,
+    AuthorizationCode: MINUTE,
+    Interaction: 10 * MINUTE,
+    Session: 60 * MINUTE,
+    Grant: GRANT_TTL_SECONDS,
+    RefreshToken: 30 * DAY,
+  },
+  rotateRefreshToken: true,
+  // OAuth clients expect refresh tokens without asking for offline_access,
+  // and tokens that last as long as their grant, not the browser session.
+  issueRefreshToken: (_ctx, client) => client.grantTypeAllowed("refresh_token"),
+  expiresWithSession: () => false,
+  fetch: fetchClientMetadataDocument,
+  // Pairwise subjects are an OpenID Connect feature, which is off, so a
+  // document's sector_identifier_uri is never fetched; nothing else is
+  // fetched for public clients, and every body stays small.
+  sectorIdentifierUriValidate: () => false,
+  fetchResponseBodyLimits: {
+    "client_id metadata document": 5 * 1024,
+    jwks_uri: 5 * 1024,
+    sector_identifier_uri: 5 * 1024,
+  },
+  // Public clients cannot be told apart, so every authorization asks for
+  // consent and the user picks the organization each time.
+  loadExistingGrant: (ctx) => {
+    const grantId = ctx.oidc.result?.consent?.grantId;
+    return grantId ? ctx.oidc.provider.Grant.find(grantId) : undefined;
+  },
+  findAccount: (_ctx, sub) => ({ accountId: sub, claims: () => ({ sub }) }),
+  interactions: {
+    url: (_ctx, interaction) => interactionPath(interaction.uid),
+  },
+  // Plain text, so no part of a message can become markup.
+  renderError: (ctx, out) => {
+    ctx.type = "text/plain";
+    ctx.body = `Authorization error: ${out.error_description ?? out.error}\n\nReturn to the application and try connecting again.\n`;
+  },
+};
+
+/** unusedSigningKeys satisfies the provider, which needs a key to start; nothing is signed with it, as access tokens are opaque and no ID tokens are issued. */
+async function unusedSigningKeys(): Promise<JWKS> {
+  const { privateKey } = await generateKeyPair("ES256", { extractable: true });
+  return { keys: [{ ...(await exportJWK(privateKey)), alg: "ES256" }] };
 }
 
-async function createProvider(): Promise<Provider> {
-  // Access tokens are opaque and no ID tokens are issued, so nothing is signed
-  // with this key; the provider only needs one to start.
-  const { privateKey } = await generateKeyPair("ES256", { extractable: true });
-  const configuration: Configuration = {
-    adapter: PrismaOidcAdapter,
-    jwks: { keys: [{ ...(await exportJWK(privateKey)), alg: "ES256" }] },
-    cookies: {
-      keys: [
-        createHmac("sha256", env.NEXTAUTH_SECRET ?? "")
-          .update("langfuse-oauth-cookies")
-          .digest("base64url"),
-      ],
-    },
-    scopes: [],
-    responseTypes: ["code"],
-    pkce: { required: () => true },
-    allowOmittingSingleRegisteredRedirectUri: false,
-    clientDefaults: {
-      // Native clients may use their loopback callbacks on any port (RFC 8252
-      // §7.3). MCP clients' metadata documents rarely declare a type.
-      application_type: "native",
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-      id_token_signed_response_alg: "ES256",
-    },
-    extraClientMetadata: { properties: [ALLOWED_SCOPES_METADATA] },
-    clientAuthMethods: ["none"],
-    routes: {
-      authorization: "/authorize",
-      token: "/token",
-      revocation: "/revoke",
-    },
-    features: {
-      devInteractions: { enabled: false },
-      userinfo: { enabled: false },
-      dPoP: { enabled: false },
-      revocation: { enabled: true },
-      rpInitiatedLogout: { enabled: false },
-      pushedAuthorizationRequests: { enabled: false },
-      clientIdMetadataDocument: {
-        enabled: true,
-        ack: "draft-03",
-        // A document on this server's own origin could pass for a client of it.
-        allowFetch: async (_ctx, clientId) =>
-          new URL(clientId).origin !== new URL(getIssuer()).origin,
-        allowClient: async (_ctx, client) =>
-          client.redirectUris?.every(isCimdRedirectUri) ?? false,
-        cacheDuration: { min: MINUTE, max: 60 * MINUTE },
-      },
-      resourceIndicators: {
-        enabled: true,
-        defaultResource: (ctx, _client, oneOf) =>
-          oneOf ?? defaultResourceFor(ctx),
-        useGrantedResource: () => true,
-        getResourceServerInfo: (_ctx, resourceIndicator, client) => {
-          const forGateway = resourceIndicator === getGatewayResource();
-          if (!forGateway && resourceIndicator !== getMcpResource()) {
-            throw new errors.InvalidTarget();
-          }
-          // The gateway scope is granted for the gateway only, and nothing else is.
-          const scope = allowedScopes(client)
-            .filter(isApiScope)
-            .filter((s) => (s === GATEWAY_SCOPE) === forGateway);
-          return {
-            scope: scope.join(" "),
-            audience: resourceIndicator,
-            accessTokenFormat: "opaque",
-            accessTokenTTL: ACCESS_TOKEN_TTL,
-          };
-        },
-      },
-    },
-    ttl: {
-      AccessToken: ACCESS_TOKEN_TTL,
-      AuthorizationCode: MINUTE,
-      Interaction: 10 * MINUTE,
-      Session: 60 * MINUTE,
-      Grant: GRANT_TTL_SECONDS,
-      RefreshToken: 30 * DAY,
-    },
-    rotateRefreshToken: true,
-    // OAuth clients expect refresh tokens without asking for offline_access,
-    // and tokens that last as long as their grant, not the browser session.
-    issueRefreshToken: async (_ctx, client) =>
-      client.grantTypeAllowed("refresh_token"),
-    expiresWithSession: async () => false,
-    fetch: fetchClientMetadataDocument,
-    // Pairwise subjects are an OpenID Connect feature, which is off, so a
-    // document's sector_identifier_uri is never fetched; nothing else is
-    // fetched for public clients, and every body stays small.
-    sectorIdentifierUriValidate: () => false,
-    fetchResponseBodyLimits: {
-      "client_id metadata document": 5 * 1024,
-      jwks_uri: 5 * 1024,
-      sector_identifier_uri: 5 * 1024,
-    },
-    // Public clients cannot be told apart, so every authorization asks for
-    // consent and the user picks the organization each time.
-    loadExistingGrant: async (ctx) => {
-      const grantId = ctx.oidc.result?.consent?.grantId;
-      return grantId ? ctx.oidc.provider.Grant.find(grantId) : undefined;
-    },
-    findAccount: async (_ctx, sub) => ({
-      accountId: sub,
-      claims: async () => ({ sub }),
-    }),
-    interactions: {
-      url: (_ctx, interaction) => interactionPath(interaction.uid),
-    },
-    renderError: async (ctx, out) => {
-      ctx.type = "html";
-      ctx.body = `<!doctype html><html><head><meta charset="utf-8"><title>Authorization error</title></head><body style="font-family:sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1>Authorization error</h1><p>${escapeHtml(
-        String(out.error_description ?? out.error),
-      )}</p><p>Return to the application and try connecting again.</p></body></html>`;
-    },
+/** prefixTokenIds starts a token model's values with a prefix, through generateTokenId, the models' undocumented hook for the opaque value. */
+function prefixTokenIds(Token: { prototype: object }, prefix: string): void {
+  const model = Token.prototype as { generateTokenId(): string };
+  const generateTokenId = model.generateTokenId;
+  model.generateTokenId = function () {
+    return prefix + generateTokenId.call(this);
   };
+}
 
-  const provider = new Provider(getIssuer(), configuration);
+/** serverMetadata turns the provider's discovery document into RFC 8414 server metadata, listing the API scopes. */
+function serverMetadata(discovery: Record<string, unknown>) {
+  return {
+    ...Object.fromEntries(METADATA_FIELDS.map((key) => [key, discovery[key]])),
+    scopes_supported: API_SCOPE_NAMES,
+  };
+}
+
+async function createOAuthServer() {
+  const provider = new Provider(getIssuer(), {
+    ...configuration,
+    jwks: await unusedSigningKeys(),
+  });
   provider.proxy = true;
-  for (const [Token, prefix] of [
-    [provider.AccessToken, ACCESS_TOKEN_PREFIX],
-    [provider.RefreshToken, REFRESH_TOKEN_PREFIX],
-  ] as const) {
-    // generateTokenId is the models' undocumented hook for the opaque token value.
-    const proto = Token.prototype as unknown as {
-      generateTokenId(this: unknown): string;
-    };
-    const generateTokenId = proto.generateTokenId;
-    proto.generateTokenId = function () {
-      return `${prefix}${generateTokenId.call(this)}`;
-    };
-  }
+  prefixTokenIds(provider.AccessToken, ACCESS_TOKEN_PREFIX);
+  prefixTokenIds(provider.RefreshToken, REFRESH_TOKEN_PREFIX);
   provider.use(async (ctx, next) => {
     await next();
-    if (ctx.oidc?.route !== "discovery") return;
-    const body = ctx.body as Record<string, unknown>;
-    ctx.body = Object.fromEntries(
-      DISCOVERY_FIELDS.flatMap((key) => {
-        const value = key === "scopes_supported" ? API_SCOPE_NAMES : body[key];
-        return value === undefined ? [] : [[key, value]];
-      }),
-    );
+    // ctx.oidc is only set on the provider's own routes.
+    if (ctx.oidc?.route === "discovery") {
+      ctx.body = serverMetadata(ctx.body as Record<string, unknown>);
+    }
   });
   provider.on("server_error", (_ctx, error) => {
     logger.error("OAuth authorization server error", error);
@@ -270,31 +264,23 @@ async function createProvider(): Promise<Provider> {
   // Refused code exchanges and refreshes, replays included, leave a trace.
   provider.on("grant.error", (ctx, error) => {
     logger.warn("OAuth grant refused", {
-      clientId: ctx.oidc?.client?.clientId,
-      error: (error as { error?: string }).error,
-      detail: (error as { error_detail?: string }).error_detail,
+      clientId: ctx.oidc.client?.clientId,
+      error: error.error,
+      detail: error.error_detail,
     });
   });
-  return provider;
+  // Koa composes the middleware anew on every callback() call.
+  return { provider, callback: provider.callback() };
 }
 
-let providerPromise: Promise<Provider> | undefined;
+let oauthServer: ReturnType<typeof createOAuthServer> | undefined;
 
-export function getOAuthProvider(): Promise<Provider> {
-  if (providerPromise === undefined) {
-    providerPromise = createProvider().catch((error) => {
-      providerPromise = undefined;
-      throw error;
-    });
-  }
-  return providerPromise;
+/** getOAuthServer is the authorization server and its request handler, built once. */
+export function getOAuthServer() {
+  if (oauthServer === undefined) oauthServer = createOAuthServer();
+  return oauthServer;
 }
 
-let callback: ReturnType<Provider["callback"]> | undefined;
-
-/** getOAuthCallback is the provider's request handler, built once: Koa composes its middleware on every callback() call. */
 export async function getOAuthCallback() {
-  const provider = await getOAuthProvider();
-  if (callback === undefined) callback = provider.callback();
-  return callback;
+  return (await getOAuthServer()).callback;
 }

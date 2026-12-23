@@ -288,9 +288,6 @@ model OAuthClient {
   clientId         String                  @unique @map("client_id")
   registration     OAuthClientRegistration
   name             String
-  redirectUris     String[]                @map("redirect_uris")
-  // The most a grant to this client may hold.
-  allowedScopes    String[]                @map("allowed_scopes")
   createdAt        DateTime                @default(now()) @map("created_at")
   updatedAt        DateTime                @default(now()) @updatedAt @map("updated_at")
   grants           OAuthGrant[]
