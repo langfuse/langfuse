@@ -265,6 +265,14 @@ function createOAuthServer() {
   provider.on("server_error", (_ctx, error) => {
     logger.error("OAuth authorization server error", error);
   });
+  // An unknown client has no ctx.oidc.client, so its ID comes from the request.
+  provider.on("authorization.error", (ctx, error) => {
+    logger.warn("OAuth sign-in refused", {
+      clientId: ctx.oidc.params?.client_id,
+      error: error.error,
+      detail: error.error_detail ?? error.error_description,
+    });
+  });
   // Refused code exchanges and refreshes, replays included, leave a trace.
   provider.on("grant.error", (ctx, error) => {
     logger.warn("OAuth grant refused", {
