@@ -494,19 +494,10 @@ export class GatewayApiKeyAuthenticator {
       providers: supportedProviders(params.apiFormat),
     };
     // An OAuth access token is only looked for once no API key matches, so
-    // API keys pay nothing for it. It acts as its user: no key budget, key
-    // metadata or key model patterns apply, only the user's and organization's.
-    const apiKey = await this.repository.resolveContext(lookup);
-    const oauthToken = apiKey
-      ? null
-      : await this.repository.resolveOAuthContext(lookup);
+    // API keys pay nothing for it.
     const row =
-      apiKey ??
-      (oauthToken && {
-        ...oauthToken,
-        gatewayAssociation: null,
-        gatewaySpendLimits: [],
-      });
+      (await this.repository.resolveContext(lookup)) ??
+      (await this.repository.resolveOAuthContext(lookup));
 
     const organizationId = row?.orgId;
     const organization = row?.organization;
@@ -559,11 +550,7 @@ export class GatewayApiKeyAuthenticator {
       }),
       // Any organization key may call the gateway when its roles grant
       // gateway:invoke.
-      assertCanInvokeGateway(
-        this.prisma,
-        apiKey ?? { userId: oauthToken!.userId },
-        organizationId,
-      ),
+      assertCanInvokeGateway(this.prisma, row, organizationId),
       row.userId && hasGroupsEntitlement
         ? this.spendLimits.resolveGroupLimitsForUser({
             organizationId,

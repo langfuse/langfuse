@@ -187,7 +187,8 @@ export function getOAuthConnectionProjectId(
   | ErrorResult<
       InvalidRequestError | InternalServerError | LangfuseNotFoundError
     > {
-  if (context.principal.kind !== "oauth") {
+  const { principal } = context;
+  if (principal.kind !== "oauth") {
     return infrastructureError(`Unexpected principal on the public api`);
   }
   const named = [getHeaderLangfuseProjectId(req), getUrlProjectId(req)];
@@ -195,8 +196,7 @@ export function getOAuthConnectionProjectId(
   if (!projectId) return { success: true, projectId: undefined };
   if (!equal(named)) return invalidProjectError();
 
-  const orgId = getBoundOrgId(context);
-  if (!orgId) return infrastructureError(`Missing bound org on credential`);
+  const { orgId } = principal.boundResource;
   if (
     !orgHasProject(context, orgId, projectId) ||
     !userCanReadProject(context, orgId, projectId)
@@ -432,9 +432,9 @@ async function lookupProjectOrgId(
   }
 }
 
-/** getBoundOrgId returns the org an api key or OAuth token is bound to. */
+/** getBoundOrgId returns the org an api key is bound to. */
 function getBoundOrgId(context: AuthorizationContext): string | undefined {
-  if (!("boundResource" in context.principal)) return undefined;
+  if (context.principal.kind !== "apiKey") return undefined;
   return context.principal.boundResource.orgId;
 }
 

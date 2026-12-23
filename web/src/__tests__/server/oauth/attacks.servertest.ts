@@ -167,13 +167,13 @@ describe("attacks on the authorization server", () => {
 
       // The user disconnects the app after the server read the refresh token
       // but before it saved the rotated one.
-      const upsert = prisma.oAuthToken.upsert.bind(prisma.oAuthToken);
-      vi.spyOn(prisma.oAuthToken, "upsert").mockImplementationOnce((async (
-        args: Parameters<typeof upsert>[0],
+      const create = prisma.oAuthToken.create.bind(prisma.oAuthToken);
+      vi.spyOn(prisma.oAuthToken, "create").mockImplementationOnce((async (
+        args: Parameters<typeof create>[0],
       ) => {
         await prisma.oAuthGrant.delete({ where: { id: grantId } });
-        return upsert(args);
-      }) as unknown as typeof upsert);
+        return create(args);
+      }) as unknown as typeof create);
 
       const response = await tokenClient(client).refresh(tokens.refresh_token);
       expect(response.status).toBe(400);

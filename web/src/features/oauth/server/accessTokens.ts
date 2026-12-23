@@ -11,7 +11,6 @@ import {
   toPrincipalOrganization,
 } from "@/src/features/auth/policy/contextResolver";
 import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
-import { OrganizationRepository } from "@/src/features/auth/policy/organizationRepository";
 import { unauthorizedError } from "@/src/features/auth/policy/types";
 import { type Policy } from "@/src/features/rbac/types";
 
@@ -41,36 +40,10 @@ export async function authenticateOAuthAccessToken(
     return invalidToken();
   }
   try {
-    const now = new Date();
-    const row = await prisma.oAuthToken.findFirst({
-      where: {
-        id: hashOAuthCredential(token),
-        type: "ACCESS",
-        resource,
-        expiresAt: { gt: now },
-        grant: { expiresAt: { gt: now } },
-      },
-      select: {
-        scopes: true,
-        grant: {
-          select: {
-            id: true,
-            client: { select: { clientId: true } },
-            organizationMembership: { select: { userId: true, orgId: true } },
-          },
-        },
-      },
-    });
+    const row = await findLiveAccessToken(token, resource);
     if (!row) return invalidToken();
     const { grant } = row;
-    const { userId, orgId } = grant.organizationMembership;
-
-    const found = await new OrganizationRepository().getOrganizationByOrgId(
-      orgId,
-    );
-    if (!found.success) return found;
-    if (!found.organization) return invalidToken();
-
+    const { userId, organization } = grant.organizationMembership;
     return {
       success: true,
       context: {
@@ -79,18 +52,54 @@ export async function authenticateOAuthAccessToken(
           userId,
           clientId: grant.client.clientId,
           grantId: grant.id,
-          organizations: [toPrincipalOrganization(found.organization)],
-          boundResource: { orgId },
+          organizations: [toPrincipalOrganization(organization)],
+          boundResource: { orgId: organization.id },
         },
         policies: [
           await getPoliciesForUser(prisma, userId),
-          scopePolicies(orgId, row.scopes),
+          scopePolicies(organization.id, row.scopes),
         ],
       },
     };
   } catch (error) {
     return infrastructureError("failed to verify OAuth access token", error);
   }
+}
+
+/** findLiveAccessToken loads an access token issued for `resource` while it and its grant are live, with the grant's user and organization. */
+function findLiveAccessToken(token: string, resource: string) {
+  const now = new Date();
+  return prisma.oAuthToken.findFirst({
+    where: {
+      id: hashOAuthCredential(token),
+      type: "ACCESS",
+      resource,
+      expiresAt: { gt: now },
+      grant: { expiresAt: { gt: now } },
+    },
+    select: {
+      scopes: true,
+      grant: {
+        select: {
+          id: true,
+          client: { select: { clientId: true } },
+          organizationMembership: {
+            select: {
+              userId: true,
+              organization: {
+                include: {
+                  projects: {
+                    where: { deletedAt: null },
+                    select: { id: true },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
 }
 
 /** scopePolicies grants the actions of the token's scopes on the projects of its organization only. */
