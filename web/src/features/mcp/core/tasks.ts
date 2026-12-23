@@ -6,9 +6,9 @@
  * and `tasks/cancel`, advertising the extension, and refusing task results to
  * requests that did not declare it. This module gives it a store. The work a
  * task stands for is a durable record its feature already keeps (a batch
- * action, a topic snapshot), so the store keeps nothing: a task id names its kind, its project
- * and the feature's own reference, and every read asks the kind for the task's
- * current state.
+ * action, a topic snapshot), so the store keeps nothing: a task id names its
+ * kind, its project and the feature's own reference, and every read asks the
+ * kind for the task's current state.
  *
  * To add a task tool: write an `McpTaskKind`, list it in the feature module's
  * `taskKinds`, and from the tool that starts the work answer with
