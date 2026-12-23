@@ -688,7 +688,7 @@ describe("trace-level conditions", () => {
   });
 });
 
-describeWithClickhouse("trace-level conditions", () => {
+describeGolden("trace-level conditions", () => {
   // With the project condition: the tenancy pass scopes the subquery too, to
   // the same project bind.
   it.each(TRACE_MEMBERSHIP_CASES)("%s", (_name, op, value, bounded) => {
