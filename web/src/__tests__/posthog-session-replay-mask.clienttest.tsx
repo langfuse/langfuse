@@ -3,6 +3,7 @@
 import type { PostHogConfig, CaptureResult } from "posthog-js";
 import type { eventWithTime } from "posthog-js/dist/rrweb";
 import type * as nextAuthReactModule from "next-auth/react";
+import type * as nextRouterModule from "next/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -45,7 +46,7 @@ vi.mock("next-auth/react", async (importOriginal) => ({
 }));
 
 vi.mock("next/router", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/router")>()),
+  ...(await importOriginal<typeof nextRouterModule>()),
   useRouter: () => ({ push: vi.fn(), query: {}, asPath: "/", pathname: "/" }),
 }));
 
