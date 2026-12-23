@@ -620,18 +620,24 @@ export enum QueueJobs {
   EventsDispatchSessionJob = "events-dispatch-session-job",
 }
 
-export const EventsDispatchTraceSchema = z.object({
-  projectId: z.string(),
-  traceId: z.string(),
+/** Readiness fields of a dispatched trace or session; items list their IDs first. */
+export const EventsDispatchSchema = z.object({
   minStart: z.number(),
   maxStart: z.number(),
   revision: z.string(),
-  // Rule IDs recorded at ingestion and prior per-trace failures.
+  // Rule IDs recorded at ingestion.
   ruleIds: z.array(z.string()).optional(),
-  failedCount: z.number().int().nonnegative().optional(),
-  // Dispatcher estimate of the trace's retained serialized event bytes; describes the read on its span.
-  serializedEventBytes: z.number().nonnegative().optional(),
 });
+
+export const EventsDispatchTraceSchema = z
+  .object({ projectId: z.string(), traceId: z.string() })
+  .extend(EventsDispatchSchema.shape)
+  .extend({
+    // Prior per-trace failures.
+    failedCount: z.number().int().nonnegative().optional(),
+    // Dispatcher estimate of the trace's retained serialized event bytes; describes the read on its span.
+    serializedEventBytes: z.number().nonnegative().optional(),
+  });
 
 /** One trace's Topics summaries, from the transcript stored for this revision. */
 export const TopicsTraceEventSchema = z.object({
@@ -661,18 +667,15 @@ export const EventsDispatchEventSchema = z.object({
   }),
 });
 
-export const EventsDispatchSessionSchema = z.object({
-  projectId: z.string(),
-  sessionId: z.string(),
-  minStart: z.number(),
-  maxStart: z.number(),
-  revision: z.string(),
-  // Rule IDs recorded at ingestion and prior per-session failures.
-  ruleIds: z.array(z.string()).optional(),
-  failedCount: z.number().int().nonnegative(),
-  // Dispatcher estimate of the session's retained serialized event bytes.
-  serializedEventBytes: z.number().nonnegative(),
-});
+export const EventsDispatchSessionSchema = z
+  .object({ projectId: z.string(), sessionId: z.string() })
+  .extend(EventsDispatchSchema.shape)
+  .extend({
+    // Prior per-session failures.
+    failedCount: z.number().int().nonnegative(),
+    // Dispatcher estimate of the session's retained serialized event bytes.
+    serializedEventBytes: z.number().nonnegative(),
+  });
 
 /** Ready sessions with the rule IDs recorded at ingestion; shares the trace batches' queue. */
 export const EventsDispatchSessionEventSchema = z.object({
