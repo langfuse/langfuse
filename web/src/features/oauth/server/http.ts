@@ -10,9 +10,9 @@ import { z } from "zod";
 
 import { getServerAuthSession } from "@/src/server/auth";
 
-import { InteractionMismatchError } from "./consent";
 import {
   consentPagePath,
+  InteractionMismatchError,
   interactionPath,
   isOAuthServerEnabled,
   withBasePath,
