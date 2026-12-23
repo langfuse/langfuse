@@ -5,8 +5,8 @@ import { getInAppAgentTaskLabel } from "@/src/features/in-app-agent/lib/backgrou
 
 /**
  * Tasks Halo started and has not reported yet; render only with at least one.
- * Halo reports each one in the conversation once it ends and the current turn
- * is over.
+ * Halo reports each one in the conversation once it has ended and the current
+ * turn is over.
  */
 export function InAppAgentBackgroundTasks({
   tasks,
@@ -18,7 +18,7 @@ export function InAppAgentBackgroundTasks({
       <ol className="flex flex-col gap-0.5">
         {tasks.map((task) => (
           <li
-            key={task.id}
+            key={task.taskId}
             className="text-muted-foreground flex items-center gap-1.5 text-xs"
           >
             <Spinner size="xs" display="inline" />
@@ -33,9 +33,5 @@ export function InAppAgentBackgroundTasks({
 }
 
 function getTaskLine(task: InAppAgentBackgroundTask) {
-  const label =
-    task.status === "working"
-      ? `${getInAppAgentTaskLabel(task.toolName)} running in the background`
-      : `${getInAppAgentTaskLabel(task.toolName)} ended, Halo reports it next`;
-  return task.statusMessage ? `${label} · ${task.statusMessage}` : label;
+  return `${getInAppAgentTaskLabel(task.toolName)} running in the background`;
 }

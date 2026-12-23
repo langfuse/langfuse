@@ -14,7 +14,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { createTemporaryMcpKey } from "./createTemporaryMcpKey";
-import { recordStartedInAppAgentTask } from "./backgroundTasks";
+import { startInAppAgentTaskPolling } from "./backgroundTasks";
 import { resolveUserProjectAccess } from "./userProjectAccess";
 import { isInAppAgentWorkerSurfaceEnabled } from "./enablement";
 import {
@@ -768,19 +768,18 @@ export async function executeInAppAgentRun(
           toolPolicy,
           runOverride,
           // Automations have no conversation to report a task's outcome to.
-          // Only a worker that polls tasks starts them in the background, so
-          // turning the poller off keeps tool calls waiting for their result.
+          // Only a worker that consumes task polls starts tasks in the
+          // background, so turning that off keeps tool calls waiting.
           ...(automation ||
           !isInAppAgentWorkerSurfaceEnabled(
-            env.LANGFUSE_IN_APP_AGENT_TASK_POLLER_ENABLED,
+            env.QUEUE_CONSUMER_IN_APP_AGENT_TASK_POLL_QUEUE_IS_ENABLED,
           )
             ? {}
             : {
                 onTaskStarted: (task) =>
-                  recordStartedInAppAgentTask({
+                  startInAppAgentTaskPolling({
                     projectId,
                     conversationId: conversation.id,
-                    runId,
                     triggeredByUserId,
                     context: request.context,
                     task,

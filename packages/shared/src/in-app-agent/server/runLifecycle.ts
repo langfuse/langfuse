@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { EventType } from "@ag-ui/core";
-import { LangfuseConflictError } from "../../index";
+import { LangfuseConflictError, LangfuseNotFoundError } from "../../index";
 import {
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
@@ -17,6 +17,7 @@ import {
   type InAppAgentQueuedMessage,
 } from "../queuedMessageEvents";
 import type { AgUiEvent } from "../schema";
+import { getInAppAgentTaskNotificationMarker } from "../taskNotifications";
 import type { InAppAgentToolInputs } from "../toolInputs";
 import {
   IN_APP_AGENT_AUTO_MODE_GRANT,
@@ -411,28 +412,43 @@ export async function startNextQueuedMessageInTransaction(params: {
  * which the caller enqueues after the transaction commits. While a run is
  * unfinished or parked for approval nothing is started and the caller retries
  * later; the outcome never waits in the user's queue, which a stopped or
- * failed turn would leave undrained.
+ * failed turn would leave undrained. A task is reported at most once: its
+ * notification in the conversation's events is the record that it was.
  */
 export async function deliverTaskNotificationInTransaction(params: {
   tx: InAppAgentTx;
   projectId: string;
   conversationId: string;
   triggeredByUserId: string;
+  taskId: string;
   message: InAppAgentQueuedMessage;
 }): Promise<
   | { status: "started"; runId: string }
   | { status: "busy" }
+  | { status: "alreadyReported" }
   | { status: "conversationGone" }
 > {
   const { tx, projectId, conversationId } = params;
-  await lockConversation(tx, projectId, conversationId);
+  try {
+    await lockConversation(tx, projectId, conversationId);
+  } catch (error) {
+    if (error instanceof LangfuseNotFoundError) {
+      return { status: "conversationGone" };
+    }
+    throw error;
+  }
 
-  const conversation = await tx.inAppAgentConversation.findUnique({
-    where: { id_projectId: { id: conversationId, projectId } },
-    select: { deletedAt: true },
-  });
-  if (!conversation || conversation.deletedAt) {
-    return { status: "conversationGone" };
+  const [reported] = await tx.$queryRaw<Array<{ found: number }>>`
+    SELECT 1 AS found
+    FROM "in_app_agent_events"
+    WHERE "project_id" = ${projectId}
+      AND "conversation_id" = ${conversationId}
+      AND "type" = ${EventType.RUN_STARTED}
+      AND strpos("event"::text, ${getInAppAgentTaskNotificationMarker(params.taskId)}) > 0
+    LIMIT 1
+  `;
+  if (reported) {
+    return { status: "alreadyReported" };
   }
 
   recordReconciledOutcomes(

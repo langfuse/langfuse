@@ -347,7 +347,7 @@ const EnvSchema = z.object({
   LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_ENABLED: z
     .enum(["true", "false"])
     .optional(),
-  LANGFUSE_IN_APP_AGENT_TASK_POLLER_ENABLED: z
+  QUEUE_CONSUMER_IN_APP_AGENT_TASK_POLL_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .optional(),
   LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: z.enum(["true", "false"]).optional(),
@@ -830,6 +830,10 @@ const EnvSchema = z.object({
     .number()
     .positive()
     .default(5),
+  LANGFUSE_IN_APP_AGENT_TASK_POLL_QUEUE_PROCESSING_CONCURRENCY: z.coerce
+    .number()
+    .positive()
+    .default(10),
   // Default 15 minutes. Do not go below the heartbeat-stale window (60s) or a
   // live worker can lose the race. Faster also adds no resolution: every
   // deadline this runner reports against is 5 minutes or longer.

@@ -1,4 +1,5 @@
 import type { MCPClient } from "@mastra/mcp";
+import { buildInAppAgentTaskHandleText } from "@langfuse/shared/in-app-agent";
 
 /**
  * Background MCP tasks for Halo.
@@ -7,19 +8,23 @@ import type { MCPClient } from "@mastra/mcp";
  * the server runs as a task answers with a task handle. Mastra then waits for
  * the task inside the tool call, and an abort cancels it. Halo runs are short
  * and tasks such as batch evaluations are not, so Halo never waits: the
- * client's wait is replaced by a hook that records the task and answers the
- * tool call at once. The worker's task poller reports the outcome to the
- * conversation later.
+ * client's wait is replaced by a hook that schedules the task's polling and
+ * answers the tool call at once with the task handle, which the conversation
+ * keeps as its record of the task. A poll job reports the outcome later.
  */
+
+/** Poll at most this often, whatever the server suggests. */
+export const MIN_TASK_POLL_INTERVAL_MS = 5_000;
+/** Tasks are polled for at most this long, whatever their TTL. */
+const MAX_TASK_TTL_MS = 7 * 24 * 60 * 60_000;
 
 /** A task a tool call started, as its handle described it. */
 export type StartedMcpTask = {
   taskId: string;
   toolName: string;
-  createdAt: string;
-  /** How long the server keeps the task readable; null when unbounded. */
-  ttlMs: number | null;
-  pollIntervalMs: number | null;
+  pollIntervalMs: number;
+  /** When polling stops: the task's TTL, capped. */
+  expiresAt: string;
 };
 
 export type OnMcpTaskStarted = (task: StartedMcpTask) => Promise<void>;
@@ -63,29 +68,25 @@ export function returnMcpTasksWithoutWaiting(params: {
   }
 
   client.awaitToolTask = async (toolName, task) => {
-    await params.onTaskStarted({
-      taskId: task.taskId,
-      toolName,
-      createdAt: task.createdAt,
-      ttlMs: task.ttlMs ?? null,
-      pollIntervalMs: task.pollIntervalMs ?? null,
-    });
-    return backgroundTaskToolResult(toolName, task.taskId);
+    const started = toStartedTask(toolName, task);
+    await params.onTaskStarted(started);
+    return {
+      content: [{ type: "text", text: buildInAppAgentTaskHandleText(started) }],
+    };
   };
 }
 
-/** What the model reads when a tool call continues as a background task. */
-function backgroundTaskToolResult(toolName: string, taskId: string) {
+function toStartedTask(toolName: string, task: McpTaskHandle): StartedMcpTask {
+  const createdAt = new Date(task.createdAt).getTime();
+  const startedAt = Number.isNaN(createdAt) ? Date.now() : createdAt;
+  const ttlMs = Math.min(task.ttlMs ?? MAX_TASK_TTL_MS, MAX_TASK_TTL_MS);
   return {
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify({
-          status: "running_in_background",
-          taskId,
-          message: `${toolName} started and runs in the background. Its outcome arrives later as a <task-notification> message that starts a new turn, so do not wait, poll, or call ${toolName} again for this. Tell the user it is running and that you will report back, then continue with anything else they asked for.`,
-        }),
-      },
-    ],
+    taskId: task.taskId,
+    toolName,
+    pollIntervalMs: Math.max(
+      task.pollIntervalMs ?? MIN_TASK_POLL_INTERVAL_MS,
+      MIN_TASK_POLL_INTERVAL_MS,
+    ),
+    expiresAt: new Date(startedAt + ttlMs).toISOString(),
   };
 }
