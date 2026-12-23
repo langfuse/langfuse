@@ -169,17 +169,20 @@ function ConsentForm({
         }
       >
         {(field) => (
-          <SelectInput
-            id={field.id}
-            aria-describedby={field.inputDescribedById}
-            value={organizationId}
-            onValueChange={setOrganizationId}
-            options={organizationOptions}
-            noCapture
-            placeholder="Select an organization"
-            search={{ placeholder: "Search organizations" }}
-            emptyMessage="You have no organizations"
-          />
+          // The closed select shows the picked organization's name.
+          <div className="ph-no-capture">
+            <SelectInput
+              id={field.id}
+              aria-describedby={field.inputDescribedById}
+              value={organizationId}
+              onValueChange={setOrganizationId}
+              options={organizationOptions}
+              noCapture
+              placeholder="Select an organization"
+              search={{ placeholder: "Search organizations" }}
+              emptyMessage="You have no organizations"
+            />
+          </div>
         )}
       </Form.Field>
     </OAuthConsentCard>
