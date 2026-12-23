@@ -12,10 +12,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { defineTool } from "@/src/features/mcp/core/define-tool";
-import {
-  createTaskResult,
-  type McpTaskKind,
-} from "@/src/features/mcp/core/tasks";
+import { BatchActionStatus } from "@langfuse/shared";
+import type { ProjectAction } from "@langfuse/shared/rbac";
+import { prisma } from "@langfuse/shared/src/db";
+import { createTaskResult } from "@/src/features/mcp/core/tasks";
+import { batchEvaluationTaskKind } from "@/src/features/mcp/server/evals/batchEvaluationTasks";
 import { createMcpServer } from "@/src/features/mcp/server/mcpServer";
 import { handleMcpRequest } from "@/src/features/mcp/server/transport";
 import {
@@ -151,37 +152,59 @@ describe("MCP tools across projects", () => {
 });
 
 describe("MCP tasks across projects", () => {
-  const cancel = vi.fn(async () => undefined);
-  // Reports the project it was given, so each case shows where a task resolved.
-  const probeKind: McpTaskKind = {
-    name: "probe",
-    action: "prompts:read",
-    ttlMs: 60_000,
-    pollIntervalMs: 1_000,
-    get: async (context, ref) => ({
-      status: "completed",
-      createdAt: new Date(0),
-      lastUpdatedAt: new Date(0),
-      result: {
-        content: [{ type: "text", text: `${context.projectId}:${ref}` }],
-      },
-    }),
-    cancel,
-  };
+  // The batch evaluation task kind as runBatchEvaluation uses it; only its
+  // record read is stubbed, and it finds the batch action only in prj_2.
+  const batchActionId = "ba_1";
+  const findBatchAction = vi
+    .spyOn(prisma.batchAction, "findFirst")
+    .mockImplementation((async (args: {
+      where: { id: string; projectId: string };
+    }) =>
+      args.where.id === batchActionId && args.where.projectId === "prj_2"
+        ? {
+            id: batchActionId,
+            status: BatchActionStatus.Completed,
+            totalCount: 2,
+            processedCount: 2,
+            failedCount: 0,
+            log: null,
+            createdAt: new Date(0),
+            updatedAt: new Date(0),
+          }
+        : null) as unknown as typeof prisma.batchAction.findFirst);
+
   const [startDefinition, startHandler] = defineTool({
-    name: "startProbe",
+    name: "startBatchEvaluation",
     description: "test",
-    action: "prompts:read",
+    action: "evaluationRule:CUD",
     baseSchema: z.object({}).strict(),
     inputSchema: z.object({}).strict(),
     handler: async (_input, context, request) =>
       (await createTaskResult({
         context,
         request,
-        kind: probeKind,
-        ref: "r1",
+        kind: batchEvaluationTaskKind,
+        ref: batchActionId,
       })) ?? "no task",
   });
+
+  const evalActions: ProjectAction[] = [
+    "evaluationRule:read",
+    "evaluationRule:CUD",
+  ];
+  const organizations = [{ orgId: "org_1", projectIds: ["prj_1", "prj_2"] }];
+  const projectKeyFor = (projectId: string) =>
+    mockKeyContext(
+      mockAuthContext({
+        orgId: "org_1",
+        projectId,
+        actions: evalActions,
+        organizations,
+      }),
+    );
+  const evalsOrgKey = mockKeyContext(
+    mockAuthContext({ orgId: "org_1", actions: evalActions, organizations }),
+  );
 
   const closers: Array<() => Promise<void>> = [];
   // Served the way the API route serves an authenticated request, which is
@@ -220,21 +243,25 @@ describe("MCP tasks across projects", () => {
     args: Record<string, unknown> = {},
   ) => {
     const outcome = await tasks.callTool({
-      name: "startProbe",
+      name: "startBatchEvaluation",
       arguments: args,
     });
     if (outcome.kind !== "task") throw new Error("expected a task");
     return outcome.task.taskId;
   };
-  const resultText = async (tasks: TasksClientExtension, taskId: string) => {
-    const task = await tasks.get(taskId);
-    return task.status === "completed" ? task.result.content : task.status;
+  const taskIdIn = (projectId: string) =>
+    `batcheval_${Buffer.from(JSON.stringify([projectId, batchActionId])).toString("base64url")}`;
+  const unknownTask = {
+    code: ProtocolErrorCode.InvalidParams,
+    message: expect.stringContaining("not found"),
   };
-  const unknownTask = { code: ProtocolErrorCode.InvalidParams };
+  const cannotStop = {
+    message: expect.stringContaining("A batch evaluation cannot be stopped."),
+  };
 
   beforeEach(() => {
-    cancel.mockClear();
-    vi.mocked(getEnabledTaskKinds).mockResolvedValue([probeKind]);
+    findBatchAction.mockClear();
+    vi.mocked(getEnabledTaskKinds).mockResolvedValue([batchEvaluationTaskKind]);
     vi.mocked(getEnabledTool).mockResolvedValue({
       definition: startDefinition,
       handler: startHandler,
@@ -246,57 +273,46 @@ describe("MCP tasks across projects", () => {
     vi.mocked(getEnabledTaskKinds).mockResolvedValue([]);
   });
 
-  it("resolves a project key's task in the key's project", async () => {
-    const tasks = await connect(projectKey);
+  it("reads a project key's task in the key's project", async () => {
+    const tasks = await connect(projectKeyFor("prj_2"));
     const taskId = await start(tasks);
 
-    expect(await resultText(tasks, taskId)).toEqual([
-      { type: "text", text: "prj_1:r1" },
-    ]);
-    await tasks.cancel(taskId);
-    expect(cancel).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: "prj_1" }),
-      "r1",
-    );
+    expect(await tasks.get(taskId)).toMatchObject({
+      taskId: taskIdIn("prj_2"),
+      status: "completed",
+    });
+    await expect(tasks.cancel(taskId)).rejects.toMatchObject(cannotStop);
   });
 
-  it("resolves an org key's task in the project named by its task id", async () => {
-    const tasks = await connect(orgKey);
+  it("reads an org key's task in the project its task id names", async () => {
+    const tasks = await connect(evalsOrgKey);
     const taskId = await start(tasks, { projectId: "prj_2" });
 
-    expect(await resultText(tasks, taskId)).toEqual([
-      { type: "text", text: "prj_2:r1" },
-    ]);
-    await tasks.cancel(taskId);
-    expect(cancel).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: "prj_2" }),
-      "r1",
-    );
+    expect(await tasks.get(taskId)).toMatchObject({
+      taskId: taskIdIn("prj_2"),
+      status: "completed",
+    });
+    await expect(tasks.cancel(taskId)).rejects.toMatchObject(cannotStop);
   });
 
   it("treats a task outside the key's projects as unknown", async () => {
-    const orgTasks = await connect(orgKey);
-    const otherProjectTaskId = await start(orgTasks, { projectId: "prj_2" });
-    const projectTasks = await connect(projectKey);
-
-    // A project key's binding wins over the project in the task id.
-    await expect(projectTasks.get(otherProjectTaskId)).rejects.toMatchObject(
+    // A key bound to prj_1 reads no prj_2 task.
+    const projectTasks = await connect(projectKeyFor("prj_1"));
+    await expect(projectTasks.get(taskIdIn("prj_2"))).rejects.toMatchObject(
       unknownTask,
     );
-    await expect(projectTasks.cancel(otherProjectTaskId)).rejects.toMatchObject(
+    await expect(projectTasks.cancel(taskIdIn("prj_2"))).rejects.toMatchObject(
       unknownTask,
     );
 
-    // An org key reads only projects it may act in.
-    const foreignTaskId = `probe_${Buffer.from(
-      JSON.stringify(["prj_other_org", "r1"]),
-    ).toString("base64url")}`;
-    await expect(orgTasks.get(foreignTaskId)).rejects.toMatchObject(
+    // A key bound to no project reads only projects it may act in.
+    const orgTasks = await connect(evalsOrgKey);
+    await expect(orgTasks.get(taskIdIn("prj_other_org"))).rejects.toMatchObject(
       unknownTask,
     );
-    await expect(orgTasks.cancel(foreignTaskId)).rejects.toMatchObject(
-      unknownTask,
-    );
-    expect(cancel).not.toHaveBeenCalled();
+    await expect(
+      orgTasks.cancel(taskIdIn("prj_other_org")),
+    ).rejects.toMatchObject(unknownTask);
+    expect(findBatchAction).not.toHaveBeenCalled();
   });
 });
