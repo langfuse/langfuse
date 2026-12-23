@@ -3,22 +3,22 @@ mod source;
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashSet},
+    io::Write,
 };
 
+use flate2::{Compression, write::GzEncoder};
 use serde::Deserialize;
 use serde_json::{
     json,
     value::{RawValue, to_raw_value},
 };
 
-pub(crate) use source::{CodexClientModels, CodexModelSource};
+pub(crate) use source::{CodexClientModels, CodexListRequest, CodexModelSource};
 use source::{CodexModel, CodexReasoningLevel};
 
-use super::{Catalog, CatalogEntry};
+use super::{Catalog, CatalogEntry, ModelList};
 use crate::resolution::{ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, ResolutionError};
 
-/// Codex drops the whole list above this size, unless `model_catalog_url` is set.
-pub(crate) const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const RESPONSE_START: &[u8] = br#"{"models":["#;
 const RESPONSE_END: &[u8] = b"]}";
 /// The instructions Codex itself uses for a model it does not know.
@@ -69,7 +69,7 @@ enum TargetProvider {
 pub(super) fn response(
     catalog: &Catalog,
     client: &CodexClientModels,
-) -> Result<Vec<u8>, ResolutionError> {
+) -> Result<ModelList, ResolutionError> {
     // Codex rejects the whole list when a name repeats.
     let mut slugs = HashSet::new();
     let mut models: Vec<_> = catalog
@@ -103,7 +103,8 @@ pub(super) fn response(
         .enumerate()
         .map(|(position, model)| model.to_fields(position));
 
-    let mut body = RESPONSE_START.to_vec();
+    let mut body = ListBody::new(client.full);
+    body.write(RESPONSE_START)?;
     let mut written: usize = 0;
     for fields in unprefixed
         .iter()
@@ -111,17 +112,17 @@ pub(super) fn response(
         .chain(prefixed)
     {
         let json = serde_json::to_vec(&fields?).map_err(|_| ResolutionError::InvalidResponse)?;
-        if body.len() + 1 + json.len() + RESPONSE_END.len() > MAX_RESPONSE_BYTES {
+        if body.len() + 1 + json.len() + RESPONSE_END.len() > client.max_response_bytes() {
             break;
         }
         if written > 0 {
-            body.push(b',');
+            body.write(b",")?;
         }
-        body.extend_from_slice(&json);
+        body.write(&json)?;
         written += 1;
     }
     let listed = written.saturating_sub(unprefixed.len());
-    body.extend_from_slice(RESPONSE_END);
+    body.write(RESPONSE_END)?;
     if listed < models.len() {
         tracing::info!(
             listed,
@@ -129,7 +130,54 @@ pub(super) fn response(
             "Codex model list exceeds its size limit"
         );
     }
-    Ok(body)
+    body.finish()
+}
+
+/// Compresses the full list while writing it, so its several MB are never held in memory.
+enum ListBody {
+    Plain(Vec<u8>),
+    Gzip(GzEncoder<Vec<u8>>),
+}
+
+impl ListBody {
+    fn new(is_full: bool) -> Self {
+        if is_full {
+            // The entries mostly repeat one long prompt. Level 3 is the lowest that finds
+            // those repeats; `fast()` is slower here and five times larger.
+            Self::Gzip(GzEncoder::new(Vec::new(), Compression::new(3)))
+        } else {
+            Self::Plain(Vec::new())
+        }
+    }
+
+    /// The bytes to send so far.
+    fn len(&self) -> usize {
+        match self {
+            Self::Plain(body) => body.len(),
+            Self::Gzip(encoder) => encoder.get_ref().len(),
+        }
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), ResolutionError> {
+        match self {
+            Self::Plain(body) => body.write_all(bytes),
+            Self::Gzip(encoder) => encoder.write_all(bytes),
+        }
+        .map_err(|_| ResolutionError::InvalidResponse)
+    }
+
+    fn finish(self) -> Result<ModelList, ResolutionError> {
+        match self {
+            Self::Plain(body) => Ok(body.into()),
+            Self::Gzip(encoder) => encoder
+                .finish()
+                .map(|body| ModelList {
+                    body,
+                    is_gzipped: true,
+                })
+                .map_err(|_| ResolutionError::InvalidResponse),
+        }
+    }
 }
 
 /// Whether the model's plain name works, which Web only routes to `OpenAI` connections.

@@ -19,7 +19,7 @@ use crate::{
     providers::{
         ForwardError, ForwardRequest, ProviderError, ProviderTransport, RequestBody, RequestPermit,
         Route,
-        model_list::codex::{self, CodexModelSource},
+        model_list::codex::{CodexClientModels, CodexListRequest, CodexModelSource},
     },
     resolution::{
         ApiFormat, ControlPlaneClient, ControlPlaneConfig, IngestionMode, McpResolvedContext,
@@ -439,15 +439,16 @@ impl InferenceService {
         self.control_plane.mcp_session_key()
     }
 
-    /// `codex_version` is the client version when Codex asks for its own model format.
+    /// `codex` is set when Codex asks for its own model format. Also returns whether the
+    /// body is compressed with gzip.
     pub(crate) async fn fetch_model_catalog(
         &self,
         gateway_key: &str,
         api_format: ApiFormat,
-        codex_version: Option<&str>,
+        codex: Option<&CodexListRequest>,
         incoming_hops: Option<&str>,
         correlation: &RequestCorrelation,
-    ) -> Result<Body, ResolutionError> {
+    ) -> Result<(Body, bool), ResolutionError> {
         let mut reservation = self.try_reserve_memory("model_catalog")?;
         let _active = crate::observability::Active::new("model_catalog");
         let body = self
@@ -463,15 +464,34 @@ impl InferenceService {
         // Parsing holds the typed catalog and the provider-shaped output beside the body.
         reservation.try_reserve_body(body.len().saturating_mul(3), "model_catalog")?;
         // Only an authenticated client gets here, so nobody else can cause a fetch.
-        let codex = codex_version.map(|version| self.codex_models.models_for(version));
-        if codex.is_some() {
-            reservation.try_reserve_additional(codex::MAX_RESPONSE_BYTES, "model_catalog")?;
+        let codex = codex.map(|request| self.codex_models.models_for(request));
+        if let Some(codex) = &codex {
+            reservation.try_reserve_additional(codex.max_response_bytes(), "model_catalog")?;
         }
-        let catalog =
-            crate::providers::model_list::provider_response(&body, api_format, codex.as_ref())?;
-        drop(body);
+        let work_bytes = codex
+            .as_ref()
+            .map_or(body.len(), CodexClientModels::max_response_bytes);
+        // The reservation travels with the work, so a client that disconnects cannot free
+        // budget while the list is still being built.
+        let (list, reservation) = self
+            .run_cpu(
+                CpuJob::BuildModelList,
+                CpuClass::Standard,
+                work_bytes,
+                move || {
+                    let list = crate::providers::model_list::provider_response(
+                        &body,
+                        api_format,
+                        codex.as_ref(),
+                    );
+                    (list, reservation)
+                },
+            )
+            .await?;
+        let list = list?;
         // The reservation is released once the client has read the catalog.
-        Ok(self.provider.relay_buffered(catalog, reservation))
+        let body = self.provider.relay_buffered(list.body, reservation);
+        Ok((body, list.is_gzipped))
     }
 
     /// Authenticate, then start the execution. The API format comes from the public route,

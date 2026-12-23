@@ -19,12 +19,22 @@ use crate::resolution::{ResolutionError, read_body};
 /// <https://github.com/openai/codex/tree/rust-v0.180.0/codex-rs/models-manager>.
 const SHIPPED_MODELS: &str = include_str!("models.json");
 const SOURCE_ORIGIN: &str = "https://raw.githubusercontent.com";
+/// Codex drops the whole list above this size, unless `model_catalog_url` is set.
+const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+/// Bounds the gateway's memory for one compressed full list.
+const MAX_FULL_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_CACHED_VERSIONS: usize = 8;
 const RETRY_AFTER_FAILURE: Duration = Duration::from_hours(1);
 /// Clients choose the version, so this bounds the requests they can cause.
 const MIN_FETCH_INTERVAL: Duration = Duration::from_secs(10);
+
+pub(crate) struct CodexListRequest {
+    pub client_version: String,
+    /// List every model, compressed, instead of those that fit Codex's size limit.
+    pub full: bool,
+}
 
 /// Codex's model metadata per Codex version. Lookups never wait for the network: a
 /// version's file is fetched in the background, and Codex asks again within minutes.
@@ -61,12 +71,16 @@ impl CodexModelSource {
         })
     }
 
-    pub(crate) fn models_for(&self, client_version: &str) -> CodexClientModels {
-        let version = CodexVersion::parse(client_version);
+    pub(crate) fn models_for(&self, request: &CodexListRequest) -> CodexClientModels {
+        let version = CodexVersion::parse(&request.client_version);
         let models = version
             .and_then(|version| self.fetched_models(version))
             .unwrap_or_else(|| Arc::clone(&self.shipped));
-        CodexClientModels { version, models }
+        CodexClientModels {
+            version,
+            full: request.full,
+            models,
+        }
     }
 
     fn fetched_models(&self, version: CodexVersion) -> Option<Arc<CodexModels>> {
@@ -132,10 +146,19 @@ impl CodexModelSource {
 /// The metadata to answer one client with.
 pub(crate) struct CodexClientModels {
     version: Option<CodexVersion>,
+    pub(super) full: bool,
     models: Arc<CodexModels>,
 }
 
 impl CodexClientModels {
+    pub(crate) fn max_response_bytes(&self) -> usize {
+        if self.full {
+            MAX_FULL_RESPONSE_BYTES
+        } else {
+            MAX_RESPONSE_BYTES
+        }
+    }
+
     /// The entries that this client supports.
     pub(super) fn iter(&self) -> impl Iterator<Item = &CodexModel> {
         self.models.0.iter().filter(|model| {

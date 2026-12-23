@@ -37,12 +37,26 @@ enum CatalogProvider {
     Anthropic,
 }
 
+pub(crate) struct ModelList {
+    pub body: Vec<u8>,
+    pub is_gzipped: bool,
+}
+
+impl From<Vec<u8>> for ModelList {
+    fn from(body: Vec<u8>) -> Self {
+        Self {
+            body,
+            is_gzipped: false,
+        }
+    }
+}
+
 /// `codex` is set when the client asked for Codex's own model format.
 pub(crate) fn provider_response(
     body: &[u8],
     api_format: ApiFormat,
     codex: Option<&codex::CodexClientModels>,
-) -> Result<Vec<u8>, ResolutionError> {
+) -> Result<ModelList, ResolutionError> {
     let catalog: Catalog =
         serde_json::from_slice(body).map_err(|_| ResolutionError::InvalidResponse)?;
     let provider = match api_format {
@@ -60,7 +74,7 @@ pub(crate) fn provider_response(
     let codex = codex.filter(|_| catalog.data.iter().any(|entry| entry.responses.is_some()));
     match (provider, codex) {
         (CatalogProvider::OpenAi, Some(codex)) => codex::response(&catalog, codex),
-        (CatalogProvider::OpenAi, None) => openai::response(&catalog.data),
-        (CatalogProvider::Anthropic, _) => anthropic::response(&catalog.data),
+        (CatalogProvider::OpenAi, None) => openai::response(&catalog.data).map(ModelList::from),
+        (CatalogProvider::Anthropic, _) => anthropic::response(&catalog.data).map(ModelList::from),
     }
 }

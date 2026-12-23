@@ -258,13 +258,14 @@ impl Gateway {
         reqwest::Client::new().get(format!("{}/openai/v1/models", self.url))
     }
 
-    async fn listed_models(&self, query: &str) -> serde_json::Value {
-        let response = reqwest::Client::new()
+    fn model_list(&self, query: &str) -> reqwest::RequestBuilder {
+        reqwest::Client::new()
             .get(format!("{}/openai/v1/models{query}", self.url))
             .bearer_auth("gateway-key")
-            .send()
-            .await
-            .unwrap();
+    }
+
+    async fn listed_models(&self, query: &str) -> serde_json::Value {
+        let response = self.model_list(query).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         serde_json::from_slice(&response.bytes().await.unwrap()).unwrap()
     }
@@ -794,6 +795,23 @@ async fn codex_model_list_keeps_unprefixed_names_and_the_newest_models_within_it
     for (index, model) in prefixed.iter().enumerate() {
         assert_eq!(model["slug"], format!("router:model-{}", 98 - index));
     }
+
+    let full_list = "?catalog=full&client_version=0.180.0";
+    // Versions that do not accept gzip may still have the size limit.
+    assert_eq!(gateway.listed_models(full_list).await, codex);
+    let response = gateway
+        .model_list(full_list)
+        .header(header::ACCEPT_ENCODING, "zstd, gzip")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.headers()[header::CONTENT_ENCODING], "gzip");
+    let compressed = response.bytes().await.unwrap();
+    let full: serde_json::Value =
+        serde_json::from_reader(flate2::read::GzDecoder::new(&compressed[..])).unwrap();
+    let full = full["models"].as_array().unwrap();
+    assert_eq!(full.len(), 14 + 89);
+    assert_eq!(&full[..models.len()], models);
 }
 
 #[tokio::test]

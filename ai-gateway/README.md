@@ -327,6 +327,16 @@ without a connection are listed under that name too, hidden from Codex's model p
 because this list replaces the one built into Codex. Models past Codex's 1 MiB limit are
 left out of the list but still work by name.
 
+Codex drops that limit when its provider block sets `model_catalog_url`. With
+`catalog=full` in that URL the gateway lists every allowed model:
+
+```toml
+model_catalog_url = "https://<gateway-host>/openai/v1/models?catalog=full"
+```
+
+The full list is several MB, so it is only sent compressed with gzip, which Codex accepts
+from version 0.171.0. Older versions get the short list.
+
 ```python
 from openai import OpenAI
 import os
@@ -424,7 +434,8 @@ limits reserves up to 7 MiB more only when a response body or event outgrows 1 M
 can still read the usage; without that memory, the usage is not read and the response
 counts as uncharged. Model catalog requests
 reserve the overhead, grow it with Web's catalog buffer as it arrives, then to three
-times the catalog for parsing and the provider-shaped response, and hold it until the
+times the catalog for parsing and the provider-shaped response, plus up to 4 MiB for
+Codex's list, which is compressed while it is written, and hold it until the
 client has read that response; the response is relayed under the same stall timeout and
 execution deadline as provider responses. An exhausted budget returns 503 immediately without a
 waiting queue. There is no request-count limit; file descriptors are bounded by the
