@@ -85,7 +85,11 @@ model User {
   tracingReadinessCreated             TracingReadinessSettings[]           @relation("CreatedByUser")
   tracingReadinessUpdated             TracingReadinessSettings[]           @relation("UpdatedByUser")
   gatewayGuardrailsCreated            GatewayGuardrail[]                   @relation("CreatedByUser")
+  gatewayModelAccessPoliciesCreated   GatewayModelAccessPolicy[]           @relation("GatewayModelAccessPolicyCreatedBy") @ignore
+  gatewayPoliciesCreated              GatewayPolicy[]                      @relation("GatewayPolicyCreatedBy")
   gatewayVirtualModelsCreated         GatewayVirtualModel[]                @relation("GatewayVirtualModelCreatedBy")
+  gatewayMcpServersCreated            GatewayMcpServer[]                   @relation("GatewayMcpServerCreatedBy")
+  gatewayMcpUserCredentials           GatewayMcpUserCredential[]
   annotationQueueAssignment           AnnotationQueueAssignment[]
   surveys                             Survey[]
   commentReactions                    CommentReaction[]
@@ -108,6 +112,7 @@ model User {
   gatewayPolicyAssignments            GatewayPolicyAssignment[]            @relation("GatewayPolicyAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
+  reports                   Report[]
 
   @@map("users")
 }
@@ -159,13 +164,20 @@ model Organization {
   gatewaySpendLimits                  GatewaySpendLimit[]
   gatewayGuardrails                   GatewayGuardrail[]
   gatewayGuardrailAssignments         GatewayGuardrailAssignment[]
+  gatewayModelAccessPolicies          GatewayModelAccessPolicy[]           @ignore
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
+  gatewayPolicies                     GatewayPolicy[]
+  gatewayPolicyAssignments            GatewayPolicyAssignment[]
   gatewayVirtualModels                GatewayVirtualModel[]
+  gatewayMcpServers                   GatewayMcpServer[]
+  gatewayMcpUserCredentials           GatewayMcpUserCredential[]
   organizationLlmApiKeys              LlmApiKeys[]                         @relation("OrganizationLlmApiKeys")
+  topicConfig                         TopicConfig?
   models                              Model[]
   roleAssignments                     RoleAssignment[]                     @relation("RoleAssignmentTenant")
   groups                              Group[]
 
+  deprecatedRoleAssignments RoleAssignment[]        @relation("DeprecatedRoleAssignmentOrganization") @ignore
   blobStorageIntegration    BlobStorageIntegration?
 
   @@map("organizations")
@@ -185,6 +197,7 @@ model Project {
   // Langfuse-curated default (LANGFUSE_HOME_DASHBOARD_ID).
   homeDashboardId                   String?                             @map("home_dashboard_id")
   homeDashboard                     Dashboard?                          @relation("ProjectHomeDashboard", fields: [homeDashboardId], references: [id], onDelete: SetNull)
+  reports                           Report[]
   projectMembers                    ProjectMembership[]
   organization                      Organization                        @relation(fields: [orgId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   apiKeys                           ApiKey[]
@@ -271,13 +284,13 @@ enum OAuthClientRegistration {
 // its document or, for a built-in client, from code, so the row only anchors
 // its grants.
 model OAuthClient {
-  id               String                  @id @default(cuid())
-  clientId         String                  @unique @map("client_id")
-  registration     OAuthClientRegistration
-  name             String
-  createdAt        DateTime                @default(now()) @map("created_at")
-  updatedAt        DateTime                @default(now()) @updatedAt @map("updated_at")
-  grants           OAuthGrant[]
+  id           String                  @id @default(cuid())
+  clientId     String                  @unique @map("client_id")
+  registration OAuthClientRegistration
+  name         String
+  createdAt    DateTime                @default(now()) @map("created_at")
+  updatedAt    DateTime                @default(now()) @updatedAt @map("updated_at")
+  grants       OAuthGrant[]
 
   @@map("oauth_clients")
 }
@@ -324,8 +337,6 @@ model OAuthToken {
   payload    Json
   expiresAt  DateTime       @map("expires_at")
   consumedAt DateTime?      @map("consumed_at")
-  // Refresh tokens: when the one retry within the grace window was used.
-  retriedAt  DateTime?      @map("retried_at")
   createdAt  DateTime       @default(now()) @map("created_at")
 
   @@index([grantId])
@@ -3111,15 +3122,29 @@ model Report {
 }
 
 model ReportVersion {
+  reportId  String                  @map("report_id")
+  report    Report                  @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  version   Int
+  authorId  String?                 @map("author_id")
+  editedAt  DateTime?               @map("edited_at")
+  layout    Json                    @default("{\"kind\":\"default\"}")
+  documents ReportVersionDocument[]
 
   @@id([reportId, version])
   @@map("report_versions")
 }
 
 model ReportVersionDocument {
+  reportId      String        @map("report_id")
+  documentId    String        @map("document_id")
+  version       Int           @map("report_version")
   reportVersion ReportVersion @relation(fields: [reportId, version], references: [reportId, version], onDelete: Cascade)
+  title         String
+  properties    Json          @default("{}")
+  blocks        Json          @db.JsonB
   /// Tombstone: if this is the latest row at or before the requested revision,
   /// omit the document rather than falling back to an older row.
+  deleted       Boolean       @default(false)
 
   @@id([reportId, version, documentId])
   @@index([reportId, documentId, version(sort: Desc)])
