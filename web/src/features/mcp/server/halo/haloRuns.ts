@@ -23,21 +23,20 @@ import {
   type InAppAgentMcpToolPolicy,
 } from "@langfuse/shared/in-app-agent";
 import { isInAppAgentInstanceEnabled } from "@langfuse/shared/in-app-agent/server/modelProvider";
-import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
 import { createInAppAgentConversationId } from "@/src/features/in-app-agent/ids";
-import { assertInAppAgentModelConfigured } from "@/src/features/in-app-agent/server/availability";
+import {
+  assertInAppAgentModelConfigured,
+  getInAppAgentOrganization,
+} from "@/src/features/in-app-agent/server/availability";
 import {
   cancelBackgroundRun,
   getBackgroundConversationSnapshot,
   startBackgroundRun,
 } from "@/src/features/in-app-agent/server/backgroundRunService";
 import { assertInAppAgentRateLimit } from "@/src/features/in-app-agent/server/rateLimit";
-import { authorize, authorizeProject } from "@/src/features/rbac/authorize";
-import {
-  OrganizationId,
-  ProjectId,
-  type ProjectAction,
-} from "@langfuse/shared/rbac";
+import { authorizeProject } from "@/src/features/rbac/authorize";
+import { requireUserProjectAccess } from "@/src/features/mcp/core/define-halo-only-tool";
+import type { ProjectAction } from "@langfuse/shared/rbac";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 import type { AuthorizedServerContext, ServerContext } from "../../types";
 
@@ -56,7 +55,7 @@ export function isHaloOverMcpEnabled(context: ServerContext): boolean {
   );
 }
 
-/** What Halo's tools that never ask for approval require. */
+/** The actions of Halo's tools that never ask for approval. */
 const HALO_UNATTENDED_ACTIONS: readonly ProjectAction[] = [
   ...new Set(
     Object.values<InAppAgentMcpToolPolicy>(
@@ -71,11 +70,23 @@ const HALO_UNATTENDED_ACTIONS: readonly ProjectAction[] = [
 
 /**
  * The user Halo runs as: the user a user-scoped key is bound to, else the
- * key's creator. They must still be able to read the project, the key must
- * hold every action Halo could take as them without asking, and the
- * organization must have AI features on.
+ * key's creator. Before Halo runs as them:
+ * - the key must hold every action Halo takes without asking, so it cannot
+ *   read more through Halo than it can directly;
+ * - the user must still be able to read the project;
+ * - the organization must have AI features on.
  */
 async function resolveHaloUser(context: AuthorizedServerContext) {
+  const missing = HALO_UNATTENDED_ACTIONS.filter(
+    (action) =>
+      !authorizeProject(context.auth, action, context.projectId).success,
+  );
+  if (missing.length > 0) {
+    throw new ForbiddenError(
+      `Halo reads with permissions this API key lacks: ${missing.join(", ")}. Use a key with full project access.`,
+    );
+  }
+
   const apiKey = await prisma.apiKey.findUnique({
     where: { id: context.apiKeyId },
     select: { userId: true, createdByUserId: true },
@@ -86,53 +97,21 @@ async function resolveHaloUser(context: AuthorizedServerContext) {
       "Halo runs as a Langfuse user. Use an API key that a user created.",
     );
   }
+  await requireUserProjectAccess(context, userId, ["project:read"]);
 
-  const userPolicies = { policies: [await getPoliciesForUser(prisma, userId)] };
-  const userCan = (action: ProjectAction) =>
-    authorize(
-      userPolicies,
-      OrganizationId(context.orgId),
-      action,
-      ProjectId(context.projectId),
-    );
-  const decision = userCan("project:read");
-  if (!decision.success) throw decision.error;
-  const beyondKey = HALO_UNATTENDED_ACTIONS.filter(
-    (action) =>
-      userCan(action).success &&
-      !authorizeProject(context.auth, action, context.projectId).success,
-  );
-  if (beyondKey.length > 0) {
-    throw new ForbiddenError(
-      `Halo would read with permissions this API key lacks: ${beyondKey.join(", ")}. Use a key with full project access.`,
-    );
-  }
-
-  const [user, project] = await Promise.all([
+  const [user, organization] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: { v4BetaEnabled: true },
     }),
-    prisma.project.findUnique({
-      where: { id: context.projectId },
-      select: {
-        organization: {
-          select: { aiFeaturesEnabled: true, aiTelemetryEnabled: true },
-        },
-      },
-    }),
+    getInAppAgentOrganization(prisma, context.projectId),
   ]);
   if (!user) throw new ForbiddenError();
-  if (!project?.organization.aiFeaturesEnabled) {
-    throw new ForbiddenError(
-      "AI features are turned off for this organization.",
-    );
-  }
 
   return {
     userId,
     isV4Enabled: user.v4BetaEnabled,
-    aiTelemetryEnabled: project.organization.aiTelemetryEnabled,
+    aiTelemetryEnabled: organization.aiTelemetryEnabled,
   };
 }
 

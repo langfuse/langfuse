@@ -66,7 +66,7 @@ The `halo` toolset (`server/halo/`) lets external clients delegate an investigat
 
 - `askHalo` starts a turn and answers only with a task, read with `tasks/get` and stopped with `tasks/cancel`. Clients that do not declare the MCP tasks extension are not offered it.
 - Halo's writes wait for the user's approval in Langfuse: the task stays `working`, with the conversation's URL in its status message. A conversation with always-allow grants or auto mode cannot be continued over MCP.
-- The key must hold every action Halo could take as its user without asking (the `approval: "none"` scopes in `IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES`), so a restricted key cannot read more through Halo than it can directly.
+- The key must hold every action Halo takes without asking (the `approval: "none"` scopes in `IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES`), so a restricted key cannot read more through Halo than it can directly. The user is checked as Halo-only tools check theirs (`requireUserProjectAccess`), and the organization as the Langfuse UI checks it (`getInAppAgentOrganization`).
 - MCP turns carry `run_source: mcp` in their trace metadata and count against Halo's usual run limits.
 
 ## Task tools
