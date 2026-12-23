@@ -151,17 +151,37 @@ export function isPlainKey(event: KeyboardEvent, key: string): boolean {
   return true;
 }
 
+function isTextEntry(target: HTMLElement): boolean {
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    target.isContentEditable
+  ) {
+    return true;
+  }
+  // Some DOM implementations leave `isContentEditable` unset. The attribute
+  // still marks the query bar and other editors.
+  const editable = target.getAttribute("contenteditable")?.toLowerCase();
+  return (
+    editable === "" || editable === "true" || editable === "plaintext-only"
+  );
+}
+
 /**
  * True when a bare annotation shortcut would steal a key the user is typing
  * or using to move through an open list.
  *
- * A closed combobox trigger is the score control itself, so `1`-`9` still
- * pick its option. An open list moves focus to the listbox, an option, or
- * the search box, and those keep the key.
+ * A closed score picker is a button with role=combobox, so `1`-`9` still
+ * pick its option. A combobox that is itself a text field (a filter input
+ * or the query bar) keeps the key. An open list moves focus to the listbox,
+ * an option, or the search box, and those keep the key too.
  */
 export function blocksAnnotationShortcut(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  if (target.getAttribute("role") === "combobox") return false;
+  if (target.getAttribute("role") === "combobox" && !isTextEntry(target)) {
+    return false;
+  }
   return isTypingTarget(target);
 }
 

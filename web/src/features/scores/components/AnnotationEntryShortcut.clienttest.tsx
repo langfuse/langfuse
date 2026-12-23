@@ -29,6 +29,34 @@ describe("AnnotationEntryShortcut", () => {
     rerender(
       <>
         <AnnotationEntryShortcut enabled onOpen={detail} />
+        <input
+          role="combobox"
+          aria-label="Filter traces"
+          aria-expanded={false}
+          aria-controls="filter-traces"
+        />
+        <div
+          role="combobox"
+          contentEditable
+          aria-label="Search traces"
+          aria-expanded={false}
+          aria-controls="search-traces"
+        />
+      </>,
+    );
+    const filter = screen.getByRole("combobox", { name: "Filter traces" });
+    filter.focus();
+    fireEvent.keyDown(filter, { key: "a" });
+    expect(detail).not.toHaveBeenCalled();
+
+    const search = screen.getByRole("combobox", { name: "Search traces" });
+    search.focus();
+    fireEvent.keyDown(search, { key: "a" });
+    expect(detail).not.toHaveBeenCalled();
+
+    rerender(
+      <>
+        <AnnotationEntryShortcut enabled onOpen={detail} />
         <div data-annotation-form tabIndex={-1} />
         <div role="dialog" />
       </>,
