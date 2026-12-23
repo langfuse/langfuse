@@ -208,6 +208,15 @@ async function createProvider(): Promise<Provider> {
       client.grantTypeAllowed("refresh_token"),
     expiresWithSession: async () => false,
     fetch: fetchClientMetadataDocument,
+    // Pairwise subjects are an OpenID Connect feature, which is off, so a
+    // document's sector_identifier_uri is never fetched; nothing else is
+    // fetched for public clients, and every body stays small.
+    sectorIdentifierUriValidate: () => false,
+    fetchResponseBodyLimits: {
+      "client_id metadata document": 5 * 1024,
+      jwks_uri: 5 * 1024,
+      sector_identifier_uri: 5 * 1024,
+    },
     // Public clients cannot be told apart, so every authorization asks for
     // consent and the user picks the organization each time.
     loadExistingGrant: async (ctx) => {

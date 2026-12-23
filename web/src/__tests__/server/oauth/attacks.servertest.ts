@@ -316,6 +316,27 @@ describe("attacks on the authorization server", () => {
       }
     });
 
+    it("never fetches other URLs a document names, such as its sector_identifier_uri", async () => {
+      await newMember();
+      const sectorUrl = "https://client.example/sector/redirects.json";
+      let sectorFetches = 0;
+      answerDocumentWith(sectorUrl, async () => {
+        sectorFetches++;
+        return new Response(JSON.stringify(["http://127.0.0.1/callback"]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      });
+      const client = documentClient({ sector_identifier_uri: sectorUrl });
+      // Each step looks the client up again.
+      const consent = await openConsent(client, {
+        scope: "traces:read",
+        resource: getMcpResource(),
+      });
+      await consent.go(`/api/oauth/interaction/${consent.uid}/details`);
+      expect(sectorFetches).toBe(0);
+    });
+
     it("refuses a document on Langfuse's own origin, which could pass for a client of it", async () => {
       const clientId = serveDocument({
         ...REAL_CLIENT_DOCUMENTS.claudeCode,
