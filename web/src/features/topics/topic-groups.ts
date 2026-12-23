@@ -219,8 +219,17 @@ export function useTopicGroupView({
       ...current,
       [viewKey]: { ...current[viewKey], [groupId]: shown },
     }));
-    // Hiding the open group leaves none open.
-    if (!shown && openGroupId === groupId) openGroup(null);
+    // Hiding a group closes it in every view.
+    if (!shown && Object.values(openByView).includes(groupId))
+      setOpen({
+        key: viewKey,
+        byView: Object.fromEntries(
+          Object.entries(openByView).map(([openView, id]) => [
+            openView,
+            id === groupId ? null : id,
+          ]),
+        ),
+      });
   }
   function reset() {
     setStored((current) =>
