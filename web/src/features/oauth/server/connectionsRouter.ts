@@ -52,19 +52,17 @@ export const oauthConnectionsRouter = createTRPCRouter({
       take: 1000,
     });
 
-    const connections = new Map<string, (typeof grants)[number][]>();
+    const connections = new Map<string, typeof grants>();
     for (const grant of grants) {
       const key = `${grant.client.id}:${grant.organizationMembership.organization.id}`;
-      connections.set(key, [...(connections.get(key) ?? []), grant]);
+      const signIns = connections.get(key);
+      if (signIns) signIns.push(grant);
+      else connections.set(key, [grant]);
     }
 
     return {
       connections: [...connections.entries()].map(([id, signIns]) => {
-        const [{ client, organizationMembership }] = signIns as [
-          (typeof grants)[number],
-        ];
-        const times = (pick: (g: (typeof grants)[number]) => Date) =>
-          signIns.map((g) => pick(g).getTime());
+        const { client, organizationMembership } = signIns[0];
         return {
           id,
           applicationId: client.id,
@@ -78,9 +76,13 @@ export const oauthConnectionsRouter = createTRPCRouter({
             ...new Set(signIns.flatMap((g) => g.scopes)),
           ]),
           signIns: signIns.length,
-          createdAt: new Date(Math.min(...times((g) => g.createdAt))),
+          createdAt: new Date(
+            Math.min(...signIns.map((g) => g.createdAt.getTime())),
+          ),
           lastActiveAt: new Date(
-            Math.max(...times((g) => g.lastUsedAt ?? g.createdAt)),
+            Math.max(
+              ...signIns.map((g) => (g.lastUsedAt ?? g.createdAt).getTime()),
+            ),
           ),
         };
       }),
