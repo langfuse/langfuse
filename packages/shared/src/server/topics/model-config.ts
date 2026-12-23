@@ -711,15 +711,45 @@ async function prepareModelSlots(
   return data;
 }
 
-/** An organization owns all three model slots together, independently of its limits. */
+/**
+ * An organization owns all three model slots together, independently of its limits.
+ * Returns the names of projects whose maps need a rebuild for another vector
+ * space; unless `rebuildMaps` confirms that, nothing is saved.
+ */
 export async function saveOrganizationTopicsSettings(
   organizationId: string,
   input: OrganizationTopicsSettings,
   userId: string | null,
-) {
+  { rebuildMaps = false }: { rebuildMaps?: boolean } = {},
+): Promise<{ saved: boolean; projectsToRebuild: string[] }> {
   const { models, ...limits } = organizationTopicsSettingsSchema.parse(input);
   if (models && (!models.summary || !models.embedding || !models.clustering))
     throw new InvalidRequestError("Choose all three organization models.");
+  const projects = await prisma.topicConfig.findMany({
+    where: { project: { orgId: organizationId } },
+    select: {
+      projectId: true,
+      embeddingModel: true,
+      embeddingDimensions: true,
+      project: { select: { name: true, deletedAt: true } },
+    },
+  });
+  const projectsToRebuild: string[] = [];
+  for (const { projectId, project, ...stored } of projects) {
+    if (!models?.embedding || !projectId || !stored.embeddingModel) continue;
+    if (!project || project.deletedAt) continue;
+    if (
+      (stored.embeddingModel !== models.embedding.model ||
+        stored.embeddingDimensions !== models.embeddingDimensions) &&
+      (await hasTopicEmbeddings(projectId, {
+        embeddingModel: stored.embeddingModel,
+        embeddingDimensions: stored.embeddingDimensions,
+      }))
+    )
+      projectsToRebuild.push(project.name);
+  }
+  if (projectsToRebuild.length > 0 && !rebuildMaps)
+    return { saved: false, projectsToRebuild };
   const current = await prisma.topicConfig.findUnique({
     where: { organizationId },
   });
@@ -760,35 +790,6 @@ export async function saveOrganizationTopicsSettings(
       : {}),
     updatedBy: userId,
   };
-  const projects = await prisma.topicConfig.findMany({
-    where: { project: { orgId: organizationId } },
-    select: {
-      projectId: true,
-      embeddingModel: true,
-      embeddingDimensions: true,
-      project: { select: { name: true, deletedAt: true } },
-    },
-  });
-  const conflicts: string[] = [];
-  for (const project of projects) {
-    if (!models || !project.projectId || !project.embeddingModel) continue;
-    if (project.project?.deletedAt) continue;
-    if (
-      (project.embeddingModel !== slots.embeddingModel ||
-        project.embeddingDimensions !== slots.embeddingDimensions) &&
-      (await hasTopicEmbeddings(project.projectId, {
-        embeddingModel: project.embeddingModel,
-        embeddingDimensions: project.embeddingDimensions,
-      }))
-    )
-      conflicts.push(
-        `${project.project?.name} (${project.embeddingModel}, ${project.embeddingDimensions} dimensions)`,
-      );
-  }
-  if (conflicts.length > 0)
-    throw new InvalidRequestError(
-      `These projects already embedded summaries and can't change their embedding model or size: ${conflicts.join(", ")}. Choose the same model and size for the organization, or leave model management off.`,
-    );
   await prisma.$transaction(async (tx) => {
     await tx.topicConfig.upsert({
       where: { organizationId },
@@ -814,6 +815,7 @@ export async function saveOrganizationTopicsSettings(
         projectId && invalidateTopicsProcessingActive(projectId),
     ),
   );
+  return { saved: true, projectsToRebuild };
 }
 
 type StoredTopicConfig = Awaited<

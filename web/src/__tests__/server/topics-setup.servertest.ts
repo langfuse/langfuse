@@ -33,6 +33,7 @@ import {
   saveTopicsSetup,
   setTopicRuleEnabled,
   setTopicsAutomaticProcessing,
+  writeTopicSummaries,
 } from "@langfuse/shared/topics/server";
 
 const pause = {
@@ -249,6 +250,83 @@ describe("saveTopicsSetup", () => {
       embeddingModel: embedding.model,
       embeddingLlmApiKeyId: null,
     });
+  });
+
+  it("changes the embedding model of a project with topics only once its map rebuild is confirmed", async () => {
+    modelsWork();
+    const { projectId, setup, connection } = await topicsProject({
+      enabled: true,
+    });
+    const { orgId, name } = await prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+    });
+    const now = new Date().toISOString();
+    await writeTopicSummaries([
+      {
+        projectId,
+        facetId: randomUUID(),
+        facetVersion: 1,
+        traceId: randomUUID(),
+        sessionId: null,
+        environment: "production",
+        traceName: "assistant",
+        unitStartTime: now,
+        triggerType: "rule",
+        ruleIds: [],
+        executionId: null,
+        state: "complete",
+        summary: "Account access",
+        embedding: Array(1024).fill(0.1),
+        transcriptId: "test",
+        transcriptVersion: "test",
+        transcriptBytes: 0,
+        summaryModel: "gpt-6-luna",
+        embeddingModel: "text-embedding-3-small",
+        providedUsageDetails: {},
+        usageDetails: {},
+        providedCostDetails: {},
+        costDetails: {},
+        createdAt: now,
+        metadata: {},
+      },
+    ]);
+    await prisma.llmApiKeys.create({
+      data: {
+        organizationId: orgId,
+        provider: connection.provider,
+        adapter: connection.adapter,
+        secretKey: "org-key",
+        displaySecretKey: "...org",
+      },
+    });
+    const embedding = { ...setup.embedding, model: "text-embedding-3-large" };
+    const settings = {
+      models: { ...setup, embedding },
+      maxSamplingRate: null,
+    };
+
+    expect(await saveOrganizationTopicsSettings(orgId, settings, null)).toEqual(
+      { saved: false, projectsToRebuild: [name] },
+    );
+    expect((await getTopicsModels(projectId))?.embedding.model).toBe(
+      setup.embedding.model,
+    );
+
+    await saveOrganizationTopicsSettings(orgId, settings, null, {
+      rebuildMaps: true,
+    });
+    expect(await getTopicsModels(projectId)).toMatchObject({
+      enabled: true,
+      embedding: { model: embedding.model },
+    });
+    // The project now records the new model, so later saves need no confirmation.
+    expect(
+      await saveOrganizationTopicsSettings(
+        orgId,
+        { ...settings, maxSamplingRate: 0.5 },
+        null,
+      ),
+    ).toEqual({ saved: true, projectsToRebuild: [] });
   });
 
   it("starts with automatic processing off on the first save", async () => {

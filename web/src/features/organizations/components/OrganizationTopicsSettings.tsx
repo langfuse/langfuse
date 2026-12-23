@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useRef } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@langfuse/shared/topics";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Card } from "@/src/components/design-system/Card/Card";
+import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
@@ -17,7 +19,10 @@ import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import Header from "@/src/components/layouts/header";
 import { env } from "@/src/env.mjs";
-import { useFormSubmission } from "@/src/features/form-validation/useFormSubmission";
+import {
+  createFieldError,
+  useFormSubmission,
+} from "@/src/features/form-validation/useFormSubmission";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
   TOPIC_MODEL_ROWS,
@@ -63,6 +68,22 @@ const formSchema = z
       maxSamplingRate === "" ? null : Number(maxSamplingRate) / 100,
   }))
   .pipe(organizationTopicsSettingsSchema);
+
+const projectNames = new Intl.ListFormat("en");
+const MAX_NAMED_PROJECTS = 5;
+
+function rebuildTitle(projects: string[]) {
+  return `Change the embedding model for ${projects.length === 1 ? "1 project" : `${projects.length} projects`}?`;
+}
+
+function rebuildText(projects: string[]) {
+  const more = projects.length - MAX_NAMED_PROJECTS;
+  const names = projectNames.format([
+    ...projects.slice(0, MAX_NAMED_PROJECTS),
+    ...(more > 0 ? [`${more} more`] : []),
+  ]);
+  return `${names} already ${projects.length === 1 ? "has" : "have"} topics from another embedding model or size. Existing topics stay visible, but new traces won't be added until each map is rebuilt with new topics. Maps are rebuilt nightly once they have enough new traces.`;
+}
 
 function OrganizationTopicsForm({
   orgId,
@@ -124,11 +145,14 @@ function OrganizationTopicsForm({
   const save = api.organizationTopics.save.useMutation({
     onError: (error) =>
       reportTrpcErrorWithoutToast(error, "organizationTopics"),
-    onSuccess: (_, { settings }) => {
+    onSuccess: ({ saved }, { settings }) => {
+      if (!saved) return;
       utils.organizationTopics.read.setData({ orgId }, settings);
       return utils.topics.modelSettings.invalidate();
     },
   });
+  const openRebuildDialog = useRef<((projects: string[]) => void) | null>(null);
+  const rebuildMaps = useRef(false);
   const submission = useFormSubmission(form, {
     area: "organizationTopics",
     fallbackError: "Couldn't save Topics settings. Try again.",
@@ -137,148 +161,185 @@ function OrganizationTopicsForm({
       "settings.models.embeddingDimensions": "models.embeddingDimensions",
       "settings.maxSamplingRate": "maxSamplingRate",
     },
-    onSubmit: (settings) => save.mutateAsync({ orgId, settings }),
+    onSubmit: async (settings) => {
+      const { saved, projectsToRebuild } = await save.mutateAsync({
+        orgId,
+        settings,
+        rebuildMaps: rebuildMaps.current,
+      });
+      if (saved) return;
+      openRebuildDialog.current?.(projectsToRebuild);
+      throw createFieldError(
+        "models",
+        "Not saved yet. Confirm the embedding model change to save.",
+      );
+    },
     onAfterSubmitSuccess: () => form.reset(form.getValues()),
   });
 
   return (
-    <Form
-      onSubmit={submission.handleSubmit}
-      actions={
-        canWrite
-          ? [
-              {
-                id: "save",
-                type: "submit",
-                text: "Save changes",
-                loading: submission.isSubmitting,
-                feedback: submission.submitFeedback,
-              },
-            ]
-          : []
-      }
+    <ConfirmationDialogController<string[]>
+      noCapture
+      variant="default"
+      title={rebuildTitle}
+      text={rebuildText}
+      confirmLabel="Change and rebuild"
+      onConfirm={async () => {
+        rebuildMaps.current = true;
+        await submission.handleSubmit();
+        rebuildMaps.current = false;
+      }}
     >
-      <fieldset
-        disabled={!canWrite || submission.isSubmitting}
-        className="ph-no-capture flex min-w-0 flex-col gap-8"
-      >
-        <section>
-          <Header title="Models" />
-          <Card>
-            <div className="flex flex-col gap-5 p-4">
-              <p className="text-muted-foreground text-sm">
-                By default, each project chooses its own Topics models. Turn
-                this on to use the same organization models in every project.
-              </p>
-              <Form.Field
-                control={form.control}
-                name="manageModels"
-                label="Manage models for all projects"
-              >
-                {(field) => (
-                  <Switch
-                    id={field.id}
-                    aria-describedby={field.inputDescribedById}
-                    checked={field.value}
-                    onCheckedChange={(checked) => {
-                      field.onChange(checked);
-                      if (checked) preselectRecommendedModels();
-                    }}
-                  />
-                )}
-              </Form.Field>
-              {!managed && initial.models && (
-                <Banner variant="warning">
-                  Saving will turn off automatic Topics processing in projects.
-                  Each project must check its models and turn processing back
-                  on.
-                </Banner>
-              )}
-              {managed && (
-                <div className="flex flex-col gap-4">
-                  <p className="text-muted-foreground text-sm">
-                    Choose all three models from your{" "}
-                    <InlineButton
-                      text="organization LLM connections"
-                      href={connectionSettingsUrl}
+      {({ openDialog }) => {
+        openRebuildDialog.current = openDialog;
+        return (
+          <Form
+            onSubmit={submission.handleSubmit}
+            actions={
+              canWrite
+                ? [
+                    {
+                      id: "save",
+                      type: "submit",
+                      text: "Save changes",
+                      loading: submission.isSubmitting,
+                      feedback: submission.submitFeedback,
+                    },
+                  ]
+                : []
+            }
+          >
+            <fieldset
+              disabled={!canWrite || submission.isSubmitting}
+              className="ph-no-capture flex min-w-0 flex-col gap-8"
+            >
+              <section>
+                <Header title="Models" />
+                <Card>
+                  <div className="flex flex-col gap-5 p-4">
+                    <p className="text-muted-foreground text-sm">
+                      By default, each project chooses its own Topics models.
+                      Turn this on to use the same organization models in every
+                      project.
+                    </p>
+                    <Form.Field
+                      control={form.control}
+                      name="manageModels"
+                      label="Manage models for all projects"
+                    >
+                      {(field) => (
+                        <Switch
+                          id={field.id}
+                          aria-describedby={field.inputDescribedById}
+                          checked={field.value}
+                          onCheckedChange={(checked) => {
+                            field.onChange(checked);
+                            if (checked) preselectRecommendedModels();
+                          }}
+                        />
+                      )}
+                    </Form.Field>
+                    {!managed && initial.models && (
+                      <Banner variant="warning">
+                        Saving will turn off automatic Topics processing in
+                        projects. Each project must check its models and turn
+                        processing back on.
+                      </Banner>
+                    )}
+                    {managed && (
+                      <div className="flex flex-col gap-4">
+                        <p className="text-muted-foreground text-sm">
+                          Choose all three models from your{" "}
+                          <InlineButton
+                            text="organization LLM connections"
+                            href={connectionSettingsUrl}
+                          />
+                          .
+                        </p>
+                        <TopicModelRows
+                          models={models}
+                          disabled={!canWrite || submission.isSubmitting}
+                          providerGroups={providerGroups}
+                          onConfigureProviders={() =>
+                            window.open(
+                              connectionSettingsUrl,
+                              "_blank",
+                              "noopener,noreferrer",
+                            )
+                          }
+                          onSelect={(slot, model) =>
+                            form.setValue(`models.${slot}`, model, {
+                              shouldDirty: true,
+                              shouldValidate: form.formState.isSubmitted,
+                            })
+                          }
+                          embeddingDimensions={{
+                            value: models.embeddingDimensions,
+                            onChange: (value) =>
+                              form.setValue(
+                                "models.embeddingDimensions",
+                                value,
+                                {
+                                  shouldDirty: true,
+                                  shouldValidate: form.formState.isSubmitted,
+                                },
+                              ),
+                          }}
+                        />
+                        {TOPIC_MODEL_ROWS.map(({ slot, label }) => {
+                          const message =
+                            modelErrors?.[slot]?.message ??
+                            (slot === "embedding"
+                              ? modelErrors?.embeddingDimensions?.message
+                              : undefined) ??
+                            (initial.models &&
+                            !initial.models[slot] &&
+                            !models[slot]
+                              ? "The saved connection is missing. Choose a replacement."
+                              : undefined);
+                          return (
+                            <Form.Error
+                              key={slot}
+                              announce
+                              message={message ? `${label}: ${message}` : null}
+                            />
+                          );
+                        })}
+                        <Form.Error
+                          announce
+                          message={form.formState.errors.models?.message}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </Card>
+              </section>
+              <section>
+                <Header title="Live map limits" />
+                <Card>
+                  <div className="flex flex-col gap-5 p-4">
+                    <p className="text-muted-foreground text-sm">
+                      Live maps in every project sample at most this share of
+                      matching traces. Saved map rates stay unchanged.
+                    </p>
+                    <Form.InputField
+                      control={form.control}
+                      name="maxSamplingRate"
+                      label="Maximum sampling rate (%)"
+                      type="number"
+                      inputMode="numeric"
+                      step="any"
+                      placeholder="No organization limit"
+                      description="Use a whole percentage from 1 to 100 for each live map. Leave blank for no limit."
                     />
-                    .
-                  </p>
-                  <TopicModelRows
-                    models={models}
-                    disabled={!canWrite || submission.isSubmitting}
-                    providerGroups={providerGroups}
-                    onConfigureProviders={() =>
-                      window.open(
-                        connectionSettingsUrl,
-                        "_blank",
-                        "noopener,noreferrer",
-                      )
-                    }
-                    onSelect={(slot, model) =>
-                      form.setValue(`models.${slot}`, model, {
-                        shouldDirty: true,
-                        shouldValidate: form.formState.isSubmitted,
-                      })
-                    }
-                    embeddingDimensions={{
-                      value: models.embeddingDimensions,
-                      onChange: (value) =>
-                        form.setValue("models.embeddingDimensions", value, {
-                          shouldDirty: true,
-                          shouldValidate: form.formState.isSubmitted,
-                        }),
-                    }}
-                  />
-                  {TOPIC_MODEL_ROWS.map(({ slot, label }) => {
-                    const message =
-                      modelErrors?.[slot]?.message ??
-                      (slot === "embedding"
-                        ? modelErrors?.embeddingDimensions?.message
-                        : undefined) ??
-                      (initial.models && !initial.models[slot] && !models[slot]
-                        ? "The saved connection is missing. Choose a replacement."
-                        : undefined);
-                    return (
-                      <Form.Error
-                        key={slot}
-                        announce
-                        message={message ? `${label}: ${message}` : null}
-                      />
-                    );
-                  })}
-                  <Form.Error
-                    announce
-                    message={form.formState.errors.models?.message}
-                  />
-                </div>
-              )}
-            </div>
-          </Card>
-        </section>
-        <section>
-          <Header title="Live map limits" />
-          <Card>
-            <div className="flex flex-col gap-5 p-4">
-              <p className="text-muted-foreground text-sm">
-                Live maps in every project sample at most this share of matching
-                traces. Saved map rates stay unchanged.
-              </p>
-              <Form.InputField
-                control={form.control}
-                name="maxSamplingRate"
-                label="Maximum sampling rate (%)"
-                type="number"
-                inputMode="numeric"
-                step="any"
-                placeholder="No organization limit"
-                description="Use a whole percentage from 1 to 100 for each live map. Leave blank for no limit."
-              />
-            </div>
-          </Card>
-        </section>
-      </fieldset>
-    </Form>
+                  </div>
+                </Card>
+              </section>
+            </fieldset>
+          </Form>
+        );
+      }}
+    </ConfirmationDialogController>
   );
 }
 

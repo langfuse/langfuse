@@ -37,20 +37,26 @@ export const organizationTopicsRouter = createTRPCRouter({
 
   save: protectedOrganizationProcedureWithoutTracing
     .input(
-      organizationInput.extend({ settings: organizationTopicsSettingsSchema }),
+      organizationInput.extend({
+        settings: organizationTopicsSettingsSchema,
+        /** Confirms that projects with other embeddings rebuild their maps. */
+        rebuildMaps: z.boolean().default(false),
+      }),
     )
-    .mutation(async ({ ctx, input: { orgId, settings } }) => {
+    .mutation(async ({ ctx, input: { orgId, settings, rebuildMaps } }) => {
       throwIfNoOrganizationAccess({
         session: ctx.session,
         organizationId: orgId,
         scope: "organizationLlmApiKeys:CUD",
       });
       const before = await readOrganizationTopicsSettings(orgId);
-      await saveOrganizationTopicsSettings(
+      const result = await saveOrganizationTopicsSettings(
         orgId,
         settings,
         ctx.session.user.id,
+        { rebuildMaps },
       );
+      if (!result.saved) return result;
       await auditLog({
         session: ctx.session,
         resourceType: "organization",
@@ -59,5 +65,6 @@ export const organizationTopicsRouter = createTRPCRouter({
         before: { topics: before },
         after: { topics: settings },
       });
+      return result;
     }),
 });
