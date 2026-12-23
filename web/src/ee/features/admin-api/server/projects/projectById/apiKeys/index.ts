@@ -7,6 +7,7 @@ import { type ServerContext } from "@/src/features/context/server";
 import {
   projectApiKeyCreationSchema,
   apiKeyToResponse,
+  predefinedKeysPairMessage,
 } from "@/src/ee/features/admin-api/server/apiKeys";
 
 export const validateQueryAndExtractId = (query: unknown): string | null => {
@@ -61,7 +62,7 @@ export async function handleCreateApiKey(
 
   if (!validationResult.success) {
     return res.status(400).json({
-      message: "Invalid request body",
+      message: invalidBodyMessage(validationResult.error),
       details: z.formatError(validationResult.error),
     });
   }
@@ -105,6 +106,14 @@ export async function handleCreateApiKey(
     }
     throw error;
   }
+}
+
+/** invalidBodyMessage keeps the predefined key pairing explanation as the top-level message */
+function invalidBodyMessage(error: z.ZodError) {
+  const pairing = error.issues.find(
+    (issue) => issue.message === predefinedKeysPairMessage,
+  );
+  return pairing?.message ?? "Invalid request body";
 }
 
 /** toPredefinedKeys pairs caller-supplied key material, or leaves it to be generated */

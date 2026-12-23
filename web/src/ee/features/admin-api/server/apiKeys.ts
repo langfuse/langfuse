@@ -5,6 +5,9 @@ import { type SystemRole } from "@langfuse/shared/src/db";
 
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
 
+export const predefinedKeysPairMessage =
+  "Both publicKey and secretKey must be provided together when specifying predefined keys";
+
 const apiKeyCreationFields = {
   name: z.string().optional(),
   note: z.string().optional(),
@@ -32,8 +35,7 @@ export const projectApiKeyCreationSchema = withNoteAlias(
       secretKey: z.string().optional(),
     })
     .refine((input) => Boolean(input.publicKey) === Boolean(input.secretKey), {
-      message:
-        "Both publicKey and secretKey must be provided together when specifying predefined keys",
+      message: predefinedKeysPairMessage,
     }),
 );
 
