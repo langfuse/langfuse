@@ -6,9 +6,11 @@ import { z } from "zod";
 
 import { getServerAuthSession } from "@/src/server/auth";
 
-import { InteractionQuerySchema, oauthApiRoute } from "./apiRoute";
+import { oauthApiRoute } from "./apiRoute";
 import { consentPagePath, interactionPath, withBasePath } from "./config";
 import { InteractionMismatchError } from "./interaction";
+
+const UidQuerySchema = z.object({ uid: z.string() });
 
 const ERROR_STATUS = {
   expired: 410,
@@ -47,7 +49,7 @@ export function interactionJsonRoute<T>(
 ) {
   return oauthApiRoute(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    const { uid } = InteractionQuerySchema.parse(req.query);
+    const { uid } = UidQuerySchema.parse(req.query);
     const userId = (await getServerAuthSession({ req, res }))?.user?.id;
     if (!userId) {
       res.status(401).json({ error: "unauthenticated" });
@@ -66,7 +68,7 @@ export function interactionJsonRoute<T>(
 export function interactionRedirectRoute(step: InteractionStep<string>) {
   return oauthApiRoute(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    const { uid } = InteractionQuerySchema.parse(req.query);
+    const { uid } = UidQuerySchema.parse(req.query);
     const userId = (await getServerAuthSession({ req, res }))?.user?.id;
     if (!userId) {
       const target = encodeURIComponent(interactionPath(uid));
