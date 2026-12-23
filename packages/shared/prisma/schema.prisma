@@ -318,6 +318,7 @@ model OAuthGrant {
 
   @@index([orgMembershipId])
   @@index([clientId])
+  @@index([expiresAt])
   @@map("oauth_grants")
 }
 
