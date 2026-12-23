@@ -59,6 +59,7 @@ Current `QueueName` values:
 | `metering-data-postgres-export-queue` | Cloud export feature gate. |
 | `data-retention-queue` | Schedules data retention jobs. |
 | `data-retention-processing-queue` | Processes data retention projects. |
+| `oauth-cleanup-queue` | Deletes expired OAuth tokens, grants and flow state daily. |
 | `batch-action-queue` | Batch actions. |
 | `create-eval-queue` | Eval job creation. |
 | `score-delete` | Score deletion cleanup. |
@@ -113,6 +114,7 @@ queues or every shard for a sharded queue.
 | `QUEUE_CONSUMER_MIXPANEL_INTEGRATION_QUEUE_IS_ENABLED` | `mixpanel-integration-queue`, `mixpanel-integration-processing-queue` |
 | `QUEUE_CONSUMER_BLOB_STORAGE_INTEGRATION_QUEUE_IS_ENABLED` | `blobstorage-integration-queue`, `blobstorage-integration-processing-queue` |
 | `QUEUE_CONSUMER_DATA_RETENTION_QUEUE_IS_ENABLED` | `data-retention-queue`, `data-retention-processing-queue` |
+| `QUEUE_CONSUMER_OAUTH_CLEANUP_QUEUE_IS_ENABLED` | `oauth-cleanup-queue` |
 | `QUEUE_CONSUMER_DEAD_LETTER_RETRY_QUEUE_IS_ENABLED` | `dead-letter-retry-queue` |
 | `QUEUE_CONSUMER_WEBHOOK_QUEUE_IS_ENABLED` | `webhook-queue` |
 | `QUEUE_CONSUMER_ENTITY_CHANGE_QUEUE_IS_ENABLED` | `entity-change-queue` |
