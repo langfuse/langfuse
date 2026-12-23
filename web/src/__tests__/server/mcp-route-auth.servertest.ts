@@ -7,6 +7,7 @@ import {
   PROTOCOL_VERSION_META_KEY,
   ProtocolErrorCode,
 } from "@modelcontextprotocol/server";
+import { ActionId, BatchActionStatus } from "@langfuse/shared";
 import { env } from "@/src/env.mjs";
 import {
   createApiKey,
@@ -81,12 +82,13 @@ async function callMcp(authorization: Record<string, string>): Promise<number> {
   return res._getStatusCode();
 }
 
-/** callMcpMethod invokes a JSON-RPC method on the real MCP route with a secret key and optional URL query. */
+/** callMcpMethod invokes a JSON-RPC method on the real MCP route with a secret key, optional URL query and declared client capabilities. */
 async function callMcpMethod(
   key: KeyPair,
   method: string,
   params: Record<string, unknown>,
   query: Record<string, string> = {},
+  capabilities: Record<string, unknown> = {},
 ) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
     method: "POST",
@@ -98,7 +100,7 @@ async function callMcpMethod(
         ...params,
         _meta: {
           [PROTOCOL_VERSION_META_KEY]: modernProtocolVersion,
-          [CLIENT_CAPABILITIES_META_KEY]: {},
+          [CLIENT_CAPABILITIES_META_KEY]: capabilities,
         },
       },
       id: 1,
@@ -107,7 +109,10 @@ async function callMcpMethod(
       ...baseHeaders,
       "mcp-protocol-version": modernProtocolVersion,
       "mcp-method": method,
-      ...(typeof params.name === "string" ? { "mcp-name": params.name } : {}),
+      // Names the tool or task, as 2026-07-28 requires of tools/call and tasks/*.
+      ...(typeof (params.name ?? params.taskId) === "string"
+        ? { "mcp-name": String(params.name ?? params.taskId) }
+        : {}),
       authorization: `Bearer ${key.secretKey}`,
     },
   });
@@ -323,6 +328,102 @@ describe("MCP route auth", () => {
       projects: { id: string }[];
     };
     expect(result.projects.map((p) => p.id)).not.toContain(deleted.id);
+  });
+
+  describe("tasks", () => {
+    const tasksCapabilities = {
+      extensions: { "io.modelcontextprotocol/tasks": {} },
+    };
+    /** callTaskMethod sends tasks/get or tasks/cancel as a client that declares the tasks extension. */
+    const callTaskMethod = (
+      key: KeyPair,
+      method: "tasks/get" | "tasks/cancel",
+      taskId: string,
+    ) => callMcpMethod(key, method, { taskId }, {}, tasksCapabilities);
+    /** A batch evaluation task's id: `<kind>_<base64url(JSON [projectId, batchActionId])>`. */
+    const batchEvaluationTaskId = (projectId: string, batchActionId: string) =>
+      `batcheval_${Buffer.from(JSON.stringify([projectId, batchActionId])).toString("base64url")}`;
+    /** createBatchEvaluation stores a finished batch evaluation in a project. */
+    const createBatchEvaluation = async (projectId: string) =>
+      (
+        await prisma.batchAction.create({
+          data: {
+            projectId,
+            userId: "user-1",
+            actionType: ActionId.ObservationBatchEvaluation,
+            tableName: "observations",
+            status: BatchActionStatus.Completed,
+            query: {},
+            totalCount: 2,
+            processedCount: 2,
+            failedCount: 0,
+          },
+        })
+      ).id;
+    const unknownTask = {
+      code: ProtocolErrorCode.InvalidParams,
+      message: expect.stringContaining("not found"),
+    };
+
+    it("reads and cancels a project key's task in the key's project", async () => {
+      const taskId = batchEvaluationTaskId(
+        projectId,
+        await createBatchEvaluation(projectId),
+      );
+
+      const read = await callTaskMethod(projectKey, "tasks/get", taskId);
+      expect(read.body).toMatchObject({
+        result: { taskId, status: "completed" },
+      });
+      const cancelled = await callTaskMethod(
+        projectKey,
+        "tasks/cancel",
+        taskId,
+      );
+      expect(cancelled.body.error?.message).toContain(
+        "A batch evaluation cannot be stopped.",
+      );
+    });
+
+    it("reads and cancels an organization key's task in the project its task id names", async () => {
+      const taskId = batchEvaluationTaskId(
+        secondProjectId,
+        await createBatchEvaluation(secondProjectId),
+      );
+
+      const read = await callTaskMethod(orgKey, "tasks/get", taskId);
+      expect(read.body).toMatchObject({
+        result: { taskId, status: "completed" },
+      });
+      const cancelled = await callTaskMethod(orgKey, "tasks/cancel", taskId);
+      expect(cancelled.body.error?.message).toContain(
+        "A batch evaluation cannot be stopped.",
+      );
+    });
+
+    it("answers a task outside the key's projects as unknown", async () => {
+      // A project key reads no other project's task, even in its organization.
+      const secondProjectTaskId = batchEvaluationTaskId(
+        secondProjectId,
+        await createBatchEvaluation(secondProjectId),
+      );
+      // An organization key reads no project of another organization.
+      const otherOrg = await createOrgProjectAndApiKey();
+      const otherOrgTaskId = batchEvaluationTaskId(
+        otherOrg.projectId,
+        await createBatchEvaluation(otherOrg.projectId),
+      );
+
+      for (const [key, taskId] of [
+        [projectKey, secondProjectTaskId],
+        [orgKey, otherOrgTaskId],
+      ] as const) {
+        for (const method of ["tasks/get", "tasks/cancel"] as const) {
+          const response = await callTaskMethod(key, method, taskId);
+          expect(response.body.error).toMatchObject(unknownTask);
+        }
+      }
+    });
   });
 
   describe("limited-role organization keys", () => {

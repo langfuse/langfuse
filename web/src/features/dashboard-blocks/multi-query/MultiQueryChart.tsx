@@ -1,4 +1,7 @@
 import { withAgentFilter } from "@/src/features/agents/lib/agentLinks";
+import { useRouter } from "next/router";
+import { buildBarObservationsHref } from "@/src/features/dashboard/lib/buildBarObservationsHref";
+import { type MultiQueryValue } from "./multiQueryModel";
 import { useDashboardAgentScope } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import Link from "next/link";
 import { DownloadIcon, TableIcon, ListIcon } from "@langfuse/icons";
@@ -15,7 +18,9 @@ import {
   getWidgetQueryView,
 } from "@langfuse/shared/dashboards";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
+import { Badge } from "@/src/components/design-system/Badge/Badge.pure";
 import { DataCardActionBar } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
+import { LOG_Y_AXIS_BADGE } from "@/src/features/widgets/chart-library/supportsLogYAxis.pure";
 import { cn } from "@/src/utils/tailwind";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -28,13 +33,20 @@ import { MultiQueryResultView } from "./MultiQueryResultView";
 type ChartProps = MultiQueryWidgetContext & {
   config: MultiQueryConfig;
   actions?: DataCardActions;
+  yScale?: "linear" | "symlog";
 };
 type MenuItem = NonNullable<DataCardActions["menu"]>[number];
 const isDownload = (item: MenuItem) => item.id.startsWith("download");
 const isDestructive = (item: MenuItem) =>
   item.type === "item" && item.variant === "destructive";
 
-export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
+export function MultiQueryChart({
+  config,
+  actions,
+  yScale,
+  ...context
+}: ChartProps) {
+  const router = useRouter();
   const agentScope = useDashboardAgentScope();
   const callerMenu = actions?.menu ?? [];
   const active = singleChart(config);
@@ -45,12 +57,70 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
   );
   // Filters that do not reach every query, e.g. a query's own environment filter winning over the dashboard's.
   const scopeNotes = runtime.plan?.warnings ?? [];
+  const barChart =
+    active.display.chartType === "HORIZONTAL_BAR" ||
+    active.display.chartType === "VERTICAL_BAR" ||
+    active.display.chartType === "BAR_TIME_SERIES";
+  const hrefForRow = (row: MultiQueryValue) => {
+    if (!canExploreSourceRecords || context.readPath !== "v4" || !barChart)
+      return null;
+    const planned = runtime.plan?.queries.find(
+      (item) => item.source.id === row.queryId,
+    );
+    if (!planned) return null;
+    const view = getWidgetQueryView(planned.source.view);
+    if (agentScope && view !== "observations") return null;
+    return buildBarObservationsHref({
+      projectId: context.projectId,
+      view,
+      filters: planned.query.filters,
+      dateRange: runtime.dateRange,
+      tableVersion: "v4",
+      dimensions: row.dimensions,
+      time: row.time,
+      bucketTimes: runtime.result.bucketTimes,
+    });
+  };
+  const openBar = (row: MultiQueryValue) => {
+    const href = hrefForRow(row);
+    if (!href) return;
+    const view = runtime.plan?.queries.find(
+      (item) => item.source.id === row.queryId,
+    )?.source.view;
+    capture("dashboard:block_interaction", {
+      blockKind: "multiQuery",
+      action: "bar_open_records",
+      isV4: true,
+      chartType: active.display.chartType,
+      hasTimeBucket: row.time !== null,
+      breakdownCount: Object.keys(row.dimensions).length,
+    });
+    router.push(
+      withAgentFilter(
+        href,
+        view && getWidgetQueryView(view) === "observations"
+          ? agentScope
+          : undefined,
+      ),
+    );
+  };
   const plot = (
     <MultiQueryResultView
       key={active.id}
       config={runtime.config}
       runtime={runtime}
       sync={context.sync}
+      yScale={yScale}
+      onBarSelect={
+        canExploreSourceRecords && context.readPath === "v4" && barChart
+          ? openBar
+          : undefined
+      }
+      barCanSelect={
+        canExploreSourceRecords && context.readPath === "v4" && barChart
+          ? (row) => hrefForRow(row) !== null
+          : undefined
+      }
     />
   );
   return (
@@ -179,6 +249,13 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                 >
                   {config.title}
                 </h3>
+                {yScale === "symlog" && (
+                  <Badge
+                    color="filled"
+                    text={LOG_Y_AXIS_BADGE.text}
+                    title={LOG_Y_AXIS_BADGE.description}
+                  />
+                )}
                 {scopeNotes.length > 0 ? (
                   <InfoHint
                     label="Filter scope"

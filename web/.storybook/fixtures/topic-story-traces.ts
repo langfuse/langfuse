@@ -520,7 +520,8 @@ export function useStoryGroupView(facet: Facet) {
   );
   const controls = useTopicGroupView({
     projectId: "storybook-topics",
-    viewKey: facet.facetId,
+    mapKey: "story",
+    facetId: facet.facetId,
     groups,
   });
   return { groups, unassigned, controls };

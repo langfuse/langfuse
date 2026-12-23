@@ -383,15 +383,12 @@ fn guardrail_action_rank(action: &str) -> u8 {
 /// an overall `.outcome` (`"block"` if blocked, `"redact"` if redacted, else `"log"`),
 /// so `ClickHouse` filters on `events_core.metadata_names` via `idx_metadata_names`
 /// without reading `metadata_values` or parsing JSON.
-fn guardrail_metadata(facts: &InferenceFacts) -> Map<String, Value> {
+pub(super) fn guardrail_metadata_from_values(
+    guardrails: &[Value],
+    is_guardrail_rejection: bool,
+) -> Map<String, Value> {
     let mut metadata = Map::new();
-    let Some(guardrails) = facts.metadata.get("guardrails").and_then(Value::as_array) else {
-        return metadata;
-    };
-    let mut blocked = facts
-        .rejection
-        .as_ref()
-        .is_some_and(|rejection| rejection.reason.starts_with("guardrail_"));
+    let mut blocked = is_guardrail_rejection;
     let mut redacted = false;
     let mut matched = false;
     for finding in guardrails {
@@ -428,6 +425,31 @@ fn guardrail_metadata(facts: &InferenceFacts) -> Map<String, Value> {
         metadata.insert("langfuse.gateway.guardrails.outcome".into(), json!(outcome));
     }
     metadata
+}
+
+pub(super) fn guardrail_match_message(guardrails: &[Value]) -> &'static str {
+    let has_request = guardrails
+        .iter()
+        .any(|finding| finding.get("location").and_then(Value::as_str) == Some("request"));
+    let has_response = guardrails
+        .iter()
+        .any(|finding| finding.get("location").and_then(Value::as_str) == Some("response"));
+    match (has_request, has_response) {
+        (true, true) => "Request and response matched a guardrail",
+        (false, true) => "Response matched a guardrail",
+        _ => "Request matched a guardrail",
+    }
+}
+
+fn guardrail_metadata(facts: &InferenceFacts) -> Map<String, Value> {
+    let Some(guardrails) = facts.metadata.get("guardrails").and_then(Value::as_array) else {
+        return Map::new();
+    };
+    let is_guardrail_rejection = facts
+        .rejection
+        .as_ref()
+        .is_some_and(|rejection| rejection.reason.starts_with("guardrail_"));
+    guardrail_metadata_from_values(guardrails, is_guardrail_rejection)
 }
 
 /// Facts about the provider's answer, or why there was none.
@@ -538,17 +560,7 @@ fn observation_status(facts: &InferenceFacts) -> (&'static str, Option<String>) 
         .and_then(Value::as_array)
         .filter(|guardrails| !guardrails.is_empty())
     {
-        let has_request = guardrails
-            .iter()
-            .any(|finding| finding.get("location").and_then(Value::as_str) == Some("request"));
-        let has_response = guardrails
-            .iter()
-            .any(|finding| finding.get("location").and_then(Value::as_str) == Some("response"));
-        let message = match (has_request, has_response) {
-            (true, true) => "Request and response matched a guardrail",
-            (false, true) => "Response matched a guardrail",
-            _ => "Request matched a guardrail",
-        };
+        let message = guardrail_match_message(guardrails);
         ("WARNING", Some(message.into()))
     } else {
         ("DEFAULT", None)

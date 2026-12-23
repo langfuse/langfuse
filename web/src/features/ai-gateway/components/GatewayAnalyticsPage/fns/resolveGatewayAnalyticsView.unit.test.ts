@@ -11,12 +11,27 @@ const baseLoaded = {
 };
 
 describe("resolveGatewayAnalyticsView", () => {
+  it("asks for a provider connection before a gateway key on the LLM tab", () => {
+    const withoutConnections = {
+      ...baseLoaded,
+      activeTab: GATEWAY_OVERVIEW_TABS.llm,
+      hasUpstream: false,
+      hasUsageHistory: false,
+    };
+
+    for (const hasGatewayKeys of [true, false]) {
+      expect(
+        resolveGatewayAnalyticsView({ ...withoutConnections, hasGatewayKeys }),
+      ).toBe("noConnections");
+    }
+  });
+
   it("shows the first-request placeholder on LLM only when no key and no usage exist", () => {
     const withoutKeys = {
       ...baseLoaded,
       activeTab: GATEWAY_OVERVIEW_TABS.llm,
       hasGatewayKeys: false,
-      hasMcpServers: undefined,
+      hasUpstream: true,
     };
 
     expect(
@@ -38,7 +53,7 @@ describe("resolveGatewayAnalyticsView", () => {
       ...baseLoaded,
       activeTab: GATEWAY_OVERVIEW_TABS.mcp,
       hasGatewayKeys: true,
-      hasMcpServers: false,
+      hasUpstream: false,
     };
 
     expect(
@@ -63,7 +78,7 @@ describe("resolveGatewayAnalyticsView", () => {
     expect(
       resolveGatewayAnalyticsView({
         ...withoutMcpServers,
-        hasMcpServers: undefined,
+        hasUpstream: undefined,
         hasUsageHistory: undefined,
       }),
     ).toBe("loading");
@@ -74,7 +89,7 @@ describe("resolveGatewayAnalyticsView", () => {
       ...baseLoaded,
       activeTab: GATEWAY_OVERVIEW_TABS.mcp,
       hasGatewayKeys: false,
-      hasMcpServers: true,
+      hasUpstream: true,
     };
 
     expect(

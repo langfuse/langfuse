@@ -31,6 +31,7 @@ import type { AuthorizedServerContext, ServerContext } from "../types";
 import type { ToolDefinition } from "../core/define-tool";
 import {
   canCallTool,
+  getEnabledTaskKinds,
   getEnabledTool,
   getEnabledTools,
   projectIdArgument,
@@ -49,6 +50,7 @@ import {
 import { context as otelContext } from "@opentelemetry/api";
 import { langfuseSkills } from "@/src/features/mcp/server/skills/resources";
 import { registerWidgetAppResource } from "@/src/features/mcp/server/apps/resources";
+import { createMcpTasksExtension, isTaskResult } from "../core/tasks";
 
 const MCP_SERVER_NAME = "langfuse";
 
@@ -94,7 +96,7 @@ const recordToolsList = (tools: unknown[]) => {
  *
  * Tools come from the feature modules listed in `tools.ts`.
  *
- * @param context - Server context from authenticated request (captured in closures)
+ * @param requestContext - Server context from authenticated request (captured in closures)
  * @param clientCapabilities - Capabilities the request declared, if any;
  *   decides whether MCP App tools and their resources are offered
  * @returns Configured MCP Server instance
@@ -107,9 +109,18 @@ const recordToolsList = (tools: unknown[]) => {
  * // Server discarded after request
  */
 export async function createMcpServer(
-  context: ServerContext,
+  requestContext: ServerContext,
   clientCapabilities?: ClientCapabilities,
 ): Promise<McpServer> {
+  const tasksExtension = createMcpTasksExtension(
+    requestContext,
+    await getEnabledTaskKinds(requestContext),
+  );
+  const context: ServerContext = {
+    ...requestContext,
+    tasksExtension,
+  };
+  const skillCatalog = await langfuseSkills;
   const server = new McpServer(
     {
       name: MCP_SERVER_NAME,
@@ -130,11 +141,12 @@ export async function createMcpServer(
       // are only declared in `initialize`), so there is nothing to check a
       // server-to-client prompt against; tools never ask for input there.
       inputRequired: { legacyShim: false },
+      extensions: tasksExtension
+        ? [skillCatalog, tasksExtension]
+        : [skillCatalog],
     },
   );
 
-  const skillCatalog = await langfuseSkills;
-  skillCatalog.attach(server);
   if (clientMayRenderApps(clientCapabilities)) {
     registerWidgetAppResource(server);
   }
@@ -225,6 +237,8 @@ export async function createMcpServer(
       );
 
       if (isInputRequiredResult(result)) return result;
+      // A task handle of the tasks extension, read later with tasks/get.
+      if (isTaskResult(result)) return result;
 
       if (isAppToolResult(result)) {
         return {

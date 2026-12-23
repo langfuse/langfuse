@@ -9,6 +9,10 @@ export * from "./text";
 export * from "./summary-request";
 export * from "./processing-gate";
 export * from "./model-config";
+export {
+  getProjectTopicsPolicy,
+  readOrganizationTopicsSettings,
+} from "./organization-settings";
 export * from "./setup";
 export * from "./trace-input";
 export * from "./trace-selection";
