@@ -19,6 +19,7 @@ use crate::{
     providers::{
         ForwardError, ForwardRequest, ProviderError, ProviderTransport, RequestBody, RequestPermit,
         Route,
+        model_list::codex::{self, CodexModelSource},
     },
     resolution::{
         ApiFormat, ControlPlaneClient, ControlPlaneConfig, IngestionMode, McpResolvedContext,
@@ -38,6 +39,7 @@ pub struct InferenceService {
     spend_limits: crate::spend::SpendLimits,
     mcp_protocol_cache: Option<Arc<crate::mcp::protocol_cache::McpProtocolCache>>,
     cpu: CpuWork,
+    codex_models: CodexModelSource,
 }
 
 /// `error.origin` and `error.reason` for a failed resolution or catalog fetch.
@@ -274,6 +276,7 @@ impl InferenceService {
             }),
             redis,
             cpu,
+            codex_models: CodexModelSource::new()?,
         })
     }
 
@@ -436,10 +439,12 @@ impl InferenceService {
         self.control_plane.mcp_session_key()
     }
 
+    /// `codex_version` is the client version when Codex asks for its own model format.
     pub(crate) async fn fetch_model_catalog(
         &self,
         gateway_key: &str,
         api_format: ApiFormat,
+        codex_version: Option<&str>,
         incoming_hops: Option<&str>,
         correlation: &RequestCorrelation,
     ) -> Result<Body, ResolutionError> {
@@ -457,7 +462,13 @@ impl InferenceService {
             .await?;
         // Parsing holds the typed catalog and the provider-shaped output beside the body.
         reservation.try_reserve_body(body.len().saturating_mul(3), "model_catalog")?;
-        let catalog = crate::providers::model_list::provider_response(&body, api_format)?;
+        // Only an authenticated client gets here, so nobody else can cause a fetch.
+        let codex = codex_version.map(|version| self.codex_models.models_for(version));
+        if codex.is_some() {
+            reservation.try_reserve_additional(codex::MAX_RESPONSE_BYTES, "model_catalog")?;
+        }
+        let catalog =
+            crate::providers::model_list::provider_response(&body, api_format, codex.as_ref())?;
         drop(body);
         // The reservation is released once the client has read the catalog.
         Ok(self.provider.relay_buffered(catalog, reservation))
@@ -713,6 +724,8 @@ impl InferenceService {
             spend_limits: crate::spend::SpendLimits::default(),
             mcp_protocol_cache: None,
             cpu,
+            // Port 9 discards, so tests get the shipped models without internet access.
+            codex_models: CodexModelSource::with_origin("http://127.0.0.1:9").unwrap(),
         }
     }
 
@@ -722,6 +735,12 @@ impl InferenceService {
         external_guardrails: crate::guardrails::external::ExternalGuardrailClient,
     ) -> Self {
         self.guardrails = self.guardrails.with_external(external_guardrails);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_codex_models(mut self, codex_models: CodexModelSource) -> Self {
+        self.codex_models = codex_models;
         self
     }
 

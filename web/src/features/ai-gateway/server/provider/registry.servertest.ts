@@ -537,14 +537,34 @@ describe("AI gateway provider registry", () => {
     } as unknown as Redis;
     const prisma = {
       gatewayAiConnection: {
-        findMany: vi
-          .fn()
-          .mockResolvedValue([
-            { id: "connection-1", name: "bedrock", allowedModels: null },
-          ]),
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "connection-1",
+            name: "bedrock",
+            provider: "BEDROCK",
+            allowedModels: null,
+          },
+        ]),
       },
       gatewayVirtualModel: {
-        findMany: vi.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([
+          {
+            slug: "mixed",
+            createdAt: new Date(0),
+            steps: [
+              {
+                strategy: "weighted",
+                targets: ["us.anthropic.claude-opus-4-8", "openai.gpt-5.5"].map(
+                  (model) => ({
+                    connectionId: "connection-1",
+                    model,
+                    weight: 50,
+                  }),
+                ),
+              },
+            ],
+          },
+        ]),
       },
     } as unknown as PrismaClient;
     const service = new GatewayModelsService(prisma, redis);
@@ -569,11 +589,20 @@ describe("AI gateway provider registry", () => {
           id: "bedrock:us.anthropic.claude-opus-4-8",
           provider: "ANTHROPIC",
         },
+        { id: "route:mixed", provider: "ANTHROPIC" },
       ],
     );
+    const targets = [{ provider: "BEDROCK", model: "openai.gpt-5.5" }];
     expect(
-      responses.data.map(({ id, provider }) => ({ id, provider })),
-    ).toEqual([{ id: "bedrock:openai.gpt-5.5", provider: "OPENAI" }]);
+      responses.data.map(({ id, provider, responses }) => ({
+        id,
+        provider,
+        targets: responses?.targets,
+      })),
+    ).toEqual([
+      { id: "bedrock:openai.gpt-5.5", provider: "OPENAI", targets },
+      { id: "route:mixed", provider: "OPENAI", targets },
+    ]);
   });
 
   it("lists models through the secure LLM fetch by default", async () => {
@@ -678,7 +707,7 @@ describe("AI gateway provider registry", () => {
       modelApiFormats: { "text-embedding-3-small": ["openai.embeddings"] },
     });
     expect(redis.get).toHaveBeenCalledWith(
-      "ai-gateway:models:v3:org-1:connection-1",
+      "ai-gateway:models:v4:org-1:connection-1",
     );
     expect(fetcher).not.toHaveBeenCalled();
     expect(prisma.gatewayAiConnection.findFirst).not.toHaveBeenCalled();
@@ -796,7 +825,7 @@ describe("AI gateway provider registry", () => {
     ]);
     await vi.waitFor(() =>
       expect(redis.setex).toHaveBeenCalledWith(
-        "ai-gateway:models:v3:org-1:connection-1",
+        "ai-gateway:models:v4:org-1:connection-1",
         300,
         expect.stringContaining('"id":"gpt-5"'),
       ),
@@ -1101,7 +1130,7 @@ describe("AI gateway provider registry", () => {
     });
     expect(redis.setex).toHaveBeenCalledTimes(1);
     expect(redis.setex).toHaveBeenCalledWith(
-      "ai-gateway:models:v3-failure:org-1:connection-1",
+      "ai-gateway:models:v4-failure:org-1:connection-1",
       30,
       "provider_error",
     );
@@ -1151,13 +1180,14 @@ describe("AI gateway provider registry", () => {
     });
     expect(redis.get).not.toHaveBeenCalled();
     expect(vi.mocked(redis.del).mock.calls.flat(2)).toEqual([
+      "ai-gateway:models:v4:org-1:connection-1",
+      "ai-gateway:models:v4-failure:org-1:connection-1",
       "ai-gateway:models:v3:org-1:connection-1",
-      "ai-gateway:models:v3-failure:org-1:connection-1",
       "ai-gateway:models:v2:org-1:connection-1",
       "ai-gateway:models:org-1:connection-1",
     ]);
     expect(redis.setex).toHaveBeenCalledWith(
-      "ai-gateway:models:v3:org-1:connection-1",
+      "ai-gateway:models:v4:org-1:connection-1",
       300,
       JSON.stringify({
         models: [

@@ -217,12 +217,14 @@ async fn handle_models(
     correlation
         .observation()
         .record_provider(api_format.provider().as_str());
+    let codex_version = codex_version(request.uri());
     let result = match prepare_request(&state, request.headers(), api_format) {
         Ok((inference, gateway_key, incoming_hops)) => {
             models(
                 &inference,
                 &gateway_key,
                 api_format,
+                codex_version.as_deref(),
                 incoming_hops.as_deref(),
                 &correlation,
             )
@@ -267,15 +269,29 @@ fn finish_response(
     response
 }
 
+/// Only Codex sends `client_version`, and it reads only its own model format.
+fn codex_version(uri: &axum::http::Uri) -> Option<String> {
+    url::form_urlencoded::parse(uri.query()?.as_bytes())
+        .find(|(name, _)| name == "client_version")
+        .map(|(_, version)| version.into_owned())
+}
+
 async fn models(
     inference: &InferenceService,
     gateway_key: &str,
     api_format: ApiFormat,
+    codex_version: Option<&str>,
     incoming_hops: Option<&str>,
     correlation: &RequestCorrelation,
 ) -> Result<Response, InferenceHttpError> {
     let body = inference
-        .fetch_model_catalog(gateway_key, api_format, incoming_hops, correlation)
+        .fetch_model_catalog(
+            gateway_key,
+            api_format,
+            codex_version,
+            incoming_hops,
+            correlation,
+        )
         .await
         .map_err(InferenceHttpError::Resolution)?;
     Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())

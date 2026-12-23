@@ -315,6 +315,18 @@ curl http://localhost:8080/openai/v1/models \
   -H "Authorization: Bearer $LANGFUSE_GATEWAY_KEY"
 ```
 
+With Codex's `client_version` query parameter, `/openai/v1/models` instead lists the
+models that work in Codex, in
+[Codex's own format](https://learn.chatgpt.com/docs/enterprise/roll-out-a-gateway#serve-a-catalog-to-clients),
+with the reasoning levels each one accepts. OpenRouter, Vercel and xAI report their
+levels; those of OpenAI models come from the `models.json` of the client's Codex
+version. The gateway fetches that public file from `raw.githubusercontent.com` in the
+background, without any key, and uses the copy it ships until the fetch succeeds, so
+blocked outbound access only means older metadata. OpenAI models whose name also works
+without a connection are listed under that name too, hidden from Codex's model picker,
+because this list replaces the one built into Codex. Models past Codex's 1 MiB limit are
+left out of the list but still work by name.
+
 ```python
 from openai import OpenAI
 import os
@@ -1046,6 +1058,7 @@ cargo test --locked
   official operations (method, upstream path and capture), model rewriting and credential
   placement.
 - `providers/model_list`: provider-native OpenAI and Anthropic model catalog responses.
+  `codex/models.json` and `codex/prompt.md` are unmodified copies from Codex (Apache-2.0).
 - `transport/mod.rs`: per-format header policies, bounded byte relay and response lifetime.
 - `resolution/mod.rs`: trusted base URL configuration and bounded Web HTTP client.
 - `resolution/contracts.rs`: strict Web response validation and immutable execution context.
