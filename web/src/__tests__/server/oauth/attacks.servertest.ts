@@ -94,7 +94,16 @@ describe("attacks on the authorization server", () => {
       }
     });
 
+    it("ends the grant when a redeemed authorization code comes back", async () => {
       const { orgId } = await newMember();
+      const consent = await openConsent(documentClient(), TRACES);
+      const callback = await approve(consent, { organizationId: orgId });
+      const tokens = await (await redeem(consent, callback)).json();
+      expect(await mcpAccepts(tokens.access_token)).toBe(true);
+
+      const replay = await redeem(consent, callback);
+
+      expect((await replay.json()).error).toBe("invalid_grant");
       expect(await mcpAccepts(tokens.access_token)).toBe(false);
       );
     });
