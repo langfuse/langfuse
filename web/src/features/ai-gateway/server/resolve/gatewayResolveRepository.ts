@@ -184,6 +184,10 @@ export class GatewayResolveRepository {
       createdAt: grant.createdAt,
       user,
       organization,
+      // It acts as its user: no key metadata, key model patterns or key
+      // budget apply, only the user's and organization's.
+      gatewayAssociation: null,
+      gatewaySpendLimits: [],
     };
   }
 
