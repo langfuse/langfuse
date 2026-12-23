@@ -26,7 +26,11 @@ import {
   isApiScope,
   MCP_SCOPES,
 } from "../scopes";
-import { findBuiltInClient, isCimdRedirectUri } from "./clients";
+import {
+  findBuiltInClient,
+  GRANT_TTL_SECONDS,
+  PrismaOidcAdapter,
+} from "./storage";
 import {
   ACCESS_TOKEN_PREFIX,
   getGatewayResource,
@@ -34,9 +38,25 @@ import {
   getMcpResource,
   interactionPath,
   REFRESH_TOKEN_PREFIX,
-} from "./config";
-import { GRANT_TTL_SECONDS } from "./grants";
-import { PrismaOidcAdapter } from "./prismaAdapter";
+} from "./utils";
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * isCimdRedirectUri reports whether a client known by its metadata document
+ * may use a redirect URI: https, or http on loopback, which native clients use
+ * on any port (RFC 8252 §7.3), and without credentials. The provider has
+ * already refused URIs that do not parse or carry a fragment. The consent
+ * page names the redirect host.
+ */
+function isCimdRedirectUri(uri: string): boolean {
+  const url = new URL(uri);
+  if (url.username || url.password) return false;
+  return (
+    url.protocol === "https:" ||
+    (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname))
+  );
+}
 
 const MINUTE = 60;
 const DAY = 24 * 60 * MINUTE;

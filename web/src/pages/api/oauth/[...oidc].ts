@@ -1,11 +1,11 @@
 import { type IncomingHttpHeaders, type IncomingMessage } from "http";
 
-import { oauthApiRoute } from "@/src/features/oauth/server/apiRoute";
+import { oauthApiRoute } from "@/src/features/oauth/server/http";
 import {
   getIssuer,
   OAUTH_MOUNT_PATH,
   withBasePath,
-} from "@/src/features/oauth/server/config";
+} from "@/src/features/oauth/server/utils";
 import { getOAuthCallback } from "@/src/features/oauth/server/provider";
 
 // oidc-provider reads request bodies itself.

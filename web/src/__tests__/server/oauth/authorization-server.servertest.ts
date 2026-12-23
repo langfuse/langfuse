@@ -29,9 +29,8 @@ import {
   getIssuer,
   getMcpResource,
   hashOAuthCredential,
-} from "@/src/features/oauth/server/config";
-import { REFRESH_RETRY_GRACE_MS } from "@/src/features/oauth/server/prismaAdapter";
 } from "@/src/features/oauth/server/utils";
+import { REFRESH_RETRY_GRACE_MS } from "@/src/features/oauth/server/storage";
 
 vi.mock("@/src/env.mjs", async (importOriginal) =>
   (await import("./mocks")).withOAuthServerEnv(
