@@ -287,9 +287,7 @@ describe("tRPC error formatting", () => {
     });
     const caller = router.createCaller(
       createInnerTRPCContext({
-        session: {
-          user: { id: "user-1", organizations: [] },
-        } as unknown as Session,
+        session: createSession(),
         headers: {},
       }),
     );
