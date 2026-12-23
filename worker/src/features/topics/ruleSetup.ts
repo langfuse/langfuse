@@ -34,7 +34,7 @@ import type {
   TopicRule,
   TopicRun,
 } from "@langfuse/shared/topics";
-import { resolveTraceIdleMs } from "../eventsDispatch/readiness";
+import { resolveTraceIdleMs } from "../eventsDispatch/trace/recording";
 import { seedTraceDispatch } from "../eventsDispatch/trace/recording";
 import { currentRuleMap } from "./nightlyRefit";
 

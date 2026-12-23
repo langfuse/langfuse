@@ -1,18 +1,19 @@
-import { createHash, randomUUID } from "node:crypto";
-import calculateSlot from "cluster-key-slot";
+import { randomUUID } from "node:crypto";
 import {
-  getShardIndex,
   getTracingReadinessSettings,
   logger,
   recordIncrement,
   redis,
 } from "@langfuse/shared/src/server";
+import {
+  DispatchMaps,
+  evalScript,
+  RECORD_SCRIPT,
+  REDIS_BATCH_SIZE,
+} from "../readiness";
 import { sessionDispatchConfig } from "./config";
 
-const REDIS_BATCH_SIZE = 50;
-const CLEANUP_SIZE = 100;
-const SLOT_COUNT = 16_384;
-const shardTags = new Map<string, string>();
+const sessionMaps = new DispatchMaps("session-dispatch", sessionDispatchConfig);
 
 export type SessionSpanActivity = {
   sessionId: string;
@@ -24,49 +25,24 @@ export type SessionSpanActivity = {
 };
 
 export function getSessionDispatchShard(member: string): number {
-  return getShardIndex(member, sessionDispatchConfig.shardCount);
+  return sessionMaps.shard(member);
 }
 
-/** Tag whose slot sits mid-range in this shard's share of the slot space, so shards spread evenly over masters. */
 /** @internal */
 export function getSessionRecordingTag(shard: number): string {
-  const count = sessionDispatchConfig.shardCount;
-  const cached = shardTags.get(`${count}:${shard}`);
-  if (cached !== undefined) return cached;
-  const width = SLOT_COUNT / count;
-  const low = Math.floor((shard + 0.375) * width);
-  const high = Math.ceil((shard + 0.625) * width);
-  for (let suffix = 0; ; suffix++) {
-    const tag = `{session-dispatch:${shard}:${suffix.toString(36)}}`;
-    const slot = calculateSlot(tag);
-    if (slot >= low && slot < high) {
-      shardTags.set(`${count}:${shard}`, tag);
-      return tag;
-    }
-  }
+  return sessionMaps.tag(shard);
 }
 
 export function getSessionRecordingKeys(shard: number) {
-  const tag = getSessionRecordingTag(shard);
-  return {
-    pending: `${tag}:pending`,
-    due: `${tag}:due`,
-  };
+  return sessionMaps.keys(shard);
 }
 
-/**
- * One string key per session with a native TTL. A fixed 16-byte SHA-256 prefix
- * keeps arbitrary project/session identifiers out of the retained key; due and
- * pending keep the full identity.
- */
+/** One string key per session with a native TTL; the raw 16-byte session hash keeps the key short. */
 export function getSessionRecordingBoundsKey(
   shard: number,
   member: string,
 ): Buffer {
-  return Buffer.concat([
-    Buffer.from(`${getSessionRecordingTag(shard)}:b:`),
-    createHash("sha256").update(member).digest().subarray(0, 16),
-  ]);
+  return sessionMaps.boundsKey(shard, member);
 }
 
 /** The project's session idle time, capped to the pending window minus one dispatch interval. */
@@ -86,172 +62,6 @@ async function resolveSessionIdleMs(projectId: string): Promise<number> {
     sessionDispatchConfig.pendingTtlMs -
       sessionDispatchConfig.dispatchIntervalMs,
   );
-}
-
-const EXPIRE_PENDING_SCRIPT = `
-  local function expirePending(pendingKey, dueKey, now, retention)
-    local expired = redis.call('ZRANGE', dueKey, '-inf', now - retention,
-      'BYSCORE', 'LIMIT', 0, ${CLEANUP_SIZE})
-    for _, member in ipairs(expired) do
-      redis.call('HDEL', pendingKey, member)
-      redis.call('ZREM', dueKey, member)
-    end
-    return #expired
-  end
-`;
-
-// KEYS: pending, due, then one bounds key per member.
-// ARGV: idle time, bounds TTL, pending TTL, then per member: member, min start, max start, revision, rules JSON, bytes.
-const RECORD_SCRIPT = `
-  ${EXPIRE_PENDING_SCRIPT}
-  local pendingKey, dueKey = KEYS[1], KEYS[2]
-  local clock = redis.call('TIME')
-  local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
-  -- Readiness uses recording time plus idle interval, not the spans' start times.
-  local due = now + tonumber(ARGV[1])
-  local boundsTtl = tonumber(ARGV[2])
-  local pendingTtl = tonumber(ARGV[3])
-  local wrotePending = false
-  for key = 3, #KEYS do
-    -- Each bounds key has six matching arguments.
-    local i = 4 + (key - 3) * 6
-    local member = ARGV[i]
-    local minStart = tonumber(ARGV[i + 1])
-    local maxStart = tonumber(ARGV[i + 2])
-    local incomingRules = cjson.decode(ARGV[i + 4])
-    local serializedEventBytes = tonumber(ARGV[i + 5])
-
-    -- 1. Merge bounds and refresh this session's TTL, including nonmatches.
-    local previousBounds = redis.call('GET', KEYS[key])
-    if previousBounds then
-      local bounds = cmsgpack.unpack(previousBounds)
-      minStart = math.min(minStart, bounds[1])
-      maxStart = math.max(maxStart, bounds[2])
-      serializedEventBytes = serializedEventBytes + bounds[3]
-    end
-    redis.call('SET', KEYS[key], cmsgpack.pack({
-      minStart, maxStart, serializedEventBytes
-    }), 'PX', boundsTtl)
-
-    -- 2. Merge pending selections; discard expired or incomplete state.
-    local previousPending = redis.call('HGET', pendingKey, member)
-    local pending = previousPending and cjson.decode(previousPending)
-    local priorDue = tonumber(redis.call('ZSCORE', dueKey, member))
-    if (pending or priorDue) and (not previousBounds or not priorDue or priorDue + pendingTtl <= now) then
-      pending = nil
-      redis.call('HDEL', pendingKey, member)
-      redis.call('ZREM', dueKey, member)
-    end
-    if pending or #incomingRules > 0 then
-      local rules = {}
-      local seen = {}
-      for _, id in ipairs(pending and pending.rules or {}) do
-        if not seen[id] then table.insert(rules, id); seen[id] = true end
-      end
-      for _, id in ipairs(incomingRules) do
-        if not seen[id] then table.insert(rules, id); seen[id] = true end
-      end
-      redis.call('HSET', pendingKey, member, cjson.encode({
-        revision = ARGV[i + 3], rules = rules,
-        failed_cnt = pending and pending.failed_cnt or 0
-      }))
-      -- 3. Postpone pending sessions on every arrival, including nonmatches.
-      redis.call('ZADD', dueKey, due, member)
-      wrotePending = true
-    end
-  end
-  -- Expire inactive shards without shortening pending deadlines.
-  local function extendExpiry(key, deadline)
-    if redis.call('PEXPIRETIME', key) < deadline then
-      redis.call('PEXPIREAT', key, string.format('%.0f', deadline))
-    end
-  end
-  -- Bound pending storage even when the dispatcher is paused during recording.
-  local expired = expirePending(pendingKey, dueKey, now, pendingTtl)
-  if wrotePending then
-    extendExpiry(pendingKey, due + pendingTtl)
-    extendExpiry(dueKey, due + pendingTtl)
-  end
-  return expired
-`;
-
-// Read readiness, revision and retained bounds atomically before enqueueing.
-// KEYS: due, pending, then one bounds key per member; ARGV: cutoff, pending TTL, then the members.
-export const HYDRATE_SESSION_SCRIPT = `
-  local clock = redis.call('TIME')
-  local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
-  local result = {}
-  for key = 3, #KEYS do
-    local member = ARGV[key]
-    local due = tonumber(redis.call('ZSCORE', KEYS[1], member))
-    if due and due <= tonumber(ARGV[1]) and due > now - tonumber(ARGV[2]) then
-      local pending = redis.call('HGET', KEYS[2], member)
-      local packedBounds = pending and redis.call('GET', KEYS[key])
-      if pending and packedBounds then
-        local bounds = cmsgpack.unpack(packedBounds)
-        local record = cjson.decode(pending)
-        table.insert(result, member)
-        table.insert(result, cjson.encode({
-          revision = record.revision,
-          minStart = bounds[1], maxStart = bounds[2],
-          serializedEventBytes = bounds[3],
-          -- cjson encodes an empty table as an object, so omit empty rules.
-          ruleIds = (record.rules and #record.rules > 0) and record.rules or nil,
-          failedCount = record.failed_cnt or 0
-        }))
-        table.insert(result, tostring(due))
-      else
-        -- Orphans must not keep occupying the oldest-due candidate window.
-        redis.call('HDEL', KEYS[2], member)
-        redis.call('ZREM', KEYS[1], member)
-      end
-    end
-  end
-  return result
-`;
-
-// Enqueue acknowledgement preserves newer arrivals and leaves bounds untouched.
-// KEYS: due, pending; ARGV: member and revision pairs. Returns 1 per removed member, else 0.
-export const ACKNOWLEDGE_SESSION_SCRIPT = `
-  local result = {}
-  for i = 1, #ARGV, 2 do
-    local pending = redis.call('HGET', KEYS[2], ARGV[i])
-    if pending and cjson.decode(pending).revision == ARGV[i + 1] then
-      redis.call('HDEL', KEYS[2], ARGV[i])
-      redis.call('ZREM', KEYS[1], ARGV[i])
-      table.insert(result, 1)
-    else
-      table.insert(result, 0)
-    end
-  end
-  return result
-`;
-
-const recordingScriptHashes = new Map(
-  [RECORD_SCRIPT, HYDRATE_SESSION_SCRIPT, ACKNOWLEDGE_SESSION_SCRIPT].map(
-    (script) => [script, createHash("sha1").update(script).digest("hex")],
-  ),
-);
-
-export async function evalRecording(
-  script: string,
-  keys: (string | Buffer)[],
-  args: (string | number)[],
-) {
-  if (!redis) throw new Error("Session rule recording requires Redis");
-  try {
-    return await redis.evalsha(
-      recordingScriptHashes.get(script)!,
-      keys.length,
-      ...keys,
-      ...args,
-    );
-  } catch (error) {
-    // A cache miss cannot have applied any updates; other failures propagate.
-    if (!(error instanceof Error) || !error.message.startsWith("NOSCRIPT"))
-      throw error;
-    return redis.eval(script, keys.length, ...keys, ...args);
-  }
 }
 
 function recordTrackingVolume(
@@ -362,7 +172,7 @@ export async function recordSessionActivity(
           ],
         ),
       ];
-      const expired = Number(await evalRecording(RECORD_SCRIPT, keys, args));
+      const expired = Number(await evalScript(RECORD_SCRIPT, keys, args));
       // Count each acknowledged chunk, even if a later chunk fails.
       recordTrackingVolume("recorded", chunk);
       recordIncrement(

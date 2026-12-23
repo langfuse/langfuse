@@ -5,7 +5,7 @@ import {
   redis,
 } from "@langfuse/shared/src/server";
 import { PeriodicRunner } from "../../../utils/PeriodicRunner";
-import { MEMORY_SCRIPT } from "../readiness";
+import { BOUNDS_MEMORY_SCRIPT, MEMORY_SCRIPT } from "../readiness";
 import { getRecordingBoundsKey, getRecordingKeys } from "./recording";
 import { isEventsDispatchEnabled, traceDispatchConfig } from "../config";
 
@@ -14,13 +14,6 @@ const QUEUE_METRIC_PREFIX = "langfuse.events_dispatch";
 const MAP_METRIC_PREFIX = "langfuse.trace_dispatch";
 const MEMORY_INTERVAL_MS = 60_000;
 const BOUNDS_SAMPLE_SIZE = 20;
-const BOUNDS_MEMORY_SCRIPT = `
-local result = {}
-for i = 1, #KEYS do
-  table.insert(result, redis.call('MEMORY', 'USAGE', KEYS[i]) or 0)
-end
-return result
-`;
 
 export class TraceDispatchMetricsRunner extends PeriodicRunner {
   private lastMemorySampleAt: number | null = null;

@@ -24,7 +24,7 @@ import {
 import { env } from "../../env";
 import { traceKey } from "../eventsDispatch/trace/events";
 import { eventsDispatchConfig } from "../eventsDispatch/config";
-import { resolveTraceIdleMs } from "../eventsDispatch/readiness";
+import { resolveTraceIdleMs } from "../eventsDispatch/trace/recording";
 import {
   getTraceExclusionReason,
   selectDispatchBatches,

@@ -14,12 +14,14 @@ import {
 import { PeriodicExclusiveRunner } from "../../../utils/PeriodicExclusiveRunner";
 import { isSessionDispatchEnabled, sessionDispatchConfig } from "./config";
 import {
-  ACKNOWLEDGE_SESSION_SCRIPT,
-  evalRecording,
+  ACKNOWLEDGE_RECORDING_SCRIPT,
+  evalScript,
+  HYDRATE_RECORDING_SCRIPT,
+} from "../readiness";
+import {
   getSessionDispatchShard,
   getSessionRecordingBoundsKey,
   getSessionRecordingKeys,
-  HYDRATE_SESSION_SCRIPT,
 } from "./recording";
 
 const CHUNK_SIZE = 1_000;
@@ -254,8 +256,8 @@ export class SessionDispatcher extends PeriodicExclusiveRunner {
           offset += REDIS_CHUNK_SIZE
         ) {
           const chunk = group.slice(offset, offset + REDIS_CHUNK_SIZE);
-          const flags = (await evalRecording(
-            ACKNOWLEDGE_SESSION_SCRIPT,
+          const flags = (await evalScript(
+            ACKNOWLEDGE_RECORDING_SCRIPT,
             [due, pending],
             chunk.flatMap(({ entry: { member, session } }) => [
               member,
@@ -356,8 +358,8 @@ export class SessionDispatcher extends PeriodicExclusiveRunner {
         for (let start = 0; start < group.length; start += REDIS_CHUNK_SIZE) {
           await this.extendLockOnProgress();
           const chunk = group.slice(start, start + REDIS_CHUNK_SIZE);
-          const part = (await evalRecording(
-            HYDRATE_SESSION_SCRIPT,
+          const part = (await evalScript(
+            HYDRATE_RECORDING_SCRIPT,
             [
               due,
               pending,

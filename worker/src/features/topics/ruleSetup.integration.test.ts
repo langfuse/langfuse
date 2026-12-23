@@ -37,7 +37,10 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
   enqueueTopicRuleRefit: vi.fn(),
   getEnabledTopicsModels: vi.fn(),
 }));
-vi.mock("../eventsDispatch/trace/recording", () => ({
+vi.mock("../eventsDispatch/trace/recording", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../eventsDispatch/trace/recording")
+  >()),
   seedTraceDispatch: vi.fn(),
 }));
 

@@ -22,7 +22,7 @@ import {
 import type { TopicExecution } from "@langfuse/shared/topics";
 import { env } from "../../env";
 import { traceKey } from "../eventsDispatch/trace/events";
-import { resolveTraceIdleMs } from "../eventsDispatch/readiness";
+import { resolveTraceIdleMs } from "../eventsDispatch/trace/recording";
 import {
   getTraceExclusionReason,
   selectDispatchBatches,

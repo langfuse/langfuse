@@ -15,10 +15,10 @@ import {
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
 import { env } from "../../env";
-import { getTraceDispatchShard } from "../../features/eventsDispatch/readiness";
+import { ACKNOWLEDGE_RECORDING_SCRIPT } from "../../features/eventsDispatch/readiness";
 import {
-  ACKNOWLEDGE_RECORDING_SCRIPT,
   getRecordingKeys,
+  getTraceDispatchShard,
   recordTraceActivity,
 } from "../../features/eventsDispatch/trace/recording";
 import { eventsDispatchQueueProcessor } from "../eventsDispatchQueue";

@@ -1,5 +1,6 @@
 import { recordGauge, redis } from "@langfuse/shared/src/server";
 import { PeriodicRunner } from "../../../utils/PeriodicRunner";
+import { BOUNDS_MEMORY_SCRIPT, MEMORY_SCRIPT } from "../readiness";
 import { isSessionDispatchEnabled, sessionDispatchConfig } from "./config";
 import {
   getSessionRecordingBoundsKey,
@@ -8,23 +9,6 @@ import {
 
 const METRIC_PREFIX = "langfuse.session_dispatch";
 const BOUNDS_SAMPLE_SIZE = 20;
-// EVAL applies the client's key prefix and routes keys to their cluster slot; raw MEMORY commands do neither.
-const MEMORY_SCRIPT = `
-local result = {
-  redis.call('MEMORY', 'USAGE', KEYS[1], 'SAMPLES', 5) or 0,
-  redis.call('ZCARD', KEYS[1]),
-  redis.call('MEMORY', 'USAGE', KEYS[2], 'SAMPLES', 5) or 0,
-  redis.call('HLEN', KEYS[2])
-}
-return result
-`;
-const BOUNDS_MEMORY_SCRIPT = `
-local result = {}
-for i = 1, #KEYS do
-  table.insert(result, redis.call('MEMORY', 'USAGE', KEYS[i]) or 0)
-end
-return result
-`;
 
 /** Memory of the session maps; `events-dispatch-queue` depth is reported with the trace dispatch metrics. */
 export class SessionDispatchMetricsRunner extends PeriodicRunner {

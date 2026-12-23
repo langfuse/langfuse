@@ -13,9 +13,10 @@ import {
 import { env } from "../../../env";
 import { PeriodicExclusiveRunner } from "../../../utils/PeriodicExclusiveRunner";
 import {
+  ACKNOWLEDGE_RECORDING_SCRIPT,
   CLEANUP_SIZE,
-  evalReadiness,
-  getTraceDispatchShard,
+  evalScript,
+  HYDRATE_RECORDING_SCRIPT,
   SNAPSHOT_SCRIPT,
 } from "../readiness";
 import {
@@ -32,11 +33,9 @@ import {
   type TraceExclusionReason,
 } from "./batchSelection";
 import {
-  ACKNOWLEDGE_RECORDING_SCRIPT,
-  evalRecording,
   getRecordingBoundsKey,
   getRecordingKeys,
-  HYDRATE_RECORDING_SCRIPT,
+  getTraceDispatchShard,
 } from "./recording";
 import {
   isEventsDispatchEnabled,
@@ -155,7 +154,7 @@ export class TraceDispatcher extends PeriodicExclusiveRunner {
       let now = 0;
       while (!this.stopping) {
         await this.extendLockOnProgress();
-        const snapshot = (await evalReadiness(
+        const snapshot = (await evalScript(
           SNAPSHOT_SCRIPT,
           [due, state],
           [traceDispatchConfig.pendingTtlMs, cutoff],
@@ -249,7 +248,7 @@ export class TraceDispatcher extends PeriodicExclusiveRunner {
           offset += REDIS_CHUNK_SIZE
         ) {
           const chunk = group.slice(offset, offset + REDIS_CHUNK_SIZE);
-          const flags = (await evalRecording(
+          const flags = (await evalScript(
             ACKNOWLEDGE_RECORDING_SCRIPT,
             [due, state],
             chunk.flatMap(({ entry: { member, trace } }) => [
@@ -403,7 +402,7 @@ export class TraceDispatcher extends PeriodicExclusiveRunner {
           await this.extendLockOnProgress();
           const chunk = group.slice(start, start + REDIS_CHUNK_SIZE);
           const args = [group[0].cutoff, traceDispatchConfig.pendingTtlMs];
-          const part = (await evalRecording(
+          const part = (await evalScript(
             HYDRATE_RECORDING_SCRIPT,
             [
               due,

@@ -15,12 +15,11 @@ import {
   traceException,
   type EventsDispatchEventSchema,
 } from "@langfuse/shared/src/server";
-import { getTraceDispatchShard } from "../readiness";
+import { evalScript, RESTORE_RECORDING_SCRIPT } from "../readiness";
 import {
-  evalRecording,
   getRecordingBoundsKey,
   getRecordingKeys,
-  RESTORE_RECORDING_SCRIPT,
+  getTraceDispatchShard,
 } from "./recording";
 import { routeRules, SNAPSHOT_JOBS } from "./routing";
 import {
@@ -394,7 +393,7 @@ async function restoreFailedTraces(
       const members = chunk.map(({ trace }) =>
         traceKey(trace.projectId, trace.traceId),
       );
-      const codes = (await evalRecording(
+      const codes = (await evalScript(
         RESTORE_RECORDING_SCRIPT,
         [
           pending,
