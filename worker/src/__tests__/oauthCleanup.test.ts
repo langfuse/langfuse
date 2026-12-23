@@ -9,7 +9,8 @@ import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { deleteExpiredOAuthRows } from "../features/oauth-cleanup";
 
 const HOUR = 60 * 60 * 1000;
-const past = () => new Date(Date.now() - HOUR);
+/** past is beyond the cleanup's one-day grace. */
+const past = () => new Date(Date.now() - 48 * HOUR);
 const future = () => new Date(Date.now() + HOUR);
 
 /** connection creates a grant for a new member, with the given expiry. */
