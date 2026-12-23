@@ -211,17 +211,11 @@ const CALLING_KEY_SELECT = {
   _count: { select: { gatewaySpendLimits: true } },
 } as const;
 
-/**
- * findCaller names who sent a gateway request: its API key, or for an OAuth
- * access token the user it acts as, under the id the gateway resolved it to.
- * An OAuth caller has no key-level limits.
- */
-async function findCaller(prisma: PrismaClient, fastHashedSecretKey: string) {
-  const key = await prisma.apiKey.findUnique({
-    where: { fastHashedSecretKey },
-    select: CALLING_KEY_SELECT,
-  });
-  if (key) return key;
+/** findOAuthCaller names the user an OAuth access token acts as, under the id the gateway resolved it to; it has no key-level limits. */
+async function findOAuthCaller(
+  prisma: PrismaClient,
+  fastHashedSecretKey: string,
+) {
   const token = await prisma.oAuthToken.findFirst({
     where: { id: fastHashedSecretKey, type: "ACCESS" },
     select: {
@@ -250,6 +244,15 @@ async function findCaller(prisma: PrismaClient, fastHashedSecretKey: string) {
     gatewayAssociation: null,
     _count: { gatewaySpendLimits: 0 },
   };
+}
+
+/** findCaller names who sent a gateway request: its API key, or the user an OAuth access token acts as. */
+async function findCaller(prisma: PrismaClient, fastHashedSecretKey: string) {
+  const key = await prisma.apiKey.findUnique({
+    where: { fastHashedSecretKey },
+    select: CALLING_KEY_SELECT,
+  });
+  return key ?? (await findOAuthCaller(prisma, fastHashedSecretKey));
 }
 
 /**
