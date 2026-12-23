@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { EvalTargetObject } from "@langfuse/shared";
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
@@ -52,7 +52,7 @@ describe("useEvaluatorPromptSample", () => {
       initialEvaluator: null,
       mode: "create",
     });
-    const { result, rerender } = renderHook(
+    const { result } = renderHook(
       () => useEvaluatorPromptSample({ projectId: "project-1", timeRange }),
       {
         wrapper: ({ children }: { children: ReactNode }) => (
@@ -64,8 +64,11 @@ describe("useEvaluatorPromptSample", () => {
     );
     expect(result.current).toBe(observationSample);
 
-    store.getState().actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
-    rerender();
+    act(() => {
+      store
+        .getState()
+        .actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
+    });
     expect(result.current).toBe(traceSample);
   });
 });

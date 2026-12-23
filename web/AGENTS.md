@@ -29,7 +29,7 @@
 - Tests:
   - Default to `*.unit.test.ts` with `vitest` imports for pure helpers. Put server units in `src/__tests__/server/unit/` and client units beside their source in `src/` or `.storybook/docs/`.
   - Use `*.clienttest.ts(x)` for the DOM, Vite transforms or Vitest module mocks. Test components in Storybook.
-  - Unfiltered `test-client` runs the paths in `web/bun-jsdom-tests.txt` with Bun and jsdom. Keep the client test suffix and use one exact path relative to `web/` per line. Verify the file on both runners before adding it. Leave tests that need Vite transforms or Vitest module mocks off the list.
+  - Unfiltered `test-client` runs selected client tests with Bun. Use `web/bun-node-tests.txt` for files marked `@vitest-environment node` and `web/bun-jsdom-tests.txt` for jsdom. Keep the client test suffix and use one exact path relative to `web/` per line. Verify the file on both runners before adding it. Leave tests that depend on Vite transforms or Vitest-specific mock resolution off both lists.
   - Use `*.servertest.ts` for server integration tests and units that need Vitest.
   - E2E: `src/__e2e__/*`
 

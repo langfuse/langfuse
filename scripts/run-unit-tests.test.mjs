@@ -33,20 +33,28 @@ test("web tests use a suffix picked up by Bun or Vitest", () => {
   );
 });
 
-test("the Bun jsdom list selects tracked client tests exactly once", () => {
+test("Bun client lists select tracked tests once in their Vitest environment", () => {
   const clients = new Set(
     files.filter((file) => /\.clienttest\.tsx?$/.test(file)),
   );
-  const selected = readFileSync(join(root, "web/bun-jsdom-tests.txt"), "utf8")
-    .trim()
-    .split(/\r?\n/);
-  for (const file of selected) {
-    // Vitest interprets exclusions as globs, Bun reads literal paths.
-    assert.match(file, /^src\/[\w./-]+\.clienttest\.tsx?$/);
-    assert.ok(
-      clients.delete(`web/${file}`),
-      `Missing or duplicate test: ${file}`,
-    );
+  for (const environment of ["jsdom", "node"]) {
+    const selected = readFileSync(
+      join(root, `web/bun-${environment}-tests.txt`),
+      "utf8",
+    )
+      .trimEnd()
+      .split(/\r?\n/);
+    for (const file of selected) {
+      // Vitest interprets exclusions as globs, Bun reads literal paths.
+      assert.match(file, /^src\/[\w./-]+\.clienttest\.tsx?$/);
+      assert.ok(
+        clients.delete(`web/${file}`),
+        `Missing or duplicate test: ${file}`,
+      );
+      const source = readFileSync(join(root, "web", file), "utf8");
+      const pragma = source.match(/@(?:vitest|jest)-environment\s+(\S+)/);
+      assert.equal(pragma?.[1] ?? "jsdom", environment, file);
+    }
   }
 });
 

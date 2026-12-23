@@ -2,6 +2,7 @@
 
 import { render, screen } from "@testing-library/react";
 import ReactCodeMirror from "@uiw/react-codemirror";
+import { mockRangeClientRects } from "@/src/__tests__/mocks/rangeClientRects";
 import { useMediaTagChips } from "@/src/components/editor/mediaTagWidget";
 
 vi.mock("@/src/components/ui/media/MediaReferenceTag", () => ({
@@ -26,6 +27,8 @@ function MediaTagEditor() {
 }
 
 describe("media tag editor widget", () => {
+  beforeAll(mockRangeClientRects);
+
   it("uses the surrounding text baseline", async () => {
     render(<MediaTagEditor />);
 

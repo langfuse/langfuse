@@ -319,7 +319,7 @@ describe("DataTableToolbar presentation controls", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("opens display settings independently of the column picker", () => {
+  it("opens display settings independently of the column picker", async () => {
     const onDiffModeChange = vi.fn();
     render(
       <DataTableToolbar
@@ -344,24 +344,25 @@ describe("DataTableToolbar presentation controls", () => {
       screen.queryByRole("menuitemradio", { name: "Off — values only" }),
     ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Display" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Diff" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Diff" }));
     fireEvent.click(
-      screen.getByRole("menuitemradio", { name: "Off — values only" }),
+      await screen.findByRole("menuitemradio", { name: "Off — values only" }),
     );
     expect(onDiffModeChange).toHaveBeenCalledExactlyOnceWith("off");
-    fireEvent.click(screen.getByRole("button", { name: /^Columns/ }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^Columns/ }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Row height" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Display" })).toBeVisible();
   });
 
   function openRowHeightMenu() {
     fireEvent.click(screen.getByRole("button", { name: /Row height/ }));
+    return screen.findByRole("menu");
   }
 
-  it("keeps the row-height menu to the presets unless a free height is enabled", () => {
+  it("keeps the row-height menu to the presets unless a free height is enabled", async () => {
     render(<DataTableToolbar {...settingsProps} />, { wrapper: LayerProvider });
-    openRowHeightMenu();
+    await openRowHeightMenu();
 
     expect(
       screen.getByRole("menuitemcheckbox", { name: "Small" }),
@@ -371,7 +372,7 @@ describe("DataTableToolbar presentation controls", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows Custom as its own row-height state and restores it from the menu", () => {
+  it("shows Custom as its own row-height state and restores it from the menu", async () => {
     const setRowHeight = vi.fn();
     const onSelect = vi.fn();
     render(
@@ -387,7 +388,7 @@ describe("DataTableToolbar presentation controls", () => {
       />,
       { wrapper: LayerProvider },
     );
-    openRowHeightMenu();
+    await openRowHeightMenu();
 
     expect(
       screen.getByRole("menuitemcheckbox", { name: "Custom (640px)" }),
@@ -406,7 +407,7 @@ describe("DataTableToolbar presentation controls", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("returns to a remembered custom height from the menu", () => {
+  it("returns to a remembered custom height from the menu", async () => {
     const onSelect = vi.fn();
     render(
       <DataTableToolbar
@@ -420,7 +421,7 @@ describe("DataTableToolbar presentation controls", () => {
       />,
       { wrapper: LayerProvider },
     );
-    openRowHeightMenu();
+    await openRowHeightMenu();
 
     expect(
       screen.getByRole("menuitemcheckbox", { name: "Medium" }),
@@ -433,7 +434,7 @@ describe("DataTableToolbar presentation controls", () => {
     expect(onSelect).toHaveBeenCalledOnce();
   });
 
-  it("hides Custom until a row has been dragged", () => {
+  it("hides Custom until a row has been dragged", async () => {
     render(
       <DataTableToolbar
         {...settingsProps}
@@ -445,7 +446,7 @@ describe("DataTableToolbar presentation controls", () => {
       />,
       { wrapper: LayerProvider },
     );
-    openRowHeightMenu();
+    await openRowHeightMenu();
 
     expect(
       screen.queryByRole("menuitemcheckbox", { name: /^Custom/ }),

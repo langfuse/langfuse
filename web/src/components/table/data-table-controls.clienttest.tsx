@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import * as AccordionPrimitive from "@radix-ui/react-accordion";
 import { eventsTableCols, type FilterState } from "@langfuse/shared";
 import { useStore } from "zustand";
@@ -847,21 +853,28 @@ describe("DataTableControls facet ordering", () => {
     expect(labelOrder("Alpha", "Beta")).toBe(true);
   });
 
-  it("clears drafts and view selection even when no filters are applied", () => {
+  async function clearFiltersFromMenu() {
+    fireEvent.click(screen.getByRole("button", { name: "Filter options" }));
+    const clear = await screen.findByRole("menuitem", {
+      name: "Clear all filters",
+    });
+    expect(clear).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(clear);
+    await waitFor(() => expect(clear).not.toBeInTheDocument());
+  }
+
+  it("clears drafts and view selection even when no filters are applied", async () => {
     const clearAll = vi.fn();
     render(
       <LayerProvider>
         <DataTableControls queryFilter={{ ...queryFilter([]), clearAll }} />
       </LayerProvider>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Filter options" }));
-    const clear = screen.getByRole("menuitem", { name: "Clear all filters" });
-    expect(clear).not.toHaveAttribute("aria-disabled", "true");
-    fireEvent.click(clear);
+    await clearFiltersFromMenu();
     expect(clearAll).toHaveBeenCalledOnce();
   });
 
-  it("restores catalog order on Clear all, even with an in-list interaction outstanding", () => {
+  it("restores catalog order on Clear all, even with an in-list interaction outstanding", async () => {
     const { rerender } = render(
       <LayerProvider>
         <DataTableControls
@@ -877,10 +890,7 @@ describe("DataTableControls facet ordering", () => {
     // An in-list interaction that changes no promotion leaves its attribution
     // outstanding — Clear all must not inherit it and keep Beta pinned.
     fireEvent.pointerDown(screen.getByText("Beta"));
-    fireEvent.click(screen.getByRole("button", { name: "Filter options" }));
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: "Clear all filters" }),
-    );
+    await clearFiltersFromMenu();
 
     rerender(
       <LayerProvider>
@@ -1269,7 +1279,7 @@ describe("DataTableControls blocked facets (LFE-11040)", () => {
     ).not.toContain("cursor-not-allowed");
   });
 
-  it("makes a blocked column non-addable in the Add-filter picker, carrying the reason as its title", () => {
+  it("makes a blocked column non-addable in the Add-filter picker, carrying the reason as its title", async () => {
     // Active-only mode surfaces the rest of the catalog behind "Add filter".
     localStorage.setItem("data-table-controls-active-only", "true");
     try {
@@ -1292,7 +1302,9 @@ describe("DataTableControls blocked facets (LFE-11040)", () => {
 
       fireEvent.click(screen.getByRole("button", { name: /Add filter/ }));
 
-      const blockedItem = screen.getByRole("option", { name: "Blocked" });
+      const blockedItem = await screen.findByRole("option", {
+        name: "Blocked",
+      });
       const forwardableItem = screen.getByRole("option", {
         name: "Forwardable",
       });
@@ -1575,7 +1587,7 @@ describe("DataTableControls facet-name search", () => {
     expect(screen.queryByLabelText("Search filters")).not.toBeInTheDocument();
   });
 
-  it("searches the Add filter picker over the whole catalog", () => {
+  it("searches the Add filter picker over the whole catalog", async () => {
     localStorage.setItem("data-table-controls-active-only", "true");
     try {
       render(controls(catalog(["userId"])));
@@ -1585,7 +1597,7 @@ describe("DataTableControls facet-name search", () => {
       expect(screen.queryByLabelText("Search filters")).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: /Add filter/ }));
 
-      const pickerSearch = screen.getByPlaceholderText("Search filters");
+      const pickerSearch = await screen.findByPlaceholderText("Search filters");
       fireEvent.change(pickerSearch, { target: { value: "token" } });
       expect(
         screen.getByRole("option", { name: "Total Tokens" }),

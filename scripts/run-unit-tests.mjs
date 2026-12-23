@@ -58,9 +58,20 @@ async function runBunTests(pkg, mode, args) {
   ]);
   if (status || pkg !== "web" || mode !== "test-client:vitest") return status;
 
-  // Keep the worker cap and load the DOM setup only for client tests.
-  return pnpm([
+  // Run the two environments in sequence so they share the worker cap.
+  const clientCommand = [
     ...command,
+    "--preload",
+    "./src/__tests__/load-test-env.ts",
+  ];
+  const nodeStatus = await pnpm([
+    ...clientCommand,
+    "--files-from=bun-node-tests.txt",
+  ]);
+  if (nodeStatus) return nodeStatus;
+
+  return pnpm([
+    ...clientCommand,
     "--environment=jsdom",
     "--preload",
     "@testing-library/jest-dom/vitest",
