@@ -14,102 +14,6 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { type ApiScope, GATEWAY_SCOPE } from "../scopes";
 import { hashOAuthCredential } from "./utils";
 
-export const GRANT_TTL_SECONDS = 365 * 24 * 60 * 60;
-
-/** ResourceScopes are scopes per API, keyed by the API's resource indicator. */
-export type ResourceScopes = Record<string, string[]>;
-
-/** scopesOf lists every API's scopes once. */
-export function scopesOf(resourceScopes: ResourceScopes): string[] {
-  return [...new Set(Object.values(resourceScopes).flat())];
-}
-
-/**
- * createGrant records a connection before the authorization server saves its
- * own copy of it: the provider only knows the user and the client, the grant
- * row also binds the organization membership.
- */
-export async function createGrant(params: {
-  clientRowId: string;
-  orgMembershipId: string;
-  resourceScopes: ResourceScopes;
-}): Promise<string> {
-  const id = randomUUID();
-  await prisma.oAuthGrant.create({
-    data: {
-      id,
-      clientId: params.clientRowId,
-      orgMembershipId: params.orgMembershipId,
-      scopes: scopesOf(params.resourceScopes),
-      resources: Object.keys(params.resourceScopes),
-      payload: {},
-      expiresAt: new Date(Date.now() + GRANT_TTL_SECONDS * 1000),
-    },
-  });
-  return id;
-}
-
-/**
- * revokeGrant ends a connection: it is deleted with its tokens and audited
- * once, by the call that deleted it. The actor defaults to the user who
- * granted it, as when the client revokes it or reuses a token.
- */
-export async function revokeGrant(
-  grantId: string,
-  actor?: { userId: string } | { apiKeyId: string },
-): Promise<void> {
-  const grant = await prisma.oAuthGrant.findUnique({
-    where: { id: grantId },
-    select: {
-      scopes: true,
-      client: { select: { clientId: true } },
-      organizationMembership: { select: { userId: true, orgId: true } },
-    },
-  });
-  if (!grant) return;
-  const { count } = await prisma.oAuthGrant.deleteMany({
-    where: { id: grantId },
-  });
-  if (count === 0) return;
-  const { userId, orgId } = grant.organizationMembership;
-  await auditLog({
-    ...(actor ?? { userId }),
-    orgId,
-    resourceType: "oauthGrant",
-    resourceId: grantId,
-    action: "delete",
-    before: { clientId: grant.client.clientId, userId, scopes: grant.scopes },
-  });
-}
-
-type BuiltInClient = {
-  clientId: string;
-  name: string;
-  redirectUris: string[];
-  /** allowedScopes are the most a grant to the client may hold. */
-  allowedScopes: ApiScope[];
-};
-
-/**
- * BUILT_IN_CLIENTS are Langfuse's own applications, defined here rather than
- * registered, so every instance knows them. Their oauth_clients row only
- * anchors grants; the provider reads their metadata from this list.
- */
-const BUILT_IN_CLIENTS: readonly BuiltInClient[] = [
-  {
-    // Credential helpers that sign in to the AI gateway as the user.
-    clientId: "langfuse-ai-gateway",
-    name: "Langfuse AI gateway",
-    // Native loopback callbacks match on any port (RFC 8252 §7.3).
-    redirectUris: ["http://127.0.0.1/callback"],
-    allowedScopes: [GATEWAY_SCOPE],
-  },
-];
-
-export function findBuiltInClient(clientId: string): BuiltInClient | undefined {
-  return BUILT_IN_CLIENTS.find((client) => client.clientId === clientId);
-}
-
 type StoredRecord = { payload: Prisma.JsonValue; expiresAt: Date };
 
 const expiresAfter = (seconds: number) => new Date(Date.now() + seconds * 1000);
@@ -157,6 +61,117 @@ const NOT_CALLED: Adapter = {
   revokeByGrantId: notCalled,
 };
 
+export const GRANT_TTL_SECONDS = 365 * 24 * 60 * 60;
+
+/** ResourceScopes are scopes per API, keyed by the API's resource indicator. */
+export type ResourceScopes = Record<string, string[]>;
+
+/** scopesOf lists every API's scopes once. */
+export function scopesOf(resourceScopes: ResourceScopes): string[] {
+  return [...new Set(Object.values(resourceScopes).flat())];
+}
+
+/**
+ * createGrant records a connection before the authorization server saves its
+ * own copy of it: the provider only knows the user and the client, the grant
+ * row also binds the organization membership.
+ */
+export async function createGrant(params: {
+  clientRowId: string;
+  orgMembershipId: string;
+  resourceScopes: ResourceScopes;
+}): Promise<string> {
+  const id = randomUUID();
+  await prisma.oAuthGrant.create({
+    data: {
+      id,
+      clientId: params.clientRowId,
+      orgMembershipId: params.orgMembershipId,
+      scopes: scopesOf(params.resourceScopes),
+      resources: Object.keys(params.resourceScopes),
+      payload: {},
+      expiresAt: expiresAfter(GRANT_TTL_SECONDS),
+    },
+  });
+  return id;
+}
+
+/**
+ * revokeGrant ends a connection: it is deleted with its tokens and audited
+ * once, by the call that deleted it. The actor defaults to the user who
+ * granted it, as when the client revokes it or reuses a token.
+ */
+export async function revokeGrant(
+  grantId: string,
+  actor?: { userId: string } | { apiKeyId: string },
+): Promise<void> {
+  const grant = await prisma.oAuthGrant.findUnique({
+    where: { id: grantId },
+    select: {
+      scopes: true,
+      client: { select: { clientId: true } },
+      organizationMembership: { select: { userId: true, orgId: true } },
+    },
+  });
+  if (!grant) return;
+  const { count } = await prisma.oAuthGrant.deleteMany({
+    where: { id: grantId },
+  });
+  if (count === 0) return;
+  const { userId, orgId } = grant.organizationMembership;
+  await auditLog({
+    ...(actor ?? { userId }),
+    orgId,
+    resourceType: "oauthGrant",
+    resourceId: grantId,
+    action: "delete",
+    before: { clientId: grant.client.clientId, userId, scopes: grant.scopes },
+  });
+}
+
+/** Grants: createGrant made the row, with its organization membership, scopes and resources; the provider saves its copy into it. */
+const grants: Adapter = {
+  ...NOT_CALLED,
+  async upsert(id, payload, expiresIn: number) {
+    await prisma.oAuthGrant.update({
+      where: { id },
+      data: { payload: toJson(payload), expiresAt: expiresAfter(expiresIn) },
+    });
+  },
+  async find(id) {
+    return livePayload(await prisma.oAuthGrant.findUnique({ where: { id } }));
+  },
+  destroy: (id) => revokeGrant(id),
+};
+
+type BuiltInClient = {
+  clientId: string;
+  name: string;
+  redirectUris: string[];
+  /** allowedScopes are the most a grant to the client may hold. */
+  allowedScopes: ApiScope[];
+};
+
+/**
+ * BUILT_IN_CLIENTS are Langfuse's own applications, defined here rather than
+ * registered, so every instance knows them. Their oauth_clients row only
+ * anchors grants; the provider reads their metadata from this list.
+ */
+const BUILT_IN_CLIENTS: readonly BuiltInClient[] = [
+  {
+    // Credential helpers that sign in to the AI gateway as the user.
+    clientId: "langfuse-ai-gateway",
+    name: "Langfuse AI gateway",
+    // Native loopback callbacks match on any port (RFC 8252 §7.3).
+    redirectUris: ["http://127.0.0.1/callback"],
+    allowedScopes: [GATEWAY_SCOPE],
+  },
+];
+
+export function findBuiltInClient(clientId: string): BuiltInClient | undefined {
+  return BUILT_IN_CLIENTS.find((client) => client.clientId === clientId);
+}
+
 /**
  * Clients: a built-in client is loaded as a public client, which the
  * provider's client defaults make a native PKCE client. Any other is known by
@@ -174,21 +189,6 @@ const builtInClients: Adapter = {
       token_endpoint_auth_method: "none",
     };
   },
-};
-
-/** Grants: the consent decision created the row, with its organization membership, scopes and resources. */
-const grants: Adapter = {
-  ...NOT_CALLED,
-  async upsert(id, payload, expiresIn: number) {
-    await prisma.oAuthGrant.update({
-      where: { id },
-      data: { payload: toJson(payload), expiresAt: expiresAfter(expiresIn) },
-    });
-  },
-  async find(id) {
-    return livePayload(await prisma.oAuthGrant.findUnique({ where: { id } }));
-  },
-  destroy: (id) => revokeGrant(id),
 };
 
 /** saveToken stores a token under the hash of its value. */
