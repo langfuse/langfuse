@@ -700,7 +700,9 @@ export default function ObservationsTable({
     },
   });
 
-  const navigateBetweenTraces = stepsBetweenTraces(filterState);
+  // Embedded tables pass their own filters and keep one-row steps.
+  const navigateBetweenTraces =
+    externalFilterState === undefined && stepsBetweenTraces(filterState);
   useEffect(() => {
     if (generations.isSuccess) {
       setDetailPageList(

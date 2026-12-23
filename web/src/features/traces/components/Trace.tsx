@@ -271,6 +271,7 @@ function ConnectedSessionTrace({
  * missing from the loaded list and has to be fetched and merged in.
  */
 export function Trace(props: TraceProps | TraceLoadingProps) {
+  const [urlObservationId] = useQueryParam("observation", StringParam);
   const traceContext = props.context ?? "fullscreen";
   const { presentation, preferredObservationId: embedderObservationId } =
     useTracePresentation();
@@ -300,7 +301,13 @@ export function Trace(props: TraceProps | TraceLoadingProps) {
         defaultObservationId={defaultObservationId}
         isMobile={isMobile}
         expandDetailOnMount={desktopLayout.expandDetailOnMount}
-        holdSelection={props.isLoading !== true && props.isPlaceholderData}
+        holdSelection={
+          props.isLoading !== true &&
+          Boolean(props.isPlaceholderData) &&
+          !observations?.some(
+            (observation) => observation.id === urlObservationId,
+          )
+        }
       >
         {props.isLoading === true ? (
           <TraceLoading desktopLayout={desktopLayout} header={props.header} />

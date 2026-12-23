@@ -1213,7 +1213,9 @@ export default function ObservationsEventsTable({
   // === Auto-switch to observation mode when trace view is empty ===
   // (commented out along with view mode toggle)
 
-  const navigateBetweenTraces = stepsBetweenTraces(filterState);
+  // Embedded tables pass their own filters and keep one-row steps.
+  const navigateBetweenTraces =
+    externalFilterState === undefined && stepsBetweenTraces(filterState);
   useEffect(() => {
     if (observations.status === "success") {
       setDetailPageList(

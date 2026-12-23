@@ -47,11 +47,11 @@ describe("traceGroupedNeighbors", () => {
       next: rows[2],
     });
     expect(traceGroupedNeighbors(rows, "b1")).toEqual({
-      previous: rows[1],
+      previous: rows[0],
       next: rows[4],
     });
     expect(traceGroupedNeighbors(rows, "c1")).toEqual({
-      previous: rows[3],
+      previous: rows[2],
       next: undefined,
     });
 
@@ -59,6 +59,32 @@ describe("traceGroupedNeighbors", () => {
     expect(traceGroupedNeighbors(oneTrace, "a1")).toBeNull();
     expect(traceGroupedNeighbors([entry("t1"), entry("t2")], "t1")).toBeNull();
     expect(traceGroupedNeighbors(rows, "missing")).toBeNull();
+  });
+
+  it("steps distinct traces in first-appearance order when rows interleave", () => {
+    const rows = [
+      entry("a1", "trace-a"),
+      entry("b1", "trace-b"),
+      entry("a2", "trace-a"),
+      entry("b2", "trace-b"),
+    ];
+
+    expect(traceGroupedNeighbors(rows, "a1")).toEqual({
+      previous: undefined,
+      next: rows[1],
+    });
+    expect(traceGroupedNeighbors(rows, "a2")).toEqual({
+      previous: undefined,
+      next: rows[1],
+    });
+    expect(traceGroupedNeighbors(rows, "b1")).toEqual({
+      previous: rows[0],
+      next: undefined,
+    });
+    expect(traceGroupedNeighbors(rows, "b2")).toEqual({
+      previous: rows[0],
+      next: undefined,
+    });
   });
 });
 
