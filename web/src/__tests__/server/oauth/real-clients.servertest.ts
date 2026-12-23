@@ -2,14 +2,11 @@
 import { REAL_CLIENT_DOCUMENTS } from "@/src/__tests__/server/oauth/clientDocuments";
 import {
   approve,
-  approveConsent,
-  browser,
-  followToConsent,
   newMember,
   openConsent,
+  redeem,
   serveDocument,
   useOAuthServer,
-  userApproves,
 } from "@/src/__tests__/server/oauth/harness";
 import { getMcpResource } from "@/src/features/oauth/server/utils";
 
@@ -22,13 +19,13 @@ vi.mock("@/src/server/auth", async () => (await import("./mocks")).authModule);
 
 useOAuthServer();
 
-describe("well-known clients, signing in with the documents they publish", () => {
-  beforeAll(() => {
-    for (const document of Object.values(REAL_CLIENT_DOCUMENTS)) {
-      serveDocument(document);
-    }
-  });
+beforeAll(() => {
+  for (const document of Object.values(REAL_CLIENT_DOCUMENTS)) {
+    serveDocument(document);
+  }
+});
 
+describe("well-known clients, signing in with the documents they publish", () => {
   // Verified means Langfuse knows who gets the code: a well-known client's
   // own backend, or for ChatGPT its own apps. A loopback callback reaches any
   // program on the device, and other relays reach wherever the request says.
@@ -100,10 +97,11 @@ describe("well-known clients, signing in with the documents they publish", () =>
         scopes: ["prompts:read", "prompts:write"],
       });
 
-      const { tokens } = await approve(client, consent, {
+      const callback = await approve(consent, {
         organizationId: orgId,
-        access: "read",
+        scopes: ["prompts:read"],
       });
+      const tokens = await (await redeem(consent, callback)).json();
       expect(tokens.scope).toBe("prompts:read");
     },
   );

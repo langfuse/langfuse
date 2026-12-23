@@ -175,6 +175,9 @@ export function useOAuthServer(): void {
     fetchSpy?.mockRestore();
     await new Promise((resolve) => server.close(resolve));
   });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 }
 
 /** toServer sends a URL on the issuer, or a path, to the routes under test. */
@@ -219,11 +222,12 @@ export function browser() {
     });
     for (const header of response.headers.getSetCookie()) {
       const [pair] = header.split(";");
-      const [name, value] = pair.split("=");
+      const index = pair.indexOf("=");
+      const name = pair.slice(0, index);
       if (header.toLowerCase().includes("expires=thu, 01 jan 1970")) {
         cookies.delete(name);
       } else {
-        cookies.set(name, value);
+        cookies.set(name, pair.slice(index + 1));
       }
     }
     return response;
@@ -244,15 +248,19 @@ export const postJson = (body: Record<string, unknown>): RequestInit => ({
 
 type TestClient = { clientId: string; redirectUri: string };
 
-/** documentClient is an MCP client known by a new metadata document with a loopback callback. */
 /** documentClient is an MCP client known by a metadata document it publishes at a new URL on client.example. */
 export function documentClient(
   metadata: Record<string, unknown> = {},
 ): TestClient {
-  return {
-    clientId: publishDocument(metadata),
-    redirectUri: "http://127.0.0.1/callback",
-  };
+  const clientId = `https://client.example/${randomUUID()}/client.json`;
+  documents.set(clientId, {
+    client_id: clientId,
+    client_name: "Example CIMD client",
+    // Like Claude Code's: OAuth-only, so no application_type.
+    redirect_uris: [LOOPBACK_CALLBACK],
+    ...metadata,
+  });
+  return { clientId, redirectUri: LOOPBACK_CALLBACK };
 }
 
 /** gatewayClient is the built-in AI gateway helper, on its default port. */
@@ -266,7 +274,7 @@ export function signInAs(userId: string | null): void {
   setSession(userId ? createSession({ user: { id: userId } }) : null);
 }
 
-/** newMember creates a project in a new organization and a member of it, who is the signed-in user. */
+/** newMember creates a project in a new organization and a member of it, who becomes the signed-in Langfuse user. */
 export async function newMember(role: Role = Role.MEMBER) {
   const { orgId, projectId } = await createOrgProjectAndApiKey();
   const user = await prisma.user.create({
@@ -317,7 +325,10 @@ export function authorizationUrl(
 }
 
 /** authorizeStatus starts an authorization for MCP and returns the status, where it sends the browser and the body. */
-export async function authorizeStatus(clientId: string, redirectUri: string) {
+export async function authorizeStatus(
+  clientId: string,
+  redirectUri = LOOPBACK_CALLBACK,
+) {
   const { url } = authorizationUrl(
     { clientId, redirectUri },
     { scope: "prompts:read", resource: getMcpResource() },
@@ -330,12 +341,15 @@ export async function authorizeStatus(clientId: string, redirectUri: string) {
   };
 }
 
-/** followToConsent takes a browser from an authorize URL, through sign-in, to the consent the page shows. */
-export async function followToConsent(
-  go: Browser,
+/** Consent is an authorization request open on the consent page in the signed-in user's browser. */
+type Consent = { go: Browser; uid: string; view: ConsentRequest };
+
+/** openConsentAt takes a new browser from an authorize URL, through sign-in, to the consent page, and reads what the page shows. */
+async function openConsentAt(
   url: string | URL,
   headers?: Record<string, string>,
-) {
+): Promise<Consent> {
+  const go = browser();
   let response = await go(url, { headers });
   // The provider hands the request over; signing in resumes it and it comes
   // back for consent, which the consent page shows.
@@ -349,10 +363,10 @@ export async function followToConsent(
   expect(response.headers.get("location")).toBe(`/oauth/consent/${uid}`);
   const details = await go(`/api/oauth/interaction/${uid}/details`);
   const view = (await details.json()) as ConsentRequest;
-  return { uid, view };
+  return { go, uid, view };
 }
 
-/** openConsent has the signed-in user start authorizing a client, up to the consent page. */
+/** openConsent has the signed-in user start authorizing the client; the consent keeps the client and its PKCE verifier to redeem the code. */
 export async function openConsent(
   client: TestClient,
   {
@@ -362,82 +376,62 @@ export async function openConsent(
   }: { scope: string; resource?: string; headers?: Record<string, string> },
 ) {
   const { url, verifier } = authorizationUrl(client, { scope, resource });
-  const go = browser();
-  const { uid, view } = await followToConsent(go, url, headers);
-  return { go, uid, view, verifier };
+  return { ...(await openConsentAt(url, headers)), client, verifier };
 }
-
-type Consent = Awaited<ReturnType<typeof openConsent>>;
-
-/** scopesForPreset is what the consent page grants when the user sets every resource to one level. */
-const scopesForPreset = (scopes: string[], preset: "read" | "write") => {
-  const groups = groupScopes(scopes);
-  return scopesForLevels(
-    groups,
-    Object.fromEntries(groups.map((g) => [g.key, presetLevel(g, preset)])),
-  );
-};
 
 /** decide answers a consent as the consent page does and returns the response. */
 export const decide = (
-  { go, uid }: Pick<Consent, "go" | "uid">,
+  { go, uid }: Consent,
   body: Record<string, unknown>,
   init: RequestInit = postJson(body),
 ) => go(`/api/oauth/interaction/${uid}/decision`, init);
 
-/** approveConsent approves at the preset level and returns the URL the browser is sent back to the client with. */
-export async function approveConsent(
-  consent: Pick<Consent, "go" | "uid" | "view">,
-  decision: { organizationId: string; access: "read" | "write" },
+/** Approval is the user's answer: the organization, and the requested scopes they keep, all of them unless `scopes` says otherwise. */
+type Approval = { organizationId: string; scopes?: string[] };
+
+/** approve approves a consent and returns the callback URL the browser takes back to the client. */
+export async function approve(
+  consent: Consent,
+  { organizationId, scopes = consent.view.scopes }: Approval,
 ): Promise<URL> {
   const answer = await decide(consent, {
     approve: true,
-    organizationId: decision.organizationId,
-    scopes: scopesForPreset(consent.view.scopes, decision.access),
+    organizationId,
+    scopes,
   });
   expect(answer.status).toBe(200);
   const { redirectTo } = await answer.json();
   return new URL((await consent.go(redirectTo)).headers.get("location")!);
 }
 
-/** userApproves plays the signed-in user from an authorize URL to the callback the client receives. */
-export async function userApproves(
-  url: string | URL,
-  decision: { organizationId: string; access: "read" | "write" },
-): Promise<URL> {
-  const go = browser();
-  const consent = await followToConsent(go, url);
-  return approveConsent({ go, ...consent }, decision);
-}
+/** redeem exchanges the code in a callback, as the client that opened the consent. */
+export const redeem = (
+  { client, verifier }: { client: TestClient; verifier: string },
+  callback: URL,
+) =>
+  tokenClient(client).token({
+    grant_type: "authorization_code",
+    code: callback.searchParams.get("code")!,
+    redirect_uri: client.redirectUri,
+    code_verifier: verifier,
+  });
 
-/** approve answers the consent and exchanges the code, as the client. */
-export async function approve(
-  client: TestClient,
-  consent: Consent,
-  decision: { organizationId: string; access: "read" | "write" },
-) {
-  const callback = await approveConsent(consent, decision);
-  expect(`${callback.origin}${callback.pathname}`).toBe(client.redirectUri);
-  expect(callback.searchParams.get("state")).toBe("state-1");
-  expect(callback.searchParams.get("iss")).toBe(getIssuer());
-  const exchange = () =>
-    tokenClient(client).token({
-      grant_type: "authorization_code",
-      code: callback.searchParams.get("code")!,
-      redirect_uri: client.redirectUri,
-      code_verifier: consent.verifier,
-    });
-  const tokens = await (await exchange()).json();
-  expect(tokens.token_type).toBe("Bearer");
-  return { tokens, exchange, callback };
-}
+type Tokens = {
+  token_type: string;
+  access_token: string;
+  refresh_token: string;
+  scope: string;
+  expires_in: number;
+};
 
-/** signIn runs a whole sign-in for the signed-in user and returns the client's tokens. */
-export async function signIn(
+/** connect has the signed-in user authorize the client, and returns the tokens the client gets. */
+export async function connect(
   client: TestClient,
   request: { scope: string; resource?: string },
-  decision: { organizationId: string; access: "read" | "write" },
-) {
-  return (await approve(client, await openConsent(client, request), decision))
-    .tokens as { access_token: string; refresh_token: string; scope: string };
+  approval: Approval,
+): Promise<Tokens> {
+  const consent = await openConsent(client, request);
+  const response = await redeem(consent, await approve(consent, approval));
+  expect(response.status).toBe(200);
+  return response.json();
 }

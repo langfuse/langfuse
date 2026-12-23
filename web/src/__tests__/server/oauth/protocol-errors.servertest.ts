@@ -1,12 +1,13 @@
 /** @vitest-environment node */
 import {
+  approve,
   authorizationUrl,
   documentClient,
   newMember,
+  openConsent,
   toServer,
   tokenClient,
   useOAuthServer,
-  userApproves,
 } from "@/src/__tests__/server/oauth/harness";
 import { getIssuer, getMcpResource } from "@/src/features/oauth/server/utils";
 
@@ -51,7 +52,9 @@ describe("protocol errors", () => {
       ],
       [{ code_challenge_method: "plain" }, "invalid_request"],
       [{ response_type: "token" }, "unsupported_response_type"],
+      // Only Langfuse's MCP server and AI gateway are resources.
       [{ resource: "https://elsewhere.example/api" }, "invalid_target"],
+      [{ resource: `${getIssuer()}/api/public/traces` }, "invalid_target"],
     ] as const) {
       const { back } = await authorizeWith(changes);
       expect(back?.origin + (back?.pathname ?? "")).toBe(client.redirectUri);
@@ -76,14 +79,12 @@ describe("protocol errors", () => {
   it("answers token requests that must fail with RFC 6749 §5.2 errors and never caches token responses", async () => {
     const { orgId } = await newMember();
     const client = documentClient();
-    const { url, verifier } = authorizationUrl(client, {
+    const consent = await openConsent(client, {
       scope: "traces:read",
       resource: getMcpResource(),
     });
-    const callback = await userApproves(url, {
-      organizationId: orgId,
-      access: "read",
-    });
+    const { verifier } = consent;
+    const callback = await approve(consent, { organizationId: orgId });
     const code = callback.searchParams.get("code")!;
     const { token } = tokenClient(client);
     const exchange = (changes: Record<string, string>) =>
