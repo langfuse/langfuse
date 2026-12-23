@@ -143,7 +143,7 @@ describe("listApiKeys", () => {
     expect(last.totalCount).toBe(5);
   });
 
-  it("filters within the keys the caller may see and counts only matches", async () => {
+  it("filters and searches within the keys the caller may see and counts only matches", async () => {
     const org = await createOrgWithKeys();
     const nameContains = (value: string) => [
       {
@@ -159,7 +159,7 @@ describe("listApiKeys", () => {
       input: {
         orgId: org.id,
         scopes: [...allScopes],
-        filter: nameContains("alpha"),
+        searchQuery: "alpha",
       },
     });
     const projectAdmin = await listApiKeys({

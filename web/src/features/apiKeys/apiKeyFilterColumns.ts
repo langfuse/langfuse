@@ -1,13 +1,22 @@
 import { type ColumnDefinition } from "@langfuse/shared";
-import { type SystemRole } from "@langfuse/shared/src/db";
 import {
   allOrganizationActions,
   allProjectActions,
   getSystemRoles,
-  systemRoleAccessRights,
 } from "@langfuse/shared/rbac";
 
-/** apiKeyFilterColumns are the filter builder columns of the API key list, over api_keys as ak */
+import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
+
+/** apiKeyPermissionValues are the role display names and individual actions a permission filter takes */
+const apiKeyPermissionValues: string[] = [
+  ...getSystemRoles({ principal: "apiKey" }).map(
+    (role) => apiKeyRoleDisplay(role).name,
+  ),
+  ...allOrganizationActions,
+  ...allProjectActions,
+];
+
+/** apiKeyFilterColumns are the search bar fields of the API key list, over api_keys as ak */
 export const apiKeyFilterColumns: ColumnDefinition[] = [
   {
     name: "Name",
@@ -16,17 +25,11 @@ export const apiKeyFilterColumns: ColumnDefinition[] = [
     internal: "COALESCE(ak.note, '')",
   },
   {
-    name: "Permissions",
-    id: "role",
+    name: "Permission",
+    id: "permission",
     type: "stringOptions",
     internal: "ra.system_role",
-    options: getSystemRoles({ principal: "apiKey" }).map((value) => ({
-      value,
-    })),
-    postgresEnum: {
-      typeName: "SystemRole",
-      values: Object.keys(systemRoleAccessRights) as SystemRole[],
-    },
+    options: apiKeyPermissionValues.map((value) => ({ value })),
   },
   {
     name: "User",
@@ -34,14 +37,5 @@ export const apiKeyFilterColumns: ColumnDefinition[] = [
     type: "string",
     internal:
       "COALESCE((SELECT u.name FROM users u WHERE u.id = ak.created_by_user_id), '')",
-  },
-  {
-    name: "Permission",
-    id: "permission",
-    type: "stringOptions",
-    internal: "ra.system_role",
-    options: [...allOrganizationActions, ...allProjectActions].map((value) => ({
-      value,
-    })),
   },
 ];
