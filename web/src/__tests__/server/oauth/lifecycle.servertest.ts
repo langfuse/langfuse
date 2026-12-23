@@ -7,7 +7,7 @@ import {
   mcpAccepts,
   newMember,
   openConsent,
-  passTime,
+  advanceClock,
   redeem,
   tokenClient,
   useOAuthServer,
@@ -48,9 +48,9 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
   it("accepts an access token for 15 minutes, after which the client refreshes it", async () => {
     const { client, tokens } = await connected();
 
-    passTime(15 * MINUTE - 10 * SECOND);
+    advanceClock(15 * MINUTE - 10 * SECOND);
     expect(await mcpAccepts(tokens.access_token)).toBe(true);
-    passTime(20 * SECOND);
+    advanceClock(20 * SECOND);
     expect(await mcpAccepts(tokens.access_token)).toBe(false);
 
     const refreshed = await tokenClient(client).refresh(tokens.refresh_token);
@@ -65,9 +65,9 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     const second = await connect(client, TRACES, { organizationId: orgId });
     const { refresh } = tokenClient(client);
 
-    passTime(30 * DAY - MINUTE);
+    advanceClock(30 * DAY - MINUTE);
     expect((await refresh(first.refresh_token)).status).toBe(200);
-    passTime(2 * MINUTE);
+    advanceClock(2 * MINUTE);
     expect(await errorOf(await refresh(second.refresh_token))).toBe(
       "invalid_grant",
     );
@@ -78,7 +78,7 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     const { refresh } = tokenClient(client);
     let current = tokens;
     const refreshAfter = async (ms: number) => {
-      passTime(ms);
+      advanceClock(ms);
       const response = await refresh(current.refresh_token);
       expect(response.status).toBe(200);
       current = await response.json();
@@ -90,7 +90,7 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     await refreshAfter(DAY - 5 * MINUTE);
     expect(await mcpAccepts(current.access_token)).toBe(true);
 
-    passTime(10 * MINUTE);
+    advanceClock(10 * MINUTE);
     expect(await mcpAccepts(current.access_token)).toBe(false);
     expect(await errorOf(await refresh(current.refresh_token))).toBe(
       "invalid_grant",
@@ -103,9 +103,9 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     const details = () =>
       consent.go(`/api/oauth/interaction/${consent.uid}/details`);
 
-    passTime(10 * MINUTE - 10 * SECOND);
+    advanceClock(10 * MINUTE - 10 * SECOND);
     expect((await details()).status).toBe(200);
-    passTime(20 * SECOND);
+    advanceClock(20 * SECOND);
     expect((await details()).status).toBe(410);
     expect(
       (
@@ -131,9 +131,9 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     const early = await approved();
     const late = await approved();
 
-    passTime(55 * SECOND);
+    advanceClock(55 * SECOND);
     expect((await redeem(early.consent, early.callback)).status).toBe(200);
-    passTime(10 * SECOND);
+    advanceClock(10 * SECOND);
     expect(await errorOf(await redeem(late.consent, late.callback))).toBe(
       "invalid_grant",
     );
@@ -145,7 +145,7 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
 
     // A thief refreshes with a stolen token; the client comes back days later.
     const stolen = await (await refresh(tokens.refresh_token)).json();
-    passTime(2 * DAY);
+    advanceClock(2 * DAY);
     const next = await (await refresh(stolen.refresh_token)).json();
     expect(next.refresh_token).toBeDefined();
 

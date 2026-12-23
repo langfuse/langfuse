@@ -524,10 +524,10 @@ export async function mcpAccepts(token: string): Promise<boolean> {
 }
 
 /**
- * passTime moves the clock the provider and the token checks read, which
+ * advanceClock moves the clock the provider and the token checks read, which
  * stays where it is put until moved again; useOAuthServer puts it back after
  * each test. Postgres's own clock does not move.
  */
-export function passTime(ms: number): void {
+export function advanceClock(ms: number): void {
   vi.setSystemTime(Date.now() + ms);
 }
