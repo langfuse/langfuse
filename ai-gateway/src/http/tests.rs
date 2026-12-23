@@ -3418,6 +3418,102 @@ async fn only_non_streamed_generations_wait_past_the_stall_for_provider_headers(
     }
 }
 
+#[tokio::test]
+async fn guardrails_run_on_their_sides_in_both_resolve_formats() {
+    let guardrail = serde_json::json!({
+        "id": "g-secret", "name": "Secret", "type": "regex", "action": "block", "patterns": ["SECRET"]
+    });
+    let one_list = |runs_on: serde_json::Value| {
+        let mut guardrail = guardrail.clone();
+        guardrail["runs_on"] = runs_on;
+        serde_json::json!({"version": 3, "guardrails": [guardrail]})
+    };
+    for (lists, checks_request, checks_response) in [
+        (
+            serde_json::json!({"version": 2, "guardrails": [guardrail], "response_guardrails": []}),
+            true,
+            false,
+        ),
+        (
+            serde_json::json!({"version": 2, "guardrails": [], "response_guardrails": [guardrail]}),
+            false,
+            true,
+        ),
+        (one_list(serde_json::json!(["request"])), true, false),
+        (one_list(serde_json::json!(["response"])), false, true),
+        (
+            one_list(serde_json::json!(["request", "response"])),
+            true,
+            true,
+        ),
+    ] {
+        let resolved = lists.clone();
+        let web = FakeServer::start(move |_| {
+            let lists = resolved.clone();
+            async move {
+                let bytes = to_bytes(resolution_response("provider-secret").into_body(), 4096)
+                    .await
+                    .unwrap();
+                let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                body["steps"] = serde_json::json!([{
+                    "strategy": "weighted",
+                    "targets": [{"connection": body["connection"], "pricing": null, "weight": 100}]
+                }]);
+                body.as_object_mut()
+                    .unwrap()
+                    .extend(lists.as_object().unwrap().clone());
+                Response::new(Body::from(body.to_string()))
+            }
+        })
+        .await;
+        // Answers with the text of the request's metadata, which guardrails do not check.
+        let provider = FakeServer::start(|request| async move {
+            let bytes = to_bytes(request.into_body(), 4096).await.unwrap();
+            let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let response = serde_json::json!({
+                "id": "resp_1", "status": "completed", "output": [{
+                    "type": "message", "role": "assistant",
+                    "content": [{"type": "output_text", "text": request["metadata"]["answer"]}]
+                }]
+            });
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(response.to_string()))
+                .unwrap()
+        })
+        .await;
+        let gateway = Gateway::start(Some(InferenceService::for_test(
+            web.control_plane(),
+            ProviderTransport::for_test(format!("{}/v1", provider.url), ProviderLimits::default()),
+        )))
+        .await;
+        for (input, answer, is_blocked) in [
+            ("SECRET", "fine", checks_request),
+            ("fine", "SECRET", checks_response),
+        ] {
+            let response = gateway
+                .post()
+                .bearer_auth("gateway-key")
+                .body(
+                    serde_json::json!({
+                        "model": "Production key:gpt-4.1", "input": input,
+                        "metadata": {"answer": answer}
+                    })
+                    .to_string(),
+                )
+                .send()
+                .await
+                .unwrap();
+            let expected = if is_blocked {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::OK
+            };
+            assert_eq!(response.status(), expected, "{lists} {input} {answer}");
+        }
+    }
+}
+
 async fn start_response_guardrail_harness(
     api_format: ApiFormat,
     guardrails: serde_json::Value,

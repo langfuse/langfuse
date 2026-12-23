@@ -33,7 +33,7 @@ function describeTerm(term: string, nouns: GatewayPatternNouns): string {
   if (wordMatch !== null) return `${itemPlural} whose ${wordMatch}`;
   const separator = term.indexOf(":");
   if (separator === -1) {
-    return term.startsWith("*")
+    return term.startsWith("*") || nouns.matchItemNameOnly
       ? `${itemPlural} matching ${term} from any ${sourceSingular}`
       : `${itemPlural} whose ${sourceSingular}:name slug matches ${term}`;
   }

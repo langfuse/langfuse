@@ -1,4 +1,5 @@
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
+import { categoriesFitPalette } from "@/src/features/widgets/chart-library/prepareCategoryBars";
 import { numberTileStatus } from "@/src/features/widgets/chart-library/prepareBigNumber";
 import { type Visualization } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { type MetricFormatterFunction } from "@/src/features/widgets/chart-library/chart-props";
@@ -9,6 +10,20 @@ import {
 } from "@/src/features/widgets/chart-library/utils";
 import { isFormulaSeriesId } from "./multiQueryFormulas";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
+
+/**
+ * A top list has one colour, and so has a bar chart past the palette, so a
+ * per-series swatch would name the wrong bar. Time-series charts keep a swatch
+ * per series.
+ */
+export function multiQuerySeriesLegend(
+  chartType: MultiQueryTab["display"]["chartType"],
+  seriesCount: number,
+) {
+  if (chartType === "HORIZONTAL_BAR") return false;
+  if (chartType === "VERTICAL_BAR") return categoriesFitPalette(seriesCount);
+  return true;
+}
 
 /** Counts and dimensionless numbers share an axis without changing formula units. */
 export const chartUnitGroup = (unit: string | undefined) =>
@@ -140,16 +155,24 @@ export function prepareMultiQueryUnitVisualization(
         (seriesOrder.get(a.seriesId) ?? 0) - (seriesOrder.get(b.seriesId) ?? 0)
       );
     });
-  if (content.type === "bar" || content.type === "horizontal-bar")
+  if (content.type === "bar" || content.type === "horizontal-bar") {
+    // A top list ranks its bars by one measure, so they share the chart
+    // colour. A bar chart does too once a palette slot would repeat. The label
+    // carries the identity.
+    const identifyByColor =
+      content.type === "bar" && categoriesFitPalette(ordered.length);
     return {
       ...content,
       data: ordered.map((row) => ({
         label: byId.get(row.seriesId)?.label ?? row.queryLabel,
         value: row.value,
-        color: byId.get(row.seriesId)?.fillColor,
+        ...(identifyByColor
+          ? { color: byId.get(row.seriesId)?.fillColor }
+          : {}),
       })),
       ...(content.type === "bar" ? { legend: undefined } : {}),
     };
+  }
   if (content.type === "pie" && content.variant !== "loading")
     return {
       ...content,

@@ -9,9 +9,60 @@
  * Used by both VirtualizedJsonViewer and SimpleJsonViewer
  */
 
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { type SearchMatch } from "../types";
-import { getCurrentMatchIndexInRow } from "../utils/searchJson";
+import {
+  SEARCH_MATCH_LIMIT,
+  getCurrentMatchIndexInRow,
+  narrowSearchMatches,
+  searchInTree,
+} from "../utils/searchJson";
+import type { TreeState } from "../utils/treeStructure";
+
+export const EMPTY_SEARCH_MATCHES: SearchMatch[] = [];
+
+/**
+ * Search the tree once per query. Appending characters reuses the previous
+ * hits instead of scanning every node again. A fresh scan still runs when the
+ * query shrinks, jumps, or the previous result reached the per-string match
+ * limit (later hits in that string were omitted).
+ */
+export function useTreeSearch(
+  tree: TreeState | null,
+  searchQuery: string | undefined,
+): SearchMatch[] {
+  const cacheRef = useRef<{
+    tree: TreeState;
+    query: string;
+    matches: SearchMatch[];
+  } | null>(null);
+
+  const matches = useMemo(() => {
+    if (!tree || !searchQuery || searchQuery.trim() === "") {
+      return EMPTY_SEARCH_MATCHES;
+    }
+
+    const cache = cacheRef.current;
+    const canNarrow =
+      cache !== null &&
+      cache.tree === tree &&
+      cache.matches.length < SEARCH_MATCH_LIMIT &&
+      cache.query.length > 0 &&
+      searchQuery.startsWith(cache.query) &&
+      searchQuery.length > cache.query.length;
+
+    return canNarrow
+      ? narrowSearchMatches(tree, cache.query, cache.matches, searchQuery)
+      : searchInTree(tree, searchQuery, { caseSensitive: false });
+  }, [tree, searchQuery]);
+
+  cacheRef.current =
+    !tree || !searchQuery || searchQuery.trim() === ""
+      ? null
+      : { tree, query: searchQuery, matches };
+
+  return matches;
+}
 
 export function useJsonSearch(
   searchMatches: SearchMatch[],

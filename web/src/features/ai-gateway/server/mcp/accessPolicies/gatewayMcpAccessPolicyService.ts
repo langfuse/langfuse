@@ -7,7 +7,6 @@ import {
   GATEWAY_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayAccessPolicies";
 import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
-import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
 import { parseStoredVirtualSources } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
 import {
@@ -116,17 +115,7 @@ export class GatewayMcpAccessPolicyService {
     const cachedByServer = await Promise.all(
       servers.map((server) =>
         server.type === "VIRTUAL"
-          ? Promise.resolve(
-              parseStoredVirtualSources(server.virtualSources).flatMap(
-                (source) => {
-                  const sourceName = remoteNameById.get(source.serverId);
-                  if (!sourceName) return [];
-                  return source.tools.map((toolName) =>
-                    formatVirtualMcpToolName(sourceName, toolName),
-                  );
-                },
-              ),
-            )
+          ? null
           : this.toolCatalog.readCachedToolNames({
               organizationId: params.organizationId,
               userId: params.userId,
@@ -136,6 +125,23 @@ export class GatewayMcpAccessPolicyService {
     );
     return {
       servers: servers.map((server, index) => {
+        if (server.type === "VIRTUAL") {
+          const virtualSources = parseStoredVirtualSources(
+            server.virtualSources,
+          ).flatMap(({ serverId, tools }) => {
+            const serverName = remoteNameById.get(serverId);
+            return serverName ? [{ serverName, tools }] : [];
+          });
+          return {
+            id: server.id,
+            name: server.name,
+            tools: [...new Set(virtualSources.flatMap(({ tools }) => tools))],
+            virtualSources,
+            toolsLoaded: true,
+            toolsUnavailable: false,
+            unavailableReason: null,
+          };
+        }
         const cached = cachedByServer[index] ?? null;
         return {
           id: server.id,

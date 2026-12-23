@@ -1,104 +1,63 @@
 import { describe, expect, it } from "vitest";
 
 import { filterGatewayPolicyForServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/filterGatewayPolicyForServer";
+import { isGatewayMcpToolAllowed } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayMcpToolAllowed";
 
 describe("filterGatewayPolicyForServer", () => {
-  it("keeps only patterns that can match the requested server", () => {
-    expect(
-      filterGatewayPolicyForServer(
-        {
-          includes: ["github:*", "linear:list_*", "*:search_*", "slack:post"],
-          excludes: ["github:delete_*", "*:admin_*", "slack:delete_*"],
-        },
-        "linear",
-      ),
-    ).toEqual({
-      includes: ["linear:list_*", "*:search_*"],
-      excludes: ["*:admin_*"],
+  it("keeps entries for the server, plus source excludes for virtual servers", () => {
+    const policy = {
+      includes: ["github:*", "bundle:list_*", "search_*", "linear:*"],
+      excludes: ["github:delete_*", "*:admin_*", "drop_*", "linear:*"],
+    };
+    const includes = ["bundle:list_*", "search_*"];
+    expect(filterGatewayPolicyForServer(policy, "Bundle")).toEqual({
+      includes,
+      excludes: ["*:admin_*", "drop_*"],
+    });
+    expect(filterGatewayPolicyForServer(policy, "Bundle", ["Linear"])).toEqual({
+      includes,
+      excludes: ["*:admin_*", "drop_*", "linear:*"],
     });
   });
 
-  it("returns null when no include can match the server", () => {
-    expect(
-      filterGatewayPolicyForServer(
-        { includes: ["github:*"], excludes: [] },
-        "linear",
-      ),
-    ).toBeNull();
-    expect(
-      filterGatewayPolicyForServer(
-        { includes: ["github:list_*"], excludes: [] },
-        "github-enterprise",
-      ),
-    ).toBeNull();
-    expect(
-      filterGatewayPolicyForServer({ includes: [], excludes: [] }, "github"),
-    ).toBeNull();
+  it.each([
+    { includes: [], excludes: [] },
+    { includes: ["git:*", "github:", ":list_*"], excludes: [] },
+    { includes: ["*"], excludes: ["git*:*"] },
+    { includes: ["*"], excludes: ["*"] },
+  ])("returns null when no tool of the server is allowed: %j", (policy) => {
+    expect(filterGatewayPolicyForServer(policy, "github")).toBeNull();
   });
+});
 
-  it("returns null when an exclude covers the entire server", () => {
-    expect(
-      filterGatewayPolicyForServer(
-        { includes: ["*"], excludes: ["github:*"] },
-        "github",
-      ),
-    ).toBeNull();
-    expect(
-      filterGatewayPolicyForServer(
-        { includes: ["*"], excludes: ["github:*"] },
-        "linear",
-      ),
-    ).toEqual({ includes: ["*"], excludes: [] });
-    expect(
-      filterGatewayPolicyForServer(
-        { includes: ["*"], excludes: ["github:delete_*"] },
-        "github",
-      ),
-    ).toEqual({ includes: ["*"], excludes: ["github:delete_*"] });
-    expect(
-      filterGatewayPolicyForServer(
-        { includes: ["*"], excludes: ["*"] },
-        "github",
-      ),
-    ).toBeNull();
-    expect(
-      filterGatewayPolicyForServer(
-        { includes: ["*"], excludes: ["git*"] },
-        "github",
-      ),
-    ).toBeNull();
-  });
-
-  it("conservatively keeps wildcard-prefix patterns that could span colons in tool names", () => {
-    expect(
-      filterGatewayPolicyForServer(
-        { includes: ["*ns:tool"], excludes: [] },
-        "linear",
-      ),
-    ).toEqual({ includes: ["*ns:tool"], excludes: [] });
-  });
-
-  it("carries over source excludes of any glob shape onto virtual server tools", () => {
-    expect(
-      filterGatewayPolicyForServer(
-        {
-          includes: ["*"],
-          excludes: ["linear*delete*", "sentry:*", "github:create_*"],
-        },
-        "support-tools",
-        [
-          { serverName: "linear", tools: ["list_issues", "delete_issue"] },
-          { serverName: "sentry", tools: ["search_issues"] },
-          { serverName: "github", tools: ["list_repos", "create_issue"] },
-        ],
-      ),
-    ).toEqual({
-      includes: ["*"],
-      excludes: [
-        "support-tools:linear__delete_issue",
-        "support-tools:sentry__search_issues",
-        "support-tools:github__create_issue",
-      ],
+describe("isGatewayMcpToolAllowed", () => {
+  const isAllowed = (
+    includes: string[],
+    excludes: string[],
+    slug: string,
+    sourceServerName?: string,
+  ) => {
+    const [serverName = "", toolName = ""] = slug.split(":");
+    return isGatewayMcpToolAllowed({
+      policy: { includes, excludes },
+      serverName,
+      sourceServerName: sourceServerName ?? serverName,
+      toolName,
     });
+  };
+
+  it("checks server and tool name separately, and only the tool name without `:`", () => {
+    expect(isAllowed(["*search*"], [], "github:search_code")).toBe(true);
+    expect(isAllowed(["*search*"], [], "elasticsearch:drop")).toBe(false);
+    expect(isAllowed(["*"], ["git*"], "github:list_issues")).toBe(true);
+    expect(isAllowed(["*"], ["delete_*"], "github:Delete_repo")).toBe(false);
+  });
+
+  it("applies source excludes to virtual server tools of that source only", () => {
+    const viaSource = (source: string) =>
+      isAllowed(["*"], ["linear:create_*"], "bundle:create_issue", source);
+    expect(viaSource("linear")).toBe(false);
+    expect(viaSource("jira")).toBe(true);
+    expect(isAllowed(["linear:*"], [], "bundle:get", "linear")).toBe(false);
   });
 });

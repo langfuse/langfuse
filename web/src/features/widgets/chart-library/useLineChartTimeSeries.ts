@@ -78,7 +78,8 @@ export function useLineChartTimeSeries({
   hideXAxisLabels = false,
   compactYAxis = false,
   yBounds,
-}: ChartProps) {
+  yScale = "linear",
+}: ChartProps & { yScale?: "linear" | "symlog" }) {
   const allDimensions = useMemo(() => getUniqueDimensions(data), [data]);
   const groupedData = useMemo(
     () =>
@@ -213,6 +214,7 @@ export function useLineChartTimeSeries({
     legend: chartLegend,
     compactYAxis,
     yBounds,
+    yScale,
   };
   return {
     visualization: {

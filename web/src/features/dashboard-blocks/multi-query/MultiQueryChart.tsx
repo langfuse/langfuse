@@ -15,7 +15,9 @@ import {
   getWidgetQueryView,
 } from "@langfuse/shared/dashboards";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
+import { Badge } from "@/src/components/design-system/Badge/Badge.pure";
 import { DataCardActionBar } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
+import { LOG_Y_AXIS_BADGE } from "@/src/features/widgets/chart-library/supportsLogYAxis.pure";
 import { cn } from "@/src/utils/tailwind";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -28,13 +30,19 @@ import { MultiQueryResultView } from "./MultiQueryResultView";
 type ChartProps = MultiQueryWidgetContext & {
   config: MultiQueryConfig;
   actions?: DataCardActions;
+  yScale?: "linear" | "symlog";
 };
 type MenuItem = NonNullable<DataCardActions["menu"]>[number];
 const isDownload = (item: MenuItem) => item.id.startsWith("download");
 const isDestructive = (item: MenuItem) =>
   item.type === "item" && item.variant === "destructive";
 
-export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
+export function MultiQueryChart({
+  config,
+  actions,
+  yScale,
+  ...context
+}: ChartProps) {
   const agentScope = useDashboardAgentScope();
   const callerMenu = actions?.menu ?? [];
   const active = singleChart(config);
@@ -51,6 +59,7 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
       config={runtime.config}
       runtime={runtime}
       sync={context.sync}
+      yScale={yScale}
     />
   );
   return (
@@ -179,6 +188,13 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                 >
                   {config.title}
                 </h3>
+                {yScale === "symlog" && (
+                  <Badge
+                    color="filled"
+                    text={LOG_Y_AXIS_BADGE.text}
+                    title={LOG_Y_AXIS_BADGE.description}
+                  />
+                )}
                 {scopeNotes.length > 0 ? (
                   <InfoHint
                     label="Filter scope"

@@ -712,6 +712,7 @@ export {
 export { getTopicSetupTraceNames } from "./repositories/topic-setup-events";
 export { getTopicCostEstimateSample } from "./repositories/topic-setup-events";
 export {
+  getTopicFacetFlowCounts,
   getTopicFacetSummaryCountsByProjectInCreationInterval,
   getTopicResultCounts,
   type TopicResultCounts,

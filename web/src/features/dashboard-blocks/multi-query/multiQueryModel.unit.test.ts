@@ -19,6 +19,7 @@ import {
 } from "./formulaOperands";
 import {
   buildMultiQueryPlan,
+  multiQueryLoadingProgress,
   normalizeMultiQueryResults,
 } from "./multiQueryModel";
 
@@ -626,4 +627,155 @@ it("preserves successful grouped bucket markers without inventing series for emp
     result.values.every((row) => row.time !== "2026-11-02T00:00:00Z"),
   ).toBe(true);
   expect(result.status).toBe("partial");
+});
+
+it("shows ClickHouse progress while a streaming multi-query chart is loading", () => {
+  const plan = buildMultiQueryPlan(
+    { ...config, queries: [config.queries[0]!] },
+    context,
+  );
+  const pending = {
+    data: undefined,
+    isPending: true,
+    isError: false,
+    error: null,
+  };
+  const progress = {
+    read_rows: 40,
+    total_rows_to_read: 100,
+    elapsed_ns: 1,
+    read_bytes: 8,
+    percent: 0.4,
+  };
+
+  expect(
+    multiQueryLoadingProgress(plan, [
+      { ...pending, usesBackendProgress: true, progress },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.4,
+    read_rows: 40,
+    total_rows_to_read: 100,
+  });
+  expect(
+    multiQueryLoadingProgress(plan, [
+      { ...pending, usesBackendProgress: true, progress: null },
+    ]),
+  ).toEqual({ type: "indeterminate" });
+  expect(multiQueryLoadingProgress(plan, [pending])).toEqual({
+    type: "spinner",
+  });
+
+  const both = buildMultiQueryPlan(config, context);
+  expect(
+    multiQueryLoadingProgress(both, [
+      { ...pending, usesBackendProgress: true, progress },
+      {
+        ...pending,
+        usesBackendProgress: true,
+        progress: { ...progress, read_rows: 10, percent: 0.1 },
+      },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.25,
+    read_rows: 50,
+    total_rows_to_read: 200,
+  });
+  expect(
+    multiQueryLoadingProgress(both, [
+      { ...pending, usesBackendProgress: true, progress },
+      { ...pending, usesBackendProgress: true, progress: null },
+    ]),
+  ).toEqual({ type: "indeterminate" });
+  expect(
+    multiQueryLoadingProgress(plan, [
+      {
+        ...pending,
+        usesBackendProgress: true,
+        progress: { ...progress, total_rows_to_read: 200, percent: 0.5 },
+      },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.5,
+    read_rows: 40,
+    total_rows_to_read: 200,
+  });
+  expect(
+    multiQueryLoadingProgress(both, [
+      {
+        data: [],
+        isPending: false,
+        isError: false,
+        error: null,
+        usesBackendProgress: true,
+        progress: {
+          ...progress,
+          read_rows: 100,
+          total_rows_to_read: 100,
+          percent: 1,
+        },
+      },
+      {
+        ...pending,
+        usesBackendProgress: true,
+        progress: { ...progress, read_rows: 10, percent: 0.2 },
+      },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.6,
+    read_rows: 110,
+    total_rows_to_read: 200,
+  });
+  expect(
+    multiQueryLoadingProgress(plan, [
+      {
+        data: [],
+        isPending: false,
+        isError: false,
+        error: null,
+        usesBackendProgress: true,
+        progress,
+      },
+    ]),
+  ).toEqual({ type: "spinner" });
+  const failed = {
+    data: undefined,
+    isPending: false,
+    isError: true,
+    error: "stream failed",
+    usesBackendProgress: true,
+  };
+  expect(
+    multiQueryLoadingProgress(both, [
+      { ...failed, progress: null },
+      { ...pending, usesBackendProgress: true, progress },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.2,
+    read_rows: 40,
+    total_rows_to_read: 100,
+  });
+  expect(
+    multiQueryLoadingProgress(both, [
+      {
+        ...failed,
+        progress: { ...progress, read_rows: 30, percent: 0.3 },
+      },
+      {
+        ...pending,
+        usesBackendProgress: true,
+        progress: { ...progress, read_rows: 10, percent: 0.2 },
+      },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.25,
+    read_rows: 40,
+    total_rows_to_read: 200,
+  });
 });

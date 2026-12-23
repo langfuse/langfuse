@@ -30,7 +30,12 @@ type TopicsMapKind = "rule" | "analysis";
 type TopicsGroupKind = "label" | "parent" | "other";
 
 /** The visualization a topic was picked in; handheld screens have their own. */
-type TopicsMapView = "treemap" | "scatter" | "mobile_treemap" | "mobile_map";
+type TopicsMapView =
+  | "treemap"
+  | "scatter"
+  | "sankey"
+  | "mobile_treemap"
+  | "mobile_map";
 
 type FacetUpdateMode = "going_forward" | "backfill";
 

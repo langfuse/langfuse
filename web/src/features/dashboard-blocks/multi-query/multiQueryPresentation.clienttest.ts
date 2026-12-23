@@ -9,8 +9,10 @@ import {
 } from "./multiQueryModel";
 import {
   multiQueryFormatter,
+  multiQuerySeriesLegend,
   prepareMultiQueryUnitVisualization,
 } from "./multiQueryPresentation";
+import { CATEGORY_COLOR_LIMIT } from "@/src/features/widgets/chart-library/prepareCategoryBars";
 import { toFullMetricString } from "@/src/features/widgets/chart-library/utils";
 import { groupedMetricTable } from "./multiQueryTable";
 
@@ -263,6 +265,90 @@ it.each(["bar", "horizontal-bar"] as const)(
     });
   },
 );
+
+it("uses one colour for top lists, and for bar charts once there are more bars than palette slots", () => {
+  const config = createMultiQueryTab();
+  const chart = (count: number, type: "bar" | "horizontal-bar") => {
+    const series = Array.from({ length: count }, (_, index) => ({
+      id: `s${index}`,
+      label: `Series ${index}`,
+      unit: "integer",
+      aggregation: "count" as const,
+      color: `stroke-${index}`,
+      fillColor: `fill-${index}`,
+    }));
+    const rows = series.map((item, index) => ({
+      seriesId: item.id,
+      queryId: "a",
+      queryLabel: item.label,
+      metricId: "count",
+      metricLabel: "Count",
+      value: index + 1,
+      time: null,
+      dimensions: {},
+      unit: item.unit,
+    }));
+    const view = prepareMultiQueryUnitVisualization(config, series, rows, {
+      visualization: {
+        type,
+        data: [],
+        color: "hsl(var(--chart-fill-1))",
+        valueFormatter: String,
+      },
+    });
+    if (view.type !== type) throw new Error(`expected a ${type} chart`);
+    return view;
+  };
+
+  for (const type of ["bar", "horizontal-bar"] as const) {
+    const within = chart(CATEGORY_COLOR_LIMIT, type);
+    expect(
+      Object.fromEntries(within.data.map((bar) => [bar.label, bar.color])),
+    ).toEqual(
+      Object.fromEntries(
+        Array.from({ length: CATEGORY_COLOR_LIMIT }, (_, index) => [
+          `Series ${index}`,
+          type === "bar" ? `fill-${index}` : undefined,
+        ]),
+      ),
+    );
+    expect(within.color).toBe("hsl(var(--chart-fill-1))");
+
+    const beyond = chart(CATEGORY_COLOR_LIMIT + 1, type);
+    expect(beyond.data).toHaveLength(CATEGORY_COLOR_LIMIT + 1);
+    expect(beyond.color).toBe("hsl(var(--chart-fill-1))");
+    expect(beyond.data.every((bar) => bar.color === undefined)).toBe(true);
+    expect(
+      Object.fromEntries(beyond.data.map((bar) => [bar.label, bar.value])),
+    ).toEqual(
+      Object.fromEntries(
+        Array.from({ length: CATEGORY_COLOR_LIMIT + 1 }, (_, index) => [
+          `Series ${index}`,
+          index + 1,
+        ]),
+      ),
+    );
+  }
+});
+
+it("drops the series legend on top lists, and on bar charts once colours would repeat", () => {
+  expect(multiQuerySeriesLegend("HORIZONTAL_BAR", 1)).toBe(false);
+  expect(multiQuerySeriesLegend("VERTICAL_BAR", CATEGORY_COLOR_LIMIT)).toBe(
+    true,
+  );
+  expect(
+    multiQuerySeriesLegend("HORIZONTAL_BAR", CATEGORY_COLOR_LIMIT + 1),
+  ).toBe(false);
+  expect(multiQuerySeriesLegend("VERTICAL_BAR", CATEGORY_COLOR_LIMIT + 1)).toBe(
+    false,
+  );
+  expect(
+    multiQuerySeriesLegend("BAR_TIME_SERIES", CATEGORY_COLOR_LIMIT + 1),
+  ).toBe(true);
+  expect(
+    multiQuerySeriesLegend("LINE_TIME_SERIES", CATEGORY_COLOR_LIMIT + 1),
+  ).toBe(true);
+});
 
 describe("grouped time-series missing cells", () => {
   it.each(["LINE_TIME_SERIES", "AREA_TIME_SERIES", "BAR_TIME_SERIES"] as const)(
