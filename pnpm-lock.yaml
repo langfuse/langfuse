@@ -630,17 +630,17 @@ importers:
         specifier: ^1.2.3
         version: 1.2.3
       '@modelcontextprotocol/client':
-        specifier: 2.4.0
-        version: 2.4.0
+        specifier: 2.6.0
+        version: 2.6.0
       '@modelcontextprotocol/ext-apps':
         specifier: 2.0.4
-        version: 2.0.4(@modelcontextprotocol/client@2.4.0)(@modelcontextprotocol/core@2.4.0)(@modelcontextprotocol/server@2.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.6)
+        version: 2.0.4(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(@modelcontextprotocol/server@2.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.6)
       '@modelcontextprotocol/node':
         specifier: 2.1.2
-        version: 2.1.2(@modelcontextprotocol/server@2.4.0)
+        version: 2.1.2(@modelcontextprotocol/server@2.6.0)
       '@modelcontextprotocol/server':
-        specifier: 2.4.0
-        version: 2.4.0
+        specifier: 2.6.0
+        version: 2.6.0
       '@next-auth/prisma-adapter':
         specifier: ^1.0.7
         version: 1.0.7(@prisma/client@6.19.3(typescript@7.0.2))(next-auth@4.24.15(patch_hash=298683aaa31566643f1899990a065b342ad777d8613f50a25ddc44dd46fb5b4d)(next@16.5.1(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.60.0)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(nodemailer@10.6.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1))
@@ -1000,8 +1000,8 @@ importers:
         specifier: 6.1.0
         version: 6.1.0(@opentelemetry/api@1.9.1)
       '@modelcontextprotocol/core':
-        specifier: 2.4.0
-        version: 2.4.0
+        specifier: 2.6.0
+        version: 2.6.0
       '@playwright/test':
         specifier: ^1.60.0
         version: 1.60.0
@@ -3034,8 +3034,16 @@ packages:
     resolution: {integrity: sha512-LgrD2OphHuG12vfKFKz6SOnq7bKHQmhGJIAYdD+MZBn2npHEyry6uD8zvktodtl5CQM85MO0anUyD9JwmUmxww==}
     engines: {node: '>=20'}
 
+  '@modelcontextprotocol/client@2.6.0':
+    resolution: {integrity: sha512-I7lOxh0EitQQ8NkzuA7uQ5iF2adnJerxi0TVoLm5ARl7SnlrzpxeO6oH5QjedITWgndGT/j1gJJeUDLbqPOY3A==}
+    engines: {node: '>=20'}
+
   '@modelcontextprotocol/core@2.4.0':
     resolution: {integrity: sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q==}
+    engines: {node: '>=20'}
+
+  '@modelcontextprotocol/core@2.6.0':
+    resolution: {integrity: sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA==}
     engines: {node: '>=20'}
 
   '@modelcontextprotocol/ext-apps@2.0.4':
@@ -3064,6 +3072,10 @@ packages:
 
   '@modelcontextprotocol/server@2.4.0':
     resolution: {integrity: sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q==}
+    engines: {node: '>=20'}
+
+  '@modelcontextprotocol/server@2.6.0':
+    resolution: {integrity: sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg==}
     engines: {node: '>=20'}
 
   '@msgpackr-extract/msgpackr-extract-darwin-arm64@3.0.7':
@@ -14719,7 +14731,22 @@ snapshots:
       pkce-challenge: 5.0.1
       zod: 4.6.6
 
+  '@modelcontextprotocol/client@2.6.0':
+    dependencies:
+      '@modelcontextprotocol/core': 2.6.0
+      '@opentelemetry/api': 1.9.1
+      cross-spawn: 7.1.1
+      eventsource: 3.0.7
+      eventsource-parser: 3.1.0
+      jose: 6.2.3
+      pkce-challenge: 5.0.1
+      zod: 4.6.6
+
   '@modelcontextprotocol/core@2.4.0':
+    dependencies:
+      zod: 4.6.6
+
+  '@modelcontextprotocol/core@2.6.0':
     dependencies:
       zod: 4.6.6
 
@@ -14734,15 +14761,38 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
+  '@modelcontextprotocol/ext-apps@2.0.4(@modelcontextprotocol/client@2.6.0)(@modelcontextprotocol/core@2.6.0)(@modelcontextprotocol/server@2.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.6)':
+    dependencies:
+      '@modelcontextprotocol/client': 2.6.0
+      '@modelcontextprotocol/core': 2.6.0
+      '@standard-schema/spec': 1.1.0
+      zod: 4.6.6
+    optionalDependencies:
+      '@modelcontextprotocol/server': 2.6.0
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+
   '@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0)':
     dependencies:
       '@hono/node-server': 2.1.6(hono@4.13.24)
       '@modelcontextprotocol/server': 2.4.0
       hono: 4.13.24
 
+  '@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.6.0)':
+    dependencies:
+      '@hono/node-server': 2.1.6(hono@4.13.24)
+      '@modelcontextprotocol/server': 2.6.0
+      hono: 4.13.24
+
   '@modelcontextprotocol/server@2.4.0':
     dependencies:
       '@modelcontextprotocol/core': 2.4.0
+      zod: 4.6.6
+
+  '@modelcontextprotocol/server@2.6.0':
+    dependencies:
+      '@modelcontextprotocol/core': 2.6.0
+      '@opentelemetry/api': 1.9.1
       zod: 4.6.6
 
   '@msgpackr-extract/msgpackr-extract-darwin-arm64@3.0.7':

@@ -72,6 +72,7 @@ export function useMultiQueryWidget(
     plan,
     validationError,
     result,
+    loadingProgress: rawResult.loadingProgress,
     config,
     refresh: () => setRefreshKey((key) => key + 1),
   };

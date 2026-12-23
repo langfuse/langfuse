@@ -266,7 +266,7 @@ it.each(["bar", "horizontal-bar"] as const)(
   },
 );
 
-it("uses one colour for bar and top-list charts once there are more bars than palette slots", () => {
+it("uses one colour for top lists, and for bar charts once there are more bars than palette slots", () => {
   const config = createMultiQueryTab();
   const chart = (count: number, type: "bar" | "horizontal-bar") => {
     const series = Array.from({ length: count }, (_, index) => ({
@@ -308,10 +308,11 @@ it("uses one colour for bar and top-list charts once there are more bars than pa
       Object.fromEntries(
         Array.from({ length: CATEGORY_COLOR_LIMIT }, (_, index) => [
           `Series ${index}`,
-          `fill-${index}`,
+          type === "bar" ? `fill-${index}` : undefined,
         ]),
       ),
     );
+    expect(within.color).toBe("hsl(var(--chart-fill-1))");
 
     const beyond = chart(CATEGORY_COLOR_LIMIT + 1, type);
     expect(beyond.data).toHaveLength(CATEGORY_COLOR_LIMIT + 1);
@@ -330,10 +331,8 @@ it("uses one colour for bar and top-list charts once there are more bars than pa
   }
 });
 
-it("drops the series legend on bar and top-list charts once colours would repeat", () => {
-  expect(multiQuerySeriesLegend("HORIZONTAL_BAR", CATEGORY_COLOR_LIMIT)).toBe(
-    true,
-  );
+it("drops the series legend on top lists, and on bar charts once colours would repeat", () => {
+  expect(multiQuerySeriesLegend("HORIZONTAL_BAR", 1)).toBe(false);
   expect(multiQuerySeriesLegend("VERTICAL_BAR", CATEGORY_COLOR_LIMIT)).toBe(
     true,
   );

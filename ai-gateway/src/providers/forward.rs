@@ -35,7 +35,9 @@ use crate::{
     correlation::{GenerationIds, RequestCorrelation, UpstreamTarget},
     cpu::{CpuClass, CpuJob},
     observability::{RequestObservation, Wait},
-    resolution::{ModelPricing, ProviderConnection, ResolvedRequestContext, TargetRequestConfig},
+    resolution::{
+        ModelPricing, Provider, ProviderConnection, ResolvedRequestContext, TargetRequestConfig,
+    },
     transport,
 };
 
@@ -395,13 +397,22 @@ impl ForwardAttempts {
         if !self.route.supports_param_edits() {
             return Ok(None);
         }
-        let Some(config) = request_config.filter(|config| config.has_param_edits()) else {
+        // Claude Code sends JSON in `metadata.user_id`, which Bedrock's Anthropic
+        // Messages endpoint rejects with a 400.
+        let drop_metadata = matches!(self.route, Route::AnthropicMessages)
+            && connection.provider() == Provider::Bedrock;
+        if !drop_metadata && !request_config.is_some_and(TargetRequestConfig::has_param_edits) {
             return Ok(None);
-        };
+        }
         let base_body = self.body.base.clone();
         let body_len = base_body.len();
         let provider_model = connection.provider_model().to_owned();
-        let edits = request_params::ParamEdits::from_config(config);
+        let mut edits = request_config
+            .map(request_params::ParamEdits::from_config)
+            .unwrap_or_default();
+        if drop_metadata {
+            edits.drop_params.push("metadata".to_owned());
+        }
         let edited = self
             .cpu
             .run(
