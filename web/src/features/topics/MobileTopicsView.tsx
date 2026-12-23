@@ -90,8 +90,16 @@ export function MobileTopicsView({
   const { topics, selectedTopicId, selectedTopic, traceQuery } =
     prepareMobileTopics(facet, view, filters, searchQuery, showUnassigned);
   const labelColors = useMemo(
-    () => facetLabelColors(facet, prepareTopicGroups(facet, topics)),
-    [facet, topics],
+    () =>
+      facetLabelColors(
+        facet,
+        prepareTopicGroups(
+          facet,
+          topics,
+          view === "map" ? "scatter" : "treemap",
+        ),
+      ),
+    [facet, topics, view],
   );
   const traces = useTracesWithSelection(useTraces, traceQuery, selectedTraceId);
   const visible = traces.rows;

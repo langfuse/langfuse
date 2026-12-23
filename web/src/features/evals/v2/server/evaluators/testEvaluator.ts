@@ -22,19 +22,17 @@ import {
   getTraceByIdFromEventsTable,
   isAllowedDecisionModel,
   LangfuseInternalTraceEnvironment,
+  loadSessionTranscript,
   matchPricingTier,
   resolveConfiguredCodeEvalDispatcher,
   runCodeBasedEvaluationDispatch,
   unsupportedDecisionModelMessage,
   type DecisionModelRequest,
   type ExtractedVariable,
+  type SessionTranscriptUnavailableReason,
   type Transcript,
 } from "@langfuse/shared/src/server";
 import { getObservationForEvalById } from "@/src/features/evals/server/getObservationForEvalById";
-import {
-  loadSessionTranscript,
-  type SessionTranscriptUnavailableReason,
-} from "@/src/features/events/server/loadSessionTranscript";
 import { loadTraceTranscript } from "@/src/features/events/server/loadTraceTranscript";
 import type { NormalizedEvaluatorDefinition } from "./evaluatorTypes";
 import {
