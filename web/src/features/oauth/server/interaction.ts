@@ -17,7 +17,7 @@ import { GATEWAY_SCOPE } from "../scopes";
 import { clientDisplayName, clientTrust, type ClientTrust } from "./clients";
 import { consentPagePath } from "./config";
 import { createGrant } from "./grants";
-import { getOAuthProvider } from "./provider";
+import { getOAuthServer } from "./provider";
 
 type Http = { req: IncomingMessage; res: ServerResponse };
 
@@ -94,7 +94,7 @@ function needsLogin(interaction: Interaction, userId: string): boolean {
 }
 
 async function loadInteraction({ req, res }: Http, uid: string) {
-  const provider = await getOAuthProvider();
+  const { provider } = await getOAuthServer();
   const interaction = await provider.interactionDetails(req, res);
   if (interaction.uid !== uid) {
     throw new InteractionMismatchError("This sign-in request is not current");
