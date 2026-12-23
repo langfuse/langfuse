@@ -6,6 +6,7 @@ import type { PredicateCondition } from "../../query-ast/predicate";
 import { compileClickhouseQuery } from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { QueryCompileError } from "../query-ast/errors";
+import { withoutDedup } from "../query-ast/extensions";
 import {
   type EventsScorePlanInput,
   type EventsScoreSelect,
@@ -110,7 +111,8 @@ describe("planEventsScores", () => {
       .select(eventsScoreSelects(plan))
       .where("e.span_id", "in", (eb) =>
         eb.selectFrom("qualifying_obs").select("span_id"),
-      );
+      )
+      .$call(withoutDedup(["traces"], "the join only shapes the builder type"));
 
     expectTypeOf<keyof InferResult<typeof query>[number]>().toEqualTypeOf<
       "id" | "trace_id" | "scores_avg"
