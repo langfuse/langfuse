@@ -83,7 +83,6 @@ describe("apiKeys.delete", () => {
 
       await callerFor(member, "MEMBER", "ADMIN").apiKeys.delete({
         scope: "PROJECT",
-        orgId,
         projectId: projectId,
         id: key.id,
       });
@@ -97,7 +96,6 @@ describe("apiKeys.delete", () => {
       await expect(
         callerFor(member, "MEMBER", "MEMBER").apiKeys.delete({
           scope: "PROJECT",
-          orgId,
           projectId: projectId,
           id: key.id,
         }),
@@ -111,7 +109,6 @@ describe("apiKeys.delete", () => {
       await expect(
         callerFor(member, "MEMBER", "ADMIN").apiKeys.delete({
           scope: "PROJECT",
-          orgId,
           projectId: otherProjectId,
           id: key.id,
         }),
@@ -219,7 +216,6 @@ describe("apiKeys.delete", () => {
     await expect(
       callerFor(member, "MEMBER", "MEMBER", "ADMIN").apiKeys.delete({
         scope: "PROJECT",
-        orgId,
         projectId: otherProjectId,
         id: key.id,
       }),
@@ -268,7 +264,6 @@ describe("apiKeys.delete", () => {
     await expect(
       callerFor(owner, "OWNER").apiKeys.delete({
         scope: "PROJECT",
-        orgId,
         projectId: projectId,
         id: key.id,
       }),
@@ -281,7 +276,6 @@ describe("apiKeys.delete", () => {
 
     await callerFor(owner, "OWNER").apiKeys.delete({
       scope: "PROJECT",
-      orgId,
       projectId: projectId,
       id: key.id,
     });
