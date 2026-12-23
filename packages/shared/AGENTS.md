@@ -113,7 +113,7 @@
 ## Export Entry Points
 
 - `@langfuse/shared/topics`: client-safe Topics contracts and configuration schemas in `src/topics`.
-- `@langfuse/shared/topics/server`: persistence, model setup, queues and execution progress in `src/server/topics`. Before changing processing, storage or costs, read the [Topics worker guide](../../worker/src/features/topics/README.md).
+- `@langfuse/shared/topics/server`: persistence, model setup, queues and execution progress in `src/server/topics`. `queue.ts` enqueues refits and window assignment; their payloads are in `src/server/queues.ts`. Before changing processing, storage or costs, read the [Topics worker guide](../../worker/src/features/topics/README.md).
   - Save models, the first Topics rule and trace idle time through `setup.ts`; refresh readiness and processing caches only after the transaction commits. A project has up to five rules (`slices.ts`); analyses are one-off clustering runs over a tracing filter and never change a rule's map.
   - Check Topics management revisions under the same transaction lock as the write in `postgres.ts` or `execution-store.ts`. Pass the authenticated API key id for API-initiated snapshots, never a user id from the request.
   - Model saves preserve automatic-processing state. Use `setTopicsAutomaticProcessing` to toggle it or change rule sampling.

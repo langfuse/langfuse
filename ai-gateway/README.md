@@ -396,8 +396,10 @@ unchanged. Inference routes drop request query strings: the Anthropic SDK's
 their status and body. Gateway errors use the namespace's native envelope:
 `{"error":{"message":"...","type":"...","param":null,"code":"..."},"request_id":"..."}`
 for OpenAI and `{"type":"error","error":{"type":"...","message":"..."},"request_id":"..."}`
-for Anthropic, where `request_id` is the gateway request ID and the
-error type follows the status (`authentication_error`, `permission_error`,
+for Anthropic, where a guardrail's 400 also carries
+`"details":{"error_code":"dlp_request_denied"}`, which stops Claude Code from resending the
+request. `request_id` is the gateway request ID and the error type follows the
+status (`authentication_error`, `permission_error`,
 `not_found_error`, `request_too_large`, `invalid_request_error`, `overloaded_error`,
 `api_error`).
 

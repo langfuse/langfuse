@@ -31,6 +31,7 @@ import {
   type TopicClusteringSummary,
   summarizedTopicMatchesQuery,
   saveTopicRun,
+  enqueueTopicWindowAssignment,
   checkUnsetTopicModelParams,
   getTopicsModels,
   type TopicsModels,
@@ -84,6 +85,7 @@ import {
   topicClusterSettings,
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
+import { env } from "../../env";
 import { topicRefitsStopping } from "./refitShutdown";
 import {
   carryClaimedTopics,
@@ -126,7 +128,7 @@ type FitScope = Pick<
 type AssignmentScope = Pick<FitScope, "projectId" | "embeddingConfig">;
 
 // Admission policy for full-cohort fitting; excludes child-process and runtime overhead.
-const MAX_CLUSTERING_ROWS = 20_000;
+export const MAX_CLUSTERING_ROWS = 20_000;
 // Share of a run's sources that must be readable before its map is published.
 const ASSIGNMENT_COVERAGE = 0.99;
 // Sized so a full cohort keeps the per-row room it had at 10,000 summaries.
@@ -2198,6 +2200,19 @@ export async function processTopicRuleRefit({
     performance.now() - startedAt,
     failure,
   );
+  // The published map also takes the window's summaries outside its sample, where window assignment runs.
+  if (
+    progress.outcome === "published" &&
+    run.config.provisional !== true &&
+    env.QUEUE_CONSUMER_TOPIC_ASSIGNMENT_QUEUE_IS_ENABLED === "true"
+  )
+    await enqueueTopicWindowAssignment(projectId, runId).catch((error) =>
+      logger.warn("Topics window assignment was not queued", {
+        projectId,
+        runId,
+        error: errorMessage(error),
+      }),
+    );
 }
 
 type LabeledPrototype = Awaited<
