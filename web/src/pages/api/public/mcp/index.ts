@@ -59,7 +59,6 @@ import {
 import { MCP_SCOPES } from "@/src/features/oauth/scopes";
 import { prisma } from "@langfuse/shared/src/db";
 import { authorizeHaloAutomationTools } from "@langfuse/shared/in-app-agent/server/automationExecution";
-import { getOAuthConnectionProjectId } from "@/src/features/public-api/server/enforceAuth";
 import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessScope";
 
 /**
@@ -105,7 +104,7 @@ export default async function handler(
     }
 
     const ctx = authResult.context;
-    const credential = requireMcpCredential(req, ctx);
+    const credential = requireMcpCredential(ctx);
     const { orgId, projectId } = credential;
     const org = requireOrganization(ctx, orgId);
 
@@ -227,7 +226,7 @@ function authenticationChallenges(oauthTokenRejected: boolean): string[] {
   ];
 }
 
-/** McpCredential is what an MCP connection acts as, and the project it pins when it has one. */
+/** McpCredential is what an MCP connection acts as, and the project its API key is bound to, if any. */
 type McpCredential = {
   orgId: string;
   projectId?: string;
@@ -237,27 +236,16 @@ type McpCredential = {
   isInAppAgentKey?: boolean;
 };
 
-/** requireMcpCredential admits an API key presented with its secret key, or an OAuth access token, which pins the project its connection names or else covers its organization. */
-function requireMcpCredential(
-  req: NextApiRequest,
-  ctx: AuthorizationContext,
-): McpCredential {
+/** requireMcpCredential admits an API key presented with its secret key, or an OAuth access token, which covers its organization. */
+function requireMcpCredential(ctx: AuthorizationContext): McpCredential {
   const { principal } = ctx;
   if (principal.kind === "oauth") {
-    const project = getOAuthConnectionProjectId(ctx, req);
-    if (!project.success) throw project.error;
     const { orgId } = principal.boundResource;
     const { apiKeyId, publicKey } = toApiAccessScope(principal, {
       orgId,
-      projectId: project.projectId ?? null,
+      projectId: null,
     });
-    return {
-      orgId,
-      projectId: project.projectId,
-      apiKeyId,
-      publicKey,
-      userId: principal.userId,
-    };
+    return { orgId, apiKeyId, publicKey, userId: principal.userId };
   }
   const key = requireSecretKeyPrincipal(principal);
   return {
