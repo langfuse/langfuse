@@ -8,6 +8,7 @@ import {
   deleteOrgMembership,
 } from "@langfuse/shared/memberships";
 import { prisma } from "@langfuse/shared/src/db";
+import { env } from "@/src/env.mjs";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import {
@@ -55,6 +56,15 @@ useOAuthServer();
 
 const TRACES = { scope: "traces:read", resource: getMcpResource() };
 
+/** whileOAuthServerOff runs a check with LANGFUSE_OAUTH_SERVER_ENABLED off. */
+async function whileOAuthServerOff(check: () => Promise<void>) {
+  const flags = env as { LANGFUSE_OAUTH_SERVER_ENABLED?: string };
+  flags.LANGFUSE_OAUTH_SERVER_ENABLED = "false";
+  try {
+    await check();
+  } finally {
+    flags.LANGFUSE_OAUTH_SERVER_ENABLED = "true";
+  }
 }
 const GATEWAY = { scope: GATEWAY_SCOPE };
 
@@ -133,6 +143,16 @@ describe("OAuth authorization server", () => {
       );
     });
 
+    it("are refused while the OAuth server is off", async () => {
+      const { orgId } = await newMember();
+      const tokens = await connect(documentClient(), TRACES, {
+        organizationId: orgId,
+      });
+
+      await whileOAuthServerOff(async () => {
+        expect(await mcpAccepts(tokens.access_token)).toBe(false);
+      });
+    });
 
     it("stop working when the user leaves the organization", async () => {
       const { orgId, user } = await newMember();
@@ -230,6 +250,30 @@ describe("OAuth authorization server", () => {
       ).rejects.toMatchObject({ status: 401 });
     });
 
+    it("are refused while the OAuth server is off, even when the gateway cached them", async () => {
+      const { orgId } = await newMember();
+      const tokens = await connect(gatewayClient, GATEWAY, {
+        organizationId: orgId,
+      });
+      const context = await resolveAtGateway(tokens.access_token);
+      const cachingGateway = new GatewayApiKeyAuthenticator(prisma, {
+        resolveCache: {
+          get: async () => context,
+          invalidateApiKey: async () => {},
+        } as unknown as GatewayResolveCache,
+      });
+
+      await whileOAuthServerOff(async () => {
+        await expect(
+          resolveAtGateway(tokens.access_token),
+        ).rejects.toMatchObject({ status: 401 });
+        await expect(
+          cachingGateway.authenticateKey({
+            fastHashedSecretKey: hashOAuthCredential(tokens.access_token),
+            apiFormat: "anthropic.messages",
+          }),
+        ).rejects.toMatchObject({ status: 401 });
+      });
     });
   });
 
