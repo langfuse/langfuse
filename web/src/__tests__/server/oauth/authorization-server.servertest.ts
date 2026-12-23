@@ -306,6 +306,8 @@ describe("OAuth authorization server", () => {
       issuer: getIssuer(),
       token_endpoint: `${getIssuer()}/api/oauth/token`,
       code_challenge_methods_supported: ["S256"],
+      token_endpoint_auth_methods_supported: ["none"],
+      revocation_endpoint_auth_methods_supported: ["none"],
       grant_types_supported: ["authorization_code", "refresh_token"],
       client_id_metadata_document_supported: true,
       authorization_response_iss_parameter_supported: true,
