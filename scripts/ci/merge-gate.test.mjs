@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,8 @@ import { test } from "node:test";
 import { evaluateGate, requiredJobs } from "./merge-gate.mjs";
 import {
   firstGateFailure,
+  gateJobForName,
+  gateNeeds,
   gateHasStarted,
   watch,
 } from "./merge-queue-fail-fast.mjs";
@@ -235,7 +237,7 @@ test("merge-queue fail-fast cancels only for jobs the gate needs", () => {
   });
   const running = [
     job("lint", "in_progress"),
-    job("tests-fips (worker)", "completed", "failure"),
+    job("notify-ci-failure", "completed", "failure"),
     job("merge-queue-fail-fast", "in_progress"),
     job("tests-web (node24, pg15, mode, otel-worker-shadow=true)", "queued"),
     job("all-ci-passed", "queued"),
@@ -247,6 +249,7 @@ test("merge-queue fail-fast cancels only for jobs the gate needs", () => {
     "typecheck and native checks",
     "tests-web (node24, pg15, mode-azure, otel-worker-shadow=false)",
     "test-worker-llm-connections (node24, pg15)",
+    "tests-fips / tests-fips (worker)",
     "llm-connections-filter",
   ]) {
     const failed = job(name, "completed", "failure");
@@ -301,4 +304,25 @@ test("merge-queue fail-fast stops on its own before the job timeout", async () =
     },
   });
   assert.equal(clock, 60 * 60_000);
+});
+
+test("merge-queue fail-fast watches every job all-ci-passed needs", () => {
+  const pipeline = readFileSync(
+    new URL("../../.github/workflows/pipeline.yml", import.meta.url),
+    "utf8",
+  );
+  const needs = pipeline
+    .match(/^  all-ci-passed:\n[\s\S]*?^    needs:\s*\[([^\]]*)\]/m)[1]
+    .split(",")
+    .map((need) => need.trim())
+    .filter(Boolean);
+  assert.deepEqual([...gateNeeds].sort(), needs.sort());
+  for (const need of needs) {
+    const block = pipeline.match(
+      new RegExp(`^  ${need}:\\n([\\s\\S]*?)(?=^  [a-z0-9-]+:$)`, "m"),
+    )[1];
+    const name = block.match(/^    name: (.*)$/m)?.[1] ?? need;
+    const displayName = name.replace(/\$\{\{[^}]*\}\}/g, "x");
+    assert.equal(gateJobForName(displayName), need, displayName);
+  }
 });

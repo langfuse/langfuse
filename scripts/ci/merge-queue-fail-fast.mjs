@@ -4,21 +4,23 @@ import { fileURLToPath } from "node:url";
 import { requiredJobs } from "./merge-gate.mjs";
 
 // Every job `all-ci-passed` needs; a failure of any of them fails the gate.
-const gateNeeds = new Set([
+export const gateNeeds = new Set([
   ...requiredJobs,
   "pre-job",
   "llm-connections-filter",
   "validate-v3-release-tag",
+  "tests-fips",
 ]);
 
-// Jobs whose `name:` in pipeline.yml is not `<job id>` or `<job id> (...)`.
+// Jobs whose `name:` in pipeline.yml is not `<job id>`, `<job id> (...)` or,
+// for reusable workflows, `<job id> / ...`.
 const displayNameAliases = { "typecheck and native checks": "typecheck" };
 
 const failedConclusions = new Set(["failure", "cancelled", "timed_out"]);
 
 export function gateJobForName(name) {
   if (displayNameAliases[name]) return displayNameAliases[name];
-  const id = name.replace(/ \(.*\)$/, "");
+  const id = name.replace(/ \/ .*$/, "").replace(/ \(.*\)$/, "");
   return gateNeeds.has(id) ? id : null;
 }
 
