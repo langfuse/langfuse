@@ -936,8 +936,14 @@ impl GuardrailRejection {
         }
     }
 
-    pub(crate) fn is_policy_block(&self) -> bool {
-        self.reason == BlockReason::Policy
+    /// Whether the client should not resend the request: a policy matched, or the
+    /// guardrail could not process it. That includes a redact scan over its time limit,
+    /// since every resend would run the slow scan again.
+    pub(crate) fn is_final(&self) -> bool {
+        matches!(
+            (self.location, self.reason),
+            (_, BlockReason::Policy) | (GuardrailLocation::Request, BlockReason::Unreadable)
+        )
     }
 
     /// Deterministic 5xx response rejections (buffer cap exceeded or unreadable
