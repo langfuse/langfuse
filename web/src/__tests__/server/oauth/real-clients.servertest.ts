@@ -9,6 +9,7 @@ import {
   openConsent,
   serveDocument,
   useOAuthServer,
+  userApproves,
 } from "@/src/__tests__/server/oauth/harness";
 import { getMcpResource } from "@/src/features/oauth/server/config";
 

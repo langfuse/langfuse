@@ -1,7 +1,6 @@
 /** @vitest-environment node */
-import { createHash, randomUUID } from "node:crypto";
-import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
+import { createServer as createNetServer, type AddressInfo } from "node:net";
 
 import { Role } from "@langfuse/shared";
 import { createOrgMembership } from "@langfuse/shared/memberships";
@@ -12,12 +11,12 @@ import {
   approve,
   authenticateFor,
   authorizationUrl,
+  authorizeStatus,
   browser,
   decide,
   documentClient,
   newMember,
   openConsent,
-  postJson,
   publishDocument,
   redeem,
   signInAs,
@@ -61,77 +60,29 @@ describe("OAuth authorization server", () => {
       clientHost: "client.example",
       redirectTarget: "127.0.0.1",
       scopes: ["prompts:read", "prompts:write"],
-    });
-
-    const { tokens } = await approve(client, consent, {
-      organizationId: orgId,
-      access: "read",
-    });
-    expect(tokens).toMatchObject({ scope: "prompts:read", expires_in: 900 });
-    expect(tokens.access_token).toMatch(/^lf_oat_/);
-    expect(tokens.refresh_token).toMatch(/^lf_ort_/);
-
-    const membership = await prisma.organizationMembership.findUniqueOrThrow({
-      where: { orgId_userId: { orgId, userId: user.id } },
-    });
-    const grant = await prisma.oAuthGrant.findFirstOrThrow({
-      where: { orgMembershipId: membership.id },
-      include: { tokens: true },
-    });
-    expect(grant).toMatchObject({
-      scopes: ["prompts:read"],
-      resources: [getMcpResource()],
-    });
-    // Only hashes are stored, and the tokens appear nowhere in a row.
-    expect(grant.tokens.map((t) => t.id).sort()).toEqual(
-      [tokens.access_token, tokens.refresh_token]
-        .map(hashOAuthCredential)
-        .sort(),
-    );
-    const stored = JSON.stringify(grant);
-    expect(stored).not.toContain(tokens.access_token);
-    expect(stored).not.toContain(tokens.refresh_token);
-
-    const { token } = tokenClient(client);
-    const refresh = (refreshToken: string) =>
-      token({ grant_type: "refresh_token", refresh_token: refreshToken });
-    const refreshed = await (await refresh(tokens.refresh_token)).json();
-    expect(refreshed.refresh_token).toMatch(/^lf_ort_/);
-    expect(refreshed.refresh_token).not.toBe(tokens.refresh_token);
-
-    // A client retrying a refresh whose answer it lost gets tokens once; any
-    // further use of that refresh token is replay, which ends the grant.
-    expect((await refresh(tokens.refresh_token)).status).toBe(200);
-    const replay = await refresh(tokens.refresh_token);
-    expect((await replay.json()).error).toBe("invalid_grant");
-    expect(await prisma.oAuthGrant.count({ where: { id: grant.id } })).toBe(0);
-    expect(
-      await prisma.oAuthToken.count({ where: { grantId: grant.id } }),
-    ).toBe(0);
-
-    // Past the retry window, even a first reuse is replay.
-    const { tokens: later } = await approve(
-      client,
-      await openConsent(client, {
-        scope: "traces:read",
+  describe("MCP tokens", () => {
+    it("issues a token for the MCP scopes the user keeps, sends the code back with state and iss, and stores only hashes", async () => {
+      const { orgId, user } = await newMember();
+      const client = documentClient();
+      const consent = await openConsent(client, {
+        scope:
+          "prompts:read prompts:write llm_connections:write gateway:invoke",
         resource: getMcpResource(),
-      }),
-      { organizationId: orgId, access: "read" },
-    );
-    expect((await refresh(later.refresh_token)).status).toBe(200);
-    const used = await prisma.oAuthToken.update({
-      where: { id: hashOAuthCredential(later.refresh_token) },
-      data: {
-        consumedAt: new Date(Date.now() - REFRESH_RETRY_GRACE_MS - 1000),
-      },
-    });
-    const lateReplay = await refresh(later.refresh_token);
-    expect((await lateReplay.json()).error).toBe("invalid_grant");
-    expect(await prisma.oAuthGrant.count({ where: { id: used.grantId } })).toBe(
-      0,
-    );
-  });
       });
+      let response = await go(url);
+      let location = response.headers.get("location")!;
+      while (location.includes("/api/oauth/")) {
+        response = await go(location);
+        location = response.headers.get("location")!;
+      }
+      return new URL(location).searchParams.get("error");
+    };
+    // Nothing the client may have for MCP is asked for: back to it, not to a consent page.
+    expect(await errorBackAtClient("gateway:invoke")).toBe("invalid_scope");
+    // OpenID Connect is off, so a request that also asks for openid could never complete.
+    expect(await errorBackAtClient("openid traces:read")).toBe("invalid_scope");
+    const grantsOfUser = () =>
+      prisma.oAuthGrant.count({
       // A client known by its document may have the MCP scopes only, and the
       // gateway scope is not for MCP.
       expect(consent.view).toEqual({
@@ -161,6 +112,13 @@ describe("OAuth authorization server", () => {
         where: { organizationMembership: { userId: user.id } },
         include: { tokens: true },
       });
+    expect(await grantsOfUser()).toBe(0);
+
+    // A consent is answered once, and the client gets back to this server
+    // whatever host the request claimed to be for.
+    const once = await openConsent(client, {
+      scope: "traces:read",
+      headers: { "x-forwarded-host": "attacker.example" },
       expect(grant).toMatchObject({
         scopes: ["prompts:read"],
         resources: [getMcpResource()],
@@ -174,92 +132,50 @@ describe("OAuth authorization server", () => {
       expect(stored).not.toContain(tokens.access_token);
       expect(stored).not.toContain(tokens.refresh_token);
     });
+    const answer = () =>
+      decide(once, {
   });
 
-  it("sends signed-out users to sign in, refuses organizations the user is not in, reports a denial and refuses to ask for nothing", async () => {
-    const { orgId, user } = await newMember();
-    const client = documentClient();
-    const { go, uid } = await openConsent(client, { scope: "traces:read" });
 
-    signInAs(null);
-    const signedOut = await fetch(toServer(`/api/oauth/interaction/${uid}`), {
-      redirect: "manual",
     });
-    signInAs(user.id);
-    expect(signedOut.headers.get("location")).toBe(
-      `/auth/sign-in?targetPath=${encodeURIComponent(`/api/oauth/interaction/${uid}`)}`,
-    );
 
-    const other = await createOrgProjectAndApiKey();
-    expect(
-      (
-        await go(
-          `/api/oauth/interaction/${uid}/decision`,
-          postJson({
-            approve: true,
-            organizationId: other.orgId,
-            scopes: ["traces:read"],
-          }),
-        )
-      ).status,
-    ).toBe(403);
 
-    const { redirectTo } = await (
-      await go(
-        `/api/oauth/interaction/${uid}/decision`,
-        postJson({ approve: false }),
-      )
-    ).json();
-    const denied = new URL((await go(redirectTo)).headers.get("location")!);
-    expect(denied.searchParams.get("error")).toBe("access_denied");
-    expect(denied.searchParams.get("state")).toBe("state-1");
 
-    /** errorBackAtClient authorizes for MCP and follows the redirects back to the client, returning the error it gets. */
-    const errorBackAtClient = async (scope: string) => {
-      const go = browser();
-      let response = await go(
-        `/api/oauth/authorize?${new URLSearchParams({
-          client_id: client.clientId,
-          redirect_uri: client.redirectUri,
-          response_type: "code",
           scope,
           resource: getMcpResource(),
-          state: "state-1",
-          code_challenge: createHash("sha256").update("v").digest("base64url"),
-          code_challenge_method: "S256",
-        })}`,
-      );
-      let location = response.headers.get("location")!;
-      while (location.includes("/api/oauth/")) {
-        response = await go(location);
-        location = response.headers.get("location")!;
-      }
-      return new URL(location).searchParams.get("error");
-    };
-    // Nothing the client may have for MCP is asked for: back to it, not to a consent page.
-    expect(await errorBackAtClient("gateway:invoke")).toBe("invalid_scope");
-    // OpenID Connect is off, so a request that also asks for openid could never complete.
-    expect(await errorBackAtClient("openid traces:read")).toBe("invalid_scope");
-    const grantsOfUser = () =>
-      prisma.oAuthGrant.count({
-        where: { organizationMembership: { userId: user.id } },
-      });
-    expect(await grantsOfUser()).toBe(0);
 
-    // A consent is answered once, and the client gets back to this server
-    // whatever host the request claimed to be for.
-    const once = await openConsent(client, {
-      scope: "traces:read",
-      headers: { "x-forwarded-host": "attacker.example" },
     });
-    const answer = () =>
-      once.go(
-        `/api/oauth/interaction/${once.uid}/decision`,
-        postJson({
           approve: true,
           organizationId: orgId,
           scopes: ["traces:read"],
         });
+
+      expect((await answer()).status).toBe(200);
+      expect((await answer()).status).toBe(403);
+      expect(
+
+    it("treats a consent as expired when the browser's interaction cookie is for another sign-in request", async () => {
+      const { orgId } = await newMember();
+      const older = await openConsent(documentClient(), TRACES);
+      const newer = await openConsent(documentClient(), TRACES);
+      // The older request's page, sent with the newer request's cookie.
+      const stale = { ...older, go: newer.go };
+
+      const details = await stale.go(
+        `/api/oauth/interaction/${stale.uid}/details`,
+      );
+        approve: true,
+        organizationId: orgId,
+        scopes: ["traces:read"],
+      });
+    const first = await answer();
+    expect(first.status).toBe(200);
+    expect((await first.json()).redirectTo).toMatch(
+      new RegExp(`^${getIssuer()}/`),
+    );
+    expect((await answer()).status).toBe(403);
+    expect(await grantsOfUser()).toBe(1);
+  });
 
   it("revokes the tokens issued from an authorization code that comes back", async () => {
     const { orgId } = await newMember();
@@ -267,50 +183,13 @@ describe("OAuth authorization server", () => {
     const consent = await openConsent(client, {
       scope: "traces:read",
       resource: getMcpResource(),
+      expect(details.status).toBe(410);
+      expect(answer.status).toBe(410);
+      expect(await grantsIn(orgId)).toBe(0);
     });
-    const { tokens, exchange } = await approve(client, consent, {
-      organizationId: orgId,
-      access: "read",
-    });
-    expect((await (await exchange()).json()).error).toBe("invalid_grant");
-    expect(
-      await authenticateFor(tokens.access_token, getMcpResource()),
-    ).toMatchObject({ success: false });
-  });
 
-  it("lists the user's own connections, one per application and organization with what they may do, and lets only them disconnect one", async () => {
-    const { orgId, projectId, user } = await newMember();
-    const client = documentClient();
-    const signIn = async (scope: string) =>
-      (
-        await approve(
-          client,
-          await openConsent(client, { scope, resource: getMcpResource() }),
-          { organizationId: orgId, access: "write" },
-        )
-      ).tokens;
-    // Signing in again, say from another machine, adds a sign-in, not a row.
-    const tokens = [
-      await signIn("traces:read"),
-      await signIn("prompts:read prompts:write"),
-    ];
-
-    const callerFor = async (role: Role, userId?: string) => {
-      const id =
-        userId ??
-        (
-          await prisma.user.create({
-            data: { email: `oauth-${randomUUID()}@example.com` },
-          })
-        ).id;
-      if (!userId) {
-        await createOrgMembership(prisma, { orgId, userId: id, role });
-      }
-      const session = createSession({
-        user: { id },
-        organizations: [{ id: orgId, role, projects: [{ id: projectId }] }],
-      expect((await answer()).status).toBe(200);
-      expect((await answer()).status).toBe(403);
+    await owner.oauthConnections.revoke(target);
+    for (const { access_token } of tokens) {
       expect(
         await authenticateFor(access_token, getMcpResource()),
       ).toMatchObject({ success: false });
@@ -321,25 +200,18 @@ describe("OAuth authorization server", () => {
   describe("clients identified by a metadata document URL", () => {
     /** authorizeError starts an authorization for a client and returns the error page, as invalid clients are not redirected. */
     async function authorizeError(clientId: string, redirectUri: string) {
-      const response = await fetch(
-        toServer(
-          `/api/oauth/authorize?${new URLSearchParams({
-            client_id: clientId,
-            redirect_uri: redirectUri,
-            response_type: "code",
-            scope: "prompts:read",
-            resource: getMcpResource(),
-            code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-            code_challenge_method: "S256",
-          })}`,
-        ),
-        { redirect: "manual" },
-    it("treats a consent as expired when the browser's interaction cookie is for another sign-in request", async () => {
+      const { status, location, body } = await authorizeStatus(
+        clientId,
+        redirectUri,
+    it("refuses the consent once another Langfuse user is signed in", async () => {
       const { orgId } = await newMember();
       const clientId = publishDocument({
         // A right-to-left override would make the name read differently.
         client_name: "Example\u202e CIMD client",
         langfuse_allowed_scopes: ["llm_connections:write"],
+      const consent = await openConsent(documentClient(), TRACES);
+      const other = await prisma.user.create({
+        data: { email: `oauth-${randomUUID()}@example.com` },
       });
       const client = {
         clientId,
@@ -357,10 +229,7 @@ describe("OAuth authorization server", () => {
         scopes: ["prompts:read", "prompts:write"],
       });
       const { tokens } = await approve(client, consent, {
-      const older = await openConsent(documentClient(), TRACES);
-      const newer = await openConsent(documentClient(), TRACES);
-      // The older request's page, sent with the newer request's cookie.
-      const stale = { ...older, go: newer.go };
+      signInAs(other.id);
 
     it("refuses documents with callbacks that are neither https nor loopback", async () => {
       for (const redirectUri of [
@@ -369,8 +238,8 @@ describe("OAuth authorization server", () => {
       ]) {
         const clientId = publishDocument({ redirect_uris: [redirectUri] });
         expect((await authorizeError(clientId, redirectUri)).status).toBe(400);
-      const details = await stale.go(
-        `/api/oauth/interaction/${stale.uid}/details`,
+      const details = await consent.go(
+        `/api/oauth/interaction/${consent.uid}/details`,
       );
       const { port } = listener.address() as AddressInfo;
       for (const host of ["127.0.0.1", "localhost"]) {
@@ -382,17 +251,11 @@ describe("OAuth authorization server", () => {
       }
       await new Promise((resolve) => listener.close(resolve));
       expect(connections).toBe(0);
-        organizationId: orgId,
-      });
     });
 
     it("refuses documents whose client_id is another URL or that carry a secret", async () => {
       const mismatched = publishDocument({
         client_id: "https://client.example/other/client.json",
-      const { orgId } = await newMember();
-      const consent = await openConsent(documentClient(), TRACES);
-      const other = await prisma.user.create({
-        data: { email: `oauth-${randomUUID()}@example.com` },
       });
       expect(
         (await authorizeError(mismatched, "http://127.0.0.1/callback")).body,
@@ -401,10 +264,6 @@ describe("OAuth authorization server", () => {
       expect(
         (await authorizeError(withSecret, "http://127.0.0.1/callback")).body,
       ).toContain("must not contain client_secret");
-      );
-    });
-
-      });
     });
   });
 });

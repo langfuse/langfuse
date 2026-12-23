@@ -4,12 +4,9 @@ import * as openid from "openid-client";
 
 import { REAL_CLIENT_DOCUMENTS } from "@/src/__tests__/server/oauth/clientDocuments";
 import {
-  approveConsent,
   authenticateFor,
   authorizationUrl,
-  browser,
   documentClient,
-  followToConsent,
   gatewayClient,
   issuerFetch,
   newMember,
@@ -18,6 +15,7 @@ import {
   toServer,
   tokenClient,
   useOAuthServer,
+  userApproves,
 } from "@/src/__tests__/server/oauth/harness";
 import { GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
 import {
@@ -48,13 +46,6 @@ const libraryOptions = {
   [oauth.customFetch]: libraryFetch,
   [oauth.allowInsecureRequests]: true,
 };
-
-/** userApproves plays the signed-in user from an authorize URL to the callback the client receives. */
-async function userApproves(url: URL, organizationId: string): Promise<URL> {
-  const go = browser();
-  const consent = await followToConsent(go, url);
-  return approveConsent({ go, ...consent }, { organizationId, access: "read" });
-}
 
 describe("protocol conformance with openid-client and oauth4webapi", () => {
   it("describes itself as RFC 8414 and RFC 9728 require: one issuer, PKCE S256, public clients, no registration and no OpenID Connect", async () => {
@@ -146,7 +137,10 @@ describe("protocol conformance with openid-client and oauth4webapi", () => {
       code_challenge_method: "S256",
       state,
     });
-    const callback = await userApproves(url, orgId);
+    const callback = await userApproves(url, {
+      organizationId: orgId,
+      access: "read",
+    });
 
     const tokens = await openid.authorizationCodeGrant(config, callback, {
       pkceCodeVerifier: verifier,
@@ -203,7 +197,10 @@ describe("protocol conformance with openid-client and oauth4webapi", () => {
       code_challenge_method: "S256",
       state,
     }).toString();
-    const callback = await userApproves(url, orgId);
+    const callback = await userApproves(url, {
+      organizationId: orgId,
+      access: "read",
+    });
 
     const params = oauth.validateAuthResponse(server, client, callback, state);
     const tokens = await oauth.processAuthorizationCodeResponse(
@@ -316,7 +313,11 @@ describe("protocol conformance with openid-client and oauth4webapi", () => {
       scope: "traces:read",
       resource: getMcpResource(),
     });
-    const code = (await userApproves(url, orgId)).searchParams.get("code")!;
+    const callback = await userApproves(url, {
+      organizationId: orgId,
+      access: "read",
+    });
+    const code = callback.searchParams.get("code")!;
     const { token } = tokenClient(client);
     const exchange = (changes: Record<string, string>) =>
       token({

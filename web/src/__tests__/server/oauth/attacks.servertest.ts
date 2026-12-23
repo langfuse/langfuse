@@ -9,6 +9,7 @@ import {
   approve,
   authenticateFor,
   authorizationUrl,
+  authorizeStatus,
   decide,
   documentClient,
   gatewayClient,
@@ -17,8 +18,10 @@ import {
   postJson,
   redeem,
   serveDocument,
+  signIn,
   toServer,
   tokenClient,
+  tokenRow,
   useOAuthServer,
 } from "@/src/__tests__/server/oauth/harness";
 import { REAL_CLIENT_DOCUMENTS } from "@/src/__tests__/server/oauth/clientDocuments";
@@ -39,10 +42,6 @@ useOAuthServer();
  * try it, with the control named in the test.
  */
 
-const tokenRow = (token: string) =>
-  prisma.oAuthToken.findUniqueOrThrow({
-    where: { id: hashOAuthCredential(token) },
-  });
 const TRACES = { scope: "traces:read", resource: getMcpResource() };
 
 describe("attacks on the authorization server", () => {
@@ -50,12 +49,9 @@ describe("attacks on the authorization server", () => {
     it("answers a refresh whose grant ends mid-rotation with invalid_grant, not a server error", async () => {
       const { orgId } = await newMember();
       const client = documentClient();
-      const { tokens } = await approve(
+      const tokens = await signIn(
         client,
-        await openConsent(client, {
-          scope: "traces:read",
-          resource: getMcpResource(),
-        }),
+        { scope: "traces:read", resource: getMcpResource() },
         { organizationId: orgId, access: "read" },
       );
       const { grantId } = await tokenRow(tokens.refresh_token);
