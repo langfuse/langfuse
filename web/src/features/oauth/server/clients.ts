@@ -36,21 +36,13 @@ const BUILT_IN_CLIENTS: readonly BuiltInClient[] = [
  * connector callback forward it to a target picked by `state` (ChatGPT's to
  * chatgpt://, codex://, cursor:// or vscode://); Cursor's, Grok's and
  * Postman's pass it to their desktop apps; Google Antigravity's asks the user
- * to paste it into one.
+ * to paste it into one. A callback whose page cannot be inspected, such as
+ * Perplexity's behind a bot challenge, is not listed either.
  */
 const TRUSTED_CALLBACKS: ReadonlyMap<string, readonly string[]> = new Map([
   [
     "https://claude.ai/oauth/mcp-oauth-client-metadata",
     ["https://claude.ai/api/mcp/auth_callback"],
-  ],
-  [
-    "https://www.perplexity.ai/.well-known/mcp-client.json",
-    [
-      "https://www.perplexity.ai/rest/connections/oauth_callback",
-      "https://www.perplexity.com/rest/connections/oauth_callback",
-      "https://enterprise.perplexity.ai/rest/connections/oauth_callback",
-      "https://enterprise.perplexity.com/rest/connections/oauth_callback",
-    ],
   ],
   [
     "https://www.notion.so/oauth/mcp-client-metadata.json",
