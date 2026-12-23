@@ -106,6 +106,13 @@ export const InAppAgentTaskPollQueueEventSchema = z.object({
   pollIntervalMs: z.number().int().positive(),
   expiresAt: z.string(),
   attempt: z.number().int().nonnegative(),
+  /** The outcome of an ended task, kept while its conversation is busy. */
+  outcome: z
+    .object({
+      status: z.enum(["completed", "failed", "cancelled", "expired"]),
+      body: z.string(),
+    })
+    .optional(),
 });
 export const CloudSpendAlertJobSchema = z.object({
   orgId: z.string(),

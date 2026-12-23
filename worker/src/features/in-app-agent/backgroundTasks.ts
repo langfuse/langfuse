@@ -11,6 +11,7 @@ import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   AgUiContextSchema,
   buildInAppAgentTaskNotification,
+  IN_APP_AGENT_TASK_NOTIFICATION_MAX_BODY_CHARS,
   type AgUiContext,
   type InAppAgentTerminalTaskStatus,
 } from "@langfuse/shared/in-app-agent";
@@ -94,11 +95,31 @@ export async function pollInAppAgentTask(
   },
 ): Promise<void> {
   try {
+    // Nothing is read or reported once the conversation is gone or its user
+    // may no longer use the project; the poll chain ends here.
+    if (!(await conversationExists(poll))) {
+      logger.info("Stopped polling in-app agent task: conversation is gone", {
+        projectId: poll.projectId,
+        taskId: poll.taskId,
+      });
+      return;
+    }
+    // Keys are minted for the user who started the task, so their access is
+    // checked again on every poll, as a run checks it on every start.
+    const orgId = await userCanStillUseProject(poll);
+    if (!orgId) {
+      logger.info("Stopped polling in-app agent task: access is gone", {
+        projectId: poll.projectId,
+        taskId: poll.taskId,
+      });
+      return;
+    }
+
     const outcome =
-      new Date(poll.expiresAt).getTime() <= Date.now()
+      poll.outcome ??
+      (new Date(poll.expiresAt).getTime() <= Date.now()
         ? EXPIRED_OUTCOME
-        : await readTask(poll, deps.mcpUrl);
-    if (!outcome) return;
+        : await readTask(poll, orgId, deps.mcpUrl));
     if (outcome.status === "working") {
       await enqueueNext(poll, poll.pollIntervalMs);
       return;
@@ -114,22 +135,12 @@ export async function pollInAppAgentTask(
   }
 }
 
-/** The task's state, or null when its user may no longer use the project. */
+/** The task's state, read with a key for the user who started it. */
 async function readTask(
   poll: TaskPoll,
+  orgId: string,
   mcpUrl: () => string,
-): Promise<TaskOutcome | null> {
-  // Keys are minted for the user who started the task, so their access is
-  // checked again on every poll, as a run checks it on every start.
-  const orgId = await userCanStillUseProject(poll);
-  if (!orgId) {
-    logger.info("Stopped polling in-app agent task: access is gone", {
-      projectId: poll.projectId,
-      taskId: poll.taskId,
-    });
-    return null;
-  }
-
+): Promise<TaskOutcome> {
   const key = await prisma.$transaction((tx) =>
     createTemporaryMcpKey(tx, {
       orgId,
@@ -219,7 +230,21 @@ async function deliverOutcome(
   );
 
   if (delivery.status === "busy") {
-    await enqueueNext(poll, MIN_TASK_POLL_INTERVAL_MS);
+    // The outcome travels with the next poll, so it is reported as read
+    // even if the task expires or the server forgets it meanwhile.
+    await enqueueNext(
+      {
+        ...poll,
+        outcome: {
+          status: outcome.status,
+          body: outcome.body.slice(
+            0,
+            IN_APP_AGENT_TASK_NOTIFICATION_MAX_BODY_CHARS + 1,
+          ),
+        },
+      },
+      MIN_TASK_POLL_INTERVAL_MS,
+    );
     return;
   }
   logger.info("In-app agent task ended", {
@@ -258,6 +283,18 @@ async function enqueuePoll(poll: TaskPoll, delayMs: number) {
 /** Backs off after failures, longer than the poll interval and capped. */
 function retryDelay(poll: TaskPoll) {
   return Math.min(poll.pollIntervalMs * 6, MAX_RETRY_DELAY_MS);
+}
+
+async function conversationExists(poll: TaskPoll): Promise<boolean> {
+  const conversation = await prisma.inAppAgentConversation.findFirst({
+    where: {
+      id: poll.conversationId,
+      projectId: poll.projectId,
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+  return conversation !== null;
 }
 
 /**
