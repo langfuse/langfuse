@@ -154,3 +154,15 @@ A predicate the caller wrote that already scopes the table, in WHERE or in that 
 **Consequences:** A right join over plain tenanted tables compiles without caller scoping and keeps its null-extended rows. A full join over a plain tenanted table is written with that table as a subquery that lists the columns it reads, e.g. `selectFrom(db.selectFrom("scores as s").$call(dedup(["scores"], "final")).select(["s.trace_id", "s.value"]).as("s"))`: `selectAll` leaves out MATERIALIZED and ALIAS columns and cannot expand the logical `events` relation. `filteringClause` builds on `canNullExtend`, the rule the dedup seek uses, so the two passes agree on which items a join null-extends; the seek does not take the later join's ON conjuncts.
 
 **Enforced in:** `relations.ts:filteringClause`, `relations.ts:canNullExtend`, `tenancy.ts:placeScopes`, `tenancy.ts:rejectUnscopable`; `tenancy.golden.test.ts` ("tenancy pass alone: join shapes", "rejects …" under it, "keep the null-extended rows of …"), `nodes.test.ts` ("scopes a RIGHT join's table in WHERE when the caller scoped it only in ON"), `dedup.golden.test.ts` ("a FROM item under a RIGHT JOIN").
+
+## DR-013 · The condition compiler accepts subqueries in its WHERE; the passes scope them
+
+Decided: 2026-12-16
+
+**Context:** `compileClickhouseCondition` rejected every subquery in the condition, so a trace-level filter (`e.trace_id IN (SELECT trace_id FROM events WHERE public)`) could not go into the events predicate. The alternatives were raw SQL that each host splices in, with a hand-written `project_id`, or a second compile spliced as text with its own param namespace (the shape DR-001 and DR-006 exist to prevent). The condition compiler already runs every pass (DR-002), and the passes already scope, route and dedup IN and scalar subqueries in full compiles.
+
+**Decision:** `compileClickhouseCondition` compiles a subquery in its WHERE. The tenancy pass scopes it, routing picks its events table, and its binds share the condition's placeholder prefix. The compile sees only the condition's own FROM, so a subquery reading a host CTE (`scores_agg`) throws `UnscopedRelationError` as an unknown table. The render helpers (`renderClickhouseExpression`, `renderClickhouseSelections`) run no pass and keep rejecting subqueries (DR-002).
+
+**Consequences:** An events predicate lowering may carry a subquery (the `traceMembership` kind in `events-predicate-fields.ts`), and its cost hides behind a field id: such a field states its bounds where it is lowered. `requiresEventsFull` reports the top-level FROM only; a subquery's table is in its own SQL text.
+
+**Enforced in:** `compile.ts:compileClickhouseCondition`, `tenancy.ts:assertRelationFree` (render helpers only); `extensions.test.ts` ("scopes a subquery in the condition to the project", "rejects a subquery in the condition that reads a host CTE"), `events-predicate.golden.test.ts` ("trace-level conditions").
