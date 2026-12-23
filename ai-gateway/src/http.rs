@@ -732,7 +732,17 @@ struct AnthropicErrorDetail<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
     message: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    details: Option<AnthropicErrorDetails>,
 }
+#[derive(Serialize)]
+struct AnthropicErrorDetails {
+    error_code: &'static str,
+}
+
+/// Tells Claude Code that a policy block is final. It resends a 400 it does not recognize
+/// in several variants, also on older models. Anthropic does not document this value.
+const ANTHROPIC_POLICY_BLOCK_ERROR_CODE: &str = "dlp_request_denied";
 
 impl InferenceHttpError {
     fn category(&self) -> (&'static str, &'static str) {
@@ -912,6 +922,14 @@ impl InferenceHttpError {
         }
     }
 
+    fn is_guardrail_policy_block(&self) -> bool {
+        matches!(
+            self,
+            Self::Resolution(ResolutionError::GuardrailBlocked(rejection))
+                if rejection.is_policy_block()
+        )
+    }
+
     fn into_native_response(
         self,
         api_format: ApiFormat,
@@ -961,6 +979,11 @@ impl InferenceHttpError {
                     error: AnthropicErrorDetail {
                         kind: anthropic_error_type(status),
                         message,
+                        details: self.is_guardrail_policy_block().then_some(
+                            AnthropicErrorDetails {
+                                error_code: ANTHROPIC_POLICY_BLOCK_ERROR_CODE,
+                            },
+                        ),
                     },
                     request_id,
                 }),

@@ -936,6 +936,10 @@ impl GuardrailRejection {
         }
     }
 
+    pub(crate) fn is_policy_block(&self) -> bool {
+        self.reason == BlockReason::Policy
+    }
+
     /// Deterministic 5xx response rejections (buffer cap exceeded or unreadable
     /// response) should not be auto-retried by OpenAI/Anthropic SDKs because a
     /// retry pays for another full generation with the same outcome.
