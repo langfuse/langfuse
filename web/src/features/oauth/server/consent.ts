@@ -81,14 +81,6 @@ function clientTrust(clientId: string, redirectUri: string): ClientTrust {
   return "unverified";
 }
 
-/** clientDisplayName is a client's name as it can be shown: without control or formatting characters, which can make it read as another name, and bounded. */
-function clientDisplayName(name: string): string {
-  return name
-    .replace(/[\p{Cc}\p{Cf}]/gu, "")
-    .trim()
-    .slice(0, 120);
-}
-
 type Http = { req: IncomingMessage; res: ServerResponse };
 
 export type ConsentRequest = {
@@ -193,7 +185,7 @@ export async function readConsentRequest(
   const redirectUri = String(interaction.params.redirect_uri);
   const redirectUrl = new URL(redirectUri);
   return {
-    clientName: clientDisplayName(client?.clientName ?? clientId),
+    clientName: client?.clientName ?? clientId,
     trust: clientTrust(clientId, redirectUri),
     local: redirectUrl.protocol !== "https:",
     clientHost: client?.clientIdMetadataDocument
@@ -284,7 +276,7 @@ async function grantingMembership(
 
 /** clientRowId returns the oauth_clients row a grant points to, recording the client the first time a user approves it. */
 async function clientRowId(client: Client): Promise<string> {
-  const name = clientDisplayName(client.clientName ?? client.clientId);
+  const name = client.clientName ?? client.clientId;
   const row = await prisma.oAuthClient.upsert({
     where: { clientId: client.clientId },
     create: {

@@ -34,9 +34,9 @@ const invalidToken = () =>
  */
 export async function authenticateOAuthAccessToken(
   token: string,
-  resource: string | undefined,
+  resource: string,
 ): Promise<ApiKeyAuthResults> {
-  if (!isOAuthServerEnabled() || resource === undefined) {
+  if (!isOAuthServerEnabled()) {
     return invalidToken();
   }
   try {

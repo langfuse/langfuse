@@ -260,7 +260,7 @@ describe("the MCP TypeScript SDK as an MCP client", () => {
 
     // The access token stops working; the SDK refreshes on the 401.
     const { refresh_token } = auth.tokens()!;
-    auth.saveTokens({ ...auth.tokens()!, access_token: "lf_oat_expired" });
+    auth.saveTokens({ ...auth.tokens()!, access_token: "expired-token" });
     auth.authorizationUrl = undefined;
     const { client } = await connect(auth);
     await client.listTools();

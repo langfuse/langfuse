@@ -42,7 +42,11 @@ export class Authenticator {
       return unauthorizedError(invalidCredentials);
     }
     // Uncached, so revoking a grant or changing the user's role applies on the next request.
-    if (credential.kind === "bearer" && isOAuthAccessToken(credential.token)) {
+    if (
+      params.oauthResource &&
+      credential.kind === "bearer" &&
+      isOAuthAccessToken(credential.token)
+    ) {
       return authenticateOAuthAccessToken(
         credential.token,
         params.oauthResource,

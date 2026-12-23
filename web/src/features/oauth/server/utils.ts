@@ -1,12 +1,9 @@
+import { publicKeyPrefix, secretKeyPrefix } from "@langfuse/shared";
 import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { env } from "@/src/env.mjs";
 import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import { getProductBaseUrl } from "@/src/utils/base-url";
-
-// The prefixes let APIs tell OAuth tokens from API keys without a lookup.
-export const ACCESS_TOKEN_PREFIX = "lf_oat_";
-export const REFRESH_TOKEN_PREFIX = "lf_ort_";
 
 export const OAUTH_MOUNT_PATH = "/api/oauth";
 
@@ -26,8 +23,11 @@ export function hashOAuthCredential(value: string): string {
   return createShaHash(value, env.SALT);
 }
 
+/** isOAuthAccessToken tells an OAuth access token from an API key, which always starts with a Langfuse key prefix. */
 export function isOAuthAccessToken(token: string): boolean {
-  return token.startsWith(ACCESS_TOKEN_PREFIX);
+  return (
+    !token.startsWith(publicKeyPrefix) && !token.startsWith(secretKeyPrefix)
+  );
 }
 
 /** presentsOAuthAccessToken tells whether an Authorization header carries an OAuth access token, so errors can answer in OAuth terms. */

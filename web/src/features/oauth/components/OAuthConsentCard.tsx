@@ -358,7 +358,7 @@ export function OAuthConsentCard({
     });
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 wrap-anywhere">
       <div className="flex flex-col items-center gap-1.5 text-center">
         <div className="mb-1 flex items-center gap-2" aria-hidden>
           <div className="bg-card flex size-11 items-center justify-center rounded-xl border shadow-sm">
