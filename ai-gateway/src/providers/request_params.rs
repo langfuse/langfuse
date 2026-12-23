@@ -1,6 +1,6 @@
 //! Per-target top-level request body parameter shaping (`override_params` -> `drop_params`).
 //!
-//! Only called when a target needs parameter edits; targets without edits stay
+//! Only called when a target configures parameter edits; targets without edits stay
 //! on the zero-copy `[prefix, model, suffix]` forwarding path. When edits apply,
 //! top-level JSON members are deserialized as borrowed `&RawValue` slices into the
 //! original `Bytes` buffer and emitted as zero-copy `Bytes::slice` chunks so untouched
@@ -15,7 +15,6 @@ use serde::{
 };
 use serde_json::{Map, Value, value::RawValue};
 
-use super::forward::MAX_CLIENT_METADATA_BYTES;
 use crate::{resolution::TargetRequestConfig, transport::ProviderError};
 
 const RESERVED_PARAM_KEYS: &[&str] = &[
@@ -32,7 +31,6 @@ const ZERO_COPY_SLICE_THRESHOLD: usize = 1024;
 
 /// Owned parameter-only slice of [`TargetRequestConfig`] passed to `CpuWork` so
 /// secret headers and unrelated target settings are never cloned onto the pool.
-#[derive(Default)]
 pub(super) struct ParamEdits {
     override_params: Option<Map<String, Value>>,
     drop_params: Vec<String>,
@@ -43,47 +41,6 @@ impl ParamEdits {
         Self {
             override_params: config.override_params.clone(),
             drop_params: config.drop_params.clone(),
-        }
-    }
-
-    pub(super) fn is_empty(&self) -> bool {
-        self.override_params.as_ref().is_none_or(Map::is_empty) && self.drop_params.is_empty()
-    }
-
-    /// Claude Code sends a JSON object as the `metadata.user_id` string. Anthropic
-    /// accepts it, but Bedrock's Anthropic Messages endpoint rejects the whole
-    /// request with a 400, so Claude Code cannot work there unless it is removed.
-    pub(super) fn drop_json_user_id(&mut self, body: &[u8]) {
-        #[derive(Deserialize)]
-        struct MetadataOnly<'a> {
-            #[serde(borrow)]
-            metadata: Option<&'a RawValue>,
-        }
-        let Some(mut metadata) = serde_json::from_slice::<MetadataOnly<'_>>(body)
-            .ok()
-            .and_then(|body| body.metadata)
-            .filter(|raw| raw.get().len() <= MAX_CLIENT_METADATA_BYTES)
-            .and_then(|raw| serde_json::from_str::<Map<String, Value>>(raw.get()).ok())
-        else {
-            return;
-        };
-        let is_json_object = metadata
-            .get("user_id")
-            .and_then(Value::as_str)
-            .is_some_and(|id| serde_json::from_str::<Map<String, Value>>(id).is_ok());
-        if !is_json_object {
-            return;
-        }
-        metadata.remove("user_id");
-        let overrides = self.override_params.get_or_insert_default();
-        // A configured `metadata` override already replaces the caller's value.
-        if overrides.contains_key("metadata") {
-            return;
-        }
-        if metadata.is_empty() {
-            self.drop_params.push("metadata".to_owned());
-        } else {
-            overrides.insert("metadata".to_owned(), Value::Object(metadata));
         }
     }
 }

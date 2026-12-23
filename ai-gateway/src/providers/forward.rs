@@ -42,8 +42,8 @@ use crate::{
 };
 
 /// Same per-member parse budget `capture` uses so adversarial JSON in
-/// caller metadata cannot allocate unbounded `Value` trees outside admission.
-pub(super) const MAX_CLIENT_METADATA_BYTES: usize = 64 * 1024;
+/// `client_metadata` cannot allocate unbounded `Value` trees outside admission.
+const MAX_CLIENT_METADATA_BYTES: usize = 64 * 1024;
 /// Base backoff for the first same-target retry (`250ms`, `500ms`, `1000ms`).
 const RETRY_BASE_DELAY_MS: u64 = 250;
 /// Short cap for both exponential backoff and `Retry-After` waits so retries do
@@ -385,7 +385,7 @@ impl ForwardAttempts {
     }
 
     /// Computes zero-copy chunked parameter edits once per candidate on the CPU
-    /// pool when the target needs parameter edits, so large bodies stay off
+    /// pool when `request_config` has parameter edits, so large bodies stay off
     /// async workers, untouched members (`messages`, `input`) stay zero-copy
     /// (~1x memory), and same-target retries reuse the result.
     async fn prepare_edited_body(
@@ -397,34 +397,32 @@ impl ForwardAttempts {
         if !self.route.supports_param_edits() {
             return Ok(None);
         }
-        let mut edits = request_config
-            .map(request_params::ParamEdits::from_config)
-            .unwrap_or_default();
-        let is_bedrock_messages = matches!(self.route, Route::AnthropicMessages)
-            && connection.provider() == Provider::Bedrock;
-        if edits.is_empty() && !is_bedrock_messages {
+        let mut config = request_config.cloned().unwrap_or_default();
+        // Claude Code sends JSON in `metadata.user_id`, which Bedrock's Anthropic
+        // Messages endpoint rejects with a 400.
+        if matches!(self.route, Route::AnthropicMessages)
+            && connection.provider() == Provider::Bedrock
+        {
+            config.drop_params.push("metadata".to_owned());
+        }
+        if !config.has_param_edits() {
             return Ok(None);
         }
         let base_body = self.body.base.clone();
         let body_len = base_body.len();
         let provider_model = connection.provider_model().to_owned();
-        self.cpu
+        let edits = request_params::ParamEdits::from_config(&config);
+        let edited = self
+            .cpu
             .run(
                 CpuJob::ParseRequest,
                 CpuClass::for_context(context),
                 body_len,
-                move || {
-                    if is_bedrock_messages {
-                        edits.drop_json_user_id(&base_body);
-                    }
-                    if edits.is_empty() {
-                        return Ok(None);
-                    }
-                    request_params::apply_param_edits(&base_body, &provider_model, &edits).map(Some)
-                },
+                move || request_params::apply_param_edits(&base_body, &provider_model, &edits),
             )
             .await
-            .ok_or(ProviderError::Configuration)?
+            .ok_or(ProviderError::Configuration)??;
+        Ok(Some(edited))
     }
 
     fn build_request(
