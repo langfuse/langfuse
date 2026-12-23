@@ -109,6 +109,8 @@ describe("PostHog session replay privacy", () => {
     vi.unstubAllEnvs();
     initMock.mockReset();
     sessionState.value = { status: "unauthenticated", data: null };
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("blocks observed search values outside the masked input", async () => {
@@ -363,17 +365,18 @@ describe("PostHog session replay privacy", () => {
         },
       },
     };
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          clientName: sentinel("client"),
-          trust: "unverified",
-          local: false,
-          clientHost: `${sentinel("host")}.example`,
-          redirectTarget: `${sentinel("redirect")}.example`,
-          scopes: ["prompts:read"],
-        }),
-      ),
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            clientName: sentinel("client"),
+            trust: "unverified",
+            local: false,
+            clientHost: `${sentinel("host")}.example`,
+            redirectTarget: `${sentinel("redirect")}.example`,
+            scopes: ["prompts:read"],
+          }),
+        ),
     );
     cleanup();
     render(
@@ -390,6 +393,10 @@ describe("PostHog session replay privacy", () => {
     fireEvent.click(await screen.findByText(sentinel("org-a")));
     fireEvent.click(picker);
     await screen.findByText(sentinel("org-b"));
+    // Every sentinel is on the page, so its absence below means it is masked.
+    for (const what of ["client", "host", "redirect", "email", "org-a"]) {
+      expect(document.body.textContent).toContain(sentinel(what));
+    }
 
     await import("@/src/pages/_app");
     const config = initMock.mock.calls[0]![1] as Partial<PostHogConfig>;
@@ -398,7 +405,6 @@ describe("PostHog session replay privacy", () => {
     const serialized = JSON.stringify(emitted);
     expect(serialized).not.toContain("o4u7h2-replay-sentinel");
     expect(serialized).toContain("Permissions");
-    vi.unstubAllGlobals();
   });
 });
 
