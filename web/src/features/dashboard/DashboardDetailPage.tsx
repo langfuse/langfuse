@@ -32,6 +32,7 @@ import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilte
 
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import {
+  buildDashboardPath,
   type FilterState,
   LANGFUSE_HOME_DASHBOARD_ID,
   type HomeDashboardPresetId,
@@ -111,6 +112,10 @@ import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { useDashboardDefinitionDraft } from "@/src/features/dashboard/hooks/useDashboardDefinitionDraft";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
 import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
+import {
+  useForgetRecentView,
+  useRecordRecentView,
+} from "@/src/features/recent-views/useRecentViews";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
 import {
@@ -224,6 +229,23 @@ function DashboardDetailView({
       retry: shouldRetryResourceQuery,
       meta: { silentAllErrors: true },
     },
+  );
+  useRecordRecentView(
+    projectId,
+    dashboard.data
+      ? {
+          kind: "dashboard",
+          id: dashboardId,
+          title: dashboard.data.name,
+          href: buildDashboardPath({ projectId, dashboardId }),
+        }
+      : null,
+  );
+  useForgetRecentView(
+    projectId,
+    "dashboard",
+    dashboardId,
+    dashboard.isError && isTrpcNotFoundError(dashboard.error),
   );
 
   const hasRbacCUDAccess = useHasProjectAccess({
@@ -1268,12 +1290,14 @@ function DashboardDetailView({
       type: "stringOptions",
       options: nameOptions,
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Observation Name",
       id: "observationName",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Score Name",
@@ -1293,12 +1317,14 @@ function DashboardDetailView({
       id: "user",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Session",
       id: "session",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Metadata",
@@ -1311,12 +1337,14 @@ function DashboardDetailView({
       id: "release",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Version",
       id: "version",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
   ];
 
@@ -1878,6 +1906,7 @@ function DashboardDetailView({
                           <DashboardWidgetsGrid
                             key={gridResetKey}
                             dashboardName={dashboard.data?.name}
+                            onTimeRangeSelect={setTimeRange}
                             gridProps={{
                               readPath,
                               widgets: dashboardDefinition.widgets,

@@ -29,6 +29,7 @@ import {
 import { useDashboardGridWidth } from "@/src/features/widgets/hooks/useDashboardGridWidth";
 import { type PresetSelection } from "@/src/features/dashboard/components/home-preset-registry";
 import { useDashboardChartSync } from "@/src/features/dashboard/hooks/DashboardChartSyncProvider";
+import { useSharedChartTimeRange } from "@/src/features/widgets/chart-library/useSharedChartTimeRange";
 
 export type WidgetDuplicateSurface = "grid_menu" | "grid_toolbar";
 export type DashboardPlacement = WidgetPlacement | PresetPlacement;
@@ -92,6 +93,7 @@ export function DashboardGrid({
   onDuplicateWidget,
   onDuplicatePreset,
   onEditPreset,
+  onTimeRangeSelect,
 }: {
   widgets: DashboardPlacement[];
   onChange: (widgets: DashboardPlacement[]) => void;
@@ -131,8 +133,17 @@ export function DashboardGrid({
     placement: PresetPlacement,
     selection: PresetSelection,
   ) => void;
+  onTimeRangeSelect?: (range: { from: Date; to: Date }) => void;
 }) {
-  const chartSync = useDashboardChartSync();
+  const hoverSync = useDashboardChartSync();
+  const timeRange = useSharedChartTimeRange(onTimeRangeSelect);
+  const chartSync = timeRange
+    ? {
+        ...hoverSync,
+        onTimeRangeSelect: timeRange.commit,
+        timeRangeSync: timeRange,
+      }
+    : hoverSync;
   const [contentHeights, setContentHeights] = useState<Record<string, number>>(
     {},
   );

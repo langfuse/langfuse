@@ -2,15 +2,15 @@ import styles from "./gatewayMcpServerLogoColors.module.css";
 
 /**
  * Brand tints for single-color Simple Icons marks. Static SVGs carry their own
- * fills, and officially monochrome brands (github, notion, vercel, square, wix)
- * intentionally inherit `currentColor` for light/dark theme contrast.
+ * fills, and officially monochrome brands (github, notion, vercel, clickhouse,
+ * square, wix) intentionally inherit `currentColor` for light/dark theme contrast.
  */
 export const GATEWAY_MCP_ICON_COLOR_CLASSES: Partial<Record<string, string>> = {
   linear: styles.linear,
-  slack: styles.slack,
   sentry: styles.sentry,
   stripe: styles.stripe,
   cloudflare: styles.cloudflare,
+  datadog: styles.datadog,
   clerk: styles.clerk,
   prisma: styles.prisma,
   hubspot: styles.hubspot,

@@ -729,6 +729,8 @@ function TopicsWorkspaceContent({
   const workspace = (
     <TopicSliceDialogController
       projectId={projectId}
+      settings={modelSettings.stored}
+      settingsError={modelSettings.configure.error}
       facets={facets.data ?? []}
       mapDisabledReason={mapLimitReason}
       onAnalysisStarted={(executionId) =>

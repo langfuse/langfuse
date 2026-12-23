@@ -27,14 +27,12 @@ import {
 import { resolveGatewayJwtKeys } from "@/src/features/ai-gateway/server/auth/gatewayJwtKeys";
 import { GATEWAY_INGESTION_TOKEN_TTL_SECONDS } from "@/src/features/ai-gateway/server/auth/ingestionTokenVerifier";
 import { GatewayControlPlaneError as GatewayResolveError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
-import { resolveCachedExternalGuardrail } from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
+import { resolveCachedGuardrails } from "@/src/features/ai-gateway/server/guardrails/resolveCachedGuardrails";
 import { resolveGatewayBedrockConnectionAuth } from "@/src/features/ai-gateway/server/provider/bedrock";
 import {
   type GatewayApiFormat,
-  type GatewayCachedGuardrails,
   type GatewayProviderId,
   type GatewayResolveConnection,
-  type GatewayResolveGuardrails,
   type GatewayResolvePricing,
   type GatewayResolveResponse,
   type GatewayResolveResponseV1,
@@ -198,7 +196,11 @@ export class GatewayResolveService {
           spendLimits,
           pricingPromise: params.pricing,
         }),
-        resolveGuardrails(context.guardrails, context.organizationId),
+        resolveCachedGuardrails(
+          context.guardrails,
+          context.organizationId,
+          "model",
+        ),
       ]);
       const resolveVersion = params.resolveVersion ?? 1;
       const policySlug = resolvedTarget.virtualModel
@@ -234,27 +236,38 @@ export class GatewayResolveService {
         }),
         spend_limits: spendLimits,
         rate_limits: rateLimits,
-        ...resolvedGuardrails,
         request_limits: {
           allow_fast_mode: context.requestOptions.allowFastMode,
           max_reasoning_level: context.requestOptions.maxReasoningLevel,
         },
       };
+      if (resolveVersion === 1) {
+        return {
+          version: 1 as const,
+          connection: resolvedTarget.primaryConnection,
+          ...base,
+          ...splitGuardrailsByLocation(resolvedGuardrails),
+          pricing: resolvedTarget.primaryPricing,
+        };
+      }
+      const routed = {
+        ...base,
+        steps: resolvedTarget.steps,
+        ...(resolvedTarget.virtualModel
+          ? { virtual_model: resolvedTarget.virtualModel }
+          : {}),
+      };
       if (resolveVersion === 2) {
         return {
           version: 2 as const,
-          ...base,
-          steps: resolvedTarget.steps,
-          ...(resolvedTarget.virtualModel
-            ? { virtual_model: resolvedTarget.virtualModel }
-            : {}),
+          ...routed,
+          ...splitGuardrailsByLocation(resolvedGuardrails),
         };
       }
       return {
-        version: 1 as const,
-        connection: resolvedTarget.primaryConnection,
-        ...base,
-        pricing: resolvedTarget.primaryPricing,
+        version: 3 as const,
+        ...routed,
+        guardrails: resolvedGuardrails,
       };
     });
   }
@@ -678,82 +691,16 @@ function getEnforcedSpendLimits(context: GatewayApiKeyAuthContext) {
   return getIngestionMode(context) === "NONE" ? [] : context.spendLimits;
 }
 
-function toInputWireScope(
-  scope: GatewayCachedGuardrails[number]["scope"],
-): "last_turn" | "entire_input" | null {
-  switch (scope ?? "last_turn") {
-    case "last_turn":
-    case "last_turn_and_output":
-      return "last_turn";
-    case "entire_input":
-    case "entire_input_and_output":
-      return "entire_input";
-    case "output":
-      return null;
-  }
-}
-
-function cachedScopeChecksOutput(
-  scope: GatewayCachedGuardrails[number]["scope"],
-): boolean {
-  return (
-    scope === "output" ||
-    scope === "last_turn_and_output" ||
-    scope === "entire_input_and_output"
-  );
-}
-
-async function resolveGuardrails(
-  cached: GatewayCachedGuardrails,
-  organizationId: string,
-): Promise<{
-  guardrails: GatewayResolveGuardrails;
-  response_guardrails: GatewayResolveGuardrails;
-}> {
-  const resolvedList = await Promise.all(
-    cached.map((guardrail) => resolveGuardrail(guardrail, organizationId)),
-  );
-  const guardrails: GatewayResolveGuardrails = [];
-  const response_guardrails: GatewayResolveGuardrails = [];
-  for (let index = 0; index < cached.length; index++) {
-    const guardrail = cached[index]!;
-    const resolved = resolvedList[index]!;
-    const inputScope = toInputWireScope(guardrail.scope);
-    if (inputScope !== null) {
-      guardrails.push({ ...resolved, scope: inputScope });
-    }
-    if (cachedScopeChecksOutput(guardrail.scope)) {
-      response_guardrails.push(resolved);
-    }
-  }
-  return { guardrails, response_guardrails };
-}
-
-async function resolveGuardrail(
-  guardrail: GatewayCachedGuardrails[number],
-  organizationId: string,
-): Promise<GatewayResolveGuardrails[number]> {
-  if (guardrail.type === "regex" || guardrail.type === "fail_closed") {
-    const { scope: _, ...wire } = guardrail;
-    return wire;
-  }
-  try {
-    return await resolveCachedExternalGuardrail(guardrail, organizationId);
-  } catch (error) {
-    logger.error(
-      "External guardrail credential could not be resolved; failing closed",
-      {
-        guardrailId: guardrail.id,
-        organizationId,
-        error: error instanceof Error ? error.message : String(error),
-      },
-    );
-    return {
-      id: guardrail.id,
-      name: guardrail.name,
-      type: "fail_closed" as const,
-      action: guardrail.action,
-      patterns: [] as [],
-    };
-  }
+/** Gateways before resolve version 3 read the guardrails of model calls from one list per location. */
+function splitGuardrailsByLocation(
+  resolved: Awaited<ReturnType<typeof resolveCachedGuardrails>>,
+) {
+  return {
+    guardrails: resolved
+      .filter(({ runs_on }) => runs_on.includes("request"))
+      .map(({ runs_on: _runsOn, ...guardrail }) => guardrail),
+    response_guardrails: resolved
+      .filter(({ runs_on }) => runs_on.includes("response"))
+      .map(({ runs_on: _runsOn, scope: _scope, ...guardrail }) => guardrail),
+  };
 }

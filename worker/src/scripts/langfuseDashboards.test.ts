@@ -82,6 +82,65 @@ describe("langfuse template dashboards", () => {
     }
   });
 
+  it("fills all twelve columns of every managed dashboard row", () => {
+    for (const dashboard of [
+      ...langfuseDashboards.dashboards,
+      { ...LANGFUSE_HOME_DASHBOARD, owner: "LANGFUSE" },
+    ]) {
+      for (const isV4 of [false, true]) {
+        const rowWidths = new Map<number, number>();
+        for (const { y, x_size } of selectCuratedDashboard(dashboard, isV4)
+          .definition.widgets) {
+          rowWidths.set(y, (rowWidths.get(y) ?? 0) + x_size);
+        }
+        expect(
+          [...rowWidths].filter(([, width]) => width !== 12),
+          `${dashboard.name} ${isV4 ? "v4" : "v3"}`,
+        ).toEqual([]);
+      }
+    }
+  });
+
+  it.each([
+    { isV4: false, titles: ["Observations", "Traces"], width: 6 },
+    {
+      isV4: true,
+      titles: ["Observations", "Traces", "Users", "Sessions"],
+      width: 3,
+    },
+  ])(
+    "lays out the Home Traffic number tiles (v4: $isV4)",
+    ({ isV4, titles, width }) => {
+      const home = selectCuratedDashboard(
+        { ...LANGFUSE_HOME_DASHBOARD, owner: "LANGFUSE" },
+        isV4,
+      );
+      const tiles = home.definition.widgets.flatMap((placement) => {
+        if (placement.type !== "widget") return [];
+        const definition = getCuratedWidget(placement.widgetId)?.definition;
+        return definition?.kind === "multiQuery" &&
+          definition.config.display.chartType === "NUMBER"
+          ? [
+              {
+                title: definition.config.title,
+                x: placement.x,
+                y: placement.y,
+                width: placement.x_size,
+              },
+            ]
+          : [];
+      });
+      expect(tiles).toEqual(
+        titles.map((title, index) => ({
+          title,
+          x: index * width,
+          y: 2,
+          width,
+        })),
+      );
+    },
+  );
+
   it("includes Usage Management billable-units cards in a 4+8 row on v4 only", () => {
     const rawUsage = langfuseDashboards.dashboards.find((dashboard) =>
       dashboard.name.includes("Usage"),
@@ -125,14 +184,14 @@ describe("langfuse template dashboards", () => {
         name: "Total billable units",
         x: 0,
         x_size: 4,
-        y_size: 6,
+        y_size: 4,
         dimensions: [],
       },
       {
         name: "Billable units by type",
         x: 4,
         x_size: 8,
-        y_size: 6,
+        y_size: 4,
         dimensions: [{ field: "unitType" }],
       },
     ]);
@@ -180,6 +239,15 @@ describe("langfuse template dashboards", () => {
         minVersion: 2,
         chartConfig: { type: "HORIZONTAL_BAR", show_value_labels: true },
       });
+      expect(
+        projectedWidget({
+          ...definition,
+          config: {
+            ...definition.config,
+            display: { chartType: "LINE_TIME_SERIES", yScale: "log" },
+          },
+        }).chartConfig,
+      ).toMatchObject({ type: "LINE_TIME_SERIES", yScale: "log" });
       expect(
         projectedWidget(
           widgetDefinitionSaveSchema.parse({

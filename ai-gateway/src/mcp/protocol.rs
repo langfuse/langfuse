@@ -1,10 +1,13 @@
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap, fmt, ops::Range};
 
 use axum::{
     body::Bytes,
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
 };
-use serde::Deserialize;
+use serde::{
+    Deserialize,
+    de::{self, Deserializer, IgnoredAny, MapAccess, Visitor},
+};
 use serde_json::{Map, Value, json, value::RawValue};
 
 use crate::{
@@ -100,42 +103,138 @@ pub(crate) enum DeleteHeaderRejection {
     Protocol(ProtocolRejection),
 }
 
-fn deserialize_present_raw_value<'de, D>(deserializer: D) -> Result<Option<Box<RawValue>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Box::<RawValue>::deserialize(deserializer).map(Some)
-}
-
 const MAX_FORWARDED_CLIENT_CAPABILITIES_BYTES: usize = 64 * 1024;
 
-#[derive(Deserialize)]
+/// Reads the values of `fields` from a JSON object in one pass, without copying them.
+///
+/// Rejects fields that are repeated or spelled in another case, because an upstream that
+/// ignores case could act on a value the gateway never checked. Protocol keys are ASCII,
+/// so non-ASCII keys (which can also fold into them) are rejected.
+fn read_protocol_fields<'a, const N: usize>(
+    object: &'a [u8],
+    fields: [&str; N],
+) -> serde_json::Result<[Option<&'a RawValue>; N]> {
+    #[derive(Deserialize)]
+    struct Key<'a>(#[serde(borrow)] Cow<'a, str>);
+
+    struct FieldsVisitor<'a, const N: usize>([&'a str; N]);
+
+    impl<'de, const N: usize> Visitor<'de> for FieldsVisitor<'_, N> {
+        type Value = [Option<&'de RawValue>; N];
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a JSON object")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut values = [None; N];
+            while let Some(Key(key)) = map.next_key::<Key<'de>>()? {
+                let slot = self
+                    .0
+                    .iter()
+                    .zip(&mut values)
+                    .find(|(field, _)| field.eq_ignore_ascii_case(&key));
+                match slot {
+                    Some((field, value)) if *field == key && value.is_none() => {
+                        *value = Some(map.next_value()?);
+                    }
+                    None if key.is_ascii() => {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                    _ => return Err(de::Error::custom("ambiguous protocol field")),
+                }
+            }
+            Ok(values)
+        }
+    }
+
+    let mut deserializer = serde_json::Deserializer::from_slice(object);
+    let values = deserializer.deserialize_map(FieldsVisitor(fields))?;
+    deserializer.end()?;
+    Ok(values)
+}
+
+/// Parses an optional field, treating JSON `null` as absent.
+fn parse_field<'a, T: Deserialize<'a>>(
+    value: Option<&'a RawValue>,
+) -> serde_json::Result<Option<T>> {
+    value.map_or(Ok(None), |raw| serde_json::from_str(raw.get()))
+}
+
 struct JsonRpcEnvelope {
     jsonrpc: Option<Value>,
     id: Option<Value>,
     method: Option<Value>,
-    #[serde(default, deserialize_with = "deserialize_present_raw_value")]
     params: Option<Box<RawValue>>,
     result: Option<Box<RawValue>>,
     error: Option<Box<RawValue>>,
 }
 
-#[derive(Default, Deserialize)]
-struct McpParamsHead {
-    name: Option<Value>,
-    uri: Option<Value>,
-    #[serde(rename = "ref")]
-    completion_ref: Option<Box<RawValue>>,
-    #[serde(rename = "protocolVersion")]
-    protocol_version: Option<Value>,
-    #[serde(rename = "_meta")]
-    meta: Option<Map<String, Value>>,
+impl JsonRpcEnvelope {
+    fn parse(raw: &[u8]) -> serde_json::Result<Self> {
+        let [jsonrpc, id, method, params, result, error] = read_protocol_fields(
+            raw,
+            ["jsonrpc", "id", "method", "params", "result", "error"],
+        )?;
+        Ok(Self {
+            jsonrpc: parse_field(jsonrpc)?,
+            id: parse_field(id)?,
+            method: parse_field(method)?,
+            params: params.map(ToOwned::to_owned),
+            result: parse_field(result)?,
+            error: parse_field(error)?,
+        })
+    }
 }
 
-#[derive(Deserialize)]
-struct CompletionRefHead {
-    #[serde(rename = "type")]
-    ref_type: Option<Value>,
+#[derive(Default)]
+struct McpParamsHead<'a> {
+    name: Option<Value>,
+    uri: Option<Value>,
+    completion_ref: Option<&'a RawValue>,
+    protocol_version: Option<Value>,
+    meta: Option<Map<String, Value>>,
+    is_task: bool,
+}
+
+impl<'a> McpParamsHead<'a> {
+    fn parse(raw: &'a RawValue) -> serde_json::Result<Self> {
+        let [
+            name,
+            uri,
+            completion_ref,
+            protocol_version,
+            meta,
+            _arguments,
+            task,
+        ] = read_protocol_fields(
+            raw.get().as_bytes(),
+            [
+                "name",
+                "uri",
+                "ref",
+                "protocolVersion",
+                "_meta",
+                "arguments",
+                "task",
+            ],
+        )?;
+        let meta = parse_field::<&RawValue>(meta)?;
+        if let Some(meta) = meta {
+            read_protocol_fields(
+                meta.get().as_bytes(),
+                [META_PROTOCOL_VERSION_KEY, META_CLIENT_CAPABILITIES_KEY],
+            )?;
+        }
+        Ok(Self {
+            name: parse_field(name)?,
+            uri: parse_field(uri)?,
+            completion_ref: parse_field(completion_ref)?,
+            protocol_version: parse_field(protocol_version)?,
+            meta: parse_field(meta)?,
+            is_task: parse_field::<IgnoredAny>(task)?.is_some(),
+        })
+    }
 }
 
 pub(crate) struct ParsedMcpRequest {
@@ -144,10 +243,13 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) is_client_response: bool,
     pub(crate) target_name: Option<String>,
     completion_ref_type: Option<String>,
+    /// The client asked for the result as a task to fetch later.
+    pub(crate) is_task: bool,
     pub(crate) era: McpProtocolEra,
     pub(crate) protocol_version: Option<&'static str>,
     pub(crate) session_id: Option<String>,
     raw_body: Option<Bytes>,
+    initialize_version_span: Option<Range<usize>>,
     params_raw: Option<Box<RawValue>>,
     pub(crate) client_capabilities_json: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
@@ -166,6 +268,12 @@ impl ParsedMcpRequest {
         }
     }
 
+    pub(crate) fn tool_name(&self) -> Option<&str> {
+        self.target_name
+            .as_deref()
+            .filter(|_| self.method == "tools/call")
+    }
+
     pub(crate) fn take_params_for_telemetry(&mut self) -> Option<Box<RawValue>> {
         let raw = self.params_raw.take()?;
         (raw.get().len() <= crate::capture::MAX_INPUT_CAPTURE_BYTES).then_some(raw)
@@ -177,6 +285,19 @@ impl ParsedMcpRequest {
 
     pub(crate) fn take_raw_body(&mut self) -> Bytes {
         self.raw_body.take().unwrap_or_default()
+    }
+
+    /// Splits an `initialize` body so upstream is asked for the version the
+    /// gateway supports. MCP lets a server answer with another version than
+    /// requested, so older clients can continue on it instead of failing to
+    /// connect. Returns `None` when the body can be forwarded unchanged.
+    pub(crate) fn rewrite_initialize_version(&self, raw_body: &Bytes) -> Option<Vec<Bytes>> {
+        let span = self.initialize_version_span.as_ref()?;
+        Some(vec![
+            raw_body.slice(..span.start),
+            Bytes::from_static(MCP_LEGACY_PROTOCOL_VERSION.as_bytes()),
+            raw_body.slice(span.end..),
+        ])
     }
 }
 
@@ -313,6 +434,8 @@ pub(crate) fn parse_mcp_request(
         ));
     };
 
+    validate_method_name(&method, error_id)?;
+
     if method == "initialize"
         && !matches!(
             envelope.id.as_ref(),
@@ -331,7 +454,7 @@ pub(crate) fn parse_mcp_request(
     let params_head = parse_params_head(envelope.params.as_deref(), error_id)?;
     let target_name = extract_target_name(&method, &params_head);
     let completion_ref_type =
-        extract_completion_ref_type(&method, params_head.completion_ref.as_deref(), error_id)?;
+        extract_completion_ref_type(&method, params_head.completion_ref, error_id)?;
     let params_meta = params_head.meta.as_ref();
     let params_protocol_version = params_head
         .protocol_version
@@ -347,6 +470,20 @@ pub(crate) fn parse_mcp_request(
         error_id,
     )?;
 
+    let initialize_version_span = match params_protocol_version {
+        Some(requested) if method == "initialize" && requested != MCP_LEGACY_PROTOCOL_VERSION => {
+            let span = find_initialize_version_span(&raw_body).ok_or_else(|| {
+                ProtocolRejection::unsupported_version(
+                    error_id,
+                    "Unsupported protocol version",
+                    Some(requested),
+                )
+            })?;
+            Some(span)
+        }
+        _ => None,
+    };
+
     let trace_headers = effective_trace_headers(headers, params_meta);
     let client_capabilities_json = params_meta
         .and_then(|meta| meta.get(META_CLIENT_CAPABILITIES_KEY))
@@ -361,14 +498,34 @@ pub(crate) fn parse_mcp_request(
         is_client_response: false,
         target_name,
         completion_ref_type,
+        is_task: params_head.is_task,
         era,
         protocol_version,
         session_id,
         raw_body: Some(raw_body),
+        initialize_version_span,
         params_raw: envelope.params,
         client_capabilities_json,
         trace_headers,
     })
+}
+
+/// A server that ignores case or spaces would run these as calls the gateway did not check.
+fn validate_method_name(method: &str, error_id: &Value) -> Result<(), ProtocolRejection> {
+    if !method.bytes().all(|byte| byte.is_ascii_graphic())
+        || super::guardrails::GUARDED_METHODS
+            .iter()
+            .any(|guarded| method != guarded.name && method.eq_ignore_ascii_case(guarded.name))
+    {
+        return Err(ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            error_id,
+            JSONRPC_INVALID_REQUEST,
+            "JSON-RPC \"method\" is not a valid MCP method name",
+            None,
+        ));
+    }
+    Ok(())
 }
 
 fn parse_jsonrpc_envelope(raw_body: &[u8]) -> Result<JsonRpcEnvelope, ProtocolRejection> {
@@ -396,7 +553,7 @@ fn parse_jsonrpc_envelope(raw_body: &[u8]) -> Result<JsonRpcEnvelope, ProtocolRe
             None,
         ));
     }
-    serde_json::from_slice::<JsonRpcEnvelope>(raw_body).map_err(|_| {
+    JsonRpcEnvelope::parse(raw_body).map_err(|_| {
         ProtocolRejection::jsonrpc(
             StatusCode::BAD_REQUEST,
             &Value::Null,
@@ -435,10 +592,12 @@ fn try_parse_legacy_client_response(
         is_client_response: true,
         target_name: None,
         completion_ref_type: None,
+        is_task: false,
         era: McpProtocolEra::Legacy,
         protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
         session_id,
         raw_body: Some(raw_body.clone()),
+        initialize_version_span: None,
         params_raw: None,
         client_capabilities_json: None,
         trace_headers: HeaderMap::new(),
@@ -491,16 +650,6 @@ fn validate_protocol_and_metadata_headers(
                 JSONRPC_INVALID_HEADER_METADATA,
                 "Legacy initialize handshake cannot use MCP-Protocol-Version: 2026-07-28",
                 None,
-            ));
-        }
-        if method == "initialize"
-            && let Some(requested_version) = params_protocol_version
-            && requested_version != MCP_LEGACY_PROTOCOL_VERSION
-        {
-            return Err(ProtocolRejection::unsupported_version(
-                error_id,
-                "Unsupported protocol version",
-                Some(requested_version),
             ));
         }
         // Strip inbound Mcp-Session-Id on `initialize` to prevent session fixation;
@@ -728,6 +877,24 @@ pub(crate) fn rewrite_virtual_tools_call_body(
     Some(chunks)
 }
 
+/// Locates the text between the quotes of `params.protocolVersion`.
+fn find_initialize_version_span(raw_body: &Bytes) -> Option<Range<usize>> {
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        params: Params<'a>,
+    }
+    #[derive(Deserialize)]
+    struct Params<'a> {
+        #[serde(borrow, rename = "protocolVersion")]
+        protocol_version: &'a RawValue,
+    }
+
+    let envelope: Envelope<'_> = serde_json::from_slice(raw_body).ok()?;
+    let (start, end) = raw_value_byte_span(raw_body, envelope.params.protocol_version)?;
+    Some(start + 1..end - 1)
+}
+
 fn raw_value_byte_span(raw_body: &Bytes, value: &RawValue) -> Option<(usize, usize)> {
     let slice = value.get().as_bytes();
     let start = (slice.as_ptr() as usize).checked_sub(raw_body.as_ptr() as usize)?;
@@ -737,9 +904,9 @@ fn raw_value_byte_span(raw_body: &Bytes, value: &RawValue) -> Option<(usize, usi
 
 fn deserialize_present<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
-    D: serde::Deserializer<'de>,
+    D: Deserializer<'de>,
 {
-    let _ = serde::de::IgnoredAny::deserialize(deserializer)?;
+    let _ = IgnoredAny::deserialize(deserializer)?;
     Ok(true)
 }
 
@@ -902,12 +1069,27 @@ pub(crate) fn is_json_rpc_response_payload(payload: &[u8], expected_id: Option<&
         })
 }
 
+/// Whether the call failed, the error message, and the captured output.
+pub(crate) type ResponseOutcome = (bool, Option<String>, Option<Value>);
+
+const TOOL_ERROR_MESSAGE: &str = "Tool returned isError=true";
+
+fn json_rpc_error_message(code: Option<i64>) -> String {
+    match code {
+        Some(code) => format!("JSON-RPC error ({code})"),
+        None => "JSON-RPC error".to_owned(),
+    }
+}
+
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of
 /// `result`/`error` when `include_content` is true to avoid cloning large payloads.
+/// Returns `None` when `value` does not answer the request with `expected_id`. Errors
+/// count regardless of their id, because servers may not know it when they fail.
 pub(crate) fn extract_response_outcome(
     value: &mut Value,
+    expected_id: Option<&Value>,
     include_content: bool,
-) -> (bool, Option<String>, Option<Value>) {
+) -> Option<ResponseOutcome> {
     if jsonrpc_has_error(value)
         && let Some(error) = value.get_mut("error")
     {
@@ -917,19 +1099,17 @@ pub(crate) fn extract_response_outcome(
                 .and_then(Value::as_str)
                 .map(|text| text.chars().take(512).collect::<String>())
                 .filter(|text| !text.is_empty())
-                .or_else(|| Some("JSON-RPC error".to_owned()))
+                .or_else(|| Some(json_rpc_error_message(None)))
         } else {
-            let code = error.get("code").and_then(Value::as_i64);
-            Some(match code {
-                Some(code) => format!("JSON-RPC error ({code})"),
-                None => "JSON-RPC error".to_owned(),
-            })
+            Some(json_rpc_error_message(
+                error.get("code").and_then(Value::as_i64),
+            ))
         };
         let output = include_content.then(|| error.take());
-        return (true, message, output);
+        return Some((true, message, output));
     }
 
-    if jsonrpc_has_result(value)
+    if expected_id.is_none_or(|id| value.get("id") == Some(id))
         && let Some(result) = value.get_mut("result")
     {
         let is_tool_error = result
@@ -938,10 +1118,9 @@ pub(crate) fn extract_response_outcome(
             .unwrap_or(false);
         let error_message = if is_tool_error {
             if include_content {
-                extract_tool_error_text(result)
-                    .or_else(|| Some("Tool returned isError=true".to_owned()))
+                extract_tool_error_text(result).or_else(|| Some(TOOL_ERROR_MESSAGE.to_owned()))
             } else {
-                Some("Tool returned isError=true".to_owned())
+                Some(TOOL_ERROR_MESSAGE.to_owned())
             }
         } else {
             None
@@ -952,10 +1131,42 @@ pub(crate) fn extract_response_outcome(
             }
             result.take()
         });
-        return (is_tool_error, error_message, output);
+        return Some((is_tool_error, error_message, output));
     }
 
-    (false, None, None)
+    None
+}
+
+/// Like `extract_response_outcome`, without output, for answers that clients accept but
+/// `Value` rejects, such as lone surrogates in strings.
+pub(crate) fn probe_response_outcome(
+    payload: &[u8],
+    expected_id: Option<&Value>,
+) -> Option<ResponseOutcome> {
+    #[derive(Deserialize)]
+    struct ErrorProbe {
+        code: i64,
+    }
+    #[derive(Deserialize)]
+    struct ResultProbe {
+        #[serde(rename = "isError")]
+        is_error: bool,
+    }
+
+    let probe: RawRpcProbe<'_> = serde_json::from_slice(payload).ok()?;
+    if let Some(error) = probe.error {
+        let code = serde_json::from_str::<ErrorProbe>(error.get())
+            .ok()
+            .map(|error| error.code);
+        return Some((true, Some(json_rpc_error_message(code)), None));
+    }
+    let result = probe
+        .result
+        .filter(|_| expected_id.is_none_or(|id| probe.id.as_ref() == Some(id)))?;
+    let is_tool_error =
+        serde_json::from_str::<ResultProbe>(result.get()).is_ok_and(|result| result.is_error);
+    let error_message = is_tool_error.then(|| TOOL_ERROR_MESSAGE.to_owned());
+    Some((is_tool_error, error_message, None))
 }
 
 pub(crate) fn jsonrpc_result(id: &Value, result: &Value) -> Value {
@@ -994,10 +1205,10 @@ fn extract_tool_error_text(result: &Value) -> Option<String> {
         })
 }
 
-fn parse_params_head(
-    raw: Option<&RawValue>,
+fn parse_params_head<'a>(
+    raw: Option<&'a RawValue>,
     error_id: &Value,
-) -> Result<McpParamsHead, ProtocolRejection> {
+) -> Result<McpParamsHead<'a>, ProtocolRejection> {
     let Some(raw) = raw else {
         return Ok(McpParamsHead::default());
     };
@@ -1013,7 +1224,7 @@ fn parse_params_head(
     if !raw.get().trim_start().starts_with('{') {
         return Err(invalid());
     }
-    serde_json::from_str::<McpParamsHead>(raw.get()).map_err(|_| invalid())
+    McpParamsHead::parse(raw).map_err(|_| invalid())
 }
 
 fn extract_completion_ref_type(
@@ -1037,10 +1248,10 @@ fn extract_completion_ref_type(
     if !raw_ref.get().trim_start().starts_with('{') {
         return Err(invalid_ref());
     }
-    let parsed_ref: CompletionRefHead =
-        serde_json::from_str(raw_ref.get()).map_err(|_| invalid_ref())?;
-    let ref_type = parsed_ref
-        .ref_type
+    let ref_type = read_protocol_fields(raw_ref.get().as_bytes(), ["type"])
+        .and_then(|[ref_type]| parse_field::<Value>(ref_type))
+        .map_err(|_| invalid_ref())?;
+    let ref_type = ref_type
         .as_ref()
         .and_then(Value::as_str)
         .filter(|value| matches!(*value, "ref/prompt" | "ref/resource"))
@@ -1048,7 +1259,7 @@ fn extract_completion_ref_type(
     Ok(Some(ref_type.to_owned()))
 }
 
-fn extract_target_name(method: &str, params: &McpParamsHead) -> Option<String> {
+fn extract_target_name(method: &str, params: &McpParamsHead<'_>) -> Option<String> {
     let raw = match method {
         "tools/call" | "prompts/get" => params.name.as_ref().and_then(Value::as_str),
         "resources/read" | "resources/subscribe" | "resources/unsubscribe" => {
@@ -1174,6 +1385,76 @@ mod tests {
             br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#,
         );
         assert!(parse_mcp_request(&headers, valid).is_ok());
+    }
+
+    #[test]
+    fn parse_mcp_request_rejects_case_folded_and_duplicate_protocol_keys() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+        headers.insert(
+            MCP_PROTOCOL_VERSION_HEADER,
+            HeaderValue::from_static(MCP_PROTOCOL_VERSION),
+        );
+
+        for invalid in [
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","Name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"Name":"delete_issue","name":"list_issues","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"Name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","\u004eame":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":null,"name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"ping","Method":"tools/call","params":{"name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{}},"Params":{"name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{}},"param\u017f":{"name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/resource","Type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/resource","name":"p"},"Ref":{"type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{},"Arguments":{"a":"b"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"Tools/Call","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"Tasks/Get","params":{"taskId":"t1"}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call ","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tool\u017f/call","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a","URI":"file:///b"}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a","ur\u0131":"file:///b"}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"},"_Meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/ProtocolVersion":"2025-11-25"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}"#.as_slice(),
+        ] {
+            let result = parse_mcp_request(&headers, Bytes::copy_from_slice(invalid));
+            assert!(
+                result.is_err(),
+                "expected rejection for {}",
+                std::str::from_utf8(invalid).unwrap()
+            );
+        }
+
+        // Legacy initialize also rejects non-canonical protocolVersion keys.
+        let mut legacy_headers = HeaderMap::new();
+        legacy_headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        legacy_headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+        let bad_init = Bytes::from_static(
+            br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","ProtocolVersion":"2026-07-28"}}"#,
+        );
+        assert!(parse_mcp_request(&legacy_headers, bad_init).is_err());
+
+        // Case-variant keys inside `params.arguments` belong to the tool schema and remain valid.
+        for valid in [
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{"Name":"Alice","Method":"GET","Params":{},"Type":"x"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":null,"arguments":{}}}"#.as_slice(),
+        ] {
+            let parsed = parse_mcp_request(&headers, Bytes::copy_from_slice(valid));
+            assert!(
+                parsed.is_ok(),
+                "expected acceptance for {}",
+                std::str::from_utf8(valid).unwrap()
+            );
+        }
     }
 
     #[test]

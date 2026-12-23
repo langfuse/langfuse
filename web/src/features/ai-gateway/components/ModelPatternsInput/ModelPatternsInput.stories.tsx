@@ -97,7 +97,7 @@ export const EmptyApiKey = meta.story({
 
 export const WithSelectedPatterns = meta.story({
   args: {
-    initialPatterns: ["*:claude-*", "oai:gpt-4o"],
+    initialPatterns: ["*:claude-*", "oai:gpt-4o", "*:*sonnet*", "-*haiku*"],
     emptyRepresentsAll: false,
   },
 });

@@ -6,6 +6,10 @@ Web owns configuration, map and snapshot controls, and result exploration. Proce
 
 Topics is a beta feature available on every deployment. The page, sidebar, in-app agent, and tRPC routes use [topicsAccess.ts](topicsAccess.ts) to check `topics:read`. Mutations additionally require `topics:CUD`.
 
+Organization settings → Topics uses `organizationLlmApiKeys:read` and `organizationLlmApiKeys:CUD`. When an organization manages models, setup and project settings show all three choices read-only. Projects still choose facets, maps, idle time and whether to run automatically. Turning off model management pauses automatic processing until each project confirms its own setup. Saving another embedding model or size than a project's existing topics use names those projects and asks to confirm: their topics stay visible, but new traces are placed only after the nightly refit rebuilds each map.
+
+Organization limits are independent of model management. A live map samples at the lower of its saved rate and the organization maximum. Saved rates stay unchanged, so lifting or raising the limit restores them.
+
 The [public reads](server/publicApi.ts) require `topics:read`. The [management service](server/management.ts) backs MCP and the [unstable REST API](../../../../fern/apis/server/definition/unstable/topics.yml). Mutations also require `topics:CUD`; previews and single-trace facet tests require `traces:read`. Facet tests are MCP-only, accept a draft or saved facet and may incur charges. Halo requires approval for paid tests and mutations.
 
 For configured projects, preview matching trace references before saving a custom facet. Snapshots pin saved versions and only generate new summaries with an explicit limit. Live maps start without a backfill and follow the latest facet version for future traces. A manual refresh reclusters existing summaries. A user pause does not disable explicit one-off work or change the project's automatic processing setting.

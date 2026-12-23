@@ -100,6 +100,7 @@ function HomeDashboardBody({
   onRetry,
   dashboardName,
   gridProps,
+  onTimeRangeSelect,
 }: {
   isLoading: boolean;
   isPeekNotFound: boolean;
@@ -110,6 +111,7 @@ function HomeDashboardBody({
   onRetry: () => void;
   dashboardName: string;
   gridProps: ComponentProps<typeof DashboardWidgetsGrid>["gridProps"];
+  onTimeRangeSelect: (range: { from: Date; to: Date }) => void;
 }) {
   if (isLoading) {
     return (
@@ -147,7 +149,11 @@ function HomeDashboardBody({
     );
   }
   return (
-    <DashboardWidgetsGrid dashboardName={dashboardName} gridProps={gridProps} />
+    <DashboardWidgetsGrid
+      dashboardName={dashboardName}
+      gridProps={gridProps}
+      onTimeRangeSelect={onTimeRangeSelect}
+    />
   );
 }
 
@@ -155,8 +161,9 @@ function HomeDashboardBody({
 // read path — an unresolved session used to read as v3, fire a full wave of
 // legacy-table queries, then re-run the whole dashboard on v4 once the
 // session landed (via the scheduler reset key below). The Home with the Ask
-// box reads nothing by version, so it does not wait for the read path. With
-// org AI Features off the box still shows; sending asks to turn them on.
+// box reads its numbers on v2 whatever the read path, so it does not wait for
+// it. With org AI Features off the box still shows; sending asks to turn them
+// on.
 export default function ProjectHomePage() {
   const { readPath } = useReadPath();
   const hasHalo = useIsInAppAgentLauncherVisible();
@@ -696,6 +703,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
               activeDashboardQuery.refetch();
             }}
             dashboardName={dashboardName}
+            onTimeRangeSelect={setTimeRange}
             gridProps={{
               widgets: definition.widgets,
               onChange: () => undefined,

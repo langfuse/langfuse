@@ -1,5 +1,8 @@
 use super::{ResolutionError, alibaba_cloud, bedrock, valid_token, vertex};
-use crate::aws_sigv4::{AwsSigV4Auth, AwsSigV4Credentials};
+use crate::{
+    aws_sigv4::{AwsSigV4Auth, AwsSigV4Credentials},
+    guardrails::{Guardrail, GuardrailLocation},
+};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{
@@ -547,21 +550,22 @@ struct WireResolutionResponse {
     /// model has no prices.
     #[serde(default)]
     pricing: Option<ModelPricing>,
-    /// Checked on requests in every ingestion mode; absent from Web versions without guardrails.
+    /// Checked in every ingestion mode; absent from Web versions without guardrails.
+    /// `runs_on` names the checked sides on version 3; earlier versions list only
+    /// request guardrails here.
     #[serde(default)]
-    guardrails: Vec<crate::guardrails::Guardrail>,
-    /// Checked on provider responses in every ingestion mode; absent from Web
-    /// versions predating response guardrails.
+    guardrails: Vec<Guardrail>,
+    /// Guardrails for provider responses before version 3.
     #[serde(default)]
-    response_guardrails: Vec<crate::guardrails::Guardrail>,
+    response_guardrails: Vec<Guardrail>,
     /// Checked on incoming inference requests; unrestricted when omitted by older Web versions.
     #[serde(default)]
     request_limits: RequestPolicyLimits,
-    /// Present on version 2 responses: unified ordered routing steps for both
+    /// Present from version 2 responses on: unified ordered routing steps for both
     /// direct (1 step, 1 target) and virtual model (`route:<slug>`) requests.
     #[serde(default)]
     steps: Option<Vec<RoutingStep>>,
-    /// Present on version 2 responses for virtual model (`route:<slug>`) requests.
+    /// Present from version 2 responses on for virtual model (`route:<slug>`) requests.
     #[serde(default)]
     virtual_model: Option<VirtualModelInfo>,
 }
@@ -581,8 +585,7 @@ struct ResolutionResponse {
     ingestion: Option<IngestionGrant>,
     spend_limits: Vec<SpendLimit>,
     rate_limits: Vec<crate::rate_limits::GatewayRateLimit>,
-    guardrails: Vec<crate::guardrails::Guardrail>,
-    response_guardrails: Vec<crate::guardrails::Guardrail>,
+    guardrails: Vec<Guardrail>,
     request_limits: RequestPolicyLimits,
 }
 
@@ -892,11 +895,8 @@ impl ResolvedRequestContext {
             ResolvedTarget::Virtual(plan) => plan.primary_target().pricing.as_ref(),
         }
     }
-    pub(crate) fn guardrails(&self) -> &[crate::guardrails::Guardrail] {
+    pub(crate) fn guardrails(&self) -> &[Guardrail] {
         &self.0.guardrails
-    }
-    pub(crate) fn response_guardrails(&self) -> &[crate::guardrails::Guardrail] {
-        &self.0.response_guardrails
     }
     pub(crate) fn request_limits(&self) -> RequestPolicyLimits {
         self.0.request_limits
@@ -915,11 +915,7 @@ impl ResolvedRequestContext {
         self.routing_plan()?.target(step_index, target_index)
     }
     pub(crate) fn has_active_guardrails(&self) -> bool {
-        self.0
-            .guardrails
-            .iter()
-            .chain(&self.0.response_guardrails)
-            .any(crate::guardrails::Guardrail::is_active)
+        self.0.guardrails.iter().any(Guardrail::is_active)
     }
     /// The project and grant telemetry is delivered with. Resolution guarantees both
     /// in every mode but [`IngestionMode::None`], which never delivers.
@@ -1047,7 +1043,7 @@ pub(super) fn decode(
                 pricing: wire.pricing,
             }
         }
-        2 => {
+        2 | 3 => {
             let steps = wire.steps.ok_or(ResolutionError::InvalidResponse)?;
             let primary = steps
                 .first()
@@ -1089,17 +1085,27 @@ pub(super) fn decode(
         }
         _ => return Err(ResolutionError::InvalidResponse),
     };
+    let mut guardrails = wire.guardrails;
+    if wire.version < 3 {
+        for guardrail in &mut guardrails {
+            guardrail.runs_on = vec![GuardrailLocation::Request];
+        }
+    }
+    guardrails.extend(
+        wire.response_guardrails
+            .into_iter()
+            .map(|guardrail| Guardrail {
+                runs_on: vec![GuardrailLocation::Response],
+                ..guardrail
+            }),
+    );
     let attribution = &wire.attribution;
     if !valid_ingestion(
         wire.ingestion.as_ref(),
         wire.ingestion_mode,
         attribution,
         now,
-    ) || !wire
-        .guardrails
-        .iter()
-        .chain(&wire.response_guardrails)
-        .all(crate::guardrails::Guardrail::is_valid_from_resolve)
+    ) || !guardrails.iter().all(Guardrail::is_valid_from_resolve)
         || !wire
             .rate_limits
             .iter()
@@ -1116,8 +1122,7 @@ pub(super) fn decode(
         ingestion: wire.ingestion,
         spend_limits: wire.spend_limits,
         rate_limits: wire.rate_limits,
-        guardrails: wire.guardrails,
-        response_guardrails: wire.response_guardrails,
+        guardrails,
         request_limits: wire.request_limits,
     }))
 }

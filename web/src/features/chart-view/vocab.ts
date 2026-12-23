@@ -9,6 +9,7 @@ import {
   PieChart,
   type IconComponent,
 } from "@langfuse/icons";
+import { getWidgetMissingBucketValue } from "@/src/features/widgets/utils";
 import {
   type AggregationFn,
   type ChartViewConfig,
@@ -154,11 +155,12 @@ export const GRANULARITIES: TimeGranularity[] = ["minute", "hour", "day"];
 /**
  * Coerces a config to a valid, internally-consistent spec. Clamps every field
  * to a known enum member (URL params are untrusted) and resets the aggregation
- * to one the metric supports when the metric changes. The view components and
- * the URL state both round-trip through this, so neither can produce an invalid
- * query.
+ * to one the metric supports when the metric changes. A missing or unsupported
+ * chart type defaults to bars for additive aggregations and lines otherwise.
  */
-export const coerceConfig = (config: ChartViewConfig): ChartViewConfig => {
+export const coerceConfig = (
+  config: Omit<ChartViewConfig, "chartType"> & { chartType?: string | null },
+): ChartViewConfig => {
   const metric = getMetric(config.metric);
   const aggregation = metric.aggregations.includes(config.aggregation)
     ? config.aggregation
@@ -166,9 +168,11 @@ export const coerceConfig = (config: ChartViewConfig): ChartViewConfig => {
   const breakdown = DIMENSIONS.some((d) => d.key === config.breakdown)
     ? config.breakdown
     : "none";
-  const chartType = CHART_TYPES.some((c) => c.value === config.chartType)
-    ? config.chartType
-    : CHART_TYPES[0].value;
+  const chartType =
+    CHART_TYPES.find((option) => option.value === config.chartType)?.value ??
+    (getWidgetMissingBucketValue(aggregation) === "zero"
+      ? "BAR_TIME_SERIES"
+      : "LINE_TIME_SERIES");
   const timeGranularity = GRANULARITIES.includes(config.timeGranularity)
     ? config.timeGranularity
     : "hour";
@@ -181,13 +185,12 @@ export const coerceConfig = (config: ChartViewConfig): ChartViewConfig => {
   };
 };
 
-export const DEFAULT_CONFIG: ChartViewConfig = {
+export const DEFAULT_CONFIG = coerceConfig({
   metric: "count",
   aggregation: "count",
   breakdown: "model",
-  chartType: "LINE_TIME_SERIES",
   timeGranularity: "hour",
-};
+});
 
 /**
  * Human sentence describing a config — the chart subtitle, and the "here's what

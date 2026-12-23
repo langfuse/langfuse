@@ -13,6 +13,7 @@ import {
 const { router } = vi.hoisted(() => ({
   router: {
     query: {} as Record<string, string | undefined>,
+    asPath: "",
     push: vi.fn(),
   },
 }));
@@ -55,6 +56,14 @@ function itemPath(itemId: string) {
   return `/project/project/annotation-queues/queue/items/${itemId}?singleItem=true`;
 }
 
+function expectItemNavigation(itemId: string) {
+  // Each queue item is its own page, so J/K keeps a full transition.
+  expect(router.push).toHaveBeenCalledWith(itemPath(itemId), undefined, {
+    shallow: false,
+    scroll: true,
+  });
+}
+
 it("moves between the listed queue items and disables the ends", async () => {
   const view = renderNav("item-a");
   const previous = await screen.findByRole("button", { name: "Navigate up" });
@@ -63,7 +72,7 @@ it("moves between the listed queue items and disables the ends", async () => {
   expect(next).toBeEnabled();
 
   fireEvent.click(next);
-  expect(router.push).toHaveBeenCalledWith(itemPath("item-b"));
+  expectItemNavigation("item-b");
 
   router.push.mockClear();
   view.rerender(
@@ -77,10 +86,10 @@ it("moves between the listed queue items and disables the ends", async () => {
     </DetailPageListsProvider>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Navigate up" }));
-  expect(router.push).toHaveBeenCalledWith(itemPath("item-a"));
+  expectItemNavigation("item-a");
   router.push.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Navigate down" }));
-  expect(router.push).toHaveBeenCalledWith(itemPath("item-c"));
+  expectItemNavigation("item-c");
 
   router.push.mockClear();
   view.rerender(
@@ -98,7 +107,7 @@ it("moves between the listed queue items and disables the ends", async () => {
   ).toBeDisabled();
   expect(screen.getByRole("button", { name: "Navigate up" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "Navigate up" }));
-  expect(router.push).toHaveBeenCalledWith(itemPath("item-b"));
+  expectItemNavigation("item-b");
 });
 
 it("does not leave an open dialog on J or K", async () => {
@@ -116,7 +125,7 @@ it("does not leave an open dialog on J or K", async () => {
 
   dialog.remove();
   fireEvent.keyDown(window, { key: "j" });
-  expect(router.push).toHaveBeenCalledWith(itemPath("item-c"));
+  expectItemNavigation("item-c");
 });
 
 it("keeps J and K when the nav itself is inside a dialog", async () => {
@@ -140,7 +149,7 @@ it("keeps J and K when the nav itself is inside a dialog", async () => {
   try {
     await screen.findByRole("button", { name: "Navigate down" });
     fireEvent.keyDown(window, { key: "j" });
-    expect(router.push).toHaveBeenCalledWith(itemPath("item-c"));
+    expectItemNavigation("item-c");
 
     router.push.mockClear();
     const other = document.createElement("div");

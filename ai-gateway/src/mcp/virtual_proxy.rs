@@ -7,11 +7,11 @@ use axum::{
 };
 use futures_util::future::join_all;
 use serde_json::{Map, Value, json, value::RawValue};
-use sha2::{Digest, Sha256};
 
 use crate::{
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuJob},
+    crypto::{digest_bytes, sha256},
     inference::{InferenceService, MemoryReservation},
     observability::Wait,
     resolution::{
@@ -103,8 +103,6 @@ pub(super) async fn handle_virtual_mcp_post(
 
 impl<'a> VirtualCtx<'a> {
     fn eligible_sources(&self) -> Vec<(&'a McpVirtualSourceTarget, Arc<HashSet<String>>)> {
-        let lower_virtual = self.server.name().to_lowercase();
-        let policy = self.resolved.tool_policy();
         self.server
             .sources()
             .iter()
@@ -115,7 +113,7 @@ impl<'a> VirtualCtx<'a> {
                     .iter()
                     .filter(|tool| {
                         let qualified = format!("{}__{tool}", source.server().name());
-                        policy.allows_tool(&lower_virtual, &qualified)
+                        self.is_tool_allowed(source, tool)
                             && self.server.find_source_for_tool(&qualified).is_some_and(
                                 |(owner, _)| owner.server().id() == source.server().id(),
                             )
@@ -125,6 +123,14 @@ impl<'a> VirtualCtx<'a> {
                 (!allowed.is_empty()).then(|| (source, Arc::new(allowed)))
             })
             .collect()
+    }
+
+    fn is_tool_allowed(&self, source: &McpVirtualSourceTarget, tool_name: &str) -> bool {
+        self.resolved.tool_policy().allows_virtual_tool(
+            self.server.name(),
+            source.server().name(),
+            tool_name,
+        )
     }
 
     fn has_missing_eligible_auth(&self) -> bool {
@@ -444,20 +450,6 @@ impl<'a> VirtualCtx<'a> {
         reservation: MemoryReservation,
         correlation: &mut RequestCorrelation,
     ) -> Response {
-        if !self
-            .resolved
-            .tool_policy()
-            .allows_call(self.server.name(), parsed.target_name.as_deref())
-        {
-            return tool_rejection_response(
-                self.inference,
-                self.resolved,
-                &mut parsed,
-                ToolRejection::NotAllowed,
-                correlation,
-            );
-        }
-
         let Some((source, tool_name)) = parsed
             .target_name
             .as_deref()
@@ -471,6 +463,15 @@ impl<'a> VirtualCtx<'a> {
                 correlation,
             );
         };
+        if !self.is_tool_allowed(source, tool_name) {
+            return tool_rejection_response(
+                self.inference,
+                self.resolved,
+                &mut parsed,
+                ToolRejection::NotAllowed,
+                correlation,
+            );
+        }
         let tool_name = tool_name.to_owned();
 
         if source.server().credential_status() != McpCredentialStatus::Ready {
@@ -675,7 +676,7 @@ fn next_pagination_cursor(
         )));
     }
     Ok(seen_cursors
-        .insert(Sha256::digest(next.as_bytes()).into())
+        .insert(digest_bytes(&sha256(next.as_bytes())))
         .then_some(next))
 }
 

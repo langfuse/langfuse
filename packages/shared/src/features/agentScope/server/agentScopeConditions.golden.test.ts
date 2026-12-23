@@ -4,7 +4,8 @@
 // tests run the compiled SQL on fixture rows in `clickhouse local`: `name`
 // keeps exact alias membership, `requireRun` verified runs across names, both
 // their AND, and `requireRun: false` the same SQL as no scope. The snapshots
-// pin the dashboard SQL of a run scope and a name plus run scope; the
+// pin the dashboard SQL of a run scope, a name plus run scope and a run
+// selection, and the events count of a run selection; the other
 // row-selection snapshots live in `events.golden.test.ts`.
 import { afterAll, describe, expect, it, vi } from "vitest";
 
@@ -51,6 +52,7 @@ const PROJECT_ID = "agent-scope-project";
 const NAME: AgentScope = { name: "Researcher" };
 const RUN: AgentScope = { requireRun: true };
 const NAME_AND_RUN: AgentScope = { name: "Researcher", requireRun: true };
+const RUNS: AgentScope = { name: "Researcher", selection: "runs" };
 
 const DASHBOARD_QUERY: QueryType = {
   view: "observations",
@@ -429,6 +431,40 @@ describeGolden("agent scope dashboard SQL", () => {
   ] as const)("build agentScope=%s", async (_name, scope) => {
     await executeQuery(PROJECT_ID, DASHBOARD_QUERY, "v2", true, {
       extraEventsConditions: agentScopeConditions(scope),
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // A run selection reads its keys from the dashboard range, bounded
+  // inclusively at both ends.
+  it("build agentScope=runs range=set", async () => {
+    await executeQuery(PROJECT_ID, DASHBOARD_QUERY, "v2", true, {
+      extraEventsConditions: agentScopeConditions(RUNS, DASHBOARD_QUERY),
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The events host reads the selected keys within the filter's start-time
+  // bounds.
+  it("getObservationsCountFromEventsTable agentEventSelection=runs", async () => {
+    queueQueryResult([{ count: "0" }]);
+    await getObservationsCountFromEventsTable({
+      projectId: PROJECT_ID,
+      ...agentEventSelection(RUNS),
+      filter: [
+        {
+          type: "datetime",
+          column: "startTime",
+          operator: ">=",
+          value: new Date(DASHBOARD_QUERY.fromTimestamp),
+        },
+        {
+          type: "datetime",
+          column: "startTime",
+          operator: "<=",
+          value: new Date(DASHBOARD_QUERY.toTimestamp),
+        },
+      ],
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
