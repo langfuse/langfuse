@@ -159,53 +159,6 @@ function enforceApiKeyAuthz(
   return enforceProjectAuthz(context, req, span, action);
 }
 
-/** userCanReadProject checks the user's own roles, the first policy set of an OAuth context, leaving the token's scopes aside. */
-function userCanReadProject(
-  context: AuthorizationContext,
-  orgId: string,
-  projectId: string,
-): boolean {
-  return authorize(
-    { policies: context.policies.slice(0, 1) },
-    OrganizationId(orgId),
-    "project:read",
-    ProjectId(projectId),
-  ).success;
-}
-
-/**
- * getOAuthConnectionProjectId returns the project an OAuth connection names
- * with the project header or the `projectId` query parameter, once the user
- * can read it in the token's organization, or no project when it names none
- * and so covers the organization. The caller still authorizes each action.
- */
-export function getOAuthConnectionProjectId(
-  context: AuthorizationContext,
-  req: NextApiRequest,
-):
-  | ResolvedProject
-  | ErrorResult<
-      InvalidRequestError | InternalServerError | LangfuseNotFoundError
-    > {
-  const { principal } = context;
-  if (principal.kind !== "oauth") {
-    return infrastructureError(`Unexpected principal on the public api`);
-  }
-  const named = [getHeaderLangfuseProjectId(req), getUrlProjectId(req)];
-  const projectId = first(named);
-  if (!projectId) return { success: true, projectId: undefined };
-  if (!equal(named)) return invalidProjectError();
-
-  const { orgId } = principal.boundResource;
-  if (
-    !orgHasProject(context, orgId, projectId) ||
-    !userCanReadProject(context, orgId, projectId)
-  ) {
-    return notFoundError("Project not found or you don't have access to it");
-  }
-  return { success: true, projectId };
-}
-
 /** enforceOrgAuthz authorizes an org action against the api key's bound org. */
 function enforceOrgAuthz(
   context: AuthorizationContext,
