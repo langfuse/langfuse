@@ -36,7 +36,7 @@ export function ServiceAccountApiKeyTable({
   ComponentProps<typeof TableCard<ServiceAccountApiKeyRow>>,
   | "data"
   | "loadingRowCount"
-  | "noResultsMessage"
+  | "emptyState"
   | "orderBy"
   | "setOrderBy"
   | "pagination"
