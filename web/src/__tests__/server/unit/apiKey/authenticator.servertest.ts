@@ -196,6 +196,25 @@ describe("Authenticator consolidated context cache", () => {
     expect(redis.map.size).toBe(0);
   });
 
+  it("accepts a secret key without the sk-lf- prefix as Bearer where OAuth tokens are also accepted", async () => {
+    const legacySecret = "secret-from-before-the-prefix";
+    const auth = new Authenticator(
+      new Verifier(
+        store(
+          apiKey({ fastHashedSecretKey: createShaHash(legacySecret, SALT) }),
+        ),
+        SALT,
+      ),
+      resolver,
+      new AuthenticatorCache(fakeRedis(), SALT),
+    );
+    const result = await auth.authenticate({
+      ...bearer(legacySecret),
+      oauthResource: "https://langfuse.example/api/public/mcp",
+    });
+    expect(result.success).toBe(true);
+  });
+
   it("does not let a Basic failure poison a public Bearer credential", async () => {
     const key = apiKey();
     const repository = store(key);
