@@ -104,7 +104,7 @@ export default async function handler(
     }
 
     const ctx = authResult.context;
-    const credential = requireMcpCredential(ctx);
+    const credential = requireMcpCredential(ctx.principal);
     const { orgId, projectId } = credential;
     const org = requireOrganization(ctx, orgId);
 
@@ -237,8 +237,7 @@ type McpCredential = {
 };
 
 /** requireMcpCredential admits an API key presented with its secret key, or an OAuth access token, which covers its organization. */
-function requireMcpCredential(ctx: AuthorizationContext): McpCredential {
-  const { principal } = ctx;
+function requireMcpCredential(principal: Principal): McpCredential {
   if (principal.kind === "oauth") {
     const { orgId } = principal.boundResource;
     const { apiKeyId, publicKey } = toApiAccessScope(principal, {
