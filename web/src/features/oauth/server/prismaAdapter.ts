@@ -47,27 +47,6 @@ const withoutJti = ({ jti: _jti, ...rest }: AdapterPayload) => rest;
  * where authorization codes are hashed too. Clients are built in or known by
  * their metadata document; nothing registers a client through it.
  */
-/** SWEEP_BATCH bounds how many expired tokens and grants one sign-in deletes. */
-const SWEEP_BATCH = 500;
-
-/**
- * sweepExpired deletes expired flow state, and a batch of expired tokens and
- * grants of any connection. Refreshes prune their own grant's tokens, so this
- * catches connections whose client never comes back.
- */
-async function sweepExpired(): Promise<void> {
-  const now = new Date();
-  await prisma.oAuthFlowState.deleteMany({ where: { expiresAt: { lt: now } } });
-  await prisma.$executeRaw`
-    DELETE FROM oauth_tokens WHERE id IN (
-      SELECT id FROM oauth_tokens WHERE expires_at < ${now} LIMIT ${SWEEP_BATCH}
-    )`;
-  await prisma.$executeRaw`
-    DELETE FROM oauth_grants WHERE id IN (
-      SELECT id FROM oauth_grants WHERE expires_at < ${now} LIMIT ${SWEEP_BATCH}
-    )`;
-}
-
 /**
  * endFirstRotation ends what the first use of a retried refresh token issued,
  * which the client never received, so the retry leaves one live token chain.
@@ -215,7 +194,13 @@ export class PrismaOidcAdapter implements Adapter {
         : payload) as Prisma.InputJsonValue,
       expiresAt,
     };
-    if (this.model === "Interaction") await sweepExpired();
+    if (this.model === "Interaction") {
+      // Each new sign-in clears the flow state that expired; the worker's daily
+      // OAuth cleanup deletes expired tokens and grants.
+      await prisma.oAuthFlowState.deleteMany({
+        where: { expiresAt: { lt: new Date() } },
+      });
+    }
     const key = { kind: this.model, id: this.flowStateId(id) };
     await prisma.oAuthFlowState.upsert({
       where: { kind_id: key },
