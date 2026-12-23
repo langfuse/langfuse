@@ -3,10 +3,8 @@ import { useCallback, useMemo, useState } from "react";
 import { type FilterState, type OrderByState } from "@langfuse/shared";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
 import useSessionStorage from "@/src/components/useSessionStorage";
-import { apiKeyFilterColumns } from "@/src/features/apiKeys/apiKeyFilterColumns";
 import { ApiKeysEmptyState } from "@/src/features/apiKeys/components/ApiKeysEmptyState/ApiKeysEmptyState";
 import {
   ApiKeyNameDialogController,
@@ -35,17 +33,18 @@ const serviceAccountScopes: ("ORGANIZATION" | "PROJECT")[] = [
 export function ConnectedServiceAccountApiKeyTable({
   orgId,
   orgName,
+  filter,
   searchQuery,
   hasWriteAccess,
 }: {
   orgId: string;
   orgName: string;
-  searchQuery: string;
+  filter: FilterState;
+  searchQuery: string | null;
   hasWriteAccess: boolean;
 }) {
   const capture = usePostHogClientCapture();
   const utils = api.useUtils();
-  const [filter, setFilter] = useState<FilterState>([]);
   const [orderBy, setOrderBy] = useState<OrderByState>(null);
   const pagination = usePagination(
     orgId,
@@ -57,7 +56,8 @@ export function ConnectedServiceAccountApiKeyTable({
   const apiKeys = api.apiKeys.list.useQuery({
     orgId,
     scopes: serviceAccountScopes,
-    filter: withNameSearch(filter, searchQuery),
+    filter,
+    searchQuery,
     orderBy: toListOrderBy(orderBy),
     page: pagination.state.pageIndex,
     limit: pagination.state.pageSize,
@@ -114,13 +114,6 @@ export function ConnectedServiceAccountApiKeyTable({
                   state: pagination.state,
                   onChange: pagination.onChange,
                 }}
-                toolbarContent={
-                  <FilterInput
-                    columns={apiKeyFilterColumns}
-                    value={filter}
-                    onChange={setFilter}
-                  />
-                }
                 hasWriteAccess={hasWriteAccess}
                 onEditName={(apiKey) =>
                   openEditNameDialog({
@@ -208,16 +201,6 @@ function useTableData(apiKeys: ListQuery, orgName: string) {
   }, [apiKeys.data, apiKeys.isError, orgName]);
 }
 
-/** withNameSearch adds the page search as a name condition */
-function withNameSearch(filter: FilterState, searchQuery: string): FilterState {
-  const query = searchQuery.trim();
-  if (!query) return filter;
-  return [
-    ...filter,
-    { column: "name", type: "string", operator: "contains", value: query },
-  ];
-}
-
 /** apiKeyTarget is the scope a row's key is renamed or deleted under */
 function apiKeyTarget(
   apiKey: ServiceAccountApiKeyRow,
@@ -241,8 +224,8 @@ function isSortableColumn(column: string): column is SortableColumn {
 }
 
 /** isFiltered reports whether a search or filter narrows the list */
-function isFiltered(searchQuery: string, filter: FilterState) {
-  return Boolean(searchQuery.trim()) || filter.length > 0;
+function isFiltered(searchQuery: string | null, filter: FilterState) {
+  return Boolean(searchQuery?.trim()) || filter.length > 0;
 }
 
 /** viewedScope is the scope whose permissions the popup lists */

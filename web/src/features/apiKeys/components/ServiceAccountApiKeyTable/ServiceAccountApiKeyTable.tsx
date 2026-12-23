@@ -40,7 +40,6 @@ export function ServiceAccountApiKeyTable({
   | "orderBy"
   | "setOrderBy"
   | "pagination"
-  | "toolbarContent"
 > & {
   hasWriteAccess: boolean;
   onEditName: (apiKey: ServiceAccountApiKeyRow) => void;
