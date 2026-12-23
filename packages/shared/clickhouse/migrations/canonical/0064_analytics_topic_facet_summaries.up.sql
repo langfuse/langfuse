@@ -1,7 +1,8 @@
 -- The export cursor is processing time. Filtering on the source unit's partition
--- would miss summaries of older traces and sessions. Index new and merged parts
--- without forcing a mutation of the existing history.
+-- would miss summaries of older traces and sessions. Build the index on existing
+-- parts in the background so the first incremental reads can skip history too.
 ALTER TABLE topic_facet_summaries {CLICKHOUSE_CLUSTER_CLAUSE} ADD INDEX IF NOT EXISTS idx_created_at created_at TYPE minmax GRANULARITY 1 SETTINGS alter_sync = 2;
+ALTER TABLE topic_facet_summaries {CLICKHOUSE_CLUSTER_CLAUSE} MATERIALIZE INDEX IF EXISTS idx_created_at;
 
 -- FINAL selects the surviving version before the closed-hour and cursor filters.
 -- Reprocessing can move a summary between hours, so these are snapshot counts.
