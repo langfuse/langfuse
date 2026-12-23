@@ -577,13 +577,20 @@ function TopicsWorkspaceContent({
       return { groups: [], unassigned: undefined };
     const { topics } = prepareTopicDisplay(groupFacet, "treemap");
     return {
-      groups: prepareTopicGroups(groupFacet, topics),
+      // The groups menu takes the colors of the view it sits over.
+      groups: prepareTopicGroups(
+        groupFacet,
+        topics,
+        resultsView === "scatter" ? "scatter" : "treemap",
+      ),
       unassigned: topics.find((topic) => topic.id === UNASSIGNED_TOPIC_ID),
     };
-  }, [groupFacet]);
-  const groupView = useTopicGroupView({
+  }, [groupFacet, resultsView]);
+  const { hiddenGroupIdsOf, ...groupView } = useTopicGroupView({
     projectId,
-    viewKey: `${analysisId ?? selectedRule?.id ?? "default"}:${selectedFacetId ?? ""}`,
+    mapKey: analysisId ?? selectedRule?.id ?? "default",
+    facetId: selectedFacetId ?? "",
+    view: resultsView,
     groups: facetGroups.groups,
   });
   const groupKind = (groupId: string) =>
@@ -658,12 +665,6 @@ function TopicsWorkspaceContent({
       : undefined;
   const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
   const shownFacets = shownResults.data?.facets ?? [];
-  const facetKind = (facetId: string) => {
-    const stored = facets.data?.find((facet) => facet.id === facetId);
-    if (!stored) return "";
-    const version = Math.max(0, ...stored.versions.map((v) => v.version));
-    return stored.isBuiltIn ? "built-in" : `custom, v${version}`;
-  };
   const newFacetHref = `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`;
   const hasCurrentMap = analysisId
     ? analysisResults.data?.execution.status === "completed"
@@ -767,9 +768,13 @@ function TopicsWorkspaceContent({
             Unassigned
           </label>
         );
-        // Grouped facets move the Unassigned switch into the groups menu; the handheld list is never grouped.
+        // Grouped facets move the Unassigned switch into the groups menu; the handheld list is never grouped,
+        // and the Sankey picks its grouping across facets itself.
         const viewOptions =
-          facetGroups.groups.length > 0 && groupFacet && !isHandheld ? (
+          facetGroups.groups.length > 0 &&
+          groupFacet &&
+          !isHandheld &&
+          resultsView !== "sankey" ? (
             <TopicGroupsMenu
               groups={facetGroups.groups}
               total={groupFacet.counts.total}
@@ -782,56 +787,44 @@ function TopicsWorkspaceContent({
           );
         const viewControls = (
           <>
+            {/* Handheld results pick their visualization from their own Visualize tab. */}
+            {!isHandheld && (
+              <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-sm whitespace-nowrap">
+                Visualize as
+                <TopicsResultsViewSelect
+                  value={resultsView}
+                  onValueChange={setResultsView}
+                />
+              </span>
+            )}
             {headerFacetId && (
-              <span className="text-muted-foreground flex shrink-0 items-center gap-2.5 text-sm whitespace-nowrap">
+              <span
+                className={cn(
+                  "text-muted-foreground flex shrink-0 items-center gap-2.5 text-sm whitespace-nowrap",
+                  !isHandheld && "pl-3",
+                )}
+              >
                 Analyze
                 <TopicsFacetTabs
                   facets={shownFacets}
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
-                  activeMenu={
-                    storedFacet
-                      ? {
-                          kind: facetKind(storedFacet.id),
-                          items: [
-                            {
-                              type: "item",
-                              id: "open",
-                              title: storedFacet.isBuiltIn
-                                ? "View facet and label display"
-                                : "Edit facet",
-                              onClick: () => {
-                                router
-                                  .push(
-                                    topicFacetHref(projectId, storedFacet.id),
-                                  )
-                                  .catch(() => undefined);
-                              },
-                            },
-                            ...(storedFacet.isBuiltIn && canWrite
-                              ? [
-                                  {
-                                    type: "item" as const,
-                                    id: "duplicate",
-                                    title: "Duplicate to customize",
-                                    onClick: () => {
-                                      router
-                                        .push(
-                                          `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${storedFacet.id}${selectedRule ? `&rule=${selectedRule.id}` : ""}`,
-                                        )
-                                        .catch(() => undefined);
-                                    },
-                                  },
-                                ]
-                              : []),
-                          ],
-                        }
+                  // The Sankey shows every facet at once and picks its columns itself.
+                  inactiveReason={
+                    resultsView === "sankey"
+                      ? "The Sankey shows all facets. Pick its columns under Facets."
                       : undefined
                   }
-                  onNewFacet={
+                  onCustomize={
                     canWrite
                       ? () => {
-                          router.push(newFacetHref).catch(() => undefined);
+                          router
+                            .push(
+                              storedFacet
+                                ? `${topicFacetHref(projectId, storedFacet.id)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`
+                                : newFacetHref,
+                            )
+                            .catch(() => undefined);
                         }
                       : undefined
                   }
@@ -855,16 +848,6 @@ function TopicsWorkspaceContent({
                     }}
                   />
                 )}
-              </span>
-            )}
-            {/* Handheld results pick their visualization from their own Visualize tab. */}
-            {!isHandheld && (
-              <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-sm whitespace-nowrap">
-                Visualize as
-                <TopicsResultsViewSelect
-                  value={resultsView}
-                  onValueChange={setResultsView}
-                />
               </span>
             )}
           </>
@@ -1172,12 +1155,15 @@ function TopicsWorkspaceContent({
                           }}
                           tracePanelRef={setTracePanel}
                           // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
-                          // Ungrouped from the groups menu, the menu's Unassigned row still decides.
+                          // Ungrouped from the groups menu, the menu's Unassigned row still decides. The Sankey follows the toolbar switch.
                           showUnassigned={
-                            facetGroups.groups.length > 0 && !isHandheld
+                            facetGroups.groups.length > 0 &&
+                            !isHandheld &&
+                            resultsView !== "sankey"
                               ? groupView.grouped || groupView.showUnassigned
                               : showUnassigned
                           }
+                          hiddenGroupIdsOf={hiddenGroupIdsOf}
                           groupControls={
                             facetGroups.groups.length > 0 && groupView.grouped
                               ? groupControls

@@ -305,6 +305,32 @@ describe("prepareTimeAxis", () => {
       expect(axis.formatTick(values[0])).toBe("Jun 2026");
     });
 
+    it("hourly buckets under a date label use the local day", () => {
+      const start = Date.UTC(2026, 5, 28, 3); // Jun 27, 8 PM PT
+      const values = Array.from({ length: 24 * 3 }, (_, h) =>
+        iso(start + h * HOUR),
+      );
+      const axis = prepareTimeAxis(values, 6);
+      expect(axis.mode).toBe("date");
+      expect(axis.formatTick(values[0])).toBe("Jun 27");
+      // Intl joins the date and time with ", " or " at " depending on the runtime.
+      expect(axis.formatTooltip(values[0])).toMatch(
+        /^Jun 27, 2026(?:,| at) 8:00\sPM$/,
+      );
+    });
+
+    it("utcLabels keeps hourly buckets on the UTC day and hour", () => {
+      const start = Date.UTC(2026, 5, 28, 3); // Jun 27, 8 PM PT
+      const values = Array.from({ length: 24 * 3 }, (_, h) =>
+        iso(start + h * HOUR),
+      );
+      const axis = prepareTimeAxis(values, 6, { utcLabels: true });
+      expect(axis.formatTick(values[0])).toBe("Jun 28");
+      expect(axis.formatTooltip(values[0])).toMatch(
+        /^Jun 28, 2026(?:,| at) 3:00\sAM$/,
+      );
+    });
+
     it("intraday time ticks stay in local time", () => {
       const start = Date.UTC(2026, 5, 28, 18); // 11 AM PT
       const values = Array.from({ length: 12 }, (_, h) =>

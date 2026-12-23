@@ -122,7 +122,10 @@ import { TraceDeleteBatchActionRunner } from "./features/trace-delete-batch-acti
 import { InAppAgentIntegrityRunner } from "./features/in-app-agent-integrity-runner";
 import { HaloAutomationScheduler } from "./features/in-app-agent/automationScheduler";
 import { InAppAgentDlqRetryRunner } from "./features/in-app-agent-dlq-retry-runner";
-import { topicsUpdateQueueProcessor } from "./queues/topicsQueue";
+import {
+  topicsUpdateQueueProcessor,
+  topicsWindowAssignmentQueueProcessor,
+} from "./queues/topicsQueue";
 import { topicsSetupQueueProcessor } from "./queues/topicsSetupQueue";
 import { TopicsNightlyRefitRunner } from "./features/topics/nightlyRefit";
 import {
@@ -510,6 +513,14 @@ if (env.QUEUE_CONSUMER_TOPICS_UPDATE_QUEUE_IS_ENABLED === "true") {
   });
   topicsNightlyRefitRunner = new TopicsNightlyRefitRunner();
   topicsNightlyRefitRunner.start();
+}
+
+if (env.QUEUE_CONSUMER_TOPIC_ASSIGNMENT_QUEUE_IS_ENABLED === "true") {
+  WorkerManager.register(
+    QueueName.TopicsWindowAssignment,
+    topicsWindowAssignmentQueueProcessor,
+    { concurrency: 1 },
+  );
 }
 
 if (

@@ -131,6 +131,10 @@ vi.mock("@/src/components/ErrorPage", () => ({
 vi.mock("@/src/features/topics/topicsAccess", () => ({
   useCanViewTopics: () => state.canViewTopics,
 }));
+vi.mock(
+  "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled",
+  () => ({ useInternalFeaturesEnabled: () => false }),
+);
 vi.mock("./ConfigureTopicsDialogController", () => ({
   ConfigureTopicsDialogController: ({
     children,
@@ -666,6 +670,16 @@ it.each([
   expect(items.some((item) => item.textContent?.startsWith("Edit map"))).toBe(
     false,
   );
+});
+
+it("shows Customize facets only with topics:CUD", () => {
+  withSummaries();
+  state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
+  const view = renderTopicsPage();
+  expect(screen.getByRole("button", { name: "Customize facets" })).toBeTruthy();
+  state.canWrite = false;
+  view.rerender(<TopicsPage />);
+  expect(screen.queryByRole("button", { name: "Customize facets" })).toBeNull();
 });
 
 it("offers creating maps in the menu while onboarding hides the map picker", async () => {

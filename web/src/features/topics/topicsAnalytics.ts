@@ -30,7 +30,12 @@ type TopicsMapKind = "rule" | "analysis";
 type TopicsGroupKind = "label" | "parent" | "other";
 
 /** The visualization a topic was picked in; handheld screens have their own. */
-type TopicsMapView = "treemap" | "scatter" | "mobile_treemap" | "mobile_map";
+type TopicsMapView =
+  | "treemap"
+  | "scatter"
+  | "sankey"
+  | "mobile_treemap"
+  | "mobile_map";
 
 type FacetUpdateMode = "going_forward" | "backfill";
 
@@ -142,7 +147,7 @@ type TopicsEventProperties = {
     previousView: string;
     surface?: "mobile";
   };
-  /** A group of topics zoomed into, from its tile, map zone, rail or the groups menu. */
+  /** A group of topics selected on the treemap or zoomed into on the scatter, from its tile, map zone, rail or the groups menu. */
   "topics:group_opened": { view: TopicsMapView; groupKind: TopicsGroupKind };
   /** A group shown or collapsed in the user's own view. */
   "topics:group_visibility_changed": {

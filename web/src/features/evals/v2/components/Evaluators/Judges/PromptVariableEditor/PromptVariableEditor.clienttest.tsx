@@ -4,6 +4,15 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { PromptVariableEditor } from "./PromptVariableEditor";
 
 describe("PromptVariableEditor", () => {
+  // CodeMirror measures the selection after rendering. jsdom has no range layout.
+  beforeAll(() => {
+    const original = Range.prototype.getClientRects;
+    Range.prototype.getClientRects = () => document.body.getClientRects();
+    return () => {
+      Range.prototype.getClientRects = original;
+    };
+  });
+
   it("opens the search panel above the prompt editor", async () => {
     const { container } = render(
       <PromptVariableEditor
