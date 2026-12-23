@@ -5443,8 +5443,6 @@ describe("AI gateway control plane", () => {
         clientId: `gateway-tool-${randomUUID()}`,
         registration: "BUILT_IN",
         name: "Gateway tool",
-        redirectUris: ["http://127.0.0.1/callback"],
-        allowedScopes: ["gateway:invoke"],
       },
     });
     const accessToken = `lf_oat_${randomUUID()}`;
