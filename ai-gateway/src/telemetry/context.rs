@@ -1,4 +1,5 @@
 //! Caller tracing context belongs only to the recorded generation.
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use axum::http::HeaderMap;
@@ -19,7 +20,7 @@ const MAX_AGENT_HEADER_BYTES: usize = 8 * 1024;
 const MAX_AGENT_METADATA_BYTES: usize = 4 * 1024;
 /// Codex's body blob additionally carries its tool inventory, so it is bounded separately.
 const MAX_CLIENT_METADATA_BYTES: usize = 64 * 1024;
-const CODEX_TURN_METADATA_KEY: &str = "x-codex-turn-metadata";
+pub(crate) const CODEX_TURN_METADATA_KEY: &str = "x-codex-turn-metadata";
 /// Codex turn metadata retained as `agent.*`. Nested objects such as the tool inventory
 /// and workspaces are not copied; the tool inventory already lives in the captured input.
 const CODEX_STRING_FIELDS: [(&str, &str); 18] = [
@@ -357,7 +358,7 @@ impl AgentContext {
 
     /// Codex sends its turn snapshot canonically as `client_metadata["x-codex-turn-metadata"]`
     /// in the request body; the same-named header and the flat `client_metadata` keys are
-    /// compatibility projections of that snapshot.
+    /// compatibility projections of that snapshot. MCP requests carry it as an object in `_meta`.
     fn parse_codex(
         headers: &HeaderMap,
         client_metadata: Option<&Map<String, Value>>,
@@ -368,21 +369,31 @@ impl AgentContext {
             return None;
         }
         let mut fields = client_metadata
-            .and_then(|metadata| metadata.get(CODEX_TURN_METADATA_KEY)?.as_str())
-            .and_then(|blob| parse_turn_metadata(blob, MAX_CLIENT_METADATA_BYTES))
-            .or_else(|| header.and_then(|blob| parse_turn_metadata(blob, MAX_AGENT_METADATA_BYTES)))
+            .and_then(|metadata| match metadata.get(CODEX_TURN_METADATA_KEY)? {
+                Value::String(blob) => {
+                    parse_turn_metadata(blob, MAX_CLIENT_METADATA_BYTES).map(Cow::Owned)
+                }
+                Value::Object(fields) => Some(Cow::Borrowed(fields)),
+                _ => None,
+            })
+            .or_else(|| {
+                header
+                    .and_then(|blob| parse_turn_metadata(blob, MAX_AGENT_METADATA_BYTES))
+                    .map(Cow::Owned)
+            })
             .unwrap_or_default();
         for (source, target) in CODEX_FLAT_FIELDS {
             if let Some(value) = client_metadata.and_then(|metadata| metadata.get(source))
                 && value.is_string()
                 && !fields.contains_key(target)
             {
-                fields.insert(target.to_owned(), value.clone());
+                fields.to_mut().insert(target.to_owned(), value.clone());
             }
         }
         let session_id = agent_json_field(&fields, "session_id");
         let thread_id = agent_json_field(&fields, "thread_id");
         let turn_id = agent_json_field(&fields, "turn_id");
+        let root_turn_id = agent_json_field(&fields, "root_turn_id");
         if session_id.is_none() && thread_id.is_none() && turn_id.is_none() {
             return None;
         }
@@ -409,9 +420,14 @@ impl AgentContext {
         }
         Some(Self {
             name: "codex",
-            session_id: thread_id,
-            turn_id,
-            is_subagent: false,
+            // A subagent has its own thread and turn but shares the main agent's session and
+            // root turn.
+            is_subagent: session_id.is_some()
+                && session_id != thread_id
+                && root_turn_id.is_some()
+                && root_turn_id != turn_id,
+            session_id: session_id.or(thread_id),
+            turn_id: root_turn_id.or(turn_id),
             metadata,
         })
     }

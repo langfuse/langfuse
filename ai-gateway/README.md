@@ -700,7 +700,7 @@ The gateway also recognizes correlation headers emitted by coding agents:
 | Agent       | Session source                                                                                          | Turn source                          |
 | ----------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------ |
 | Claude Code | `x-claude-code-session-id`                                                                              | `x-claude-code-prompt-id`            |
-| Codex       | `thread_id` in the Codex turn snapshot                                                                  | `turn_id` in the Codex turn snapshot |
+| Codex       | `session_id` in the Codex turn snapshot, falling back to `thread_id`                                    | `root_turn_id`, or else `turn_id`    |
 | OpenCode    | `x-opencode-session`, falling back to `x-session-id` or `x-session-affinity` for an OpenCode user agent | `x-opencode-request`                 |
 | Pi          | `x-session-id`, `session_id`, `x-session-affinity`, or `x-client-request-id` for a Pi user agent        | Not available                        |
 
@@ -721,9 +721,13 @@ trace's input and output.
 Original identifiers remain searchable in generation metadata under `agent.*`.
 This includes `agent.name`, `agent.project_id`, `agent.session_id`,
 `agent.thread_id`, `agent.turn_id`, `agent.id`, `agent.parent_id`, and
-`agent.parent_session_id` when the source agent provides them. Codex's
-routing-oriented `session_id` is retained as metadata, while its
-conversation-oriented `thread_id` supplies the Langfuse session.
+`agent.parent_session_id` when the source agent provides them. A Codex
+subagent has its own `thread_id` and `turn_id` but shares the main agent's `session_id`
+and `root_turn_id`, so its generations join the main turn's trace and session.
+
+Codex also sends the snapshot in `params._meta["x-codex-turn-metadata"]` of MCP requests,
+so its tool calls join the trace of the turn that made them. That copy has no
+`root_turn_id`: a subagent's tool calls join the session but keep a separate trace.
 
 Codex sends its turn snapshot canonically in the request body as
 `client_metadata["x-codex-turn-metadata"]`; the `x-codex-turn-metadata` header and the
