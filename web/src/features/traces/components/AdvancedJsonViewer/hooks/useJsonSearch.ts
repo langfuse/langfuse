@@ -24,7 +24,8 @@ export const EMPTY_SEARCH_MATCHES: SearchMatch[] = [];
 /**
  * Search the tree once per query. Appending characters reuses the previous
  * hits instead of scanning every node again. A fresh scan still runs when the
- * query shrinks, jumps, or the previous result was cut at the match limit.
+ * query shrinks, jumps, or the previous result reached the per-string match
+ * limit (later hits in that string were omitted).
  */
 export function useTreeSearch(
   tree: TreeState | null,

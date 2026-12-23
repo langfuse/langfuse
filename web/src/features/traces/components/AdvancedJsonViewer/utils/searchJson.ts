@@ -9,11 +9,11 @@ import type { SearchMatch, SearchOptions } from "../types";
 import type { TreeNode, TreeState } from "./treeStructure";
 
 /**
- * Hard cap on recorded hits for one query.
+ * Hard cap on recorded hits inside one key or one value.
  *
  * A repeated character in a large string otherwise allocates one match object
- * per occurrence on every keystroke. Navigation still walks the first hits in
- * document order; further hits in that value are omitted.
+ * per occurrence. Further hits in that same string are omitted. Other strings,
+ * including later sections, are still searched.
  */
 export const SEARCH_MATCH_LIMIT = 2_000;
 
@@ -218,7 +218,6 @@ export function searchInTree(
     found: Array<{ start: number; end: number; text: string }>,
   ) => {
     for (const match of found) {
-      if (matches.length >= SEARCH_MATCH_LIMIT) return;
       matches.push({
         rowIndex: index, // Index in allNodes array (not visible index!)
         rowId: node.id,
@@ -230,9 +229,9 @@ export function searchInTree(
     }
   };
 
-  // Search through all nodes (allNodes is a pre-order flat array)
+  // Search through all nodes (allNodes is a pre-order flat array).
+  // The cap is per string so one large value cannot hide later sections.
   for (let index = 0; index < tree.allNodes.length; index++) {
-    if (matches.length >= SEARCH_MATCH_LIMIT) break;
     const node = tree.allNodes[index]!;
 
     const keyStr = String(node.key);
@@ -248,12 +247,12 @@ export function searchInTree(
         keyHaystack,
         searchQuery,
         regex,
-        SEARCH_MATCH_LIMIT - matches.length,
+        SEARCH_MATCH_LIMIT,
       ),
     );
 
     // Search in value (only for primitive values)
-    if (!node.isExpandable && matches.length < SEARCH_MATCH_LIMIT) {
+    if (!node.isExpandable) {
       const valueStr = String(node.value);
       const valueHaystack = caseSensitive
         ? valueStr
@@ -267,7 +266,7 @@ export function searchInTree(
           valueHaystack,
           searchQuery,
           regex,
-          SEARCH_MATCH_LIMIT - matches.length,
+          SEARCH_MATCH_LIMIT,
         ),
       );
     }
@@ -279,10 +278,10 @@ export function searchInTree(
 /**
  * Keep hits from a shorter query that still match `nextQuery`.
  *
- * Used when the user appends characters. Only the characters after the
- * previous query are checked, at the existing hit, so a long document is not
- * scanned again. Callers must not use this when the previous result was
- * truncated at SEARCH_MATCH_LIMIT — later hits would be invisible.
+ * Used when the user appends characters. The whole next query is checked at
+ * each existing hit, so a long document is not scanned again. Callers must
+ * not use this when a string was truncated at SEARCH_MATCH_LIMIT — later hits
+ * in that string would be invisible.
  */
 export function narrowSearchMatches(
   tree: TreeState,
@@ -298,11 +297,10 @@ export function narrowSearchMatches(
     return searchInTree(tree, nextQuery, { caseSensitive: false });
   }
 
-  const extra = nextQuery.slice(previousQuery.length).toLowerCase();
+  const foldedNext = nextQuery.toLowerCase();
   const narrowed: SearchMatch[] = [];
 
   for (const match of matches) {
-    if (narrowed.length >= SEARCH_MATCH_LIMIT) break;
     const node = tree.nodeMap.get(match.rowId);
     if (!node || match.highlightStart === undefined) continue;
 
@@ -312,16 +310,19 @@ export function narrowSearchMatches(
       match.matchType === "key"
         ? cachedLower(node, "key", original)
         : cachedLower(node, "value", original);
-    // toLowerCase can grow a string (Turkish İ). Hit offsets are then in a
-    // different coordinate space, and extending them drops a real match.
-    if (haystack.length !== original.length) {
+    // toLowerCase can grow a string (Turkish İ) or depend on the characters
+    // around it (Greek Σ versus final ς). Offsets from the shorter query then
+    // do not describe the longer one, so scan again.
+    if (
+      haystack.length !== original.length ||
+      foldedNext.length !== nextQuery.length
+    ) {
       return searchInTree(tree, nextQuery, { caseSensitive: false });
     }
 
-    const previousEnd = match.highlightEnd ?? match.highlightStart;
-    const end = previousEnd + extra.length;
+    if (!haystack.startsWith(foldedNext, match.highlightStart)) continue;
+    const end = match.highlightStart + foldedNext.length;
     if (end > original.length) continue;
-    if (haystack.slice(previousEnd, end) !== extra) continue;
 
     narrowed.push({
       ...match,
@@ -351,8 +352,8 @@ export function getMatchCountsPerNode(
   if (matches.length === 0) return counts;
 
   // For each match, increment count for the matched node and all ancestors.
-  // Nodes with no matches are left out; the row badge treats a missing count
-  // the same as zero, and filling every node walked the whole tree per keystroke.
+  // Nodes with no matches are absent. The row badge treats a missing count
+  // the same as zero.
   for (const match of matches) {
     const node = tree.nodeMap.get(match.rowId);
     if (!node) continue;

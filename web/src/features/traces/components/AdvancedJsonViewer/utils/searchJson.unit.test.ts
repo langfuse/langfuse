@@ -112,6 +112,19 @@ describe("searchJson", () => {
       expect(matches[1]?.highlightStart).toBe(1);
     });
 
+    it("still searches later values after one value hits the match limit", () => {
+      const tree = buildTreeFromJSON(
+        { blob: "a".repeat(7_000), tail: "tail-marker" },
+        { rootKey: "root", initialExpansion: true },
+      );
+
+      const matches = searchInTree(tree, "a", { caseSensitive: false });
+
+      expect(
+        matches.some((match) => String(match.rowId).includes("tail")),
+      ).toBe(true);
+    });
+
     it("narrows an extended query to the same hits as a fresh search", () => {
       const tree = buildTreeFromJSON(
         { name: "John", note: "johnny joined" },
@@ -134,6 +147,20 @@ describe("searchJson", () => {
       const broad = searchInTree(tree, "İstanbu", { caseSensitive: false });
       const narrowed = narrowSearchMatches(tree, "İstanbu", broad, "İstanbul");
       const fresh = searchInTree(tree, "İstanbul", { caseSensitive: false });
+
+      expect(broad.length).toBeGreaterThan(0);
+      expect(narrowed).toEqual(fresh);
+    });
+
+    it("keeps a final-sigma hit when the query grows by Σ", () => {
+      const tree = buildTreeFromJSON(
+        { word: "ΟΔΟΣ" },
+        { rootKey: "root", initialExpansion: true },
+      );
+
+      const broad = searchInTree(tree, "ΟΔΟ", { caseSensitive: false });
+      const narrowed = narrowSearchMatches(tree, "ΟΔΟ", broad, "ΟΔΟΣ");
+      const fresh = searchInTree(tree, "ΟΔΟΣ", { caseSensitive: false });
 
       expect(broad.length).toBeGreaterThan(0);
       expect(narrowed).toEqual(fresh);
@@ -201,8 +228,7 @@ describe("searchJson", () => {
       const counts = getMatchCountsPerNode(tree, matches);
 
       expect(matches.length).toBe(0);
-      // No matches means no counts. Filling every node with 0 walks the tree
-      // on each keystroke and the row badge treats 0 and missing the same.
+      // No matches means no counts. The row badge treats a missing count as zero.
       expect(counts.size).toBe(0);
     });
   });

@@ -55,8 +55,8 @@ import {
   type ObservationStatusMessage,
 } from "./components/statusMessagePresentation";
 
-// Stable across renders. An inline object here used to change the theme
-// identity on every keystroke and rebuild every visible row.
+// Stable across renders. The viewer memoizes on this object, so a new one
+// rebuilds every visible row.
 const JSON_BETA_THEME: PartialJSONTheme = {
   fontSize: "0.7rem",
   lineHeight: 14,
@@ -720,17 +720,6 @@ function IOPreviewJSONInner({
     environment,
   ]);
 
-  // Wait for parsing to complete before rendering to avoid flicker
-  if (isParsing) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col border-t border-b">
-        <div className="flex h-full items-center justify-center">
-          <div className="text-muted-foreground text-base">Parsing data...</div>
-        </div>
-      </div>
-    );
-  }
-
   // The viewer content - wrapped in CommentableJsonView when comments are enabled
   const viewerContent = (
     <MultiSectionJsonViewer
@@ -796,63 +785,74 @@ function IOPreviewJSONInner({
         </Button>
       </div>
 
-      {/* Section navigation hint bar */}
-      <div className="bg-background flex h-6 shrink-0 items-center gap-1.5 border-b px-2">
-        <span className="text-muted-foreground text-xs">Jump to:</span>
-        {sections.map((section, index) => (
-          <span key={section.key} className="flex items-center">
-            <button
-              onClick={() => handleScrollToSection(section.key)}
-              className="text-primary cursor-pointer text-xs hover:underline"
-            >
-              {section.title}
-            </button>
-            {index < sections.length - 1 && (
-              <span className="text-muted-foreground text-xs">,&nbsp;</span>
-            )}
-          </span>
-        ))}
-        {needsVirtualization && (
-          <HoverCard
-            placement="bottom-end"
-            content={
-              <div className="w-80 p-3">
-                <div className="space-y-2">
-                  <p className="text-base font-bold">Virtualized View</p>
-                  <p className="text-muted-foreground text-xs">
-                    This view is using virtualization due to a large number of
-                    keys ({rowCounts.input.toLocaleString()} input,{" "}
-                    {rowCounts.output.toLocaleString()} output,{" "}
-                    {rowCounts.metadata.toLocaleString()} metadata). Only
-                    visible rows are rendered for optimal performance.
-                  </p>
-                </div>
-              </div>
-            }
-          >
-            {({ getTriggerProps }) => (
-              <span
-                className="bg-muted text-muted-foreground ml-auto cursor-help rounded px-1.5 py-px text-[10px] font-bold"
-                tabIndex={0}
-                {...getTriggerProps()}
-              >
-                Virtualized
+      {isParsing ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <div className="text-muted-foreground text-base">Parsing data...</div>
+        </div>
+      ) : (
+        <>
+          {/* Section navigation hint bar */}
+          <div className="bg-background flex h-6 shrink-0 items-center gap-1.5 border-b px-2">
+            <span className="text-muted-foreground text-xs">Jump to:</span>
+            {sections.map((section, index) => (
+              <span key={section.key} className="flex items-center">
+                <button
+                  onClick={() => handleScrollToSection(section.key)}
+                  className="text-primary cursor-pointer text-xs hover:underline"
+                >
+                  {section.title}
+                </button>
+                {index < sections.length - 1 && (
+                  <span className="text-muted-foreground text-xs">,&nbsp;</span>
+                )}
               </span>
+            ))}
+            {needsVirtualization && (
+              <HoverCard
+                placement="bottom-end"
+                content={
+                  <div className="w-80 p-3">
+                    <div className="space-y-2">
+                      <p className="text-base font-bold">Virtualized View</p>
+                      <p className="text-muted-foreground text-xs">
+                        This view is using virtualization due to a large number
+                        of keys ({rowCounts.input.toLocaleString()} input,{" "}
+                        {rowCounts.output.toLocaleString()} output,{" "}
+                        {rowCounts.metadata.toLocaleString()} metadata). Only
+                        visible rows are rendered for optimal performance.
+                      </p>
+                    </div>
+                  </div>
+                }
+              >
+                {({ getTriggerProps }) => (
+                  <span
+                    className="bg-muted text-muted-foreground ml-auto cursor-help rounded px-1.5 py-px text-[10px] font-bold"
+                    tabIndex={0}
+                    {...getTriggerProps()}
+                  >
+                    Virtualized
+                  </span>
+                )}
+              </HoverCard>
             )}
-          </HoverCard>
-        )}
-      </div>
+          </div>
 
-      {/* Body with MultiSectionJsonViewer */}
-      <div className="min-h-0 flex-1 overflow-auto" ref={scrollContainerRef}>
-        {enableInlineComments ? (
-          <CommentableJsonView enabled={enableInlineComments}>
-            {viewerContent}
-          </CommentableJsonView>
-        ) : (
-          viewerContent
-        )}
-      </div>
+          {/* Body with MultiSectionJsonViewer */}
+          <div
+            className="min-h-0 flex-1 overflow-auto"
+            ref={scrollContainerRef}
+          >
+            {enableInlineComments ? (
+              <CommentableJsonView enabled={enableInlineComments}>
+                {viewerContent}
+              </CommentableJsonView>
+            ) : (
+              viewerContent
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

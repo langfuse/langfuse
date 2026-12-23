@@ -5,11 +5,16 @@ import {
   useRef,
   useLayoutEffect,
   useState,
+  useCallback,
   useImperativeHandle,
   forwardRef,
   type RefObject,
 } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import {
+  defaultRangeExtractor,
+  useVirtualizer,
+  type Range,
+} from "@tanstack/react-virtual";
 import type {
   JSONTheme,
   StringWrapMode,
@@ -37,6 +42,16 @@ import {
 } from "./utils/commentRanges";
 import { pathArrayToJsonPath } from "./utils/pathUtils";
 import type { MediaReturnType } from "@/src/features/media/validation";
+
+function sectionFooterIndexes(tree: TreeState): number[] {
+  const indexes: number[] = [];
+  for (const node of tree.allNodes) {
+    if (node.nodeType !== "section-footer") continue;
+    const index = findNodeIndex(tree.rootNode, node.id);
+    if (index !== -1) indexes.push(index);
+  }
+  return indexes;
+}
 
 export interface VirtualizedMultiSectionViewerHandle {
   scrollToSection: (sectionKey: string) => void;
@@ -174,6 +189,25 @@ const VirtualizedMultiSectionViewerInner = forwardRef<
     currentMatchIndex,
   );
 
+  // Footers hold the correction editor and lazy viewers. Leaving them out of
+  // the window unmounts that state when the user scrolls away.
+  const footerIndexes = useMemo(() => {
+    if (!tree) return [];
+    // The tree is mutated in place, so this version is the expand signal.
+    if (expansionVersion < 0) return [];
+    return sectionFooterIndexes(tree);
+  }, [tree, expansionVersion]);
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const next = new Set(defaultRangeExtractor(range));
+      for (const index of footerIndexes) next.add(index);
+      const sorted = Array.from(next);
+      sorted.sort((a, b) => a - b);
+      return sorted;
+    },
+    [footerIndexes],
+  );
+
   // Virtualizer with custom estimateSize for different node types
   const rowVirtualizer = useVirtualizer({
     count: rowCount,
@@ -196,6 +230,7 @@ const VirtualizedMultiSectionViewerInner = forwardRef<
       return estimateSize(index);
     },
     overscan: 100,
+    rangeExtractor,
     measureElement:
       typeof window !== "undefined"
         ? (element) => element.getBoundingClientRect().height
