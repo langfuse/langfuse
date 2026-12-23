@@ -55,7 +55,7 @@ describe("OAuth authorization server", () => {
     // The gateway scope is not for MCP, so it is not asked for.
     expect(consent.view).toEqual({
       clientName: "Example CIMD client",
-      verified: false,
+      trust: "unverified",
       local: true,
       clientHost: "client.example",
       redirectTarget: "127.0.0.1",
@@ -225,7 +225,7 @@ describe("OAuth authorization server", () => {
       expect(consent.view).toMatchObject({
         clientName: "Example CIMD client",
         clientHost: "client.example",
-        verified: false,
+        trust: "unverified",
         scopes: ["prompts:read", "prompts:write"],
       });
       const { tokens } = await approve(client, consent, {
