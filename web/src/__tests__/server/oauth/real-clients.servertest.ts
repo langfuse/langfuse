@@ -12,15 +12,14 @@ import {
 import { REAL_CLIENT_DOCUMENTS } from "@/src/__tests__/server/oauth/clientDocuments";
 import {
   approve,
-  approveConsent,
-  browser,
-  followToConsent,
   issuerFetch,
   newMember,
   openConsent,
+  openConsentAt,
+  passTime,
+  redeem,
   serveDocument,
   useOAuthServer,
-  userApproves,
 } from "@/src/__tests__/server/oauth/harness";
 import { getMcpResource } from "@/src/features/oauth/server/utils";
 
@@ -33,13 +32,13 @@ vi.mock("@/src/server/auth", async () => (await import("./mocks")).authModule);
 
 useOAuthServer();
 
-describe("well-known clients, signing in with the documents they publish", () => {
-  beforeAll(() => {
-    for (const document of Object.values(REAL_CLIENT_DOCUMENTS)) {
-      serveDocument(document);
-    }
-  });
+beforeAll(() => {
+  for (const document of Object.values(REAL_CLIENT_DOCUMENTS)) {
+    serveDocument(document);
+  }
+});
 
+describe("well-known clients, signing in with the documents they publish", () => {
   // Verified means Langfuse knows who gets the code: a well-known client's
   // own backend. A loopback callback reaches any program on the device, and a
   // relay reaches wherever the request says.
@@ -111,10 +110,11 @@ describe("well-known clients, signing in with the documents they publish", () =>
         scopes: ["prompts:read", "prompts:write"],
       });
 
-      const { tokens } = await approve(client, consent, {
+      const callback = await approve(consent, {
         organizationId: orgId,
-        access: "read",
+        scopes: ["prompts:read"],
       });
+      const tokens = await (await redeem(consent, callback)).json();
       expect(tokens.scope).toBe("prompts:read");
     },
   );
@@ -166,32 +166,29 @@ class ClaudeCodeAuth implements OAuthClientProvider {
 }
 
 describe("the MCP TypeScript SDK as an MCP client", () => {
-  /** connect opens an MCP session at the real MCP URL, through issuerFetch. */
-  const connect = async (auth: ClaudeCodeAuth) => {
-    const transport = new StreamableHTTPClientTransport(
-      new URL(getMcpResource()),
-      { authProvider: auth, fetch: issuerFetch },
-    );
+  /** transportFor is the SDK's transport to the real MCP URL, delivered here by issuerFetch. */
+  const transportFor = (auth: ClaudeCodeAuth) =>
+    new StreamableHTTPClientTransport(new URL(getMcpResource()), {
+      authProvider: auth,
+      fetch: issuerFetch,
+    });
+  const openSession = async (transport: StreamableHTTPClientTransport) => {
     const client = new Client({ name: "Claude Code", version: "2.1.81" });
     await client.connect(transport);
-    return { client, transport };
+    return client;
   };
 
   it("discovers the server from the 401, signs in by metadata document and calls only the tools it was granted", async () => {
     const { orgId, projectId } = await newMember();
-    serveDocument(REAL_CLIENT_DOCUMENTS.claudeCode);
     const auth = new ClaudeCodeAuth();
 
     // Without a token MCP answers 401 with its resource metadata; the SDK
     // follows it to this server, finds it accepts metadata documents and
     // sends the user to authorize.
-    const transport = new StreamableHTTPClientTransport(
-      new URL(getMcpResource()),
-      { authProvider: auth, fetch: issuerFetch },
+    const transport = transportFor(auth);
+    await expect(openSession(transport)).rejects.toBeInstanceOf(
+      UnauthorizedError,
     );
-    await expect(
-      new Client({ name: "Claude Code", version: "2.1.81" }).connect(transport),
-    ).rejects.toBeInstanceOf(UnauthorizedError);
     const authorizationUrl = auth.authorizationUrl!;
     expect(authorizationUrl.searchParams.get("client_id")).toBe(
       REAL_CLIENT_DOCUMENTS.claudeCode.client_id,
@@ -204,23 +201,22 @@ describe("the MCP TypeScript SDK as an MCP client", () => {
     );
 
     // The user approves read access to the organization.
-    const go = browser();
-    const consent = await followToConsent(go, authorizationUrl);
+    const consent = await openConsentAt(authorizationUrl);
     expect(consent.view).toMatchObject({
       clientName: "Claude Code",
       trust: "unverified",
       local: true,
     });
-    const callback = await approveConsent(
-      { go, ...consent },
-      { organizationId: orgId, access: "read" },
-    );
+    const callback = await approve(consent, {
+      organizationId: orgId,
+      scopes: ["prompts:read"],
+    });
     expect(callback.origin + callback.pathname).toBe(auth.redirectUrl);
     // The SDK checks state and iss (RFC 9207) before it redeems the code.
     await transport.finishAuth(callback.searchParams);
     expect(auth.tokens()?.scope?.split(" ")).not.toContain("prompts:write");
 
-    const { client } = await connect(auth);
+    const client = await openSession(transportFor(auth));
     const { tools } = await client.listTools();
     const names = tools.map((tool) => tool.name);
     expect(names).toContain("listPrompts");
@@ -241,31 +237,27 @@ describe("the MCP TypeScript SDK as an MCP client", () => {
     await client.close();
   });
 
-  it("refreshes an expired session with its refresh token, without the user", async () => {
+  it("refreshes an expired access token with its refresh token, without the user", async () => {
     const { orgId } = await newMember();
-    serveDocument(REAL_CLIENT_DOCUMENTS.claudeCode);
     const auth = new ClaudeCodeAuth();
-    const first = new StreamableHTTPClientTransport(new URL(getMcpResource()), {
-      authProvider: auth,
-      fetch: issuerFetch,
-    });
-    await expect(
-      new Client({ name: "Claude Code", version: "2.1.81" }).connect(first),
-    ).rejects.toBeInstanceOf(UnauthorizedError);
-    const callback = await userApproves(auth.authorizationUrl!, {
-      organizationId: orgId,
-      access: "read",
-    });
+    const first = transportFor(auth);
+    await expect(openSession(first)).rejects.toBeInstanceOf(UnauthorizedError);
+    const callback = await approve(
+      await openConsentAt(auth.authorizationUrl!),
+      { organizationId: orgId },
+    );
     await first.finishAuth(callback.searchParams);
-
-    // The access token stops working; the SDK refreshes on the 401.
-    const { refresh_token } = auth.tokens()!;
-    auth.saveTokens({ ...auth.tokens()!, access_token: "expired-token" });
+    const signedIn = auth.tokens()!;
     auth.authorizationUrl = undefined;
-    const { client } = await connect(auth);
+
+    // The access token expires; MCP answers 401 and the SDK refreshes.
+    passTime(16 * 60 * 1000);
+    const client = await openSession(transportFor(auth));
     await client.listTools();
+
     expect(auth.authorizationUrl).toBeUndefined();
-    expect(auth.tokens()!.refresh_token).not.toBe(refresh_token);
+    expect(auth.tokens()!.access_token).not.toBe(signedIn.access_token);
+    expect(auth.tokens()!.refresh_token).not.toBe(signedIn.refresh_token);
     await client.close();
   });
 });

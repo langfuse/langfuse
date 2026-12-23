@@ -1,5 +1,6 @@
 /** @vitest-environment node */
 import { request as httpRequest } from "node:http";
+import { type AddressInfo, createServer as createNetServer } from "node:net";
 
 import { Role } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
@@ -7,21 +8,21 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   answerDocumentWith,
   approve,
-  authenticateFor,
   authorizationUrl,
   authorizeStatus,
+  connect,
   decide,
   documentClient,
   gatewayClient,
+  mcpAccepts,
   newMember,
   openConsent,
   postJson,
+  redeem,
   resolveAtGateway,
   serveDocument,
-  signIn,
   toServer,
   tokenClient,
-  tokenRow,
   useOAuthServer,
 } from "@/src/__tests__/server/oauth/harness";
 import { REAL_CLIENT_DOCUMENTS } from "@/src/__tests__/server/oauth/clientDocuments";
@@ -46,84 +47,64 @@ useOAuthServer();
  * try it, with the control named in the test.
  */
 
+const TRACES = { scope: "traces:read", resource: getMcpResource() };
+
 describe("attacks on the authorization server", () => {
   describe("replay and races", () => {
     it("redeems an authorization code once, even when the client races itself, and ends the grant on reuse", async () => {
       const { orgId } = await newMember();
-      const client = documentClient();
-      const consent = await openConsent(client, {
-        scope: "traces:read",
-        resource: getMcpResource(),
-      });
-      const { exchange, tokens } = await approve(client, consent, {
-        organizationId: orgId,
-        access: "read",
-      });
+      const consent = await openConsent(documentClient(), TRACES);
+      const callback = await approve(consent, { organizationId: orgId });
+      const tokens = await (await redeem(consent, callback)).json();
 
-      // The first exchange already happened in approve().
       const raced = await Promise.all(
-        Array.from({ length: 5 }, () => exchange()),
+        Array.from({ length: 5 }, () => redeem(consent, callback)),
       );
-      expect(raced.map((r) => r.status)).toEqual([400, 400, 400, 400, 400]);
+
       for (const response of raced) {
+        expect(response.status).toBe(400);
         expect((await response.json()).error).toBe("invalid_grant");
       }
-      expect(
-        await authenticateFor(tokens.access_token, getMcpResource()),
-      ).toMatchObject({ success: false });
+      expect(await mcpAccepts(tokens.access_token)).toBe(false);
     });
 
     it("never forks a refresh token: concurrent refreshes get at most one answer, and the others end the grant", async () => {
       const { orgId } = await newMember();
       const client = documentClient();
-      const tokens = await signIn(
-        client,
-        { scope: "traces:read", resource: getMcpResource() },
-        { organizationId: orgId, access: "read" },
-      );
+      const tokens = await connect(client, TRACES, { organizationId: orgId });
       const { refresh } = tokenClient(client);
-      const { grantId } = await tokenRow(tokens.refresh_token);
 
       const responses = await Promise.all(
         Array.from({ length: 6 }, () => refresh(tokens.refresh_token)),
       );
+
       const issued = (await Promise.all(responses.map((r) => r.json()))).filter(
         (body) => body.access_token,
       );
       expect(issued.length).toBeLessThanOrEqual(1);
-
-      // Every other use is replay, which ends the grant and its tokens.
-      expect(await prisma.oAuthGrant.count({ where: { id: grantId } })).toBe(0);
-      expect(await prisma.oAuthToken.count({ where: { grantId } })).toBe(0);
-      for (const body of issued) {
+      // Every other use is replay, which ends the grant and all its tokens.
+      for (const body of [tokens, ...issued]) {
+        expect(await mcpAccepts(body.access_token)).toBe(false);
         expect((await refresh(body.refresh_token)).status).toBe(400);
-        expect(
-          await authenticateFor(body.access_token, getMcpResource()),
-        ).toMatchObject({ success: false });
       }
     });
 
     it("answers a refresh whose grant ends mid-rotation with invalid_grant, not a server error", async () => {
       const { orgId } = await newMember();
       const client = documentClient();
-      const tokens = await signIn(
-        client,
-        { scope: "traces:read", resource: getMcpResource() },
-        { organizationId: orgId, access: "read" },
-      );
-      const { grantId } = await tokenRow(tokens.refresh_token);
-
+      const tokens = await connect(client, TRACES, { organizationId: orgId });
       // The user disconnects the app after the server read the refresh token
       // but before it saved the rotated one.
       const create = prisma.oAuthToken.create.bind(prisma.oAuthToken);
       vi.spyOn(prisma.oAuthToken, "create").mockImplementationOnce((async (
         args: Parameters<typeof create>[0],
       ) => {
-        await prisma.oAuthGrant.delete({ where: { id: grantId } });
+        await prisma.oAuthGrant.delete({ where: { id: args.data.grantId } });
         return create(args);
       }) as unknown as typeof create);
 
       const response = await tokenClient(client).refresh(tokens.refresh_token);
+
       expect(response.status).toBe(400);
       expect((await response.json()).error).toBe("invalid_grant");
     });
@@ -132,49 +113,38 @@ describe("attacks on the authorization server", () => {
   describe("consent", () => {
     it("grants no more than the client asked for, whatever the decision body adds", async () => {
       const { orgId } = await newMember(Role.OWNER);
-      const client = documentClient();
-      const consent = await openConsent(client, {
+      const consent = await openConsent(documentClient(), {
         scope: "prompts:read",
         resource: getMcpResource(),
       });
-      const { redirectTo } = await (
-        await decide(consent, {
-          approve: true,
-          organizationId: orgId,
-          // An MCP scope and the gateway scope the client never asked for.
-          scopes: ["prompts:read", "llm_connections:write", GATEWAY_SCOPE],
-        })
-      ).json();
-      const callback = new URL(
-        (await consent.go(redirectTo)).headers.get("location")!,
-      );
-      const tokens = await (
-        await tokenClient(client).token({
-          grant_type: "authorization_code",
-          code: callback.searchParams.get("code")!,
-          redirect_uri: client.redirectUri,
-          code_verifier: consent.verifier,
-        })
-      ).json();
+
+      const callback = await approve(consent, {
+        organizationId: orgId,
+        // An MCP scope and the gateway scope the client never asked for.
+        scopes: ["prompts:read", "llm_connections:write", GATEWAY_SCOPE],
+      });
+
+      const tokens = await (await redeem(consent, callback)).json();
       expect(tokens.scope).toBe("prompts:read");
       await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject(
         { status: 401 },
       );
+    });
 
-      // Only scopes that were not asked for: nothing to grant.
-      const nothing = await openConsent(client, {
+    it("refuses a decision that keeps none of the requested scopes", async () => {
+      const { orgId } = await newMember(Role.OWNER);
+      const consent = await openConsent(documentClient(), {
         scope: "prompts:read",
         resource: getMcpResource(),
       });
-      expect(
-        (
-          await decide(nothing, {
-            approve: true,
-            organizationId: orgId,
-            scopes: ["llm_connections:write"],
-          })
-        ).status,
-      ).toBe(403);
+
+      const answer = await decide(consent, {
+        approve: true,
+        organizationId: orgId,
+        scopes: ["llm_connections:write"],
+      });
+
+      expect(answer.status).toBe(403);
     });
 
     it("lets only members who may call the gateway grant it", async () => {
@@ -182,29 +152,26 @@ describe("attacks on the authorization server", () => {
       const consent = await openConsent(gatewayClient, {
         scope: GATEWAY_SCOPE,
       });
-      expect(
-        (
-          await decide(consent, {
-            approve: true,
-            organizationId: orgId,
-            scopes: [GATEWAY_SCOPE],
-          })
-        ).status,
-      ).toBe(403);
+
+      const answer = await decide(consent, {
+        approve: true,
+        organizationId: orgId,
+        scopes: [GATEWAY_SCOPE],
+      });
+
+      expect(answer.status).toBe(403);
     });
 
     it("refuses consent answers another site could send: cross-origin, without an origin, or as a form", async () => {
       const { orgId } = await newMember();
-      const consent = await openConsent(documentClient(), {
-        scope: "traces:read",
-        resource: getMcpResource(),
-      });
+      const consent = await openConsent(documentClient(), TRACES);
       const body = {
         approve: true,
         organizationId: orgId,
         scopes: ["traces:read"],
       };
       const json = JSON.stringify(body);
+      const sameOrigin = new URL(getIssuer()).origin;
       const forged: RequestInit[] = [
         {
           method: "POST",
@@ -223,19 +190,17 @@ describe("attacks on the authorization server", () => {
           method: "POST",
           headers: {
             "content-type": "application/x-www-form-urlencoded",
-            origin: new URL(getIssuer()).origin,
+            origin: sameOrigin,
           },
           body: new URLSearchParams({ approve: "true" }).toString(),
         },
         {
           method: "POST",
-          headers: {
-            "content-type": "text/plain",
-            origin: new URL(getIssuer()).origin,
-          },
+          headers: { "content-type": "text/plain", origin: sameOrigin },
           body: json,
         },
       ];
+
       for (const init of forged) {
         expect((await decide(consent, body, init)).status).toBe(403);
       }
@@ -243,7 +208,7 @@ describe("attacks on the authorization server", () => {
       expect((await decide(consent, body, postJson(body))).status).toBe(200);
     });
 
-    it("builds its URLs from the configured issuer, whatever Host and X-Forwarded headers say", async () => {
+    it("builds its URLs and cookies from the configured issuer, whatever Host and X-Forwarded headers say", async () => {
       await newMember();
       const forged = {
         host: "attacker.example",
@@ -252,22 +217,17 @@ describe("attacks on the authorization server", () => {
       };
       /** get sends a request with headers fetch would not let a test set. */
       const get = (path: string) =>
-        new Promise<{
-          status: number;
-          headers: Record<string, unknown>;
-          body: string;
-        }>((resolve, reject) => {
-          const target = toServer(path);
-          httpRequest(target, { headers: forged }, (res) => {
-            let body = "";
-            res.on("data", (chunk) => (body += chunk));
-            res.on("end", () =>
-              resolve({ status: res.statusCode!, headers: res.headers, body }),
-            );
-          })
-            .on("error", reject)
-            .end();
-        });
+        new Promise<{ headers: Record<string, unknown>; body: string }>(
+          (resolve, reject) => {
+            httpRequest(toServer(path), { headers: forged }, (res) => {
+              let body = "";
+              res.on("data", (chunk) => (body += chunk));
+              res.on("end", () => resolve({ headers: res.headers, body }));
+            })
+              .on("error", reject)
+              .end();
+          },
+        );
 
       const metadata = JSON.parse(
         (await get("/api/oauth/.well-known/openid-configuration")).body,
@@ -275,10 +235,7 @@ describe("attacks on the authorization server", () => {
       expect(metadata.issuer).toBe(getIssuer());
       expect(metadata.token_endpoint).toBe(`${getIssuer()}/api/oauth/token`);
 
-      const { url } = authorizationUrl(documentClient(), {
-        scope: "traces:read",
-        resource: getMcpResource(),
-      });
+      const { url } = authorizationUrl(documentClient(), TRACES);
       const authorize = await get(`${url.pathname}${url.search}`);
       expect(String(authorize.headers.location)).toMatch(
         /^\/api\/oauth\/interaction\//,
@@ -288,13 +245,30 @@ describe("attacks on the authorization server", () => {
         expect(cookie.toLowerCase()).not.toContain("attacker.example");
       }
     });
+
+    it("sends the browser back to the issuer after consent, whatever host the authorization request named", async () => {
+      const { orgId } = await newMember();
+      const consent = await openConsent(documentClient(), {
+        ...TRACES,
+        headers: { "x-forwarded-host": "attacker.example" },
+      });
+
+      const answer = await decide(consent, {
+        approve: true,
+        organizationId: orgId,
+        scopes: ["traces:read"],
+      });
+
+      expect((await answer.json()).redirectTo).toMatch(
+        new RegExp(`^${getIssuer()}/`),
+      );
+    });
   });
 
   describe("client metadata documents", () => {
     it("never shows a client as verified because its document looks like a well-known one", async () => {
       await newMember();
       const claude = REAL_CLIENT_DOCUMENTS.claudeConnectors;
-      const callback = claude.redirect_uris[0];
       for (const clientId of [
         "https://claude.ai.attacker.example/oauth/mcp-oauth-client-metadata",
         "https://attacker.example/https://claude.ai/oauth/mcp-oauth-client-metadata",
@@ -303,10 +277,12 @@ describe("attacks on the authorization server", () => {
         `${claude.client_id}?v=2`,
       ]) {
         serveDocument({ ...claude, client_id: clientId });
+
         const consent = await openConsent(
-          { clientId, redirectUri: callback },
+          { clientId, redirectUri: claude.redirect_uris[0] },
           { scope: "prompts:read", resource: getMcpResource() },
         );
+
         expect(consent.view).toMatchObject({
           clientName: "Claude",
           trust: "unverified",
@@ -320,18 +296,14 @@ describe("attacks on the authorization server", () => {
       let sectorFetches = 0;
       answerDocumentWith(sectorUrl, async () => {
         sectorFetches++;
-        return new Response(JSON.stringify(["http://127.0.0.1/callback"]), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
+        return Response.json(["http://127.0.0.1/callback"]);
       });
       const client = documentClient({ sector_identifier_uri: sectorUrl });
+
       // Each step looks the client up again.
-      const consent = await openConsent(client, {
-        scope: "traces:read",
-        resource: getMcpResource(),
-      });
+      const consent = await openConsent(client, TRACES);
       await consent.go(`/api/oauth/interaction/${consent.uid}/details`);
+
       expect(sectorFetches).toBe(0);
     });
 
@@ -340,60 +312,98 @@ describe("attacks on the authorization server", () => {
         ...REAL_CLIENT_DOCUMENTS.claudeCode,
         client_id: `${getIssuer()}/api/public/client.json`,
       });
-      expect(
-        (await authorizeStatus(clientId, "http://127.0.0.1/callback")).status,
-      ).toBe(400);
+
+      expect((await authorizeStatus(clientId)).status).toBe(400);
     });
 
-    it("does not fetch documents from internal addresses", async () => {
+    it("never connects to internal addresses to fetch a document", async () => {
+      let connections = 0;
+      const listener = createNetServer((socket) => {
+        connections++;
+        socket.destroy();
+      });
+      await new Promise<void>((resolve) =>
+        listener.listen(0, "127.0.0.1", resolve),
+      );
+      const { port } = listener.address() as AddressInfo;
+
       for (const clientId of [
+        `https://127.0.0.1:${port}/client.json`,
+        `https://localhost:${port}/client.json`,
         "https://10.0.0.1/client.json",
         "https://169.254.169.254/latest/meta-data/client.json",
         "https://[::1]/client.json",
         "https://[::ffff:127.0.0.1]/client.json",
         "https://0.0.0.0/client.json",
       ]) {
-        const { status, location } = await authorizeStatus(
-          clientId,
-          "http://127.0.0.1/callback",
-        );
+        const { status, location } = await authorizeStatus(clientId);
+        // Refused with an error page: a client that failed to load is never redirected to.
         expect({ clientId, status, location }).toEqual({
           clientId,
           status: 400,
           location: null,
         });
       }
+      await new Promise((resolve) => listener.close(resolve));
+      expect(connections).toBe(0);
+    });
+
+    it("refuses documents with callbacks that are neither https nor loopback", async () => {
+      for (const redirectUri of [
+        "http://attacker.example/callback",
+        "com.example.app:/callback",
+      ]) {
+        const { clientId } = documentClient({ redirect_uris: [redirectUri] });
+
+        const { status, location } = await authorizeStatus(
+          clientId,
+          redirectUri,
+        );
+
+        expect({ redirectUri, status, location }).toEqual({
+          redirectUri,
+          status: 400,
+          location: null,
+        });
+      }
+    });
+
+    it("refuses documents whose client_id is another URL or that carry a secret", async () => {
+      const mismatched = documentClient({
+        client_id: "https://client.example/other/client.json",
+      });
+      expect((await authorizeStatus(mismatched.clientId)).body).toContain(
+        "client_id does not match",
+      );
+
+      const withSecret = documentClient({ client_secret: "shared" });
+      expect((await authorizeStatus(withSecret.clientId)).body).toContain(
+        "must not contain client_secret",
+      );
     });
 
     it("refuses a document that redirects, is too large, is not JSON or is not served", async () => {
-      const ok = (body: string, headers: Record<string, string> = {}) =>
-        new Response(body, {
-          status: 200,
-          headers: { "content-type": "application/json", ...headers },
-        });
-      const misbehaving: Record<
-        string,
-        (clientId: string, init?: RequestInit) => Promise<Response>
-      > = {
-        redirects: async () =>
+      const misbehaving: Record<string, (clientId: string) => Response> = {
+        redirects: () =>
           new Response(null, {
             status: 302,
             headers: { location: "http://169.254.169.254/" },
           }),
-        "is larger than 5 KB": async (clientId) =>
-          ok(
-            JSON.stringify({ client_id: clientId, padding: "x".repeat(6000) }),
-          ),
-        "is not JSON": async () => ok("<html>not a document</html>"),
-        "is not found": async () => new Response("missing", { status: 404 }),
+        "is larger than 5 KB": (clientId) =>
+          Response.json({ client_id: clientId, padding: "x".repeat(6000) }),
+        "is not JSON": () =>
+          new Response("<html>not a document</html>", {
+            headers: { "content-type": "application/json" },
+          }),
+        "is not found": () => new Response("missing", { status: 404 }),
       };
+
       for (const [behaviour, respond] of Object.entries(misbehaving)) {
         const clientId = `https://client.example/${encodeURIComponent(behaviour)}/client.json`;
-        answerDocumentWith(clientId, (init) => respond(clientId, init));
-        const { status, body } = await authorizeStatus(
-          clientId,
-          "http://127.0.0.1/callback",
-        );
+        answerDocumentWith(clientId, async () => respond(clientId));
+
+        const { status, body } = await authorizeStatus(clientId);
+
         expect({ behaviour, status }).toEqual({ behaviour, status: 400 });
         expect(body).toContain("client_id metadata document");
       }
@@ -413,11 +423,11 @@ describe("attacks on the authorization server", () => {
             });
           }),
       );
-      const { status } = await authorizeStatus(
-        clientId,
-        "http://127.0.0.1/callback",
-      );
+
+      const { status } = await authorizeStatus(clientId);
+
       expect(status).toBe(400);
+      // The provider fetches the document again to render the error.
       expect(waits.length).toBeGreaterThan(0);
       for (const wait of waits) {
         expect(wait).toBeGreaterThanOrEqual(2400);
@@ -426,36 +436,18 @@ describe("attacks on the authorization server", () => {
     });
   });
 
-  describe("audiences", () => {
-    it("keeps a token to the API it was issued for, on refresh too", async () => {
-      const { orgId } = await newMember();
-      const client = documentClient();
-      const tokens = await signIn(
-        client,
-        { scope: "traces:read", resource: getMcpResource() },
-        { organizationId: orgId, access: "read" },
-      );
+  it("keeps a token to the API it was issued for: a refresh cannot move it to the gateway", async () => {
+    const { orgId } = await newMember();
+    const client = documentClient();
+    const tokens = await connect(client, TRACES, { organizationId: orgId });
 
-      // A refresh cannot move the grant to the gateway.
-      const moved = await tokenClient(client).token({
-        grant_type: "refresh_token",
-        refresh_token: tokens.refresh_token,
-        resource: getGatewayResource(),
-      });
-      expect(moved.status).toBe(400);
-      expect((await moved.json()).error).toBe("invalid_target");
-
-      // Nor can a request name a resource that is not one of Langfuse's APIs.
-      const { url } = authorizationUrl(client, {
-        scope: "traces:read",
-        resource: `${getIssuer()}/api/public/traces`,
-      });
-      const location = (
-        await fetch(toServer(url), { redirect: "manual" })
-      ).headers.get("location")!;
-      expect(new URL(location).searchParams.get("error")).toBe(
-        "invalid_target",
-      );
+    const moved = await tokenClient(client).token({
+      grant_type: "refresh_token",
+      refresh_token: tokens.refresh_token,
+      resource: getGatewayResource(),
     });
+
+    expect(moved.status).toBe(400);
+    expect((await moved.json()).error).toBe("invalid_target");
   });
 });

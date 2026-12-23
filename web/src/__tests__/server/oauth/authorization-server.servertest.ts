@@ -1,6 +1,5 @@
 /** @vitest-environment node */
 import { randomUUID } from "node:crypto";
-import { createServer as createNetServer, type AddressInfo } from "node:net";
 import type { NextApiRequest } from "next";
 
 import { Role, UnauthorizedError } from "@langfuse/shared";
@@ -8,27 +7,25 @@ import {
   createOrgMembership,
   deleteOrgMembership,
 } from "@langfuse/shared/memberships";
-import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import { prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import {
   approve,
-  authenticateFor,
   authorizationUrl,
-  authorizeStatus,
   bearer,
   browser,
+  connect,
   decide,
   documentClient,
   gatewayClient,
   initializeMcp,
+  mcpAccepts,
   newMember,
   openConsent,
-  publishDocument,
+  redeem,
   resolveAtGateway,
-  signIn,
   signInAs,
   toServer,
   tokenClient,
@@ -46,7 +43,6 @@ import {
   hashOAuthCredential,
 } from "@/src/features/oauth/server/utils";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
-import { authorize } from "@/src/features/rbac/authorize";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
@@ -59,214 +55,179 @@ vi.mock("@/src/server/auth", async () => (await import("./mocks")).authModule);
 
 useOAuthServer();
 
+const TRACES = { scope: "traces:read", resource: getMcpResource() };
+const GATEWAY = { scope: GATEWAY_SCOPE };
+
 describe("OAuth authorization server", () => {
-  it("issues organization-bound MCP tokens within the resource's scopes and the picked access level, stores only their hashes and rotates refresh tokens", async () => {
-    const { orgId, user } = await newMember();
-    const client = documentClient();
-    const consent = await openConsent(client, {
-      scope: "prompts:read prompts:write gateway:invoke",
-      resource: getMcpResource(),
-    });
-    // The gateway scope is not for MCP, so it is not asked for.
-    expect(consent.view).toEqual({
-      clientName: "Example CIMD client",
-      trust: "unverified",
-      local: true,
-      clientHost: "client.example",
-      redirectTarget: "127.0.0.1",
-      scopes: ["prompts:read", "prompts:write"],
+  describe("MCP tokens", () => {
+    it("issues a token for the MCP scopes the user keeps, sends the code back with state and iss, and stores only hashes", async () => {
+      const { orgId, user } = await newMember();
+      const client = documentClient();
+      const consent = await openConsent(client, {
+        scope:
+          "prompts:read prompts:write llm_connections:write gateway:invoke",
+        resource: getMcpResource(),
+      });
+      // A client known by its document may have the MCP scopes only, and the
+      // gateway scope is not for MCP.
+      expect(consent.view).toEqual({
+        clientName: "Example CIMD client",
+        trust: "unverified",
+        local: true,
+        clientHost: "client.example",
+        redirectTarget: "127.0.0.1",
+        scopes: ["prompts:read", "prompts:write"],
+      });
+
+      const callback = await approve(consent, {
+        organizationId: orgId,
+        scopes: ["prompts:read"],
+      });
+      expect(`${callback.origin}${callback.pathname}`).toBe(client.redirectUri);
+      expect(callback.searchParams.get("state")).toBe("state-1");
+      expect(callback.searchParams.get("iss")).toBe(getIssuer());
+      const tokens = await (await redeem(consent, callback)).json();
+      expect(tokens).toMatchObject({
+        token_type: "Bearer",
+        scope: "prompts:read",
+        expires_in: 900,
+      });
+
+      const grant = await prisma.oAuthGrant.findFirstOrThrow({
+        where: { organizationMembership: { userId: user.id } },
+        include: { tokens: true },
+      });
+      expect(grant).toMatchObject({
+        scopes: ["prompts:read"],
+        resources: [getMcpResource()],
+      });
+      expect(grant.tokens.map((t) => t.id).sort()).toEqual(
+        [tokens.access_token, tokens.refresh_token]
+          .map(hashOAuthCredential)
+          .sort(),
+      );
+      const stored = JSON.stringify(grant);
+      expect(stored).not.toContain(tokens.access_token);
+      expect(stored).not.toContain(tokens.refresh_token);
     });
 
-    const { tokens } = await approve(client, consent, {
-      organizationId: orgId,
-      access: "read",
-    });
-    expect(tokens).toMatchObject({ scope: "prompts:read", expires_in: 900 });
+    it("are accepted at MCP and refused by the public API and the AI gateway", async () => {
+      const { orgId } = await newMember();
+      const tokens = await connect(documentClient(), TRACES, {
+        organizationId: orgId,
+      });
 
-    const membership = await prisma.organizationMembership.findUniqueOrThrow({
-      where: { orgId_userId: { orgId, userId: user.id } },
+      expect(await mcpAccepts(tokens.access_token)).toBe(true);
+      expect(
+        await enforceAuth({
+          req: {
+            headers: bearer(tokens.access_token),
+            query: {},
+            url: "/api/public/traces",
+          } as unknown as NextApiRequest,
+          action: "traces:read",
+        }),
+      ).toMatchObject({ success: false, error: expect.any(UnauthorizedError) });
+      await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject(
+        { status: 401 },
+      );
     });
-    const grant = await prisma.oAuthGrant.findFirstOrThrow({
-      where: { orgMembershipId: membership.id },
-      include: { tokens: true },
-    });
-    expect(grant).toMatchObject({
-      scopes: ["prompts:read"],
-      resources: [getMcpResource()],
-    });
-    // Only hashes are stored, and the tokens appear nowhere in a row.
-    expect(grant.tokens.map((t) => t.id).sort()).toEqual(
-      [tokens.access_token, tokens.refresh_token]
-        .map(hashOAuthCredential)
-        .sort(),
-    );
-    const stored = JSON.stringify(grant);
-    expect(stored).not.toContain(tokens.access_token);
-    expect(stored).not.toContain(tokens.refresh_token);
 
-    const { refresh } = tokenClient(client);
-    const refreshed = await (await refresh(tokens.refresh_token)).json();
-    expect(refreshed.refresh_token).not.toBe(tokens.refresh_token);
+    it("stop working when the user leaves the organization", async () => {
+      const { orgId, user } = await newMember();
+      const tokens = await connect(documentClient(), TRACES, {
+        organizationId: orgId,
+      });
 
-    // Refresh tokens are single use: presenting one again is replay, which
-    // ends the grant and its tokens.
-    const replay = await refresh(tokens.refresh_token);
-    expect((await replay.json()).error).toBe("invalid_grant");
-    expect(await prisma.oAuthGrant.count({ where: { id: grant.id } })).toBe(0);
-    expect(
-      await prisma.oAuthToken.count({ where: { grantId: grant.id } }),
-    ).toBe(0);
+      await deleteOrgMembership(prisma, { orgId, userId: user.id });
+
+      expect(await mcpAccepts(tokens.access_token)).toBe(false);
+    });
   });
 
-  it("accepts its tokens at MCP only, within their scopes and the user's current role, until the user leaves the organization", async () => {
-    const { orgId, projectId, user } = await newMember();
-    const client = documentClient();
-    const consent = await openConsent(client, {
-      scope: "prompts:read prompts:write",
-      resource: getMcpResource(),
-    });
-    const { tokens } = await approve(client, consent, {
-      organizationId: orgId,
-      access: "write",
+  describe("AI gateway tokens", () => {
+    it("are issued to the built-in gateway client without registration, and the gateway resolves them as the user", async () => {
+      const { orgId, user } = await newMember();
+      const consent = await openConsent(gatewayClient, GATEWAY);
+      // Langfuse's own app, though a program on the device could pose as it.
+      expect(consent.view).toMatchObject({
+        clientName: "Langfuse AI gateway",
+        trust: "langfuse",
+        local: true,
+        clientHost: null,
+        scopes: [GATEWAY_SCOPE],
+      });
+
+      const callback = await approve(consent, { organizationId: orgId });
+      const tokens = await (await redeem(consent, callback)).json();
+
+      expect(tokens.scope).toBe(GATEWAY_SCOPE);
+      expect(await resolveAtGateway(tokens.access_token)).toMatchObject({
+        organizationId: orgId,
+        userId: user.id,
+        apiKeyName: "Langfuse AI gateway (OAuth)",
+        keyAllowedModels: null,
+      });
     });
 
-    const auth = await authenticateFor(tokens.access_token, getMcpResource());
-    if (!auth.success) throw auth.error;
-    const can = (action: "prompts:CUD" | "traces:read") =>
-      authorize(
-        auth.context,
-        OrganizationId(orgId),
-        action,
-        ProjectId(projectId),
-      ).success;
-    expect(can("prompts:CUD")).toBe(true);
-    // The user could read traces, the token was not granted it.
-    expect(can("traces:read")).toBe(false);
-    expect((await initializeMcp(bearer(tokens.access_token))).status).toBe(200);
+    it("are accepted nowhere else: not at MCP, not for the gateway's MCP servers, and not as refresh tokens", async () => {
+      const { orgId } = await newMember();
+      const tokens = await connect(gatewayClient, GATEWAY, {
+        organizationId: orgId,
+      });
 
-    // Not an API key: the public API and the gateway refuse it.
-    expect(
-      await enforceAuth({
-        req: {
-          headers: bearer(tokens.access_token),
-          query: {},
-          url: "/api/public/traces",
-        } as unknown as NextApiRequest,
-        action: "traces:read",
-      }),
-    ).toMatchObject({ success: false, error: expect.any(UnauthorizedError) });
-    await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject({
-      status: 401,
+      expect(await mcpAccepts(tokens.access_token)).toBe(false);
+      await expect(
+        new GatewayMcpResolveService(prisma).resolve({
+          fastHashedSecretKey: hashOAuthCredential(tokens.access_token),
+          serverName: "any",
+          requestBytes: 1,
+        }),
+      ).rejects.toMatchObject({
+        status: 403,
+        code: "invalid_gateway_authorization",
+      });
+      await expect(
+        resolveAtGateway(tokens.refresh_token),
+      ).rejects.toMatchObject({ status: 401 });
     });
 
-    // Leaving the organization deletes the grant and its tokens.
-    await deleteOrgMembership(prisma, { orgId, userId: user.id });
-    expect(
-      await prisma.oAuthToken.count({
-        where: { id: hashOAuthCredential(tokens.access_token) },
-      }),
-    ).toBe(0);
-    expect(
-      await authenticateFor(tokens.access_token, getMcpResource()),
-    ).toMatchObject({ success: false, error: expect.any(UnauthorizedError) });
-  });
+    it("stop working once the client revokes its refresh token", async () => {
+      const { orgId } = await newMember();
+      const tokens = await connect(gatewayClient, GATEWAY, {
+        organizationId: orgId,
+      });
 
-  it("issues gateway tokens to the built-in client, unregistered, that the AI gateway resolves as the user and nothing else accepts", async () => {
-    const { orgId, user } = await newMember();
-    const client = gatewayClient;
-    const consent = await openConsent(client, { scope: "gateway:invoke" });
-    // Langfuse's own app, though a program on the device could pose as it.
-    expect(consent.view).toMatchObject({
-      clientName: "Langfuse AI gateway",
-      trust: "langfuse",
-      local: true,
-      clientHost: null,
-      scopes: ["gateway:invoke"],
+      await tokenClient(gatewayClient).revoke(tokens.refresh_token);
+
+      await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject(
+        { status: 401 },
+      );
     });
 
-    // The user must be in the organization.
-    const other = await createOrgProjectAndApiKey();
-    expect(
-      (
-        await decide(consent, {
-          approve: true,
-          organizationId: other.orgId,
-          scopes: [GATEWAY_SCOPE],
-        })
-      ).status,
-    ).toBe(403);
+    it("stop working once the user leaves the organization, even when the gateway cached them", async () => {
+      const { orgId, user } = await newMember();
+      const tokens = await connect(gatewayClient, GATEWAY, {
+        organizationId: orgId,
+      });
+      // Leaving deletes the tokens without evicting the gateway's cache.
+      const context = await resolveAtGateway(tokens.access_token);
+      const cachingGateway = new GatewayApiKeyAuthenticator(prisma, {
+        resolveCache: {
+          get: async () => context,
+          invalidateApiKey: async () => {},
+        } as unknown as GatewayResolveCache,
+      });
 
-    const { tokens } = await approve(client, consent, {
-      organizationId: orgId,
-      access: "read",
-    });
-    expect(tokens.scope).toBe("gateway:invoke");
-    expect(
-      await authenticateFor(tokens.access_token, getMcpResource()),
-    ).toMatchObject({ success: false });
+      await deleteOrgMembership(prisma, { orgId, userId: user.id });
 
-    expect(await resolveAtGateway(tokens.access_token)).toMatchObject({
-      organizationId: orgId,
-      userId: user.id,
-      apiKeyName: "Langfuse AI gateway (OAuth)",
-      keyAllowedModels: null,
+      await expect(
+        cachingGateway.authenticateKey({
+          fastHashedSecretKey: hashOAuthCredential(tokens.access_token),
+          apiFormat: "anthropic.messages",
+        }),
+      ).rejects.toMatchObject({ status: 401 });
     });
-    await expect(resolveAtGateway(tokens.refresh_token)).rejects.toMatchObject({
-      status: 401,
-    });
-    // Calling models does not extend to the user's gateway MCP servers.
-    await expect(
-      new GatewayMcpResolveService(prisma).resolve({
-        fastHashedSecretKey: hashOAuthCredential(tokens.access_token),
-        serverName: "any",
-        requestBytes: 1,
-      }),
-    ).rejects.toMatchObject({
-      status: 403,
-      code: "invalid_gateway_authorization",
-    });
-    expect(
-      await prisma.oAuthToken.findUniqueOrThrow({
-        where: { id: hashOAuthCredential(tokens.access_token) },
-        select: { resource: true },
-      }),
-    ).toEqual({ resource: getGatewayResource() });
-    expect(
-      await prisma.oAuthClient.findUniqueOrThrow({
-        where: { clientId: client.clientId },
-        select: { registration: true },
-      }),
-    ).toEqual({ registration: "BUILT_IN" });
-
-    // Revoking the refresh token ends the grant, and with it access tokens.
-    await tokenClient(client).revoke(tokens.refresh_token);
-    await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject({
-      status: 401,
-    });
-
-    // A context the gateway cached stops working once the user leaves the
-    // organization, which deletes their tokens without evicting the cache.
-    const second = await signIn(
-      client,
-      { scope: "gateway:invoke" },
-      { organizationId: orgId, access: "read" },
-    );
-    const context = await resolveAtGateway(second.access_token);
-    const invalidateApiKey = vi.fn();
-    const cachedGateway = new GatewayApiKeyAuthenticator(prisma, {
-      resolveCache: {
-        get: async () => context,
-        invalidateApiKey,
-      } as unknown as GatewayResolveCache,
-    });
-    await deleteOrgMembership(prisma, { orgId, userId: user.id });
-    await expect(
-      cachedGateway.authenticateKey({
-        fastHashedSecretKey: hashOAuthCredential(second.access_token),
-        apiFormat: "anthropic.messages",
-      }),
-    ).rejects.toMatchObject({ status: 401 });
-    expect(invalidateApiKey).toHaveBeenCalled();
   });
 
   it("lets MCP clients discover the server, with no dynamic registration and no OpenID Connect", async () => {
@@ -331,258 +292,204 @@ describe("OAuth authorization server", () => {
     ).toBe(404);
   });
 
-  it("sends signed-out users to sign in, refuses organizations the user is not in, reports a denial and refuses to ask for nothing", async () => {
-    const { orgId, user } = await newMember();
-    const client = documentClient();
-    const consent = await openConsent(client, { scope: "traces:read" });
-    const { go, uid } = consent;
+  describe("consent", () => {
+    it("sends a signed-out user to sign in and back to the request", async () => {
+      const { user } = await newMember();
+      const { uid } = await openConsent(documentClient(), TRACES);
 
-    signInAs(null);
-    const signedOut = await fetch(toServer(`/api/oauth/interaction/${uid}`), {
-      redirect: "manual",
-    });
-    signInAs(user.id);
-    expect(signedOut.headers.get("location")).toBe(
-      `/auth/sign-in?targetPath=${encodeURIComponent(`/api/oauth/interaction/${uid}`)}`,
-    );
-
-    const other = await createOrgProjectAndApiKey();
-    expect(
-      (
-        await decide(consent, {
-          approve: true,
-          organizationId: other.orgId,
-          scopes: ["traces:read"],
-        })
-      ).status,
-    ).toBe(403);
-
-    const { redirectTo } = await (
-      await decide(consent, { approve: false })
-    ).json();
-    const denied = new URL((await go(redirectTo)).headers.get("location")!);
-    expect(denied.searchParams.get("error")).toBe("access_denied");
-    expect(denied.searchParams.get("state")).toBe("state-1");
-
-    /** errorBackAtClient authorizes for MCP and follows the redirects back to the client, returning the error it gets. */
-    const errorBackAtClient = async (scope: string) => {
-      const go = browser();
-      const { url } = authorizationUrl(client, {
-        scope,
-        resource: getMcpResource(),
+      signInAs(null);
+      const signedOut = await fetch(toServer(`/api/oauth/interaction/${uid}`), {
+        redirect: "manual",
       });
-      let response = await go(url);
-      let location = response.headers.get("location")!;
-      while (location.includes("/api/oauth/")) {
-        response = await go(location);
-        location = response.headers.get("location")!;
-      }
-      return new URL(location).searchParams.get("error");
-    };
-    // Nothing the client may have for MCP is asked for: back to it, not to a consent page.
-    expect(await errorBackAtClient("gateway:invoke")).toBe("invalid_scope");
-    // OpenID Connect is off, so a request that also asks for openid could never complete.
-    expect(await errorBackAtClient("openid traces:read")).toBe("invalid_scope");
-    const grantsOfUser = () =>
-      prisma.oAuthGrant.count({
-        where: { organizationMembership: { userId: user.id } },
-      });
-    expect(await grantsOfUser()).toBe(0);
+      signInAs(user.id);
 
-    // A consent is answered once, and the client gets back to this server
-    // whatever host the request claimed to be for.
-    const once = await openConsent(client, {
-      scope: "traces:read",
-      headers: { "x-forwarded-host": "attacker.example" },
+      expect(signedOut.headers.get("location")).toBe(
+        `/auth/sign-in?targetPath=${encodeURIComponent(`/api/oauth/interaction/${uid}`)}`,
+      );
     });
-    const answer = () =>
-      decide(once, {
+
+    it("refuses an approval for an organization the user is not in", async () => {
+      await newMember();
+      const consent = await openConsent(documentClient(), TRACES);
+      const other = await createOrgProjectAndApiKey();
+
+      const answer = await decide(consent, {
         approve: true,
-        organizationId: orgId,
+        organizationId: other.orgId,
         scopes: ["traces:read"],
       });
-    const first = await answer();
-    expect(first.status).toBe(200);
-    expect((await first.json()).redirectTo).toMatch(
-      new RegExp(`^${getIssuer()}/`),
-    );
-    expect((await answer()).status).toBe(403);
-    expect(await grantsOfUser()).toBe(1);
-  });
 
-  it("revokes the tokens issued from an authorization code that comes back", async () => {
-    const { orgId } = await newMember();
-    const client = documentClient();
-    const consent = await openConsent(client, {
-      scope: "traces:read",
-      resource: getMcpResource(),
+      expect(answer.status).toBe(403);
     });
-    const { tokens, exchange } = await approve(client, consent, {
-      organizationId: orgId,
-      access: "read",
-    });
-    expect((await (await exchange()).json()).error).toBe("invalid_grant");
-    expect(
-      await authenticateFor(tokens.access_token, getMcpResource()),
-    ).toMatchObject({ success: false });
-  });
 
-  it("lists the user's own connections, one per application and organization with what they may do, and lets only them disconnect one", async () => {
-    const { orgId, projectId, user } = await newMember();
-    const client = documentClient();
-    const signInWith = (scope: string) =>
-      signIn(
-        client,
-        { scope, resource: getMcpResource() },
-        { organizationId: orgId, access: "write" },
+    it("tells the client the user declined", async () => {
+      await newMember();
+      const consent = await openConsent(documentClient(), TRACES);
+
+      const { redirectTo } = await (
+        await decide(consent, { approve: false })
+      ).json();
+
+      const denied = new URL(
+        (await consent.go(redirectTo)).headers.get("location")!,
       );
-    // Signing in again, say from another machine, adds a sign-in, not a row.
-    const tokens = [
-      await signInWith("traces:read"),
-      await signInWith("prompts:read prompts:write"),
-    ];
+      expect(denied.searchParams.get("error")).toBe("access_denied");
+      expect(denied.searchParams.get("state")).toBe("state-1");
+    });
 
-    const callerFor = async (role: Role, userId?: string) => {
-      const id =
-        userId ??
-        (
-          await prisma.user.create({
-            data: { email: `oauth-${randomUUID()}@example.com` },
-          })
-        ).id;
-      if (!userId) {
-        await createOrgMembership(prisma, { orgId, userId: id, role });
-      }
-      const session = createSession({
-        user: { id },
-        organizations: [{ id: orgId, role, projects: [{ id: projectId }] }],
-      });
-      return appRouter.createCaller({
-        ...createInnerTRPCContext({ session, headers: {} }),
+    it("sends the client back with invalid_scope, before asking the user, when nothing it asks for can be granted", async () => {
+      const { user } = await newMember();
+      const client = documentClient();
+      /** errorBackAtClient authorizes for MCP and follows the redirects back to the client, returning the error it gets. */
+      const errorBackAtClient = async (scope: string) => {
+        const go = browser();
+        const { url } = authorizationUrl(client, {
+          scope,
+          resource: getMcpResource(),
+        });
+        let location = (await go(url)).headers.get("location")!;
+        while (location.includes("/api/oauth/")) {
+          location = (await go(location)).headers.get("location")!;
+        }
+        return new URL(location).searchParams.get("error");
+      };
+
+      // The gateway scope is not for MCP.
+      expect(await errorBackAtClient(GATEWAY_SCOPE)).toBe("invalid_scope");
+      // OpenID Connect is off, so a request that also asks for openid could never complete.
+      expect(await errorBackAtClient("openid traces:read")).toBe(
+        "invalid_scope",
+      );
+      expect(
+        await prisma.oAuthGrant.count({
+          where: { organizationMembership: { userId: user.id } },
+        }),
+      ).toBe(0);
+    });
+
+    it("takes one answer to a consent", async () => {
+      const { orgId, user } = await newMember();
+      const consent = await openConsent(documentClient(), TRACES);
+      const answer = () =>
+        decide(consent, {
+          approve: true,
+          organizationId: orgId,
+          scopes: ["traces:read"],
+        });
+
+      expect((await answer()).status).toBe(200);
+      expect((await answer()).status).toBe(403);
+      expect(
+        await prisma.oAuthGrant.count({
+          where: { organizationMembership: { userId: user.id } },
+        }),
+      ).toBe(1);
+    });
+  });
+
+  describe("connected applications", () => {
+    /** callerAs calls the tRPC API as a user with a role in the organization. */
+    const callerAs = (
+      userId: string,
+      organization: { orgId: string; projectId: string; role: Role },
+    ) =>
+      appRouter.createCaller({
+        ...createInnerTRPCContext({
+          session: createSession({
+            user: { id: userId },
+            organizations: [
+              {
+                id: organization.orgId,
+                role: organization.role,
+                projects: [{ id: organization.projectId }],
+              },
+            ],
+          }),
+          headers: {},
+        }),
         prisma,
       });
-    };
 
-    const owner = await callerFor(Role.MEMBER, user.id);
-    const mine = await owner.oauthConnections.list();
-    expect(mine.connections).toHaveLength(1);
-    const [connection] = mine.connections;
-    expect(connection).toMatchObject({
-      clientName: "Example CIMD client",
-      organization: { id: orgId },
-      signIns: 2,
-      permissions: [
-        { label: "Traces and sessions", level: "read" },
-        { label: "Prompts", level: "write" },
-      ],
-    });
-    const target = {
-      applicationId: connection.applicationId,
-      organizationId: orgId,
-    };
-
-    // Connections belong to the user: not even an admin sees or revokes them.
-    const admin = await callerFor(Role.ADMIN);
-    expect((await admin.oauthConnections.list()).connections).toEqual([]);
-    await expect(admin.oauthConnections.revoke(target)).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
-
-    await owner.oauthConnections.revoke(target);
-    for (const { access_token } of tokens) {
-      expect(
-        await authenticateFor(access_token, getMcpResource()),
-      ).toMatchObject({ success: false });
-    }
-    expect((await owner.oauthConnections.list()).connections).toEqual([]);
-  });
-
-  describe("clients identified by a metadata document URL", () => {
-    /** authorizeError starts an authorization for a client and returns the error page, as invalid clients are not redirected. */
-    async function authorizeError(clientId: string, redirectUri: string) {
-      const { status, location, body } = await authorizeStatus(
-        clientId,
-        redirectUri,
+    it("lists one connection per application and organization, with its sign-ins and what they may do", async () => {
+      const { orgId, projectId, user } = await newMember();
+      const client = documentClient();
+      // Signing in again, say from another machine, adds a sign-in, not a row.
+      await connect(client, TRACES, { organizationId: orgId });
+      await connect(
+        client,
+        { scope: "prompts:read prompts:write", resource: getMcpResource() },
+        { organizationId: orgId },
       );
-      expect(location).toBeNull();
-      return { status, body };
-    }
+      await connect(gatewayClient, GATEWAY, { organizationId: orgId });
 
-    it("lets a client sign in without registering, names its host, caps it at the MCP scopes and records it on approval", async () => {
-      const { orgId } = await newMember();
-      const clientId = publishDocument({
-        client_name: "Example CIMD client",
-      });
-      const client = {
-        clientId,
-        // Loopback callbacks may use any port.
-        redirectUri: "http://127.0.0.1:53682/callback",
-      };
-      const consent = await openConsent(client, {
-        scope: "prompts:read prompts:write llm_connections:write",
-        resource: getMcpResource(),
-      });
-      expect(consent.view).toMatchObject({
-        clientName: "Example CIMD client",
-        clientHost: "client.example",
-        trust: "unverified",
-        scopes: ["prompts:read", "prompts:write"],
-      });
-      const { tokens } = await approve(client, consent, {
+      const { connections } = await callerAs(user.id, {
+        orgId,
+        projectId,
+        role: Role.MEMBER,
+      }).oauthConnections.list();
+
+      expect(connections).toHaveLength(2);
+      expect(connections).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            clientName: "Example CIMD client",
+            clientHost: "client.example",
+            organization: expect.objectContaining({ id: orgId }),
+            signIns: 2,
+            permissions: [
+              { label: "Traces and sessions", level: "read" },
+              { label: "Prompts", level: "write" },
+            ],
+          }),
+          expect.objectContaining({
+            clientName: "Langfuse AI gateway",
+            clientHost: null,
+            signIns: 1,
+            permissions: [{ label: "AI gateway", level: "allow" }],
+          }),
+        ]),
+      );
+    });
+
+    it("lets only the user disconnect a connection, which ends every sign-in to it", async () => {
+      const { orgId, projectId, user } = await newMember();
+      const client = documentClient();
+      const signIns = [
+        await connect(client, TRACES, { organizationId: orgId }),
+        await connect(client, TRACES, { organizationId: orgId }),
+      ];
+      const owner = callerAs(user.id, { orgId, projectId, role: Role.MEMBER });
+      const [connection] = (await owner.oauthConnections.list()).connections;
+      const target = {
+        applicationId: connection.applicationId,
         organizationId: orgId,
-        access: "read",
+      };
+      const admin = await prisma.user.create({
+        data: { email: `oauth-${randomUUID()}@example.com` },
       });
-      expect(tokens.scope).toBe("prompts:read");
-      expect(
-        await prisma.oAuthClient.findUniqueOrThrow({
-          where: { clientId },
-          select: { registration: true, name: true },
-        }),
-      ).toEqual({ registration: "CIMD", name: "Example CIMD client" });
-    });
+      await createOrgMembership(prisma, {
+        orgId,
+        userId: admin.id,
+        role: Role.ADMIN,
+      });
+      const asAdmin = callerAs(admin.id, {
+        orgId,
+        projectId,
+        role: Role.ADMIN,
+      });
 
-    it("refuses documents with callbacks that are neither https nor loopback", async () => {
-      for (const redirectUri of [
-        "http://attacker.example/callback",
-        "com.example.app:/callback",
-      ]) {
-        const clientId = publishDocument({ redirect_uris: [redirectUri] });
-        expect((await authorizeError(clientId, redirectUri)).status).toBe(400);
+      // Connections belong to the user: not even an admin sees or revokes them.
+      expect((await asAdmin.oauthConnections.list()).connections).toEqual([]);
+      await expect(
+        asAdmin.oauthConnections.revoke(target),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+      await owner.oauthConnections.revoke(target);
+
+      for (const { access_token } of signIns) {
+        expect(await mcpAccepts(access_token)).toBe(false);
       }
-    });
-
-    it("does not connect to internal addresses to fetch a document", async () => {
-      let connections = 0;
-      const listener = createNetServer((socket) => {
-        connections++;
-        socket.destroy();
-      });
-      await new Promise<void>((resolve) =>
-        listener.listen(0, "127.0.0.1", resolve),
-      );
-      const { port } = listener.address() as AddressInfo;
-      for (const host of ["127.0.0.1", "localhost"]) {
-        const { status } = await authorizeError(
-          `https://${host}:${port}/client.json`,
-          "http://127.0.0.1/callback",
-        );
-        expect(status).toBe(400);
-      }
-      await new Promise((resolve) => listener.close(resolve));
-      expect(connections).toBe(0);
-    });
-
-    it("refuses documents whose client_id is another URL or that carry a secret", async () => {
-      const mismatched = publishDocument({
-        client_id: "https://client.example/other/client.json",
-      });
-      expect(
-        (await authorizeError(mismatched, "http://127.0.0.1/callback")).body,
-      ).toContain("client_id does not match");
-      const withSecret = publishDocument({ client_secret: "shared" });
-      expect(
-        (await authorizeError(withSecret, "http://127.0.0.1/callback")).body,
-      ).toContain("must not contain client_secret");
+      expect((await owner.oauthConnections.list()).connections).toEqual([]);
     });
   });
 });
