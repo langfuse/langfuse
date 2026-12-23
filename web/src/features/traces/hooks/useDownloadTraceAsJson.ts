@@ -27,6 +27,15 @@ export type TraceJsonCopyStatus =
 
 const COPIED_CONFIRMATION_MS = 2_000;
 
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error as { name?: unknown }).name === "AbortError"
+  );
+}
+
 export function useDownloadTraceAsJson({
   trace,
   observations: loadedObservations,
@@ -164,6 +173,16 @@ export function useDownloadTraceAsJson({
         if (requestIdRef.current !== requestId) return;
         inFlightRef.current = false;
         if (!isMountedRef.current) return;
+        // A newer copy aborted this write. Leave the row idle; the other
+        // copy owns the clipboard and the confirmation.
+        if (isAbortError(error)) {
+          setCopyState((current) =>
+            current?.traceId === traceId && current.status.kind === "copying"
+              ? { traceId, status: { kind: "idle" } }
+              : current,
+          );
+          return;
+        }
         const tooLarge = error instanceof TraceJsonClipboardTooLargeError;
         capture("trace_detail:copy_json", {
           traceContext,

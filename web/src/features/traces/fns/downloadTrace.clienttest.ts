@@ -121,7 +121,11 @@ describe("copy trace JSON", () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/traces/trace-1/download?projectId=proj-1",
-      { method: "GET", credentials: "same-origin" },
+      expect.objectContaining({
+        method: "GET",
+        credentials: "same-origin",
+        signal: expect.any(AbortSignal),
+      }),
     );
     expect(write).toHaveBeenCalledTimes(1);
     const item = write.mock.calls[0]?.[0]?.[0] as ClipboardItemStub;
@@ -206,6 +210,46 @@ describe("copy trace JSON", () => {
     ).rejects.toBeInstanceOf(TraceJsonClipboardTooLargeError);
 
     expect(cancel).toHaveBeenCalledTimes(1);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("drops an older copy once a newer copy starts", async () => {
+    const resolvers: Array<(response: Response) => void> = [];
+    const signals: Array<AbortSignal | undefined> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        signals.push(init?.signal ?? undefined);
+        return new Promise<Response>((resolve) => {
+          resolvers.push(resolve);
+        });
+      }),
+    );
+
+    const first = copyServerTraceJson({
+      traceId: "trace-a",
+      projectId: "proj-1",
+    });
+    const firstItem = write.mock.calls[0]?.[0]?.[0] as ClipboardItemStub;
+    const firstBlob = firstItem.items["text/plain"] as Promise<Blob>;
+
+    const second = copyServerTraceJson({
+      traceId: "trace-b",
+      projectId: "proj-1",
+    });
+    const secondItem = write.mock.calls[1]?.[0]?.[0] as ClipboardItemStub;
+    const secondBlob = secondItem.items["text/plain"] as Promise<Blob>;
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+
+    resolvers[0]?.(new Response('{"id":"a"}', { status: 200 }));
+    resolvers[1]?.(new Response('{"id":"b"}', { status: 200 }));
+
+    await expect(firstBlob).rejects.toThrow();
+    await expect(first).rejects.toThrow();
+    await second;
+    expect(await readBlobAsText(await secondBlob)).toBe('{"id":"b"}');
     expect(writeText).not.toHaveBeenCalled();
   });
 
