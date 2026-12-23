@@ -175,6 +175,7 @@ function ConsentForm({
             value={organizationId}
             onValueChange={setOrganizationId}
             options={organizationOptions}
+            noCapture
             placeholder="Select an organization"
             search={{ placeholder: "Search organizations" }}
             emptyMessage="You have no organizations"
