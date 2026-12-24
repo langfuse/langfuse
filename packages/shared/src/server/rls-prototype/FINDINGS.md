@@ -4,7 +4,7 @@ Throwaway spike. Not for merge.
 
 ## TL;DR
 
-On the same data, the app-layer route returned the same rows as native DB row security in all 113 cases tested on ClickHouse 26.8 and Postgres 16. That covered joins (inner and left), IN subqueries, CTEs, aggregates and group by, nested includes, `_count`, `some`/`every` relation filters, updates and empty permission sets. Semantics are not the hard part, because Langfuse's ClickHouse AST already has a tenancy pass that places `project_id` in the right clause for every join shape, and the row scope rides on it. The hard part is **coverage**. Everything outside the AST and the Prisma model API bypasses the app layer silently: raw `queryClickhouse` SQL (about 83% of ClickHouse read call sites), Prisma `$queryRaw`/`$executeRaw` (about 175 sites) and Prisma nested writes. DB-level RLS covers those for free. Some problems hit **both** routes and need product decisions whichever route we pick: attributes a table doesn't carry (team), stale row versions under the `latest` dedup, and unique-constraint existence leaks.
+On the same data, the app-layer route returned the same rows as native DB row security in all 113 cases tested on ClickHouse 26.8 and Postgres 16. That covered joins (inner and left), IN subqueries, CTEs, aggregates and group by, nested includes, `_count`, `some`/`every` relation filters, updates and empty permission sets. Semantics are not the hard part, because Langfuse's ClickHouse AST already has a tenancy pass that places `project_id` in the right clause for every join shape, and the row scope rides on it. The hard part is **coverage**. Everything outside the AST and the Prisma model API bypasses the app layer silently: raw `queryClickhouse` SQL (about 78% of ClickHouse call sites per the query-path inventory: ~200 raw vs ~56 AST), Prisma `$queryRaw`/`$executeRaw` (~168 sites) and Prisma nested writes. DB-level RLS covers those for free. Some problems hit **both** routes and need product decisions whichever route we pick: attributes a table doesn't carry (team), stale row versions under the `latest` dedup, and unique-constraint existence leaks.
 
 ## What was built
 
@@ -37,15 +37,15 @@ Each test runs the *same* query twice: (a) the app layer as the normal app user,
 | Caller already filters `project_id` | ⚠️ needed a fix | ✅ | The tenancy pass skips injection when the caller already scoped `project_id`. The row scope must be added regardless, or it is silently dropped |
 | ReplacingMergeTree FINAL, row edited out of scope | ✅ WHERE applies after FINAL | ✅ `apply_row_policy_after_final=1` (default) | |
 | `dedup(..., "latest")`, row edited out of scope | ❌ **leaks the stale version** | ❌ **leaks too** | Both filter before `LIMIT 1 BY`, so an old in-scope version of a now-out-of-scope trace is returned. Either fix the lowering (filter after picking the latest version) or force FINAL for scoped reads |
-| Spliced conditions (`compileClickhouseCondition`) | ❌ no scope | ✅ | 3 call sites. They splice into legacy SQL |
-| Legacy raw CH SQL (`queryClickhouse`) | ❌ bypass | ✅ | 208 call sites in 49 files, vs 43 AST call sites |
+| Spliced conditions (`compileClickhouseCondition`) | ❌ no scope | ✅ | 2 producers (events row selection, public-API observations filter); the outer query is raw |
+| Legacy raw CH SQL (`queryClickhouse`) | ❌ bypass | ✅ | ~200 raw executions vs ~56 on the AST (inventory thread) |
 | Prisma nested list include / select / `_count` | ✅ needs a DMMF walk | ✅ | The extension only sees the top-level model. Nested reads had to be rewritten by hand |
 | Prisma to-one include | ❌ Prisma has no `where` on to-one | ✅ | Would need post-filtering or nulling |
 | Relation filters `some` / `none` / `every` | ✅ rewritten (`every` → `OR [X, NOT scope]`) | ✅ | Without the rewrite, `Prompt: { some: { name: "pb" } }` is an existence oracle for hidden rows |
 | Create / createMany / upsert | ✅ data checked against the scope | ✅ `WITH CHECK` | |
 | update/updateMany/delete | ✅ where injected | ✅ | |
 | Nested writes (`project.update({ data: { Prompt: { create } } })`) | ❌ **bypass** | ✅ | 76 nested create/connect/upsert sites |
-| `$queryRaw` / `$executeRaw` | ❌ bypass | ✅ | 175 sites |
+| `$queryRaw` / `$executeRaw` | ❌ bypass | ✅ | ~168 sites |
 | Unique-constraint violation on a hidden row | ❌ reveals existence | ❌ reveals existence | Inherent to both |
 | Derived attributes (team lives on the trace; scores/observations lack it) | ❌ fail closed or join | ❌ same. A row policy with a subquery against traces would be expensive | **Product decision.** Denormalize team/env onto every table, or accept that those tables deny |
 | Dimension missing on a table (env on prompts) | deny or ignore, by choice | same choice inside the policy SQL | **Product decision** |
@@ -57,7 +57,7 @@ Each test runs the *same* query twice: (a) the app layer as the normal app user,
 
 ## Operational notes surfaced while testing
 
-- **PG: scope has to be per transaction.** `set_config(..., true)` needs an interactive `$transaction` around every request's queries. Prisma can't nest interactive transactions (there is no `tx.$transaction`), and the code has 176 `$transaction(` calls, so the DB route also means a refactor of transaction boundaries. Pooling details are covered in the PG benchmark thread.
+- **PG: scope has to be per transaction.** `set_config(..., true)` needs an interactive `$transaction` around every request's queries. Prisma can't nest interactive transactions (there is no `tx.$transaction`), and the code has ~178 interactive `$transaction` uses, so the DB route also means a refactor of transaction boundaries. Pooling details are covered in the PG benchmark thread.
 - **PG: the app's table-owner role bypasses RLS.** It needs a non-owner login role, or `FORCE ROW LEVEL SECURITY`. FK cascades ignore RLS.
 - **CH: per-query settings work over one shared HTTP client.** `clickhouse_settings` is passed per call, so no session or role switching is needed. Users without a row policy keep reading every row (default `users_without_row_policies_can_read_rows`). Limits and overhead are covered in the CH benchmark thread.
 - **App layer: the Prisma singleton is global.** Scoping means `prisma.$extends(rowScopeExtension(projectId, scope))` for each request, or AsyncLocalStorage behind one extension.
@@ -68,9 +68,9 @@ Each test runs the *same* query twice: (a) the app layer as the normal app user,
 |---|---|
 | Policy model, storage, resolution, wiring into tRPC ctx / public API / MCP | 2–3 |
 | Productionize the CH row-scope pass (fail-closed rules per table, fix `latest` dedup, golden tests) | 1–2 |
-| **Move the ~208 raw CH reads + 25 streams onto the AST**, or retrofit the legacy builders | **8–16** (dominant; it overlaps with the AST migration already under way) |
+| **Move the ~110 user-facing raw CH reads (~200 incl. background) onto the AST**, or retrofit the legacy builders | **8–16** (dominant; it overlaps with the AST migration already under way) |
 | Productionize the Prisma extension (to-one, nested writes, groupBy/aggregate edge cases, per-request client) | 2–3 |
-| **Audit or rewrite ~175 `$queryRaw`/`$executeRaw` sites** | **3–5** |
+| **Audit or rewrite ~168 `$queryRaw`/`$executeRaw` sites** | **3–5** |
 | Parity and regression harness (keep these tests) plus a lint rule banning raw SQL on scoped tables | 1–2 |
 | **Total** | **~17–31** |
 
