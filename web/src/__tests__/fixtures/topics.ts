@@ -125,7 +125,10 @@ export async function topicsProject() {
  * with its own trace summarized and assigned to it.
  */
 export async function topicsSnapshot(
-  project: Awaited<ReturnType<typeof topicsProject>>,
+  project: Pick<
+    Awaited<ReturnType<typeof topicsProject>>,
+    "projectId" | "facetId"
+  >,
 ) {
   const { projectId, facetId } = project;
   const user = await prisma.user.create({
