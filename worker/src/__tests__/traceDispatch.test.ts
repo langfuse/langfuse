@@ -42,10 +42,8 @@ import {
   recordTraceActivity,
   seedTraceDispatch,
 } from "../features/traceDispatch/traceRuleRecording";
-import {
-  isTraceDispatchSampled,
-  resolveTraceDispatchSamplingRate,
-} from "../features/traceDispatch/traceDispatchSampling";
+import { isDispatchSampled } from "../features/evaluation/deterministicSampling";
+import { resolveTraceDispatchSamplingRate } from "../features/traceDispatch/traceDispatchSampling";
 import {
   prepareLocalityPartials,
   selectDispatchBatches,
@@ -121,6 +119,7 @@ vi.mock("../features/evaluation/fetchEvalRules", () => ({
   fetchEvalRules: vi.fn().mockResolvedValue({
     observationRules: [],
     traceTranscriptRules: [],
+    sessionTranscriptRules: [],
   }),
 }));
 
@@ -1911,7 +1910,7 @@ describe("trace micro-batch scheduling with Redis", () => {
       const samplingRate = await resolveTraceDispatchSamplingRate("project");
       expect(samplingRate).toBe(rate);
       const selected = traceIds.filter((traceId) =>
-        isTraceDispatchSampled(traceId, samplingRate),
+        isDispatchSampled(traceId, samplingRate),
       );
       expect(selected).toHaveLength(expectedCount);
       expect(selected).toEqual(expect.arrayContaining(previous));

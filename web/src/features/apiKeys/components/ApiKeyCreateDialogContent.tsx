@@ -47,51 +47,6 @@ const issuedAsHelp: Record<ApiKeyIssuedAs, string> = {
   service: "Keeps working when people leave the organization.",
 };
 
-/** ApiKeyCreateValues is the resolved create-form payload the button forwards to the create mutation. */
-export type ApiKeyCreateValues = {
-  issuedAs: ApiKeyIssuedAs;
-  /** resource is the org for a user key, else the org or project the service key acts on. */
-  resource: ApiKeyResource;
-  name: string;
-  role: SystemRole;
-  expiresAt: Date | null;
-};
-
-export type ApiKeyCreateDialogContentProps =
-  | {
-      type: "form";
-      /** resources are the org and projects the key can be issued on. */
-      resources: ApiKeyResourceOptions;
-      /** defaultResource is the preselected service key resource; without one, service keys can't be issued. */
-      defaultResource?: ApiKeyResource;
-      /** userKeyOrgId offers issuing the key as the caller's own user key in this org. */
-      userKeyOrgId?: string;
-      onSubmit: (values: ApiKeyCreateValues) => void;
-      isPending?: boolean;
-      expirationError?: string | null;
-      nameError?: string | null;
-      formError?: string | null;
-      onClearErrors?: () => void;
-      /** roleDisabledReason makes a role unselectable and explains why. */
-      roleDisabledReason?: (
-        role: SystemRole,
-        resource: ApiKeyResource,
-      ) => string | undefined;
-      /** permissionLimit shows a user key's permissions as "N of M" under the limit. */
-      permissionLimit?: PermissionLimit;
-    }
-  | (DistributiveOmit<
-      React.ComponentProps<typeof ApiKeyDetailContent>,
-      "showSetupTabs"
-    > & {
-      type: "detail";
-    });
-
-/** DistributiveOmit omits keys from each member of a union, keeping it discriminated. */
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
-  ? Omit<T, K>
-  : never;
-
 export function ApiKeyCreateDialogContent(
   props: ApiKeyCreateDialogContentProps,
 ) {
@@ -399,20 +354,6 @@ function issuedResource(
   throw new Error("ApiKeyCreateForm needs a service resource or a user key");
 }
 
-/** serviceDisabledReason explains why no service key can be issued. */
-function serviceDisabledReason(
-  defaultResource: ApiKeyResource | undefined,
-): string | undefined {
-  if (defaultResource) return undefined;
-  return "Requires project or org admin";
-}
-
-/** disabledTrigger disables a tab with its reason, if it has one. */
-function disabledTrigger(reason: string | undefined) {
-  if (!reason) return undefined;
-  return { disabledReason: reason };
-}
-
 /** resourceScope is the key scope a resource issues: a project key or an organization key. */
 function resourceScope(resource: ApiKeyResource): "project" | "organization" {
   if ("projectId" in resource) return "project";
@@ -436,6 +377,65 @@ function roleOfferedFor(
   if (apiKeyRolesOfferedForScope(scope).includes(role)) return role;
   return DEFAULT_ROLE;
 }
+
+/** serviceDisabledReason explains why no service key can be issued. */
+function serviceDisabledReason(
+  defaultResource: ApiKeyResource | undefined,
+): string | undefined {
+  if (defaultResource) return undefined;
+  return "Requires project or org admin";
+}
+
+/** disabledTrigger disables a tab with its reason, if it has one. */
+function disabledTrigger(reason: string | undefined) {
+  if (!reason) return undefined;
+  return { disabledReason: reason };
+}
+
+/** ApiKeyCreateValues is the resolved create-form payload the button forwards to the create mutation. */
+export type ApiKeyCreateValues = {
+  issuedAs: ApiKeyIssuedAs;
+  /** resource is the org for a user key, else the org or project the service key acts on. */
+  resource: ApiKeyResource;
+  name: string;
+  role: SystemRole;
+  expiresAt: Date | null;
+};
+
+export type ApiKeyCreateDialogContentProps =
+  | {
+      type: "form";
+      /** resources are the org and projects the key can be issued on. */
+      resources: ApiKeyResourceOptions;
+      /** defaultResource is the preselected service key resource; without one, service keys can't be issued. */
+      defaultResource?: ApiKeyResource;
+      /** userKeyOrgId offers issuing the key as the caller's own user key in this org. */
+      userKeyOrgId?: string;
+      onSubmit: (values: ApiKeyCreateValues) => void;
+      isPending?: boolean;
+      expirationError?: string | null;
+      nameError?: string | null;
+      formError?: string | null;
+      onClearErrors?: () => void;
+      /** roleDisabledReason makes a role unselectable and explains why. */
+      roleDisabledReason?: (
+        role: SystemRole,
+        resource: ApiKeyResource,
+      ) => string | undefined;
+      /** permissionLimit shows a user key's permissions as "N of M" under the limit. */
+      permissionLimit?: PermissionLimit;
+    }
+  | (DistributiveOmit<
+      React.ComponentProps<typeof ApiKeyDetailContent>,
+      "showSetupTabs"
+    > & {
+      type: "detail";
+    });
+
+/** DistributiveOmit omits keys from each member of a union, keeping it discriminated. */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
 
 /** ApiKeyIssuedAs is whether a key acts as the caller's user or as a service account. */
 export type ApiKeyIssuedAs = "user" | "service";

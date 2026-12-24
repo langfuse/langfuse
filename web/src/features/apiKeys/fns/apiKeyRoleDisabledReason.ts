@@ -37,18 +37,6 @@ function orgDisabledReason(
   return "Requires organization owner access";
 }
 
-/** projectDisabledReason requires projectMembers:manageOwnership to grant a role holding it. */
-function projectDisabledReason(
-  ctx: AuthorizationContext | undefined,
-  role: SystemRole,
-  projectId: string,
-): string | undefined {
-  if (!grants(role, "project", projectOwnershipAction)) return undefined;
-  if (hasAccess({ ctx, action: projectOwnershipAction, projectId }))
-    return undefined;
-  return "Requires project owner access";
-}
-
 /** grants reports whether the role's catalog policies allow the action on a resource kind. */
 function grants(
   role: SystemRole,
@@ -61,6 +49,18 @@ function grants(
       policy.effect === "ALLOW" &&
       (policy.actions as readonly string[]).includes(action),
   );
+}
+
+/** projectDisabledReason requires projectMembers:manageOwnership to grant a role holding it. */
+function projectDisabledReason(
+  ctx: AuthorizationContext | undefined,
+  role: SystemRole,
+  projectId: string,
+): string | undefined {
+  if (!grants(role, "project", projectOwnershipAction)) return undefined;
+  if (hasAccess({ ctx, action: projectOwnershipAction, projectId }))
+    return undefined;
+  return "Requires project owner access";
 }
 
 /** ApiKeyResource is the org or project a key is issued on. */

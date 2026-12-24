@@ -20,6 +20,16 @@ export function apiKeyCallerLimit({
   };
 }
 
+/** orgProjectIds lists the org's projects the principal can see. */
+function orgProjectIds(
+  ctx: AuthorizationContext | undefined,
+  orgId: string,
+): string[] {
+  if (!ctx || ctx.principal.kind === "admin") return [];
+  const org = ctx.principal.organizations.find((o) => o.orgId === orgId);
+  return org?.projectIds ?? [];
+}
+
 /** holds reports whether ctx allows the permission on the org or any of the projects. */
 function holds(
   ctx: AuthorizationContext | undefined,
@@ -32,14 +42,4 @@ function holds(
   return projectIds.some((projectId) =>
     hasAccess({ ctx, action: permission.action, projectId }),
   );
-}
-
-/** orgProjectIds lists the org's projects the principal can see. */
-function orgProjectIds(
-  ctx: AuthorizationContext | undefined,
-  orgId: string,
-): string[] {
-  if (!ctx || ctx.principal.kind === "admin") return [];
-  const org = ctx.principal.organizations.find((o) => o.orgId === orgId);
-  return org?.projectIds ?? [];
 }

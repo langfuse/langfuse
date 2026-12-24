@@ -28,3 +28,13 @@ export function shouldSampleEvaluation(params: {
 
   return samplingValue < samplingRate;
 }
+
+/** Whether a trace or session ID falls in the dispatch sample; rates of 0 and 1 skip hashing. */
+export function isDispatchSampled(id: string, samplingRate: number): boolean {
+  if (samplingRate <= 0) return false;
+  if (samplingRate >= 1) return true;
+  return shouldSampleEvaluation({
+    samplingValue: getDeterministicSamplingValue(id),
+    samplingRate,
+  });
+}

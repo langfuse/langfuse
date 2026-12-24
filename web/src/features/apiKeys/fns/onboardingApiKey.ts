@@ -19,12 +19,6 @@ export function onboardingApiKeyCreateInput(projectId: string): {
   };
 }
 
-type OnboardingApiKeyHint = {
-  sentence: string;
-  tooltip: { label: string; text: string };
-  roleName: string;
-};
-
 /** onboardingApiKeyHint is the setup sentence, permissions tooltip and role name for the key onboardingApiKeyCreateInput creates. */
 export function onboardingApiKeyHint(): OnboardingApiKeyHint {
   const developer = apiKeyRoleDisplay(ONBOARDING_API_KEY_ROLE);
@@ -37,3 +31,9 @@ export function onboardingApiKeyHint(): OnboardingApiKeyHint {
     roleName: developer.name,
   };
 }
+
+type OnboardingApiKeyHint = {
+  sentence: string;
+  tooltip: { label: string; text: string };
+  roleName: string;
+};

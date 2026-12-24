@@ -341,14 +341,14 @@ export const TestInlineKeyEditing = meta.story({
     ).toBeDisabled();
     await userEvent.keyboard("a");
     await userEvent.click(
-      await body.findByRole("option", { name: /Observation name/ }),
+      await body.findByRole("option", { name: /Observation Name/ }),
     );
     await expect(input.querySelector("[data-query-source]")).toHaveAttribute(
       "data-query-source",
       values,
     );
     const group = canvas.getByRole("button", {
-      name: "Edit Name any of 3 values",
+      name: "Edit Observation name any of 3 values",
     });
     await expect(group).toBeEnabled();
     await expect(input).toHaveTextContent("level:ERROR");

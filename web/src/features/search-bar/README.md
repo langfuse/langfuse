@@ -543,7 +543,7 @@ real consumer and validate it against that view's backend filter contract.
 
 - **Round-trip property test — implemented as a reusable harness**
   (`lib/searchBarInvariants.ts`, wired per view in
-  `lib/searchBarInvariants.clienttest.ts`). The `FilterState ⇄ text` boundary
+  `lib/searchBarInvariants.unit.test.ts`). The `FilterState ⇄ text` boundary
   (reverse adapter ↔ parse/lower) is where almost every correctness bug landed,
   so this is a deterministic matrix (fields × operators × adversarial values ×
   scoreTypes contexts, no new dep) checking three invariants that have each

@@ -7,10 +7,18 @@ import {
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-type ExpirationOption<TPreset extends string> = {
-  value: TPreset;
-  days: number | null;
-};
+/** Resolves an expiration preset to an absolute date, null for no expiration, or undefined for an invalid custom date. */
+export const resolveApiKeyExpiration = (
+  preset: ApiKeyExpirationPreset,
+  customDate: string,
+  now: Date = new Date(),
+): Date | null | undefined =>
+  resolveExpirationFromOptions(
+    apiKeyExpirationOptions,
+    preset,
+    customDate,
+    now,
+  );
 
 /** Resolves a preset from `options` to an absolute date, null for no expiration, or undefined for an invalid custom date. */
 export const resolveExpirationFromOptions = <TPreset extends string>(
@@ -25,19 +33,6 @@ export const resolveExpirationFromOptions = <TPreset extends string>(
   return new Date(now.getTime() + days * MS_PER_DAY);
 };
 
-/** Resolves an expiration preset to an absolute date, null for no expiration, or undefined for an invalid custom date. */
-export const resolveApiKeyExpiration = (
-  preset: ApiKeyExpirationPreset,
-  customDate: string,
-  now: Date = new Date(),
-): Date | null | undefined =>
-  resolveExpirationFromOptions(
-    apiKeyExpirationOptions,
-    preset,
-    customDate,
-    now,
-  );
-
 const parseCustomExpiry = (customDate: string, now: Date): Date | undefined => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(customDate);
   if (!match) return undefined;
@@ -46,4 +41,9 @@ const parseCustomExpiry = (customDate: string, now: Date): Date | undefined => {
   const isRealDate =
     endOfDay.getMonth() === month - 1 && endOfDay.getDate() === day;
   return isRealDate && endOfDay > now ? endOfDay : undefined;
+};
+
+type ExpirationOption<TPreset extends string> = {
+  value: TPreset;
+  days: number | null;
 };

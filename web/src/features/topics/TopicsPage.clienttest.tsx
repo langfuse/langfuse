@@ -72,7 +72,7 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
 }));
 
 vi.mock("./useTopicFacetUpdates", () => ({
-  useTopicFacetUpdates: () => ({ progress: null, offerLabel: null }),
+  useTopicFacetUpdates: () => ({ backfillStatus: null, offeredFacets: [] }),
 }));
 vi.mock("./useOpenTopicsFeedback", () => ({
   useOpenTopicsFeedback: () => vi.fn(),
@@ -670,6 +670,16 @@ it.each([
   expect(items.some((item) => item.textContent?.startsWith("Edit map"))).toBe(
     false,
   );
+});
+
+it("shows Add facet only with topics:CUD", () => {
+  withSummaries();
+  state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
+  const view = renderTopicsPage();
+  expect(screen.getByRole("button", { name: "Add facet" })).toBeTruthy();
+  state.canWrite = false;
+  view.rerender(<TopicsPage />);
+  expect(screen.queryByRole("button", { name: "Add facet" })).toBeNull();
 });
 
 it("offers creating maps in the menu while onboarding hides the map picker", async () => {

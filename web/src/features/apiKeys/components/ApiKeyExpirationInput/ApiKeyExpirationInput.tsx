@@ -10,15 +10,6 @@ import {
 } from "@/src/features/apiKeys/constants/apiKeyExpirationOptions";
 import { localDateInputValue } from "@/src/features/apiKeys/fns/localDateInputValue";
 
-type ApiKeyExpirationInputProps = {
-  id: string;
-  expiryPreset: ApiKeyExpirationPreset;
-  customExpiry: string;
-  error?: string | null;
-  onExpiryPresetChange: (value: ApiKeyExpirationPreset) => void;
-  onCustomExpiryChange: (value: string) => void;
-};
-
 export function ApiKeyExpirationInput({
   id,
   expiryPreset,
@@ -66,3 +57,12 @@ export function ApiKeyExpirationInput({
     </div>
   );
 }
+
+type ApiKeyExpirationInputProps = {
+  id: string;
+  expiryPreset: ApiKeyExpirationPreset;
+  customExpiry: string;
+  error?: string | null;
+  onExpiryPresetChange: (value: ApiKeyExpirationPreset) => void;
+  onCustomExpiryChange: (value: string) => void;
+};

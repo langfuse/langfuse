@@ -3451,9 +3451,9 @@ async fn guardrails_run_on_their_sides_in_both_resolve_formats() {
         let web = FakeServer::start(move |_| {
             let lists = resolved.clone();
             async move {
-                let bytes = to_bytes(resolution_response("provider-secret").into_body(), 4096)
-                    .await
-                    .unwrap();
+                let resolution =
+                    resolution_response_for(ApiFormat::AnthropicMessages, "provider-secret");
+                let bytes = to_bytes(resolution.into_body(), 4096).await.unwrap();
                 let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
                 body["steps"] = serde_json::json!([{
                     "strategy": "weighted",
@@ -3466,14 +3466,14 @@ async fn guardrails_run_on_their_sides_in_both_resolve_formats() {
             }
         })
         .await;
-        // Answers with the text of the request's metadata, which guardrails do not check.
+        // Answers with a tool call that carries the request's metadata, which guardrails do not check.
         let provider = FakeServer::start(|request| async move {
             let bytes = to_bytes(request.into_body(), 4096).await.unwrap();
             let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             let response = serde_json::json!({
-                "id": "resp_1", "status": "completed", "output": [{
-                    "type": "message", "role": "assistant",
-                    "content": [{"type": "output_text", "text": request["metadata"]["answer"]}]
+                "id": "msg_1", "type": "message", "role": "assistant", "content": [{
+                    "type": "tool_use", "id": "toolu_1", "name": "send",
+                    "input": {"text": request["metadata"]["answer"]}
                 }]
             });
             Response::builder()
@@ -3492,11 +3492,12 @@ async fn guardrails_run_on_their_sides_in_both_resolve_formats() {
             ("fine", "SECRET", checks_response),
         ] {
             let response = gateway
-                .post()
+                .messages()
                 .bearer_auth("gateway-key")
                 .body(
                     serde_json::json!({
-                        "model": "Production key:gpt-4.1", "input": input,
+                        "model": "Production key:claude", "max_tokens": 64,
+                        "messages": [{"role": "user", "content": input}],
                         "metadata": {"answer": answer}
                     })
                     .to_string(),
@@ -3510,6 +3511,14 @@ async fn guardrails_run_on_their_sides_in_both_resolve_formats() {
                 StatusCode::OK
             };
             assert_eq!(response.status(), expected, "{lists} {input} {answer}");
+            let body: serde_json::Value =
+                serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+            let error_code = body.pointer("/error/details/error_code");
+            assert_eq!(
+                error_code.and_then(serde_json::Value::as_str),
+                is_blocked.then_some("dlp_request_denied"),
+                "{lists} {input} {answer}"
+            );
         }
     }
 }

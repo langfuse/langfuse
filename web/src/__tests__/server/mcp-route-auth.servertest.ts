@@ -18,8 +18,10 @@ import {
   OrganizationId,
   ProjectId,
   SystemRoleId,
+  systemRoleAccessRights,
   UserId,
 } from "@langfuse/shared/rbac";
+import { createTopicFacet } from "@langfuse/shared/topics/server";
 import { prisma, type SystemRole } from "@langfuse/shared/src/db";
 
 import mcpHandler from "@/src/pages/api/public/mcp";
@@ -27,6 +29,7 @@ import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator"
 import { handleListProjects } from "@/src/features/mcp/server/projects/tools/listProjects";
 import { getEnabledTools } from "@/src/features/mcp/server/tools";
 import type { AuthorizedServerContext } from "@/src/features/mcp/types";
+import { topicsSnapshot } from "@/src/__tests__/fixtures/topics";
 import { mockKeyContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 import { createPromptInDb } from "./mcp-helpers";
 
@@ -340,9 +343,9 @@ describe("MCP route auth", () => {
       method: "tasks/get" | "tasks/cancel",
       taskId: string,
     ) => callMcpMethod(key, method, { taskId }, {}, tasksCapabilities);
-    /** A batch evaluation task's id: `<kind>_<base64url(JSON [projectId, batchActionId])>`. */
-    const batchEvaluationTaskId = (projectId: string, batchActionId: string) =>
-      `batcheval_${Buffer.from(JSON.stringify([projectId, batchActionId])).toString("base64url")}`;
+    /** A task's id: `<kind>_<base64url(JSON [projectId, ref])>`. */
+    const taskIdFor = (kind: string, projectId: string, ref: string) =>
+      `${kind}_${Buffer.from(JSON.stringify([projectId, ref])).toString("base64url")}`;
     /** createBatchEvaluation stores a finished batch evaluation in a project. */
     const createBatchEvaluation = async (projectId: string) =>
       (
@@ -360,70 +363,131 @@ describe("MCP route auth", () => {
           },
         })
       ).id;
+    /** createTopicsSnapshot stores a finished Topics snapshot in a project. */
+    const createTopicsSnapshot = async (projectId: string) => {
+      const facet = await createTopicFacet({
+        projectId,
+        name: `Facet ${randomUUID()}`,
+        description: "Private facet",
+        prompt: "Summarize the trace.",
+      });
+      return (await topicsSnapshot({ projectId, facetId: facet.id })).mapId;
+    };
+    const batchEvaluations = {
+      kind: "batcheval",
+      action: "evaluationRule:read",
+      createRef: createBatchEvaluation,
+      cannotStop: "A batch evaluation cannot be stopped.",
+    } as const;
+    const topicsSnapshots = {
+      kind: "topicsnapshot",
+      action: "topics:read",
+      createRef: createTopicsSnapshot,
+      cannotStop: "A Topics snapshot cannot be stopped.",
+    } as const;
+    const taskKinds = [batchEvaluations, topicsSnapshots];
+    const createTask = async (
+      { kind, createRef }: (typeof taskKinds)[number],
+      projectId: string,
+    ) => taskIdFor(kind, projectId, await createRef(projectId));
     const unknownTask = {
       code: ProtocolErrorCode.InvalidParams,
-      message: expect.stringContaining("not found"),
+      message: "Task not found",
     };
 
-    it("reads and cancels a project key's task in the key's project", async () => {
-      const taskId = batchEvaluationTaskId(
-        projectId,
-        await createBatchEvaluation(projectId),
-      );
+    it.each(taskKinds)(
+      "reads and cancels a project key's $kind task in the key's project",
+      async (taskKind) => {
+        const taskId = await createTask(taskKind, projectId);
 
-      const read = await callTaskMethod(projectKey, "tasks/get", taskId);
-      expect(read.body).toMatchObject({
-        result: { taskId, status: "completed" },
-      });
-      const cancelled = await callTaskMethod(
-        projectKey,
-        "tasks/cancel",
-        taskId,
-      );
-      expect(cancelled.body.error?.message).toContain(
-        "A batch evaluation cannot be stopped.",
-      );
-    });
+        const read = await callTaskMethod(projectKey, "tasks/get", taskId);
+        expect(read.body).toMatchObject({
+          result: { taskId, status: "completed" },
+        });
+        const cancelled = await callTaskMethod(
+          projectKey,
+          "tasks/cancel",
+          taskId,
+        );
+        expect(cancelled.body.error?.message).toContain(taskKind.cannotStop);
+      },
+    );
 
-    it("reads and cancels an organization key's task in the project its task id names", async () => {
-      const taskId = batchEvaluationTaskId(
-        secondProjectId,
-        await createBatchEvaluation(secondProjectId),
-      );
+    it.each(taskKinds)(
+      "reads and cancels an organization key's $kind task in the project its task id names",
+      async (taskKind) => {
+        const taskId = await createTask(taskKind, secondProjectId);
 
-      const read = await callTaskMethod(orgKey, "tasks/get", taskId);
-      expect(read.body).toMatchObject({
-        result: { taskId, status: "completed" },
-      });
-      const cancelled = await callTaskMethod(orgKey, "tasks/cancel", taskId);
-      expect(cancelled.body.error?.message).toContain(
-        "A batch evaluation cannot be stopped.",
-      );
-    });
+        const read = await callTaskMethod(orgKey, "tasks/get", taskId);
+        expect(read.body).toMatchObject({
+          result: { taskId, status: "completed" },
+        });
+        const cancelled = await callTaskMethod(orgKey, "tasks/cancel", taskId);
+        expect(cancelled.body.error?.message).toContain(taskKind.cannotStop);
+      },
+    );
 
-    it("answers a task outside the key's projects as unknown", async () => {
-      // A project key reads no other project's task, even in its organization.
-      const secondProjectTaskId = batchEvaluationTaskId(
-        secondProjectId,
-        await createBatchEvaluation(secondProjectId),
-      );
-      // An organization key reads no project of another organization.
-      const otherOrg = await createOrgProjectAndApiKey();
-      const otherOrgTaskId = batchEvaluationTaskId(
-        otherOrg.projectId,
-        await createBatchEvaluation(otherOrg.projectId),
-      );
+    it.each(taskKinds)(
+      "answers a $kind task outside the key's projects as unknown",
+      async (taskKind) => {
+        // A project key reads no other project's task, even in its organization.
+        const secondProjectTaskId = await createTask(taskKind, secondProjectId);
+        // An organization key reads no project of another organization.
+        const otherOrg = await createOrgProjectAndApiKey();
+        const otherOrgTaskId = await createTask(taskKind, otherOrg.projectId);
 
-      for (const [key, taskId] of [
-        [projectKey, secondProjectTaskId],
-        [orgKey, otherOrgTaskId],
-      ] as const) {
-        for (const method of ["tasks/get", "tasks/cancel"] as const) {
-          const response = await callTaskMethod(key, method, taskId);
-          expect(response.body.error).toMatchObject(unknownTask);
+        for (const [key, taskId] of [
+          [projectKey, secondProjectTaskId],
+          [orgKey, otherOrgTaskId],
+        ] as const) {
+          for (const method of ["tasks/get", "tasks/cancel"] as const) {
+            const response = await callTaskMethod(key, method, taskId);
+            expect(response.body.error).toEqual(unknownTask);
+          }
         }
-      }
-    });
+      },
+    );
+
+    it.each([
+      { ...batchEvaluations, readableKind: topicsSnapshots },
+      { ...topicsSnapshots, readableKind: batchEvaluations },
+    ])(
+      "answers a $kind task as unknown to an organization key missing only $action",
+      async ({ readableKind, ...deniedKind }) => {
+        // No built-in role lacks only this action. Narrow a role for a fresh
+        // key, which still resolves its persisted assignment through the route.
+        const role = systemRoleAccessRights.VIEWER;
+        const original = role.policies;
+        try {
+          role.policies = original.map((policy) =>
+            policy.resourceKind === "project"
+              ? {
+                  ...policy,
+                  actions: policy.actions.filter(
+                    (action) => action !== deniedKind.action,
+                  ),
+                }
+              : policy,
+          );
+          const key = await createKey({ orgId, role: "VIEWER" });
+
+          // The key reads the project's tasks of the other kind.
+          const readableTaskId = await createTask(readableKind, projectId);
+          const read = await callTaskMethod(key, "tasks/get", readableTaskId);
+          expect(read.body).toMatchObject({
+            result: { taskId: readableTaskId, status: "completed" },
+          });
+
+          const deniedTaskId = await createTask(deniedKind, projectId);
+          for (const method of ["tasks/get", "tasks/cancel"] as const) {
+            const response = await callTaskMethod(key, method, deniedTaskId);
+            expect(response.body.error).toEqual(unknownTask);
+          }
+        } finally {
+          role.policies = original;
+        }
+      },
+    );
   });
 
   describe("limited-role organization keys", () => {

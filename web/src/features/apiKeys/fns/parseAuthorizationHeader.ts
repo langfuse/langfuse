@@ -4,12 +4,6 @@ const basicPrefix = "Basic ";
 /** bearerPrefix is the HTTP Bearer auth scheme prefix. */
 const bearerPrefix = "Bearer ";
 
-/** Credential is the parsed Authorization wire format — a scheme, never a verification outcome. */
-export type Credential =
-  | { kind: "basic"; publicKey: string; secretKey: string }
-  | { kind: "bearer"; token: string }
-  | { kind: "malformed" };
-
 /** parseAuthorizationHeader decodes the Authorization header into its scheme, or `malformed` for anything unparsable. */
 export function parseAuthorizationHeader(
   header: string | undefined,
@@ -39,3 +33,9 @@ function decodeBasic(
   if (!publicKey || !secretKey) return undefined;
   return { publicKey, secretKey };
 }
+
+/** Credential is the parsed Authorization wire format — a scheme, never a verification outcome. */
+export type Credential =
+  | { kind: "basic"; publicKey: string; secretKey: string }
+  | { kind: "bearer"; token: string }
+  | { kind: "malformed" };
