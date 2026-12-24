@@ -206,10 +206,7 @@ const getProjectSettingsPages = ({
     title: "API Keys",
     slug: "api-keys",
     cmdKKeywords: ["auth", "public key", "secret key"],
-    href: organizationApiKeysHref({
-      orgId: organization.id,
-      projectId: project.id,
-    }),
+    href: organizationApiKeysHref({ orgId: organization.id }),
   },
   {
     title: "MCP & CLI",
