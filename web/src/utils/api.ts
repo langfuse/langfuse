@@ -189,11 +189,15 @@ export const EXPECTED_TRPC_ERROR_CODES = [
  * `topics.addFacetToMaps`: the project already has a facet backfill,
  * first-topics build, or live-map refresh in flight. The saved-facet dialog
  * renders that message inline.
+ * `aiGateway.guardrails.create` / `update`: the org already has a guardrail
+ * with that name. The create/edit dialog shows that sentence inline.
  * @internal
  */
 export const EXPECTED_TRPC_CONFLICT_PATHS = [
   "inAppAgent.decideToolApproval",
   "topics.addFacetToMaps",
+  "aiGateway.guardrails.create",
+  "aiGateway.guardrails.update",
 ] as const;
 
 /**
