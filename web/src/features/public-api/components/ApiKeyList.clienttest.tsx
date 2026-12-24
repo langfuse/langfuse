@@ -8,7 +8,6 @@ const { projectApiKeys, mockSession } = vi.hoisted(() => ({
       createdAt: new Date("2026-01-02T03:04:05.000Z"),
       expiresAt: null,
       lastUsedAt: null,
-      name: "Production key",
       note: "Production key",
       publicKey: "pk-lf-1234",
       displaySecretKey: "sk-lf-...5678",
