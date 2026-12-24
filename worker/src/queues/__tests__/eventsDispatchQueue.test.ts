@@ -5,6 +5,7 @@ import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { tracing } from "@opentelemetry/sdk-node";
 import {
   getEventsDispatchEventStream,
+  loadSessionTranscript,
   QueueJobs,
   recordIncrement,
   redis,
@@ -23,6 +24,14 @@ import {
 } from "../../features/eventsDispatch/trace/recording";
 import { eventsDispatchQueueProcessor } from "../eventsDispatchQueue";
 
+// Keys share the local Redis, so each run uses its own project. Shared code
+// reads its own env copy at load, so the allowlist is set before any import.
+const projectId = vi.hoisted(() => {
+  const id = `project-${crypto.randomUUID()}`;
+  vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "STAGING");
+  vi.stubEnv("LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS", id);
+  return id;
+});
 const inputStorage = vi.hoisted(() => ({
   put: vi.fn<TranscriptStorage["put"]>(),
   get: vi.fn<TranscriptStorage["get"]>(),
@@ -39,6 +48,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
       keyPrefix: `events-dispatch-test-${randomUUID()}:`,
     }),
     getEventsDispatchEventStream: vi.fn(),
+    loadSessionTranscript: vi.fn(),
     recordIncrement: vi.fn(),
     recordDistribution: vi.fn(),
     createTranscriptStorage: () => inputStorage,
@@ -90,8 +100,6 @@ const originals = {
   eventsDispatch: env.LANGFUSE_EVENTS_DISPATCH_ENABLED,
 };
 const MINUTE_MS = 60_000;
-// Keys share the local Redis, so each run uses its own project.
-const projectId = `project-${randomUUID()}`;
 const member = (traceId: string) => JSON.stringify([projectId, traceId]);
 const keysOf = (traceId: string) =>
   getRecordingKeys(getTraceDispatchShard(member(traceId)));
@@ -194,6 +202,7 @@ describe("events dispatch consumer", () => {
   afterAll(async () => {
     env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originals.region;
     env.LANGFUSE_EVENTS_DISPATCH_ENABLED = originals.eventsDispatch;
+    vi.unstubAllEnvs();
     redis?.disconnect();
     trace.disable();
   });
@@ -323,7 +332,7 @@ describe("events dispatch consumer", () => {
     expect(restored.revision).not.toBe(revisions.get("early"));
   });
 
-  it("routes session jobs by name to a validating stub that reads no trace events", async () => {
+  it("stores a session's transcript and enqueues its session rule's eval, storing nothing for a session over the read limits", async () => {
     const sessionJob = (sessions: unknown[]) =>
       ({
         name: QueueJobs.EventsDispatchSessionJob,
@@ -335,31 +344,78 @@ describe("events dispatch consumer", () => {
         },
         opts: {},
       }) as unknown as Job<TQueueJobTypes[QueueName.EventsDispatch]>;
-    streamRows(["session"]);
+    const session = (sessionId: string) => ({
+      projectId,
+      sessionId,
+      minStart: 1_000_000,
+      maxStart: 1_000_000,
+      revision: "r1",
+      ruleIds: ["session-rule"],
+      failedCount: 0,
+      serializedEventBytes: 100,
+    });
+    vi.mocked(
+      prisma.evaluationRuleEvaluatorAssignment.findMany,
+    ).mockResolvedValueOnce([
+      {
+        id: "session-assignment",
+        evaluatorId: "evaluator",
+        evaluator: { type: "LLM_AS_JUDGE" },
+        evaluationRule: { id: "session-rule", delay: null },
+      },
+    ] as never);
+    const loaded = {
+      transcript: { threads: [] },
+      traceContext: {
+        sessionId: "stored",
+        traceTimestamp: new Date(1_000_000).toISOString(),
+        environment: "default",
+        traceName: null,
+      },
+      unavailableReason: null,
+    };
+    vi.mocked(loadSessionTranscript)
+      .mockResolvedValueOnce(loaded as never)
+      .mockResolvedValueOnce({
+        transcript: null,
+        unavailableReason: "too_large",
+      });
 
     const result = await eventsDispatchQueueProcessor(
-      sessionJob([
-        {
-          projectId,
-          sessionId: "session",
-          minStart: 1_000_000,
-          maxStart: 1_000_000,
-          revision: "r1",
-          ruleIds: ["rule"],
-          failedCount: 0,
-          serializedEventBytes: 100,
-        },
-      ]),
+      sessionJob([session("stored"), session("large")]),
     );
 
-    expect(result).toEqual({ skipped: 1 });
+    expect(result).toEqual({ enqueued: 1, too_large: 1 });
+    expect(inputStorage.put).toHaveBeenCalledExactlyOnceWith(
+      { projectId, sessionId: "stored", revision: "r1" },
+      {
+        transcript: loaded.transcript,
+        executionIssues: [],
+        traceContext: loaded.traceContext,
+      },
+    );
+    expect(
+      vi.mocked(prisma.jobExecution.upsert).mock.calls[0][0].create,
+    ).toMatchObject({
+      jobConfigurationId: "session-rule",
+      jobInputTraceId: null,
+    });
+    expect(judgeAdd).toHaveBeenCalledTimes(1);
+    expect(judgeAdd.mock.calls[0][1].payload).toEqual({
+      type: "session-transcript",
+      projectId,
+      jobExecutionId: judgeAdd.mock.calls[0][1].id,
+      sessionId: "stored",
+      revision: "r1",
+      transcriptS3Path: "stored.json",
+      evaluatorId: "evaluator",
+      evaluationRuleId: "session-rule",
+    });
     expect(recordIncrement).toHaveBeenCalledWith(
       "langfuse.events_dispatch.session_outcomes",
       1,
-      { outcome: "skipped", reason: "no_consumer" },
+      { outcome: "too_large", reason: "too_large" },
     );
-    expect(getEventsDispatchEventStream).not.toHaveBeenCalled();
-    expect(inputStorage.put).not.toHaveBeenCalled();
     await expect(eventsDispatchQueueProcessor(sessionJob([]))).rejects.toThrow(
       "sessions",
     );

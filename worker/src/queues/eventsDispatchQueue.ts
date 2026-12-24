@@ -5,7 +5,6 @@ import {
   EventsDispatchSessionEventSchema,
   getCurrentSpan,
   instrumentAsync,
-  logger,
   QueueJobs,
   recordIncrement,
   type QueueName,
@@ -13,6 +12,8 @@ import {
 } from "@langfuse/shared/src/server";
 import { JOB_MAX_AGE_MS } from "../features/eventsDispatch/trace/routing";
 import { processEventsDispatchJob } from "../features/eventsDispatch/trace/consumer";
+import { processSessionDispatchJob } from "../features/eventsDispatch/session/consumer";
+import { isSessionDispatchEnabled } from "../features/eventsDispatch/session/config";
 import { isEventsDispatchEnabled } from "../features/eventsDispatch/config";
 import { isFinalBullmqAttempt } from "../features/integrations/bullmqAttempts";
 
@@ -60,27 +61,56 @@ const processTraceDispatchJob: Processor<
   );
 };
 
-/** Session batches have no consumer yet: validate them and count their sessions as skipped. */
-function processSessionDispatchJob(job: Job) {
+const processSessionJob: Processor<
+  z.infer<typeof EventsDispatchSessionEventSchema>
+> = async (job) => {
+  // The dispatcher already acknowledged these sessions, so nothing retries them.
+  const lost = (reason: string) =>
+    recordIncrement(
+      "langfuse.events_dispatch.session_outcomes",
+      job.data.payload?.sessions?.length ?? 0,
+      { outcome: "lost", reason },
+    );
+  const discard = (reason: string) => {
+    job.opts.removeOnComplete = true;
+    lost(`job_${reason}`);
+    return { discarded: reason };
+  };
+  if (!isSessionDispatchEnabled()) return discard("disabled");
   const event = EventsDispatchSessionEventSchema.parse(job.data);
-  const sessions = event.payload.sessions.length;
-  recordIncrement("langfuse.events_dispatch.session_outcomes", sessions, {
-    outcome: "skipped",
-    reason: "no_consumer",
-  });
-  logger.debug("Skipped session dispatch job without a session consumer", {
-    jobId: job.id ?? event.id,
-    sessions,
-  });
-  return { skipped: sessions };
-}
+  if (Date.now() - event.timestamp.getTime() >= JOB_MAX_AGE_MS)
+    return discard("expired");
+  const workerSpan = getCurrentSpan();
+  return instrumentAsync(
+    { name: "events-dispatch-session-job", startNewTrace: true },
+    async (span) => {
+      span.setAttributes({
+        "langfuse.events_dispatch.job_id": job.id ?? event.id,
+        "langfuse.events_dispatch.attempt": job.attemptsMade + 1,
+        "langfuse.events_dispatch.session_count": event.payload.sessions.length,
+      });
+      workerSpan?.setAttribute(
+        "langfuse.events_dispatch.job_trace_id",
+        span.spanContext().traceId,
+      );
+      try {
+        return await processSessionDispatchJob(event);
+      } catch (error) {
+        if (isFinalBullmqAttempt(job, error)) lost("job_failed");
+        throw error;
+      }
+    },
+  );
+};
 
 export const eventsDispatchQueueProcessor: Processor<
   TQueueJobTypes[QueueName.EventsDispatch]
 > = async (job) => {
   // Session batches share the queue; route them before the trace schema reads the payload.
   if (job.name === QueueJobs.EventsDispatchSessionJob)
-    return processSessionDispatchJob(job);
+    return processSessionJob(
+      job as Job<z.infer<typeof EventsDispatchSessionEventSchema>>,
+    );
   return processTraceDispatchJob(
     job as Job<z.infer<typeof EventsDispatchEventSchema>>,
   );

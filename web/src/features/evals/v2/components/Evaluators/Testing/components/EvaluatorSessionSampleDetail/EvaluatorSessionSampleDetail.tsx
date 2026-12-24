@@ -31,12 +31,11 @@ const SESSION_UNAVAILABLE_COPY: Record<
   too_large: {
     title: "Session is too large to evaluate",
     description:
-      "Its messages exceed the transcript size limit, so session evaluators skip it.",
+      "Its messages exceed the size limit for previews and test runs.",
   },
   too_many_observations: {
     title: "Session has too many observations to evaluate",
-    description:
-      "It exceeds the observation limit for a session transcript, so session evaluators skip it.",
+    description: "It exceeds the observation limit for previews and test runs.",
   },
   no_messages: {
     title: "No messages in this session",
