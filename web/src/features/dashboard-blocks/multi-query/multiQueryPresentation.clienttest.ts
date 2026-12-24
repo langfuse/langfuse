@@ -40,7 +40,14 @@ it("keeps ranked models and their metric columns together", () => {
     { ...example, dimensions: { providedModelName: null }, value: 5 },
     { ...example, dimensions: { providedModelName: "Alpha" }, value: 0 },
   ];
-  const table = groupedMetricTable(values, true)!;
+  const queries = [
+    {
+      ...createMultiQueryTab().queries[0]!,
+      id: "costs",
+      dimensions: [{ field: "providedModelName" }],
+    },
+  ];
+  const table = groupedMetricTable(values, queries, true)!;
   expect(table.columns.map((c) => c.label)).toEqual([
     "Model",
     "Cost",
@@ -101,7 +108,7 @@ it("shows zero for an absent filtered count only if all its groups were returned
     dimensions: [{ field: "name" }],
   }));
   const cell = (rowLimit: number) =>
-    groupedMetricTable(rows, false, { queries, rowLimit })!.rows[0]!.cells.find(
+    groupedMetricTable(rows, queries, false, rowLimit)!.rows[0]!.cells.find(
       (c) => c.columnId === "zero.count",
     )!.value;
   expect(cell(10)).toBe(0);
@@ -221,6 +228,195 @@ it("shows the empty population when a comparison contains only zero record count
     visualization: { type: "empty" },
   });
   expect(view).toMatchObject({ type: "empty", message: "0 matching records" });
+});
+
+it("selects the ranked bar, not the neighbour the sort displaced", () => {
+  const config = createMultiQueryTab();
+  const series = ["Support", "Search"].map((label) => ({
+    id: label,
+    label,
+    unit: "integer",
+    aggregation: "count",
+    color: "blue",
+    fillColor: "blue",
+  }));
+  const rows = [
+    {
+      seriesId: "Support",
+      queryId: "Support",
+      queryLabel: "Support",
+      metricId: "count",
+      metricLabel: "Count",
+      value: 1,
+      time: null,
+      dimensions: { traceName: "support" },
+      unit: "integer",
+    },
+    {
+      seriesId: "Search",
+      queryId: "Search",
+      queryLabel: "Search",
+      metricId: "count",
+      metricLabel: "Count",
+      value: 4,
+      time: null,
+      dimensions: { traceName: "search" },
+      unit: "integer",
+    },
+  ];
+  let selected: MultiQueryValue | undefined;
+  const view = prepareMultiQueryUnitVisualization(
+    config,
+    series,
+    rows,
+    {
+      visualization: {
+        type: "horizontal-bar",
+        data: [],
+        color: "blue",
+        valueFormatter: String,
+      },
+    },
+    (row) => {
+      selected = row;
+    },
+  );
+  if (view.type !== "horizontal-bar")
+    throw new Error("expected horizontal bars");
+  view.onSelect?.(0);
+  expect(selected?.dimensions).toEqual({ traceName: "search" });
+});
+
+it("keeps copy-on-click for a bar that cannot open its rows", () => {
+  const config = createMultiQueryTab();
+  const series = ["Support", "Search"].map((label) => ({
+    id: label,
+    label,
+    unit: "integer",
+    aggregation: "count",
+    color: "blue",
+    fillColor: "blue",
+  }));
+  const rows: MultiQueryValue[] = [
+    {
+      seriesId: "Support",
+      queryId: "Support",
+      queryLabel: "Support",
+      metricId: "count",
+      metricLabel: "Count",
+      value: 1,
+      time: null,
+      dimensions: { tags: '["prod"]' },
+      unit: "integer",
+    },
+    {
+      seriesId: "Search",
+      queryId: "Search",
+      queryLabel: "Search",
+      metricId: "count",
+      metricLabel: "Count",
+      value: 4,
+      time: null,
+      dimensions: { traceName: "search" },
+      unit: "integer",
+    },
+  ];
+  const view = prepareMultiQueryUnitVisualization(
+    config,
+    series,
+    rows,
+    {
+      visualization: {
+        type: "horizontal-bar",
+        data: [],
+        color: "blue",
+        valueFormatter: String,
+      },
+    },
+    () => undefined,
+    (row) => row.dimensions.traceName !== undefined,
+  );
+  if (view.type !== "horizontal-bar")
+    throw new Error("expected horizontal bars");
+  expect(view.canSelect?.(0)).toBe(true);
+  expect(view.canSelect?.(1)).toBe(false);
+  const blocked = prepareMultiQueryUnitVisualization(
+    config,
+    series,
+    rows,
+    {
+      visualization: {
+        type: "horizontal-bar",
+        data: [],
+        color: "blue",
+        valueFormatter: String,
+      },
+    },
+    () => undefined,
+    () => false,
+  );
+  if (blocked.type !== "horizontal-bar")
+    throw new Error("expected horizontal bars");
+  expect(blocked.onSelect).toBeUndefined();
+});
+
+it("selects the stacked segment's own bucket and series", () => {
+  const config = createMultiQueryTab();
+  const series = ["alpha", "beta"].map((id) => ({
+    id,
+    label: id,
+    unit: "integer",
+    aggregation: "count",
+    color: "blue",
+    fillColor: "blue",
+  }));
+  const rows: MultiQueryValue[] = [
+    {
+      seriesId: "alpha",
+      queryId: "alpha",
+      queryLabel: "alpha",
+      metricId: "count",
+      metricLabel: "Count",
+      value: 1,
+      time: "2026-07-01T00:00:00.000Z",
+      dimensions: { userId: "ann" },
+      unit: "integer",
+    },
+    {
+      seriesId: "beta",
+      queryId: "beta",
+      queryLabel: "beta",
+      metricId: "count",
+      metricLabel: "Count",
+      value: 2,
+      time: "2026-07-02T00:00:00.000Z",
+      dimensions: { userId: "ben" },
+      unit: "integer",
+    },
+  ];
+  let selected: MultiQueryValue | undefined;
+  const view = prepareMultiQueryUnitVisualization(
+    config,
+    series,
+    rows,
+    {
+      visualization: {
+        type: "stacked-bar",
+        data: [],
+        series: series.map((item) => ({
+          id: item.id,
+          label: item.label,
+          color: item.color,
+        })),
+      },
+    },
+    (row) => {
+      selected = row;
+    },
+  );
+  if (view.type !== "stacked-bar") throw new Error("expected stacked bars");
+  view.onSelect?.({ key: "2026-07-02T00:00:00.000Z", seriesId: "beta" });
+  expect(selected?.dimensions).toEqual({ userId: "ben" });
 });
 
 it.each(["bar", "horizontal-bar"] as const)(

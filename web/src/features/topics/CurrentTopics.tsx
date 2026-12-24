@@ -22,6 +22,7 @@ import { useAppRootDefaultEligible } from "@/src/features/events/hooks/useAppRoo
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { MobileTopicsView } from "./MobileTopicsView";
 import { type TopicsActions } from "./prepare-topics-actions";
+import { type TopicPeekHost } from "./facet-topics";
 import { partitionTopicTraceFilters } from "./topic-trace-filters";
 import {
   facetWithoutUnassigned,
@@ -44,6 +45,7 @@ export function CurrentTopics({
   selectedFacetId,
   view,
   tracePanelRef,
+  peekHost,
   traceFilters,
   showUnassigned,
   groupControls,
@@ -101,6 +103,7 @@ export function CurrentTopics({
           allFacets={facets}
           view={view}
           tracePanelRef={tracePanelRef}
+          peekHost={peekHost}
           traceFilters={traceFilters}
           showUnassigned={showUnassigned}
           groupControls={groupControls}
@@ -119,6 +122,7 @@ function CurrentFacet({
   allFacets,
   view,
   tracePanelRef,
+  peekHost,
   traceFilters,
   showUnassigned,
   groupControls,
@@ -233,6 +237,7 @@ function CurrentFacet({
         projectId={projectId}
         facet={facet}
         peekView={peekView}
+        peekHost={peekHost}
         useTraces={useFacetTopicTraces}
         showUnassigned={showUnassigned}
         groupControls={groupControls}
@@ -365,6 +370,8 @@ type CurrentTopicsProps = {
   selectedFacetId: string | undefined;
   view: TopicsResultsView;
   tracePanelRef?: (element: HTMLElement | null) => void;
+  /** The page's trace peek, where the treemap names the topic a trace was opened from. */
+  peekHost?: TopicPeekHost;
   traceFilters: TopicTraceFilters;
   showUnassigned: boolean;
   /** The user's view of the selected facet's groups. */
@@ -382,6 +389,8 @@ type CurrentFacetProps = {
   allFacets: Facet[];
   view: TopicsResultsView;
   tracePanelRef?: (element: HTMLElement | null) => void;
+  /** The page's trace peek, where the treemap names the topic a trace was opened from. */
+  peekHost?: TopicPeekHost;
   traceFilters: TopicTraceFilters;
   showUnassigned: boolean;
   groupControls?: TopicGroupControls;

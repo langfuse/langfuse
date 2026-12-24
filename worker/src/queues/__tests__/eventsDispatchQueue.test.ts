@@ -160,6 +160,7 @@ const job = (
   }[],
 ) =>
   ({
+    name: QueueJobs.EventsDispatchJob,
     data: {
       id: randomUUID(),
       name: QueueJobs.EventsDispatchJob,
@@ -320,6 +321,48 @@ describe("events dispatch consumer", () => {
     const restored = await readPending("early");
     expect(restored).toMatchObject({ rules: ["rule"], failed_cnt: 1 });
     expect(restored.revision).not.toBe(revisions.get("early"));
+  });
+
+  it("routes session jobs by name to a validating stub that reads no trace events", async () => {
+    const sessionJob = (sessions: unknown[]) =>
+      ({
+        name: QueueJobs.EventsDispatchSessionJob,
+        data: {
+          id: randomUUID(),
+          name: QueueJobs.EventsDispatchSessionJob,
+          timestamp: new Date(),
+          payload: { sessions },
+        },
+        opts: {},
+      }) as unknown as Job<TQueueJobTypes[QueueName.EventsDispatch]>;
+    streamRows(["session"]);
+
+    const result = await eventsDispatchQueueProcessor(
+      sessionJob([
+        {
+          projectId,
+          sessionId: "session",
+          minStart: 1_000_000,
+          maxStart: 1_000_000,
+          revision: "r1",
+          ruleIds: ["rule"],
+          failedCount: 0,
+          serializedEventBytes: 100,
+        },
+      ]),
+    );
+
+    expect(result).toEqual({ skipped: 1 });
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.events_dispatch.session_outcomes",
+      1,
+      { outcome: "skipped", reason: "no_consumer" },
+    );
+    expect(getEventsDispatchEventStream).not.toHaveBeenCalled();
+    expect(inputStorage.put).not.toHaveBeenCalled();
+    await expect(eventsDispatchQueueProcessor(sessionJob([]))).rejects.toThrow(
+      "sessions",
+    );
   });
 
   it("skips a trace whose transcript is too large without marking its span as an error", async () => {

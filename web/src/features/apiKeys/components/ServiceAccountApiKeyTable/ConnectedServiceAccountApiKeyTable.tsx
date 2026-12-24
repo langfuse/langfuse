@@ -204,17 +204,6 @@ function useTableData(apiKeys: ListQuery, orgId: string, orgName: string) {
   }, [apiKeys.data, apiKeys.isError, ctx, orgId, orgName]);
 }
 
-/** apiKeyTarget is the scope a row's key is renamed or deleted under */
-function apiKeyTarget(
-  apiKey: ServiceAccountApiKeyRow,
-  orgId: string,
-): ApiKeyTarget {
-  if (apiKey.resource.type === "project") {
-    return { scope: "PROJECT", projectId: apiKey.resource.id };
-  }
-  return { scope: "ORGANIZATION", orgId };
-}
-
 /** toListOrderBy keeps a sort on a column the list can sort by */
 function toListOrderBy(orderBy: OrderByState) {
   if (!orderBy || !isSortableColumn(orderBy.column)) return null;
@@ -224,18 +213,6 @@ function toListOrderBy(orderBy: OrderByState) {
 /** isSortableColumn reports whether the list can sort by the column */
 function isSortableColumn(column: string): column is SortableColumn {
   return sortableColumns.some((sortable) => sortable === column);
-}
-
-/** isFiltered reports whether a search or filter narrows the list */
-function isFiltered(searchQuery: string | null, filter: FilterState) {
-  return Boolean(searchQuery?.trim()) || filter.length > 0;
-}
-
-/** viewedScope is the scope whose permissions the popup lists */
-function viewedScope(
-  permissions: ViewedPermissions | null,
-): ViewedPermissions["scope"] {
-  return permissions?.scope ?? "organization";
 }
 
 /** toRow maps a listed key onto a table row */
@@ -295,6 +272,29 @@ function toCreator(apiKey: ListedApiKey): ServiceAccountApiKeyRow["createdBy"] {
     return { name: apiKey.createdByApiKey.publicKey };
   }
   return null;
+}
+
+/** apiKeyTarget is the scope a row's key is renamed or deleted under */
+function apiKeyTarget(
+  apiKey: ServiceAccountApiKeyRow,
+  orgId: string,
+): ApiKeyTarget {
+  if (apiKey.resource.type === "project") {
+    return { scope: "PROJECT", projectId: apiKey.resource.id };
+  }
+  return { scope: "ORGANIZATION", orgId };
+}
+
+/** isFiltered reports whether a search or filter narrows the list */
+function isFiltered(searchQuery: string | null, filter: FilterState) {
+  return Boolean(searchQuery?.trim()) || filter.length > 0;
+}
+
+/** viewedScope is the scope whose permissions the popup lists */
+function viewedScope(
+  permissions: ViewedPermissions | null,
+): ViewedPermissions["scope"] {
+  return permissions?.scope ?? "organization";
 }
 
 type ListedApiKey = RouterOutput["apiKeys"]["list"]["apiKeys"][number];
