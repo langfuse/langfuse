@@ -1,5 +1,6 @@
 import { type Readable } from "stream";
 import { env } from "../../env";
+import { activeClickhouseRlsSettings } from "../rls/clickhouseRls";
 import {
   clickhouseClient,
   convertDateToClickhouseDateTime,
@@ -539,6 +540,7 @@ export async function queryClickhouseExecRaw(
           query_id: queryId,
           clickhouse_settings: {
             ...opts.clickhouseSettings,
+            ...activeClickhouseRlsSettings(),
             log_comment: JSON.stringify(normalizedTags),
           },
           abort_signal: opts.abortSignal,
@@ -745,6 +747,7 @@ async function sendClickhouseQuery<F extends DataFormat>(opts: {
     ...(opts.abortSignal ? { abort_signal: opts.abortSignal } : {}),
     clickhouse_settings: {
       ...opts.clickhouseSettings,
+      ...activeClickhouseRlsSettings(),
       log_comment: JSON.stringify(normalizedTags),
     },
   });
@@ -1270,6 +1273,7 @@ export async function commandClickhouse(opts: {
             opts.query,
             env.CLICKHOUSE_LIGHTWEIGHT_DELETE_MODE_EXCLUDED_TABLES,
           ),
+          ...activeClickhouseRlsSettings(),
           log_comment: JSON.stringify(normalizedTags),
         },
       });
