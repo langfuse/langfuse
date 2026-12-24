@@ -128,9 +128,9 @@ export async function listApiKeys({
   input: ListApiKeysInput;
 }): Promise<{ apiKeys: ApiKeyListRow[]; totalCount: number }> {
   const accessWhere = await accessApiKeysWhere(ctx, input);
-  if (accessWhere.length === 0) return { apiKeys: [], totalCount: 0 };
+  if (!accessWhere) return { apiKeys: [], totalCount: 0 };
   const where: Prisma.ApiKeyWhereInput = {
-    OR: accessWhere,
+    ...accessWhere,
     isInAppAgentKey: false,
     ...gatewayKeysWhere(input.includeGatewayKeys),
     AND: [await filteredApiKeysWhere(ctx, input)],
@@ -147,11 +147,11 @@ export async function listApiKeys({
   return { apiKeys: apiKeys.map(toApiKeyListRow), totalCount };
 }
 
-/** accessApiKeysWhere is one clause per requested scope for the keys the caller may access in it */
+/** accessApiKeysWhere matches the keys the caller may access in the requested scopes, or is null when there are none */
 async function accessApiKeysWhere(
   ctx: ServerContext,
   { scopes, orgId, projectId }: ListApiKeysInput,
-): Promise<Prisma.ApiKeyWhereInput[]> {
+): Promise<Prisma.ApiKeyWhereInput | null> {
   const clauses: Prisma.ApiKeyWhereInput[] = [];
   for (const scope of new Set(scopes)) {
     switch (scope) {
@@ -174,7 +174,8 @@ async function accessApiKeysWhere(
       }
     }
   }
-  return clauses;
+  if (clauses.length === 0) return null;
+  return { OR: clauses };
 }
 
 /** accessOrgApiKeysWhere shows the org's own keys to holders of organization:CRUD_apiKeys */
