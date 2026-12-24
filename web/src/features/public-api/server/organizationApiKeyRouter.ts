@@ -104,7 +104,12 @@ async function findOrgBoundApiKey(
   id: string,
 ): Promise<OrgBoundApiKeyClaim> {
   const apiKey = await prisma.apiKey.findFirst({
-    where: { id, orgId, scope: { in: orgBoundApiKeyScopes } },
+    where: {
+      id,
+      orgId,
+      scope: { in: orgBoundApiKeyScopes },
+      isInAppAgentKey: false,
+    },
     select: { scope: true, userId: true },
   });
   if (!apiKey) throw new LangfuseNotFoundError("API key not found");
