@@ -761,6 +761,7 @@ describe(
       otelReplayMocks.fetchEvalRules.mockResolvedValue({
         observationRules: [{}],
         traceTranscriptRules: [],
+        sessionTranscriptRules: [],
       });
       otelReplayMocks.scheduleObservationEvals.mockResolvedValue(undefined);
       otelReplayMocks.uploadMediaForTrace.mockImplementation(

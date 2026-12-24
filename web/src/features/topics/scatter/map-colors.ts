@@ -13,7 +13,7 @@ const CATEGORY_HUES: Record<string, number> = {
   peach: 45,
   olive: 100,
 };
-/** A lighter, more saturated tone of each hue, so dots read clearly on the halos. */
+/** A lighter, more saturated tone of each hue for the dots. */
 const DOT_TONE = { lightness: 0.7, chroma: 0.14 };
 /** The dark neutral highlight sinks into the background, so dark-mode unassigned dots use a mid grey. */
 const DARK_NEUTRAL_DOT = "oklch(0.62 0 0)";
@@ -36,8 +36,6 @@ type MapColors = {
   dot: (color: string) => string;
   /** The stage background behind each dot, as a thin separating ring. */
   ring: string;
-  /** A topic color at an alpha, for halos and outlines. */
-  paint: (color: string, alpha: number) => string;
 };
 
 /** Canvas can't read `var(--token)`, so colors resolve to RGB once per theme, not per frame. */
@@ -97,7 +95,6 @@ export function mapColors(canvas: HTMLCanvasElement): MapColors {
       return value;
     },
     ring: isDark() ? DARK_RING : paint(background, 1),
-    paint,
   };
   cache.set(canvas, { key, colors });
   return colors;
