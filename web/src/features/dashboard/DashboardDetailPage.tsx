@@ -288,6 +288,9 @@ function DashboardDetailView({
   const { timeRange, setTimeRange } = useDashboardDateRange({
     dashboardDefault: dashboard.data?.defaultDateRange,
   });
+  const { setTimeRange: setUrlTimeRange } = useDashboardDateRange({
+    persistAsDefault: false,
+  });
   const absoluteTimeRange = useMemo(
     () => toAbsoluteTimeRange(timeRange) ?? undefined,
     [timeRange],
@@ -449,14 +452,15 @@ function DashboardDetailView({
 
   const updateDefaultDateRange =
     api.dashboard.updateDashboardDefaultDateRange.useMutation({
-      onMutate: ({ defaultDateRange }) => {
+      // Not optimistic: a cleared default must stay in the cache until the URL
+      // carries the range, or the widgets would briefly query another one.
+      onSuccess: (_result, { defaultDateRange }) => {
         utils.dashboard.getDashboard.setData(
           { projectId, dashboardId },
           (current) => (current ? { ...current, defaultDateRange } : current),
         );
       },
       onError: (error) => {
-        utils.dashboard.getDashboard.invalidate({ projectId, dashboardId });
         showErrorToast(
           "Error saving the default time range",
           error.message,
@@ -472,6 +476,8 @@ function DashboardDetailView({
       cleared: defaultDateRange === null,
       custom: defaultDateRange !== null && "from" in timeRange,
     });
+    // Clearing changes what later visits open on, not the range on screen.
+    if (defaultDateRange === null) setUrlTimeRange(timeRange);
     updateDefaultDateRange.mutate({ projectId, dashboardId, defaultDateRange });
   };
 
