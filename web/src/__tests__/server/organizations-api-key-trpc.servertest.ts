@@ -654,6 +654,27 @@ describe("organization API keys trpc", () => {
       ).resolves.toBeDefined();
     });
 
+    it("does not delete a user-scoped in-app agent API key", async () => {
+      const inAppAgentKey = await createApiKey(prisma, {
+        tenant: OrganizationId(organizationId),
+        scope: UserId("user-1"),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId("user-1"),
+        isInAppAgentKey: true,
+      });
+
+      await expect(
+        ownerCaller.organizationApiKeys.delete({
+          orgId: organizationId,
+          id: inAppAgentKey.id,
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+      await expect(
+        prisma.apiKey.findUniqueOrThrow({ where: { id: inAppAgentKey.id } }),
+      ).resolves.toBeDefined();
+    });
+
     it("regular member cannot delete API key", async () => {
       // Create a key as owner
       const apiKeyResult = await ownerCaller.organizationApiKeys.create({
