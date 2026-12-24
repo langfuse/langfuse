@@ -1,10 +1,10 @@
 # App-layer row scope: prototype findings
 
-Throwaway spike. Not for merge.
+Throwaway spike. Not for merge. Code: branch [`mark/project-thread-b4nsun`](https://github.com/langfuse/langfuse/tree/mark/project-thread-b4nsun/packages/shared/src/server/rls-prototype).
 
 ## TL;DR
 
-On the same data, the app-layer route returned the same rows as native DB row security in all 113 cases tested on ClickHouse 26.8 and Postgres 16. That covered joins (inner and left), IN subqueries, CTEs, aggregates and group by, nested includes, `_count`, `some`/`every` relation filters, updates and empty permission sets. Semantics are not the hard part, because Langfuse's ClickHouse AST already has a tenancy pass that places `project_id` in the right clause for every join shape, and the row scope rides on it. The hard part is **coverage**. Everything outside the AST and the Prisma model API bypasses the app layer silently: raw `queryClickhouse` SQL (about 78% of ClickHouse call sites per the query-path inventory: ~200 raw vs ~56 AST), Prisma `$queryRaw`/`$executeRaw` (~168 sites) and Prisma nested writes. DB-level RLS covers those for free. Some problems hit **both** routes and need product decisions whichever route we pick: attributes a table doesn't carry (team), stale row versions under the `latest` dedup, and unique-constraint existence leaks.
+On the same data, the app-layer route returned the same rows as native DB row security in every semantic case tested (113 tests across ClickHouse 26.8 and Postgres 16, gap cases included). That covered joins (inner and left), IN subqueries, CTEs, aggregates and group by, nested includes, `_count`, `some`/`every` relation filters, updates and empty permission sets. Semantics are not the hard part, because Langfuse's ClickHouse AST already has a tenancy pass that places `project_id` in the right clause for every join shape, and the row scope rides on it. The hard part is **coverage**. Everything outside the AST and the Prisma model API bypasses the app layer silently: raw `queryClickhouse` SQL (about 78% of ClickHouse call sites per the query-path inventory: ~200 raw vs ~56 AST), Prisma `$queryRaw`/`$executeRaw` (~168 sites) and Prisma nested writes. DB-level RLS covers those for free. Some problems hit **both** routes and need product decisions whichever route we pick: attributes a table doesn't carry (team), stale row versions under the `latest` dedup, and unique-constraint existence leaks.
 
 ## What was built
 
