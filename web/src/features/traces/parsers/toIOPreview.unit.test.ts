@@ -194,6 +194,9 @@ describe("toIOPreview", () => {
       expect(
         preview({ [textKey]: "Hello", messages: [{ content: "Hi" }] }),
       ).toEqual([{ role: "user", content: "Hi" }]);
+      expect(
+        preview({ [textKey]: "Say Hi", messages: [{ content: "Hi" }] }),
+      ).toEqual([{ role: "user", content: "Hi" }]);
     },
   );
 

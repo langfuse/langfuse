@@ -1,11 +1,12 @@
-import type {
-  FilePart,
-  JsonObject,
-  NormalizedIO,
-  NormalizedMessage,
-  NormalizedMessagePart,
-  ToolResultPart,
-  ToolDefinition as NormalizedToolDefinition,
+import {
+  normalizeSpanIO,
+  type FilePart,
+  type JsonObject,
+  type NormalizedIO,
+  type NormalizedMessage,
+  type NormalizedMessagePart,
+  type ToolResultPart,
+  type ToolDefinition as NormalizedToolDefinition,
 } from "@langfuse/shared/src/utils/normalized-io";
 import {
   computeToolCallBookkeeping,
@@ -277,13 +278,20 @@ function withFieldsNextToText(
 
   const isOnlyMessage =
     io.messages.filter(({ source }) => source === message.source).length === 1;
-  // The message can also come from another field, such as `messages`.
-  const showsText = message.parts.every(
-    (part) =>
-      part.type === "file" ||
-      (part.type === "text" && text.includes(part.text)),
-  );
-  if (!isOnlyMessage || !showsText) return message;
+  if (!isOnlyMessage) return message;
+
+  // The message can also come from another field, such as `messages`. Then it
+  // stays the same when the text field is left out.
+  const { [textKey]: _, ...rest } = raw;
+  const withoutText = normalizeSpanIO({
+    input: message.source === "input" ? rest : undefined,
+    output: message.source === "output" ? rest : undefined,
+    metadata: undefined,
+  });
+  const showsText =
+    JSON.stringify(withoutText.messages[0]?.parts) !==
+    JSON.stringify(message.parts);
+  if (!showsText) return message;
 
   // Tools and tool calls have their own place in the preview.
   const shownKeys = [textKey, "tools", "tool_calls", "toolCalls"];
