@@ -469,6 +469,13 @@ function MapSurface({
             onClick={handleToggleFullscreen}
           />
         </div>
+        <div
+          aria-hidden
+          className={cn(
+            styles.grain,
+            "bg-foreground-tertiary pointer-events-none absolute inset-0 opacity-12 dark:opacity-6",
+          )}
+        />
         <TopicMapCanvas
           model={model}
           size={size}
