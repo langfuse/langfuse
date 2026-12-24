@@ -49,11 +49,16 @@ export declare class RustOtelBatch {
    * Apply media results and one lookup result per lookup request; return final handles or
    * oversized-field upload requests. With `evaluationFilterColumns`, the batch keeps an
    * evaluation snapshot of every row and returns those columns of each as filter rows.
+   * Rows whose trace is in `traceActivityIds` or whose session is in `sessionActivityIds`
+   * get `serializedEventBytes`.
    */
-  complete(mediaResults: OtelMediaResolution[], lookups: EncodedOtelLookups, overflowLimitBytes: number | undefined, evaluationFilterColumns: string[] | undefined, traceActivityIds?: string[]): Promise<OtelCompletion>
+  complete(mediaResults: OtelMediaResolution[], lookups: EncodedOtelLookups, overflowLimitBytes: number | undefined, evaluationFilterColumns: string[] | undefined, traceActivityIds?: string[], sessionActivityIds?: string[]): Promise<OtelCompletion>
   overflowBody(index: number): Promise<Buffer>
-  /** Apply oversized-field upload results and return immutable handles to the ClickHouse writer. */
-  finalize(overflow: Array<OtelMediaResolution>, evaluationFilterColumns?: Array<string> | undefined | null, traceActivityIds?: Array<string> | undefined | null): Promise<FinalizedOtelBatch>
+  /**
+   * Apply oversized-field upload results and return immutable handles to the ClickHouse writer.
+   * Takes the same `traceActivityIds` and `sessionActivityIds` as `complete`.
+   */
+  finalize(overflow: Array<OtelMediaResolution>, evaluationFilterColumns?: Array<string> | undefined | null, traceActivityIds?: Array<string> | undefined | null, sessionActivityIds?: Array<string> | undefined | null): Promise<FinalizedOtelBatch>
 }
 
 export declare class ValidatedOtelJson {
@@ -134,7 +139,10 @@ export interface FinalizedOtelEvent {
   traceId: string
   startTimeIso: string
   environment: string
-  /** Estimated dispatch weight after field overflow, present only for sampled traces. */
+  /**
+   * Estimated dispatch weight after field overflow, present only for rows of sampled traces
+   * or sampled sessions.
+   */
   serializedEventBytes?: number
 }
 
@@ -264,6 +272,7 @@ export interface PreparedOtelBatch {
   mediaRequests: Array<OtelMediaRequest>
   lookupRequests: Array<OtelLookupRequest>
   traceIds: Array<string>
+  sessionIds: Array<string>
 }
 
 /** Validate an unmasked document and optionally compact recognized media before native normalization. */
