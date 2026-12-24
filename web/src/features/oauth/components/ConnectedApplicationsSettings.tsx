@@ -1,11 +1,10 @@
 import { Trash } from "@langfuse/icons";
 
 import Header from "@/src/components/layouts/header";
+import { TableCard } from "@/src/components/TableCard/TableCard";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import {
-  type AsyncTableData,
-  Table,
-} from "@/src/components/design-system/table/Table";
+import { type AsyncTableData } from "@/src/components/design-system/table/Table";
+import { createButtonTableColumn } from "@/src/components/design-system/table/columns/createButtonTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { api, type RouterOutputs } from "@/src/utils/api";
@@ -46,7 +45,7 @@ const columns = [
   createTextTableColumn<Connection>({
     id: "permissions",
     header: "Permissions",
-    size: 240,
+    size: 200,
     accessorFn: describePermissions,
     tooltip: ({ row }) =>
       row.original.permissions.length > 1
@@ -56,13 +55,13 @@ const columns = [
   createDateTableColumn<Connection>({
     accessorKey: "createdAt",
     header: "Connected",
-    size: 105,
+    size: 140,
     mode: "relative",
   }),
   createDateTableColumn<Connection>({
     accessorKey: "lastActiveAt",
     header: "Last active",
-    size: 105,
+    size: 140,
     mode: "relative",
   }),
 ];
@@ -79,7 +78,7 @@ function tableData(list: {
 /**
  * ConnectedApplicationsSettings lists the tools the user connected to Langfuse
  * with OAuth, such as MCP clients, in any of their organizations, and lets them
- * disconnect one, which revokes its tokens at once.
+ * revoke one, which ends its tokens at once.
  */
 export function ConnectedApplicationsSettings() {
   const utils = api.useUtils();
@@ -98,12 +97,12 @@ export function ConnectedApplicationsSettings() {
       </p>
       <ConfirmationDialogController<Connection>
         title={(connection) =>
-          `Disconnect ${connection.clientName} from ${connection.organization.name}?`
+          `Revoke ${connection.clientName}'s access to ${connection.organization.name}?`
         }
         text={(connection) =>
           `${connection.signIns > 1 ? `All ${connection.signIns} sign-ins lose` : "It loses"} access now. To use it again, sign in from the application.`
         }
-        confirmLabel="Disconnect"
+        confirmLabel="Revoke"
         variant="destructive"
         noCapture
         loading={revoke.isPending}
@@ -115,21 +114,27 @@ export function ConnectedApplicationsSettings() {
         }}
       >
         {({ openDialog }) => (
-          <Table<Connection>
+          <TableCard<Connection>
             tableName="oauth-connected-applications"
-            columns={columns}
+            columns={[
+              ...columns,
+              createButtonTableColumn<Connection, string>({
+                id: "revoke",
+                header: "",
+                size: 110,
+                cellClassName: "text-right",
+                accessorFn: (row) => row.id,
+                getButton: ({ row }) => ({
+                  text: "Revoke",
+                  variant: "outline",
+                  icon: Trash,
+                  disabled: revoke.isPending,
+                  onClick: () => openDialog(row.original),
+                }),
+              }),
+            ]}
             data={tableData(list)}
             noResultsMessage="No applications are connected"
-            actions={(connection) => [
-              {
-                type: "item",
-                id: "disconnect",
-                title: "Disconnect",
-                icon: Trash,
-                variant: "destructive",
-                onClick: () => openDialog(connection),
-              },
-            ]}
           />
         )}
       </ConfirmationDialogController>

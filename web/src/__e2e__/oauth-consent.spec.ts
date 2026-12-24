@@ -181,7 +181,7 @@ test("an unknown or expired request says so instead of showing a form", async ({
   await expect(page.getByRole("button", { name: /^Authorize/ })).toHaveCount(0);
 });
 
-test("Connected applications groups an app's sign-ins and disconnecting ends all of them", async ({
+test("Connected applications groups an app's sign-ins and revoking ends all of them", async ({
   page,
 }) => {
   await page.goto("/auth/sign-in");
@@ -190,13 +190,12 @@ test("Connected applications groups an app's sign-ins and disconnecting ends all
   const gatewayRow = () =>
     page.getByRole("row").filter({ hasText: "Langfuse AI gateway" });
 
-  /** disconnect removes the gateway's connection through the row's actions. */
-  const disconnect = async () => {
-    await gatewayRow().getByRole("button").last().click();
-    await page.getByRole("menuitem", { name: "Disconnect" }).click();
+  /** revokeGateway removes the gateway's connection with the row's button. */
+  const revokeGateway = async () => {
+    await gatewayRow().getByRole("button", { name: "Revoke" }).click();
     await page
       .getByRole("dialog")
-      .getByRole("button", { name: "Disconnect" })
+      .getByRole("button", { name: "Revoke" })
       .click();
     // The dialog closes once the server has ended the connection.
     await expect(page.getByRole("dialog")).toBeHidden();
@@ -209,9 +208,12 @@ test("Connected applications groups an app's sign-ins and disconnecting ends all
     page.getByRole("heading", { name: "Connected applications" }),
   ).toBeVisible();
   await expect(
-    gatewayRow().or(page.getByText("No applications are connected")),
+    page
+      .getByRole("button", { name: "Revoke" })
+      .first()
+      .or(page.getByText("No applications are connected")),
   ).toBeVisible();
-  if ((await gatewayRow().count()) > 0) await disconnect();
+  if ((await gatewayRow().count()) > 0) await revokeGateway();
 
   const first = await signInWithGateway(page);
   const second = await signInWithGateway(page);
@@ -222,7 +224,7 @@ test("Connected applications groups an app's sign-ins and disconnecting ends all
   await expect(gatewayRow()).toContainText("Seed Org");
   await expect(gatewayRow()).toContainText("AI gateway");
 
-  await disconnect();
+  await revokeGateway();
   for (const { refresh_token } of [first, second]) {
     const response = await page.request.post("/api/oauth/token", {
       form: {
