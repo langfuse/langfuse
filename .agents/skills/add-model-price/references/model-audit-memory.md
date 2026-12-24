@@ -24,7 +24,8 @@ One new pricing entry added, no removals, no price changes:
   access program, same specialized-access tier as `gpt-6-cyber` and
   `gpt-5.6-cyber`). Standard $40/$2(cache read)/$200 per MTok, cache writes
   $50(30m)/$100(12h); Large Context (>272K) $80/$4/$300, cache writes
-  $100(30m)/$200(12h) — exactly double `gpt-6-cyber`'s rates. Added to
+  $100(30m)/$200(12h) — double `gpt-6-cyber`'s input, cache-write, and output
+  rates, with the same cache-read rate. Added to
   `default-model-prices.json` only; not added to `openAIModels` (gated/
   specialized access, consistent with its `gpt-6-cyber`/`gpt-5.6-cyber`
   siblings, which are also priced-but-not-selectable).
@@ -36,7 +37,7 @@ and no scheduled-change date came due.
 
 | Provider  | Model                                | Change  | Comments                                                                      |
 | --------- | ------------------------------------- | ------- | ------------------------------------------------------------------------------ |
-| OpenAI    | gpt-6.2-cyber                         | added   | New gated model, priced at exactly double `gpt-6-cyber`'s rates. See above. Not selectable. |
+| OpenAI    | gpt-6.2-cyber                         | added   | New gated model, priced at double `gpt-6-cyber`'s input, cache-write, and output rates, with the same cache-read rate. See above. Not selectable. |
 | Anthropic | claude-sonnet-5-6                     | none    | Confirmed unchanged: $2/$10 Standard, cache write $2.50(5m)/$4(1h), cache read $0.10 (0.05x). |
 | Anthropic | claude-opus-5-6                       | none    | Confirmed unchanged: $4/$20, cache write $5(5m)/$8(1h), cache read $0.20 (0.05x); Fast mode $8/$40 confirmed available only via Claude Models on Google Cloud (both Anthropic- and Google-managed), not the direct Messages API; no Foundry `-fast` ID. |
 | Anthropic | claude-opus-5-5                       | none    | Confirmed unchanged: $4/$20, cache read $0.20 (0.05x); Fast mode $8/$40, available directly on the Messages API. |

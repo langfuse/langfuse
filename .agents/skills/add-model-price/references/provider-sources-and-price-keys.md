@@ -241,7 +241,8 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   30m, $100/MTok 12h on a $40/MTok Large Context input rate), confirming the
   same relationship as Standard ($25/MTok on $20/MTok input). `gpt-6.2-cyber`
   requires gated "Daybreak Red" access-program approval and is priced at
-  exactly double `gpt-6-cyber`'s rates: Standard $40/$2(cache read)/$200,
+  double `gpt-6-cyber`'s input, cache-write, and output rates, with the same
+  cache-read rate: Standard $40/$2(cache read)/$200,
   cache writes $50(30m)/$100(12h); Large Context $80/$4/$300, cache writes
   $100(30m)/$200(12h). None of the three are in `openAIModels` (gated/
   specialized access, not general playground availability).

@@ -8670,7 +8670,7 @@
   {
     "id": "83738c8b-50fe-4313-a700-260b8f76f740",
     "modelName": "gpt-6.2-cyber",
-    "matchPattern": "(?i)^(openai/)?(gpt-6.2-cyber)$",
+    "matchPattern": "(?i)^(openai/)?(gpt-6\\.2-cyber)$",
     "createdAt": "2026-12-23T00:00:00.000Z",
     "updatedAt": "2026-12-23T00:00:00.000Z",
     "tokenizerConfig": {
