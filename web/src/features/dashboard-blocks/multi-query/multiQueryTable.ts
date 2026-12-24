@@ -2,6 +2,7 @@ import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { type Visualization } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { toFullMetricString } from "@/src/features/widgets/chart-library/utils";
 import {
+  multiQueryDimensionLabel,
   readableMultiQueryField,
   type MultiQueryValue,
 } from "./multiQueryModel";
@@ -10,11 +11,29 @@ import { multiQueryFormatter } from "./multiQueryPresentation";
 
 type DataTableProps = Omit<Extract<Visualization, { type: "table" }>, "type">;
 
-/** Independent metrics can share a table row only when their breakdown fields match. */
+/** One header for a breakdown column. The same field can have a different name in each data source. */
+function breakdownColumnLabel(
+  field: string,
+  queries: MultiQueryTab["queries"],
+) {
+  const labels = new Set(
+    queries
+      .filter((query) => query.dimensions.some((d) => d.field === field))
+      .map((query) => multiQueryDimensionLabel(query.view, field)),
+  );
+  const [label] = labels;
+  return label && labels.size === 1 ? label : readableMultiQueryField(field);
+}
+
+/**
+ * Independent metrics can share a table row only when their breakdown fields match.
+ * Pass `completeRowLimit` once every query has finished, so missing counts read as 0.
+ */
 export function groupedMetricTable(
   values: MultiQueryValue[],
+  queries: MultiQueryTab["queries"],
   hideUnattributedRows = false,
-  complete?: { queries: MultiQueryTab["queries"]; rowLimit: number },
+  completeRowLimit?: number,
 ): DataTableProps | undefined {
   const first = values[0];
   if (!first) return;
@@ -75,7 +94,7 @@ export function groupedMetricTable(
     });
   }
   const emptyCounts = new Set<string>();
-  for (const query of complete?.queries ?? []) {
+  for (const query of completeRowLimit === undefined ? [] : queries) {
     if (
       query.hidden ||
       query.dimensions.length !== dimensions.length ||
@@ -97,14 +116,14 @@ export function groupedMetricTable(
           align: "right",
         });
       // A bounded result may omit a group with a nonzero count.
-      if ((returnedCounts.get(columnId) ?? 0) < complete!.rowLimit)
+      if ((returnedCounts.get(columnId) ?? 0) < completeRowLimit!)
         emptyCounts.add(columnId);
     }
   }
   const columns = [
     ...dimensions.map((field) => ({
       id: field,
-      label: readableMultiQueryField(field),
+      label: breakdownColumnLabel(field, queries),
     })),
     ...metricColumns.values(),
   ];

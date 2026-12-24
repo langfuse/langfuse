@@ -37,13 +37,11 @@ type TopicsMapView =
   | "mobile_treemap"
   | "mobile_map";
 
-type FacetUpdateMode = "going_forward" | "backfill";
-
 export const FACET_UPDATE_TARGET_VERSION = 2;
 
 type FacetUpdateProperties = {
   targetVersion: typeof FACET_UPDATE_TARGET_VERSION;
-  /** Offered facets for views and opens; submitted facets for successful updates. */
+  /** Offered facets for views; submitted facets for successful updates. */
   facetCount: number;
 };
 
@@ -55,7 +53,11 @@ type FacetCreationProperties = {
 };
 
 type FacetBackfillProperties = {
-  backfillChoice: FacetUpdateMode | "save_for_later" | "unavailable";
+  backfillChoice:
+    | "going_forward"
+    | "backfill"
+    | "save_for_later"
+    | "unavailable";
   /** Submitted size, not confirmation that a backfill ran. */
   requestedTraces: number | null;
 };
@@ -125,13 +127,7 @@ type TopicsEventProperties = {
   "topics:map_selected": { mapKind: TopicsMapKind; mapCount: number };
   /** Once per page mount, when the update button is in view. */
   "topics:facet_update_offer_viewed": FacetUpdateProperties;
-  "topics:facet_update_dialog_opened": FacetUpdateProperties;
-  "topics:facet_update_applied": FacetUpdateProperties & {
-    /** Submitted choice, even when no live map remains to backfill. */
-    requestedMode: FacetUpdateMode;
-    /** Server-confirmed outcome; backfill means queued, not completed. */
-    mode: FacetUpdateMode;
-  };
+  "topics:facet_update_applied": FacetUpdateProperties;
   "topics:facet_creation_started": FacetCreationProperties;
   "topics:facet_creation_test_started": FacetCreationProperties;
   "topics:facet_creation_saved": FacetCreationProperties;
@@ -147,7 +143,7 @@ type TopicsEventProperties = {
     previousView: string;
     surface?: "mobile";
   };
-  /** A group of topics zoomed into, from its tile, map zone, rail or the groups menu. */
+  /** A group of topics selected on the treemap or zoomed into on the scatter, from its tile, map zone, rail or the groups menu. */
   "topics:group_opened": { view: TopicsMapView; groupKind: TopicsGroupKind };
   /** A group shown or collapsed in the user's own view. */
   "topics:group_visibility_changed": {
@@ -225,19 +221,6 @@ export function stripFacetCreationPageProperties(
     properties: strip(event.properties),
     $set: event.$set && strip(event.$set),
     $set_once: event.$set_once && strip(event.$set_once),
-  };
-}
-
-export function facetUpdateAppliedProperties(
-  input: { mode: FacetUpdateMode },
-  result: { backfill: boolean },
-  facetCount: number,
-): TopicsEventInput<"topics:facet_update_applied"> {
-  return {
-    targetVersion: FACET_UPDATE_TARGET_VERSION,
-    facetCount,
-    requestedMode: input.mode,
-    mode: result.backfill ? "backfill" : "going_forward",
   };
 }
 

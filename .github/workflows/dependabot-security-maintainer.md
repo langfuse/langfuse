@@ -33,15 +33,32 @@ checkout:
   fetch-depth: 0
 
 # Use a plain model ID for consistent routing and Langfuse pricing.
-model: claude-opus-5-5
+model: claude-opus-5-6
+
+# Supply USD/token rates for the firewall's credit limits until its bundled
+# catalog includes Opus 5.6. Claude Code uses five-minute cache writes here.
+models:
+  providers:
+    anthropic:
+      models:
+        claude-opus-5-6:
+          cost:
+            input: 0.000004
+            output: 0.000020
+            cache_read: 0.0000002
+            cache_write: 0.000005
 
 engine:
   id: claude
-  version: "2.1.345"
+  version: "2.1.354"
+  # Two-day exception for the first CLI with Opus 5.6 support. Restore the
+  # default three days when changing this pin.
+  cooldown: 2
   max-turns: 180
   env:
     ANTHROPIC_BASE_URL: https://gateway.cloud.langfuse.com/anthropic
     ANTHROPIC_API_KEY: ${{ secrets.LANGFUSE_AI_GATEWAY_KEY }}
+    CLAUDE_CODE_EFFORT_LEVEL: medium
     NODE_USE_ENV_PROXY: "1"
 
 timeout-minutes: 90
@@ -141,7 +158,7 @@ steps:
     run: node --test scripts/ci/code-scanning-alerts.test.mjs scripts/ci/cargo-security.test.mjs
 
   - name: Setup pnpm
-    uses: pnpm/setup@v2.1.0
+    uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
     with:
       dest: ${{ runner.temp }}/gh-aw/pnpm
       install: false

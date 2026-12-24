@@ -5,7 +5,15 @@ import { groupNoun } from "./TopicGroupRail";
 import { type TopicGroupDisplay } from "./topic-groups";
 
 /** Escape goes back to all groups while one is open, unless something on top takes it first. */
-export function useEscapeToShowAll(onShowAll: () => void) {
+export function useEscapeToShowAll(
+  onShowAll: () => void,
+  {
+    beforeTooltips = false,
+  }: {
+    /** An open tooltip takes Escape for itself; true hears the key ahead of it. */
+    beforeTooltips?: boolean;
+  } = {},
+) {
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -15,9 +23,10 @@ export function useEscapeToShowAll(onShowAll: () => void) {
       if (target?.closest("input, textarea, [contenteditable='true']")) return;
       onShowAll();
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onShowAll]);
+    window.addEventListener("keydown", onKeyDown, beforeTooltips);
+    return () =>
+      window.removeEventListener("keydown", onKeyDown, beforeTooltips);
+  }, [onShowAll, beforeTooltips]);
 }
 
 /** Floats top left over an open group's scatter map; it and Escape go back to all groups. */

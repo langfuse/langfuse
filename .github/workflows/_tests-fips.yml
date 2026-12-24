@@ -138,7 +138,8 @@ jobs:
 
   tests-fips-ai-gateway:
     # Runs the gateway suite with --features fips (AWS-LC-FIPS) on the UBI
-    # toolchain from ai-gateway/Dockerfile. It needs no databases.
+    # toolchain from ai-gateway/Dockerfile. It needs no databases. Clippy runs
+    # on the runner because that toolchain image does not include it.
     timeout-minutes: 30
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
@@ -160,3 +161,9 @@ jobs:
           docker run --rm -e CI -v "$PWD:/src:ro" \
             langfuse-ai-gateway-fips-toolchain \
             bash /src/scripts/ci/fips-tests.sh ai-gateway
+      - name: Install pinned Rust toolchain
+        working-directory: ai-gateway
+        run: rustup toolchain install --no-self-update
+      - name: Lint Rust targets with the fips feature
+        working-directory: ai-gateway
+        run: cargo clippy --locked --all-targets --features fips -- -D warnings

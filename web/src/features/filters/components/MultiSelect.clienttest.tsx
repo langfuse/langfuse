@@ -60,7 +60,7 @@ describe("MultiSelect", () => {
     expect(screen.getByText("6 selected")).toBeInTheDocument();
   });
 
-  it("adds a custom value once and keeps Select All aligned with visible options", () => {
+  it("adds a custom value once and keeps Select All aligned with visible options", async () => {
     const onValuesChange = vi.fn();
     render(
       <ControlledMultiSelect
@@ -70,7 +70,7 @@ describe("MultiSelect", () => {
     );
 
     fireEvent.click(screen.getByRole("button"));
-    const dialog = screen.getByRole("dialog");
+    const dialog = await screen.findByRole("dialog");
     const search = screen.getByPlaceholderText("Search");
 
     fireEvent.change(search, { target: { value: "ghost-user" } });
