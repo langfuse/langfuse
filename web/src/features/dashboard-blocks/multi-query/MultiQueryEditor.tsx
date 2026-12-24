@@ -16,6 +16,7 @@ import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { supportsLogYAxis } from "@/src/features/widgets/chart-library/supportsLogYAxis.pure";
+import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
 import {
@@ -38,6 +39,8 @@ import { MultiQueryDisplayOptions } from "./MultiQueryDisplayOptions";
 import { NumberTileThresholdFields } from "./NumberTileThresholdFields";
 import { numberTileBandError } from "@/src/features/widgets/chart-library/prepareBigNumber";
 import { MultiQueryTabSources } from "./MultiQueryTabSources";
+import { MultiQueryTimeBuckets } from "./MultiQueryTimeBuckets";
+import { coarsenedTimeBucketsMessage } from "./timeBuckets";
 import {
   incompatibleTabUnits,
   numberFormatForUnitFormulas,
@@ -54,6 +57,7 @@ export function MultiQueryEditor({
   chartType,
   projectId,
   dateRange,
+  dashboardDefaultRange,
   filterState,
   readPath,
   onSave,
@@ -64,6 +68,8 @@ export function MultiQueryEditor({
   initial: MultiQueryConfig | undefined;
   /** A prefilled draft, such as a template, still creates a widget. */
   isNew?: boolean;
+  /** The open dashboard's saved default range, as a `dateRange` token. */
+  dashboardDefaultRange?: string | null;
   /** The chart type a blank draft opens on. */
   chartType?: MultiQueryTab["display"]["chartType"];
   onSave: (config: MultiQueryConfig) => void | Promise<void>;
@@ -107,7 +113,9 @@ export function MultiQueryEditor({
       (previewTimeRange && toAbsoluteTimeRange(previewTimeRange)) ?? undefined,
     [previewTimeRange],
   );
-  const pageTimeRange = useDashboardDateRange().timeRange;
+  const pageTimeRange = useDashboardDateRange({
+    dashboardDefault: dashboardDefaultRange,
+  }).timeRange;
   const lookbackLimit = useEntitlementLimit("data-access-days");
   const presetLockedOn = usePresetLockedOn();
   const presetsFooterLock = usePresetsFooterLock();
@@ -172,6 +180,7 @@ export function MultiQueryEditor({
     : checked;
   const runtime = useMultiQueryWidget(previewTab, context, true);
   const scopeNotes = runtime.plan?.warnings ?? [];
+  const coarsened = runtime.plan?.coarsenedTimeBuckets;
   const plotUnits = incompatibleTabUnits(previewTab, readPath);
   const schemaIssue = !schema.success ? schema.error.issues[0] : undefined;
   const definitionError = (() => {
@@ -249,6 +258,40 @@ export function MultiQueryEditor({
   };
   const editor = (
     <div className="ph-no-capture -m-4 flex min-h-80 min-w-0 flex-1 flex-col border-t">
+      {/* Everything outside the preview pane is saved with the widget. */}
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b px-5 py-3">
+        <div className="min-w-0 flex-1 basis-48">
+          <ChartTypePicker
+            field
+            value={active.display.chartType}
+            onOpenChartType={() => track("multi_query_chart_type_opened")}
+            onValueChange={(chartType) => {
+              setDraftThresholdError(undefined);
+              changeTab({
+                ...active,
+                display: {
+                  ...active.display,
+                  chartType,
+                  thresholds:
+                    chartType === "NUMBER"
+                      ? active.display.thresholds
+                      : undefined,
+                },
+              });
+              track("multi_query_chart_type_changed");
+            }}
+          />
+        </div>
+        {isTimeSeriesChart(active.display.chartType) && (
+          <div className="w-40 shrink-0">
+            <MultiQueryTimeBuckets
+              tab={active}
+              onChange={changeTab}
+              track={track}
+            />
+          </div>
+        )}
+      </div>
       <div className="p-4 pb-0 md:hidden">
         <Tabs value={mobileArea} onValueChange={setMobileArea}>
           <Tabs.List variant="inset" size="sm" aria-label="Chart editor areas">
@@ -280,7 +323,6 @@ export function MultiQueryEditor({
             formulaErrors={formulaErrors}
             invalidSources={invalidFilters}
             onInvalidChange={changeInvalid}
-            coarsenedTimeBuckets={runtime.plan?.coarsenedTimeBuckets}
             track={track}
           />
           <div
@@ -317,57 +359,46 @@ export function MultiQueryEditor({
         <div
           className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-5 md:flex`}
         >
-          <div className="flex min-w-0 shrink-0 items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5">
-              <h3 className="text-sm font-bold">Preview</h3>
+          <div className="flex shrink-0 flex-col gap-1 pb-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold">Preview over</h3>
+              <TimeRangePicker
+                presetLockedOn={presetLockedOn}
+                presetsFooter={
+                  presetsFooterLock && (
+                    <PresetLockFooter {...presetsFooterLock} />
+                  )
+                }
+                timeRange={previewTimeRange ?? openedOn}
+                onTimeRangeChange={(timeRange) => {
+                  setPreviewTimeRange(timeRange);
+                  track("multi_query_preview_range_changed");
+                }}
+                timeRangePresets={DASHBOARD_AGGREGATION_OPTIONS}
+                className="my-0"
+                disabled={
+                  lookbackLimit
+                    ? {
+                        before: new Date(
+                          Date.now() - lookbackLimit * 24 * 60 * 60 * 1000,
+                        ),
+                      }
+                    : undefined
+                }
+              />
               {scopeNotes.length > 0 ? (
                 <InfoHint label="Filter scope" content={scopeNotes.join(" ")} />
               ) : null}
             </div>
-            <TimeRangePicker
-              presetLockedOn={presetLockedOn}
-              presetsFooter={
-                presetsFooterLock && <PresetLockFooter {...presetsFooterLock} />
-              }
-              timeRange={previewTimeRange ?? openedOn}
-              onTimeRangeChange={(timeRange) => {
-                setPreviewTimeRange(timeRange);
-                track("multi_query_preview_range_changed");
-              }}
-              timeRangePresets={DASHBOARD_AGGREGATION_OPTIONS}
-              className="my-0"
-              disabled={
-                lookbackLimit
-                  ? {
-                      before: new Date(
-                        Date.now() - lookbackLimit * 24 * 60 * 60 * 1000,
-                      ),
-                    }
-                  : undefined
-              }
-            />
-          </div>
-          <div className="shrink-0 pb-5">
-            <ChartTypePicker
-              field
-              value={active.display.chartType}
-              onOpenChartType={() => track("multi_query_chart_type_opened")}
-              onValueChange={(chartType) => {
-                setDraftThresholdError(undefined);
-                changeTab({
-                  ...active,
-                  display: {
-                    ...active.display,
-                    chartType,
-                    thresholds:
-                      chartType === "NUMBER"
-                        ? active.display.thresholds
-                        : undefined,
-                  },
-                });
-                track("multi_query_chart_type_changed");
-              }}
-            />
+            <p className="text-muted-foreground text-xs">
+              This range is not saved. On a dashboard, the widget uses the
+              dashboard&apos;s range.
+            </p>
+            {coarsened && (
+              <p className="text-xs">
+                {coarsenedTimeBucketsMessage(coarsened)}
+              </p>
+            )}
           </div>
           {plotUnits.length > 1 && (
             <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-2 text-center">

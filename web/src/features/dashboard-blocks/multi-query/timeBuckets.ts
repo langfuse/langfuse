@@ -29,7 +29,7 @@ const BUCKET_MS: Record<FixedTimeBucket, number> = {
  * days. `auto` aims for about 50 buckets and never exceeds 120; a fixed size
  * gets more room, so hourly covers two weeks and daily a full year.
  */
-export const MAX_FIXED_TIME_BUCKETS = 366;
+const MAX_FIXED_TIME_BUCKETS = 366;
 
 export const TIME_BUCKET_LABELS: Record<FixedTimeBucket, string> = {
   hour: "Hour",
@@ -38,7 +38,7 @@ export const TIME_BUCKET_LABELS: Record<FixedTimeBucket, string> = {
   month: "Month",
 };
 
-export const TIME_BUCKET_ADJECTIVES: Record<FixedTimeBucket, string> = {
+const TIME_BUCKET_ADJECTIVES: Record<FixedTimeBucket, string> = {
   hour: "hourly",
   day: "daily",
   week: "weekly",
@@ -68,4 +68,16 @@ export function applyTimeBucketLimit(
         Math.floor(durationMs / BUCKET_MS[size]) + 1 <= MAX_FIXED_TIME_BUCKETS,
     ) ?? "month"
   );
+}
+
+/** Why a chart shows a coarser bucket size than it is set to. */
+export function coarsenedTimeBucketsMessage({
+  requested,
+  applied,
+}: {
+  requested: FixedTimeBucket;
+  applied: FixedTimeBucket;
+}): string {
+  const size = TIME_BUCKET_ADJECTIVES[requested];
+  return `Set to ${size} buckets, shown ${TIME_BUCKET_ADJECTIVES[applied]}: this range needs more than ${MAX_FIXED_TIME_BUCKETS} ${size} buckets.`;
 }

@@ -1627,6 +1627,7 @@ function DashboardDetailView({
                   readPath={readPath}
                   dateRange={absoluteTimeRange}
 
+                  dashboardDefaultRange={dashboard.data?.defaultDateRange}
                   filterState={gridFilterState}
                   widgets={dashboardDefinition?.widgets ?? []}
                   dashboardState={(() => {
