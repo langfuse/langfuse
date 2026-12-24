@@ -23,7 +23,7 @@ export type SessionSpanActivity = {
   serializedEventBytes: number;
 };
 
-function getSessionDispatchShard(member: string): number {
+export function getSessionDispatchShard(member: string): number {
   return getShardIndex(member, sessionDispatchConfig.shardCount);
 }
 
@@ -46,7 +46,6 @@ export function getSessionRecordingTag(shard: number): string {
   }
 }
 
-/** @internal */
 export function getSessionRecordingKeys(shard: number) {
   const tag = getSessionRecordingTag(shard);
   return {
@@ -60,7 +59,6 @@ export function getSessionRecordingKeys(shard: number) {
  * keeps arbitrary project/session identifiers out of the retained key; due and
  * pending keep the full identity.
  */
-/** @internal */
 export function getSessionRecordingBoundsKey(
   shard: number,
   member: string,
@@ -177,14 +175,65 @@ const RECORD_SCRIPT = `
   return expired
 `;
 
+// Read readiness, revision and retained bounds atomically before enqueueing.
+// KEYS: due, pending, then one bounds key per member; ARGV: cutoff, pending TTL, then the members.
+export const HYDRATE_SESSION_SCRIPT = `
+  local clock = redis.call('TIME')
+  local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
+  local result = {}
+  for key = 3, #KEYS do
+    local member = ARGV[key]
+    local due = tonumber(redis.call('ZSCORE', KEYS[1], member))
+    if due and due <= tonumber(ARGV[1]) and due > now - tonumber(ARGV[2]) then
+      local pending = redis.call('HGET', KEYS[2], member)
+      local packedBounds = pending and redis.call('GET', KEYS[key])
+      if pending and packedBounds then
+        local bounds = cmsgpack.unpack(packedBounds)
+        local record = cjson.decode(pending)
+        table.insert(result, member)
+        table.insert(result, cjson.encode({
+          revision = record.revision,
+          minStart = bounds[1], maxStart = bounds[2],
+          serializedEventBytes = bounds[3],
+          -- cjson encodes an empty table as an object, so omit empty rules.
+          ruleIds = (record.rules and #record.rules > 0) and record.rules or nil,
+          failedCount = record.failed_cnt or 0
+        }))
+        table.insert(result, tostring(due))
+      else
+        -- Orphans must not keep occupying the oldest-due candidate window.
+        redis.call('HDEL', KEYS[2], member)
+        redis.call('ZREM', KEYS[1], member)
+      end
+    end
+  end
+  return result
+`;
+
+// Enqueue acknowledgement preserves newer arrivals and leaves bounds untouched.
+// KEYS: due, pending; ARGV: member and revision pairs. Returns 1 per removed member, else 0.
+export const ACKNOWLEDGE_SESSION_SCRIPT = `
+  local result = {}
+  for i = 1, #ARGV, 2 do
+    local pending = redis.call('HGET', KEYS[2], ARGV[i])
+    if pending and cjson.decode(pending).revision == ARGV[i + 1] then
+      redis.call('HDEL', KEYS[2], ARGV[i])
+      redis.call('ZREM', KEYS[1], ARGV[i])
+      table.insert(result, 1)
+    else
+      table.insert(result, 0)
+    end
+  end
+  return result
+`;
+
 const recordingScriptHashes = new Map(
-  [RECORD_SCRIPT].map((script) => [
-    script,
-    createHash("sha1").update(script).digest("hex"),
-  ]),
+  [RECORD_SCRIPT, HYDRATE_SESSION_SCRIPT, ACKNOWLEDGE_SESSION_SCRIPT].map(
+    (script) => [script, createHash("sha1").update(script).digest("hex")],
+  ),
 );
 
-async function evalRecording(
+export async function evalRecording(
   script: string,
   keys: (string | Buffer)[],
   args: (string | number)[],

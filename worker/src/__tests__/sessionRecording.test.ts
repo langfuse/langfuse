@@ -9,11 +9,17 @@ import {
   vi,
 } from "vitest";
 import {
+  EventsDispatchSessionEventSchema,
   getTracingReadinessSettings,
+  QueueJobs,
+  recordGauge,
   recordIncrement,
   redis,
 } from "@langfuse/shared/src/server";
+import { env } from "../env";
 import { sessionDispatchConfig } from "../features/sessionDispatch/config";
+import { SessionDispatcher } from "../features/sessionDispatch/sessionDispatcher";
+import { SessionDispatchMetricsRunner } from "../features/sessionDispatch/SessionDispatchMetricsRunner";
 import {
   getSessionRecordingBoundsKey,
   getSessionRecordingKeys,
@@ -28,6 +34,14 @@ import {
   recordTraceActivity,
 } from "../features/traceDispatch/traceRuleRecording";
 
+// Shared code reads its own env copy at load, so the allowlist is set before any import.
+const queueAdd = vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "STAGING");
+  vi.stubEnv("LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS", "project");
+  return vi.fn();
+});
+afterAll(() => vi.unstubAllEnvs());
+
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
   const original =
     await importOriginal<typeof import("@langfuse/shared/src/server")>();
@@ -37,7 +51,9 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
       keyPrefix: `session-dispatch-test-${crypto.randomUUID()}:`,
     }),
     recordIncrement: vi.fn(),
+    recordGauge: vi.fn(),
     getTracingReadinessSettings: vi.fn(),
+    EventsDispatchQueue: { getInstance: () => ({ add: queueAdd }) },
   };
 });
 
@@ -360,5 +376,189 @@ describe("session recording with Redis", () => {
     } finally {
       await client().del(traceKeys.pending, traceKeys.due, traceBoundsKey);
     }
+  });
+
+  describe("dispatcher", () => {
+    const MiB = 1024 * 1024;
+    const originalEventsDispatch = env.LANGFUSE_EVENTS_DISPATCH_ENABLED;
+    beforeEach(() => {
+      env.LANGFUSE_EVENTS_DISPATCH_ENABLED = "true";
+    });
+    afterEach(() => {
+      env.LANGFUSE_EVENTS_DISPATCH_ENABLED = originalEventsDispatch;
+    });
+
+    // Moves deadlines into the past instead of waiting out the idle time.
+    async function makeDue(sessionIds: string[]) {
+      const now = await redisNow();
+      await client().zadd(
+        keys.due,
+        ...sessionIds.flatMap((id) => [now - 1_000, member("project", id)]),
+      );
+    }
+    const dispatchedSessions = () =>
+      queueAdd.mock.calls.map(([name, data, options]) => {
+        expect(name).toBe(QueueJobs.EventsDispatchSessionJob);
+        expect(options).toEqual({ jobId: data.id });
+        return EventsDispatchSessionEventSchema.parse(data).payload.sessions;
+      });
+    const dispatchedIds = () =>
+      dispatchedSessions().map((sessions) =>
+        sessions.map(({ sessionId }) => sessionId),
+      );
+
+    it("dispatches due sessions while events dispatch is on, acknowledging them and dropping orphans", async () => {
+      await record("project", [
+        span("first", ["rule"], T0, 10),
+        span("second", ["rule-b"], T0 + 1_000, 20),
+        span("orphan", ["rule"]),
+        span("idle", ["rule"]),
+      ]);
+      await client().del(
+        getSessionRecordingBoundsKey(0, member("project", "orphan")),
+      );
+      await makeDue(["first", "second", "orphan"]);
+      const first = await readPending("first");
+      const second = await readPending("second");
+
+      env.LANGFUSE_EVENTS_DISPATCH_ENABLED = "false";
+      await new SessionDispatcher().processBatch();
+      expect(queueAdd).not.toHaveBeenCalled();
+      expect(await readPending("first")).toEqual(first);
+
+      env.LANGFUSE_EVENTS_DISPATCH_ENABLED = "true";
+      await new SessionDispatcher().processBatch();
+
+      expect(dispatchedSessions()).toEqual([
+        [
+          {
+            projectId: "project",
+            sessionId: "first",
+            minStart: T0,
+            maxStart: T0,
+            revision: first.revision,
+            ruleIds: ["rule"],
+            failedCount: 0,
+            serializedEventBytes: 10,
+          },
+          {
+            projectId: "project",
+            sessionId: "second",
+            minStart: T0 + 1_000,
+            maxStart: T0 + 1_000,
+            revision: second.revision,
+            ruleIds: ["rule-b"],
+            failedCount: 0,
+            serializedEventBytes: 20,
+          },
+        ],
+      ]);
+      for (const sessionId of ["first", "second", "orphan"]) {
+        expect(await readPending(sessionId)).toBeNull();
+        expect(await readDue(sessionId)).toBeNull();
+      }
+      expect(await readBounds("first")).toMatchObject({
+        serializedEventBytes: 10,
+      });
+      expect(await readPending("idle")).not.toBeNull();
+      expect(
+        incrementValues("langfuse.session_dispatch.skipped_sessions"),
+      ).toEqual([1]);
+    });
+
+    it("keeps a session pending under the revision of activity recorded during its enqueue", async () => {
+      await record("project", [span("busy", ["rule"])]);
+      await makeDue(["busy"]);
+      const before = await redisNow();
+      queueAdd.mockImplementationOnce(() =>
+        recordSessionActivity("project", [span("busy", ["rule-2"])]),
+      );
+
+      await new SessionDispatcher().processBatch();
+
+      expect(dispatchedIds()).toEqual([["busy"]]);
+      expect(await readPending("busy")).toMatchObject({
+        rules: ["rule", "rule-2"],
+      });
+      expect(await readDue("busy")).toBeGreaterThanOrEqual(
+        before + sessionDispatchConfig.defaultIdleMs,
+      );
+      expect(
+        incrementValues("langfuse.session_dispatch.reactivated_sessions"),
+      ).toEqual([1]);
+    });
+
+    it("acknowledges sessions over 50 MiB or starting over a year ago without dispatching them", async () => {
+      await record("project", [
+        span("large", ["rule"], T0, 50 * MiB + 1),
+        span("old", ["rule"], 0),
+        span("kept", ["rule"]),
+      ]);
+      await makeDue(["large", "old", "kept"]);
+
+      await new SessionDispatcher().processBatch();
+
+      expect(dispatchedIds()).toEqual([["kept"]]);
+      for (const sessionId of ["large", "old", "kept"])
+        expect(await readPending(sessionId)).toBeNull();
+      expect(
+        vi
+          .mocked(recordIncrement)
+          .mock.calls.filter(
+            ([name]) => name === "langfuse.session_dispatch.excluded_sessions",
+          )
+          .map(([, , tags]) => tags),
+      ).toEqual([{ reason: "serialized_bytes" }, { reason: "start_too_old" }]);
+    });
+
+    it("packs at most 20 sessions and 64 MiB per job, and sends a session over 32 MiB alone", async () => {
+      const mid = Array.from({ length: 4 }, (_, index) => `mid-${index}`);
+      const small = Array.from(
+        { length: 21 },
+        (_, index) => `small-${String(index).padStart(2, "0")}`,
+      );
+      await record("project", [
+        span("heavy", ["rule"], T0, 32 * MiB + 1),
+        ...mid.map((id) => span(id, ["rule"], T0, 20 * MiB)),
+        ...small.map((id) => span(id, ["rule"])),
+      ]);
+      await makeDue(["heavy", ...mid, ...small]);
+
+      await new SessionDispatcher().processBatch();
+
+      expect(dispatchedIds()).toEqual([
+        ["heavy"],
+        mid.slice(0, 3),
+        [mid[3], ...small.slice(0, 19)],
+        small.slice(19),
+      ]);
+    });
+
+    it("reports the session maps' memory", async () => {
+      await record("project", [span("measured", ["rule"])]);
+
+      await new SessionDispatchMetricsRunner()["execute"]();
+
+      for (const key of ["due", "pending"]) {
+        expect(recordGauge).toHaveBeenCalledWith(
+          "langfuse.session_dispatch.redis_key_entries",
+          1,
+          { key, shard: "total", unit: "records" },
+        );
+        const bytes = vi
+          .mocked(recordGauge)
+          .mock.calls.find(
+            ([name, , tags]) =>
+              name === "langfuse.session_dispatch.redis_key_bytes" &&
+              tags?.key === key,
+          );
+        expect(Number(bytes?.[1])).toBeGreaterThan(0);
+      }
+      expect(recordGauge).toHaveBeenCalledWith(
+        "langfuse.session_dispatch.redis_key_bytes",
+        expect.any(Number),
+        { key: "bounds", shard: "sampled_mean", unit: "bytes" },
+      );
+    });
   });
 });

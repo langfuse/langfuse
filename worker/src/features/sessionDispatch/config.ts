@@ -1,8 +1,15 @@
 import { env as sharedEnv } from "@langfuse/shared/src/env";
+import { hasSessionEvalsProjects } from "@langfuse/shared/src/server";
 import { env } from "../../env";
+import { isEventsDispatchEnabled } from "../eventsDispatch/config";
+
+/** The session dispatcher runs only while events dispatch is on and a project is on the session evals allowlist. */
+export function isSessionDispatchEnabled(): boolean {
+  return isEventsDispatchEnabled() && hasSessionEvalsProjects();
+}
 
 // Mutable so tests can shorten windows; production never writes these.
-/** The per-session Redis maps. */
+/** The per-session Redis maps and the dispatcher that reads them. */
 export const sessionDispatchConfig = {
   /** Changing the count requires draining the maps first. */
   shardCount: sharedEnv.REDIS_CLUSTER_ENABLED === "true" ? 16 : 1,
@@ -16,4 +23,9 @@ export const sessionDispatchConfig = {
   dispatchIntervalMs: 60_000,
   /** Retention of a session's bounds after its latest activity. */
   boundsTtlMs: 36 * 60 * 60 * 1000,
+  maxBatchSize: 20,
+  /** A session above half of this budget is sent in a job of its own. */
+  maxBatchBytes: 64 * 1024 * 1024,
+  /** Larger sessions are acknowledged without dispatch. */
+  maxSessionBytes: 50 * 1024 * 1024,
 };
