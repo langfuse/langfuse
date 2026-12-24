@@ -12,7 +12,7 @@ import { FilterModeToggle } from "@/src/features/evals/v2/components/Evaluators/
 import { ObservationFilterBuilder } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/components/ObservationFilterBuilder/ObservationFilterBuilder";
 import { SectionHeader } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SectionHeader/SectionHeader";
 import { EventsSearchBarRow } from "@/src/features/search-bar/components/EventsSearchBarRow";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { TopicInlineSelect } from "./TopicInlineSelect";
 import {
   topicsFilterQueryOnlyColumnIds,
@@ -70,14 +70,14 @@ type TopicTraceFilterSectionProps = {
   model: TopicTraceFilterModel;
   /** A map matches new traces at ingestion; a snapshot reads past traces. */
   kind?: keyof typeof COPY;
-  title?: string;
   /** Overrides the kind's description; null hides the line under the title. */
   description?: string | null;
   /** Window the match count covers. */
   days?: number;
   /** Makes the window an inline choice in the match line. */
   onDaysChange?: (days: number) => void;
-  dayOptions?: number[];
+  /** Hides the Preview traces toggle when the caller lists the traces itself. */
+  showPreview?: boolean;
 };
 
 /** A map's trace filter (setup, New map, New snapshot, Edit map), with the traces it matches. */
@@ -87,11 +87,10 @@ export function TopicTraceFilterSection({
   onFiltersChange,
   model,
   kind = "live",
-  title = "Filter traces",
   description = COPY[kind].description,
   days = 7,
   onDaysChange,
-  dayOptions = [7, 14],
+  showPreview = true,
 }: TopicTraceFilterSectionProps) {
   // The count is enough to judge a filter; the rows show on request.
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -101,7 +100,7 @@ export function TopicTraceFilterSection({
       <section className="flex flex-col gap-2">
         {description ? (
           <SectionHeader
-            title={title}
+            title="Filter traces"
             meta={null}
             description={description}
             tooltip={COPY[kind].tooltip}
@@ -113,7 +112,7 @@ export function TopicTraceFilterSection({
         ) : (
           <div className="flex items-center justify-between gap-2">
             <SectionHeader
-              title={title}
+              title="Filter traces"
               meta={null}
               description={null}
               tooltip={COPY[kind].tooltip}
@@ -128,12 +127,15 @@ export function TopicTraceFilterSection({
             tableName="topics-setup-trace-filter"
             store={model.search.store}
             commit={model.search.commit}
+            hiddenFilters={model.search.hiddenFilters}
             observed={model.observed}
             erroredColumns={model.erroredColumns}
+            retryingColumns={model.retryingColumns}
             onRequestColumns={model.requestColumns}
+            onRetryColumn={model.retryColumn}
             registry={topicsFilterRegistry}
             onApplyFilters={model.search.applyFilters}
-            className="p-0"
+            spacing="flush"
           />
         ) : (
           <>
@@ -159,7 +161,7 @@ export function TopicTraceFilterSection({
                 <TopicInlineSelect
                   label="Time range"
                   value={String(days)}
-                  options={dayOptions.map((option) => ({
+                  options={[7, 14].map((option) => ({
                     value: String(option),
                     label: `${option} days`,
                   }))}
@@ -170,21 +172,25 @@ export function TopicTraceFilterSection({
               )
             }
           />
-          <span aria-hidden className="text-muted-foreground text-sm">
-            ·
-          </span>
-          <ExpandToggle
-            expanded={previewOpen}
-            onExpandedChange={setPreviewOpen}
-            label="Preview traces"
-            expandedLabel="Hide traces"
-            variant="icon"
-            iconPosition="right"
-            size="sm"
-            controls={previewId}
-          />
+          {showPreview && (
+            <>
+              <span aria-hidden className="text-muted-foreground text-sm">
+                ·
+              </span>
+              <ExpandToggle
+                expanded={previewOpen}
+                onExpandedChange={setPreviewOpen}
+                label="Preview traces"
+                expandedLabel="Hide traces"
+                variant="icon"
+                iconPosition="right"
+                size="sm"
+                controls={previewId}
+              />
+            </>
+          )}
         </div>
-        {previewOpen ? (
+        {showPreview && previewOpen ? (
           <div
             id={previewId}
             className="flex max-h-48 min-h-0 min-w-0 flex-col overflow-hidden rounded-md border"
@@ -232,8 +238,8 @@ function MatchSummary({
   const unit = preview.count === 1 ? "trace" : "traces";
   return (
     <span className="text-muted-foreground text-sm">
-      ~{compactNumberFormatter(preview.count)} matching {unit} in the last{" "}
-      {days}
+      ~{formatNumber(preview.count, { notation: "compact" })} matching {unit} in
+      the last {days}
     </span>
   );
 }

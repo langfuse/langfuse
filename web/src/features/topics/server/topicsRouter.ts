@@ -9,6 +9,9 @@ import {
   TOPICS_COST_ESTIMATE_MAX_FACETS,
   crossFacetTopicFilterSchema,
   topicIdSchema,
+  topicFacetOutputDefinitionSchema,
+  topicFacetOutputConfigSchema,
+  TOPICS_MAX_RULES,
   topicFacetRefSchema,
   topicRuleConfigSchema,
   topicTimeRangeSchema,
@@ -18,11 +21,16 @@ import {
   topicRuleFilterError,
   topicSnapshotSummarizeSchema,
   type TopicCostEstimate,
-  type TopicExecutionSummary,
-  type TopicFacetRef,
+  type TopicExecution,
 } from "@langfuse/shared/topics";
 import {
-  readTopicExecutionSummary,
+  TOPICS_SNAPSHOT_MAX_DAYS,
+  topicFacetDescriptionSchema,
+  topicFacetPromptSchema,
+  topicNameSchema,
+} from "@/src/features/topics/topicInputSchemas";
+import {
+  readTopicExecution,
   getTopicExecutionCosts,
   getTopicExecutionNamingCosts,
   getTopicRuleMapCosts,
@@ -32,12 +40,13 @@ import {
   writeTopicSnapshotSummarizing,
   listTopicExecutions,
   listTopicFacets,
-  getTopicFacetVersion,
   getLatestFacetSummaries,
   createTopicFacet,
   createTopicFacetVersion,
+  updateTopicFacetOutputConfig,
   getTopicRule,
   saveTopicRule,
+  backfillTopicFacet,
   deleteTopicRule,
   deleteTopicAnalysis,
   getTopicRun,
@@ -59,14 +68,21 @@ import {
   readTopicCostEstimate,
   startTopicCostEstimate,
   topicCostEstimateKey,
+  applyTopicFacetUpdates,
+  isTopicFacetBackfillActive,
+  listTopicFacetUpdates,
+  listTopicRules,
+  readTopicFacetBackfill,
 } from "@langfuse/shared/topics/server";
 import {
   createTRPCRouter,
+  protectedProjectProcedure,
   protectedProjectProcedureWithoutTracing,
   type ProjectAuthedContext,
 } from "@/src/server/api/trpc";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { testTopicFacet } from "./facetTest";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import { createsSummaries } from "../topic-run-labels";
@@ -83,8 +99,10 @@ import {
   resolveCrossFacetTraceConditions,
   traceFacetResults,
 } from "./currentResults";
+import { topicFacetFlows } from "./facetFlows";
 import {
   previewTopicAnalysis,
+  requireTopicFacetVersions,
   startTopicAnalysis,
   topicMapsOverview,
 } from "./slices";
@@ -100,13 +118,12 @@ const includeCosts = z.boolean().default(true);
 // A history page plus the selected snapshot and an open run detail.
 const visibleExecutionIds = z.array(topicIdSchema).max(102);
 const mapInput = projectInput.extend({ runId: topicIdSchema });
-// Snapshots offer 7 or 14 days; longer windows risk an out-of-memory fit.
-const SNAPSHOT_MAX_WINDOW_MS = 14 * 86_400_000;
 const analysisFilterInput = projectInput.extend({
   filter: topicRuleConfigSchema.shape.filter,
   timeRange: topicTimeRangeSchema.refine(
-    ({ from, to }) => to.getTime() - from.getTime() <= SNAPSHOT_MAX_WINDOW_MS,
-    "Select a time range of at most 14 days.",
+    ({ from, to }) =>
+      to.getTime() - from.getTime() <= TOPICS_SNAPSHOT_MAX_DAYS * 86_400_000,
+    `Select a time range of at most ${TOPICS_SNAPSHOT_MAX_DAYS} days.`,
   ),
   facets: z.array(topicFacetRefSchema).min(1),
 });
@@ -157,21 +174,35 @@ const tracesInput = projectInput.extend({
     .object({ timestamp: z.date(), traceId: z.string(), facetId: z.string() })
     .optional(),
 });
-const topicsProcedure = protectedProjectProcedureWithoutTracing
-  .input(projectInput)
-  .use(({ ctx, input, next }) => {
+const withTopicsAccess = (
+  base:
+    | typeof protectedProjectProcedure
+    | typeof protectedProjectProcedureWithoutTracing,
+) =>
+  base.input(projectInput).use(({ ctx, input, next }) => {
     if (!canViewTopics(ctx.session, input.projectId))
       throw new LangfuseNotFoundError("Topics is not available.");
     return next();
   });
-const topicsWriteProcedure = topicsProcedure.use(({ ctx, input, next }) => {
-  throwIfNoProjectAccess({
-    session: ctx.session,
-    projectId: input.projectId,
-    scope: "topics:CUD",
+const withTopicsWriteAccess = (
+  base:
+    | typeof protectedProjectProcedure
+    | typeof protectedProjectProcedureWithoutTracing,
+) =>
+  withTopicsAccess(base).use(({ ctx, input, next }) => {
+    throwIfNoProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "topics:CUD",
+    });
+    return next();
   });
-  return next();
-});
+const topicsProcedure = withTopicsAccess(protectedProjectProcedure);
+const topicsWriteProcedure = withTopicsWriteAccess(protectedProjectProcedure);
+// Model checks return or throw raw provider error messages, which can echo credentials.
+const topicsUntracedWriteProcedure = withTopicsWriteAccess(
+  protectedProjectProcedureWithoutTracing,
+);
 
 const costEstimateInput = projectInput.extend({
   filter: topicRuleConfigSchema.shape.filter,
@@ -224,24 +255,13 @@ async function auditedTopicConfigSave<T>(
   return result;
 }
 
-async function requireFacetVersions(
-  projectId: string,
-  facets: TopicFacetRef[],
-) {
-  for (const { facetId, version } of facets) {
-    if (!(await getTopicFacetVersion(projectId, facetId, version)))
-      throw new InvalidRequestError("Facet version not found in this project.");
-  }
-}
-
 async function executionWithRecovery(projectId: string, executionId: string) {
-  const execution = await readTopicExecutionSummary(projectId, executionId);
+  const execution = await readTopicExecution(projectId, executionId);
   if (!execution) throw new LangfuseNotFoundError("Execution not found.");
   return recoverExecutionState(execution);
 }
 
-function canResume(execution: TopicExecutionSummary) {
-  if (execution.input.operation === "process") return false;
+function canResume(execution: TopicExecution) {
   return (
     execution.status === "failed" ||
     (execution.status === "completed_with_errors" &&
@@ -251,7 +271,7 @@ function canResume(execution: TopicExecutionSummary) {
   );
 }
 
-async function recoverExecutionState(execution: TopicExecutionSummary) {
+async function recoverExecutionState(execution: TopicExecution) {
   if (
     execution.status === "running" ||
     execution.status === "queued" ||
@@ -285,9 +305,7 @@ async function recoverExecutionState(execution: TopicExecutionSummary) {
         status: "failed" as const,
         phase: "interrupted",
         error:
-          execution.input.operation === "process"
-            ? "The worker stopped before this execution finished."
-            : "The worker stopped before this execution finished. Resume its interrupted stages.",
+          "The worker stopped before this execution finished. Resume its interrupted stages.",
       };
     }
   }
@@ -301,6 +319,7 @@ type TopicMap = {
   points: {
     traceId: string;
     summary: string;
+    labels?: string[];
     unitStartTime: string;
     topicId: string | null;
     outcome: "assigned" | "outlier" | "unassigned";
@@ -394,6 +413,7 @@ async function publishedTopicMap(input: {
         {
           traceId: row.traceId,
           summary: row.summary,
+          labels: row.labels ?? [],
           unitStartTime: row.unitStartTime,
           topicId: assignment?.topicId ?? null,
           outcome,
@@ -471,6 +491,26 @@ export const topicsRouter = createTRPCRouter({
   traces: topicsProcedure
     .input(tracesInput)
     .query(({ input }) => listTopicTraces(input)),
+  /** Traces per topic or group of each facet, and those shared by neighbouring facets. */
+  facetFlows: topicsProcedure
+    .input(
+      projectInput.extend({
+        /** A rule's live map or an analysis snapshot; omitted means every rule. */
+        ruleId: topicIdSchema.optional(),
+        analysisId: topicIdSchema.optional(),
+        /** Columns, in order. */
+        facetIds: z.array(topicIdSchema).min(1).max(5),
+        /** Show a facet's groups in place of their topics. */
+        grouped: z.boolean().default(true),
+        /** Topics or groups kept per facet; the rest fold into one node. */
+        maxNodes: z.number().int().min(2).max(20).default(5),
+        /** Per facet, the groups the user's view hides; their topics fold into Other. */
+        hiddenGroupIds: z
+          .record(topicIdSchema, z.array(z.string().max(1000)).max(1000))
+          .default({}),
+      }),
+    )
+    .query(({ input }) => topicFacetFlows(input)),
   /** Tracing table column: current topics for the visible page, loaded after the rows. */
   forTraces: topicsProcedure
     .input(
@@ -501,13 +541,13 @@ export const topicsRouter = createTRPCRouter({
   previewAnalysis: topicsProcedure
     .input(analysisFilterInput)
     .query(async ({ input }) => {
-      await requireFacetVersions(input.projectId, input.facets);
+      await requireTopicFacetVersions(input.projectId, input.facets);
       return previewTopicAnalysis(input);
     }),
   startAnalysis: topicsWriteProcedure
     .input(
       analysisFilterInput.extend({
-        label: z.string().trim().min(1).max(100),
+        label: topicNameSchema,
         summarize: topicSnapshotSummarizeSchema.optional(),
       }),
     )
@@ -515,7 +555,6 @@ export const topicsRouter = createTRPCRouter({
       // Snapshots accept only filters a map could save.
       const filterError = topicRuleFilterError(input.filter);
       if (filterError) throw new InvalidRequestError(filterError);
-      await requireFacetVersions(input.projectId, input.facets);
       await requireTopicsOn(input.projectId, "snapshots");
       return startTopicAnalysis(input, ctx.session.user.id);
     }),
@@ -537,22 +576,127 @@ export const topicsRouter = createTRPCRouter({
     .input(
       projectInput.extend({
         facetId: topicIdSchema.optional(),
-        name: z.string().trim().min(1).max(100),
-        description: z.string().max(500).default(""),
-        prompt: z.string().trim().min(10).max(4000),
+        name: topicNameSchema,
+        description: topicFacetDescriptionSchema.default(""),
+        prompt: topicFacetPromptSchema,
+        outputDefinition: topicFacetOutputDefinitionSchema
+          .nullable()
+          .optional(),
+        outputConfig: topicFacetOutputConfigSchema.optional(),
       }),
     )
     .mutation(async ({ input }) => {
       if (input.facetId)
         return createTopicFacetVersion({ ...input, facetId: input.facetId });
+      // The shared create rejects a taken name under a project lock.
       return createTopicFacet(input);
+    }),
+  /** Summarizes one trace with an unsaved facet; nothing is stored. */
+  testFacet: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        prompt: topicFacetPromptSchema,
+        outputDefinition: topicFacetOutputDefinitionSchema.nullable(),
+        traceId: z.string().min(1),
+        timestamp: z.date(),
+      }),
+    )
+    .mutation(({ input }) => testTopicFacet(input)),
+  /** Clustering and display config; built-in facets accept it too. */
+  saveFacetOutputConfig: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        facetId: topicIdSchema,
+        outputConfig: topicFacetOutputConfigSchema,
+      }),
+    )
+    .mutation(({ input }) => updateTopicFacetOutputConfig(input)),
+  /** Pending built-in facet updates and the latest backfill. */
+  facetUpdates: topicsProcedure.query(async ({ input }) => {
+    const [updates, record] = await Promise.all([
+      listTopicFacetUpdates(input.projectId),
+      readTopicFacetBackfill(input.projectId),
+    ]);
+    const active = isTopicFacetBackfillActive(record);
+    // A record past its time limit was lost, whatever status it still holds.
+    const lost = !!record && !active && record.status !== "done";
+    return {
+      updates,
+      backfill: record && {
+        status: lost ? ("failed" as const) : record.status,
+        total: record.total,
+        done: record.done,
+        startedAt: record.startedAt,
+        deadlineAt: record.deadlineAt,
+        expectedEndAt: record.expectedEndAt ?? null,
+        facetIds: record.facetIds,
+        ruleIds: record.ruleIds,
+        error:
+          lost && !record.error ? "The update did not finish." : record.error,
+      },
+    };
+  }),
+  /** Updates built-in facets for new traces; existing summaries keep their version. */
+  applyFacetUpdates: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        facetIds: z.array(topicIdSchema).min(1),
+      }),
+    )
+    .mutation(({ input }) =>
+      applyTopicFacetUpdates({ ...input, mode: "going_forward" }),
+    ),
+  /** Adds a saved facet to live maps; optionally summarizes their recent traces with it. */
+  addFacetToMaps: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        facetId: topicIdSchema,
+        ruleIds: z.array(topicIdSchema).min(1).max(TOPICS_MAX_RULES),
+        backfillTraces: z
+          .union([z.literal(500), z.literal(1000), z.literal(2000)])
+          .nullable(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const rules = (await listTopicRules(input.projectId)).filter((rule) =>
+        input.ruleIds.includes(rule.id),
+      );
+      if (rules.length !== new Set(input.ruleIds).size)
+        throw new LangfuseNotFoundError(
+          "Topic rule not found in this project.",
+        );
+      const attach = async () => {
+        for (const before of rules) {
+          if (before.facetIds.includes(input.facetId)) continue;
+          const after = await saveTopicRule({
+            ...before,
+            facetIds: [...before.facetIds, input.facetId],
+          });
+          await auditLog({
+            session: ctx.session,
+            resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+            resourceId: after.id,
+            action: "update",
+            before,
+            after,
+          });
+        }
+      };
+      if (!input.backfillTraces) return attach();
+      await backfillTopicFacet({
+        projectId: input.projectId,
+        facetId: input.facetId,
+        ruleIds: input.ruleIds,
+        backfillTraces: input.backfillTraces,
+        attach,
+      });
     }),
   saveRule: topicsWriteProcedure
     .input(
       topicRuleConfigSchema.extend({
         projectId: topicIdSchema,
         id: topicIdSchema.optional(),
-        name: z.string().trim().min(1).max(100),
+        name: topicNameSchema,
         facetIds: z.array(topicIdSchema).min(1),
         sampling: z.number().gt(0).max(1).optional(),
       }),
@@ -632,12 +776,12 @@ export const topicsRouter = createTRPCRouter({
   tracingReadinessSettings: topicsProcedure.query(({ input }) =>
     getTracingReadinessSettings(input.projectId),
   ),
-  testModelSettings: topicsWriteProcedure
+  testModelSettings: topicsUntracedWriteProcedure
     .input(topicsModelSettingsSchema.extend({ projectId: topicIdSchema }))
     .mutation(({ input: { projectId, ...settings } }) =>
       checkTopicsModelSettings(projectId, settings),
     ),
-  saveSetup: topicsWriteProcedure
+  saveSetup: topicsUntracedWriteProcedure
     .input(topicsSetupSchema.extend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...setup }, ctx }) => {
       const rule = await auditedTopicConfigSave(ctx, projectId, () =>
@@ -653,7 +797,7 @@ export const topicsRouter = createTRPCRouter({
         });
       return rule;
     }),
-  setAutomaticProcessing: topicsWriteProcedure
+  setAutomaticProcessing: topicsUntracedWriteProcedure
     .input(topicsAutomaticProcessingSchema.extend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...input }, ctx }) => {
       const { ruleBefore, ruleAfter } = await auditedTopicConfigSave(
@@ -822,20 +966,14 @@ export const topicsRouter = createTRPCRouter({
         input.projectId,
         input.executionId,
       );
-      if (execution.input.operation === "process")
-        throw new InvalidRequestError(
-          "Manual runs can no longer be resumed. Start a snapshot instead.",
-        );
       if (!canResume(execution))
         throw new InvalidRequestError(
           "Only failed or interrupted executions can be resumed.",
         );
       // A snapshot that never seeded its traces summarizes first, through its setup.
-      const summarizing =
-        execution.input.operation === "update" &&
-        execution.input.analysis?.summarize
-          ? await readTopicSnapshotSummarizing(input.projectId, execution.id)
-          : undefined;
+      const summarizing = execution.input.analysis.summarize
+        ? await readTopicSnapshotSummarizing(input.projectId, execution.id)
+        : undefined;
       if (summarizing !== undefined && !summarizing?.traceIds) {
         if (summarizing)
           await writeTopicSnapshotSummarizing(input.projectId, execution.id, {

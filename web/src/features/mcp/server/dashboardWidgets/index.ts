@@ -1,12 +1,9 @@
 import type { McpFeatureModule } from "../tools";
-import {
-  createDashboardWidgetTool,
-  handleCreateDashboardWidget,
-} from "./tools/createDashboardWidget";
 import * as dashboardCrud from "./tools/dashboardCrud";
 
 export const dashboardWidgetsFeature = {
   name: "dashboardWidgets",
+  toolset: "dashboards",
   description: "Manage dashboard widgets in the current Langfuse project",
   tools: [
     {
@@ -14,16 +11,8 @@ export const dashboardWidgetsFeature = {
       handler: dashboardCrud.handleListDashboardWidgets,
     },
     {
-      definition: createDashboardWidgetTool,
-      handler: handleCreateDashboardWidget,
-    },
-    {
       definition: dashboardCrud.getDashboardWidgetTool,
       handler: dashboardCrud.handleGetDashboardWidget,
-    },
-    {
-      definition: dashboardCrud.updateDashboardWidgetTool,
-      handler: dashboardCrud.handleUpdateDashboardWidget,
     },
     {
       definition: dashboardCrud.deleteDashboardWidgetTool,

@@ -18,10 +18,11 @@ import { PostHogLogo } from "@/src/components/PostHogLogo";
 import { MixpanelLogo } from "@/src/components/MixpanelLogo";
 import { Card } from "@/src/components/ui/card";
 import { TransferProjectDialogController } from "@/src/features/projects/components/TransferProjectDialogController";
-import { useHasEntitlement } from "@/src/features/entitlements/hooks";
+import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
 import { useRouter } from "next/router";
 import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { ActionButton } from "@/src/components/ActionButton";
+import { isCloudPlan } from "@langfuse/shared";
 import { Webhook } from "@langfuse/icons";
 import { BatchExportsSettingsPage } from "@/src/features/batch-exports/components/BatchExportsSettingsPage";
 import { BatchActionsSettingsPage } from "@/src/features/batch-actions/components/BatchActionsSettingsPage";
@@ -40,6 +41,7 @@ import { useWebCallouts } from "@/src/features/web-callouts/useWebCallouts";
 import { DeveloperToolsSettings } from "@/src/features/developer-tools/components/DeveloperToolsSettings";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { api } from "@/src/utils/api";
+import { BlobStorageIntegrationCard } from "@/src/features/blobstorage-integration/components/BlobStorageIntegrationCard";
 import { IntegrationCardHeader } from "@/src/features/projects/components/IntegrationCardHeader/IntegrationCardHeader";
 import { usePostHogIntegration } from "@/src/features/posthog-integration/usePostHogIntegration";
 import { useMixpanelIntegration } from "@/src/features/mixpanel-integration/useMixpanelIntegration";
@@ -47,10 +49,12 @@ import { useBlobStorageIntegration } from "@/src/features/blobstorage-integratio
 import { useExternalMediaStorage } from "@/src/ee/features/external-media-storage/useExternalMediaStorage";
 import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
+import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
 
 type ProjectSettingsPageEntry = {
   title: string;
   slug: string;
+  isInternalFeature?: boolean;
   show?: boolean | (() => boolean);
   cmdKKeywords?: string[];
 } & ({ content: React.ReactNode } | { href: string });
@@ -59,10 +63,11 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
   const router = useRouter();
   const { project, organization } = useQueryProject();
   const showBillingSettings = useHasEntitlement("cloud-billing");
-  const showRetentionSettings = useHasEntitlement("data-retention");
-  const showProtectedLabelsSettings = useHasEntitlement(
-    "prompt-protected-labels",
-  );
+  // On Cloud, plan-gated settings are shown locked rather than hidden.
+  const isCloud = isCloudPlan(usePlan()) === true;
+  const showRetentionSettings = useHasEntitlement("data-retention") || isCloud;
+  const showProtectedLabelsSettings =
+    useHasEntitlement("prompt-protected-labels") || isCloud;
   const showProjectNotificationChannels = useHasProjectAccess({
     projectId: project?.id,
     scope: "automations:CUD",
@@ -72,6 +77,11 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "scoreConfigs:read",
   });
   const showV4Migration = useV4UpgradeUiFlag();
+  const canReadGroups = useHasProjectAccess({
+    projectId: project?.id,
+    scope: "projectGroups:read",
+  });
+  const showGroups = canReadGroups;
   if (!project || !organization || !router.query.projectId) {
     return [];
   }
@@ -86,6 +96,7 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     showProjectNotificationChannels,
     showScoreConfigSettings,
     showV4Migration,
+    showGroups,
   });
 }
 
@@ -99,6 +110,7 @@ const getProjectSettingsPages = ({
   showProjectNotificationChannels,
   showScoreConfigSettings,
   showV4Migration,
+  showGroups,
 }: {
   project: { id: string; name: string; metadata: Record<string, unknown> };
   organization: { id: string; name: string; metadata: Record<string, unknown> };
@@ -109,6 +121,7 @@ const getProjectSettingsPages = ({
   showProjectNotificationChannels: boolean;
   showScoreConfigSettings: boolean;
   showV4Migration: boolean;
+  showGroups: boolean;
 }): ProjectSettingsPageEntry[] => [
   {
     title: "General",
@@ -270,6 +283,13 @@ const getProjectSettingsPages = ({
         project={{ id: project.id, name: project.name }}
       />
     ),
+  },
+  {
+    title: "Groups",
+    slug: "groups",
+    cmdKKeywords: ["scim", "groups", "okta", "entra", "idp"],
+    content: <ProjectGroupsSettings projectId={project.id} />,
+    show: showGroups,
   },
   {
     title: "Integrations",
@@ -502,44 +522,16 @@ const Integrations = (props: { projectId: string }) => {
           </div>
         </Card>
 
-        <Card className="p-3">
-          <IntegrationCardHeader
-            status={blobStorage.status}
-            isLoading={blobStorage.query.isLoading}
-            hasAccess={hasAccess}
-          >
-            <span className="font-bold">Blob Storage</span>
-          </IntegrationCardHeader>
-          <p className="text-primary mb-4 text-sm">
-            Configure scheduled exports of your trace data to S3 compatible
-            storages, Azure Blob Storage, or Google Cloud Storage. Set up a
-            scheduled export to your own storage for data analysis or backup
-            purposes.
-          </p>
-          <div className="flex items-center gap-2">
-            <ActionButton
-              variant="secondary"
-              hasAccess={hasAccess}
-              // An existing integration stays reachable after a downgrade so
-              // its status is visible and it can be deleted.
-              hasEntitlement={
-                blobStorage.hasEntitlement ||
-                Boolean(blobStorage.query.data?.config)
-              }
-              href={`/project/${props.projectId}/settings/integrations/blobstorage`}
-            >
-              Configure
-            </ActionButton>
-            <Button asChild variant="ghost">
-              <Link
-                href="https://langfuse.com/docs/query-traces#blob-storage"
-                target="_blank"
-              >
-                Integration Docs ↗
-              </Link>
-            </Button>
-          </div>
-        </Card>
+        <BlobStorageIntegrationCard
+          exportedData="your trace data"
+          status={blobStorage.status}
+          isLoading={blobStorage.query.isLoading}
+          hasAccess={hasAccess}
+          isConfigured={Boolean(blobStorage.query.data?.config)}
+          configureHref={`/project/${props.projectId}/settings/integrations/blobstorage`}
+          docsHref="https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage"
+          docsLabel="Integration Docs"
+        />
 
         <ExternalMediaStorageIntegrationCard
           projectId={props.projectId}

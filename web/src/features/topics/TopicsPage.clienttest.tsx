@@ -9,7 +9,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TopicsPage from "./TopicsPage";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { useGlobalDateRangeStore } from "@/src/features/global-time-range/globalDateRangeStore";
-import { type TopicFacet } from "@langfuse/shared/topics";
+import {
+  DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
+  type TopicFacet,
+} from "@langfuse/shared/topics";
 import { type TopicRunCost } from "./topic-run-labels";
 import { type RouterOutputs } from "@/src/utils/api";
 
@@ -29,7 +32,7 @@ const state = vi.hoisted(() => ({
   hasStoredSummaries: true,
   resultsDataAvailable: true,
   mobileHeader: false,
-  resultFacets: [] as Array<{ facetId: string; name: string }>,
+  resultFacets: [] as Array<{ facetId: string; name: string; groups: [] }>,
   push: vi.fn(),
   replace: vi.fn(),
   openConfigure: vi.fn(),
@@ -68,6 +71,9 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => state.capture,
 }));
 
+vi.mock("./useTopicFacetUpdates", () => ({
+  useTopicFacetUpdates: () => ({ backfillStatus: null, offeredFacets: [] }),
+}));
 vi.mock("./useOpenTopicsFeedback", () => ({
   useOpenTopicsFeedback: () => vi.fn(),
 }));
@@ -125,6 +131,10 @@ vi.mock("@/src/components/ErrorPage", () => ({
 vi.mock("@/src/features/topics/topicsAccess", () => ({
   useCanViewTopics: () => state.canViewTopics,
 }));
+vi.mock(
+  "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled",
+  () => ({ useInternalFeaturesEnabled: () => false }),
+);
 vi.mock("./ConfigureTopicsDialogController", () => ({
   ConfigureTopicsDialogController: ({
     children,
@@ -233,6 +243,7 @@ vi.mock("@/src/utils/api", () => ({
             input: {
               operation: "update",
               embeddingConfig: { embeddingDimensions: 1024 },
+              analysis: { label: "Snapshot", filter: [], seed: "seed" },
             },
             facets: [],
             error: null,
@@ -257,6 +268,7 @@ vi.mock("@/src/utils/api", () => ({
                   enabled: true,
                   updatedAt: "2026-11-01T00:00:00Z",
                   lastRefitAt: "2026-11-01T00:00:00Z",
+                  dailyRefitAt: "2026-11-01T04:10:00Z",
                   refresh: { running: false, availableAt: null },
                   ...rule,
                 })),
@@ -397,7 +409,8 @@ beforeEach(() => {
     blockedAt: null,
     blockMessage: null,
   };
-  state.rules = [];
+  // A live map, so the results show; without any map the page offers a new one.
+  state.rules = [{ facetIds: [] }];
   state.queryMapCosts.mockReset().mockResolvedValue({});
   state.setQueryParams.mockImplementation(
     ({ dateRange }: { dateRange: string }) => {
@@ -424,7 +437,7 @@ it("shows Not found instead of the workspace when the Topics gate is closed", ()
 
 it("keeps the question picker reachable with the mobile header", () => {
   state.mobileHeader = true;
-  state.resultFacets = [{ facetId: "intent", name: "Intent" }];
+  state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
   state.rules = [{ facetIds: ["intent"] }];
   renderTopicsPage();
   expect(screen.getByRole("combobox", { name: "Topics facet" })).toBeTruthy();
@@ -433,7 +446,7 @@ it("keeps the question picker reachable with the mobile header", () => {
 it("refreshes current results through retry and completion for a selected run outside history", () => {
   state.executionId = "execution";
   const view = renderTopicsPage();
-  const status = screen.getByRole("dialog", { name: "Regenerate topics" });
+  const status = screen.getByRole("dialog", { name: "Snapshot · Snapshot" });
   fireEvent.click(within(status).getByRole("button", { name: "Resume run" }));
   expect(state.retry).toHaveBeenCalledWith({
     projectId: "project",
@@ -474,13 +487,22 @@ const facet = (id: string, versions: number[]): TopicFacet => ({
     prompt: "",
     createdAt: "2026-10-01T00:00:00Z",
   })),
+  outputConfig: DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
 });
-const execution = (status: string, operation: "process" | "update") => ({
-  id: `${operation}-${status}`,
+const execution = (status: string, summarizes: boolean) => ({
+  id: `${summarizes ? "summarizing" : "grouping"}-${status}`,
   status,
   createdAt: "2026-10-09T11:00:00Z",
   updatedAt: "2026-10-09T11:00:00Z",
-  input: { operation },
+  input: {
+    operation: "update",
+    analysis: {
+      label: "Snapshot",
+      filter: [],
+      seed: "seed",
+      ...(summarizes ? { summarize: { limit: 10, selection: "latest" } } : {}),
+    },
+  },
   facets: [],
 });
 function withSummaries() {
@@ -520,7 +542,7 @@ it.each(["live map", "snapshot"])(
           },
         ],
       };
-      state.map = "analysis:snapshot";
+      state.map = "snapshot_snapshot";
     }
     renderTopicsPage();
     const trigger = screen.getByRole("button", { name: /Topic map:/ });
@@ -543,9 +565,9 @@ it.each(["live map", "snapshot"])(
 
 it("keeps settled costs visible while fetching the final cost of a completed run", async () => {
   withSummaries();
-  const settled = execution("completed", "process");
+  const settled = execution("completed", true);
   const unpriced = { ...settled, id: "unpriced" };
-  const active = execution("running", "update");
+  const active = execution("running", false);
   state.executions = [settled, unpriced, active];
   const finalCosts = Promise.withResolvers<Record<string, TopicRunCost>>();
   state.queryCosts
@@ -556,7 +578,9 @@ it("keeps settled costs visible while fetching the final cost of a completed run
     .mockReturnValueOnce(finalCosts.promise);
   const view = renderTopicsPage();
   fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "History" }));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Snapshot history" }),
+  );
   expect(await screen.findByText("~$0.12")).toBeVisible();
 
   state.executions = [settled, unpriced, { ...active, status: "completed" }];
@@ -593,7 +617,7 @@ it.each([
     const { refreshAfter } = state.currentTopics.mock.lastCall![0];
 
     state.facetsLoading = false;
-    state.executions = [execution("completed", "update")];
+    state.executions = [execution("completed", false)];
     view.rerender(<TopicsPage />);
     expect(screen.getByTestId("current-topics")).toBeInTheDocument();
     expect(state.workspaceMounts).toBe(1);
@@ -603,16 +627,14 @@ it.each([
   },
 );
 
-it("shows Refresh map and Delete live map in the header menu while leaving creation to the map picker", async () => {
+it("leaves creating, refreshing and deleting maps out of the header menu while the map picker offers them", async () => {
   withSummaries();
   renderTopicsPage();
   fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
   const items = await screen.findAllByRole("menuitem");
   expect(items.map((item) => item.textContent)).toEqual([
-    "History",
+    "Snapshot history",
     "Settings",
-    "Refresh mapTurn on Topics in Settings to refresh this map.",
-    "Delete live map",
   ]);
 });
 
@@ -634,6 +656,7 @@ it.each([
         enabled: true,
         updatedAt: "2026-11-01T00:00:00Z",
         lastRefitAt: "2026-11-01T00:00:00Z",
+        dailyRefitAt: "2026-11-01T04:10:00Z",
         refresh: { availableAt: null, running: false },
       },
     ],
@@ -649,6 +672,16 @@ it.each([
   );
 });
 
+it("shows Add facet only with topics:CUD", () => {
+  withSummaries();
+  state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
+  const view = renderTopicsPage();
+  expect(screen.getByRole("button", { name: "Add facet" })).toBeTruthy();
+  state.canWrite = false;
+  view.rerender(<TopicsPage />);
+  expect(screen.queryByRole("button", { name: "Add facet" })).toBeNull();
+});
+
 it("offers creating maps in the menu while onboarding hides the map picker", async () => {
   withSummaries();
   // Configured but off, and no summaries stored yet.
@@ -662,7 +695,25 @@ it("offers creating maps in the menu while onboarding hides the map picker", asy
   expect(items.map((item) => item.textContent)).toEqual([
     "New live mapTurn on Topics in Settings to create live maps.",
     "New snapshotTurn on Topics in Settings to create snapshots.",
-    "History",
+    "Snapshot history",
+    "Settings",
+  ]);
+});
+
+it("offers a new live map after the project's last map is deleted", async () => {
+  withSummaries();
+  // Topics stays on and keeps its facets and summaries without any map.
+  state.settings = { ...state.settings, enabled: true };
+  state.rules = [];
+  renderTopicsPage();
+  expect(screen.queryByTestId("current-topics")).toBeNull();
+  expect(screen.getByRole("button", { name: "New live map" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
+  const items = await screen.findAllByRole("menuitem");
+  expect(items.map((item) => item.textContent)).toEqual([
+    "New live map",
+    "New snapshot",
+    "Snapshot history",
     "Settings",
   ]);
 });
@@ -690,7 +741,7 @@ it.each([
         entry.textContent?.includes("You need permission to edit Topics."),
       ).toBe(!canWrite);
     }
-    // The preview card's actions menu at its top right carries Edit map, Refresh and Delete live map.
+    // The map's actions menu carries Edit map, Refresh and Delete live map.
     fireEvent.click(picker.getByRole("button", { name: "Actions for Rule" }));
     const refreshItem = await screen.findByRole("menuitem", {
       name: /^Refresh/,
@@ -704,6 +755,18 @@ it.each([
     expect(deleteItem.getAttribute("aria-disabled") === "true").toBe(!canWrite);
   },
 );
+
+it("allows first setup with organization models even when project connections are unavailable", () => {
+  state.hasStoredSummaries = false;
+  state.settings = {
+    ...state.settings,
+    enabled: null,
+    managedByOrganization: true,
+  };
+  state.configurationFailure = "connections";
+  renderTopicsPage();
+  expect(screen.getByRole("button", { name: "Set up topics" })).toBeEnabled();
+});
 
 it("shows the setup landing until the project's first stored summary exists", () => {
   state.hasStoredSummaries = false;

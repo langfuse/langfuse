@@ -1,8 +1,8 @@
 /* eslint-disable @repo/prefer-stories-over-client-tests */
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { EvalTemplateTypeEnum } from "@langfuse/shared";
 
-import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { EvaluatorVersionHistorySheet } from "./EvaluatorVersionHistorySheet";
 import type { EvaluatorVersion } from "./types";
 
@@ -31,13 +31,13 @@ const oldVersion = {
 };
 
 describe("EvaluatorVersionHistorySheet", () => {
-  it("keeps version interactions local and confirms before restoring", () => {
+  it("keeps version interactions local and confirms before restoring", async () => {
     const onRestoreVersion = vi.fn();
     const onOpenChange = vi.fn();
     const onVersionExpansionChange = vi.fn();
 
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <EvaluatorVersionHistorySheet
           open
           onOpenChange={onOpenChange}
@@ -52,7 +52,7 @@ describe("EvaluatorVersionHistorySheet", () => {
           isLoadingMore={false}
           onLoadMore={vi.fn()}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     expect(screen.getByText("Version 1").parentElement).toHaveClass(
@@ -83,7 +83,9 @@ describe("EvaluatorVersionHistorySheet", () => {
     expect(screen.getByText("Evaluator versions")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Restore version 1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Restore version" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Restore version" }));
+    });
 
     expect(onRestoreVersion).toHaveBeenCalledWith(oldVersion);
     expect(onOpenChange).toHaveBeenCalledWith(false);

@@ -5,7 +5,7 @@ export type RateLimitUpgradePath = {
 };
 
 const OBSERVATIONS_API_V2_DOCS_URL =
-  "https://langfuse.com/docs/api-and-data-platform/features/observations-api";
+  "https://langfuse.com/docs/api-and-data-platform/features/public-api#v2";
 
 export const legacyPublicApiRateLimitUpgradePaths = {
   tracesList: {

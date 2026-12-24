@@ -9,6 +9,7 @@ import { getGatewaySpendBudgetStatus } from "@/src/features/ai-gateway/fns/getGa
 const requestsBySubject = {
   key: "Requests with this key",
   user: "Requests with this user's keys",
+  group: "Requests from members of this group",
   organization: "Requests in this organization",
 } as const;
 
@@ -51,7 +52,7 @@ export function GatewaySpendBudgetBadge({
     <CustomTooltip
       content={
         <span className="flex flex-col gap-0.5">
-          <span className="font-medium">{title}</span>
+          <span className="font-bold">{title}</span>
           <span className="text-muted-foreground text-xs">{description}</span>
         </span>
       }

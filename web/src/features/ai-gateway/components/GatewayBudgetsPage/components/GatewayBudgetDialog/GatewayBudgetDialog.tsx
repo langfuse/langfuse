@@ -7,10 +7,8 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { GatewaySpendBudgetField } from "@/src/features/ai-gateway/components/GatewaySpendBudgetField/GatewaySpendBudgetField";
-import {
-  toGatewaySpendBudgetFormValue,
-  toGatewaySpendLimit,
-} from "@/src/features/ai-gateway/fns/gatewaySpendBudgetFormValue";
+import { toGatewaySpendBudgetFormValue } from "@/src/features/ai-gateway/fns/toGatewaySpendBudgetFormValue";
+import { toGatewaySpendLimit } from "@/src/features/ai-gateway/fns/toGatewaySpendLimit";
 import { requiredGatewaySpendBudgetFormSchema } from "@/src/features/ai-gateway/types/gatewaySpendBudgetFormSchema";
 import type { GatewaySpendLimit } from "@/src/features/ai-gateway/types/gatewaySpendLimit";
 
@@ -26,8 +24,8 @@ type GatewayBudgetDialogProps = {
   description: ReactNode;
   /** Shown as a warning above the inputs, e.g. that saving replaces budgets. */
   warning?: string;
-  /** What the budget caps: one key, all keys of a user, or the whole organization. */
-  subject: "key" | "user" | "organization";
+  /** What the budget caps: one key, all keys of a user, a group total, each member of a group, or the whole organization. */
+  subject: "key" | "user" | "group" | "groupMemberDefault" | "organization";
   /** Prefills the form; null when there is no budget yet. */
   spendLimit: GatewaySpendLimit | null;
   saveLabel: string;

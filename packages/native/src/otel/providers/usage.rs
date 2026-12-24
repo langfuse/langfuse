@@ -28,8 +28,13 @@ type Usage = IndexMap<String, f64>;
 
 /// Iterate object fields in the order used by JavaScript's `Object.entries`:
 /// canonical array-index keys first, then all other keys in insertion order.
+/// A `__proto__` key is skipped: it never names a usage or cost entry, and the
+/// TypeScript path drops it wherever it copies these objects.
 fn javascript_entries(object: &JsonObject) -> Vec<(&JsString, &Value)> {
-    let mut entries = object.iter().collect::<Vec<_>>();
+    let mut entries = object
+        .iter()
+        .filter(|(key, _)| key.as_str() != "__proto__")
+        .collect::<Vec<_>>();
     entries.sort_by_key(|(key, _)| key.as_utf8().map_or((1, 0), javascript_array_index));
     entries
 }
@@ -130,6 +135,8 @@ pub fn extract_usage_details(
     usage.sort_by_cached_key(|key, _| javascript_array_index(key));
     usage
         .into_iter()
+        // Removing a provider prefix can also leave `__proto__`, which is never a usage name.
+        .filter(|(key, _)| key != "__proto__")
         .filter(|(_, value)| valid_usage_count(*value) && check_usage_upper_bound(*value).is_some())
         .map(|(key, value)| (key, number_value(value)))
         .collect()
@@ -416,8 +423,8 @@ pub fn extract_cost_details(
     match explicit {
         Some(Value::String(_)) => match parse_cache.parse(explicit) {
             Some(Value::Object(value)) => {
-                return value
-                    .iter()
+                return javascript_entries(value)
+                    .into_iter()
                     .filter_map(|(key, value)| {
                         numeric_cost_value(value).map(|value| (key.as_str().to_owned(), value))
                     })
@@ -535,6 +542,13 @@ fn normalize_openai_usage(object: &JsonObject, fields: &[&str; 5]) -> Option<Usa
             result.insert(format!("{direction}_{key}"), value);
             count = count.map(|count| (count - value).max(0.0));
         }
+        if direction == "input" {
+            let details = object
+                .get(detail_key)
+                .and_then(Value::as_object)
+                .and_then(|details| details.get("cache_write_tokens_details"));
+            split_openai_cache_write_details(details, &mut result, &mut count);
+        }
         if let Some(count) = count {
             result.insert(direction.to_owned(), count);
         }
@@ -553,12 +567,54 @@ fn nonnegative_integer(value: Option<&Value>) -> Option<f64> {
 fn openai_detail_map(value: Option<&Value>) -> Option<Usage> {
     match value {
         None | Some(Value::Null) => Some(Usage::new()),
-        Some(Value::Object(object)) => javascript_entries(object)
-            .into_iter()
-            .filter(|(_, value)| !value.is_null())
-            .map(|(key, value)| Some((key.as_str().to_owned(), nonnegative_integer(Some(value))?)))
-            .collect(),
+        Some(Value::Object(object)) => {
+            let mut usage = Usage::new();
+            for (key, value) in javascript_entries(object) {
+                if let Some(count) = nonnegative_integer(Some(value)) {
+                    usage.insert(key.as_str().to_owned(), count);
+                }
+            }
+            Some(usage)
+        }
         Some(Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_)) => None,
+    }
+}
+
+const OPENAI_CACHE_WRITE_FIELDS: &[(&str, &str)] = &[
+    ("input_cache_write_30m_tokens", "ttl_30m_tokens"),
+    ("input_cache_write_12h_tokens", "ttl_12h_tokens"),
+];
+
+fn split_openai_cache_write_details(
+    details: Option<&Value>,
+    result: &mut Usage,
+    input: &mut Option<f64>,
+) {
+    let Some(Value::Object(details)) = details else {
+        return;
+    };
+    let counts = OPENAI_CACHE_WRITE_FIELDS
+        .iter()
+        .filter_map(|&(destination, source)| {
+            nonnegative_integer(details.get(source))
+                .and_then(check_usage_upper_bound)
+                .map(|value| (destination.to_owned(), value))
+        })
+        .collect::<Usage>();
+    if counts.is_empty() {
+        return;
+    }
+    let attributed = counts.values().sum::<f64>();
+    result.extend(counts);
+    let aggregate = result.get("input_cache_write_tokens").copied();
+    if aggregate.is_none() && attributed > 0.0 {
+        *input = input.map(|input| (input - attributed).max(0.0));
+    }
+    let remainder = aggregate.unwrap_or(0.0) - attributed;
+    if remainder > 0.0 {
+        result.insert("input_cache_write_tokens".to_owned(), remainder);
+    } else {
+        result.shift_remove("input_cache_write_tokens");
     }
 }
 
@@ -647,7 +703,12 @@ const GENERIC_USAGE: [UsageRule; 9] = [
     ),
     (
         "output_reasoning_tokens",
-        &["reasoning.output_tokens", "completion_details.reasoning"],
+        &[
+            "reasoning.output_tokens",
+            "reasoning_tokens",
+            "details.reasoning_tokens",
+            "completion_details.reasoning",
+        ],
     ),
     ("output_audio_tokens", &["completion_details.audio"]),
 ];
@@ -666,17 +727,30 @@ const CLAUDE_CACHE_WRITE_TTL_ATTRIBUTES: [(&str, &str); 2] = [
 fn normalize_generic_usage(raw: Usage) -> Usage {
     let mut values =
         GENERIC_USAGE.map(|(_, sources)| sources.iter().find_map(|key| raw.get(*key)).copied());
-    let [input, output, _, cached, creation, five_minute, one_hour, reasoning, audio] = values;
+    let [input, output, total, cached, creation, five_minute, one_hour, reasoning, audio] = values;
     let breakdown = five_minute.unwrap_or(0.0) + one_hour.unwrap_or(0.0);
     let remainder = if creation.is_some() && (five_minute.is_some() || one_hour.is_some()) {
         (creation.unwrap_or(0.0) - breakdown).max(0.0)
     } else {
         creation.unwrap_or(0.0)
     };
+    // Some emitters (e.g. OpenLLMetry-JS Gemini) report output_tokens exclusively of
+    // reasoning_tokens while setting total_tokens to their sum.
+    let reasoning_counted_apart = matches!(
+        (input, output, total, reasoning),
+        (Some(input), Some(output), Some(total), Some(reasoning))
+            if reasoning > 0.0 && input + output + reasoning == total
+    );
     // Keep the arithmetic order: cache TTLs split the aggregate before reducing total input.
     values[0] = input.map(|value| (value - cached.unwrap_or(0.0) - remainder - breakdown).max(0.0));
-    values[1] =
-        output.map(|value| (value - reasoning.unwrap_or(0.0) - audio.unwrap_or(0.0)).max(0.0));
+    values[1] = output.map(|value| {
+        let reasoning_subtract = if reasoning_counted_apart {
+            0.0
+        } else {
+            reasoning.unwrap_or(0.0)
+        };
+        (value - reasoning_subtract - audio.unwrap_or(0.0)).max(0.0)
+    });
     values[4] = creation.map(|_| remainder);
     let mut result = raw
         .into_iter()
@@ -736,6 +810,7 @@ mod tests {
             "gen_ai.usage.cache_read_input_tokens": 3,
             "gen_ai.usage.output_tokens": 8,
             "gen_ai.usage.reasoning.output_tokens": 2,
+            "gen_ai.usage.__proto__": 5,
         });
         let usage = extract_usage_details(
             attrs.as_object().unwrap(),
@@ -744,6 +819,87 @@ mod tests {
         );
         assert_eq!(usage.get("input"), Some(&json!(7)));
         assert_eq!(usage.get("output"), Some(&json!(6)));
+        assert_eq!(usage.get("__proto__"), None);
+    }
+
+    #[test]
+    fn generic_usage_subtracts_reasoning_tokens_and_distinguishes_zero_from_absent() {
+        let with_reasoning = json!({
+            "gen_ai.usage.input_tokens": 120,
+            "gen_ai.usage.output_tokens": 900,
+            "gen_ai.usage.reasoning_tokens": 640,
+        });
+        let usage = extract_usage_details(
+            with_reasoning.as_object().unwrap(),
+            "opentelemetry.instrumentation.openai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(usage.get("input"), Some(&json!(120)));
+        assert_eq!(usage.get("output"), Some(&json!(260)));
+        assert_eq!(usage.get("output_reasoning_tokens"), Some(&json!(640)));
+        assert_eq!(usage.get("reasoning_tokens"), None);
+
+        let with_zero = json!({
+            "gen_ai.usage.input_tokens": 120,
+            "gen_ai.usage.output_tokens": 900,
+            "gen_ai.usage.reasoning_tokens": 0,
+        });
+        let zero_usage = extract_usage_details(
+            with_zero.as_object().unwrap(),
+            "opentelemetry.instrumentation.openai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(zero_usage.get("output"), Some(&json!(900)));
+        assert_eq!(zero_usage.get("output_reasoning_tokens"), Some(&json!(0)));
+        assert_eq!(zero_usage.get("reasoning_tokens"), None);
+
+        let without_reasoning = json!({
+            "gen_ai.usage.input_tokens": 120,
+            "gen_ai.usage.output_tokens": 900,
+        });
+        let absent_usage = extract_usage_details(
+            without_reasoning.as_object().unwrap(),
+            "opentelemetry.instrumentation.openai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(absent_usage.get("output"), Some(&json!(900)));
+        assert_eq!(absent_usage.get("output_reasoning_tokens"), None);
+
+        let counted_apart = json!({
+            "gen_ai.usage.input_tokens": 100,
+            "gen_ai.usage.output_tokens": 337,
+            "gen_ai.usage.reasoning_tokens": 320,
+            "gen_ai.usage.total_tokens": 757,
+        });
+        let apart_usage = extract_usage_details(
+            counted_apart.as_object().unwrap(),
+            "@traceloop/instrumentation-google-generativeai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(apart_usage.get("output"), Some(&json!(337)));
+        assert_eq!(
+            apart_usage.get("output_reasoning_tokens"),
+            Some(&json!(320))
+        );
+        assert_eq!(apart_usage.get("total"), Some(&json!(757)));
+        assert_eq!(apart_usage.get("reasoning_tokens"), None);
+
+        let details_reasoning = json!({
+            "gen_ai.usage.input_tokens": 31,
+            "gen_ai.usage.output_tokens": 96,
+            "gen_ai.usage.details.reasoning_tokens": 7,
+        });
+        let details_usage = extract_usage_details(
+            details_reasoning.as_object().unwrap(),
+            "pydantic-ai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(details_usage.get("output"), Some(&json!(89)));
+        assert_eq!(
+            details_usage.get("output_reasoning_tokens"),
+            Some(&json!(7))
+        );
+        assert_eq!(details_usage.get("reasoning_tokens"), None);
     }
 
     #[test]
@@ -1159,6 +1315,7 @@ mod tests {
             "integer": 3, "fractional": 3.5, "negative": -1,
             "string": " 12tokens", "decimal_string": "4.9",
             "bom": "\u{feff}12", "next_line": "\u{0085}12",
+            "__proto__": 1,
         }).to_string()});
         let sanitized = extract_usage_details(
             attributes.as_object().unwrap(),
@@ -1177,6 +1334,104 @@ mod tests {
     }
 
     #[test]
+    fn openai_nested_cache_write_details_are_split_by_ttl() {
+        for (details, input, aggregate) in [
+            (
+                json!({
+                    "cache_write_tokens_details": {"ttl_30m_tokens": 200, "ttl_12h_tokens": 300},
+                    "cache_write_tokens": 500,
+                }),
+                500,
+                None,
+            ),
+            (
+                json!({
+                    "cache_write_tokens": 600,
+                    "cache_write_tokens_details": {"ttl_30m_tokens": 200, "ttl_12h_tokens": 300},
+                }),
+                400,
+                Some(json!(100)),
+            ),
+            (
+                json!({
+                    "cache_write_tokens_details": {"ttl_30m_tokens": 200, "ttl_12h_tokens": 300},
+                    "future_nested_details": {"extra": 10},
+                }),
+                500,
+                None,
+            ),
+        ] {
+            let attributes = json!({
+                "langfuse.observation.usage_details": json!({
+                    "input_tokens": 1000,
+                    "output_tokens": 50,
+                    "total_tokens": 1050,
+                    "input_tokens_details": details,
+                }).to_string(),
+            });
+            let usage = extract_usage_details(
+                attributes.as_object().unwrap(),
+                "langfuse-sdk",
+                &mut JsonParseCache::default(),
+            );
+            assert_eq!(usage.get("input"), Some(&json!(input)), "{details}");
+            assert_eq!(
+                usage.get("input_cache_write_tokens"),
+                aggregate.as_ref(),
+                "{details}"
+            );
+            assert_eq!(usage.get("input_cache_write_30m_tokens"), Some(&json!(200)));
+            assert_eq!(usage.get("input_cache_write_12h_tokens"), Some(&json!(300)));
+            assert_eq!(usage.get("total"), Some(&json!(1050)));
+        }
+    }
+
+    #[test]
+    fn openai_token_details_ignore_unknown_non_integer_and_deeply_nested_fields() {
+        let attributes = json!({
+            "langfuse.observation.usage_details": json!({
+                "input_tokens": 1000,
+                "output_tokens": 50,
+                "total_tokens": 1050,
+                "input_tokens_details": {
+                    "cached_tokens": 100,
+                    "cache_write_tokens": 300,
+                    "cache_write_tokens_details": {
+                        "ttl_30m_tokens": 100,
+                        "ttl_12h_tokens": 200,
+                        "metadata": {"region": "us"},
+                        "label": "extended",
+                    },
+                    "cache_hit": true,
+                    "tier": "priority",
+                    "ratio": 0.75,
+                    "negative": -5,
+                    "segments": [1, 2, 3],
+                    "deep_nested": {"level1": {"level2": 42}},
+                },
+                "output_tokens_details": {
+                    "reasoning_tokens": 10,
+                    "mode": "high",
+                    "nested": {"deep": {"count": 3}},
+                },
+            }).to_string(),
+        });
+        let usage = extract_usage_details(
+            attributes.as_object().unwrap(),
+            "langfuse-sdk",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(usage.get("input"), Some(&json!(600)));
+        assert_eq!(usage.get("input_cached_tokens"), Some(&json!(100)));
+        assert_eq!(usage.get("input_cache_write_30m_tokens"), Some(&json!(100)));
+        assert_eq!(usage.get("input_cache_write_12h_tokens"), Some(&json!(200)));
+        assert_eq!(usage.get("output"), Some(&json!(40)));
+        assert_eq!(usage.get("output_reasoning_tokens"), Some(&json!(10)));
+        assert_eq!(usage.get("total"), Some(&json!(1050)));
+        assert_eq!(usage.get("input_tokens"), None);
+    }
+
+    #[test]
     fn openai_usage_keeps_valid_extension_fields() {
         let attributes = json!({
             "langfuse.observation.usage_details": json!({
@@ -1184,7 +1439,8 @@ mod tests {
                 "completion_tokens": 3,
                 "total_tokens": 5,
                 "cost": 7,
-                "prompt_tokens_details": {"cached_tokens": 1},
+                "__proto__": 9,
+                "prompt_tokens_details": {"cached_tokens": 1, "__proto__": "x"},
             }).to_string(),
         });
         let usage = extract_usage_details(
@@ -1215,6 +1471,7 @@ mod tests {
                 "blank": " ",
                 "null": null,
                 "object": {"value": 1},
+                "__proto__": 0,
             }).to_string(),
         });
         let costs = extract_cost_details(

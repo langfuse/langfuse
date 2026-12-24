@@ -55,6 +55,9 @@ const countByTraceIds = async (
   return Number(rows[0]?.count ?? 0);
 };
 
+const COUNTS_POLL_TIMEOUT_MS = 20_000;
+const suiteOptions = { timeout: COUNTS_POLL_TIMEOUT_MS + 10_000 };
+
 const expectCountsEventually = async (
   projectId: string,
   traceIds: string[],
@@ -68,7 +71,7 @@ const expectCountsEventually = async (
         ).resolves.toBe(count);
       }),
     );
-  }, 20_000);
+  }, COUNTS_POLL_TIMEOUT_MS);
 };
 
 const traceDeleteQuery = (userId: string, extraFilters: FilterState = []) => ({
@@ -197,7 +200,7 @@ const createEventArtifacts = async (opts: {
   );
 };
 
-describe("trace delete batch action worker processor", () => {
+describe("trace delete batch action worker processor", suiteOptions, () => {
   it("deletes only selected legacy traces from a persisted batch action", async () => {
     const { projectId } = await createOrgProjectAndApiKey({ plan: "Team" });
     const otherProject = await createOrgProjectAndApiKey({ plan: "Team" });
@@ -802,5 +805,5 @@ describe("trace delete batch action worker processor", () => {
         traceIds: [expect.any(String)],
       },
     });
-  }, 30_000);
+  });
 });

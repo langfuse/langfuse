@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { EvalTargetObject, type ProjectScope } from "@langfuse/shared";
+import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 import { prisma, type Role } from "@langfuse/shared/src/db";
 import {
   createEvent,
@@ -11,7 +13,9 @@ import {
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import type * as EvaluatorValidationModule from "@/src/features/evals/v2/server/evaluators/evaluatorValidation";
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import type { Policy } from "@/src/features/rbac/types";
 
 const mocks = vi.hoisted(() => ({
   getEvaluatorDefinitionPreflightError: vi.fn(async () => null),
@@ -48,7 +52,15 @@ let firstProject: { id: string; name: string; createdAt: Date };
 
 function createCallerWithProjectRole(
   role: Role,
-  { v4BetaEnabled = false }: { v4BetaEnabled?: boolean } = {},
+  {
+    v4BetaEnabled = false,
+    sessionEvals = false,
+    deniedScopes = [],
+  }: {
+    v4BetaEnabled?: boolean;
+    sessionEvals?: boolean;
+    deniedScopes?: ProjectScope[];
+  } = {},
 ) {
   const roleSession = createSession({
     user: {
@@ -56,6 +68,7 @@ function createCallerWithProjectRole(
       name: "Evaluator tester",
       canCreateOrganizations: false,
       v4BetaEnabled,
+      featureFlags: testFeatureFlags({ sessionTranscriptEvals: sessionEvals }),
     },
     organizations: [
       {
@@ -69,13 +82,28 @@ function createCallerWithProjectRole(
             role,
             name: firstProject.name,
             createdAt: firstProject.createdAt.toISOString(),
+            sessionEvalsEnabled: sessionEvals,
           },
         ],
       },
     ],
     environment: { selfHostedInstancePlan: "cloud:hobby" },
   });
-  const ctx = createInnerTRPCContext({ session: roleSession, headers: {} });
+  const deny: Policy = {
+    id: "deny",
+    tenantId: OrganizationId(firstOrg.id),
+    roleId: SystemRoleId(role),
+    effect: "DENY",
+    actions: deniedScopes,
+    resources: [ProjectId(firstProject.id)],
+  };
+  const ctx = createInnerTRPCContext({
+    session: {
+      ...roleSession,
+      policies: roleSession.policies.map((policies) => [...policies, deny]),
+    },
+    headers: {},
+  });
   return appRouter.createCaller({ ...ctx, prisma });
 }
 
@@ -278,6 +306,166 @@ describe("evalsV2 tRPC", () => {
     }
   });
 
+  it("tests evaluators on a session only with session evals and session read access", async () => {
+    const input = {
+      projectId,
+      evaluatorId: randomUUID(),
+      definition: {
+        ...definition,
+        variableMapping: [
+          { templateVariable: "output", selectedColumnId: "threads" },
+        ],
+      },
+      sessionId: randomUUID(),
+      startTime: new Date(),
+    };
+
+    await expect(
+      createCallerWithProjectRole("MEMBER").evalsV2.test(input),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      createCallerWithProjectRole("MEMBER", {
+        sessionEvals: true,
+        deniedScopes: ["sessions:read"],
+      }).evalsV2.test(input),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      createCallerWithProjectRole("MEMBER", {
+        sessionEvals: true,
+      }).evalsV2.test(input),
+    ).resolves.toMatchObject({
+      success: false,
+      error: "This session has no messages to evaluate.",
+    });
+  });
+
+  it("reads and evaluates session transcripts only from the caller's project", async () => {
+    const timestamp = new Date();
+    const sharedSessionId = randomUUID();
+    const foreignSessionId = randomUUID();
+    const sessionEvent = (params: {
+      targetProjectId: string;
+      sessionId: string;
+      prompt: string;
+      reply: string;
+    }) =>
+      createEvent({
+        project_id: params.targetProjectId,
+        trace_id: randomUUID(),
+        session_id: params.sessionId,
+        type: "GENERATION",
+        start_time: timestamp,
+        end_time: timestamp,
+        input: JSON.stringify([{ role: "user", content: params.prompt }]),
+        output: JSON.stringify({ role: "assistant", content: params.reply }),
+      });
+
+    await createEventsCh([
+      sessionEvent({
+        targetProjectId: projectId,
+        sessionId: sharedSessionId,
+        prompt: "Own project session prompt",
+        reply: "Own project session reply",
+      }),
+      sessionEvent({
+        targetProjectId: otherProjectId,
+        sessionId: sharedSessionId,
+        prompt: "Foreign shared session prompt",
+        reply: "Foreign shared session reply",
+      }),
+      sessionEvent({
+        targetProjectId: otherProjectId,
+        sessionId: foreignSessionId,
+        prompt: "Foreign only session prompt",
+        reply: "Foreign only session reply",
+      }),
+    ]);
+
+    const sessionEvalsCaller = createCallerWithProjectRole("MEMBER", {
+      sessionEvals: true,
+    });
+    const sessionDefinition = {
+      ...definition,
+      variableMapping: [
+        { templateVariable: "output", selectedColumnId: "threads" },
+      ],
+    };
+
+    const sharedTranscript =
+      await sessionEvalsCaller.events.transcriptBySessionId({
+        projectId,
+        sessionId: sharedSessionId,
+        timestamp,
+      });
+    expect(sharedTranscript.unavailableReason).toBeNull();
+    expect(sharedTranscript.transcript).not.toBeNull();
+    const sharedTranscriptJson = JSON.stringify(sharedTranscript.transcript);
+    expect(sharedTranscriptJson).toContain("Own project session prompt");
+    expect(sharedTranscriptJson).toContain("Own project session reply");
+    expect(sharedTranscriptJson).not.toContain("Foreign shared session");
+
+    await expect(
+      sessionEvalsCaller.events.transcriptBySessionId({
+        projectId,
+        sessionId: foreignSessionId,
+        timestamp,
+      }),
+    ).resolves.toEqual({
+      transcript: null,
+      unavailableReason: "no_messages",
+    });
+    await expect(
+      sessionEvalsCaller.events.transcriptBySessionId({
+        projectId: otherProjectId,
+        sessionId: foreignSessionId,
+        timestamp,
+      }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+    // The project has no default model, so a resolved session reaches variable
+    // extraction and fails on missing model config rather than no_messages.
+    const sharedEvalTest = await sessionEvalsCaller.evalsV2.test({
+      projectId,
+      evaluatorId: randomUUID(),
+      definition: sessionDefinition,
+      sessionId: sharedSessionId,
+      startTime: timestamp,
+    });
+    expect(sharedEvalTest.success).toBe(false);
+    if (!sharedEvalTest.success) {
+      expect(sharedEvalTest.error).not.toBe(
+        "This session has no messages to evaluate.",
+      );
+    }
+    const sharedEvalVariablesJson = JSON.stringify(sharedEvalTest.variables);
+    expect(sharedEvalVariablesJson).toContain("Own project session prompt");
+    expect(sharedEvalVariablesJson).toContain("Own project session reply");
+    expect(sharedEvalVariablesJson).not.toContain("Foreign shared session");
+
+    await expect(
+      sessionEvalsCaller.evalsV2.test({
+        projectId,
+        evaluatorId: randomUUID(),
+        definition: sessionDefinition,
+        sessionId: foreignSessionId,
+        startTime: timestamp,
+      }),
+    ).resolves.toMatchObject({
+      success: false,
+      error: "This session has no messages to evaluate.",
+      variables: [],
+    });
+    await expect(
+      sessionEvalsCaller.evalsV2.test({
+        projectId: otherProjectId,
+        evaluatorId: randomUUID(),
+        definition: sessionDefinition,
+        sessionId: foreignSessionId,
+        startTime: timestamp,
+      }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+
   it("supports the evaluator management flow", async () => {
     const created = await caller.evalsV2.create({
       projectId,
@@ -393,6 +581,73 @@ describe("evalsV2 tRPC", () => {
         ),
       ),
     ).toEqual(new Set(created.map((evaluator) => evaluator.id)));
+  });
+
+  it("counts session rule assignments only with session evals access", async () => {
+    const search = `Session-only evaluator ${randomUUID()}`;
+    const evaluator = await caller.evalsV2.create({
+      projectId,
+      name: search,
+      description: null,
+      definition,
+    });
+    await prisma.evaluationRule.create({
+      data: {
+        projectId,
+        name: `session-rule-${randomUUID()}`,
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        status: "ACTIVE",
+        filter: [],
+        sampling: 1,
+        delay: 0,
+        assignments: { create: { projectId, evaluatorId: evaluator.id } },
+      },
+    });
+    const sessionEvalsCaller = createCallerWithProjectRole("ADMIN", {
+      sessionEvals: true,
+    });
+
+    await expect(caller.evalsV2.list({ projectId, search })).resolves.toEqual(
+      expect.objectContaining({
+        evaluators: [
+          expect.objectContaining({
+            id: evaluator.id,
+            hasActiveRules: false,
+            _count: { assignments: 0 },
+          }),
+        ],
+      }),
+    );
+    await expect(
+      sessionEvalsCaller.evalsV2.list({ projectId, search }),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        evaluators: [
+          expect.objectContaining({
+            id: evaluator.id,
+            hasActiveRules: true,
+            _count: { assignments: 1 },
+          }),
+        ],
+      }),
+    );
+
+    await sessionEvalsCaller.evalsV2.deleteMany({
+      projectId,
+      isBatchAction: true,
+      search,
+      filter: [
+        {
+          column: "status",
+          type: "stringOptions",
+          operator: "any of",
+          value: ["INACTIVE"],
+        },
+      ],
+    });
+    await expect(
+      prisma.evaluator.count({ where: { id: evaluator.id } }),
+    ).resolves.toBe(1);
   });
 
   it("rejects access to another project", async () => {

@@ -1,3 +1,4 @@
+/* oxlint-disable no-throw-literal -- baseline before rule enablement */
 import type { NextApiRequest, NextApiResponse } from "next";
 import {
   LEGACY_PUBLIC_API_METRICS_CLICKHOUSE_RESOURCE_ERROR_MESSAGE,

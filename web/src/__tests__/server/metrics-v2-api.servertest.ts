@@ -9,9 +9,9 @@ import {
   createEventsCh,
   createScoresCh,
   createTraceScore,
-  DateTimeFilter,
   queryClickhouse,
 } from "@langfuse/shared/src/server";
+import { DateTimeFilter } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { env } from "@/src/env.mjs";
 import waitForExpect from "wait-for-expect";
 import { isMetricsV2Available } from "@/src/pages/api/public/v2/metrics";

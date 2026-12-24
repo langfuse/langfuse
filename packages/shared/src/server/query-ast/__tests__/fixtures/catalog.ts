@@ -7,12 +7,19 @@ import type { ClickhouseCompilable } from "../../compile";
 import { getClickhouseKysely } from "../../dialect";
 import {
   arrayJoin,
+  count,
+  cube,
+  grouping,
+  groupingSets,
   limitBy,
   mapKeys,
   mapValues,
   metadataValue,
-  useFinal,
+  rollup,
+  dedup,
+  withoutDedup,
 } from "../../extensions";
+import { TEST_FIXTURE_REASON } from "../testFixtureReason";
 
 type CatalogTier = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
@@ -53,9 +60,16 @@ function environmentsVariant(spec: {
   }
   return db()
     .selectFrom("traces")
+    .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
     .select("environment")
     .distinct()
-    .unionAll(db().selectFrom("observations").select("environment").distinct());
+    .unionAll(
+      db()
+        .selectFrom("observations")
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
+        .select("environment")
+        .distinct(),
+    );
 }
 
 /**
@@ -93,10 +107,15 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("traces")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select("environment")
         .distinct()
         .unionAll(
-          db().selectFrom("observations").select("environment").distinct(),
+          db()
+            .selectFrom("observations")
+            .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
+            .select("environment")
+            .distinct(),
         ),
   },
   {
@@ -110,6 +129,7 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("environment")
         .distinct()
         .where("data_type", "in", [
@@ -161,6 +181,7 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("observations as o")
+        .$call(withoutDedup(["observations", "traces"], TEST_FIXTURE_REASON))
         .innerJoin("traces as t", (join) =>
           join
             .onRef("o.trace_id", "=", "t.id")
@@ -186,17 +207,21 @@ export const CATALOG: CatalogEntry[] = [
     `,
     build: () =>
       db()
-        .with("traces_cte", (qb) => qb.selectFrom("traces").select("id"))
+        .with("traces_cte", (qb) =>
+          qb
+            .selectFrom("traces")
+            .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+            .select("id"),
+        )
         .selectFrom("observations as o")
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
         .select("o.environment")
         .where("o.trace_id", "in", (eb) =>
           eb.selectFrom("traces_cte").select("id"),
         ),
   },
   {
-    // Explicit FINAL on a ReplacingMergeTree read. Auto-lowering does not
-    // declare scores as `{ strategy: "final" }` (that would rewrite every
-    // scores scan and has no JOIN emitter); callers opt in with useFinal.
+    // Explicit FINAL on a ReplacingMergeTree read: `dedup(["scores"], "final")`.
     id: "scores_final",
     tier: 2,
     referenceSql: `
@@ -208,7 +233,7 @@ export const CATALOG: CatalogEntry[] = [
       db()
         .selectFrom("scores as s")
         .select("s.id")
-        .$call(useFinal(["scores"])),
+        .$call(dedup(["scores"], "final")),
   },
   {
     // Tuple IN-subquery: `(trace_id, observation_id) IN (SELECT …)`.
@@ -233,6 +258,7 @@ export const CATALOG: CatalogEntry[] = [
           qb.selectFrom("events").select(["trace_id", "span_id"]),
         )
         .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("s.id")
         .where(({ eb, refTuple, selectFrom }) =>
           eb(
@@ -256,6 +282,7 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("observations")
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
         .select("environment")
         .$call(
           arrayJoin((eb) => ({
@@ -365,6 +392,78 @@ export const CATALOG: CatalogEntry[] = [
         .groupBy("model"),
   },
   {
+    // GROUPING SETS: one row per trace id and environment, plus one total per
+    // trace id, which `grouping(t.environment) = 1` marks.
+    id: "grouping_sets",
+    tier: 6,
+    referenceSql: `
+      SELECT t.id, t.environment, grouping(t.environment) AS is_total, count() AS n
+      FROM traces AS t
+      WHERE t.project_id = {p1:String}
+      GROUP BY GROUPING SETS ((t.id, t.environment), (t.id))
+    `,
+    build: () =>
+      db()
+        .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+        .select((eb) => [
+          "t.id",
+          "t.environment",
+          grouping(eb.ref("t.environment")).as("is_total"),
+          count().as("n"),
+        ])
+        .groupBy((eb) => [
+          groupingSets([
+            [eb.ref("t.id"), eb.ref("t.environment")],
+            [eb.ref("t.id")],
+          ]),
+        ]),
+  },
+  {
+    // ROLLUP: the sets (id, environment), (id) and the grand total.
+    id: "group_by_rollup",
+    tier: 6,
+    referenceSql: `
+      SELECT t.id, t.environment, grouping(t.id, t.environment) AS level, count() AS n
+      FROM traces AS t
+      WHERE t.project_id = {p1:String}
+      GROUP BY ROLLUP(t.id, t.environment)
+    `,
+    build: () =>
+      db()
+        .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+        .select((eb) => [
+          "t.id",
+          "t.environment",
+          grouping(eb.ref("t.id"), eb.ref("t.environment")).as("level"),
+          count().as("n"),
+        ])
+        .groupBy((eb) => [rollup([eb.ref("t.id"), eb.ref("t.environment")])]),
+  },
+  {
+    // CUBE: the ROLLUP sets plus (environment).
+    id: "group_by_cube",
+    tier: 6,
+    referenceSql: `
+      SELECT t.id, t.environment, grouping(t.id, t.environment) AS level, count() AS n
+      FROM traces AS t
+      WHERE t.project_id = {p1:String}
+      GROUP BY CUBE(t.id, t.environment)
+    `,
+    build: () =>
+      db()
+        .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+        .select((eb) => [
+          "t.id",
+          "t.environment",
+          grouping(eb.ref("t.id"), eb.ref("t.environment")).as("level"),
+          count().as("n"),
+        ])
+        .groupBy((eb) => [cube([eb.ref("t.id"), eb.ref("t.environment")])]),
+  },
+  {
     // mapKeys/mapValues filtering in a WHERE position over a real Map column.
     // `has(mapKeys(cost_details), {key})` keeps rows whose cost map carries a
     // given key. The predicate is a bound function call, not raw SQL.
@@ -378,6 +477,7 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("observations")
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
         .select("environment")
         .where((eb) =>
           eb

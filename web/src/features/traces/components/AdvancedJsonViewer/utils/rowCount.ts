@@ -4,8 +4,16 @@
  * Lightweight utility to count how many rows would be displayed when JSON is fully expanded.
  * Does not build the full tree structure - just counts nodes recursively.
  *
- * Used to determine if virtualization threshold is met without expensive tree building.
+ * The count decides two different cuts: the lazy byte-engine gate (a field this
+ * large is never built as an eager tree) and, below that, whether the eager
+ * viewer windows its DOM.
  */
+
+/**
+ * Combined eager-tree size above which the JSON beta viewer mounts only the
+ * visible rows. Fields past the lazy row gate never reach this path.
+ */
+export const EAGER_JSON_VIRTUALIZE_NODE_THRESHOLD = 500;
 
 /**
  * Count total rows that would be displayed when JSON is fully expanded
@@ -58,7 +66,7 @@ export function countJsonRows(data: unknown): number {
       count += 1;
       const obj = node as Record<string, unknown>;
       for (const key in obj) {
-        if (Object.prototype.hasOwnProperty.call(obj, key)) {
+        if (Object.hasOwn(obj, key)) {
           stack.push(obj[key]);
         }
       }

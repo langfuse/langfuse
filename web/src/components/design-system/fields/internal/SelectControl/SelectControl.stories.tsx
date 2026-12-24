@@ -16,6 +16,12 @@ export const VariantMatrix = meta.story({
     <div className="flex w-72 flex-col gap-3">
       <SelectControl>{trigger("Empty")}</SelectControl>
       <SelectControl>{trigger("GPT-4.1")}</SelectControl>
+      <SelectControl prefix={{ label: "Model", appearance: "segmented" }}>
+        {trigger("GPT-4.1")}
+      </SelectControl>
+      <SelectControl prefix={{ label: "Model", appearance: "inline" }}>
+        {trigger("GPT-4.1")}
+      </SelectControl>
       <SelectControl
         clear={{ label: "Clear selection", onClear: () => undefined }}
       >

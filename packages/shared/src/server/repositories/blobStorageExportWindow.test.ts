@@ -18,7 +18,7 @@ vi.mock("./clickhouse", () => ({
   BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS: {},
 }));
 
-vi.mock("../queries/clickhouse-sql/query-options", () => ({
+vi.mock("../clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));

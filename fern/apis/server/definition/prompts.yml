@@ -235,10 +235,10 @@ types:
       type: CreateChatPromptType
       labels:
         type: optional<list<string>>
-        docs: List of deployment labels of this prompt version.
+        docs: List of deployment labels of this prompt version. At most 4000 labels, counting the "latest" label Langfuse adds.
       tags:
         type: optional<list<string>>
-        docs: List of tags to apply to all versions of this prompt.
+        docs: List of tags to apply to all versions of this prompt. At most 200 tags.
       commitMessage:
         type: optional<string>
         docs: Commit message for this prompt version.
@@ -253,10 +253,10 @@ types:
       type: optional<CreateTextPromptType>
       labels:
         type: optional<list<string>>
-        docs: List of deployment labels of this prompt version.
+        docs: List of deployment labels of this prompt version. At most 4000 labels, counting the "latest" label Langfuse adds.
       tags:
         type: optional<list<string>>
-        docs: List of tags to apply to all versions of this prompt.
+        docs: List of tags to apply to all versions of this prompt. At most 200 tags.
       commitMessage:
         type: optional<string>
         docs: Commit message for this prompt version.

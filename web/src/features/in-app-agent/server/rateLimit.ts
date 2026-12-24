@@ -38,7 +38,6 @@ export function getInAppAgentApiAccessScope(
     orgId: organization.id,
     plan: organization.plan,
     projectId,
-    accessLevel: "project",
     rateLimitOverrides: organization.cloudConfig?.rateLimitOverrides ?? [],
     apiKeyId: "in-app-agent-session",
     publicKey: "in-app-agent-session",

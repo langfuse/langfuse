@@ -1,12 +1,12 @@
 // Golden SQL for the experiments repository aggregate reads.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
+  queueQueryResult,
 } from "./__tests__/goldenHarness";
 
 vi.mock("./clickhouse", async (importOriginal) => {
@@ -19,6 +19,7 @@ vi.mock("./clickhouse", async (importOriginal) => {
 // db -> server-barrel -> events import cycle before events.ts initializes.
 import {
   getDatasetExperimentMetricsFromEvents,
+  getExperimentItemsFromEvents,
   getExperimentMetricsFromEvents,
   getExperimentsCountFromEvents,
   getExperimentsFromEvents,
@@ -28,15 +29,7 @@ import {
 const FIXED_PROJECT_ID = "golden-project";
 const FIXED_EXPERIMENT_IDS = ["golden-experiment", "golden-experiment-b"];
 
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-describeWithClickhouse("golden: experiments simple aggregates family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: experiments simple aggregates family", () => {
   it("getExperimentMetricsFromEvents experimentIds=empty", async () => {
     await getExperimentMetricsFromEvents({
       projectId: FIXED_PROJECT_ID,
@@ -104,6 +97,23 @@ describeWithClickhouse("golden: experiments simple aggregates family", () => {
           value: new Date("2025-12-01T00:00:00.000Z"),
         },
       ],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The item data read runs only when the qualifying read returns item ids,
+  // so the first call gets one row.
+  it("getExperimentItemsFromEvents items=one", async () => {
+    queueQueryResult([
+      { item_id: "golden-item", start_time: "2026-01-01 00:00:00.000" },
+    ]);
+    await getExperimentItemsFromEvents({
+      projectId: FIXED_PROJECT_ID,
+      baseExperimentId: FIXED_EXPERIMENT_IDS[0],
+      compExperimentIds: [FIXED_EXPERIMENT_IDS[1]],
+      filterByExperiment: [],
+      limit: 50,
+      offset: 0,
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });

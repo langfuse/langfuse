@@ -1,11 +1,16 @@
 import {
-  assembleTranscript,
+  assembleTranscriptContext,
   getObservationByIdFromEventsTable,
   getObservationsForTraceFromEventsTable,
   MAX_OBSERVATIONS_PER_TRACE,
   orderObservations,
   normalizeIO,
+  serializeTranscriptInputs,
+  withStatusOnlyToolResult,
+  withToolObservationStatus,
+  type ExecutionIssue,
   type Transcript,
+  type TranscriptWithToolStatus,
 } from "@langfuse/shared/src/server";
 import { sessionTraceFilterSchema, type FilterState } from "@langfuse/shared";
 import {
@@ -21,23 +26,38 @@ const TRANSCRIPT_OBSERVATION_TYPES = new Set(["GENERATION", "TOOL"]);
 type Observation = Awaited<
   ReturnType<typeof getObservationsForTraceFromEventsTable>
 >["observations"][number];
-type SessionTranscript = Omit<Transcript, "threads"> & {
-  threads: Array<
-    Omit<Transcript["threads"][number], "currentTurn"> & {
-      currentTurn: Omit<
-        Transcript["threads"][number]["currentTurn"],
-        "messages"
-      > & {
-        messages: Array<
-          Transcript["threads"][number]["currentTurn"]["messages"][number] & {
-            level?: Observation["level"];
-            statusMessage?: Observation["statusMessage"];
-          }
-        >;
-      };
+
+type TraceSizeLimitContext =
+  | {
+      sessionId?: string | null;
+      timestamp?: Date;
+      environment?: string | null;
+      name?: string | null;
     }
-  >;
-};
+  | null
+  | undefined;
+
+/** Measure the stored V1 transcript envelope against the shared character limit. */
+function isTraceTranscriptTooLarge(params: {
+  transcript: Transcript | null;
+  executionIssues: ExecutionIssue[];
+  trace: TraceSizeLimitContext;
+  fallbackTimestamp: Date;
+}): boolean {
+  if (!params.transcript) return false;
+  return serializeTranscriptInputs({
+    transcript: params.transcript,
+    executionIssues: params.executionIssues,
+    traceContext: {
+      sessionId: params.trace?.sessionId ?? null,
+      traceTimestamp: (
+        params.trace?.timestamp ?? params.fallbackTimestamp
+      ).toISOString(),
+      environment: params.trace?.environment ?? "default",
+      traceName: params.trace?.name ?? null,
+    },
+  }).tooLarge;
+}
 
 /** Load observations in trace tree order and assemble their transcript. */
 export async function loadTraceTranscript(
@@ -48,12 +68,20 @@ export async function loadTraceTranscript(
     timestamp: Date;
     /** Use root observation I/O when no generation/tool transcript exists. */
     fallbackToRootIO?: boolean;
+    /** Measure the worker-stored V1 envelope against TRANSCRIPT_MAX_CHARACTERS. */
+    checkSizeLimit?: { trace: TraceSizeLimitContext };
   } & (
     | { context: "session"; filter?: FilterState }
     | { context: "other"; filter?: never }
   ),
-): Promise<{ transcript: SessionTranscript | null; cutoff: boolean }> {
-  const { context, filter, ...source } = trace;
+): Promise<{
+  transcript: TranscriptWithToolStatus | null;
+  cutoff: boolean;
+  tooLarge?: boolean;
+  /** Errors and warnings recorded on operations; unset for filtered sessions. */
+  executionIssues?: ExecutionIssue[];
+}> {
+  const { context, filter, checkSizeLimit, ...source } = trace;
   const filters =
     context === "session" ? sessionTraceFilterSchema.parse(filter ?? []) : [];
   if (context === "session" && filters.length > 0) {
@@ -109,41 +137,11 @@ export async function loadTraceTranscript(
   // them out beats rendering them as empty turns. `cutoff` tells the caller.
   const observations = structure.observations.flatMap((o) => {
     const withContent = contentById.get(o.id);
-    if (withContent) {
-      // Status-only executions still need a response row. Use normal assembly
-      // matching without recovering IDs from metadata or inventing calls.
-      if (
-        withContent.type === "TOOL" &&
-        (withContent.level === "ERROR" ||
-          withContent.level === "WARNING" ||
-          withContent.statusMessage) &&
-        normalizeIO({
-          kind: "io",
-          io: {
-            input: undefined,
-            output: withContent.output,
-            metadata: withContent.metadata,
-          },
-        }).messages.every((message) => message.parts.length === 0)
-      ) {
-        return [
-          {
-            ...withContent,
-            output: {
-              type: "tool-result",
-              toolCallId: null,
-              toolName: withContent.name,
-              output: null,
-              isError: withContent.level === "ERROR",
-            },
-          },
-        ];
-      }
-      return [withContent];
-    }
+    if (withContent) return [withStatusOnlyToolResult(withContent)];
     return TRANSCRIPT_OBSERVATION_TYPES.has(o.type) ? [] : [o];
   });
-  let transcript = assembleTranscript(orderObservations(observations));
+  const assembled = assembleTranscriptContext(orderObservations(observations));
+  let transcript = assembled?.transcript ?? null;
   if (!transcript && trace.fallbackToRootIO) {
     const root = structure.observations.find(
       (observation) =>
@@ -191,10 +189,19 @@ export async function loadTraceTranscript(
     }
   }
   return {
-    transcript: withToolObservationStatus(transcript, contentById),
+    transcript: withToolObservationStatus(transcript, content.observations),
+    executionIssues: assembled?.executionIssues ?? [],
     cutoff:
       structure.totalCount > MAX_OBSERVATIONS_PER_TRACE ||
       content.totalCount > MAX_TRANSCRIPT_OBSERVATIONS,
+    tooLarge: checkSizeLimit
+      ? isTraceTranscriptTooLarge({
+          transcript,
+          executionIssues: assembled?.executionIssues ?? [],
+          trace: checkSizeLimit.trace,
+          fallbackTimestamp: trace.timestamp,
+        })
+      : undefined,
   };
 }
 
@@ -263,40 +270,4 @@ function normalizeFilteredSessionObservation(
       parts: [resultPart],
     },
   ];
-}
-
-function withToolObservationStatus(
-  transcript: Transcript | null,
-  observationsById: ReadonlyMap<string, Observation>,
-): SessionTranscript | null {
-  if (!transcript) return null;
-  const hasToolStatus = [...observationsById.values()].some(
-    (observation) =>
-      observation.type === "TOOL" &&
-      (observation.level !== undefined ||
-        observation.statusMessage !== undefined),
-  );
-  if (!hasToolStatus) return transcript;
-  return {
-    ...transcript,
-    threads: transcript.threads.map((thread) => ({
-      ...thread,
-      currentTurn: {
-        ...thread.currentTurn,
-        messages: thread.currentTurn.messages.map((message) => {
-          const observation = observationsById.get(message.observationId);
-          if (
-            observation?.type !== "TOOL" ||
-            observation.traceId !== message.traceId
-          )
-            return message;
-          return {
-            ...message,
-            level: observation.level,
-            statusMessage: observation.statusMessage,
-          };
-        }),
-      },
-    })),
-  };
 }

@@ -28,6 +28,7 @@ import { useViewPreferences } from "./ViewPreferencesProvider";
 import { useMergedScores } from "@/src/features/scores/lib/useMergedScores";
 import { traceLevelScoreOwnerIds } from "@/src/features/traces/fns/nodeScores";
 import { type TraceDataTrace, type TraceScope } from "../types/traceScope";
+import { type RootIOStatus } from "@/src/features/events/hooks/useEventsTraceData";
 
 interface TraceDataContextValue {
   scope: TraceScope;
@@ -71,6 +72,7 @@ interface TraceDataContextValue {
   /** This is the previous trace, kept on screen while the next one loads. */
   isPlaceholderData: boolean;
   isNavigationReady: boolean;
+  rootIOStatus?: RootIOStatus;
   comments: Map<string, number>;
 }
 
@@ -104,6 +106,7 @@ type TraceDataProviderProps = {
   truncatedAtObservations?: number;
   isPlaceholderData?: boolean;
   isNavigationReady?: boolean;
+  rootIOStatus?: RootIOStatus;
   children: ReactNode;
 };
 
@@ -123,6 +126,7 @@ export function TraceDataProvider({
   truncatedAtObservations,
   isPlaceholderData = false,
   isNavigationReady = true,
+  rootIOStatus,
   children,
 }: TraceDataProviderProps) {
   const trace = scope.type === "trace" ? scope.trace : (anchorTrace ?? null);
@@ -239,6 +243,7 @@ export function TraceDataProvider({
       truncatedAtObservations,
       isPlaceholderData,
       isNavigationReady,
+      rootIOStatus,
       comments: nodeComments,
     }),
     [
@@ -259,6 +264,7 @@ export function TraceDataProvider({
       truncatedAtObservations,
       isPlaceholderData,
       isNavigationReady,
+      rootIOStatus,
       uiData.nodeMap,
       uiData.metricEmphasis,
       nodeComments,

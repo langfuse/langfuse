@@ -1,13 +1,16 @@
 /* eslint-disable no-nested-ternary */
 import {
   assertUnreachable,
+  EvalTargetObject,
   EvalTemplateType,
   extractVariables,
   InternalServerError,
+  InvalidRequestError,
   observationVariableMappingList,
   parseDecisionModelQuestions,
   PersistedEvalOutputDefinitionSchema,
   resolvePersistedEvalOutputDefinition,
+  TRANSCRIPT_EVAL_COLUMN,
   variableMappingList,
   type FilterState,
   type ObservationVariableMapping,
@@ -16,6 +19,7 @@ import { logger } from "@langfuse/shared/src/server";
 import { EvaluatorDefinitionInputSchema } from "@/src/features/evals/v2/server/evaluators/evaluatorTypes";
 import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
 import type { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
+import type { RuleVisibility } from "@/src/features/evals/v2/server/rules/ruleRepository";
 import type { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
 import {
   EvaluationRule,
@@ -37,6 +41,7 @@ import {
   type LegacyPromptVariableMappingType,
   type PromptVariableMappingInputType,
   type PromptVariableMappingReadType,
+  type PublicEvaluationRuleTargetType,
   type PublicEvaluatorOutputDefinitionType,
 } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 
@@ -50,6 +55,7 @@ const PUBLIC_MAPPING_SOURCE_TO_INTERNAL_COLUMN: Record<
   tool_calls: "toolCalls",
   expected_output: "experimentItemExpectedOutput",
   experiment_item_metadata: "experimentItemMetadata",
+  threads: TRANSCRIPT_EVAL_COLUMN,
 };
 
 const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
@@ -67,7 +73,46 @@ const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
   experimentItemExpectedOutput: "expected_output",
   experimentItemMetadata: "experiment_item_metadata",
   experiment_item_metadata: "experiment_item_metadata",
+  [TRANSCRIPT_EVAL_COLUMN]: "threads",
 };
+
+const PUBLIC_RULE_TARGET_BY_TARGET_OBJECT: Record<
+  EvalTargetObject,
+  PublicEvaluationRuleTargetType | undefined
+> = {
+  [EvalTargetObject.EVENT]: "observation",
+  [EvalTargetObject.EXPERIMENT]: "observation",
+  [EvalTargetObject.TRACE_TRANSCRIPT]: "trace",
+  // No public name yet: lists skip session rules and reads omit `target`.
+  [EvalTargetObject.SESSION_TRANSCRIPT]: undefined,
+  [EvalTargetObject.TRACE]: "legacy_trace",
+  [EvalTargetObject.DATASET]: "legacy_dataset",
+};
+
+const RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET = {
+  observation: [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT],
+  trace: [EvalTargetObject.TRACE_TRANSCRIPT],
+  legacy_trace: [EvalTargetObject.TRACE],
+  legacy_dataset: [EvalTargetObject.DATASET],
+} satisfies Record<PublicEvaluationRuleTargetType, EvalTargetObject[]>;
+
+/** Without a target, every target object that has a public name. */
+export function toRuleTargetObjects(
+  target?: PublicEvaluationRuleTargetType,
+): EvalTargetObject[] {
+  return target
+    ? RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET[target]
+    : Object.values(RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET).flat();
+}
+
+/**
+ * Session rules stay readable and deletable; other rule writes must call
+ * `assertRuleChangeableViaPublicApi` first.
+ */
+export const PUBLIC_API_RULE_VISIBILITY = {
+  includeTraceTranscriptRules: true,
+  includeSessionTranscriptRules: true,
+} satisfies RuleVisibility;
 
 export const PUBLIC_API_EVALUATOR_TYPES: EvalTemplateType[] = [
   EvalTemplateType.LLM_AS_JUDGE,
@@ -103,6 +148,33 @@ export function toStoredMappingList(
   );
 }
 
+function toPublicMappingSource(selectedColumnId: string) {
+  return Object.hasOwn(
+    INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE,
+    selectedColumnId,
+  )
+    ? INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE[selectedColumnId]
+    : undefined;
+}
+
+// The mapping a client would store by sending back what GET returns; null when
+// an entry has no public source.
+export function toRoundTrippedStoredMappingList(mappings: unknown) {
+  const parsed = observationVariableMappingList.safeParse(mappings);
+  if (!parsed.success) return null;
+  const publicMappings: PromptVariableMappingInputType[] = [];
+  for (const mapping of parsed.data) {
+    const source = toPublicMappingSource(mapping.selectedColumnId);
+    if (!source) return null;
+    publicMappings.push({
+      variable: mapping.templateVariable,
+      source,
+      ...(mapping.jsonSelector ? { jsonPath: mapping.jsonSelector } : {}),
+    });
+  }
+  return toStoredMappingList(publicMappings);
+}
+
 export function toApiReadMappings(
   mappings: unknown,
 ): PromptVariableMappingReadType[] {
@@ -115,12 +187,7 @@ export function toApiReadMappings(
   }
 
   return parsed.data.map((mapping) => {
-    const source = Object.hasOwn(
-      INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE,
-      mapping.selectedColumnId,
-    )
-      ? INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE[mapping.selectedColumnId]
-      : undefined;
+    const source = toPublicMappingSource(mapping.selectedColumnId);
     // One unknown column must not fail a whole page of evaluators or rules.
     if (!source && mapping.selectedColumnId.trim()) {
       logger.warn("Unknown column in public evaluation mapping", {
@@ -443,10 +510,37 @@ export function toInternalAssignments(
 
 type ServiceRule = Awaited<ReturnType<RuleService["get"]>>;
 
+// A rule written by a newer release can carry a target this release does not
+// know, for example during a rollback.
+export function toPublicRuleTarget(
+  rule: Pick<ServiceRule, "id" | "projectId" | "targetObject">,
+) {
+  if (Object.hasOwn(PUBLIC_RULE_TARGET_BY_TARGET_OBJECT, rule.targetObject)) {
+    return PUBLIC_RULE_TARGET_BY_TARGET_OBJECT[rule.targetObject];
+  }
+  logger.warn("Unknown evaluation rule target object", {
+    projectId: rule.projectId,
+    ruleId: rule.id,
+    targetObject: rule.targetObject,
+  });
+  return undefined;
+}
+
+export function assertRuleChangeableViaPublicApi(
+  rule: Pick<ServiceRule, "targetObject">,
+) {
+  if (rule.targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+    throw new InvalidRequestError(
+      "Session rules can't be changed through the public API or MCP yet. Use the Langfuse UI.",
+    );
+  }
+}
+
 export function toPublicRule(rule: ServiceRule) {
   return EvaluationRule.parse({
     id: rule.id,
     name: rule.name,
+    target: toPublicRuleTarget(rule),
     createdBy: toCreator(rule.createdByUser),
     enabled: rule.enabled,
     sampling: rule.sampling,

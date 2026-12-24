@@ -1,5 +1,3 @@
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
-import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
 import { useGatewayModelConnections } from "@/src/features/ai-gateway/hooks/useGatewayModelConnections";
 import type { GatewayDecisionModelConnection } from "@/src/features/ai-gateway/types/gatewayGuardrail";
@@ -35,23 +33,18 @@ export function useGatewayDecisionModelConnections(
           const result = catalog.results?.find(
             ({ connectionId }) => connectionId === connection.id,
           );
-          const allowedModels = toGatewayAllowedModelsSet(
-            connection.allowedModels,
-          );
           const models =
             result?.success &&
             !result.modelListingDenied &&
-            !(result.catalogUnavailable && allowedModels === null)
-              ? result.models.filter((model) =>
-                  isGatewayModelAllowed(allowedModels, model),
-                )
+            !result.catalogUnavailable
+              ? result.models
               : [];
 
           return {
             id: connection.id,
             name: connection.name,
             provider: connection.provider,
-            allowedModels: connection.allowedModels,
+            allowedModels: null,
             models,
           };
         })

@@ -1,3 +1,4 @@
+import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 import { z } from "zod";
 import {
   type ViewVersion,
@@ -17,7 +18,9 @@ import {
 import { LISTABLE_SCORE_TYPES } from "../../domain/scores";
 import { EvalExecutionMetadataKey } from "../evals/evalExecutionMetadata";
 import {
+  AI_GATEWAY_GROUP_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+  AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../ai-gateway/constants";
 
@@ -34,7 +37,7 @@ export const SCORE_V2_RELATIONS = {
 // New views build their SQL on the query AST, not from these `sql` strings: see ./AGENTS.md.
 // Make sure to update web/src/features/dashboard/lib/dashboardUiTableToViewMapping.ts if you make changes
 
-export const traceView: ViewDeclarationType = {
+export const traceView = {
   name: "traces",
   description:
     "Traces represent a group of observations and typically represent a single request or operation.",
@@ -51,36 +54,43 @@ export const traceView: ViewDeclarationType = {
       type: "string",
       description:
         "Name assigned to the trace (often the endpoint or operation).",
+      // traces.name is a non-nullable String, so a missing name is ''.
+      emptyEqualsNull: true,
     },
     tags: {
       sql: "traces.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     userId: {
       sql: "traces.user_id",
       alias: "userId",
       type: "string",
       description: "Identifier of the user triggering the trace.",
+      emptyEqualsNull: true,
     },
     sessionId: {
       sql: "traces.session_id",
       alias: "sessionId",
       type: "string",
       description: "Identifier of the session triggering the trace.",
+      emptyEqualsNull: true,
     },
     release: {
       sql: "traces.release",
       alias: "release",
       type: "string",
       description: "Release version of the trace.",
+      emptyEqualsNull: true,
     },
     version: {
       sql: "traces.version",
       alias: "version",
       type: "string",
       description: "Version of the trace.",
+      emptyEqualsNull: true,
     },
     environment: {
       sql: "traces.environment",
@@ -179,11 +189,11 @@ export const traceView: ViewDeclarationType = {
     },
   },
   segments: [],
-  timeDimension: "timestamp",
+  timeDimension: "timestamp" as const,
   baseCte: `traces FINAL`,
-};
+} satisfies ViewDeclarationType;
 
-export const eventsTracesView: ViewDeclarationType = {
+export const eventsTracesView = {
   name: "events_traces",
   description:
     "Traces built from events table aggregation - mirrors v1 traces view with 100% API compatibility.",
@@ -219,7 +229,8 @@ export const eventsTracesView: ViewDeclarationType = {
       sql: "events_traces.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the full tag combination (union of all observations' tags), not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
       aggregationFunction:
         "arrayDistinct(flatten(groupArray(events_traces.tags)))",
     },
@@ -376,7 +387,7 @@ export const eventsTracesView: ViewDeclarationType = {
     },
   },
   segments: [],
-  timeDimension: "start_time",
+  timeDimension: "start_time" as const,
   // Trace aggregation can use either semantic-root representation without
   // changing result cardinality, so app roots remain useful here.
   rootEventCondition: {
@@ -384,13 +395,12 @@ export const eventsTracesView: ViewDeclarationType = {
     condition: eventsTableIsRootObservationSqlForAlias("events_traces"),
   },
   baseCte: `events_core events_traces`,
-};
+} satisfies ViewDeclarationType;
 
-const createEvaluatorDimensions = (
-  tableAlias: string,
-): DimensionsDeclarationType => ({
+const createEvaluatorDimensions = (tableAlias: string) => ({
   evaluatorId: {
-    sql: `coalesce(nullIf(${tableAlias}.evaluator_id, ''), ${tableAlias}.evaluation_rule_id)`,
+    // evaluation_rule_id is a non-nullable String, so a missing id is ''.
+    sql: `nullIf(coalesce(nullIf(${tableAlias}.evaluator_id, ''), ${tableAlias}.evaluation_rule_id), '')`,
     alias: "evaluatorId",
     type: "string",
     description:
@@ -407,7 +417,7 @@ const createEvaluatorDimensions = (
   },
 });
 
-export const observationsView: ViewDeclarationType = {
+export const observationsView = {
   name: "observations",
   description:
     "Observations represent individual requests or operations within a trace, such as Spans, Generations, Events, and agent-specific types like Agents and Tools.",
@@ -430,6 +440,7 @@ export const observationsView: ViewDeclarationType = {
       type: "string",
       relationTable: "traces",
       description: "Name of the parent trace.",
+      emptyEqualsNull: true,
     },
     environment: {
       sql: "observations.environment",
@@ -456,6 +467,8 @@ export const observationsView: ViewDeclarationType = {
       alias: "name",
       type: "string",
       description: "Name of the observation.",
+      // observations.name is a non-nullable String, so a missing name is ''.
+      emptyEqualsNull: true,
     },
     level: {
       sql: "observations.level",
@@ -468,19 +481,22 @@ export const observationsView: ViewDeclarationType = {
       alias: "version",
       type: "string",
       description: "Version of the observation.",
+      emptyEqualsNull: true,
     },
     tags: {
       sql: "traces.tags",
       alias: "tags",
       type: "string[]",
       relationTable: "traces",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the parent trace's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     providedModelName: {
       sql: "observations.provided_model_name",
       alias: "providedModelName",
       type: "string",
       description: "Name of the model used for the observation.",
+      emptyEqualsNull: true,
     },
     promptName: {
       sql: "observations.prompt_name",
@@ -500,6 +516,7 @@ export const observationsView: ViewDeclarationType = {
       type: "string",
       relationTable: "traces",
       description: "Identifier of the user triggering the observation.",
+      emptyEqualsNull: true,
     },
     sessionId: {
       sql: "traces.session_id",
@@ -507,6 +524,7 @@ export const observationsView: ViewDeclarationType = {
       type: "string",
       relationTable: "traces",
       description: "Identifier of the session triggering the observation.",
+      emptyEqualsNull: true,
     },
     traceRelease: {
       sql: "traces.release",
@@ -514,6 +532,7 @@ export const observationsView: ViewDeclarationType = {
       type: "string",
       relationTable: "traces",
       description: "Release version of the parent trace.",
+      emptyEqualsNull: true,
     },
     traceVersion: {
       sql: "traces.version",
@@ -521,6 +540,7 @@ export const observationsView: ViewDeclarationType = {
       type: "string",
       relationTable: "traces",
       description: "Version of the parent trace.",
+      emptyEqualsNull: true,
     },
     startTimeMonth: {
       sql: "formatDateTime(observations.start_time, '%Y-%m')",
@@ -574,7 +594,7 @@ export const observationsView: ViewDeclarationType = {
       defaultAggregation: "avg",
     },
     inputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputTokens",
       type: "integer",
@@ -583,7 +603,7 @@ export const observationsView: ViewDeclarationType = {
       defaultAggregation: "sum",
     },
     outputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputTokens",
       type: "integer",
@@ -600,11 +620,21 @@ export const observationsView: ViewDeclarationType = {
       unit: "tokens",
       defaultAggregation: "sum",
     },
+    // Tokens-per-second durations are milliseconds converted to seconds;
+    // date_diff('second') counts crossed second boundaries and would drop or
+    // distort sub-second generations. A zero or negative duration is NULL.
+    inputTokensPerSecond: {
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(observations.start_time), @@AGG1@@(observations.end_time)), 0), 0) / 1000)`,
+      aggs: { agg1: "any" },
+      alias: "inputTokensPerSecond",
+      type: "decimal",
+      description:
+        "Input tokens per second between observation start time and end time.",
+      unit: "tokens/s",
+      defaultAggregation: "avg",
+    },
     outputTokensPerSecond: {
-      // Calculate average output tokens per second. Denominator uses seconds to align
-      // with the `tokens/s` unit; NULL values avoided by guarding against a 0-second
-      // duration.
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details)))) / nullIf(date_diff('second', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0)",
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0), 0) / 1000)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -614,17 +644,17 @@ export const observationsView: ViewDeclarationType = {
       defaultAggregation: "avg",
     },
     tokensPerSecond: {
-      sql: "@@AGG1@@(usage_details)['total'] / nullIf(date_diff('second', @@AGG2@@(observations.start_time), @@AGG2@@(observations.end_time)), 0)",
+      sql: "@@AGG1@@(usage_details)['total'] / (nullIf(greatest(date_diff('millisecond', @@AGG2@@(observations.start_time), @@AGG2@@(observations.end_time)), 0), 0) / 1000)",
       aggs: { agg1: "sumMap", agg2: "any" },
       alias: "tokensPerSecond",
       type: "decimal",
       description:
-        "Average number of tokens consumed per second by the observation.",
+        "Total tokens (input + output) per second between observation start time and end time.",
       unit: "tokens/s",
       defaultAggregation: "avg",
     },
     inputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputCost",
       type: "decimal",
@@ -633,7 +663,7 @@ export const observationsView: ViewDeclarationType = {
       defaultAggregation: "sum",
     },
     outputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputCost",
       type: "decimal",
@@ -715,24 +745,26 @@ export const observationsView: ViewDeclarationType = {
     },
   },
   segments: [],
-  timeDimension: "start_time",
+  timeDimension: "start_time" as const,
   baseCte: `observations FINAL`,
-};
+} satisfies ViewDeclarationType;
 
-const scoreBaseDimensions: DimensionsDeclarationType = {
+const scoreBaseDimensions = {
   traceName: {
     sql: "traces.name",
     alias: "traceName",
     type: "string",
     relationTable: "traces",
     description: "Name of the parent trace.",
+    emptyEqualsNull: true,
   },
   tags: {
     sql: "traces.tags",
     alias: "tags",
     type: "string[]",
     relationTable: "traces",
-    description: "User-defined tags associated with the trace.",
+    description:
+      "Tags as a set. Grouping by this keys on the parent trace's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
   },
   userId: {
     sql: "traces.user_id",
@@ -740,6 +772,7 @@ const scoreBaseDimensions: DimensionsDeclarationType = {
     type: "string",
     relationTable: "traces",
     description: "Identifier of the user triggering the trace.",
+    emptyEqualsNull: true,
   },
   sessionId: {
     sql: "traces.session_id",
@@ -747,6 +780,7 @@ const scoreBaseDimensions: DimensionsDeclarationType = {
     type: "string",
     relationTable: "traces",
     description: "Identifier of the session triggering the trace.",
+    emptyEqualsNull: true,
   },
   traceRelease: {
     sql: "traces.release",
@@ -754,6 +788,7 @@ const scoreBaseDimensions: DimensionsDeclarationType = {
     type: "string",
     relationTable: "traces",
     description: "Release version of the parent trace.",
+    emptyEqualsNull: true,
   },
   traceVersion: {
     sql: "traces.version",
@@ -761,6 +796,7 @@ const scoreBaseDimensions: DimensionsDeclarationType = {
     type: "string",
     relationTable: "traces",
     description: "Version of the parent trace.",
+    emptyEqualsNull: true,
   },
   observationName: {
     sql: "observations.name",
@@ -768,6 +804,8 @@ const scoreBaseDimensions: DimensionsDeclarationType = {
     type: "string",
     relationTable: "observations",
     description: "Name of the observation associated with the score.",
+    // Same column as observations.name: a missing name is ''.
+    emptyEqualsNull: true,
   },
   observationModelName: {
     sql: "observations.provided_model_name",
@@ -790,10 +828,10 @@ const scoreBaseDimensions: DimensionsDeclarationType = {
     relationTable: "observations",
     description: "Version of the prompt used for the observation.",
   },
-};
+} satisfies DimensionsDeclarationType;
 
 // v2 scores dimensions
-const scoresV2BaseDimensions: DimensionsDeclarationType = {
+const scoresV2BaseDimensions = {
   sessionId: {
     sql: "scores.session_id",
     alias: "sessionId",
@@ -832,7 +870,8 @@ const scoresV2BaseDimensions: DimensionsDeclarationType = {
     alias: "tags",
     type: "string[]",
     relationTable: SCORE_V2_RELATIONS.traces,
-    description: "User-defined tags.",
+    description:
+      "Tags as a set. Grouping by this keys on the parent trace's full tag combination (union of that trace's observation tags), not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
   },
   traceRelease: {
     sql: "nullIf(events_traces.release, '')",
@@ -898,13 +937,16 @@ const scoresV2BaseDimensions: DimensionsDeclarationType = {
     highCardinality: true,
     uiHidden: true,
   },
+} satisfies DimensionsDeclarationType;
+
+/** The score views' base dimensions by version: v1 joins traces and observations, v2 reads the events-backed relations. */
+const scoreBaseDimensionsByVersion = {
+  v1: scoreBaseDimensions,
+  v2: scoresV2BaseDimensions,
 };
 
 // Factory for shared score-specific dimensions (both numeric and categorical)
-const createScoreSpecificDimensions = (
-  tableAlias: string,
-  isV2 = false,
-): DimensionsDeclarationType => ({
+const createScoreSpecificDimensions = (tableAlias: string, isV2 = false) => ({
   id: {
     sql: `${tableAlias}.id`,
     alias: "id",
@@ -931,6 +973,8 @@ const createScoreSpecificDimensions = (
     description: "Identifier of the evaluator that produced the score.",
     highCardinality: true,
     uiHidden: true,
+    // scores.evaluator_id is a non-nullable String, so a missing id is ''.
+    emptyEqualsNull: true,
   },
   ruleId: {
     sql: `${tableAlias}.evaluation_rule_id`,
@@ -1046,9 +1090,9 @@ const createScoreTableRelations = (
   };
 };
 
-function scoresNumericViewBase(version: "v1" | "v2"): ViewDeclarationType {
-  const baseDimensions =
-    version === "v1" ? scoreBaseDimensions : scoresV2BaseDimensions;
+/** The numeric scores view for `version`; `Ver` keeps that version's base dimension names in the returned type. */
+function scoresNumericViewBase<Ver extends ViewVersion>(version: Ver) {
+  const baseDimensions = scoreBaseDimensionsByVersion[version];
   return {
     name: "scores_numeric",
     description:
@@ -1092,14 +1136,14 @@ function scoresNumericViewBase(version: "v1" | "v2"): ViewDeclarationType {
         type: "stringOptions" as const,
       },
     ], // Numeric
-    timeDimension: "timestamp",
+    timeDimension: "timestamp" as const,
     baseCte: `scores scores_numeric FINAL`,
-  };
+  } satisfies ViewDeclarationType;
 }
 
-function scoresCategoricalViewBase(version: "v1" | "v2"): ViewDeclarationType {
-  const baseDimensions =
-    version === "v1" ? scoreBaseDimensions : scoresV2BaseDimensions;
+/** The categorical scores view for `version`; `Ver` keeps that version's base dimension names in the returned type. */
+function scoresCategoricalViewBase<Ver extends ViewVersion>(version: Ver) {
+  const baseDimensions = scoreBaseDimensionsByVersion[version];
   return {
     name: "scores_categorical",
     description:
@@ -1112,6 +1156,7 @@ function scoresCategoricalViewBase(version: "v1" | "v2"): ViewDeclarationType {
         alias: "stringValue",
         type: "string",
         description: "Value of the score.",
+        emptyEqualsNull: true,
       },
     },
     measures: {
@@ -1133,14 +1178,14 @@ function scoresCategoricalViewBase(version: "v1" | "v2"): ViewDeclarationType {
         type: "string" as const,
       },
     ], // Categorical
-    timeDimension: "timestamp",
+    timeDimension: "timestamp" as const,
     baseCte: `scores scores_categorical FINAL`,
-  };
+  } satisfies ViewDeclarationType;
 }
 
-function scoresBooleanViewBase(version: "v1" | "v2"): ViewDeclarationType {
-  const baseDimensions =
-    version === "v1" ? scoreBaseDimensions : scoresV2BaseDimensions;
+/** The boolean scores view for `version`; `Ver` keeps that version's base dimension names in the returned type. */
+function scoresBooleanViewBase<Ver extends ViewVersion>(version: Ver) {
+  const baseDimensions = scoreBaseDimensionsByVersion[version];
   return {
     name: "scores_boolean",
     description:
@@ -1183,29 +1228,23 @@ function scoresBooleanViewBase(version: "v1" | "v2"): ViewDeclarationType {
         type: "string" as const,
       },
     ],
-    timeDimension: "timestamp",
+    timeDimension: "timestamp" as const,
     baseCte: `scores scores_boolean FINAL`,
-  };
+  } satisfies ViewDeclarationType;
 }
 
-export const scoresNumericView: ViewDeclarationType =
-  scoresNumericViewBase("v1");
+export const scoresNumericView = scoresNumericViewBase("v1");
 
-export const scoresBooleanView: ViewDeclarationType =
-  scoresBooleanViewBase("v1");
+export const scoresBooleanView = scoresBooleanViewBase("v1");
 
-export const scoresCategoricalView: ViewDeclarationType =
-  scoresCategoricalViewBase("v1");
+export const scoresCategoricalView = scoresCategoricalViewBase("v1");
 
 // v2 Scores Views
-export const scoresNumericViewV2: ViewDeclarationType =
-  scoresNumericViewBase("v2");
+export const scoresNumericViewV2 = scoresNumericViewBase("v2");
 
-export const scoresBooleanViewV2: ViewDeclarationType =
-  scoresBooleanViewBase("v2");
+export const scoresBooleanViewV2 = scoresBooleanViewBase("v2");
 
-export const scoresCategoricalViewV2: ViewDeclarationType =
-  scoresCategoricalViewBase("v2");
+export const scoresCategoricalViewV2 = scoresCategoricalViewBase("v2");
 
 /**
  * Count-only view scoped to every listable score type (see
@@ -1213,13 +1252,11 @@ export const scoresCategoricalViewV2: ViewDeclarationType =
  * which each cover only a subset. Powers `ScoresOutlierStrip`'s "Count"
  * mode; deliberately has no `value` measure, since categorical/text rows
  * carry no real numeric value — "Value" mode stays a separate query against
- * the unchanged `scores-numeric` view instead.
+ * the unchanged `scores-numeric` view instead. `Ver` keeps that version's
+ * base dimension names in the returned type.
  */
-function scoresListableCountViewBase(
-  version: "v1" | "v2",
-): ViewDeclarationType {
-  const baseDimensions =
-    version === "v1" ? scoreBaseDimensions : scoresV2BaseDimensions;
+function scoresListableCountViewBase<Ver extends ViewVersion>(version: Ver) {
+  const baseDimensions = scoreBaseDimensionsByVersion[version];
   return {
     name: "scores_listable_count",
     description:
@@ -1250,15 +1287,13 @@ function scoresListableCountViewBase(
         type: "stringOptions" as const,
       },
     ],
-    timeDimension: "timestamp",
+    timeDimension: "timestamp" as const,
     baseCte: `scores scores_listable_count FINAL`,
-  };
+  } satisfies ViewDeclarationType;
 }
 
-export const scoresListableCountView: ViewDeclarationType =
-  scoresListableCountViewBase("v1");
-export const scoresListableCountViewV2: ViewDeclarationType =
-  scoresListableCountViewBase("v2");
+export const scoresListableCountView = scoresListableCountViewBase("v1");
+export const scoresListableCountViewV2 = scoresListableCountViewBase("v2");
 
 /**
  * Billable units from the append-only `billable_events` ledger, bucketed by
@@ -1272,8 +1307,9 @@ export const scoresListableCountViewV2: ViewDeclarationType =
  * with the read path. The query AST builds its SQL from
  * `server/billableUnitsRegistry.ts`; the `sql` strings here only describe it.
  */
-export const billableUnitsView: ViewDeclarationType = {
+export const billableUnitsView = {
   name: "billable_units",
+  hasMetadata: false,
   description:
     "Billable units (traces, observations, scores and topic facet summaries) by ingestion time, from the append-only billing ledger. Deleting data does not lower them.",
   dimensions: {
@@ -1315,9 +1351,9 @@ export const billableUnitsView: ViewDeclarationType = {
   },
   tableRelations: {},
   segments: [],
-  timeDimension: "ingested_at",
+  timeDimension: "ingested_at" as const,
   baseCte: "billable_events billable_units",
-};
+} satisfies ViewDeclarationType;
 
 /**
  * The columns a billable-units query can filter by: its dimensions and its
@@ -1331,7 +1367,7 @@ export const BILLABLE_UNITS_FILTER_COLUMNS = [
 ] as const;
 
 // Events-Observations View - queries from events table instead of observations table
-export const eventsObservationsView: ViewDeclarationType = {
+export const eventsObservationsView = {
   name: "events_observations",
   description:
     "Observations represent individual requests or operations within a trace, such as Spans, Generations, Events, and agent-specific types like Agents and Tools.",
@@ -1439,11 +1475,34 @@ export const eventsObservationsView: ViewDeclarationType = {
       highCardinality: true,
       uiHidden: true,
     },
+    aiGatewayGroupId: {
+      // Group membership is stamped on gateway spans as
+      // `langfuse.gateway.groups.<groupId> = "<name>"`.
+      sql: `arrayMap(name -> substring(name, ${AI_GATEWAY_GROUP_METADATA_PREFIX.length + 1}), arrayFilter(name -> (events_observations.service_name = '${AI_GATEWAY_SERVICE_NAME}') AND startsWith(name, '${AI_GATEWAY_GROUP_METADATA_PREFIX}'), events_observations.metadata_names))`,
+      alias: "aiGatewayGroupId",
+      type: "arrayString",
+      explodeArray: true,
+      description:
+        "Identifiers of the organization groups the AI Gateway key owner belonged to at request time.",
+      highCardinality: true,
+      uiHidden: true,
+    },
+    aiGatewayMcpServerName: {
+      // Stamped by the gateway on every recorded MCP execution span.
+      sql: `if(events_observations.service_name = '${AI_GATEWAY_SERVICE_NAME}', nullIf(events_observations.metadata_values[indexOf(events_observations.metadata_names, '${AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY}')], ''), NULL)`,
+      alias: "aiGatewayMcpServerName",
+      type: "string",
+      description:
+        "Name of the AI Gateway MCP server that handled the observation. Empty for non-MCP traffic.",
+      highCardinality: true,
+      uiHidden: true,
+    },
     tags: {
       sql: "events_observations.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the observation's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     release: {
       sql: "nullIf(events_observations.release, '')",
@@ -1665,7 +1724,7 @@ export const eventsObservationsView: ViewDeclarationType = {
       defaultAggregation: "avg",
     },
     inputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputTokens",
       type: "integer",
@@ -1674,7 +1733,7 @@ export const eventsObservationsView: ViewDeclarationType = {
       defaultAggregation: "sum",
     },
     outputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputTokens",
       type: "integer",
@@ -1691,8 +1750,18 @@ export const eventsObservationsView: ViewDeclarationType = {
       unit: "tokens",
       defaultAggregation: "sum",
     },
+    inputTokensPerSecond: {
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(events_observations.start_time), @@AGG1@@(events_observations.end_time)), 0), 0) / 1000)`,
+      aggs: { agg1: "any" },
+      alias: "inputTokensPerSecond",
+      type: "decimal",
+      description:
+        "Input tokens per second between observation start time and end time.",
+      unit: "tokens/s",
+      defaultAggregation: "avg",
+    },
     outputTokensPerSecond: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details)))) / nullIf(date_diff('second', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0)",
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0), 0) / 1000)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -1702,17 +1771,17 @@ export const eventsObservationsView: ViewDeclarationType = {
       defaultAggregation: "avg",
     },
     tokensPerSecond: {
-      sql: "@@AGG1@@(usage_details)['total'] / nullIf(date_diff('second', @@AGG2@@(events_observations.start_time), @@AGG2@@(events_observations.end_time)), 0)",
+      sql: "@@AGG1@@(usage_details)['total'] / (nullIf(greatest(date_diff('millisecond', @@AGG2@@(events_observations.start_time), @@AGG2@@(events_observations.end_time)), 0), 0) / 1000)",
       aggs: { agg1: "sumMap", agg2: "any" },
       alias: "tokensPerSecond",
       type: "decimal",
       description:
-        "Average number of tokens consumed per second by the observation.",
+        "Total tokens (input + output) per second between observation start time and end time.",
       unit: "tokens/s",
       defaultAggregation: "avg",
     },
     inputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputCost",
       type: "decimal",
@@ -1721,7 +1790,7 @@ export const eventsObservationsView: ViewDeclarationType = {
       defaultAggregation: "sum",
     },
     outputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputCost",
       type: "decimal",
@@ -1817,9 +1886,9 @@ export const eventsObservationsView: ViewDeclarationType = {
     },
   },
   segments: [],
-  timeDimension: "start_time",
+  timeDimension: "start_time" as const,
   baseCte: "events_core events_observations", // No FINAL modifier needed for events_core table
-};
+} satisfies ViewDeclarationType;
 
 // Define versioned structure type
 // Both v1 and v2 have all views (traces, observations, and score views)
@@ -1830,8 +1899,8 @@ type VersionedViewDeclarations = {
   };
 };
 
-// Versioned view declarations
-export const viewDeclarations: VersionedViewDeclarations = {
+// Versioned view declarations, with their literal field names
+const declaredViews = {
   v1: {
     traces: traceView,
     observations: observationsView, // Old: observations table
@@ -1848,12 +1917,30 @@ export const viewDeclarations: VersionedViewDeclarations = {
     "scores-categorical": scoresCategoricalViewV2,
     "billable-units": billableUnitsView,
   },
-} as const;
+} as const satisfies VersionedViewDeclarations;
 
-// Helper function for view resolution
-const internalViewDeclarations: Record<ViewVersion, ViewDeclarationType> = {
+/**
+ * The view declarations by version, for readers that look a view or field up
+ * by a run-time name. `TypedViewDeclarations` keeps their literal names.
+ */
+export const viewDeclarations: VersionedViewDeclarations = declaredViews;
+
+// The internal view's declaration by version
+const internalViewDeclarations = {
   v1: scoresListableCountView,
   v2: scoresListableCountViewV2,
+} satisfies Record<ViewVersion, ViewDeclarationType>;
+
+/**
+ * Every view a dashboard query can name, the internal
+ * `SCORES_LISTABLE_COUNT_VIEW` included, by version and view name, with the
+ * literal dimension and measure names of its declaration. `TypedQuery`
+ * and its field-name types derive from it.
+ */
+export type TypedViewDeclarations = {
+  [Ver in ViewVersion]: (typeof declaredViews)[Ver] & {
+    [SCORES_LISTABLE_COUNT_VIEW]: (typeof internalViewDeclarations)[Ver];
+  };
 };
 
 export function getViewDeclaration(
@@ -1880,6 +1967,10 @@ export function getViewDeclaration(
 
   return versionViews[viewName as keyof typeof versionViews];
 }
+
+/** viewHasMetadata reports whether the view has a keyed `metadata` map to filter on. */
+export const viewHasMetadata = (view: ViewDeclarationType): boolean =>
+  view.hasMetadata !== false;
 
 /** isNumericMetadataFilter reports whether the filter compares metadata values as numbers. */
 export const isNumericMetadataFilter = (filter: {

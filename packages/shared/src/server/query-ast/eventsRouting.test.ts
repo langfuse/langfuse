@@ -27,6 +27,7 @@ import { QueryCompileError } from "./errors";
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import {
   firstMetadataValue,
+  groupingSets,
   ifElse,
   limitBy,
   literal,
@@ -39,11 +40,13 @@ import {
   startsWith,
   toFloat64OrNull,
   typedValue,
-  useFinal,
+  dedup,
+  withoutDedup,
 } from "./extensions";
 import { finalTable } from "./nodes";
 import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
 import type { ClickHouseDatabase } from "./schema";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 // Raw compiler output, so these run without a `clickhouse` binary. The routing
 // pass runs alone, so no other pass can hide a gap in it; `compile` runs every
@@ -107,6 +110,21 @@ describe("logical events routing", () => {
     expect(
       routedTables(
         routeAlone(db.selectFrom("events as e").select(`e.${column}`)),
+      ),
+    ).toEqual(["events_full"]);
+  });
+
+  it("routes a grouping set key on a truncated column to events_full", () => {
+    expect(
+      routedTables(
+        routeAlone(
+          db
+            .selectFrom("events as e")
+            .select("e.name")
+            .groupBy((eb) => [
+              groupingSets([[eb.ref("e.name"), eb.ref("e.input")]]),
+            ]),
+        ),
       ),
     ).toEqual(["events_full"]);
   });
@@ -238,7 +256,7 @@ describe("logical events routing", () => {
   });
 
   it("rejects FINAL around the logical relation", () => {
-    // useFinal() refuses `events` (dedup: none), so FINAL is wrapped by hand;
+    // dedup(…, "final") refuses `events` (dedup: none), so FINAL is wrapped by hand;
     // routing would otherwise swap the table and drop the FINAL silently.
     const wrapFinal: KyselyPlugin = {
       transformQuery(args) {
@@ -266,6 +284,7 @@ describe("logical events routing", () => {
       () =>
         untypedDb
           .selectFrom("scores as s")
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
           .innerJoin("events_full as f", "f.span_id", "s.id")
           .select("s.id"),
     ],
@@ -279,6 +298,7 @@ describe("logical events routing", () => {
       () =>
         db
           .selectFrom("scores as s")
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
           .select(sql.ref<string>("events_core.input").as("x")),
     ],
     [
@@ -427,16 +447,15 @@ describe("logical events routing", () => {
   it("rejects an unqualified truncated column in a subquery under a select that reads events", () => {
     expect(() =>
       routeAlone(
-        db
-          .selectFrom("events as e")
-          .select((eb) => [
-            "e.span_id",
-            eb
-              .selectFrom("scores as s")
-              .select(sql.ref<string>("input").as("i"))
-              .limit(1)
-              .as("x"),
-          ]),
+        db.selectFrom("events as e").select((eb) => [
+          "e.span_id",
+          eb
+            .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+            .select(sql.ref<string>("input").as("i"))
+            .limit(1)
+            .as("x"),
+        ]),
       ),
     ).toThrow(QueryCompileError);
   });
@@ -463,7 +482,7 @@ describe("logical events routing", () => {
             "s.span_id",
             eb
               .selectFrom("scores as s")
-              .$call(useFinal(["scores"]))
+              .$call(dedup(["scores"], "final"))
               .select(sql.ref<string>("s.input").as("i"))
               .limit(1)
               .as("x"),
@@ -505,6 +524,7 @@ describe("logical events routing", () => {
         routeAlone(
           db
             .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
             .innerJoin("events as e", (join) =>
               join.onRef("e.trace_id", "=", "s.trace_id"),
             )
@@ -1332,6 +1352,7 @@ describe("routing pass alone", () => {
       (readsInput: boolean) =>
         db
           .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .innerJoin("events as e", "e.trace_id", "t.id")
           .select("t.id")
           .$if(readsInput, (qb) => qb.where("e.input", "=", "x")),
@@ -1346,13 +1367,17 @@ describe("routing pass alone", () => {
       (readsInput: boolean) =>
         db
           .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select("t.id")
           .where("t.id", "in", eventsRead(readsInput)),
     ],
     [
       "a scalar subquery",
       (readsInput: boolean) =>
-        db.selectFrom("traces as t").select(eventsRead(readsInput).as("s")),
+        db
+          .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+          .select(eventsRead(readsInput).as("s")),
     ],
     [
       "a CTE body",

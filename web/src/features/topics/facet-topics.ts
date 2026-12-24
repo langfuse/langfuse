@@ -4,6 +4,7 @@ import {
   MAX_URL_FILTER_QUERY_LENGTH,
 } from "@langfuse/shared";
 import { TOPICS_MAX_TIME_RANGE_MS } from "@langfuse/shared/topics";
+import { APP_ROOT_OBSERVATION_FILTER } from "@/src/features/events/lib/appRootDefaultFilterPolicy";
 import { type RouterInputs, type RouterOutputs } from "@/src/utils/api";
 import { rangeToString } from "@/src/utils/date-range-utils";
 
@@ -23,6 +24,14 @@ export type TopicTracesResult = {
   hasMore: boolean;
   loadMore: () => void;
 };
+/** The page's trace peek, for a view that shows something of its own in it. */
+export type TopicPeekHost = {
+  /** The slot above the peeked trace; null while the peek is closed. */
+  bannerSlot: HTMLElement | null;
+  /** Takes the element whose width the peek opens at; without one it keeps its default. */
+  widthTargetRef: (element: HTMLElement | null) => void;
+};
+
 /** Injected so views stay presentational; `useFacetTopicTraces` is the app implementation. */
 export type UseTopicTraces = (
   query: TopicTraceQuery | null,
@@ -67,13 +76,15 @@ export function orderedFacetTopics<T extends { id: string }>(facet: {
 export type TopicTracingTarget = { facet: Facet; filters: FilterState };
 
 /**
- * Tracing link for the listed traces: their topic filters over the map's window.
- * Null when there is no filter for them, on the legacy read path, or when the URL would be too long.
+ * Tracing link for the listed traces: their topic filters over the map's window,
+ * scoped to root observations when the project uses the app-root default and the URL length budget allows.
+ * Null when there is no filter for them, on the legacy read path, or when the topic filter URL would be too long.
  */
 export function topicTracesHref(
   projectId: string,
   isV4: boolean,
   target?: TopicTracingTarget,
+  defaultToRootObservations = false,
 ) {
   if (!target || !isV4) return null;
   // The tracing topic filter rejects windows longer than the Topics maximum.
@@ -82,8 +93,18 @@ export function topicTracesHref(
     target.facet.window.from.getTime(),
     to.getTime() - TOPICS_MAX_TIME_RANGE_MS + 1,
   );
-  const filter = encodeFiltersGeneric(target.filters);
-  if (filter.length > MAX_URL_FILTER_QUERY_LENGTH) return null;
+  const topicFilter = encodeFiltersGeneric(target.filters);
+  if (topicFilter.length > MAX_URL_FILTER_QUERY_LENGTH) return null;
+  let filter = topicFilter;
+  if (defaultToRootObservations) {
+    const withRootFilter = encodeFiltersGeneric([
+      ...target.filters,
+      APP_ROOT_OBSERVATION_FILTER,
+    ]);
+    if (withRootFilter.length <= MAX_URL_FILTER_QUERY_LENGTH) {
+      filter = withRootFilter;
+    }
+  }
   return tracingHref(projectId, filter, { from: new Date(from), to });
 }
 

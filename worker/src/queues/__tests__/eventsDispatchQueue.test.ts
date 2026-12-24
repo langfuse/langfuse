@@ -1,14 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { type Job } from "bullmq";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { SpanStatusCode, trace } from "@opentelemetry/api";
+import { tracing } from "@opentelemetry/sdk-node";
 import {
   getEventsDispatchEventStream,
   QueueJobs,
   recordIncrement,
   redis,
+  TRANSCRIPT_MAX_CHARACTERS,
   type QueueName,
   type TQueueJobTypes,
-  type TraceTranscriptStorage,
+  type TranscriptStorage,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
 import { env } from "../../env";
@@ -21,8 +24,8 @@ import {
 import { eventsDispatchQueueProcessor } from "../eventsDispatchQueue";
 
 const inputStorage = vi.hoisted(() => ({
-  put: vi.fn<TraceTranscriptStorage["put"]>(),
-  get: vi.fn<TraceTranscriptStorage["get"]>(),
+  put: vi.fn<TranscriptStorage["put"]>(),
+  get: vi.fn<TranscriptStorage["get"]>(),
 }));
 const topicsTraceAdd = vi.hoisted(() => vi.fn());
 const judgeAdd = vi.hoisted(() => vi.fn());
@@ -38,10 +41,9 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
     getEventsDispatchEventStream: vi.fn(),
     recordIncrement: vi.fn(),
     recordDistribution: vi.fn(),
-    createTraceTranscriptStorage: () => inputStorage,
+    createTranscriptStorage: () => inputStorage,
     TopicsTraceQueue: { getInstance: () => ({ add: topicsTraceAdd }) },
     LLMAsJudgeExecutionQueue: { getInstance: () => ({ add: judgeAdd }) },
-    isTraceEvalsProjectEnabled: () => true,
   };
 });
 
@@ -75,6 +77,13 @@ vi.mock("@langfuse/shared/src/db", async (importOriginal) => ({
     },
   },
 }));
+
+const finishedSpans = new tracing.InMemorySpanExporter();
+trace.setGlobalTracerProvider(
+  new tracing.BasicTracerProvider({
+    spanProcessors: [new tracing.SimpleSpanProcessor(finishedSpans)],
+  }),
+);
 
 const originals = {
   region: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
@@ -173,6 +182,7 @@ describe("events dispatch consumer", () => {
     env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "STAGING";
     env.LANGFUSE_EVENTS_DISPATCH_ENABLED = "true";
     vi.clearAllMocks();
+    finishedSpans.reset();
     inputStorage.put.mockResolvedValue({
       outcome: "stored",
       jsonLength: 10,
@@ -184,13 +194,15 @@ describe("events dispatch consumer", () => {
     env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originals.region;
     env.LANGFUSE_EVENTS_DISPATCH_ENABLED = originals.eventsDispatch;
     redis?.disconnect();
+    trace.disable();
   });
 
   it("enqueues stored traces with their recorded rules and returns a failed upload to Redis with backoff", async () => {
     const revisions = await recordAndAcknowledge(["stored", "failed"]);
     streamRows(["failed", "stored"]);
-    inputStorage.put.mockImplementation(async ({ traceId }) => {
-      if (traceId === "failed") throw new Error("SlowDown");
+    inputStorage.put.mockImplementation(async (reference) => {
+      if ("traceId" in reference && reference.traceId === "failed")
+        throw new Error("SlowDown");
       return { outcome: "stored", jsonLength: 10, key: "stored.json" };
     });
     const startedAt = Date.now();
@@ -310,6 +322,28 @@ describe("events dispatch consumer", () => {
     expect(restored.revision).not.toBe(revisions.get("early"));
   });
 
+  it("skips a trace whose transcript is too large without marking its span as an error", async () => {
+    streamRows(["large"]);
+    inputStorage.put.mockResolvedValue({
+      outcome: "too_large",
+      jsonLength: TRANSCRIPT_MAX_CHARACTERS + 1,
+    });
+
+    const result = await eventsDispatchQueueProcessor(
+      job([{ traceId: "large", revision: "r1" }]),
+    );
+
+    expect(result).toEqual({ too_large: 1 });
+    expect(topicsTraceAdd).not.toHaveBeenCalled();
+    const span = finishedSpans
+      .getFinishedSpans()
+      .find(({ name }) => name === "events-dispatch-trace");
+    expect(span?.attributes["langfuse.events_dispatch.outcome"]).toBe(
+      "too_large",
+    );
+    expect(span?.status.code).not.toBe(SpanStatusCode.ERROR);
+  });
+
   it("skips traces whose recorded rules route to no consumer, still enqueueing Topics where rules apply", async () => {
     streamRows(["topics"]);
 
@@ -338,9 +372,9 @@ describe("events dispatch consumer", () => {
     );
 
     expect(result).toEqual({ enqueued: 2, skipped: 1 });
-    expect(inputStorage.put.mock.calls.map(([{ traceId }]) => traceId)).toEqual(
-      ["full", "empty"],
-    );
+    expect(
+      inputStorage.put.mock.calls.map(([reference]) => reference),
+    ).toMatchObject([{ traceId: "full" }, { traceId: "empty" }]);
     expect(inputStorage.put.mock.calls[1][1].transcript).toBeNull();
     expect(
       topicsTraceAdd.mock.calls.map(([, { payload }]) => payload.traceId),

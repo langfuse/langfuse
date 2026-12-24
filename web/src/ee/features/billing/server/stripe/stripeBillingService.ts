@@ -6,7 +6,7 @@ import { SpanKind } from "@opentelemetry/api";
 
 import { env } from "@/src/env.mjs";
 
-import { parseDbOrg } from "@langfuse/shared";
+import { parseDbOrg, type ParsedOrganization } from "@langfuse/shared";
 import {
   logger,
   getBillingCycleStart,
@@ -23,6 +23,10 @@ import {
 } from "@/src/ee/features/billing/utils/stripeExpand";
 import { stripeClient as defaultStripeClient } from "@/src/ee/features/billing/utils/stripe";
 import { StripeCatalogue } from "@/src/ee/features/billing/utils/stripeCatalogue";
+import {
+  type CancellationFeedback,
+  toStripeCancellationDetails,
+} from "@/src/ee/features/billing/utils/cancellationReasons";
 import { createStripeClientReference } from "@/src/ee/features/billing/utils/stripeClientReference";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 
@@ -108,6 +112,18 @@ export class BillingService {
       });
     }
     return { org, parsedOrg: parseDbOrg(org) };
+  }
+
+  // A scheduled move to ClickHouse billing has set the subscription to end at
+  // the migration's start, where CHB's plan takes over. Changing it here would
+  // leave the org billed twice, or cancelled here and still billed by CHB.
+  private refuseDuringBillingMigration(parsedOrg: ParsedOrganization) {
+    if (parsedOrg.cloudConfig?.migration?.status !== "scheduled") return;
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message:
+        "Billing for this organization is being migrated. Contact support to change the subscription or delete the organization.",
+    });
   }
 
   private async retrieveSubscriptionWithScheduleAndDiscounts(
@@ -644,6 +660,7 @@ export class BillingService {
               "Cannot initialize stripe checkout for orgs that have a manual plan override",
           });
         }
+        this.refuseDuringBillingMigration(parsedOrg);
 
         if (!StripeCatalogue.isValidCheckoutProduct(stripeProductId)) {
           throw new TRPCError({
@@ -802,6 +819,7 @@ export class BillingService {
             message:
               "Cannot change plan for orgs that have a manually set plan",
           });
+        this.refuseDuringBillingMigration(parsedOrg);
 
         const stripeSubscriptionId =
           parsedOrg.cloudConfig?.stripe?.activeSubscriptionId;
@@ -1177,7 +1195,7 @@ export class BillingService {
    *
    * @param orgId Organization id
    */
-  async cancel(orgId: string, opId?: string) {
+  async cancel(orgId: string, opId?: string, feedback?: CancellationFeedback) {
     return await instrumentAsync(
       { name: "stripe.subscription.cancel", spanKind: SpanKind.CLIENT },
       async (span) => {
@@ -1192,6 +1210,7 @@ export class BillingService {
             code: "PRECONDITION_FAILED",
             message: "No active subscription to cancel",
           });
+        this.refuseDuringBillingMigration(parsedOrg);
 
         // Set span attributes for context
         span.setAttributes({
@@ -1220,6 +1239,7 @@ export class BillingService {
           idempotencyKey: cancelKey,
           opId,
           userId: this.ctx.session.user.id,
+          cancellationReason: feedback?.reason,
         });
 
         try {
@@ -1228,6 +1248,11 @@ export class BillingService {
             {
               cancel_at_period_end: true,
               proration_behavior: "none",
+              ...(feedback
+                ? {
+                    cancellation_details: toStripeCancellationDetails(feedback),
+                  }
+                : {}),
             },
             { idempotencyKey: cancelKey },
           );
@@ -1290,6 +1315,7 @@ export class BillingService {
             code: "PRECONDITION_FAILED",
             message: "No active subscription to reactivate",
           });
+        this.refuseDuringBillingMigration(parsedOrg);
 
         span.setAttributes({
           "stripe.subscription_id": subscriptionId,
@@ -1387,6 +1413,9 @@ export class BillingService {
         const client = this.stripe;
 
         const { parsedOrg } = await this.getParsedOrg(orgId);
+        // Deleting the org would leave CHB billing the customer from the
+        // migration's start.
+        this.refuseDuringBillingMigration(parsedOrg);
 
         const subscriptionId =
           parsedOrg.cloudConfig?.stripe?.activeSubscriptionId;

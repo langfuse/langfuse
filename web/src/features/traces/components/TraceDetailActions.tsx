@@ -5,6 +5,10 @@ import { useShareMenuItems } from "@/src/components/useShareMenuItems";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { ConnectedDetailHeaderActionsMenuController } from "@/src/features/traces/components/ConnectedDetailHeaderActionsMenuController";
 import { DeleteTraceDialogController } from "@/src/features/traces/components/DeleteTraceDialogController";
+import {
+  type OpenPublicShareDialog,
+  PublicShareDialogController,
+} from "@/src/features/sharing/components/PublicShareDialogController";
 import { TopicsTranscriptDialogController } from "@/src/features/traces/components/TopicsTranscriptDialogController";
 import { TraceTranscriptDialogController } from "@/src/features/traces/components/TraceTranscriptDialogController";
 import { useDownloadTraceAsJson } from "@/src/features/traces/hooks/useDownloadTraceAsJson";
@@ -41,12 +45,11 @@ export function TraceDetailActions({
   const projectId = trace?.projectId ?? "";
   const { isV4 } = useReadPath();
   const isProjectMember = useIsAuthenticatedAndProjectMember(projectId);
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const { isSessionScope } = resolveTraceScope({
-    unifiedTraceSessionViewEnabled,
+    sessionTimelineEnabled,
     isV4,
     isProjectMember,
     sessionId: trace?.sessionId,
@@ -89,21 +92,34 @@ export function TraceDetailActions({
           timestamp={trace.timestamp}
         >
           {({ openDialog: openTopicsTranscriptDialog }) => (
-            <LoadedTraceDetailActions
-              trace={trace}
-              isSessionScope={isSessionScope}
-              {...props}
-              onShowTranscript={openTranscriptDialog}
-              onShowTopicsTranscript={openTopicsTranscriptDialog}
-            >
-              {children}
-            </LoadedTraceDetailActions>
+            <PublicShareDialogController kind="trace">
+              {({ openShareDialog }) => (
+                <PublicShareDialogController kind="session">
+                  {({ openShareDialog: openSessionShareDialog }) => (
+                    <LoadedTraceDetailActions
+                      trace={trace}
+                      isSessionScope={isSessionScope}
+                      {...props}
+                      onShowTranscript={openTranscriptDialog}
+                      onShowTopicsTranscript={openTopicsTranscriptDialog}
+                      openShareDialog={openShareDialog}
+                      openSessionShareDialog={openSessionShareDialog}
+                    >
+                      {children}
+                    </LoadedTraceDetailActions>
+                  )}
+                </PublicShareDialogController>
+              )}
+            </PublicShareDialogController>
           )}
         </TopicsTranscriptDialogController>
       )}
     </TraceTranscriptDialogController>
   );
 }
+
+const LARGE_TRACE_DOWNLOAD_DESCRIPTION =
+  "Large trace: inputs, outputs and metadata aren't included";
 
 function LoadedTraceDetailActions({
   trace,
@@ -116,18 +132,23 @@ function LoadedTraceDetailActions({
   isPlaceholderData,
   onShowTranscript,
   onShowTopicsTranscript,
+  openShareDialog,
+  openSessionShareDialog,
   children,
 }: Omit<TraceDetailActionsProps, "trace"> & {
   trace: TraceDetailData;
   isSessionScope: boolean;
   onShowTranscript?: () => void;
   onShowTopicsTranscript?: () => void;
+  openShareDialog: OpenPublicShareDialog;
+  openSessionShareDialog: OpenPublicShareDialog;
 }) {
   const sessionActions = useSessionScopeActions({
     projectId: trace.projectId,
     sessionId: trace.sessionId ?? "",
     isPlaceholderData,
     enabled: isSessionScope,
+    openShareDialog: openSessionShareDialog,
   });
   const shareItems = useShareMenuItems({
     kind: "trace",
@@ -136,12 +157,14 @@ function LoadedTraceDetailActions({
     isPublic: trace.public,
     shareUrl,
     timestamp,
+    openShareDialog,
   });
-  const [handleDownload, isDownloading] = useDownloadTraceAsJson({
-    trace,
-    observations: trace.observations,
-    traceContext,
-  });
+  const { handleDownload, isDownloading, omitsLargeFields } =
+    useDownloadTraceAsJson({
+      trace,
+      observations: trace.observations,
+      traceContext,
+    });
   return (
     <DeleteTraceDialogController
       projectId={trace.projectId}
@@ -204,10 +227,13 @@ function LoadedTraceDetailActions({
                       id: "download-json",
                       type: "button",
                       label: "Download JSON",
+                      description: omitsLargeFields
+                        ? LARGE_TRACE_DOWNLOAD_DESCRIPTION
+                        : undefined,
                       icon: Download,
                       isLoading: isDownloading,
                       iconOnly: true,
-                      disabled: isDownloading || isPlaceholderData,
+                      disabled: Boolean(isDownloading || isPlaceholderData),
                       onClick: () => {
                         handleDownload();
                       },

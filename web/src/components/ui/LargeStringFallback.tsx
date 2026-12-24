@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Download } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { LARGE_STRING_PREVIEW_CHARS } from "@/src/components/ui/constants";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { decodeUnicodeInJson } from "@/src/utils/decodeUnicodeInJson";
@@ -63,8 +63,12 @@ export function LargeStringFallback({
             <span className="text-foreground font-bold">{title}</span>
           ) : null}
           <span>
-            Large string — {compactNumberFormatter(value.length, 1)} characters,
-            truncated to keep the tab responsive
+            Large string —{" "}
+            {formatNumber(value.length, {
+              notation: "compact",
+              maximumFractionDigits: 1,
+            })}{" "}
+            characters, truncated to keep the tab responsive
           </span>
         </div>
         <pre className="bg-muted/50 max-h-40 overflow-hidden rounded-md border p-2 font-mono text-xs break-all whitespace-pre-wrap">

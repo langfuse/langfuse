@@ -8,10 +8,8 @@ import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import type { getSetupStepStatus } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/GatewaySetupGuide/fns/getSetupStepStatus";
 import type { GatewaySetupBudgets } from "@/src/features/ai-gateway/components/GatewaySetupPage/types/gatewaySetup";
 import { GatewaySpendBudgetField } from "@/src/features/ai-gateway/components/GatewaySpendBudgetField/GatewaySpendBudgetField";
-import {
-  toGatewaySpendBudgetFormValue,
-  toGatewaySpendLimit,
-} from "@/src/features/ai-gateway/fns/gatewaySpendBudgetFormValue";
+import { toGatewaySpendBudgetFormValue } from "@/src/features/ai-gateway/fns/toGatewaySpendBudgetFormValue";
+import { toGatewaySpendLimit } from "@/src/features/ai-gateway/fns/toGatewaySpendLimit";
 import {
   optionalGatewaySpendBudgetFormSchema,
   type GatewaySpendBudgetFormValue,
@@ -43,6 +41,7 @@ export function BudgetStep({ status, ...bodyProps }: BudgetStepProps) {
       title="Set spend budgets"
       status={status}
       isCollapsible={false}
+      size="md"
       description="Cap what the whole organization and each member can spend through the gateway. Requests are blocked once a budget is reached."
     >
       {status === "current" ? <BudgetStepBody {...bodyProps} /> : null}

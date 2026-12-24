@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { api } from "@/src/utils/api";
+import { useLatched } from "@/src/hooks/useLatched";
 import {
   adaptEventsToTraceFormat,
   type EventsTraceObservation,
@@ -42,5 +43,22 @@ export function useSessionTraceData({
     };
   }, [query.data]);
 
-  return { ...query, data };
+  const sessionKey = sessionId !== null ? `${projectId}:${sessionId}` : null;
+  const rawIsNotFound =
+    enabled && sessionKey !== null && query.error?.data?.code === "NOT_FOUND";
+  const isFetching = Boolean(query.isFetching);
+  const notFoundSessionKey = useLatched(
+    rawIsNotFound ? sessionKey : null,
+    isFetching,
+  );
+  const isNotFound =
+    rawIsNotFound ||
+    (isFetching && sessionKey !== null && notFoundSessionKey === sessionKey);
+
+  const isUnauthorized =
+    enabled &&
+    sessionKey !== null &&
+    query.error?.data?.code === "UNAUTHORIZED";
+
+  return { ...query, data, isNotFound, isUnauthorized };
 }

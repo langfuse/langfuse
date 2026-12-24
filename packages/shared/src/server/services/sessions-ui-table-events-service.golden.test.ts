@@ -1,12 +1,13 @@
 // Golden SQL for the events-backed sessions table aggregates.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
+
+import { type FilterState } from "../../types";
 
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
 } from "../repositories/__tests__/goldenHarness";
 
 vi.mock("../repositories/clickhouse", async (importOriginal) => {
@@ -20,21 +21,13 @@ vi.mock("../repositories/clickhouse", async (importOriginal) => {
 // Enter through the server barrel: importing the service directly hits the
 // db -> server-barrel -> events import cycle before events.ts initializes.
 import {
-  ALL_SESSION_EVENTS_FIELDS,
   getSessionTracesFromEvents,
   getSessionsTableCountFromEvents,
   getSessionsTableFromEvents,
 } from "../index";
+import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/index";
 
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-describeWithClickhouse("golden: sessions simple aggregates family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: sessions simple aggregates family", () => {
   it("getSessionTracesFromEvents", async () => {
     await getSessionTracesFromEvents({
       projectId: "golden-project",
@@ -43,13 +36,76 @@ describeWithClickhouse("golden: sessions simple aggregates family", () => {
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
-});
 
-describeWithClickhouse("golden: sessions table aggregation family", () => {
-  beforeEach(() => {
-    resetCaptures();
+  it.each([
+    {
+      name: "filter=traceName",
+      filter: [
+        {
+          type: "string",
+          column: "traceName",
+          operator: "=",
+          value: "golden-trace",
+        },
+      ],
+    },
+    {
+      name: "filter=observation",
+      filter: [
+        { type: "string", column: "name", operator: "=", value: "golden-obs" },
+        { type: "string", column: "level", operator: "=", value: "ERROR" },
+      ],
+    },
+  ] satisfies { name: string; filter: FilterState }[])(
+    "getSessionTracesFromEvents $name",
+    async ({ filter }) => {
+      await getSessionTracesFromEvents({
+        projectId: "golden-project",
+        sessionId: "golden-session",
+        filter,
+      });
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    },
+  );
+
+  it("getSessionTracesFromEvents limit=5", async () => {
+    await getSessionTracesFromEvents({
+      projectId: "golden-project",
+      sessionId: "golden-session",
+      filter: [],
+      limit: 5,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  it("getSessionTracesFromEvents traceIds=[a,b]", async () => {
+    await getSessionTracesFromEvents({
+      projectId: "golden-project",
+      sessionId: "golden-session",
+      filter: [],
+      traceIds: ["golden-trace-a", "golden-trace-b"],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // Splices a second compile of the trace query, prefix `sti_`, into the
+  // legacy observation query alongside the traceIds and limit params.
+  it("getSessionTracesFromEvents filter=observation traceIds=[a,b] limit=5", async () => {
+    await getSessionTracesFromEvents({
+      projectId: "golden-project",
+      sessionId: "golden-session",
+      filter: [
+        { type: "string", column: "name", operator: "=", value: "golden-obs" },
+        { type: "string", column: "level", operator: "=", value: "ERROR" },
+      ],
+      traceIds: ["golden-trace-a", "golden-trace-b"],
+      limit: 5,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+});
+
+describeGolden("golden: sessions table aggregation family", () => {
   it("getSessionsTableFromEvents filter=none", async () => {
     await getSessionsTableFromEvents({
       projectId: "golden-project",

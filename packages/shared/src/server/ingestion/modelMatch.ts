@@ -70,6 +70,21 @@ const modelMatchLocalCache = new LocalCache<ModelWithPrices>({
   ),
 });
 
+const orgModelPriceLocalCache = new LocalCache<{
+  match: OrganizationModelPriceMatch | null;
+}>({
+  namespace: "org_model_price",
+  enabled: env.LANGFUSE_LOCAL_CACHE_MODEL_MATCH_ENABLED === "true",
+  ttlMs: getPositiveNumberOrDefault(
+    env.LANGFUSE_LOCAL_CACHE_MODEL_MATCH_TTL_MS,
+    DEFAULT_LOCAL_CACHE_MODEL_MATCH_TTL_MS,
+  ),
+  max: getPositiveNumberOrDefault(
+    env.LANGFUSE_LOCAL_CACHE_MODEL_MATCH_MAX,
+    DEFAULT_LOCAL_CACHE_MODEL_MATCH_MAX,
+  ),
+});
+
 export async function findModel(p: ModelMatchProps): Promise<ModelWithPrices> {
   return instrumentAsync(
     {
@@ -214,6 +229,7 @@ function getPositiveNumberOrDefault(value: unknown, fallback: number): number {
 
 export const clearModelMatchLocalCache = (): void => {
   modelMatchLocalCache.clear();
+  orgModelPriceLocalCache.clear();
 };
 
 const getModelWithPricesFromRedis = async (
@@ -332,22 +348,46 @@ export async function findOrganizationModelPrices(p: {
   if (uniqueModels.length === 0) return {};
 
   const result = new Map<string, OrganizationModelPriceMatch>();
+  const localMisses: string[] = [];
+  for (const modelName of uniqueModels) {
+    const localHit = orgModelPriceLocalCache.get(
+      getOrgModelPriceLocalCacheKey(p.organizationId, modelName),
+    );
+    if (localHit !== undefined) {
+      if (localHit.match !== null) {
+        result.set(modelName, localHit.match);
+      }
+    } else {
+      localMisses.push(modelName);
+    }
+  }
+  if (localMisses.length === 0) return Object.fromEntries(result);
+
   // Resolved before Postgres so a fill that races a clear lands in the retired epoch.
   const epochs =
     env.LANGFUSE_CACHE_MODEL_MATCH_ENABLED === "true"
       ? await getModelMatchEpochs({ type: "org", id: p.organizationId })
       : null;
 
-  let missedModels = uniqueModels;
+  let missedModels = localMisses;
   if (epochs) {
     const cached = await getOrganizationModelPricesFromRedis({
       organizationId: p.organizationId,
-      models: uniqueModels,
+      models: localMisses,
       epochs,
     });
     if (cached) {
-      for (const [modelName, match] of cached.hits) {
-        result.set(modelName, match);
+      const redisMissSet = new Set(cached.misses);
+      for (const modelName of localMisses) {
+        if (redisMissSet.has(modelName)) continue;
+        const match = cached.hits.get(modelName) ?? null;
+        orgModelPriceLocalCache.set(
+          getOrgModelPriceLocalCacheKey(p.organizationId, modelName),
+          { match },
+        );
+        if (match !== null) {
+          result.set(modelName, match);
+        }
       }
       missedModels = cached.misses;
     }
@@ -437,6 +477,13 @@ export async function findOrganizationModelPrices(p: {
     result.set(row.requestedModel, match);
   }
 
+  for (const modelName of missedModels) {
+    orgModelPriceLocalCache.set(
+      getOrgModelPriceLocalCacheKey(p.organizationId, modelName),
+      { match: postgresHits.get(modelName) ?? null },
+    );
+  }
+
   if (epochs) {
     await setOrganizationModelPricesInRedis({
       organizationId: p.organizationId,
@@ -447,6 +494,13 @@ export async function findOrganizationModelPrices(p: {
   }
 
   return Object.fromEntries(result);
+}
+
+function getOrgModelPriceLocalCacheKey(
+  organizationId: string,
+  modelName: string,
+): string {
+  return `${organizationId}:${modelName}`;
 }
 
 async function matchVisibleModel(
@@ -803,6 +857,7 @@ export async function clearModelCacheForProject(
 export async function clearModelCacheForOrganization(
   orgId: string,
 ): Promise<void> {
+  orgModelPriceLocalCache.clear();
   if (env.LANGFUSE_CACHE_MODEL_MATCH_ENABLED === "false" || !redis) {
     return;
   }

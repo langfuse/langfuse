@@ -33,10 +33,9 @@ export const TablePeekViewTraceDetail = (
 
   const router = useRouter();
   const utils = api.useUtils();
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const { isV4 } = useReadPath();
   const { traceId, timestamp } = resolvePeekTraceParams({
     reader: "trace",
@@ -60,7 +59,7 @@ export const TablePeekViewTraceDetail = (
   const sessionId = trace.data?.sessionId;
   const { canSelectSession, isSessionScope, showScopeToggle } =
     resolveTraceScope({
-      unifiedTraceSessionViewEnabled,
+      sessionTimelineEnabled,
       isV4,
       isProjectMember,
       sessionId,
@@ -151,6 +150,7 @@ export const TablePeekViewTraceDetail = (
               layout={layout}
               truncatedAtObservations={trace.truncatedAtObservations}
               isPlaceholderData={trace.isPlaceholderData}
+              rootIOStatus={trace.rootIOStatus}
               header={{
                 variant: "peek",
                 headerProps: {

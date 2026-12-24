@@ -3,7 +3,7 @@ import { Trash2 } from "@langfuse/icons";
 
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { Button } from "@/src/components/ui/button";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Input } from "@/src/components/ui/input";
 import { FieldRow } from "@/src/features/evals/v2/components/Evaluators/FieldRow/FieldRow";
 import { SortableList } from "@/src/components/design-system/SortableList/SortableList";
@@ -46,11 +46,10 @@ export function ChoiceOptionsEditor({
           : undefined
       }
       info={
-        <InfoTooltip label="About options">
-          One label per option. A short description sharpens the boundary
-          between options; add an “other” option when the list may not cover
-          every input.
-        </InfoTooltip>
+        <InfoHint
+          label="About options"
+          content="One label per option. A short description sharpens the boundary between options; add an “other” option when the list may not cover every input."
+        />
       }
     >
       <div className="flex flex-col gap-2">
@@ -70,7 +69,7 @@ export function ChoiceOptionsEditor({
                   }
                   placeholder="label"
                   aria-label={`Option ${index + 1} label`}
-                  className="h-8 min-w-32 border-transparent bg-transparent px-1 font-mono text-ellipsis shadow-none placeholder:text-ellipsis @max-sm/fields:min-w-20"
+                  className="h-7 min-w-32 border-transparent bg-transparent px-1 font-mono text-ellipsis shadow-none placeholder:text-ellipsis @max-sm/fields:min-w-20"
                 />
                 <Input
                   value={option.description}
@@ -79,7 +78,7 @@ export function ChoiceOptionsEditor({
                   }
                   placeholder="What this option covers (optional)"
                   aria-label={`Option ${index + 1} description`}
-                  className="text-muted-foreground h-8 border-transparent bg-transparent px-1 text-ellipsis shadow-none placeholder:text-ellipsis"
+                  className="text-muted-foreground h-7 border-transparent bg-transparent px-1 text-ellipsis shadow-none placeholder:text-ellipsis"
                 />
                 <Button
                   type="button"

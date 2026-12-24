@@ -45,6 +45,9 @@ import {
   deleteDatasetItemForApi,
 } from "@/src/features/datasets/server/publicDatasetService";
 
+// The worker's audit log relay copies the rows these tests stage into
+// `audit_logs` too, under the same ids. The ReplacingMergeTree collapses
+// those copies only when it merges parts, so queries read with FINAL.
 const queryAuditLogs = async (
   query: string,
   query_params: Record<string, string>,
@@ -179,7 +182,7 @@ describe("audit log staging", () => {
     });
 
     const stored = await queryAuditLogs(
-      "SELECT * EXCEPT inserted_at FROM audit_logs WHERE org_id = {orgId: String}",
+      "SELECT * EXCEPT inserted_at FROM audit_logs FINAL WHERE org_id = {orgId: String}",
       { orgId },
     );
     const byId = (a: Record<string, unknown>, b: Record<string, unknown>) =>
@@ -189,7 +192,7 @@ describe("audit log staging", () => {
     );
 
     const accessedTrace = await queryAuditLogs(
-      "SELECT id FROM audit_logs WHERE org_id = {orgId: String} AND has(resource_refs, {ref: String})",
+      "SELECT id FROM audit_logs FINAL WHERE org_id = {orgId: String} AND has(resource_refs, {ref: String})",
       { orgId, ref: traceRef },
     );
     expect(accessedTrace).toEqual([{ id: ids[1] }]);
@@ -369,7 +372,7 @@ describe("audit log staging", () => {
         format: "JSONEachRow",
       });
       const found = await queryAuditLogs(
-        "SELECT id FROM audit_logs WHERE org_id = {orgId: String} AND project_id = {projectId: String} AND has(resource_refs, {ref: String})",
+        "SELECT id FROM audit_logs FINAL WHERE org_id = {orgId: String} AND project_id = {projectId: String} AND has(resource_refs, {ref: String})",
         {
           orgId,
           projectId,
@@ -472,6 +475,11 @@ describe("audit log staging", () => {
         action: "update",
         before: { version: 1 },
         after: { version: 2 },
+        request: {
+          ip: "203.0.113.7",
+          userAgent: "python-httpx/0.28.1",
+          requestId: "trace-1",
+        },
       });
 
       const { record, staged } = await findRecordAndStagedEvent(resourceId);
@@ -496,6 +504,30 @@ describe("audit log staging", () => {
         action: "update",
         before: record.before,
         after: record.after,
+        ip: "203.0.113.7",
+        user_agent: "python-httpx/0.28.1",
+        request_id: "trace-1",
+      });
+    });
+
+    it("keeps a false state in both audit sinks", async () => {
+      const { orgId, projectId } = await createOrgProjectAndApiKey();
+      const resourceId = randomUUID();
+
+      await auditLog({
+        session: { ...createSession(), orgId, projectId },
+        resourceType: "trace",
+        resourceId,
+        action: "bookmark",
+        before: true,
+        after: false,
+      });
+
+      const { record, staged } = await findRecordAndStagedEvent(resourceId);
+      expect(record).toMatchObject({ before: "true", after: "false" });
+      expect(convertAuditLogStagingRowToClickhouse(staged)).toMatchObject({
+        before: "true",
+        after: "false",
       });
     });
 
@@ -541,10 +573,92 @@ describe("audit log staging", () => {
       });
       expect(
         await queryAuditLogs(
-          "SELECT support_access FROM audit_logs WHERE org_id = {orgId: String}",
+          "SELECT support_access FROM audit_logs FINAL WHERE org_id = {orgId: String}",
           { orgId },
         ),
       ).toEqual([{ support_access: true }]);
+    });
+
+    it("records the user, roles and support access an authorization context names", async () => {
+      const { orgId, projectId } = await createOrgProjectAndApiKey();
+      const session = createSession({
+        user: {
+          id: "support-user-2",
+          name: "Grace Hopper",
+          email: "grace@example.com",
+        },
+        organizations: [
+          {
+            id: orgId,
+            role: "VIEWER",
+            supportAccess: true,
+            projects: [{ id: projectId, role: "MEMBER" }],
+          },
+        ],
+      });
+      const resourceId = randomUUID();
+
+      await auditLog({
+        ctx: session,
+        input: {
+          orgId,
+          projectId,
+          resourceType: "comment",
+          resourceId,
+          action: "create",
+          after: { content: "checked" },
+        },
+      });
+
+      const { record, staged } = await findRecordAndStagedEvent(resourceId);
+      expect(record).toMatchObject({
+        type: "USER",
+        userId: "support-user-2",
+        userOrgRole: "system/VIEWER",
+        userProjectRole: "system/MEMBER",
+      });
+      expect(convertAuditLogStagingRowToClickhouse(staged)).toMatchObject({
+        actor_type: "USER",
+        user_id: "support-user-2",
+        actor_name: "Grace Hopper",
+        actor_email: "grace@example.com",
+        user_org_role: "system/VIEWER",
+        user_project_role: "system/MEMBER",
+        support_access: true,
+      });
+    });
+
+    it("records no role for a policy set that grants none", async () => {
+      const { orgId, projectId } = await createOrgProjectAndApiKey();
+      const session = createSession({
+        user: { id: "masked-user" },
+        organizations: [
+          {
+            id: orgId,
+            role: "VIEWER",
+            projects: [{ id: projectId, role: "MEMBER" }],
+          },
+        ],
+      });
+      const resourceId = randomUUID();
+
+      await auditLog({
+        ctx: { ...session, policies: [[], ...session.policies, []] },
+        input: {
+          orgId,
+          projectId,
+          resourceType: "comment",
+          resourceId,
+          action: "create",
+          after: { content: "checked" },
+        },
+      });
+
+      const { record } = await findRecordAndStagedEvent(resourceId);
+      expect(record).toMatchObject({
+        userOrgRole: "system/VIEWER",
+        userProjectRole: "system/MEMBER",
+      });
     });
 
     it("stages SYSTEM, API key and in-app agent actors", async () => {

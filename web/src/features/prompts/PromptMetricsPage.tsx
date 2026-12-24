@@ -14,8 +14,9 @@ import { type RouterOutput } from "@/src/utils/types";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
-import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { type ScoreAggregate } from "@langfuse/shared";
@@ -92,11 +93,7 @@ function joinPromptCoreAndMetricData(
 
 export default function PromptMetricsPage({
   promptName: promptNameProp,
-  // Defaults to true because this component always renders its own `Page`, so
-  // the header controls slot is available. Set false if ever embedded without
-  // a `Page` ancestor, to fall back to the toolbar.
-  showControlsInPageHeader = true,
-}: { promptName?: string; showControlsInPageHeader?: boolean } = {}) {
+}: { promptName?: string } = {}) {
   const router = useRouter();
   const projectId = useProjectIdFromURL() ?? "";
   const promptNameFromQuery = router.query.promptName;
@@ -220,7 +217,7 @@ export default function PromptMetricsPage({
       formatter: (value) => formatIntervalSeconds(value / 1000, 3),
       getValue: (value) => {
         if (!promptMetrics.isSuccess) return { type: "loading" };
-        if (!value) return undefined;
+        if (value == null) return undefined;
 
         return value;
       },
@@ -256,7 +253,7 @@ export default function PromptMetricsPage({
       accessorKey: "medianCost",
       header: "Median cost",
       size: 120,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
       getValue: (value) => {
         if (!promptMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -270,7 +267,11 @@ export default function PromptMetricsPage({
       header: "Generations count",
       size: 150,
       enableHiding: true,
-      formatter: (value) => numberFormatter(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value) =>
         promptMetrics.isSuccess ? (value ?? undefined) : { type: "loading" },
     }),
@@ -404,18 +405,11 @@ export default function PromptMetricsPage({
         },
       }}
     >
-      {showControlsInPageHeader && (
-        <TableHeaderControls
-          timeRange={timeRange}
-          setTimeRange={setTimeRange}
-        />
-      )}
+      <TableHeaderControls timeRange={timeRange} setTimeRange={setTimeRange} />
       <div className="gap-3">
         <DataTableToolbar
           tableName="prompt-versions"
           columns={columns}
-          timeRange={showControlsInPageHeader ? undefined : timeRange}
-          setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
           rowHeight={rowHeight}
           setRowHeight={setRowHeight}
           customRowHeight={customRowHeightMenu(rowHeights)}

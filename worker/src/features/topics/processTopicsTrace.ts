@@ -1,14 +1,15 @@
 import { ZodError } from "zod";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import {
-  createTraceTranscriptStorage,
+  createTranscriptStorage,
   logger,
   recordIncrement,
   type TopicsTraceEventType,
-  type TraceTranscriptData,
+  type TranscriptData,
 } from "@langfuse/shared/src/server";
 import {
-  getEnabledTopicsModels,
-  readTopicExecutionSummary,
+  getTopicsModels,
+  readTopicExecution,
   isValidTopicSummary,
   listTopicFacets,
   listTopicRules,
@@ -36,7 +37,7 @@ import {
   type TopicsFailedStage,
 } from "./summarizeAssembledTrace";
 
-const inputStorage = createTraceTranscriptStorage();
+const inputStorage = createTranscriptStorage();
 
 export type TopicsTraceOutcome =
   | { outcome: "disabled" | "stale" | "summarized" }
@@ -56,7 +57,7 @@ export type TopicsTraceDeps = {
 const SETTINGS_TTL_MS = 15_000;
 const MAX_SETTINGS_KEYS = 10_000;
 type ProjectSettings = {
-  models: TopicsModels | undefined;
+  models: TopicsModels | null;
   rules: TopicRule[];
   facets: TopicFacet[];
 };
@@ -71,12 +72,12 @@ function projectSettings(projectId: string): Promise<ProjectSettings> {
   if (cached && cached.expiresAt > now) return cached.settings;
   if (settingsCache.size >= MAX_SETTINGS_KEYS) settingsCache.clear();
   const settings = Promise.all([
-    getEnabledTopicsModels([projectId]),
+    getTopicsModels(projectId),
     // A rule paused after its traces were enqueued summarizes nothing more.
     listTopicRules(projectId, { activeOnly: true }),
     listTopicFacets(projectId),
   ]).then(([models, rules, facets]) => ({
-    models: models.get(projectId),
+    models,
     rules,
     facets,
   }));
@@ -103,8 +104,8 @@ async function snapshotFacetIds(
   executionId: string,
   facets: TopicFacet[],
 ): Promise<string[] | null> {
-  const execution = await readTopicExecutionSummary(projectId, executionId);
-  if (execution?.input.operation !== "update" || execution.status === "failed")
+  const execution = await readTopicExecution(projectId, executionId);
+  if (!execution?.input.analysis.summarize || execution.status === "failed")
     return null;
   return execution.input.facets.flatMap(({ facetId, version }) =>
     facets.some(
@@ -141,14 +142,18 @@ function pendingFacetIds(facets: TopicFacet[], rows: TopicSummary[]): string[] {
   return facets.map((facet) => facet.id).filter((id) => !done.has(id));
 }
 
-/** Unreadable objects are retried; a stored object that does not parse never will. */
+/** Unreadable objects are retried; a stored object that does not parse or decrypt never will. */
 async function readInputs(
   event: TopicsTraceEventType,
-): Promise<TraceTranscriptData | null> {
+): Promise<TranscriptData | null> {
   try {
     return await inputStorage.get(event.transcriptS3Path);
   } catch (error) {
-    if (error instanceof SyntaxError || error instanceof ZodError) {
+    if (
+      error instanceof SyntaxError ||
+      error instanceof ZodError ||
+      isDecryptionError(error)
+    ) {
       logger.warn("Stored Topics trace input is invalid", {
         projectId: event.projectId,
         traceId: event.traceId,
@@ -253,9 +258,11 @@ async function processEvent(
 ): Promise<TopicsTraceOutcome> {
   const { projectId, traceId } = event;
   const settings = await projectSettings(projectId);
-  const models = settings.models;
-  if (!models) return { outcome: "disabled" };
-  const rules = matchedRules(event, settings);
+  // A snapshot can spend during a user pause, never on behalf of live rules.
+  const { models } = settings;
+  if (!models || models.blockedAt || (!event.batchActionId && !models.enabled))
+    return { outcome: "disabled" };
+  const rules = event.batchActionId ? [] : matchedRules(event, settings);
   const snapshotFacets = event.batchActionId
     ? await snapshotFacetIds(projectId, event.batchActionId, settings.facets)
     : [];
@@ -309,8 +316,11 @@ async function processEvent(
     }),
   });
   if (isRejectedConnection(failure)) {
-    settingsCache.delete(projectId);
-    await pauseForRejectedConnection(projectId, failure);
+    try {
+      await pauseForRejectedConnection(projectId, failure);
+    } finally {
+      settingsCache.delete(projectId);
+    }
     return { outcome: "failed", reason, failedStage };
   }
   if (isRetryableProviderError(failure)) {

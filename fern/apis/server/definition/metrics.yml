@@ -50,8 +50,9 @@ service:
         - `inputTokens` - Sum of input tokens consumed
         - `outputTokens` - Sum of output tokens produced
         - `totalTokens` - Sum of all tokens consumed
-        - `outputTokensPerSecond` - Output tokens per second
-        - `tokensPerSecond` - Total tokens per second
+        - `inputTokensPerSecond` - Input tokens per second (start to end)
+        - `outputTokensPerSecond` - Output tokens per second (first token to end)
+        - `tokensPerSecond` - Total tokens (input + output) per second (start to end)
         - `inputCost` - Input cost (USD)
         - `outputCost` - Output cost (USD)
         - `totalCost` - Total cost (USD)
@@ -170,7 +171,7 @@ service:
                 ],
                 "filters": [              // Optional. Default: []
                   {
-                    "column": string,     // Column to filter on (any dimension field)
+                    "column": string,     // Column to filter on (any dimension field, or "metadata" for keyed metadata filters, which take stringObject or numberObject filters; the billable-units view has no metadata)
                     "operator": string,   // Operator based on type:
                                           // - datetime: ">", "<", ">=", "<="
                                           // - string: "=", "contains", "does not contain", "starts with", "ends with"

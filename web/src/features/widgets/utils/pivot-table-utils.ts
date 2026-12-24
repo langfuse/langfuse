@@ -21,8 +21,8 @@ import { type OrderByState } from "@langfuse/shared";
 import { type FormatMetricOptions } from "../chart-library/chart-props";
 
 /**
- * Default dimension limit for pivot table data rows
- * This prevents performance issues and maintains readability
+ * Pivot tables nest at most this many breakdown fields.
+ * The dashboard save schema uses the same limit.
  */
 export const MAX_PIVOT_TABLE_DIMENSIONS = 2;
 
@@ -100,6 +100,32 @@ export interface DatabaseRow {
 }
 
 /**
+ * User-facing reason a pivot cannot be drawn, or null when the config is valid.
+ * Callers render this instead of throwing: the invalid config is expected input.
+ */
+export function getPivotTableConfigIssue(
+  config: Pick<PivotTableConfig, "dimensions" | "metrics" | "rowLimit">,
+): string | null {
+  if (config.dimensions.length > MAX_PIVOT_TABLE_DIMENSIONS) {
+    return `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`;
+  }
+
+  if (config.metrics.length === 0) {
+    return "At least one metric is required for a pivot table.";
+  }
+
+  if (config.metrics.length > MAX_PIVOT_TABLE_METRICS) {
+    return `A pivot table supports at most ${MAX_PIVOT_TABLE_METRICS} metrics.`;
+  }
+
+  if (config.rowLimit !== undefined && config.rowLimit <= 0) {
+    return "Row limit must be a positive number.";
+  }
+
+  return null;
+}
+
+/**
  * Validates that the provided configuration is valid for pivot table generation
  *
  * @param config - Pivot table configuration to validate
@@ -107,27 +133,8 @@ export interface DatabaseRow {
  * @internal
  */
 export function validatePivotTableConfig(config: PivotTableConfig): void {
-  if (config.dimensions.length > MAX_PIVOT_TABLE_DIMENSIONS) {
-    throw new Error(
-      `Cannot create pivot table with ${config.dimensions.length} dimensions. ` +
-        `Maximum supported dimensions: ${MAX_PIVOT_TABLE_DIMENSIONS}`,
-    );
-  }
-
-  if (config.metrics.length === 0) {
-    throw new Error("At least one metric is required for pivot table");
-  }
-
-  if (config.metrics.length > MAX_PIVOT_TABLE_METRICS) {
-    throw new Error(
-      `Cannot create pivot table with ${config.metrics.length} metrics. ` +
-        `Maximum supported metrics: ${MAX_PIVOT_TABLE_METRICS}`,
-    );
-  }
-
-  if (config.rowLimit !== undefined && config.rowLimit <= 0) {
-    throw new Error("Row limit must be a positive number");
-  }
+  const issue = getPivotTableConfigIssue(config);
+  if (issue) throw new Error(issue);
 }
 
 /**
@@ -780,7 +787,7 @@ export function sortPivotTableRows(
   }
 
   // Sort data rows within each group
-  for (const groupKey in dataRowsByGroup) {
+  for (const groupKey of Object.keys(dataRowsByGroup)) {
     dataRowsByGroup[groupKey].sort((a, b) => {
       const aValue = getSortValue(a);
       const bValue = getSortValue(b);

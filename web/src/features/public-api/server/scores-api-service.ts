@@ -1,4 +1,3 @@
-/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import { randomUUID } from "crypto";
 
 import {
@@ -24,13 +23,19 @@ import {
   ScoreDeleteQueue,
   type AuthHeaderValidVerificationResultIngestion,
   type IngestionAttribution,
-  StringFilter,
-  StringOptionsFilter,
-  type FilterList,
-  deriveFilters,
-  convertApiProvidedFilterToClickhouseFilter,
   scoresTableUiColumnDefinitions,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  StringFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  StringOptionsFilter,
+  type FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  deriveFilters,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  convertApiProvidedFilterToClickhouseFilter,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import type { z } from "zod";
 
 const secureScoreFilterOptions = [
@@ -243,12 +248,14 @@ export class ScoresApiService {
     auditScope,
     scoreId = body.id ?? randomUUID(),
     attribution,
+    maxInputBytes,
   }: {
     body: z.infer<typeof PostScoreBodyV1>;
     auth: AuthHeaderValidVerificationResultIngestion;
     auditScope?: { projectId: string; orgId: string; apiKeyId: string };
     scoreId?: string;
     attribution: IngestionAttribution;
+    maxInputBytes?: number;
   }) {
     const existingScore = auditScope
       ? await _handleGetScoreById({
@@ -265,7 +272,7 @@ export class ScoresApiService {
     const result = await processEventBatch(
       [toScoreCreateEvent({ ...body, id: scoreId })],
       auth,
-      { attribution },
+      { attribution, maxInputBytes },
     );
 
     if (
@@ -294,15 +301,17 @@ export class ScoresApiService {
     bodies,
     auth,
     attribution,
+    maxInputBytes,
   }: {
     bodies: unknown[];
     auth: AuthHeaderValidVerificationResultIngestion;
     attribution: IngestionAttribution;
+    maxInputBytes?: number;
   }) {
     const result = await processEventBatch(
       bodies.map((body) => toScoreCreateEvent(body)),
       auth,
-      { attribution },
+      { attribution, maxInputBytes },
     );
 
     return { result };

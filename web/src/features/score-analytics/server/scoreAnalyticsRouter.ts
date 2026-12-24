@@ -1,4 +1,3 @@
-/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import { z } from "zod";
 
 import {
@@ -7,6 +6,7 @@ import {
 } from "@/src/server/api/trpc";
 import {
   getScoresGroupedByNameSourceType,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   convertDateToClickhouseDateTime,
   shouldSkipScoresDedup,

@@ -41,6 +41,7 @@ export function useQueueUserAssignments({
     onSuccess: () => {
       utils.annotationQueueAssignments.invalidate();
       utils.annotationQueues.invalidate();
+      // oxlint-disable-next-line typescript/no-deprecated -- Legacy assignment removal confirmation toast.
       showSuccessToast({
         operation: "annotation_queue_assignment.remove",
         title: "Removed assignment",
@@ -53,6 +54,8 @@ export function useQueueUserAssignments({
     users: users.data?.users ?? [],
     assignedUsers,
     totalAssignedUsers: assignments.data?.totalCount ?? 0,
+    isAssignedCountPending:
+      Boolean(queueId) && canRead && !assignments.isSuccess,
     searchQuery: search.searchQuery,
     onSearchChange: search.setSearchQuery,
     searchResults: search.searchResults,

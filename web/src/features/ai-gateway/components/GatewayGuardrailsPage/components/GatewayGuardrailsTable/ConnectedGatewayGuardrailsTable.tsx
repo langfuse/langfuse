@@ -1,21 +1,15 @@
-import { useMemo } from "react";
-import { useStore } from "zustand";
-
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import type { AsyncTableData } from "@/src/components/design-system/table/Table";
-import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
-import {
-  GatewayGuardrailDialogController,
-  type GuardrailDialogState,
-} from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/GatewayGuardrailDialogController";
-import { GatewayGuardrailsSelectionBar } from "@/src/features/ai-gateway/components/GatewayGuardrailsPage/components/GatewayGuardrailsTable/components/GatewayGuardrailsSelectionBar/GatewayGuardrailsSelectionBar";
+import { GatewayConnectedTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayConnectedTargetsSelectionBar/GatewayConnectedTargetsSelectionBar";
+import { GatewayGuardrailDialogController } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/GatewayGuardrailDialogController";
 import { GatewayGuardrailsTable } from "@/src/features/ai-gateway/components/GatewayGuardrailsPage/components/GatewayGuardrailsTable/GatewayGuardrailsTable";
 import {
   useDeleteGatewayGuardrails,
   type GatewayGuardrailDeleteTargetInput,
 } from "@/src/features/ai-gateway/components/GatewayGuardrailsPage/hooks/useDeleteGatewayGuardrails";
+import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
 import { useGatewayIngestionNavProjectId } from "@/src/features/ai-gateway/hooks/useGatewayIngestionNavProjectId";
 import type { useGatewayGuardrailsTableState } from "@/src/features/ai-gateway/hooks/useGatewayGuardrailsTableState";
+import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
@@ -43,38 +37,19 @@ export function ConnectedGatewayGuardrailsTable({
   const ingestionProjectId = useGatewayIngestionNavProjectId(organization);
   const { isV3Legacy } = useReadPath();
   const { guardrails, selectionStore, clearSelection } = table;
-  const { selectActionColumn } = TableSelectionManager<GatewayGuardrailRow>({
-    projectId: "",
-    tableName: "gateway-guardrails",
-    setSelectedRows: selectionStore.getState().actions.setRowSelection,
-    setSelectAll: selectionStore.getState().actions.setSelectAll,
-    selectionStore,
-  });
   const { deleteGuardrails, mutation: deletion } =
     useDeleteGatewayGuardrails(organizationId);
 
   const rows = guardrails.data?.rows;
   const totalCount = guardrails.data?.totalCount ?? null;
-  // Only subscribe to the derived boolean that controls the cross-page "Select all"
-  // banner so ticking individual rows never re-renders the table.
-  const canShowSelectAllBanner =
-    table.pagination.state.pageIndex === 0 &&
-    totalCount !== null &&
-    totalCount > table.pagination.state.pageSize &&
-    (rows?.length ?? 0) > 0;
-  const showSelectAllBanner = useStore(selectionStore, (s) => {
-    if (!canShowSelectAllBanner || !rows) return false;
-    return rows.every((row) => Boolean(s.rowSelection[row.id]));
-  });
-  const selectAll = useStore(selectionStore, (s) =>
-    canShowSelectAllBanner ? s.selectAll : false,
-  );
-  const bannerRowIds = useMemo(
-    () => (showSelectAllBanner && rows ? rows.map((row) => row.id) : []),
-    [showSelectAllBanner, rows],
-  );
-
-  const handleRowClick = (row: GatewayGuardrailRow) => table.toggleRow(row.id);
+  const { selectColumn, multiSelect } =
+    useGatewayOrgTableMultiSelect<GatewayGuardrailRow>({
+      tableName: "gateway-guardrails",
+      rows,
+      totalCount,
+      pagination: table.pagination.state,
+      selectionStore,
+    });
 
   return (
     <GatewayGuardrailDialogController organizationId={organizationId}>
@@ -121,23 +96,13 @@ export function ConnectedGatewayGuardrailsTable({
                   canManage={canManageGateway}
                   ingestionProjectId={ingestionProjectId}
                   tracesTarget={isV3Legacy ? "observations" : "traces"}
-                  data={toTableData(guardrails)}
-                  onRowClick={handleRowClick}
-                  selectColumn={{
-                    ...selectActionColumn,
-                    enableResizing: false,
-                  }}
-                  multiSelect={{
-                    selectAll,
-                    setSelectAll:
-                      selectionStore.getState().actions.setSelectAll,
-                    selectedRowIds: bannerRowIds,
-                    setRowSelection:
-                      selectionStore.getState().actions.setRowSelection,
-                    pageSize: table.pagination.state.pageSize,
-                    pageIndex: table.pagination.state.pageIndex,
-                    totalCount,
-                  }}
+                  data={toAsyncTableData(
+                    guardrails,
+                    rows,
+                    "Guardrails could not be loaded.",
+                  )}
+                  selectColumn={selectColumn}
+                  multiSelect={multiSelect}
                   onEditGuardrail={handleEditGuardrail}
                   onDeleteGuardrail={handleDeleteGuardrail}
                   search={table.search}
@@ -148,11 +113,35 @@ export function ConnectedGatewayGuardrailsTable({
                   }}
                 />
                 {canManageGateway ? (
-                  <ConnectedGuardrailsSelectionBar
-                    table={table}
+                  <GatewayConnectedTargetsSelectionBar
+                    rows={rows}
+                    totalCount={totalCount}
+                    selectionStore={selectionStore}
+                    matching={table.matching}
                     isBusy={deletion.isPending}
-                    openDialog={openDialog}
-                    openDeleteDialog={openDeleteDialog}
+                    onClear={clearSelection}
+                    onSetAppliesTo={({
+                      target,
+                      selectedCount,
+                      singleSelectedRow,
+                    }) =>
+                      openDialog({
+                        mode: "bulkTargets",
+                        target,
+                        selectedCount,
+                        initialAssignments: singleSelectedRow?.assignments,
+                        onAfterSave: clearSelection,
+                      })
+                    }
+                    onDelete={({ target, selectedCount }) =>
+                      openDeleteDialog({
+                        target,
+                        title: `Delete ${selectedCount} ${selectedCount === 1 ? "guardrail" : "guardrails"}?`,
+                        text: "Requests will no longer be checked against these guardrails.",
+                        clearAfterDelete: true,
+                        isBulk: true,
+                      })
+                    }
                   />
                 ) : null}
               </>
@@ -162,80 +151,4 @@ export function ConnectedGatewayGuardrailsTable({
       )}
     </GatewayGuardrailDialogController>
   );
-}
-
-type ConnectedGuardrailsSelectionBarProps = {
-  table: ReturnType<typeof useGatewayGuardrailsTableState>;
-  isBusy: boolean;
-  openDialog: (state: GuardrailDialogState) => void;
-  openDeleteDialog: (state: DeleteConfirmationState) => void;
-};
-
-/** Isolates row-selection subscriptions so ticking rows does not re-render the table. */
-function ConnectedGuardrailsSelectionBar({
-  table,
-  isBusy,
-  openDialog,
-  openDeleteDialog,
-}: ConnectedGuardrailsSelectionBarProps) {
-  const { guardrails, selectionStore, clearSelection } = table;
-  const rowSelection = useStore(selectionStore, (s) => s.rowSelection);
-  const selectAll = useStore(selectionStore, (s) => s.selectAll);
-  const rows = guardrails.data?.rows;
-  const selectedRows = useMemo(
-    () => (rows ?? []).filter((row) => rowSelection[row.id]),
-    [rows, rowSelection],
-  );
-  const totalCount = guardrails.data?.totalCount ?? null;
-  const selectedCount = selectAll
-    ? (totalCount ?? selectedRows.length)
-    : selectedRows.length;
-
-  const bulkTarget: GatewayGuardrailDeleteTargetInput = selectAll
-    ? table.matching
-    : { type: "ids", ids: selectedRows.map((row) => row.id) };
-
-  const handleSetAppliesToSelected = () => {
-    openDialog({
-      mode: "bulkTargets",
-      target: bulkTarget,
-      selectedCount,
-      initialAssignments:
-        !selectAll && selectedRows.length === 1
-          ? selectedRows[0]!.assignments
-          : undefined,
-      onAfterSave: clearSelection,
-    });
-  };
-
-  const handleDeleteSelected = () => {
-    openDeleteDialog({
-      target: bulkTarget,
-      title: `Delete ${selectedCount} ${selectedCount === 1 ? "guardrail" : "guardrails"}?`,
-      text: "Requests will no longer be checked against these guardrails.",
-      clearAfterDelete: true,
-      isBulk: true,
-    });
-  };
-
-  return (
-    <GatewayGuardrailsSelectionBar
-      selectedCount={selectedCount}
-      isBusy={isBusy}
-      onClear={clearSelection}
-      onSetAppliesTo={handleSetAppliesToSelected}
-      onDelete={handleDeleteSelected}
-    />
-  );
-}
-
-function toTableData(query: {
-  isError: boolean;
-  data?: { rows: GatewayGuardrailRow[] };
-}): AsyncTableData<GatewayGuardrailRow[]> {
-  if (query.isError) {
-    return { status: "error", error: "Guardrails could not be loaded." };
-  }
-  if (!query.data) return { status: "loading" };
-  return { status: "success", data: query.data.rows };
 }

@@ -31,6 +31,7 @@ export const VariantMatrix = meta.story({
         <KeyboardShortcut keys={["K"]} />
         <KeyboardShortcut variant="subtle" keys={["K"]} />
         <KeyboardShortcut variant="inverse" keys={["K"]} />
+        <KeyboardShortcut variant="inherit" keys={["K"]} />
         <KeyboardShortcut variant="keycap" keys={["K"]} />
         <KeyboardShortcut variant="keycap" keys={["Mod", "Enter"]} />
       </div>

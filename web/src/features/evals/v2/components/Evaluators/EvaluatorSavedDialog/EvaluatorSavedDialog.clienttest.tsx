@@ -1,7 +1,7 @@
 /* eslint-disable @repo/prefer-stories-over-client-tests */
 import { fireEvent, render, screen } from "@testing-library/react";
 import { PopoverTrigger } from "@/src/components/ui/popover";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { EvaluationRulePicker } from "@/src/features/evals/v2/components/Rules/EvaluationRulePicker/EvaluationRulePicker";
 import { EvaluatorSavedDialog } from "./EvaluatorSavedDialog";
 
@@ -11,7 +11,7 @@ const renderDialog = () => {
   const onModeChange = vi.fn();
 
   render(
-    <TooltipProvider>
+    <LayerProvider>
       <EvaluatorSavedDialog
         open
         mode="test-filters"
@@ -29,7 +29,7 @@ const renderDialog = () => {
         onSecondaryAction={onSecondaryAction}
         onPrimaryAction={vi.fn()}
       />
-    </TooltipProvider>,
+    </LayerProvider>,
   );
 
   return { onDismiss, onSecondaryAction, onModeChange };
@@ -66,7 +66,7 @@ describe("EvaluatorSavedDialog", () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
-  it("blocks rule names from session replay, including the portaled rule list", () => {
+  it("blocks rule names from session replay, including the portaled rule list", async () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -77,7 +77,7 @@ describe("EvaluatorSavedDialog", () => {
     );
     Element.prototype.scrollIntoView = vi.fn();
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <EvaluatorSavedDialog
           open
           mode="different-scope"
@@ -103,14 +103,14 @@ describe("EvaluatorSavedDialog", () => {
           onSecondaryAction={vi.fn()}
           onPrimaryAction={vi.fn()}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     expect(
       screen.getByText("Selected rule name").closest(".ph-no-capture"),
     ).not.toBeNull();
     expect(
-      screen.getByText("Listed rule name").closest(".ph-no-capture"),
+      (await screen.findByText("Listed rule name")).closest(".ph-no-capture"),
     ).not.toBeNull();
   });
 });

@@ -4,7 +4,7 @@ import { type MutationStatus } from "@tanstack/react-query";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
-import { GatewayBulkGuardrailTargetsDialog } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayBulkGuardrailTargetsDialog/GatewayBulkGuardrailTargetsDialog";
+import { GatewayBulkTargetsDialog } from "@/src/features/ai-gateway/components/GatewayBulkTargetsDialog/GatewayBulkTargetsDialog";
 import {
   GatewayGuardrailFormDialog,
   type ExternalGuardrailTestControl,
@@ -12,6 +12,7 @@ import {
   type GatewayGuardrailFormDialogProps,
   type GatewayGuardrailFormValues,
 } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/GatewayGuardrailFormDialog";
+import { toRegexPreviewConfig } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/toRegexPreviewConfig";
 import {
   GatewayGuardrailTemplateGallery,
   type GatewayGuardrailTemplateGalleryTab,
@@ -21,14 +22,14 @@ import {
   resolveGuardrailTemplate,
   type GatewayGuardrailTemplate,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
-import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/guardrailTargetConstants";
-import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/assignmentsToTargetOptions";
-import { targetOptionsToAssignments } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/targetOptionsToAssignments";
+import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
+import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/fns/assignmentsToTargetOptions";
+import { targetOptionsToAssignments } from "@/src/features/ai-gateway/fns/targetOptionsToAssignments";
 import { summarizeGuardrailAssignments } from "@/src/features/ai-gateway/fns/summarizeGuardrailAssignments";
 import { toGuardrailConfigAnalytics } from "@/src/features/ai-gateway/fns/toGuardrailConfigAnalytics";
 import { useGatewayDecisionModelConnections } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayDecisionModelConnections";
 import { useGatewayGuardrailRegexPreview } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailRegexPreview";
-import { useGatewayGuardrailTargetPicker } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailTargetPicker";
+import { useGatewayTargetPicker } from "@/src/features/ai-gateway/hooks/useGatewayTargetPicker";
 import { useGatewayBedrockRoleAuth } from "@/src/features/ai-gateway/hooks/useGatewayBedrockRoleAuth";
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import { GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
@@ -41,7 +42,6 @@ import {
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
   isExternalGuardrailType,
   resolveSupportedGuardrailAction,
-  resolveSupportedGuardrailScope,
   type GatewayGuardrailTemplateKind,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
@@ -177,7 +177,7 @@ export function GatewayGuardrailDialogController({
                 type,
                 name: values.name,
                 action: resolveSupportedGuardrailAction(type, values.action),
-                scope: values.scope,
+                targets: values.runsOn,
                 config,
                 ...(GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type]
                   .usesGatewayConnection
@@ -208,7 +208,7 @@ export function GatewayGuardrailDialogController({
                 type,
                 name: values.name,
                 action: resolveSupportedGuardrailAction(type, values.action),
-                scope: values.scope,
+                targets: values.runsOn,
                 config,
                 ...(GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type]
                   .usesGatewayConnection
@@ -352,17 +352,14 @@ function GuardrailDialogContent({
     );
 
   const needsTargets = state.mode !== "create" || selectedTemplate !== null;
-  const targetPicker = useGatewayGuardrailTargetPicker(
-    organizationId,
-    needsTargets,
-  );
+  const targetPicker = useGatewayTargetPicker(organizationId, needsTargets);
 
   if (state.mode === "bulkTargets") {
     const initialTargets = state.initialAssignments
       ? assignmentsToTargetOptions(state.initialAssignments)
       : [EVERYONE_TARGET_OPTION];
     return (
-      <GatewayBulkGuardrailTargetsDialog
+      <GatewayBulkTargetsDialog
         selectedCount={state.selectedCount}
         initialTargets={initialTargets}
         targetPicker={targetPicker}
@@ -423,7 +420,7 @@ function GuardrailDialogContent({
                     selectedTemplate.guardrailType
                   ].defaultAction,
               ),
-              scope: "LAST_TURN",
+              runsOn: ["LAST_TURN"],
               redactionLabel: GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL,
               targets: [EVERYONE_TARGET_OPTION],
             }}
@@ -484,7 +481,7 @@ function GuardrailDialogContent({
                 }
               : undefined,
           action: initialAction,
-          scope: guardrail.scope,
+          runsOn: guardrail.targets,
           redactionLabel:
             guardrail.redactionLabel ??
             GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL,
@@ -503,30 +500,14 @@ function GuardrailDialogContent({
 function toRegexActionInput(
   values: Pick<
     GatewayGuardrailFormValues,
-    "action" | "scope" | "redactionLabel"
+    "action" | "runsOn" | "redactionLabel"
   >,
 ) {
   const action = resolveSupportedGuardrailAction("REGEX", values.action);
-  if (action === "REDACT") {
-    return {
-      action,
-      scope: values.scope,
-      redactionLabel: values.redactionLabel,
-    };
-  }
-  if (action === "BLOCK") {
-    const scope = resolveSupportedGuardrailScope(
-      "BLOCK",
-      values.scope ?? "LAST_TURN",
-    );
-    return {
-      action,
-      scope: scope as "LAST_TURN" | "OUTPUT" | "LAST_TURN_AND_OUTPUT",
-    };
-  }
   return {
     action,
-    scope: values.scope,
+    targets: values.runsOn,
+    ...(action === "REDACT" ? { redactionLabel: values.redactionLabel } : {}),
   };
 }
 
@@ -536,7 +517,7 @@ function ConnectedGuardrailFormContent({
   ...props
 }: Omit<
   GatewayGuardrailFormDialogProps,
-  | "customRegexPreview"
+  | "regexPreview"
   | "bedrockRoleAuth"
   | "decisionModelConnections"
   | "gatewayModelsHref"
@@ -544,13 +525,17 @@ function ConnectedGuardrailFormContent({
   organizationId: string;
   guardrailId?: string;
 }) {
-  const isCustomRegex = props.templateKind === "custom_regex";
+  const isExternal = Boolean(props.externalTest);
   const isBedrock = props.templateKind === "bedrock";
   const isDecisionModel = props.templateKind === "decision_model";
-  const customRegexPreview = useGatewayGuardrailRegexPreview({
+  const initialPreviewConfig = toRegexPreviewConfig(
+    props.templateKind,
+    props.initialValues,
+  );
+  const regexPreview = useGatewayGuardrailRegexPreview({
     organizationId,
-    enabled: isCustomRegex,
-    initialPattern: props.initialValues.customRegex ?? "",
+    enabled: !isExternal,
+    initialConfig: initialPreviewConfig,
     initialText: props.initialTestText ?? "",
   });
   const bedrockRoleAuth = useGatewayBedrockRoleAuth({
@@ -567,7 +552,7 @@ function ConnectedGuardrailFormContent({
   return (
     <GatewayGuardrailFormDialog
       {...props}
-      customRegexPreview={isCustomRegex ? customRegexPreview : undefined}
+      regexPreview={!isExternal ? regexPreview : undefined}
       bedrockRoleAuth={isBedrock ? bedrockRoleAuth : undefined}
       decisionModelConnections={
         isDecisionModel ? decisionModelConnections : undefined

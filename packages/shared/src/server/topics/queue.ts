@@ -3,8 +3,8 @@ import { Queue } from "bullmq";
 import { QueueJobs, QueueName, type TQueueJobTypes } from "../queues";
 import { createBullMQQueueOptionsWithRedis } from "../redis/redis";
 import { logger } from "../logger";
-import { readTopicExecutionSummary } from "./execution-store";
-import type { TopicExecutionSummary } from "../../topics";
+import { readTopicExecution } from "./execution-store";
+import type { TopicExecution } from "../../topics";
 
 const RETENTION_SECONDS = 7 * 86400;
 const ownsExecution = (state: string) =>
@@ -13,9 +13,16 @@ const ownsExecution = (state: string) =>
   );
 type TopicsUpdateJob = TQueueJobTypes[QueueName.TopicsUpdate];
 type TopicsSetupJob = TQueueJobTypes[QueueName.TopicsSetup];
+type TopicsWindowAssignmentJob =
+  TQueueJobTypes[QueueName.TopicsWindowAssignment];
 
-function createTopicsQueue<Job extends TopicsUpdateJob | TopicsSetupJob>(
-  queueName: QueueName.TopicsUpdate | QueueName.TopicsSetup,
+function createTopicsQueue<
+  Job extends TopicsUpdateJob | TopicsSetupJob | TopicsWindowAssignmentJob,
+>(
+  queueName:
+    | QueueName.TopicsUpdate
+    | QueueName.TopicsSetup
+    | QueueName.TopicsWindowAssignment,
 ): Queue<Job> | null {
   const options = createBullMQQueueOptionsWithRedis(queueName);
   if (!options) return null;
@@ -47,6 +54,15 @@ export class TopicsSetupQueue {
     return this.instance;
   }
 }
+/** Its own queue, so only workers that opt in run it and it never holds up a fit. */
+export class TopicsWindowAssignmentQueue {
+  private static instance: Queue<TopicsWindowAssignmentJob> | null = null;
+  static getInstance(): Queue<TopicsWindowAssignmentJob> | null {
+    if (!this.instance)
+      this.instance = createTopicsQueue(QueueName.TopicsWindowAssignment);
+    return this.instance;
+  }
+}
 
 /** Idempotent per run: the job ID is the run ID. A priority runs after unprioritized jobs. */
 export async function enqueueTopicRuleRefit(
@@ -65,6 +81,32 @@ export async function enqueueTopicRuleRefit(
       payload: { projectId, runId },
     },
     { jobId: runId, priority },
+  );
+}
+
+/** Idempotent per run. A retry resumes from the progress on the job. */
+export async function enqueueTopicWindowAssignment(
+  projectId: string,
+  runId: string,
+): Promise<void> {
+  const queue = TopicsWindowAssignmentQueue.getInstance();
+  if (!queue) throw new Error("Topics window assignment requires Redis.");
+  const id = `${runId}-window-assignment`;
+  await queue.add(
+    QueueJobs.TopicsWindowAssignment,
+    {
+      id,
+      timestamp: new Date(),
+      name: QueueJobs.TopicsWindowAssignment,
+      payload: { projectId, runId },
+    },
+    {
+      jobId: id,
+      // A ClickHouse replica can lag behind the topic definitions just published.
+      delay: 30_000,
+      attempts: 3,
+      backoff: { type: "exponential", delay: 30_000 },
+    },
   );
 }
 
@@ -111,6 +153,28 @@ export async function enqueueTopicCostEstimate(
   );
 }
 
+/** Idempotent per backfill: the job ID derives from its ID. */
+export async function enqueueTopicFacetBackfill(
+  projectId: string,
+  facetBackfillId: string,
+): Promise<void> {
+  const queue = TopicsSetupQueue.getInstance();
+  if (!queue) throw new Error("Topics backfills require Redis.");
+  const id = createHash("sha256")
+    .update(JSON.stringify([projectId, facetBackfillId, "facet-backfill"]))
+    .digest("hex");
+  await queue.add(
+    QueueJobs.TopicsSetup,
+    {
+      id,
+      timestamp: new Date(),
+      name: QueueJobs.TopicsSetup,
+      payload: { projectId, facetBackfillId },
+    },
+    { jobId: id },
+  );
+}
+
 const snapshotSetupJobId = (projectId: string, executionId: string) =>
   createHash("sha256")
     .update(JSON.stringify([projectId, executionId, "snapshot-setup"]))
@@ -143,17 +207,13 @@ export async function enqueueTopicSnapshotSetup(
   );
 }
 
-export async function getTopicExecutionQueueState(
-  execution: TopicExecutionSummary,
-) {
+export async function getTopicExecutionQueueState(execution: TopicExecution) {
   const { projectId, id: executionId } = execution;
-  // Manual process runs had their own queue, which no longer exists.
-  if (execution.input.operation === "process") return "missing" as const;
   // A snapshot summarizing first has only its setup job until the fit is enqueued.
   if (execution.phase === "summarizing") {
-    const job = await TopicsSetupQueue.getInstance()?.getJob(
-      snapshotSetupJobId(projectId, executionId),
-    );
+    const queue = TopicsSetupQueue.getInstance();
+    if (!queue) return "unknown" as const;
+    const job = await queue.getJob(snapshotSetupJobId(projectId, executionId));
     return job ? job.getState() : ("missing" as const);
   }
   const queue = TopicsUpdateQueue.getInstance();
@@ -175,10 +235,8 @@ export async function enqueueTopicExecution(
   projectId: string,
   executionId: string,
 ): Promise<void> {
-  const execution = await readTopicExecutionSummary(projectId, executionId);
+  const execution = await readTopicExecution(projectId, executionId);
   if (!execution) throw new Error("Topics execution scope mismatch.");
-  if (execution.input.operation === "process")
-    throw new Error("Manual Topics runs can no longer be started or resumed.");
   const queue = TopicsUpdateQueue.getInstance();
   if (!queue)
     throw new Error("Topics requires the local development server and Redis.");

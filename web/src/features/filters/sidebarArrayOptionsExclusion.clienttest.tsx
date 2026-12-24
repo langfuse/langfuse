@@ -427,8 +427,8 @@ describe("deselecting the last checkbox", () => {
 });
 
 // stringOptions facets share the display pipeline: the operator must be
-// exposed there too so the none-of pinning in data-table-controls can surface
-// the just-unchecked row (the SOME/ALL/NONE toggle stays arrayOptions-only via
+// exposed there too so the option list can keep the just-unchecked row
+// listed (the SOME/ALL/NONE toggle stays arrayOptions-only via
 // onOperatorChange).
 function StringOptionsHarness() {
   const queryFilter = useSidebarFilterState(NAME_FILTER_CONFIG, NAME_OPTIONS, {
@@ -652,7 +652,7 @@ describe("arrayOptions facet exclusion gestures (LFE-10717)", () => {
 });
 
 describe("stringOptions facet operator plumbing (LFE-10717)", () => {
-  it("exposes the none-of operator (for exclusion pinning) without an operator toggle", () => {
+  it("exposes the none-of operator (for listing exclusions) without an operator toggle", () => {
     render(<StringOptionsHarness />);
 
     fireEvent.click(screen.getByTestId("uncheck-search"));

@@ -1,5 +1,6 @@
+/* oxlint-disable unicorn/no-useless-length-check -- baseline before rule enablement */
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
-import { type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import type { MissingBucketValue } from "@/src/features/widgets/chart-library/chart-props";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
@@ -13,6 +14,7 @@ export type TimeSeriesChartDataPoint = {
 type UseAllModelsOptions = {
   enabled?: boolean;
   queryId: string;
+  refreshKey?: number;
 };
 
 const extractAllModels = (
@@ -38,8 +40,7 @@ export const useAllModels = (
     {
       projectId,
       version: metricsVersion,
-      query: {
-        view: "observations",
+      query: dashboardQuery(metricsVersion, "observations", {
         dimensions: [{ field: "providedModelName" }],
         metrics: [],
         filters: [
@@ -55,7 +56,7 @@ export const useAllModels = (
         fromTimestamp: fromTimestamp.toISOString(),
         toTimestamp: toTimestamp.toISOString(),
         orderBy: null,
-      },
+      }),
     },
     {
       trpc: {
@@ -63,6 +64,8 @@ export const useAllModels = (
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: options?.refreshKey,
       enabled: options?.enabled ?? true,
       queryId: `${options?.queryId ?? "dashboard:all-models"}:models`,
     },
@@ -70,7 +73,10 @@ export const useAllModels = (
 
   return {
     data: allModels.data ? extractAllModels(allModels.data) : [],
+    hasData: Boolean(allModels.data),
     isPending: allModels.isPending,
+    isError: allModels.isError,
+    error: allModels.errorCause ?? allModels.error,
   };
 };
 

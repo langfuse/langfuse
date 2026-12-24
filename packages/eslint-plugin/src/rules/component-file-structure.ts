@@ -250,7 +250,10 @@ export default createRule({
           return;
         }
         const filename = basename(context.filename);
-        if (basename(filename, extname(filename)) !== component.name)
+        if (
+          basename(filename, extname(filename)).replace(/\.pure$/, "") !==
+          component.name
+        )
           context.report({
             node: component.node,
             messageId: "filename",

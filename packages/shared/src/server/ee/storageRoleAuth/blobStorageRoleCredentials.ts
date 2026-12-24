@@ -5,7 +5,8 @@ import { buildStorageWriteSessionPolicy } from "./storageSessionPolicy";
 
 /**
  * Credentials provider for a blob storage export that uses IAM role auth,
- * scoped to writing under the export prefix.
+ * scoped to writing under the export prefix. An organization's audit log
+ * export has no project.
  */
 export function createBlobStorageRoleCredentials({
   projectId,
@@ -16,7 +17,7 @@ export function createBlobStorageRoleCredentials({
   prefix,
   region,
 }: {
-  projectId: string;
+  projectId?: string;
   orgId: string;
   roleArn: string | null;
   externalId: string | null;
@@ -28,7 +29,7 @@ export function createBlobStorageRoleCredentials({
     throw new InvalidRequestError("The IAM role is not configured");
   }
   return getStorageRoleCredentialsProvider({
-    cacheKey: `blob-storage:${projectId}`,
+    cacheKey: `blob-storage:${projectId ?? `org-${orgId}`}`,
     // Not updatedAt: the worker updates the row on every run.
     version: [roleArn, externalId, bucketName, prefix, region].join("|"),
     roleArn,

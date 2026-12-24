@@ -61,6 +61,7 @@ export interface PlaygroundHandle {
   getIsStreaming: () => boolean;
   /** Getter for whether a model is configured */
   hasModelConfigured: () => boolean;
+  hasContent: () => boolean;
 }
 
 /**
@@ -82,6 +83,8 @@ export interface WindowCoordinationReturn {
   isExecutingAll: boolean;
   /** Whether any window has a model configured */
   hasAnyModelConfigured: boolean;
+  /** Whether any window has message content to run */
+  hasAnyContent: boolean;
 }
 
 /**

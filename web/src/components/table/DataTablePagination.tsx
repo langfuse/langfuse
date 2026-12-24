@@ -19,7 +19,7 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { Input } from "@/src/components/ui/input";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { useEffect, useState } from "react";
 
 /** Tracing lists accept a limit of 100. Other tables keep the 50 default. */
@@ -132,7 +132,7 @@ export function DataTablePagination<TData>({
         {showExactTotal ? (
           // Result fits on the loaded page(s) — the total is exact, no estimate.
           <span className={totalCountClassName}>
-            Total&nbsp;{compactNumberFormatter(exactTotal)}
+            Total&nbsp;{formatNumber(exactTotal, { notation: "compact" })}
           </span>
         ) : showApproxTotal ? (
           <Tooltip
@@ -146,7 +146,7 @@ export function DataTablePagination<TData>({
               <span {...getTriggerProps()} className={totalCountClassName}>
                 Total&nbsp;≈&nbsp;
                 {approxTotalCount != null ? (
-                  compactNumberFormatter(approxTotalCount)
+                  formatNumber(approxTotalCount, { notation: "compact" })
                 ) : (
                   <span className="inline-flex align-middle">
                     <Spinner size="xxs" variant="muted" display="inline" />
@@ -178,7 +178,7 @@ export function DataTablePagination<TData>({
               table.setPageSize(Number(value));
             }}
           >
-            <SelectTrigger className="h-8 w-[70px]">
+            <SelectTrigger className="h-7 w-[70px]">
               <SelectValue placeholder={table.getState().pagination.pageSize} />
             </SelectTrigger>
             <SelectContent side="top">
@@ -213,7 +213,7 @@ export function DataTablePagination<TData>({
                     onBlur={(e) => {
                       handlePageNavigation(e.target.value);
                     }}
-                    className="h-8 appearance-none"
+                    className="h-7 appearance-none"
                     style={{
                       width: `${3 + Math.max(1, pageCount.toString().length)}ch`,
                     }}
@@ -245,7 +245,7 @@ export function DataTablePagination<TData>({
             {canJumpPages && (
               <Button
                 variant="outline"
-                className="hidden h-8 w-8 p-0 @min-[560px]/pagination:flex"
+                className="hidden h-7 w-7 p-0 @min-[560px]/pagination:flex"
                 onClick={() => {
                   table.setPageIndex(0);
                   capture("table:pagination_button_click", {
@@ -260,7 +260,7 @@ export function DataTablePagination<TData>({
             )}
             <Button
               variant="outline"
-              className="h-8 w-8 p-0"
+              className="h-7 w-7 p-0"
               onClick={() => {
                 table.previousPage();
                 capture("table:pagination_button_click", {
@@ -274,7 +274,7 @@ export function DataTablePagination<TData>({
             </Button>
             <Button
               variant="outline"
-              className="h-8 w-8 p-0"
+              className="h-7 w-7 p-0"
               onClick={() => {
                 table.nextPage();
                 capture("table:pagination_button_click", {
@@ -289,7 +289,7 @@ export function DataTablePagination<TData>({
             {canJumpPages && (
               <Button
                 variant="outline"
-                className="hidden h-8 w-8 p-0 @min-[560px]/pagination:flex"
+                className="hidden h-7 w-7 p-0 @min-[560px]/pagination:flex"
                 onClick={() => {
                   table.setPageIndex(pageCount - 1);
                   capture("table:pagination_button_click", {

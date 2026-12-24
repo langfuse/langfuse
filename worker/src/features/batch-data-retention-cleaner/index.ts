@@ -3,11 +3,14 @@ import pLimit from "p-limit";
 
 import { prisma } from "@langfuse/shared/src/db";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   convertDateToClickhouseDateTime,
   logger,
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
   recordGauge,
   recordIncrement,
@@ -54,6 +57,12 @@ export const TIMESTAMP_COLUMN_MAP: Record<BatchDataRetentionTable, string> = {
   topic_assignments: "unit_start_time",
   topic_assignments_by_trace: "unit_start_time",
 };
+
+// Topic tables store `unit_start_time` as DateTime64(3, 'UTC'); the others are zone-less.
+const cutoffParamType = (timestampColumn: string) =>
+  timestampColumn === "unit_start_time"
+    ? "DateTime64(3, 'UTC')"
+    : "DateTime64(3)";
 
 interface ProjectRetention {
   projectId: string;
@@ -132,7 +141,7 @@ function buildRetentionConditions(
   const conditions = projects
     .map((p) => {
       const key = projectToKey.get(p.projectId)!;
-      return `(project_id = {pid_${key}: String} AND ${timestampColumn} < {cutoff_${key}: DateTime64(3)})`;
+      return `(project_id = {pid_${key}: String} AND ${timestampColumn} < {cutoff_${key}: ${cutoffParamType(timestampColumn)}})`;
     })
     .join(" OR ");
 
@@ -521,7 +530,7 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
       SELECT DISTINCT project_id
       FROM ${this.tableName}
       PREWHERE project_id IN ({discoveryProjectIds: Array(String)})
-        AND ${timestampColumn} < {discoveryCutoff: DateTime64(3)}
+        AND ${timestampColumn} < {discoveryCutoff: ${cutoffParamType(timestampColumn)}}
       LIMIT {candidateLimit: UInt32}
     `;
 

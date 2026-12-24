@@ -3,15 +3,15 @@ import pLimit from "p-limit";
 import type { z } from "zod";
 import {
   assembleTranscriptContext,
-  createTraceTranscriptStorage,
+  createTranscriptStorage,
   getCurrentSpan,
   getEventsDispatchEventStream,
+  getTranscriptMaxCharacters,
   instrumentAsync,
   isInternalEvalEnvironment,
   logger,
   orderObservations,
   recordIncrement,
-  TRACE_TRANSCRIPT_MAX_CHARACTERS,
   traceException,
   type EventsDispatchEventSchema,
 } from "@langfuse/shared/src/server";
@@ -68,7 +68,7 @@ const READ_MAX_BLOCK_SIZE = 512;
 const MAX_PENDING_BYTES = 100 * 1024 * 1024;
 const UPLOAD_CONCURRENCY = 20;
 
-const inputStorage = createTraceTranscriptStorage();
+const inputStorage = createTranscriptStorage();
 
 /**
  * Routes each trace's recorded rules to consumers. Traces without any end here,
@@ -198,12 +198,13 @@ function dispatchTrace(
         stored.jsonLength,
       );
       if (stored.outcome === "too_large") {
-        traceException(
-          new Error(
-            `Transcript exceeds ${TRACE_TRANSCRIPT_MAX_CHARACTERS} characters`,
-          ),
-          span,
-        );
+        logger.warn("Events dispatch skipped oversized trace transcript", {
+          projectId,
+          traceId,
+          revision,
+          transcriptJsonCharacters: stored.jsonLength,
+          maxTranscriptCharacters: getTranscriptMaxCharacters(),
+        });
         return finish({ outcome: "too_large" });
       }
 

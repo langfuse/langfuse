@@ -1,4 +1,5 @@
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { prisma, type Role } from "@langfuse/shared/src/db";
@@ -71,6 +72,32 @@ const exportInput = (projectId: string) => ({
     orderBy: null,
   },
   format: BatchExportFileFormat.CSV,
+});
+
+it("rejects disabled batch exports before creating a job", async () => {
+  const projectId = randomUUID();
+  const caller = appRouter.createCaller({
+    ...createInnerTRPCContext({
+      session: makeSession(randomUUID(), "org", projectId, "project", {
+        plan: "cloud:enterprise",
+        projectRole: "OWNER",
+      }),
+      headers: {},
+    }),
+    prisma,
+  });
+  const original = env.LANGFUSE_S3_BATCH_EXPORT_ENABLED;
+  try {
+    Object.assign(env, { LANGFUSE_S3_BATCH_EXPORT_ENABLED: "false" });
+    await expect(
+      caller.batchExport.create(exportInput(projectId)),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message: /disabled/,
+    });
+  } finally {
+    Object.assign(env, { LANGFUSE_S3_BATCH_EXPORT_ENABLED: original });
+  }
 });
 
 describe("batchExport tRPC – audit_logs table authorization", () => {
@@ -453,6 +480,46 @@ describe("batchExport tRPC – useEventsTable snapshot", () => {
       tableName: "sessions",
       useEventsTable: false,
     });
+  });
+});
+
+describe("batchExport tRPC – row limit", () => {
+  afterAll(async () => {
+    await prisma.organization.deleteMany({
+      where: { id: { in: __orgIds } },
+    });
+  });
+
+  it("persists the picked row limit into the query the worker reads", async () => {
+    const { project, org } = await createOrgProjectAndApiKey();
+    __orgIds.push(org.id);
+
+    const caller = appRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: makeSession(org.id, org.name, project.id, project.name, {
+          projectRole: "OWNER",
+        }),
+        headers: {},
+      }),
+      prisma,
+    });
+
+    await caller.batchExport.create({
+      projectId: project.id,
+      name: "traces export 50k",
+      query: {
+        tableName: BatchTableNames.Traces,
+        filter: null,
+        orderBy: null,
+        rowLimit: 50_000,
+      },
+      format: BatchExportFileFormat.CSV,
+    });
+
+    const job = await prisma.batchExport.findFirst({
+      where: { projectId: project.id, name: "traces export 50k" },
+    });
+    expect(job?.query).toMatchObject({ rowLimit: 50_000 });
   });
 });
 

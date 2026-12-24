@@ -3,17 +3,18 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { TopicSummary } from "@langfuse/shared/topics";
 import {
   createTopicFacet,
+  createTopicFacetVersion,
   createTopicRun,
   enqueueTopicRuleRefit,
   getAllEnabledTopicsModels,
+  nightlyRefitSlot,
   saveTopicRule,
   writeTopicSummaries,
 } from "@langfuse/shared/topics/server";
 import { recordIncrement } from "@langfuse/shared/src/server";
 import { clickhouseClient } from "@langfuse/shared/src/server/clickhouse";
 import { prisma } from "@langfuse/shared/src/db";
-import { nightlyRefitSlot, scheduleNightlyTopicRefits } from "./nightlyRefit";
-import { env } from "../../env";
+import { scheduleNightlyTopicRefits } from "./nightlyRefit";
 
 // The refit's queue handoff and model settings are not under test; its run rows are.
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
@@ -118,14 +119,14 @@ describe("nightly Topics refits against storage", () => {
         ),
       ),
     );
-    const schedule = (at: Date) => {
+    const schedule = (at: Date, model = "embed") => {
       vi.mocked(getAllEnabledTopicsModels).mockResolvedValueOnce(
         new Map([
           [
             projectId,
             {
               projectId,
-              embedding: { model: "embed", dimensions: DIMENSIONS },
+              embedding: { model, dimensions: DIMENSIONS },
             },
           ],
         ]) as Awaited<ReturnType<typeof getAllEnabledTopicsModels>>,
@@ -171,6 +172,35 @@ describe("nightly Topics refits against storage", () => {
     expect(await runs("skipped")).toEqual([
       expect.objectContaining({ ruleId: rule.id, batchActionId: null }),
     ]);
+
+    // After an embedding or facet change, the map is refit with small samples so a quiet map keeps placing traces.
+    expect((first.config as { refresh?: boolean }).refresh).toBeUndefined();
+    await expect(
+      schedule(new Date(later.getTime() + 2 * 86_400_000), "embed-2"),
+    ).resolves.toBe(1);
+    expect(await runs("pending")).toEqual([
+      expect.objectContaining({
+        facetVersion: 1,
+        config: expect.objectContaining({
+          embeddingModel: "embed-2",
+          refresh: true,
+        }),
+      }),
+    ]);
+    await createTopicFacetVersion({
+      projectId,
+      facetId: facet.id,
+      prompt: "Describe the request in one sentence.",
+    });
+    await expect(
+      schedule(new Date(later.getTime() + 3 * 86_400_000)),
+    ).resolves.toBe(1);
+    expect(await runs("pending")).toEqual([
+      expect.objectContaining({
+        facetVersion: 2,
+        config: expect.objectContaining({ refresh: true }),
+      }),
+    ]);
   });
 
   it("skips the slot after a fit started from an hour before it, such as a manual refresh", async () => {
@@ -192,11 +222,7 @@ describe("nightly Topics refits against storage", () => {
       ruleId: rule.id,
       config: { embeddingModel: "embed", dimensions: DIMENSIONS },
     });
-    const slot = nightlyRefitSlot(
-      projectId,
-      new Date(Date.now() + 86_400_000),
-      env.LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC,
-    );
+    const slot = nightlyRefitSlot(projectId, new Date(Date.now() + 86_400_000));
     await prisma.topicClusteringRun.update({
       where: { id: refresh.id },
       data: { createdAt: new Date(slot.getTime() - 30 * 60_000) },
@@ -220,7 +246,7 @@ describe("nightly Topics refits against storage", () => {
       }),
     ).toEqual([{ id: refresh.id, status: "pending" }]);
   });
-  it("fails a fit left open by an earlier slot and counts it as interrupted", async () => {
+  it("counts an interrupted small-sample nightly fit as automatic", async () => {
     const facet = await createTopicFacet({
       projectId,
       name: "Interrupted",
@@ -243,11 +269,7 @@ describe("nightly Topics refits against storage", () => {
         refresh: true,
       },
     });
-    const slot = nightlyRefitSlot(
-      projectId,
-      new Date(Date.now() + 86_400_000),
-      env.LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC,
-    );
+    const slot = nightlyRefitSlot(projectId, new Date(Date.now() + 86_400_000));
     await prisma.topicClusteringRun.update({
       where: { id: open.id },
       data: {
@@ -277,7 +299,7 @@ describe("nightly Topics refits against storage", () => {
       1,
       {
         outcome: "interrupted",
-        trigger: "manual",
+        trigger: "automatic",
         owner: "platform",
       },
     );

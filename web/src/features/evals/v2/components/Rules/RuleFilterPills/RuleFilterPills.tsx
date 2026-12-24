@@ -1,14 +1,10 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import type { FilterState } from "@langfuse/shared";
 import type { ReactNode } from "react";
 
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { RULE_FIELD_REGISTRY } from "@/src/features/evals/v2/constants/ruleSearchRegistry";
 import { FilterSummary } from "@/src/features/filters/components/FilterSummary";
 import { QueryTokens } from "@/src/components/design-system/QueryTokens/QueryTokens";
@@ -33,9 +29,10 @@ export function RuleFilterPills({
     if (!reason) return <span key={key}>{content}</span>;
 
     return (
-      <Tooltip key={key}>
-        <TooltipTrigger asChild>
+      <Tooltip key={key} label={reason}>
+        {({ getTriggerProps }) => (
           <span
+            {...getTriggerProps()}
             tabIndex={0}
             aria-disabled="true"
             data-testid="disabled-rule-filter"
@@ -43,8 +40,7 @@ export function RuleFilterPills({
           >
             {content}
           </span>
-        </TooltipTrigger>
-        <TooltipContent className="max-w-80">{reason}</TooltipContent>
+        )}
       </Tooltip>
     );
   };
@@ -55,7 +51,7 @@ export function RuleFilterPills({
         <div
           aria-disabled="true"
           data-testid="readonly-rule-filter-search"
-          className="ph-no-capture border-input bg-muted/30 min-h-8 w-full rounded-md border px-2 py-0.75 font-mono text-xs leading-6 break-words whitespace-pre-wrap"
+          className="ph-no-capture border-input bg-muted/30 min-h-7 w-full rounded-sm border px-2 py-0.25 font-mono text-xs leading-6 break-words whitespace-pre-wrap"
         >
           {filter.length === 0 ? (
             <span className="text-muted-foreground">No filters</span>
@@ -106,7 +102,7 @@ export function RuleFilterPills({
       <div
         aria-disabled="true"
         data-testid="readonly-rule-filter-search"
-        className="ph-no-capture border-input bg-muted/30 min-h-8 w-full rounded-md border px-2 py-0.75 font-mono text-xs leading-6 break-words whitespace-pre-wrap"
+        className="ph-no-capture border-input bg-muted/30 min-h-7 w-full rounded-sm border px-2 py-0.25 font-mono text-xs leading-6 break-words whitespace-pre-wrap"
       >
         {query.text ? (
           <QueryTokens
@@ -149,16 +145,20 @@ export function RuleFilterPills({
         </span>
       )}
       renderOverflow={({ overflowItemCount }) => (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Badge color="filled" text={`+${overflowItemCount}`} />
-          </TooltipTrigger>
-          <TooltipContent className="max-w-96">
-            <div className="flex flex-wrap gap-1">
+        <CustomTooltip
+          width="spacious"
+          content={
+            <div className="ph-no-capture flex flex-wrap gap-1">
               <FilterSummary filterState={filter} />
             </div>
-          </TooltipContent>
-        </Tooltip>
+          }
+        >
+          {({ getTriggerProps }) => (
+            <span {...getTriggerProps()}>
+              <Badge color="filled" text={`+${overflowItemCount}`} />
+            </span>
+          )}
+        </CustomTooltip>
       )}
     />
   );

@@ -4,8 +4,9 @@ import {
   formatMetricCost,
   formatMetricTokens,
 } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
-import { formatIntervalSeconds } from "@/src/utils/dates";
-import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export function getSessionHeaderMetrics({
   projectId,
@@ -28,7 +29,7 @@ export function getSessionHeaderMetrics({
     {
       id: "traces",
       type: "value",
-      text: `${numberFormatter(countTraces, 0)} ${countTraces === 1 ? "trace" : "traces"}`,
+      text: `${formatNumber(countTraces, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ${countTraces === 1 ? "trace" : "traces"}`,
       searchText: `traces ${countTraces}`,
     },
   ];
@@ -46,7 +47,7 @@ export function getSessionHeaderMetrics({
       type: "value",
       text:
         durationSeconds === undefined
-          ? usdFormatter(totalCost, 2)
+          ? formatUsd(totalCost, { minimumFractionDigits: 2 })
           : formatMetricCost(totalCost),
       title: `exact $${totalCost.toFixed(6)}`,
       searchText: `cost ${totalCost}`,

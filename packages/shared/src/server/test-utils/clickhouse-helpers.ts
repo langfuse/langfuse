@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   convertDateToClickhouseDateTime,
 } from "../clickhouse/client";
@@ -58,10 +59,11 @@ export const createDatasetRunItemsCh = async (
 
 /**
  * Inserts `audit_logs` rows. Unset columns get the values of a user's change
- * event at the current time; pass `project_id` for project-level events.
+ * event at the current time; pass `project_id` for project-level events and
+ * `inserted_at` to place a row in an insert-time window.
  */
 export const createAuditLogsCh = async (
-  records: (Partial<AuditLogRecordInsertType> &
+  records: (Partial<AuditLogRecordInsertType & { inserted_at: string }> &
     Pick<AuditLogRecordInsertType, "org_id">)[],
 ): Promise<AuditLogRecordInsertType[]> => {
   const rows = records.map((record): AuditLogRecordInsertType => ({

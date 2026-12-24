@@ -4,6 +4,8 @@ import { homedir } from "os";
 import { join } from "path";
 import { Readable } from "stream";
 
+import { beforeEach, describe } from "vitest";
+
 import type * as ClickhouseModule from "../clickhouse";
 
 /**
@@ -59,8 +61,21 @@ export type CapturedQuery = {
 /** Module-singleton capture store. Same instance for the mock and the test. */
 export const capturedQueries: CapturedQuery[] = [];
 
+/**
+ * Rows `queryClickhouse` returns, one entry per call, in call order. Lets a
+ * test reach a query that runs only when an earlier one returned rows (e.g. a
+ * two-step read that stops on an empty first page). Calls past the queue get
+ * the default empty result.
+ */
+const queuedQueryResults: unknown[][] = [];
+
+export function queueQueryResult(rows: unknown[]): void {
+  queuedQueryResults.push(rows);
+}
+
 export function resetCaptures(): void {
   capturedQueries.length = 0;
+  queuedQueryResults.length = 0;
 }
 
 function capture(
@@ -90,7 +105,7 @@ export function buildClickhouseMock(
     ...actual,
     queryClickhouse: async (opts) => {
       capture("queryClickhouse", opts);
-      return [];
+      return queuedQueryResults.shift() ?? [];
     },
     queryClickhouseStream: async function* (opts) {
       capture("queryClickhouseStream", opts);
@@ -163,9 +178,9 @@ const clickhouseBin = resolveClickhouseBin();
 let formatAvailability: boolean | undefined;
 
 /**
- * Whether `clickhouse format` can run here. The golden check needs it; gate the
- * suite on this so a machine (or CI job) without the binary skips loudly rather
- * than silently passing an unnormalized comparison.
+ * Whether `clickhouse format` can run here. The golden check needs it;
+ * {@link describeGolden} gates suites on it so a machine (or CI job) without
+ * the binary skips rather than passing an unnormalized comparison.
  */
 export function clickhouseFormatAvailable(): boolean {
   if (formatAvailability !== undefined) return formatAvailability;
@@ -246,6 +261,68 @@ export function clickhouseLocalAvailable(): boolean {
     localAvailability = false;
   }
   return localAvailability;
+}
+
+type GoldenProbe = "format" | "local";
+
+const GOLDEN_PROBES: Record<
+  GoldenProbe,
+  { label: string; available: () => boolean }
+> = {
+  format: {
+    label: "`clickhouse format`",
+    available: clickhouseFormatAvailable,
+  },
+  local: { label: "`clickhouse local`", available: clickhouseLocalAvailable },
+};
+
+type GoldenNeeds = GoldenProbe | "both";
+
+/**
+ * The probes in `needs` that fail here, as labels, and whether
+ * `REQUIRE_CLICKHOUSE_BIN=1` forbids skipping the suites that need them.
+ */
+export function clickhouseProbeGate(needs: GoldenNeeds = "both"): {
+  missing: string[];
+  required: boolean;
+} {
+  const probes: GoldenProbe[] =
+    needs === "both" ? ["format", "local"] : [needs];
+  return {
+    missing: probes
+      .map((probe) => GOLDEN_PROBES[probe])
+      .filter((probe) => !probe.available())
+      .map((probe) => probe.label),
+    required: process.env.REQUIRE_CLICKHOUSE_BIN === "1",
+  };
+}
+
+type GoldenSuiteOptions = { needs: GoldenNeeds };
+
+/**
+ * `describe` for a golden or parity suite. `needs` names the probes the suite
+ * runs (default `format`; `both` = format and local). When one fails, the
+ * suite is skipped, or, with `REQUIRE_CLICKHOUSE_BIN=1`, its file fails at
+ * collection with an error naming the probe. Each test starts with empty
+ * {@link capturedQueries}.
+ */
+export function describeGolden(
+  name: string,
+  ...args: [fn: () => void] | [options: GoldenSuiteOptions, fn: () => void]
+): void {
+  const [{ needs }, fn] =
+    args.length === 1 ? [{ needs: "format" as const }, args[0]] : args;
+  const { missing, required } = clickhouseProbeGate(needs);
+
+  if (missing.length > 0 && required) {
+    throw new Error(
+      `golden suite "${name}": ${missing.join(" and ")} unavailable (binary: ${clickhouseBin}), and REQUIRE_CLICKHOUSE_BIN=1 forbids skipping it.`,
+    );
+  }
+  (missing.length > 0 ? describe.skip : describe)(name, () => {
+    beforeEach(resetCaptures);
+    fn();
+  });
 }
 
 const NAMED_PARAM = /\{([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^}]+)\}/g;

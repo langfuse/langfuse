@@ -3,9 +3,12 @@ import { expressionBuilder, type ExpressionBuilder } from "kysely";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { ifNull, literal } from "../query-ast/extensions";
 import type { ClickHouseDatabase } from "../query-ast/schema";
+import type { Equal } from "../query-ast/types.assert";
+import type { WireRow } from "../query-ast/wireRow";
 import {
   eventsMetricsSecondsSelects,
   eventsTraceName,
+  observationIdentitySelects,
   scopedToEvents,
   TRACE_AGGREGATION_FIELDS,
   traceAggregationSelects,
@@ -102,4 +105,67 @@ export function eventsSelectsScopeTypeAssertions(): void {
       > = eb;
       return [eventsTraceName(events).as("name")];
     });
+}
+
+/**
+ * Compile-time assertions that keyed select lists type a query's wire row:
+ * only the picked keys, through the callback form. `tsc` is the test.
+ */
+export function eventsSelectsWireRowTypeAssertions(): void {
+  const db = getClickhouseKysely();
+
+  const _identity = db
+    .selectFrom("events as e")
+    .select((eb) => observationIdentitySelects(eb));
+  const _identityRow: Equal<
+    WireRow<typeof _identity>,
+    { id: string; trace_id: string; type: string; start_time: string }
+  > = true;
+
+  // Passed directly, a scoped helper types the row `never`; `WireRow` names
+  // the fix instead of letting every column read fail on `never`.
+  const _direct = db
+    .selectFrom("events as e")
+    .select(observationIdentitySelects);
+  const _directRow: WireRow<typeof _direct>["wireRowError"] =
+    "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
+
+  // Under `$if`, Kysely widens the `never` selection to an index signature.
+  const _directIf = db
+    .selectFrom("events as e")
+    .select("e.span_id")
+    .$if(true, (qb) => qb.select(observationIdentitySelects));
+  const _directIfRow: WireRow<typeof _directIf>["wireRowError"] =
+    "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
+
+  // Passed directly in a CTE body, the CTE is typed `never`; an expression
+  // over its column types the row `{ name: "" }`, no `never` column left.
+  const _cteDirect = db
+    .with("t", (qb) =>
+      qb.selectFrom("events as e").select(traceAggregationSelects(["name"])),
+    )
+    .selectFrom("t")
+    .select((eb) => [ifNull(eb.ref("t.name"), literal("")).as("name")]);
+  const _cteDirectRow: WireRow<typeof _cteDirect>["wireRowError"] =
+    "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
+
+  // The same in a FROM subquery: the subquery alias `s` is typed `never`.
+  const directSubquery = db
+    .selectFrom("events as e")
+    .select(traceAggregationSelects(["name"]))
+    .as("s");
+  const _fromDirect = db
+    .selectFrom(directSubquery)
+    .select((eb) => [ifNull(eb.ref("s.name"), literal("")).as("name")]);
+  const _fromDirectRow: WireRow<typeof _fromDirect>["wireRowError"] =
+    "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
+
+  // And in a joined subquery, even when the outer query reads none of its
+  // columns: the row alone would be `{ id: string }`.
+  const _joinDirect = db
+    .selectFrom("traces as tr")
+    .leftJoin(directSubquery, (join) => join.onTrue())
+    .select(["tr.id"]);
+  const _joinDirectRow: WireRow<typeof _joinDirect>["wireRowError"] =
+    "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
 }

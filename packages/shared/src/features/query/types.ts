@@ -47,6 +47,8 @@ export const viewDeclaration = z.object({
         .optional(),
       highCardinality: z.boolean().optional(),
       uiHidden: z.boolean().optional(),
+      // A missing value is stored as '' as well as NULL. Filters treat both as missing.
+      emptyEqualsNull: z.boolean().optional(),
       // Expands dimension.sql independently with arrayJoin(), producing one row
       // per array element. Duplicate elements duplicate the source row; use
       // arrayDistinct(...) in sql when the intended grain is entity + distinct value.
@@ -107,6 +109,8 @@ export const viewDeclaration = z.object({
   // Segments are used to apply "constant" filters to the query. For example, if we only want one type of observations.
   segments: singleFilterList,
   timeDimension: z.string(),
+  // False when the view has no keyed `metadata` map to filter on.
+  hasMetadata: z.boolean().optional(),
   // When set, adds a subquery filter to restrict rows to those whose "root event"
   // (matching the condition) has timeDimension in the query window.
   rootEventCondition: z

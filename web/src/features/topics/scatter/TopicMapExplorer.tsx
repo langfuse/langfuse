@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import {
   type CSSProperties,
+  type RefObject,
   useEffect,
   useMemo,
   useRef,
@@ -10,11 +11,13 @@ import {
   type PointerEvent as ReactPointerEvent,
   type TransitionEvent as ReactTransitionEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import { useStore } from "zustand";
+import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { LocateFixed, Maximize2, Minus, Plus, X } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { usePanZoomGestures } from "@/src/hooks/usePanZoomGestures";
 import { cn } from "@/src/utils/tailwind";
 import { TopicMapCanvas } from "./TopicMapCanvas";
@@ -63,7 +66,19 @@ const mapKeys = new Set([
   "Escape",
 ]);
 
-export function TopicMapExplorer({
+export function TopicMapExplorer(props: TopicMapExplorerProps) {
+  const [store] = useState(createTopicMapStore);
+  const sectionRef = useRef<HTMLElement>(null);
+  const fullscreen = useStore(store, (s) => s.isFullscreen);
+  const surface = (
+    <MapSurface {...props} store={store} sectionRef={sectionRef} />
+  );
+  // Full screen remounts the surface in the modal layer, above app banners and
+  // panels; the store carries the camera across.
+  return fullscreen ? <Layer name="modal">{surface}</Layer> : surface;
+}
+
+function MapSurface({
   data,
   topics,
   selectedTopic,
@@ -72,15 +87,19 @@ export function TopicMapExplorer({
   onSelectTrace,
   selectedTraceId,
   matchingTraceIds,
+  matchCounts,
   fillContainer = false,
   previewOnSelect = false,
   pinSelection = false,
-}: TopicMapExplorerProps) {
+  store,
+  sectionRef,
+}: TopicMapExplorerProps & {
+  store: TopicMapStore;
+  sectionRef: RefObject<HTMLElement | null>;
+}) {
   // Projection preparation is independent of the high-frequency camera store.
   const model = useMemo(() => prepareTopicMap(data, topics), [data, topics]);
-  const [store] = useState(createTopicMapStore);
   const [stageRef, stageSize] = useElementSize<HTMLDivElement>();
-  const sectionRef = useRef<HTMLElement>(null);
   const animationRef = useRef(0);
   // Stays non-zero for the whole gesture, including while a frame is applying.
   const flightRef = useRef(0);
@@ -96,7 +115,6 @@ export function TopicMapExplorer({
     size,
   );
   const fullscreen = useStore(store, (s) => s.isFullscreen);
-  const fullscreenError = useStore(store, (s) => s.fullscreenError);
   const getCamera = () => {
     const state = store.getState();
     return state.scope === selectedTopic && state.camera
@@ -203,11 +221,11 @@ export function TopicMapExplorer({
         reducedMotion: motion.matches,
       });
     };
+    // Leaving browser fullscreen (Escape, system gesture) also leaves the overlay.
     const updateFullscreen = () => {
+      if (document.fullscreenElement) return;
       clearTopicMapHover(store);
-      store.setState({
-        isFullscreen: document.fullscreenElement === sectionRef.current,
-      });
+      store.setState({ isFullscreen: false });
     };
     updateMotion();
     motion.addEventListener("change", updateMotion);
@@ -219,17 +237,30 @@ export function TopicMapExplorer({
       cancelAnimationFrame(animationRef.current);
     };
   }, [store]);
-  const toggleFullscreen = async () => {
+  // The fixed overlay alone covers the viewport; iPhone Safari has no element
+  // fullscreen, so the browser API only additionally hides browser chrome.
+  const toggleFullscreen = () => {
     cancelFlight();
     clearTopicMapHover(store);
-    store.setState({ fullscreenError: false });
-    try {
-      if (document.fullscreenElement === sectionRef.current)
-        await document.exitFullscreen();
-      else await sectionRef.current?.requestFullscreen();
-    } catch {
-      store.setState({ fullscreenError: true });
+    if (store.getState().isFullscreen) {
+      exitFullscreen();
+      return;
     }
+    // The remounted section must exist while the tap still counts as a gesture.
+    flushSync(() => store.setState({ isFullscreen: true }));
+    if (document.fullscreenEnabled)
+      sectionRef.current?.requestFullscreen().catch(() => undefined);
+  };
+  const exitFullscreen = () => {
+    // The section stays mounted until the browser lets go of it; its
+    // fullscreenchange then clears the overlay.
+    if (document.fullscreenElement === sectionRef.current) {
+      document
+        .exitFullscreen()
+        .catch(() => store.setState({ isFullscreen: false }));
+      return;
+    }
+    store.setState({ isFullscreen: false });
   };
   const selectTrace = (id: string | null) => {
     if (id !== null && matchingTraceIds && !matchingTraceIds.has(id)) return;
@@ -250,6 +281,8 @@ export function TopicMapExplorer({
     }
     clearTopicMapHover(store);
     if (previewOnSelect && id === null) return;
+    // Opening a trace hands over to the page's trace surface.
+    if (id !== null && store.getState().isFullscreen) exitFullscreen();
     onSelectTrace(id);
   };
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -349,7 +382,7 @@ export function TopicMapExplorer({
     chooseZone(null);
   };
   const handleEscape = () => {
-    if (document.fullscreenElement === sectionRef.current) {
+    if (store.getState().isFullscreen) {
       toggleFullscreen();
       return;
     }
@@ -382,15 +415,10 @@ export function TopicMapExplorer({
         // Filling a panel, the panel draws the edges; a standalone map keeps its card.
         !fillContainer && !fullscreen && "rounded-lg border",
         fillContainer && "h-full min-h-0",
-        fullscreen && "h-dvh",
+        fullscreen &&
+          "fixed inset-0 h-auto overscroll-none pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]",
       )}
     >
-      {fullscreenError && (
-        <p role="status" className="text-muted-foreground px-4 py-2 text-xs">
-          Fullscreen is unavailable in this browser. You can still pan and zoom
-          here.
-        </p>
-      )}
       <div
         ref={stageRef}
         tabIndex={0}
@@ -441,6 +469,13 @@ export function TopicMapExplorer({
             onClick={handleToggleFullscreen}
           />
         </div>
+        <div
+          aria-hidden
+          className={cn(
+            styles.grain,
+            "bg-foreground-tertiary pointer-events-none absolute inset-0 opacity-12 dark:opacity-6",
+          )}
+        />
         <TopicMapCanvas
           model={model}
           size={size}
@@ -450,7 +485,11 @@ export function TopicMapExplorer({
           selectedTraceId={selectedTraceId}
           matchingTraceIds={matchingTraceIds}
         />
-        <MapBackgroundLabels store={store} pickedTopic={pickedTopic} />
+        <MapBackgroundLabels
+          store={store}
+          pickedTopic={pickedTopic}
+          matchCounts={matchCounts}
+        />
         <MapLabels
           model={model}
           size={size}
@@ -539,7 +578,7 @@ function LayoutReadout({
           onPointerMove={stopPointerPropagation}
           onPointerEnter={handlePointerEnter}
         >
-          {population} · Saved 2D projection
+          {population}
         </button>
       )}
     </Tooltip>
@@ -692,9 +731,11 @@ function MapLabels({
 function MapBackgroundLabels({
   store,
   pickedTopic,
+  matchCounts,
 }: {
   store: TopicMapStore;
   pickedTopic: string | null;
+  matchCounts?: ReadonlyMap<string, number>;
 }) {
   const frame = useStore(store, (state) => state.frame);
   return (
@@ -703,7 +744,7 @@ function MapBackgroundLabels({
       aria-hidden
     >
       {frame &&
-        prepareMapTextLabels(frame, pickedTopic).map((label) => (
+        prepareMapTextLabels(frame, pickedTopic, matchCounts).map((label) => (
           <div
             key={label.id}
             data-topic-background-label={label.id}
@@ -728,7 +769,7 @@ function MapBackgroundLabels({
                 className={cn(
                   "line-clamp-2 block leading-[1.2]",
                   label.kind === "zone" && "font-bold",
-                  label.selected
+                  label.selected || label.matchCount
                     ? styles.labelTitleSelected
                     : styles.labelTitle,
                 )}
@@ -741,6 +782,11 @@ function MapBackgroundLabels({
               >
                 {label.title}
               </span>
+              {label.matchCount ? (
+                <span className="text-foreground mt-0.5 block font-mono text-[11px] leading-4">
+                  {label.matchCount.toLocaleString()} match
+                </span>
+              ) : null}
               {label.description.length > 0 && (
                 <span
                   className="mt-1 line-clamp-2 block text-[11px] leading-relaxed"
@@ -793,6 +839,8 @@ export type TopicMapExplorerProps = {
   onSelectTrace: (traceId: string | null) => void;
   selectedTraceId: string | null;
   matchingTraceIds?: ReadonlySet<string>;
+  /** Per topic, the traces meeting the page's filters apart from a picked topic; names them with a count. */
+  matchCounts?: ReadonlyMap<string, number>;
   fillContainer?: boolean;
   previewOnSelect?: boolean;
   /** Keeps the selected trace's summary card open, e.g. while its peek shows. */

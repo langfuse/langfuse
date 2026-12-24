@@ -512,14 +512,14 @@ export const ConsistentHeaderHeight = meta.story({
         select.top + select.height / 2 - heading.top - heading.height / 2,
       ),
     ).toBeLessThan(1);
-    const menuButton = canvas.getByRole("button", { name: "Widget actions" });
+    const menuButton = canvas.getByRole("button", { name: "Card actions" });
     menuButton.focus();
     await expect(menuButton).toBeVisible();
     const menu = menuButton.getBoundingClientRect();
-    await expect(menu.left).toBeLessThan(select.right);
-    await expect(menu.right).toBeGreaterThan(select.left);
-    await expect(menu.top).toBeLessThan(select.bottom);
-    await expect(menu.bottom).toBeGreaterThan(select.top);
+    await expect(menu.left).toBeGreaterThanOrEqual(select.right);
+    await expect(
+      Math.abs(menu.top + menu.height / 2 - heading.top - heading.height / 2),
+    ).toBeLessThan(1);
     await userEvent.click(menuButton);
     await waitFor(async () => {
       await expect(
@@ -616,5 +616,55 @@ export const Table = meta.story({
       "href",
       "https://langfuse.com/docs/model-usage-and-cost",
     );
+  },
+});
+
+const editNarrowWidget = fn();
+
+export const NarrowWithActions = meta.story({
+  name: "(Test) Narrow with actions",
+  args: {
+    title: "Observations by environment",
+    actions: {
+      menu: [
+        {
+          type: "item",
+          id: "edit",
+          title: "Edit widget",
+          onClick: editNarrowWidget,
+        },
+      ],
+    },
+  },
+  render: (args) => (
+    <div className="h-96 w-64">
+      <DataCard {...args} />
+    </div>
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    const heading = canvas.getByRole("heading", {
+      name: "Observations by environment",
+    });
+    await expect(heading).toBeVisible();
+    await expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
+
+    const menuButton = canvas.getByRole("button", { name: "Card actions" });
+    const menu = menuButton.getBoundingClientRect();
+    const page = canvasElement.ownerDocument;
+    await expect(
+      menuButton.contains(
+        page.elementFromPoint(
+          menu.left + menu.width / 2,
+          menu.top + menu.height / 2,
+        ),
+      ),
+    ).toBe(false);
+
+    menuButton.focus();
+    await userEvent.click(menuButton);
+    await userEvent.click(
+      await within(page.body).findByRole("menuitem", { name: "Edit widget" }),
+    );
+    await expect(editNarrowWidget).toHaveBeenCalledOnce();
   },
 });

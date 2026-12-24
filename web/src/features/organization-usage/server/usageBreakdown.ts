@@ -1,4 +1,3 @@
-/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import { type PrismaClient } from "@langfuse/shared/src/db";
 import {
   CORRECTION_SCORES_BILLABLE_FROM,
@@ -11,6 +10,7 @@ import {
   convertDateToClickhouseDateTime,
   getBillableEventsLedgerStart,
   getBillableUnitCountsByProjectAndBucket,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";

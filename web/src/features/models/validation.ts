@@ -3,6 +3,7 @@ import { z } from "zod";
 import { parsePriceInput } from "@/src/features/models/fns/parsePriceInput";
 import {
   duplicateNameIndexes,
+  PricingTierConditionInputSchema,
   PricingTierConditionSchema,
   PricingTierInputSchema,
   type ModelScope,
@@ -55,7 +56,7 @@ export type FormUsageType = z.infer<typeof FormUsageTypeSchema>;
 const FormPricingTierSchema = z.object({
   name: z.string().trim().min(1, "Tier name is required"),
   isDefault: z.boolean(),
-  conditions: z.array(PricingTierConditionSchema),
+  conditions: z.array(PricingTierConditionInputSchema),
   prices: z.record(z.string(), z.string()),
 });
 

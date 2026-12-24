@@ -15,23 +15,17 @@
 // events_full switch (the only table is `billable_events`) and `*Name` or
 // `metadata` filter fallbacks (both rejected).
 //
-// Legacy oddity pinned throughout: `ingested_at` is `DateTime('UTC')`, but
-// the window and datetime filter binds are `DateTime64(3, 'UTC')`.
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+// `ingested_at` is `DateTime('UTC')`, and the window and datetime filters
+// bind it as `DateTime('UTC')`, in the whole seconds that keep the rows of
+// the exact comparison (`ingestedAtCondition`); WITH FILL bounds stay
+// `DateTime64(3, 'UTC')`.
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { env } from "../../../env";
 import { granularities, type QueryType, type ViewVersion } from "../types";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
   resetCaptures,
 } from "../../../server/repositories/__tests__/goldenHarness";
@@ -48,7 +42,7 @@ vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
 });
 
 // build() otherwise asks Redis whether the project is an OTEL user.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
@@ -100,16 +94,6 @@ async function rejection(
   throw new Error("expected the query to be rejected");
 }
 
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
-}
-
 const ENV_ANY_OF: Filter = {
   column: "environment",
   type: "stringOptions",
@@ -144,13 +128,19 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
       value: new Date("2026-01-07T01:00:00.000Z"),
     },
   ],
-  // The other datetime operators. `ingested_at` holds whole seconds, so
-  // these sit at a whole second, which the strict ones exclude.
+  // The other datetime operators. `ingested_at` holds whole seconds, so a
+  // whole-second bound is the one the strict operators exclude; a sub-second
+  // bound and a bound outside the `DateTime` range (1970 to 2106) on the
+  // side that keeps every row round or clamp.
   ...(
     [
       [">", "whole-second", "2026-01-07T01:00:00.000Z"],
       ["<=", "whole-second", "2026-01-07T05:00:00.000Z"],
       ["<", "whole-second", "2026-01-07T05:00:00.000Z"],
+      [">", "sub-second", "2026-01-07T01:00:00.500Z"],
+      ["<", "sub-second", "2026-01-07T05:00:00.500Z"],
+      [">", "before-1970", "1900-01-01T00:00:00.000Z"],
+      ["<=", "after-2106", "2200-01-01T00:00:00.000Z"],
     ] as const
   ).map(([operator, bound, value]): [string, Filter] => [
     `datetime ingested_at${operator} ${bound}`,
@@ -212,7 +202,7 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
   ]),
 ];
 
-describeWithClickhouse("golden: executeQuery billable-units", () => {
+describeGolden("golden: executeQuery billable-units", () => {
   const originalSingleLevel =
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION;
   const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
@@ -225,7 +215,6 @@ describeWithClickhouse("golden: executeQuery billable-units", () => {
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION = originalSingleLevel;
     env.LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
   });
-  beforeEach(resetCaptures);
 
   describe("shape", () => {
     // One declaration serves both versions, so v1 renders the v2 SQL.

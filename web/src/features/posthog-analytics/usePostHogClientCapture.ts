@@ -2,9 +2,18 @@ import { type CaptureResult, type CaptureOptions } from "posthog-js";
 import { usePostHog } from "posthog-js/react";
 import { useCallback } from "react";
 import type { AnnotationEventMap } from "@/src/features/scores/lib/annotationAnalytics";
-import type { EvalOnboardingEventMap } from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
+import type {
+  EvalOnboardingEventMap,
+  EvalTargetEventMap,
+} from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
 import type { AiGatewayEventMap } from "@/src/features/ai-gateway/types/aiGatewayAnalytics";
 import type { TopicsEventMap } from "@/src/features/topics/topicsAnalytics";
+import type { MembersEventMap } from "@/src/features/rbac/types/memberInviteAnalytics";
+import type { TracingSetupEventMap } from "@/src/features/onboarding/tracingSetup/tracingSetupAnalytics";
+import type { OpenInAgentEventMap } from "@/src/features/open-in-agent/openInAgentAnalytics";
+import type { FeatureStateEventMap } from "@/src/features/onboarding/featureState/featureStateAnalytics";
+import type { PlanLockEventMap } from "@/src/features/plan-locks/planLockAnalytics";
+import { analyticsScope } from "@/src/features/posthog-analytics/analyticsScope";
 import type {
   ToastInteractionEventProperties,
   ToastShownEventProperties,
@@ -239,6 +248,9 @@ const events = {
     "alert_create_clicked",
     "setup_feedback_click",
     "setup_feedback_dismiss",
+    "test_target_changed",
+    "trace_sample_unavailable",
+    "trace_sample_docs_click",
   ],
   evaluation_rules: [
     "create",
@@ -248,6 +260,7 @@ const events = {
     "attach_evaluator",
     "detach_evaluator",
     "filter_reused",
+    "target_mismatch_shown",
   ],
   // Evaluator creation funnel (gallery -> setup page -> saved dialog). Props
   // are typed in EvalOnboardingEventMap: metadata only, never search text,
@@ -278,6 +291,7 @@ const events = {
   integrations: [
     "posthog_form_submitted",
     "blob_storage_form_submitted",
+    "audit_log_export_form_submitted",
     "mixpanel_form_submitted",
   ],
   sign_in: ["cloud_region_switch", "button_click"],
@@ -289,10 +303,14 @@ const events = {
   ],
   playground: [
     "execute_button_click",
+    // Bounded failure metadata only (errorOrigin, errorCategory, optional httpStatus, mode flags) — never error text.
+    "run_failed",
     "save_to_new_prompt_button_click",
     "save_to_prompt_version_button_click",
   ],
   dashboard: [
+    "block_interaction",
+    "widget_conversion",
     "view",
     "widget_saved",
     "clone_dashboard",
@@ -320,6 +338,8 @@ const events = {
     "date_range_changed",
     "new_widget_form_open",
     "new_dashboard_form_open",
+    // Fired from the New dashboard dialog; `source` is blank | template | halo.
+    "new_dashboard_started",
     "delete_widget_form_open",
     "delete_dashboard_form_open",
     "delete_dashboard_button_click",
@@ -389,6 +409,7 @@ const events = {
   // props carry user content.
   version_update: ["banner_shown", "reload_clicked", "dismissed"],
   notification: ["click_link", "dismiss_notification"],
+  reports: ["export_markdown", "delete"],
   // User-visible toast denominator. Metadata only: `path` is a static tRPC
   // procedure, `operation` is a static action id, and `errorId` is the opaque
   // ID shown in the toast. Never send toast text or error payloads.
@@ -400,14 +421,38 @@ const events = {
     "create_new_button_click",
   ],
   onboarding: [
+    "empty_state_viewed",
+    "empty_state_action_clicked",
     "code_example_tab_switch",
     "tracing_check_active",
     "tracing_api_key_create_clicked",
     "tracing_agent_prompt_copy_clicked",
     "tracing_manual_docs_link_clicked",
     "signup_survey_submitted",
+    "tracing_setup_viewed",
+    "tracing_path_selected",
+    "tracing_agent_prompt_open_in_clicked",
+    "tracing_agent_install_copy_clicked",
+    "tracing_keys_copy_clicked",
+    "tracing_first_trace_seen",
+    "tracing_next_step_clicked",
+    "tracing_next_step_dismissed",
+    "tracing_next_step_learn_more_clicked",
   ],
   user_settings: ["theme_changed", "feature_preview_toggled"],
+  // Member invite funnel; submits are the two *_settings:send_membership_invitation.
+  members: ["invite_dialog_open", "invite_upgrade_click"],
+  // Plan locks: what a lock showed and what was clicked. Props are typed in
+  // PlanLockEventMap: lock and plan ids only.
+  plan_lock: ["shown", "opened", "action_clicked"],
+  // Make Public on a trace or session: the confirmation's funnel, and reuse of the link.
+  public_share: [
+    "dialog_open",
+    "dialog_confirm",
+    "dialog_cancel",
+    "invite_instead_click",
+    "link_copied",
+  ],
   project_settings: [
     "project_delete",
     "rename_form_submit",
@@ -464,6 +509,12 @@ const events = {
     "map_refreshed",
     "snapshot_started",
     "map_selected",
+    "facet_update_offer_viewed",
+    "facet_update_applied",
+    "facet_creation_started",
+    "facet_creation_test_started",
+    "facet_creation_saved",
+    "facet_creation_backfill_chosen",
     "topic_selected",
     "results_view_select",
     "cost_estimate_started",
@@ -472,7 +523,23 @@ const events = {
   ],
   in_app_agent: [
     "activity_opened",
+    // A user who cannot enable AI features copied a request for the
+    // organization admins or emailed them. Props: method ("copy" | "email"),
+    // entryPoint.
+    "ai_features_admin_request",
+    // AI features were turned on from the Halo dialog. Props: entryPoint.
+    "ai_features_enabled",
+    // The docked window was resized from its left edge. Props: widthPx,
+    // trigger ("drag" | "keyboard").
+    "dock_resized",
     "entry_point_click",
+    // A slide of the banner under Home's Ask box was clicked. Props: slide
+    // ("coding_agents" | "topics").
+    "home_banner_click",
+    // The Home with the Ask box was shown. Props: aiFeaturesEnabled,
+    // hasTraces. The denominator for how often people ask from Home.
+    "home_viewed",
+    "layout_changed",
     "new_chat_started",
     "new_chat_turn",
     "quick_action_started",
@@ -503,16 +570,44 @@ const events = {
     "budget_reset",
     "agent_setup_instructions_viewed",
     "agent_setup_instructions_copied",
+    "agent_setup_profile_downloaded",
     "guardrail_created",
     "guardrail_updated",
     "guardrail_targets_updated",
     "guardrail_deleted",
+    "feedback_card_dismissed",
+    "feedback_dialog_opened",
+    "feedback_book_call_clicked",
+    "feedback_submitted",
   ],
   cmd_k_menu: ["opened", "search_entered", "navigated"],
   // Sidebar presentation, using state flags and static sources.
   app_shell: ["sidebar_pin_toggled", "sidebar_expansion_toggled"],
   spend_alert: ["created", "updated", "deleted"],
   billing_coupon: ["submitted"],
+  // Who asks for help from the billing page. Props are the plan, the billing
+  // provider and which control was used.
+  billing_page: ["contact_support_clicked"],
+  // How many open the confirm of a plan change and back out. Props are plan
+  // enums and the direction only.
+  billing_plan_change: ["confirm_opened"],
+  // Which plans people look at in the plan picker before they change or
+  // leave. Fires on a person's pick of a plan other than their own, not on
+  // the plan the picker opens on.
+  // Props are plan enums and the direction only.
+  billing_plan_picker: ["plan_selected"],
+  // Cancel flow funnel: why paying organizations leave and whether a next
+  // step keeps them. Props are reason and step enums and booleans only; the
+  // written note never leaves the billing request.
+  billing_cancellation: [
+    "dialog_opened",
+    "reason_submitted",
+    "next_step_shown",
+    "next_step_accepted",
+    "next_step_declined",
+    "confirmed",
+    "reactivation_confirmed",
+  ],
   // Launch surfaces answer "which entry point and state lead people into
   // gateway setup or key creation?" Props are state enums and counts only.
   ai_gateway_launch: [
@@ -595,19 +690,32 @@ type EventName = {
 
 type TypedEventMap = AnnotationEventMap &
   EvalOnboardingEventMap &
+  EvalTargetEventMap &
   AiGatewayEventMap &
   TopicsEventMap &
+  MembersEventMap &
+  TracingSetupEventMap &
+  OpenInAgentEventMap &
+  FeatureStateEventMap &
+  PlanLockEventMap &
   ToastEventMap;
 
 type EventProperties = TypedEventMap & {
   [E in Exclude<EventName, keyof TypedEventMap>]: Record<string, any> | null;
 };
 
+/** The properties that have a value, so an event's empty projectId doesn't blank out the page's. */
+const definedOnly = (properties: object | null | undefined) =>
+  Object.fromEntries(
+    Object.entries(properties ?? {}).filter(([, value]) => value !== undefined),
+  );
+
 export const usePostHogClientCapture = () => {
   const posthog = usePostHog();
 
   // wrapped posthog.capture function that only allows events that are in the
-  // allowlist; stable identity so it is safe in useCallback/useMemo deps
+  // allowlist, with the page's organization and project unless the event names
+  // its own; stable identity so it is safe in useCallback/useMemo deps
   return useCallback(
     function capture<E extends EventName>(
       eventName: E,
@@ -615,7 +723,11 @@ export const usePostHogClientCapture = () => {
         ? [properties: EventProperties[E], options?: CaptureOptions]
         : [properties?: EventProperties[E], options?: CaptureOptions]
     ): CaptureResult | void {
-      return posthog.capture(eventName, properties, options);
+      return posthog.capture(
+        eventName,
+        { ...analyticsScope(), ...definedOnly(properties) },
+        options,
+      );
     },
     [posthog],
   );

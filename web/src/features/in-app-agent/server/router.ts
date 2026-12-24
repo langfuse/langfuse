@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { haloAutomationRouter } from "./automationRouter";
 
 import {
   ForbiddenError,
@@ -18,6 +19,7 @@ import {
   getInAppAgentInstrumentationObservationId,
   getInAppAgentInstrumentationTraceId,
   IN_APP_AGENT_PRODUCT_ENVIRONMENT,
+  InAppAgentApprovalModeSchema,
   InAppAgentToolInputsSchema,
 } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMessageFeedbackValueSchema } from "../schema";
@@ -41,15 +43,19 @@ import {
 } from "@/src/features/in-app-agent/server/rateLimit";
 import { assertInAppAgentRunCapacity } from "@/src/features/in-app-agent/server/runCapacity";
 import { hasInternalAccess } from "@/src/features/feature-flags/utils";
-import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   cancelBackgroundRun,
   decideBackgroundApproval,
   deleteBackgroundConversation,
   getBackgroundConversationSnapshot,
   serializeConversationLatestRun,
+  setBackgroundApprovalMode,
+  queueBackgroundMessage,
+  removeBackgroundQueuedMessage,
   startBackgroundRun,
 } from "@/src/features/in-app-agent/server/backgroundRunService";
+import { captureInAppAgentApprovalModeChanged } from "@/src/features/in-app-agent/server/approvalModeEvents";
+import { captureInAppAgentQueueEvent } from "@/src/features/in-app-agent/server/queueEvents";
 
 const CONVERSATION_LIST_LIMIT = 50;
 const MAX_IN_APP_AGENT_MESSAGE_LENGTH = 32_000;
@@ -75,6 +81,17 @@ const StartRunInput = ConversationIdInput.extend({
    * resolved and sanitized server-side, then stored for the worker to replay.
    */
   context: z.array(AgUiContextSchema).default([]),
+  /** The mode picked before the first message; applied only to a new conversation. */
+  approvalMode: InAppAgentApprovalModeSchema.optional(),
+});
+
+const QueueMessageInput = ConversationIdInput.extend({
+  message: z.string().trim().min(1).max(MAX_IN_APP_AGENT_MESSAGE_LENGTH),
+  context: z.array(AgUiContextSchema).default([]),
+});
+
+const RemoveQueuedMessageInput = ConversationIdInput.extend({
+  messageId: z.string(),
 });
 
 const CancelRunInput = ConversationIdInput.extend({
@@ -85,8 +102,9 @@ const DecideToolApprovalInput = ConversationIdInput.extend({
   runId: z.string(),
   toolCallId: z.string(),
   approved: z.boolean(),
-  // "conversation" also approves this call; it never means approve-without-run.
-  approvalScope: z.enum(["once", "conversation"]).default("once"),
+  // "conversation" and "auto" also approve this call; "auto" also turns on
+  // auto mode for the conversation.
+  approvalScope: z.enum(["once", "conversation", "auto"]).default("once"),
   /** Validated against the persisted tool call in the service. */
   toolInputs: InAppAgentToolInputsSchema.optional(),
 })
@@ -110,6 +128,7 @@ const IN_APP_AGENT_FEEDBACK_SCORE_NAME = "in_app_agent_feedback";
 const IN_APP_AGENT_FEEDBACK_ENVIRONMENT = IN_APP_AGENT_PRODUCT_ENVIRONMENT;
 
 export const inAppAgentRouter = createTRPCRouter({
+  automations: haloAutomationRouter,
   // Each row carries its newest run summary for the activity poll and badges.
   // Activity clients request the newest page only (see
   // IN_APP_AGENT_ACTIVITY_LIST_LIMIT); quieter conversations outside that
@@ -235,7 +254,7 @@ export const inAppAgentRouter = createTRPCRouter({
 
       // The concurrency ceiling is enforced inside `startBackgroundRun`, which
       // owns the conversation lookup it has to reconcile against first.
-      return startBackgroundRun({
+      const result = await startBackgroundRun({
         prisma: ctx.prisma,
         projectId: input.projectId,
         orgId: rateLimitScope.orgId,
@@ -245,10 +264,84 @@ export const inAppAgentRouter = createTRPCRouter({
         message: input.message,
         context: input.context,
         isV4Enabled: ctx.session.user.v4BetaEnabled === true,
-        topicsAvailable: canViewTopics(ctx.session, input.projectId),
         model: modelConfig.modelId,
         aiTelemetryEnabled: projectAvailability.aiTelemetryEnabled,
+        approvalMode: input.approvalMode,
       });
+
+      if (input.approvalMode === "auto") {
+        captureInAppAgentApprovalModeChanged(ctx.session.user.id, {
+          approvalMode: "auto",
+          source: "new_conversation",
+        });
+      }
+
+      return result;
+    }),
+
+  /** Queue a follow-up that the worker sends once the active run succeeds. */
+  queueMessage: protectedProjectProcedureWithoutTracing
+    .input(QueueMessageInput)
+    .mutation(async ({ ctx, input }) => {
+      await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+      const accessScope = getInAppAgentApiAccessScope(
+        ctx.session.user,
+        input.projectId,
+      );
+      await assertInAppAgentRateLimit(accessScope, "in-app-agent-run");
+
+      const result = await queueBackgroundMessage({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        userId: ctx.session.user.id,
+        message: input.message,
+        context: input.context,
+        isV4Enabled: ctx.session.user.v4BetaEnabled === true,
+      });
+      if (result.queued) {
+        captureInAppAgentQueueEvent(
+          "in_app_agent:message_queued_server",
+          ctx.session.user.id,
+          { organizationId: accessScope.orgId, projectId: input.projectId },
+        );
+      }
+      return result;
+    }),
+
+  removeQueuedMessage: protectedProjectProcedureWithoutTracing
+    .input(RemoveQueuedMessageInput)
+    .mutation(async ({ ctx, input }) => {
+      await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+
+      const removed = await removeBackgroundQueuedMessage({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        userId: ctx.session.user.id,
+        messageId: input.messageId,
+      });
+      if (removed) {
+        captureInAppAgentQueueEvent(
+          "in_app_agent:queued_message_removed_server",
+          ctx.session.user.id,
+          {
+            organizationId: getInAppAgentApiAccessScope(
+              ctx.session.user,
+              input.projectId,
+            ).orgId,
+            projectId: input.projectId,
+          },
+        );
+      }
     }),
 
   cancelRun: protectedProjectProcedureWithoutTracing
@@ -302,7 +395,7 @@ export const inAppAgentRouter = createTRPCRouter({
         userId: ctx.session.user.id,
       });
 
-      return decideBackgroundApproval({
+      const result = await decideBackgroundApproval({
         prisma: ctx.prisma,
         projectId: input.projectId,
         conversationId: input.conversationId,
@@ -314,6 +407,46 @@ export const inAppAgentRouter = createTRPCRouter({
         userId: ctx.session.user.id,
         model: modelConfig.modelId,
       });
+
+      if (input.approvalScope === "auto") {
+        captureInAppAgentApprovalModeChanged(ctx.session.user.id, {
+          approvalMode: "auto",
+          source: "tool_card",
+        });
+      }
+
+      return result;
+    }),
+
+  setApprovalMode: protectedProjectProcedureWithoutTracing
+    .input(
+      ConversationIdInput.extend({
+        approvalMode: InAppAgentApprovalModeSchema,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+
+      const { changed } = await setBackgroundApprovalMode({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        userId: ctx.session.user.id,
+        approvalMode: input.approvalMode,
+      });
+
+      if (changed) {
+        captureInAppAgentApprovalModeChanged(ctx.session.user.id, {
+          approvalMode: input.approvalMode,
+          source: "composer",
+        });
+      }
+
+      return { approvalMode: input.approvalMode };
     }),
 
   deleteConversation: protectedProjectProcedureWithoutTracing

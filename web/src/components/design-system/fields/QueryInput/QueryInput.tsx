@@ -12,6 +12,7 @@
 // `beforeinput` (plus copy/cut/paste interception) as range splices against
 // the draft string.
 
+import { clsx } from "clsx";
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { DismissableLayer } from "@radix-ui/react-dismissable-layer";
@@ -37,18 +38,19 @@ import {
 import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { InputControl } from "../internal/InputControl/InputControl";
-import { cn } from "@/src/utils/tailwind";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 
 import {
   WORD_JOINER,
   QUERY_LABEL_COLORS,
-} from "../../QueryTokens/QueryTokens.constants";
+} from "../../QueryTokens/QueryTokens.constants.pure";
 import { QueryTokens } from "../../QueryTokens/QueryTokens";
 import {
   textFromRoot,
+  getEditorSelectionRange,
   selectionOffsets,
   logicalOffsetForDomPosition,
   domPositionForLogicalOffset,
@@ -112,21 +114,18 @@ function positionTokenTooltip({
   size,
   viewport,
   preferAbove,
-  hoverable,
 }: {
-  anchor: DOMRect;
+  anchor: Pick<DOMRect, "left" | "top" | "bottom">;
   size: { width: number; height: number };
   viewport: { left: number; top: number; width: number; height: number };
   preferAbove: boolean;
-  hoverable: boolean;
 }) {
   const padding = 8;
-  const bridge = hoverable ? 6 : 0;
-  const gap = hoverable ? 0 : 6;
+  const gap = 6;
   const maxWidth = Math.max(0, Math.min(360, viewport.width - 32));
-  const maxHeight = Math.max(0, viewport.height - padding * 2 - bridge);
+  const maxHeight = Math.max(0, viewport.height - padding * 2);
   const width = Math.min(size.width, maxWidth);
-  const height = Math.min(size.height, maxHeight + bridge);
+  const height = Math.min(size.height, maxHeight);
   const roomAbove = anchor.top - viewport.top - padding - gap;
   const roomBelow =
     viewport.top + viewport.height - padding - anchor.bottom - gap;
@@ -149,151 +148,56 @@ function positionTokenTooltip({
   };
 }
 
-function moreValuesLabel(hidden: number): string | null {
-  if (hidden <= 0) return null;
-  const noun = hidden === 1 ? "value" : "values";
-  return `${hidden} more ${noun}`;
-}
-
-function CollectionValueMark({ included }: { included: boolean }) {
-  if (!included) {
-    return (
-      <span
-        aria-hidden
-        className="border-input inline-flex h-3.5 w-3.5 shrink-0 rounded-sm border"
-      />
-    );
-  }
-  return (
-    <span
-      aria-hidden
-      className="bg-control-fill text-primary-foreground inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm"
-    >
-      <Check size="sm" />
-    </span>
-  );
-}
-
-function CollectionValuePreview({
-  title,
-  detail,
-  values,
-  included,
-  editable,
-  onEdit,
-}: {
-  title: string;
-  detail: string;
-  values: readonly string[];
-  included: boolean;
-  editable: boolean;
-  onEdit: () => void;
-}) {
-  const shown = values.slice(0, 6);
-  const overflow = moreValuesLabel(values.length - shown.length);
-  return (
-    <div className="min-w-52">
-      <span className="block font-bold">{title}</span>
-      <span className="text-muted-foreground mt-0.5 block font-normal">
-        {detail}
-      </span>
-      <ul className="mt-1 flex flex-col border-t pt-1">
-        {shown.map((value, index) => (
-          <li
-            key={`${index}:${value}`}
-            className="flex h-6 min-w-0 items-center gap-2"
-          >
-            <CollectionValueMark included={included} />
-            <span
-              title=""
-              className={cn(
-                "min-w-0 flex-1 truncate font-mono",
-                value === "" && "text-muted-foreground italic",
-              )}
-            >
-              {value || "(empty)"}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {overflow !== null ? (
-        <span className="text-muted-foreground mt-1 block font-normal">
-          {overflow}
-        </span>
-      ) : null}
-      {editable ? (
-        <button
-          type="button"
-          className="text-foreground focus-visible:ring-ring mt-1 block w-full cursor-pointer border-0 bg-transparent p-0 text-left font-sans text-xs font-normal underline focus-visible:ring-2 focus-visible:outline-hidden"
-          onMouseDown={(event) => {
-            // Blurring the editor unmounts this preview before click. Keep focus.
-            event.preventDefault();
-          }}
-          onClick={onEdit}
-        >
-          Edit values
-        </button>
-      ) : (
-        <span className="text-muted-foreground mt-1 block font-normal">
-          Choose a valid field to edit values
-        </span>
-      )}
-    </div>
-  );
-}
-
-function TokenTooltipBody({
+function TokenExplanationTooltip({
+  position,
+  ref,
   error,
-  collection,
-  editable,
   explanation,
   deactivatedNote,
-  onEdit,
 }: {
+  position: ReturnType<typeof positionTokenTooltip>;
+  ref: React.Ref<HTMLDivElement>;
   error: string | null;
-  collection: {
-    previewLabel: string;
-    previewDetail: string;
-    values: readonly string[];
-    selection: "included" | "excluded";
-  } | null;
-  editable: boolean;
   explanation: { subject: string; predicate: string } | null;
   deactivatedNote: string | null;
-  onEdit: () => void;
 }) {
-  const note =
-    deactivatedNote === null ? null : (
-      <span className="text-muted-foreground block pt-0.5">
-        {deactivatedNote}
-      </span>
-    );
-  if (error !== null) return error;
-  if (collection !== null) {
-    return (
-      <>
-        <CollectionValuePreview
-          title={collection.previewLabel}
-          detail={collection.previewDetail}
-          values={collection.values}
-          included={collection.selection === "included"}
-          editable={editable}
-          onEdit={onEdit}
-        />
-        {note}
-      </>
-    );
-  }
-  const predicate =
-    explanation !== null && explanation.predicate !== ""
-      ? explanation.predicate
-      : null;
   return (
-    <>
-      <span className="font-bold">{explanation?.subject}</span>
-      {predicate !== null ? <> {predicate}</> : null}
-      {note}
-    </>
+    <Layer name="tooltip">
+      <div
+        ref={ref}
+        style={{
+          left: position.left,
+          top: position.top,
+          maxWidth: position.maxWidth,
+        }}
+        className="pointer-events-none fixed w-max"
+      >
+        <div
+          role="tooltip"
+          data-testid="search-bar-token-tooltip"
+          style={{ maxHeight: position.maxHeight }}
+          className={clsx(
+            "ph-no-capture bg-popover rounded-md border",
+            "overflow-x-hidden overflow-y-auto px-2 py-1 font-sans text-xs leading-snug break-words shadow-md",
+            error !== null
+              ? "border-destructive/40 text-destructive"
+              : "border-border text-popover-foreground",
+          )}
+        >
+          {error ?? (
+            <>
+              <span className="font-bold">{explanation?.subject}</span>
+              {explanation?.predicate ? <> {explanation.predicate}</> : null}
+              {deactivatedNote !== null && (
+                <span className="text-muted-foreground block pt-0.5">
+                  {deactivatedNote}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </Layer>
   );
 }
 
@@ -419,10 +323,8 @@ function isPastTextEnd(root: HTMLElement, x: number, y: number): boolean {
 }
 
 function scrollCaretIntoView(root: HTMLElement) {
-  const selection = window.getSelection();
-  if (selection === null || selection.rangeCount === 0) return;
-  const range = selection.getRangeAt(0);
-  if (!root.contains(range.endContainer)) return;
+  const range = getEditorSelectionRange(root);
+  if (range === null) return;
   const rects = range.getClientRects();
   const caretRect = rects[rects.length - 1];
   if (caretRect === undefined) return;
@@ -462,6 +364,9 @@ export function useQueryInputController() {
   };
 }
 
+/** The locked tokens, then the query, on one line. */
+const LOCKED_ROW = "flex items-start gap-1.75";
+
 export function QueryInput(
   props:
     | ({ mode?: "editable" } & React.ComponentProps<typeof QueryInputEditor>)
@@ -471,7 +376,7 @@ export function QueryInput(
         size?: React.ComponentProps<typeof QueryInputEditor>["size"];
       } & Pick<
         React.ComponentProps<typeof QueryInputEditor>,
-        "value" | "tokens"
+        "value" | "tokens" | "locked"
       >),
 ) {
   if (props.mode === "preview") return <QueryInputPreview {...props} />;
@@ -488,9 +393,17 @@ function QueryInputPreview(
       trailing="none"
       tone={props.tone}
     >
-      <div>
+      <div className={props.locked === undefined ? undefined : LOCKED_ROW}>
+        {props.locked !== undefined && (
+          <QueryInputLocked locked={props.locked} size={props.size} />
+        )}
         <QueryInputText>
-          <div className="ph-no-capture">
+          <div
+            className={clsx(
+              "ph-no-capture",
+              props.locked !== undefined && "min-w-32 flex-1",
+            )}
+          >
             <QueryTokens
               value={props.value}
               tokens={props.tokens}
@@ -526,12 +439,12 @@ function QueryInputSurface({
       error={error}
     >
       <Slot
-        className={cn(
+        className={clsx(
           "relative",
           // Side padding matches the gap above and below a chip, so the first chip sits evenly.
           size === "large"
             ? "min-h-9 px-1.75 py-1.25"
-            : "min-h-8 px-1.25 py-0.75",
+            : "min-h-7 px-0.75 py-0.25",
           { "pr-20": trailing === "button", "pr-8": trailing === "icon" },
           tone === "muted" && "bg-muted/30",
         )}
@@ -550,12 +463,188 @@ function QueryInputText({ children }: { children: React.ReactNode }) {
   );
 }
 
+function QueryInputLocked({
+  locked,
+  size,
+  onMouseDown,
+}: {
+  locked: NonNullable<React.ComponentProps<typeof QueryInputEditor>["locked"]>;
+  size: React.ComponentProps<typeof QueryInputEditor>["size"];
+  onMouseDown?: React.MouseEventHandler<HTMLDivElement>;
+}) {
+  const blockRef = React.useRef<HTMLDivElement>(null);
+  const allRef = React.useRef<HTMLDivElement>(null);
+  const firstRef = React.useRef<HTMLDivElement>(null);
+  const [shown, setShown] = React.useState<"all" | "first" | "count">("all");
+  const [first, ...rest] = locked.tokens;
+  const canShorten = first !== undefined && rest.length > 0;
+  // Several tokens shorten when the row cannot hold them beside the query's
+  // minimum width: the first token and a count of the rest, then a count of
+  // all. A single token is shown as is.
+  React.useLayoutEffect(() => {
+    const block = blockRef.current;
+    const all = allRef.current;
+    const firstAndCount = firstRef.current;
+    const row = block?.parentElement;
+    if (
+      !canShorten ||
+      !block ||
+      !all ||
+      !firstAndCount ||
+      !row ||
+      typeof ResizeObserver === "undefined"
+    )
+      return;
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    // Fractional widths: needed rounds up and room rounds down, so a form
+    // that passes never wraps at a sub-pixel boundary.
+    const needed = (element: HTMLElement) =>
+      Math.ceil(element.getBoundingClientRect().width);
+    const measure = () => {
+      const rowStyle = getComputedStyle(row);
+      const query = block.nextElementSibling;
+      const room = Math.floor(
+        row.getBoundingClientRect().width -
+          px(rowStyle.borderLeftWidth) -
+          px(rowStyle.borderRightWidth) -
+          px(rowStyle.paddingLeft) -
+          px(rowStyle.paddingRight) -
+          px(rowStyle.columnGap) -
+          px(getComputedStyle(block).paddingRight) -
+          (query ? px(getComputedStyle(query).minWidth) : 0),
+      );
+      if (needed(all) <= room) setShown("all");
+      else if (needed(firstAndCount) <= room) setShown("first");
+      else setShown("count");
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    observer.observe(all);
+    observer.observe(firstAndCount);
+    return () => observer.disconnect();
+  }, [canShorten, locked.value]);
+
+  const allTokens = (
+    <QueryTokens
+      value={locked.value}
+      tokens={locked.tokens}
+      highlightedTokenId={null}
+    />
+  );
+  // Wrapped so the chip stays inline inside the flex row.
+  const firstToken = first !== undefined && (
+    <span>
+      <QueryTokens
+        value={locked.value.slice(0, first.to)}
+        tokens={[first]}
+        highlightedTokenId={null}
+      />
+    </span>
+  );
+  const countToken = (text: string) => (
+    <QueryTokens
+      value={text}
+      tokens={[
+        {
+          id: "locked-count",
+          from: 0,
+          to: text.length,
+          raw: text,
+          editable: false,
+          error: null,
+          explanation: null,
+          inactiveReason: null,
+          kind: "filter",
+          groups: [{ noWrap: true, parts: [{ text, tone: "muted" }] }],
+        },
+      ]}
+      highlightedTokenId={null}
+    />
+  );
+  const hidden = shown === "first" ? rest : locked.tokens;
+  const hiddenText = hidden.map((token) => token.raw).join("\n");
+  return (
+    <div
+      ref={blockRef}
+      // The divider takes the last pixel, so the chip sits as far from it as from the surface's edge.
+      className={clsx(
+        "relative min-w-0 self-stretch",
+        size === "large" ? "pr-2" : "pr-1",
+      )}
+      onMouseDown={onMouseDown}
+    >
+      <QueryInputText>
+        <div data-testid="search-bar-locked" className="ph-no-capture">
+          {shown === "all" || !canShorten ? (
+            allTokens
+          ) : (
+            <span className="flex items-baseline gap-1 whitespace-pre">
+              {shown === "first" && firstToken}
+              <CustomTooltip
+                content={
+                  <div className="ph-no-capture whitespace-pre-line">
+                    {hiddenText}
+                  </div>
+                }
+              >
+                {({ getTriggerProps }) => (
+                  <span
+                    {...getTriggerProps()}
+                    tabIndex={0}
+                    className="focus-visible:ring-ring rounded-xs focus-visible:ring-2 focus-visible:outline-none"
+                  >
+                    {countToken(
+                      shown === "first"
+                        ? `+${rest.length}`
+                        : `${locked.tokens.length} filters`,
+                    )}
+                  </span>
+                )}
+              </CustomTooltip>
+              <span className="sr-only">{hiddenText}</span>
+            </span>
+          )}
+        </div>
+      </QueryInputText>
+      {canShorten && (
+        // Unwrapped copies that give the width each form needs.
+        <div
+          aria-hidden="true"
+          className="pointer-events-none invisible absolute top-0 left-0 size-0 overflow-hidden"
+        >
+          <QueryInputText>
+            <div className="ph-no-capture">
+              <div ref={allRef} className="w-max">
+                {allTokens}
+              </div>
+              <div ref={firstRef} className="flex w-max items-baseline gap-1">
+                {firstToken}
+                <span>{countToken(`+${rest.length}`)}</span>
+              </div>
+            </div>
+          </QueryInputText>
+        </div>
+      )}
+      {/* Runs border to border: the negative inset spans the surface's padding. */}
+      <span
+        aria-hidden="true"
+        className={clsx(
+          "bg-input absolute right-0 w-px",
+          size === "large" ? "-inset-y-1.25" : "-inset-y-0.25",
+        )}
+      />
+    </div>
+  );
+}
+
 function QueryInputEditor({
   inputId,
   label,
   value: draft,
   diagnostics: visibleDiagnostics,
   tokens: segments,
+  locked,
   placeholder,
   action,
   onValueChange,
@@ -575,8 +664,16 @@ function QueryInputEditor({
   /** Only diagnostics the caller has chosen to reveal. */
   diagnostics: readonly { message: string }[];
   tokens: readonly QueryToken[];
+  /** Tokens shown before the query. They are not part of it and cannot be edited or removed. */
+  locked?: { value: string; tokens: readonly QueryToken[] };
   placeholder: string;
-  action?: { label: string; title: string; onClick: () => void };
+  action?: { label: string; title: string } & (
+    | { onClick: () => void }
+    | {
+        /** Shows the button disabled, inside what this returns, e.g. a hint that says why. */
+        renderDisabled: (button: React.ReactNode) => React.ReactNode;
+      }
+  );
   /** Invoked before completion callbacks; it need not update React state synchronously. */
   onValueChange: (value: string) => void;
   onCommit: (value: string, reason: "enter" | "blur") => string | null;
@@ -584,7 +681,11 @@ function QueryInputEditor({
   areEquivalent: (left: string, right: string) => boolean;
   controller: ReturnType<typeof useQueryInputController>;
   completions: QueryCompletionPlan | null;
-  onEditToken?: (token: QueryToken, anchor: HTMLButtonElement) => void;
+  onEditToken?: (
+    token: QueryToken,
+    anchor: HTMLButtonElement,
+    valueToToggle?: string,
+  ) => void;
   tokenEditor?: { from: number; popupId: string };
 }) {
   const id = React.useId();
@@ -948,9 +1049,10 @@ function QueryInputEditor({
       let caretAtEnd = false;
       if (root !== null) {
         const text = textFromRoot(root);
-        const sel = selectionOffsets(root);
-        caretAtEnd =
-          sel.start === sel.end && sel.end === text.length && text.length > 0;
+        if (advanceToTrailingSpace && text.length > 0) {
+          const sel = selectionOffsets(root);
+          caretAtEnd = sel.start === sel.end && sel.end === text.length;
+        }
         if (stripUnmanagedRootChildren(root)) {
           setTokensGeneration((generation) => generation + 1);
         }
@@ -1082,14 +1184,13 @@ function QueryInputEditor({
     return hoveredOtherSegment ?? focusedSegment ?? caretSegment;
   })();
   const explainTargetId = explainTarget?.id ?? null;
-  const collectionPreview =
-    onEditToken !== undefined && explainTarget?.collection !== undefined;
   const explanation = (() => {
+    if (explainTarget?.warning) return explainTarget.explanation;
+    // Collections without warnings open their value picker on click.
     if (onEditToken !== undefined && explainTarget?.collection !== undefined) {
-      return {
-        subject: explainTarget.collection.previewLabel,
-        predicate: "",
-      };
+      return explainTarget.inactiveReason === null
+        ? null
+        : { subject: explainTarget.collection.previewLabel, predicate: "" };
     }
     return explainTarget?.explanation ?? null;
   })();
@@ -1472,7 +1573,8 @@ function QueryInputEditor({
       setSelectionSnapshot(selectionOffsets(root));
       scrollCaretIntoView(root);
     }
-    setAutocompleteOpen(true);
+    // Let keyboard focus announce an existing warning before offering edits.
+    setAutocompleteOpen(!segments.some((segment) => segment.warning));
   };
 
   const onBlur = (event: React.FocusEvent<HTMLElement>) => {
@@ -1494,6 +1596,19 @@ function QueryInputEditor({
   const onRootClick = (event: React.MouseEvent<HTMLElement>) => {
     if (event.target instanceof Element && event.target.closest("button"))
       return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest("[data-query-warning-icon]")
+    ) {
+      setHoveredTokenId(
+        event.target
+          .closest("[data-segment-id]")
+          ?.getAttribute("data-segment-id") ?? null,
+      );
+      setTooltipDismissed(false);
+      setAutocompleteOpen(false);
+      return;
+    }
     const root = rootRef.current;
     if (root === null) return;
     const { start, end } = selectionOffsets(root);
@@ -1561,10 +1676,6 @@ function QueryInputEditor({
 
   const explainDeactivatedReason =
     explainTarget === null ? null : explainTarget.inactiveReason;
-  const tooltipCollection =
-    onEditToken !== undefined && explainTarget?.collection !== undefined
-      ? explainTarget.collection
-      : null;
   const tooltipDeactivatedNote =
     explainDeactivatedReason === null
       ? null
@@ -1573,6 +1684,7 @@ function QueryInputEditor({
   // description regardless of the popover — including the "not applied" note,
   // which the visible tooltip also carries.
   const caretExplanation = (() => {
+    if (caretSegment?.warning) return caretSegment.explanation;
     if (onEditToken !== undefined && caretSegment?.collection !== undefined) {
       return { subject: caretSegment.collection.label, predicate: "" };
     }
@@ -1650,14 +1762,20 @@ function QueryInputEditor({
       );
     }
 
-    const tooltipRect = rectsOf(tooltipTargetId)[0] ?? null;
+    // Keep the tooltip below the remove button even when a long ID wraps.
+    const tooltipRects = rectsOf(tooltipTargetId);
+    const tooltipRect = tooltipRects[0] ?? null;
     if (tooltipRect === null) {
       setTooltipPosition(null);
       return;
     }
     const viewport = window.visualViewport;
     const next = positionTokenTooltip({
-      anchor: tooltipRect,
+      anchor: {
+        left: tooltipRect.left,
+        top: tooltipRect.top,
+        bottom: tooltipRects.at(-1)!.bottom,
+      },
       size: tooltipRef.current?.getBoundingClientRect() ?? {
         width: 0,
         height: 0,
@@ -1669,7 +1787,6 @@ function QueryInputEditor({
         height: viewport?.height ?? window.innerHeight,
       },
       preferAbove: preferTooltipAbove,
-      hoverable: collectionPreview,
     });
     setTooltipPosition((previous) =>
       previous !== null &&
@@ -1682,7 +1799,6 @@ function QueryInputEditor({
         : next,
     );
   }, [
-    collectionPreview,
     collectionRemoveTarget,
     preferTooltipAbove,
     removeTargetIdActual,
@@ -1735,77 +1851,6 @@ function QueryInputEditor({
     };
   }, [measurePositions, removeTargetIdActual, tooltipTargetId]);
 
-  const editCollection = (token: QueryToken) => {
-    if (onEditToken === undefined) return;
-    const anchor = containerRef.current?.querySelector(
-      `[data-segment-id="${CSS.escape(token.id)}"] [data-query-collection]`,
-    );
-    if (!(anchor instanceof HTMLButtonElement) || anchor.disabled) return;
-    hasInteractedRef.current = true;
-    setAutocompleteOpen(false);
-    setHoveredTokenId(null);
-    onEditToken(token, anchor);
-  };
-
-  // Include the visual gap in the collection preview's hover area so the
-  // pointer can travel from the token into the portaled content.
-  const tokenTooltip =
-    tooltipPosition === null ? null : (
-      <div
-        ref={attachTooltip}
-        onMouseLeave={
-          collectionPreview
-            ? (event) => {
-                if (
-                  event.relatedTarget instanceof Node &&
-                  containerRef.current?.contains(event.relatedTarget)
-                )
-                  return;
-                setHoveredTokenId(null);
-              }
-            : undefined
-        }
-        style={{
-          left: tooltipPosition.left,
-          top: tooltipPosition.top,
-          maxWidth: tooltipPosition.maxWidth,
-        }}
-        className={cn(
-          "fixed w-max",
-          collectionPreview
-            ? [
-                "pointer-events-auto",
-                tooltipPosition.above ? "pb-1.5" : "pt-1.5",
-              ]
-            : "pointer-events-none",
-        )}
-      >
-        <div
-          role="tooltip"
-          data-testid="search-bar-token-tooltip"
-          style={{ maxHeight: tooltipPosition.maxHeight }}
-          className={cn(
-            "ph-no-capture bg-popover rounded-md border",
-            "overflow-x-hidden overflow-y-auto px-2 py-1 font-sans text-xs leading-snug break-words shadow-md",
-            errorTarget !== null
-              ? "border-destructive/40 text-destructive"
-              : "border-border text-popover-foreground",
-          )}
-        >
-          <TokenTooltipBody
-            error={errorTarget?.error ?? null}
-            collection={tooltipCollection}
-            editable={explainTarget?.error === null}
-            explanation={explanation}
-            deactivatedNote={tooltipDeactivatedNote}
-            onEdit={() => {
-              if (explainTarget !== null) editCollection(explainTarget);
-            }}
-          />
-        </div>
-      </div>
-    );
-
   return (
     <div
       ref={containerRef}
@@ -1824,123 +1869,139 @@ function QueryInputEditor({
         <div
           data-testid="search-bar-surface"
           data-composer-text={draft}
-          onMouseLeave={(event) => {
-            if (
-              collectionPreview &&
-              event.relatedTarget instanceof Node &&
-              tooltipRef.current?.contains(event.relatedTarget)
-            )
-              return;
-            setHoveredTokenId(null);
-          }}
+          className={locked === undefined ? undefined : LOCKED_ROW}
+          onMouseLeave={() => setHoveredTokenId(null)}
         >
-          {draft.length === 0 && (
-            <div
-              className={cn(
-                // Bound the right edge (not just pr-*) so `truncate` has a width
-                // to clip against — otherwise the placeholder grows to its full
-                // text width and runs under the top-right "Ask AI" button. The
-                // reserved gap matches the surface's pr-20/pr-8.
-                "text-muted-foreground pointer-events-none absolute top-1/2 left-2.75 -translate-y-1/2 truncate font-mono text-xs",
-                // Mirror the surface's right reservation exactly: the "Ask AI"
-                // button (right-20) is hidden while diagnostics show, when the
-                // error icon takes over the top-right corner (right-8).
-                action !== undefined && !showGlobalDiagnostics
-                  ? "right-20"
-                  : "right-8",
-              )}
-              title={placeholder}
-            >
-              {placeholder}
-            </div>
+          {locked !== undefined && (
+            <QueryInputLocked
+              locked={locked}
+              size={size}
+              // A click on the locked tokens goes to the query, like a click on a field's prefix.
+              onMouseDown={(event) => {
+                event.preventDefault();
+                rootRef.current?.focus();
+              }}
+            />
           )}
-          <QueryInputText>
-            <div
-              ref={rootRef}
-              id={inputId}
-              role="combobox"
-              aria-label={label}
-              aria-invalid={showGlobalDiagnostics || undefined}
-              aria-expanded={plan !== null}
-              aria-controls={plan !== null ? listboxId : undefined}
-              aria-autocomplete="list"
-              aria-activedescendant={
-                plan !== null && highlightedId !== null
-                  ? optionDomId(listboxId, highlightedId)
-                  : undefined
-              }
-              aria-describedby={describedBy}
-              contentEditable
-              suppressContentEditableWarning
-              // The query is code-like grammar, not prose: suppress every mobile-
-              // keyboard mutation, not just the spellcheck squiggle. Without these,
-              // iOS/Android default autocorrect + sentence-capitalization can
-              // rewrite a partial token (`tps` → something) before commit.
-              spellCheck={false}
-              autoCorrect="off"
-              autoCapitalize="none"
-              inputMode="text"
-              data-testid="search-bar-input"
-              className="ph-no-capture max-h-24 overflow-y-auto caret-[hsl(var(--foreground))] outline-none"
-              onScroll={measurePositions}
-              onInput={(event) => {
-                if (!(event.nativeEvent as InputEvent).isComposing)
-                  syncFromDom();
-              }}
-              onCompositionEnd={syncFromDom}
-              // Disable drag-and-drop: an intra-bar drag fires deleteByDrag (which
-              // the delete branch applies) without a matching insert, silently
-              // dropping the dragged text. Drop is unsupported anyway; selection
-              // and copy/cut/paste stay fully functional.
-              onDragStart={(e) => e.preventDefault()}
-              onKeyDown={onKeyDown}
-              onCopy={onCopy}
-              onCut={onCut}
-              onPaste={onPaste}
-              onFocus={onFocus}
-              onBlur={onBlur}
-              onClick={onRootClick}
-              onMouseOver={onRootMouseOver}
-              onFocusCapture={(event) => {
-                const target =
-                  event.target instanceof Element
-                    ? event.target.closest("[data-query-source]")
-                    : null;
-                setTooltipDismissed(false);
-                setFocusedTokenId(
-                  target
-                    ?.closest("[data-segment-id]")
-                    ?.getAttribute("data-segment-id") ?? null,
-                );
-              }}
-            >
-              <React.Fragment key={tokensGeneration}>
-                <QueryTokens
-                  value={draft}
-                  tokens={segments}
-                  highlightedTokenId={
-                    explanation !== null ? explainTargetId : errorTarget?.id
-                  }
-                  tokenEditor={tokenEditor}
-                  helpId={`${id}-collection-help`}
-                  onActivateToken={
-                    onEditToken === undefined
-                      ? undefined
-                      : (id, anchor) => {
-                          const token = segments.find(
-                            (segment) => segment.id === id,
-                          );
-                          if (token === undefined) return;
-                          hasInteractedRef.current = true;
-                          setAutocompleteOpen(false);
-                          setHoveredTokenId(null);
-                          onEditToken(token, anchor);
-                        }
-                  }
-                />
-              </React.Fragment>
-            </div>
-          </QueryInputText>
+          <div
+            className={
+              locked === undefined ? "contents" : "relative min-w-32 flex-1"
+            }
+          >
+            {draft.length === 0 && (
+              <div
+                className={clsx(
+                  // Bound the right edge (not just pr-*) so `truncate` has a width
+                  // to clip against — otherwise the placeholder grows to its full
+                  // text width and runs under the top-right "Ask AI" button. The
+                  // reserved gap matches the surface's pr-20/pr-8.
+                  "text-muted-foreground pointer-events-none absolute top-1/2 -translate-y-1/2 truncate font-mono text-xs",
+                  // Mirror the surface's right reservation exactly: the "Ask AI"
+                  // button (right-20) is hidden while diagnostics show, when the
+                  // error icon takes over the top-right corner (right-8).
+                  locked === undefined &&
+                    (size === "large" ? "left-2.75" : "left-2.5"),
+                  locked === undefined &&
+                    (action !== undefined && !showGlobalDiagnostics
+                      ? "right-20"
+                      : "right-8"),
+                  // Inside the row the query's own box starts after the locked tokens.
+                  locked !== undefined &&
+                    (size === "large" ? "right-0 left-1" : "right-0 left-1.5"),
+                )}
+                title={placeholder}
+              >
+                {placeholder}
+              </div>
+            )}
+            <QueryInputText>
+              <div
+                ref={rootRef}
+                id={inputId}
+                role="combobox"
+                aria-label={label}
+                aria-invalid={showGlobalDiagnostics || undefined}
+                aria-expanded={plan !== null}
+                aria-controls={plan !== null ? listboxId : undefined}
+                aria-autocomplete="list"
+                aria-activedescendant={
+                  plan !== null && highlightedId !== null
+                    ? optionDomId(listboxId, highlightedId)
+                    : undefined
+                }
+                aria-describedby={describedBy}
+                contentEditable
+                suppressContentEditableWarning
+                // The query is code-like grammar, not prose: suppress every mobile-
+                // keyboard mutation, not just the spellcheck squiggle. Without these,
+                // iOS/Android default autocorrect + sentence-capitalization can
+                // rewrite a partial token (`tps` → something) before commit.
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="none"
+                inputMode="text"
+                data-testid="search-bar-input"
+                className="ph-no-capture max-h-24 overflow-y-auto caret-[hsl(var(--foreground))] outline-none"
+                onScroll={measurePositions}
+                onInput={(event) => {
+                  if (!(event.nativeEvent as InputEvent).isComposing)
+                    syncFromDom();
+                }}
+                onCompositionEnd={syncFromDom}
+                // Disable drag-and-drop: an intra-bar drag fires deleteByDrag (which
+                // the delete branch applies) without a matching insert, silently
+                // dropping the dragged text. Drop is unsupported anyway; selection
+                // and copy/cut/paste stay fully functional.
+                onDragStart={(e) => e.preventDefault()}
+                onKeyDown={onKeyDown}
+                onCopy={onCopy}
+                onCut={onCut}
+                onPaste={onPaste}
+                onFocus={onFocus}
+                onBlur={onBlur}
+                onClick={onRootClick}
+                onMouseOver={onRootMouseOver}
+                onFocusCapture={(event) => {
+                  const target =
+                    event.target instanceof Element
+                      ? event.target.closest("[data-query-source]")
+                      : null;
+                  setTooltipDismissed(false);
+                  setFocusedTokenId(
+                    target
+                      ?.closest("[data-segment-id]")
+                      ?.getAttribute("data-segment-id") ?? null,
+                  );
+                }}
+              >
+                <React.Fragment key={tokensGeneration}>
+                  <QueryTokens
+                    value={draft}
+                    tokens={segments}
+                    highlightedTokenId={
+                      explanation !== null ? explainTargetId : errorTarget?.id
+                    }
+                    tokenEditor={tokenEditor}
+                    helpId={`${id}-collection-help`}
+                    onActivateToken={
+                      onEditToken === undefined
+                        ? undefined
+                        : (id, anchor) => {
+                            const token = segments.find(
+                              (segment) => segment.id === id,
+                            );
+                            if (token === undefined) return;
+                            hasInteractedRef.current = true;
+                            setAutocompleteOpen(false);
+                            setHoveredTokenId(null);
+                            onEditToken(token, anchor);
+                          }
+                    }
+                  />
+                </React.Fragment>
+              </div>
+            </QueryInputText>
+          </div>
           {/* "Ask AI" affordance — a plain button, always available so filters can
             be built from scratch OR refined. Placed AFTER the field in the DOM so
             forward Tab moves from the field onto this button (not past the bar).
@@ -1948,31 +2009,14 @@ function QueryInputEditor({
             autocomplete navigation. Hidden while the error icon occupies the
             corner. bg-background keeps it legible; onMouseDown preventDefault so a
             click doesn't blur the editor first. */}
-          {action !== undefined && !showGlobalDiagnostics && (
-            <button
-              type="button"
-              data-testid="search-bar-ask-ai"
-              aria-label={action.title}
-              title={action.title}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={(event) => {
-                event.stopPropagation();
-                action.onClick();
-              }}
-              className={cn(
-                "absolute right-2 z-20 inline-flex items-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5",
-                size === "large" ? "top-1.25" : "top-0.75",
-                "bg-background text-muted-foreground font-sans text-xs",
-                "hover:text-foreground transition-colors",
-                // Match the app's focus ring (ring-ring) instead of the browser's
-                // default blue outline, like the shared Button used elsewhere.
-                "ring-offset-background focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
-              )}
-            >
-              <WandSparkles size="base" aria-hidden="true" />
-              <span>{action.label}</span>
-            </button>
-          )}
+          {action !== undefined &&
+            (!showGlobalDiagnostics || "renderDisabled" in action) && (
+              <QueryInputAction
+                action={action}
+                size={size}
+                hidden={showGlobalDiagnostics}
+              />
+            )}
           {/* Bar-local overlay stacking ladder: token text (base) < remove-X
             (z-20). The autocomplete and token tooltip both render through app
             overlay layers so they escape clipped table, panel, and dialog
@@ -2030,24 +2074,79 @@ function QueryInputEditor({
         </QueryInputSuggestions>
       )}
 
-      {(errorTarget !== null || explanation !== null) &&
-        tokenTooltip !== null && (
-          <Layer name="tooltip">
-            {collectionPreview ? (
-              <DismissableLayer
-                asChild
-                onEscapeKeyDown={(event) => {
-                  event.preventDefault();
-                  setTooltipDismissed(true);
-                }}
-              >
-                {tokenTooltip}
-              </DismissableLayer>
-            ) : (
-              tokenTooltip
-            )}
-          </Layer>
+      {tooltipPosition !== null &&
+        (errorTarget !== null || explanation !== null) && (
+          <TokenExplanationTooltip
+            position={tooltipPosition}
+            ref={attachTooltip}
+            error={errorTarget?.error ?? null}
+            explanation={explanation}
+            deactivatedNote={tooltipDeactivatedNote}
+          />
         )}
+    </div>
+  );
+}
+
+function QueryInputAction({
+  action,
+  size,
+  hidden,
+}: {
+  action: NonNullable<React.ComponentProps<typeof QueryInputEditor>["action"]>;
+  size: React.ComponentProps<typeof QueryInputEditor>["size"];
+  /**
+   * The error icon has the corner. A disabled action stays mounted, since what
+   * the caller rendered around it may own an open dialog.
+   */
+  hidden: boolean;
+}) {
+  const onClick = "onClick" in action ? action.onClick : undefined;
+  const button = (
+    <button
+      type="button"
+      data-testid="search-bar-ask-ai"
+      aria-label={action.title}
+      title={action.title}
+      disabled={onClick === undefined}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick?.();
+      }}
+      className={clsx(
+        onClick !== undefined && "absolute right-2 z-20",
+        onClick !== undefined && (size === "large" ? "top-1.25" : "top-0.25"),
+        "inline-flex items-center gap-1.5 rounded-sm border border-transparent px-1.5 py-0.5",
+        "bg-background text-muted-foreground font-sans text-xs",
+        "hover:text-foreground transition-colors disabled:opacity-50",
+        // Keyboard focus of an outline Button.
+        "focus-visible:border-foreground/40 focus-visible:ring-foreground/10 focus-visible:ring-3 focus-visible:outline-hidden",
+      )}
+    >
+      <WandSparkles size="base" aria-hidden="true" />
+      <span>{action.label}</span>
+    </button>
+  );
+  if ("onClick" in action) return button;
+  // The wrapper takes the corner, so the button keeps its place and size.
+  return (
+    <div
+      // A press here leaves focus in the editor, as the enabled button does.
+      // Presses inside a portal the caller renders bubble here too; those keep
+      // their default.
+      onMouseDown={(event) => {
+        if (event.currentTarget.contains(event.target as Node)) {
+          event.preventDefault();
+        }
+      }}
+      className={clsx(
+        "absolute right-2 z-20",
+        hidden ? "hidden" : "flex",
+        size === "large" ? "top-1.25" : "top-0.25",
+      )}
+    >
+      {action.renderDisabled(button)}
     </div>
   );
 }
@@ -2109,7 +2208,7 @@ function QueryInputListbox({
           key={title}
           role="group"
           aria-label={title || undefined}
-          className={cn(index > 0 && "mt-1.5 border-t pt-1.5")}
+          className={clsx(index > 0 && "mt-1.5 border-t pt-1.5")}
         >
           {title && (
             <div className="text-muted-foreground px-3 pt-1.5 pb-1 text-[10px] tracking-[0.06em] uppercase">
@@ -2129,7 +2228,7 @@ function QueryInputListbox({
                 id={optionDomId(listboxId, option.id)}
                 role="option"
                 aria-selected={option.id === highlightedId}
-                className={cn(
+                className={clsx(
                   "mx-1 flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 font-mono text-xs leading-[1.4]",
                   option.id === highlightedId
                     ? "bg-accent text-accent-foreground"
@@ -2154,7 +2253,7 @@ function QueryInputListbox({
                 <Icon __rawClassName="flex-none opacity-55" aria-hidden />
                 <span
                   title={option.label}
-                  className={cn(
+                  className={clsx(
                     "max-w-[480px] min-w-0 flex-none truncate",
                     QUERY_LABEL_COLORS[option.labelColor ?? "default"],
                   )}
@@ -2249,14 +2348,14 @@ function RemoveTokenButton({
   position: { left: number; top: number };
   onRemove: (segment: QueryToken) => void;
 }) {
-  const label = `Remove ${segment.collection?.label ?? segment.raw}`;
+  const label = `Remove ${segment.warning?.value ?? segment.collection?.label ?? segment.raw}`;
   return (
     <button
       type="button"
       data-overlay-remove
       aria-label={label}
       style={{ left: position.left, top: position.top }}
-      className={cn(
+      className={clsx(
         "group/remove absolute z-20 inline-flex h-6 w-6 items-center justify-center rounded-sm",
         "focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
       )}

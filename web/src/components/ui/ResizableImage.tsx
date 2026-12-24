@@ -66,6 +66,7 @@ export const ResizableImage = ({
   shouldValidateImageSource = true,
   fitContent = false,
   compactWidth,
+  onLoad,
 }: {
   src: string;
   alt?: string;
@@ -73,6 +74,7 @@ export const ResizableImage = ({
   shouldValidateImageSource?: boolean;
   fitContent?: boolean;
   compactWidth?: string;
+  onLoad?: () => void;
 }) => {
   const safeSrc = getSafeImageUrl(src);
   const [isZoomedIn, setIsZoomedIn] = useState(true);
@@ -145,6 +147,7 @@ export const ResizableImage = ({
                     "h-auto max-h-52 w-auto max-w-full",
                   !fitContent && !isZoomedIn && "h-full w-full object-contain",
                 )}
+                onLoad={onLoad}
                 onError={() => {
                   // An image failing to load is an <img> error Event (a
                   // SyntheticEvent), not an Error, and is expected: rendered
@@ -156,7 +159,7 @@ export const ResizableImage = ({
               />
               <Button
                 type="button"
-                className="group-hover:bg-accent/30! absolute top-0 right-0 mt-1 mr-1 h-8 w-8 opacity-0 group-hover:opacity-100"
+                className="group-hover:bg-accent/30! absolute top-0 right-0 mt-1 mr-1 h-7 w-7 opacity-0 group-hover:opacity-100"
                 variant="ghost"
                 size="icon"
                 onClick={() => setIsZoomedIn(!isZoomedIn)}

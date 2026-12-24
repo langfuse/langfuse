@@ -8,6 +8,7 @@ import {
   CreateViewNode,
   DefaultQueryCompiler,
   FunctionNode,
+  GroupByNode,
   IdentifierNode,
   InsertQueryNode,
   OperatorNode,
@@ -20,6 +21,7 @@ import {
   TableNode,
   TupleNode,
   ValueNode,
+  isOperationNodeSource,
   type CollateNode,
   type CommonTableExpressionNameNode,
   type CommonTableExpressionNode,
@@ -36,20 +38,32 @@ import { TupleParam } from "@clickhouse/client";
 
 import {
   ArrayJoinNode,
+  GroupingSetsNode,
   PLAIN_IDENTIFIER,
   TypedParam,
   asCustomNode,
   compileCustomNode,
   isRawReference,
   type ClickHouseSelectQueryNode,
+  type GroupingSetsForm,
   type LimitByNode,
   type WithFillNode,
 } from "./nodes";
-import { QueryCompileError, UnscopedRelationError } from "./errors";
+import {
+  QueryCompileError,
+  TypeCompatibilityError,
+  UnscopedRelationError,
+} from "./errors";
 import { selectRelations } from "./relations";
-import { TABLE_BIND_TYPES, lookupTable } from "./schema";
+import {
+  DATETIME_MAX_SECONDS,
+  NUMERIC_BIND_TYPES,
+  TABLE_BIND_TYPES,
+  lookupTable,
+} from "./schema";
 import { assertTenancyStamped } from "./tenancy";
 import { cteName } from "./ctes";
+import { backtickQuoted } from "../clickhouse/clickhouseIdentifiers";
 
 const ARRAY_JOIN_SQL: Record<ArrayJoinNode["variant"], string> = {
   default: "array join",
@@ -58,6 +72,39 @@ const ARRAY_JOIN_SQL: Record<ArrayJoinNode["variant"], string> = {
 };
 
 const TUPLE_INDEX = /^[1-9][0-9]*$/;
+
+/** The misplaced-{@link GroupingSetsNode} error per form, naming its helper. */
+const GROUPING_SETS_PLACEMENT_ERRORS: Record<GroupingSetsForm, string> = {
+  sets: "GROUPING SETS compiles only as the one item of a GROUP BY: write .groupBy((eb) => [groupingSets([...])]) and put every key into a set.",
+  rollup:
+    "ROLLUP compiles only as the one item of a GROUP BY: write .groupBy((eb) => [rollup([...])]) and put every key into it.",
+  cube: "CUBE compiles only as the one item of a GROUP BY: write .groupBy((eb) => [cube([...])]) and put every key into it.",
+};
+
+/**
+ * A {@link GroupingSetsNode} compiles only as the one item of a GROUP BY.
+ * `ancestors` is the compiler's node stack, innermost last, read before the
+ * GroupingSetsNode itself is pushed:
+ * - `at(-1)` is the GroupByItemNode wrapping it;
+ * - `at(-2)` must be a GroupByNode with one item. Chained `.groupBy()` calls
+ *   merge into that one GroupByNode, so they count as more items.
+ *
+ * Anywhere else it is not ClickHouse SQL, and the error names the node's form
+ * and its helper:
+ * - in a select list, WHERE, HAVING or ORDER BY;
+ * - inside a set of its own;
+ * - beside a plain key (`group by a, grouping sets ((b))`, `group by a, rollup(b)`).
+ */
+function assertGroupingSetsPlacement(
+  node: GroupingSetsNode,
+  ancestors: ReadonlyArray<OperationNode>,
+): void {
+  const groupBy = ancestors.at(-2);
+  if (groupBy && GroupByNode.is(groupBy) && groupBy.items.length === 1) {
+    return;
+  }
+  throw new QueryCompileError(GROUPING_SETS_PLACEMENT_ERRORS[node.form]);
+}
 
 /**
  * Operators ClickHouse parses as operators. Kysely also builds others that
@@ -105,35 +152,91 @@ const DATE_WRAPPER_FNS = new Set([
 ]);
 
 // Interning key for a bound value: equal keys share one placeholder within a
-// compile. E.g. `TupleParam(["a", 1])` → `t:["a",1]` and `TupleParam(["b", 2])`
-// → `t:["b",2]` bind as two placeholders. Object values need an explicit
-// branch, because `String(value)` renders every plain object as
-// `[object Object]`.
+// compile, so values the client would send differently need different keys at
+// any depth. The key is one `JSON.stringify` over a tagged tree: stringifying
+// the value itself renders a JS `Map` as `{}` and a nested `Date` as its ISO
+// string, and joining element keys by hand lets a string forge a delimiter.
 function canonicalParamValue(value: unknown): string {
-  if (value instanceof TypedParam) {
-    return `typed:${canonicalParamValue(value.value)}`;
-  }
-  if (value instanceof Date) return `d:${value.toISOString()}`;
-  if (value instanceof TupleParam) {
-    return `t:${JSON.stringify(value.values)}`;
-  }
-  if (Array.isArray(value)) {
-    return `a:${JSON.stringify(value)}`;
-  }
-  return `${typeof value}:${String(value)}`;
+  return JSON.stringify(canonicalParamTree(value));
 }
+
+// Only strings, numbers and arrays of them, so a raw `Map` or `Date` cannot
+// reach `JSON.stringify` and collapse to `{}` or a string.
+type ParamKeyTree = string | number | readonly ParamKeyTree[];
+
+function canonicalParamTree(value: unknown): ParamKeyTree {
+  if (value instanceof TypedParam) {
+    return ["typed", value.type, canonicalParamTree(value.value)];
+  }
+  if (value instanceof Date) return ["d", value.getTime()];
+  if (value instanceof TupleParam) {
+    return ["t", value.values.map(canonicalParamTree)];
+  }
+  if (Array.isArray(value)) return ["a", value.map(canonicalParamTree)];
+  // A Map(...) bind: a JS `Map`, or a plain object such as `{ k: "a" }`.
+  if (value instanceof Map) {
+    return [
+      "m",
+      [...value].map(([k, v]) => [
+        canonicalParamTree(k),
+        canonicalParamTree(v),
+      ]),
+    ];
+  }
+  if (value !== null && typeof value === "object") {
+    return [
+      "o",
+      Object.entries(value).map(([k, v]) => [k, canonicalParamTree(v)]),
+    ];
+  }
+  return [typeof value, String(value)];
+}
+
+// `DateTime('<zone>')`, the only `DateTime` bind type `BIND_TYPE` yields; not
+// `DateTime64`.
+const DATETIME_BIND = /^DateTime\(/;
+const DATETIME_ARRAY_BIND = /^Array\((DateTime\(.*\))\)$/;
 
 // A Date binds as the `YYYY-MM-DD hh:mm:ss.sss` UTC wall-clock string that
 // ingestion writes (`toClickhouseDateTime`). ClickHouse parses both in the
 // column's timezone (the server's unless the type names one), so binds line
 // up with stored rows on any server timezone.
-// The string form also covers instants before 1970.
-function serializeParamValue(value: unknown): unknown {
+// The string form also covers instants before 1970. A `DateTime` bind takes
+// `YYYY-MM-DD hh:mm:ss`: ClickHouse rejects the milliseconds there. Each
+// element of an `Array(DateTime(…))` bind follows the same rule.
+function serializeParamValue(value: unknown, type: string): unknown {
   if (value instanceof TypedParam) return value.value;
+  const element = DATETIME_ARRAY_BIND.exec(type)?.[1];
+  if (Array.isArray(value) && element) {
+    return value.map((item) => serializeParamValue(item, element));
+  }
   if (value instanceof Date) {
-    return value.toISOString().replace("T", " ").replace("Z", "");
+    const utc = value.toISOString().replace("T", " ").replace("Z", "");
+    if (!DATETIME_BIND.test(type)) return utc;
+    assertDateTimeSeconds(value, type);
+    return utc.slice(0, 19);
   }
   return value;
+}
+
+/**
+ * Throws `QueryCompileError` unless `date` is a whole second in the
+ * `DateTime` range (1970-01-01 00:00:00 to 2106-02-07 06:28:15 UTC). The
+ * caller rounds or clamps a bound, since only it knows which rows the
+ * comparison should keep.
+ */
+function assertDateTimeSeconds(date: Date, type: string): void {
+  const seconds = date.getTime() / 1000;
+  if (
+    Number.isInteger(seconds) &&
+    seconds >= 0 &&
+    seconds <= DATETIME_MAX_SECONDS
+  ) {
+    return;
+  }
+  throw new QueryCompileError(
+    `${date.toISOString()} does not fit ${type}: bind a whole second from ${new Date(0).toISOString()} to ${new Date(DATETIME_MAX_SECONDS * 1000).toISOString()}; round or clamp the bound first.`,
+  );
 }
 
 function inferClickHouseType(value: unknown): string {
@@ -142,8 +245,7 @@ function inferClickHouseType(value: unknown): string {
     return `Tuple(${value.values.map(inferClickHouseType).join(", ")})`;
   }
   if (Array.isArray(value)) {
-    const inner = value.length === 0 ? "String" : inferClickHouseType(value[0]);
-    return `Array(${inner})`;
+    return `Array(${inferArrayElementType(value)})`;
   }
   if (typeof value === "string") return "String";
   if (typeof value === "boolean") return "UInt8";
@@ -152,6 +254,20 @@ function inferClickHouseType(value: unknown): string {
   }
   if (typeof value === "bigint") return "Int64";
   return "String";
+}
+
+/**
+ * The element type of an untyped array bind: the first element's, except
+ * that a list of numbers with any decimal is `Float64` (`[4, 4.5]` would not
+ * parse as `Array(Int64)`).
+ */
+function inferArrayElementType(values: readonly unknown[]): string {
+  if (values.length === 0) return "String";
+  const isNumberList = values.every((v) => typeof v === "number");
+  if (isNumberList && values.some((v) => !Number.isInteger(v))) {
+    return "Float64";
+  }
+  return inferClickHouseType(values[0]);
 }
 
 /**
@@ -190,6 +306,13 @@ const TYPE_PRESERVING_AGGREGATES = new Set([
   "argMin",
   "argMax",
 ]);
+
+/**
+ * `sum` and `avg` fail in ClickHouse on a String or Map argument, so the
+ * compiler rejects one up front. Lower-case names only: the allowlist pass
+ * (`functionGuard.ts`) rejects `SUM` before the compiler sees it.
+ */
+const NUMERIC_AGGREGATES = new Set(["sum", "avg"]);
 
 /** The operand whose type `node` keeps: the first argument of a type-preserving aggregate, else `node`. */
 function typePreservedOperand(node: OperationNode): OperationNode {
@@ -263,6 +386,18 @@ type SelectScope = {
   relationCount: number;
 };
 
+/** Opt-ins of one compile; every option is off by default. */
+export type ClickhouseCompileOptions = {
+  /**
+   * The root SELECT's output aliases may be any non-empty, NUL-free text,
+   * written quoted and escaped when not a plain identifier. For a query whose
+   * column names are data, such as the batch export, where ClickHouse writes
+   * the score names as the file's columns. Every other name stays a plain
+   * identifier (DR-007).
+   */
+  quotedOutputAliases?: boolean;
+};
+
 /**
  * ClickHouse SQL compiler. Identifier quoting is omitted so `clickhouse format`
  * matches the golden snapshots (unquoted identifiers). Parameters are named
@@ -307,9 +442,19 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
   private visitingQualifiedColumn = false;
   /** Raw `asc` / `desc` nodes in an ORDER BY item's direction slot. */
   private readonly directions = new WeakSet<OperationNode>();
+  /**
+   * The `expr as name` of the root SELECT's select-list item being compiled,
+   * set only under {@link ClickhouseCompileOptions.quotedOutputAliases}, so
+   * {@link visitAlias} can tell that alias from any other. Cleared after the
+   * item.
+   */
+  private outputAlias: AliasNode | undefined;
 
   /** Placeholders are named `<paramPrefix>1`, `<paramPrefix>2`, … */
-  constructor(private readonly paramPrefix = "p") {
+  constructor(
+    private readonly paramPrefix = "p",
+    private readonly options: ClickhouseCompileOptions = {},
+  ) {
     super();
     // A `CustomNode` (nodes.ts) is a kind Kysely's dispatch cannot reach and
     // Kysely has no public hook to register one, so we patch its protected
@@ -325,6 +470,9 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     self.visitNode = (node: OperationNode) => {
       const custom = asCustomNode(node);
       if (!custom) return parentVisit(node);
+      if (GroupingSetsNode.is(custom)) {
+        assertGroupingSetsPlacement(custom, self.nodeStack);
+      }
       self.nodeStack.push(node);
       compileCustomNode(
         custom,
@@ -340,6 +488,7 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     this.intern = new Map();
     this.selectScopes = [];
     this.lambdaParams = [];
+    this.outputAlias = undefined;
     assertTenancyStamped(node);
     return super.compileQuery(node, queryId);
   }
@@ -575,7 +724,34 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
 
   protected override visitAggregateFunction(node: AggregateFunctionNode): void {
     assertPlainName("Aggregate function", node.func, "Rename it.");
+    this.assertNumericArguments(node);
     super.visitAggregateFunction(node);
+  }
+
+  /**
+   * Rejects `sum()` / `avg()` over a column whose own relation types it
+   * non-numeric, resolved as a comparison bind's column is:
+   * - `t.metadata` over `scores as t` (a Map) throws `TypeCompatibilityError`;
+   * - `x.metadata` over a CTE `x` selecting `value AS metadata` (Float64) passes;
+   * - an argument with no column type (expression, computed output, opaque relation) passes.
+   */
+  private assertNumericArguments(node: AggregateFunctionNode): void {
+    if (!NUMERIC_AGGREGATES.has(node.func)) return;
+    for (const argument of node.aggregated) {
+      const ref = columnReference(argument);
+      // Not a column (an expression, function call, literal, raw SQL or `t.*`): ClickHouse checks it.
+      if (!ref) continue;
+      const bindType = this.columnBindType(ref.column, ref.qualifier);
+      if (typeof bindType !== "string" || NUMERIC_BIND_TYPES.has(bindType)) {
+        continue;
+      }
+      const name = ref.qualifier
+        ? `${ref.qualifier}.${ref.column}`
+        : ref.column;
+      throw new TypeCompatibilityError(
+        `Aggregate ${node.func}() is not compatible with ${bindType} column "${name}"`,
+      );
+    }
   }
 
   /**
@@ -751,11 +927,37 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
       return;
     }
     scope.compilingAlias = selection.alias.name;
+    // The root SELECT is the only scope on the stack while its select list
+    // compiles; subqueries, CTE bodies and set-operation operands push their own.
+    const rootOutput =
+      this.options.quotedOutputAliases === true &&
+      this.selectScopes.length === 1;
+    if (rootOutput) this.outputAlias = selection;
     try {
       super.visitSelection(node);
     } finally {
       scope.compilingAlias = undefined;
+      if (rootOutput) this.outputAlias = undefined;
     }
+  }
+
+  /**
+   * Under {@link ClickhouseCompileOptions.quotedOutputAliases}, a root output
+   * alias that is not a plain identifier is written quoted and escaped:
+   * `as Answer Relevance` → ``as `Answer Relevance` ``. Every other alias, and
+   * a plain output alias, compiles as usual.
+   */
+  protected override visitAlias(node: AliasNode): void {
+    if (
+      node !== this.outputAlias ||
+      !IdentifierNode.is(node.alias) ||
+      PLAIN_IDENTIFIER.test(node.alias.name)
+    ) {
+      super.visitAlias(node);
+      return;
+    }
+    this.visitNode(node.node);
+    this.append(` as ${quotedOutputAlias(node.alias.name)}`);
   }
 
   /**
@@ -1170,6 +1372,8 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     // still coerces it to the compared column's type — so the widening cases we
     // emit are safe. Pass `type` explicitly where exact width or precision
     // matters (e.g. a Decimal column, where inferred Float64 could round).
+    // Throws `QueryCompileError` for a `Date` a `DateTime` bind can't hold
+    // (`assertDateTimeSeconds`).
     assertNoNestedTypedParam(value);
     const inferred = resolveBindType(value, type);
     const key = `${inferred}:${canonicalParamValue(value)}`;
@@ -1180,7 +1384,7 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     this.addParameter(value);
     const name = `${this.paramPrefix}${this.intern.size + 1}`;
     this.intern.set(key, name);
-    this.namedParameters[name] = serializeParamValue(value);
+    this.namedParameters[name] = serializeParamValue(value, inferred);
     return `{${name}:${inferred}}`;
   }
 }
@@ -1215,6 +1419,19 @@ function cteBodyScope(scope: Pick<SelectScope, "cte">): SelectScope {
   };
 }
 
+/**
+ * `name` quoted by {@link backtickQuoted}. Throws on an empty name or a NUL
+ * byte, which ClickHouse cannot take as a column name.
+ */
+function quotedOutputAlias(name: string): string {
+  if (name.length === 0 || name.includes("\0")) {
+    throw new QueryCompileError(
+      "An output alias must be non-empty and hold no NUL byte.",
+    );
+  }
+  return backtickQuoted(name);
+}
+
 function assertPlainName(kind: string, name: string, fix: string): void {
   if (!PLAIN_IDENTIFIER.test(name)) {
     throw new QueryCompileError(
@@ -1234,20 +1451,41 @@ function assertNotMixedValueList(node: ValueListNode): void {
 }
 
 /**
- * A {@link TypedParam} binds with its own type only as a whole value. As an
- * element of one array bind (`name in [typedValue("a", "LowCardinality(String)")]`
- * → `{p:Array(String)}`), its type would be dropped and the wrapper object
- * sent as the value.
+ * A {@link TypedParam} binds with its own type only as a whole value. Nested
+ * at any depth, as an element of an array bind
+ * (`name in [typedValue("a", "LowCardinality(String)")]` → `{p:Array(String)}`),
+ * a tuple element, or a Map key or value, its type would be dropped and the
+ * wrapper object sent as the value.
+ *
+ * Kysely compiles an expression, such as the one `typedValue(...)` returns,
+ * only as a whole value or an IN-list element. Inside a Map, an `eb.val([...])`
+ * array or another typedValue it stays an object, so it is rejected too.
  */
 function assertNoNestedTypedParam(value: unknown): void {
-  let elements: readonly unknown[] = [];
-  if (value instanceof TupleParam) elements = value.values;
-  else if (Array.isArray(value)) elements = value;
-  if (elements.some((element) => element instanceof TypedParam)) {
+  const root = value instanceof TypedParam ? value.value : value;
+  if (containsTypedParamOrExpression(root)) {
     throw new QueryCompileError(
-      "A typedValue(...) inside an IN list or tuple loses its type. Pass plain values (they bind with the compared column's type), or one typedValue over the whole array.",
+      "A typedValue(...) inside an IN list or tuple, or a typedValue(...) or other expression anywhere inside another bound value, loses its type. Pass plain values (they bind with the compared column's type), or one typedValue over the whole value.",
     );
   }
+}
+
+function containsTypedParamOrExpression(value: unknown): boolean {
+  if (value instanceof TypedParam || isOperationNodeSource(value)) return true;
+  if (value instanceof TupleParam) {
+    return value.values.some(containsTypedParamOrExpression);
+  }
+  if (Array.isArray(value)) return value.some(containsTypedParamOrExpression);
+  if (value instanceof Map) {
+    return [...value].some(
+      ([k, v]) =>
+        containsTypedParamOrExpression(k) || containsTypedParamOrExpression(v),
+    );
+  }
+  if (value instanceof Date || value === null || typeof value !== "object") {
+    return false;
+  }
+  return Object.values(value).some(containsTypedParamOrExpression);
 }
 
 function isImmediateValue(node: OperationNode): boolean {

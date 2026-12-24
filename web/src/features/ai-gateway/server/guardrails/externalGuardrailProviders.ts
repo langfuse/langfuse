@@ -3,9 +3,7 @@ import { decrypt } from "@langfuse/shared/encryption";
 import { decryptAndParseExtraHeaders } from "@langfuse/shared/src/server";
 import type { z } from "zod/v4";
 
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
-import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
-import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatting/formatDecisionModelPredicateInstructions";
 import {
   decodeBedrockStoredCredential,
   encodeBedrockCredential,
@@ -35,7 +33,7 @@ type GatewayExternalType = CachedExternalGuardrail["type"];
 /** The provider fields a cached guardrail carries besides the common ones. */
 type CachedExternalFields<T extends GatewayExternalType> = Omit<
   Extract<CachedExternalGuardrail, { type: T }>,
-  "id" | "name" | "type" | "action" | "scope" | "encrypted_credential"
+  "id" | "name" | "type" | "action" | "targets" | "encrypted_credential"
 >;
 
 export type ExternalGuardrailCredentialPrepParams = {
@@ -115,14 +113,6 @@ export const EXTERNAL_GUARDRAIL_PROVIDERS = {
       if (!providerSupportsApiFormat(connection.provider, "openai.decisions")) {
         return null;
       }
-      if (
-        !isGatewayModelAllowed(
-          toGatewayAllowedModelsSet(connection.allowedModels),
-          config.model,
-        )
-      ) {
-        return null;
-      }
       const upstream = getGatewayUpstream({
         provider: connection.provider,
         apiFormat: "openai.decisions",
@@ -157,7 +147,7 @@ export async function resolveCachedExternalGuardrail(
 ): Promise<GatewayResolveGuardrails[number]> {
   if (guardrail.type === "bedrock") {
     const {
-      scope: _,
+      targets: _targets,
       encrypted_credential,
       encrypted_external_id,
       ...fields
@@ -176,7 +166,7 @@ export async function resolveCachedExternalGuardrail(
   }
   if (guardrail.type === "decision_model") {
     const {
-      scope: _,
+      targets: _targets,
       encrypted_credential,
       encrypted_extra_headers,
       ...fields
@@ -193,7 +183,7 @@ export async function resolveCachedExternalGuardrail(
         : {}),
     };
   }
-  const { scope: _, encrypted_credential, ...fields } = guardrail;
+  const { targets: _targets, encrypted_credential, ...fields } = guardrail;
   const provider = Object.values(EXTERNAL_GUARDRAIL_PROVIDERS).find(
     (candidate) => candidate.gatewayType === guardrail.type,
   );

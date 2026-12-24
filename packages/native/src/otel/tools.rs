@@ -380,15 +380,6 @@ fn append_tools_to_input(
     true
 }
 
-fn string_value_js(value: &Value) -> Option<JsString> {
-    match value {
-        Value::String(value) => Some(value.clone()),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
-            None
-        }
-    }
-}
-
 /// `Object.defineProperty` rejects this name. The TypeScript normalizer catches that
 /// `TypeError` and drops every tool column.
 #[derive(Debug)]
@@ -477,7 +468,7 @@ fn definition_name_identity(value: &Value) -> Option<(u8, JsString)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::otel::value::json;
+    use crate::otel::value::{json, MAX_DEPTH};
 
     fn normalize(
         input: Option<Value>,
@@ -529,6 +520,26 @@ mod tests {
             r#"{"tool_calls":[{"id":"c","type":"function","function":{"name":"echo","arguments":"x\ud800"}}]}"#,
         ).unwrap();
         assert!(normalize(None, Some(output), json!({})).tools.tool_calls[0].contains(r#"x\ud800"#));
+    }
+
+    #[test]
+    fn keeps_tool_calls_on_both_sides_of_a_deep_tool_result() {
+        let nested = format!("{}0{}", "[".repeat(150), "]".repeat(150));
+        let output = format!(
+            r#"[{{"role":"assistant","content":[{{"type":"tool_use","id":"1","name":"example","input":{{}}}}]}},
+                {{"role":"tool","content":[{{"type":"tool_result","example":{nested}}}]}},
+                {{"role":"assistant","content":[{{"type":"tool_use","id":"2","name":"example","input":{{}}}}]}}]"#
+        );
+        let normalized = normalize(None, Some(output.as_str().into()), json!({}));
+        assert_eq!(normalized.tools.tool_call_names, ["example", "example"]);
+        let ids: Vec<_> = normalized
+            .tools
+            .tool_calls
+            .iter()
+            .map(|call| Value::parse(call).unwrap()["id"].clone())
+            .collect();
+        assert_eq!(ids, [json!("1"), json!("2")]);
+        assert_eq!(normalized.output.unwrap().as_str(), Some(output.as_str()));
     }
 
     #[test]
@@ -883,6 +894,47 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_description_and_a_call_type_that_are_not_strings() {
+        let input = json!({
+            "tools": [
+                {"name": "weather", "description": {"text": "Look up weather"}},
+                {"name": "time", "description": null, "desc": false},
+                {"name": "plain"}
+            ]
+        });
+        let output = json!({
+            "tool_calls": [
+                {"id": "a", "type": 1, "function": {"name": "weather", "arguments": "{}"}},
+                {"id": "b", "type": null, "function": {"name": "time", "arguments": "{}"}},
+                {"id": "c", "function": "f", "name": "plain", "arguments": "{}"},
+                {"id": "d", "type": {"kind": "x"}, "name": "plain", "arguments": "{}"}
+            ]
+        });
+        let tools = normalize(Some(input), Some(output), json!({})).tools;
+        assert_eq!(
+            tools.tool_definitions["weather"],
+            r#"{"description":{"text":"Look up weather"},"parameters":""}"#
+        );
+        assert_eq!(
+            tools.tool_definitions["time"],
+            r#"{"description":false,"parameters":""}"#
+        );
+        assert_eq!(
+            tools.tool_definitions["plain"],
+            r#"{"description":"","parameters":""}"#
+        );
+        assert_eq!(
+            tools.tool_calls,
+            [
+                r#"{"id":"a","arguments":"{}","type":1,"index":0}"#,
+                r#"{"id":"b","arguments":"{}","type":"function","index":0}"#,
+                r#"{"id":"c","arguments":"{}","type":"function","index":0}"#,
+                r#"{"id":"d","arguments":"{}","type":{"kind":"x"},"index":0}"#
+            ]
+        );
+    }
+
+    #[test]
     fn drops_tool_columns_when_a_call_name_cannot_be_stringified() {
         let normalized = normalize(
             Some(json!({"tools": [{"name": "a"}]})),
@@ -1007,8 +1059,16 @@ mod tests {
             json!("42"),
             json!({"tools": 42}),
             json!(r#"{"tools":42}"#),
-            json!(format!("{}0{}", "[".repeat(128), "]".repeat(128))),
-            json!(format!("{}0{}", "{\"a\":".repeat(256), "}".repeat(256))),
+            json!(format!(
+                "{}0{}",
+                "[".repeat(MAX_DEPTH),
+                "]".repeat(MAX_DEPTH)
+            )),
+            json!(format!(
+                "{}0{}",
+                "{\"a\":".repeat(2 * MAX_DEPTH),
+                "}".repeat(2 * MAX_DEPTH)
+            )),
         ] {
             let mut cache = JsonParseCache::default();
             cache.parse(Some(&original));

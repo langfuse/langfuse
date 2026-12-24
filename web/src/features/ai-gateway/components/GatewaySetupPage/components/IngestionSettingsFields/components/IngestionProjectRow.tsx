@@ -76,11 +76,13 @@ export function IngestionProjectRow({
           />
         </div>
       ) : (
-        <div className="ph-no-capture w-fit">
+        <div className="ph-no-capture w-fit max-w-full min-w-0">
           <SelectInput
             aria-label="Ingestion project"
             placeholder="Select a project"
             search={{ placeholder: "Search projects" }}
+            dropdownWidth="wide"
+            noCapture
             value={settings.existingProjectId ?? ""}
             options={projectOptions}
             onValueChange={handleProjectChange}

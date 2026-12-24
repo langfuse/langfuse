@@ -288,6 +288,46 @@ describe("unified annotation targets", () => {
     await waitFor(() => expect(row).toHaveFocus());
   });
 
+  it("scores from outside the form and selects a score with s", async () => {
+    mocks.create.mockResolvedValue({});
+    renderContent(
+      <>
+        <button type="button">Session transcript</button>
+        <input aria-label="Filter sessions" />
+        {content}
+      </>,
+    );
+    const outside = screen.getByRole("button", { name: "Session transcript" });
+    const filter = screen.getByRole("textbox", { name: "Filter sessions" });
+    const row = screen.getByRole("group", { name: "Quality" });
+    await waitFor(() => expect(row).toHaveFocus());
+
+    outside.focus();
+    fireEvent.keyDown(outside, { key: "ArrowDown" });
+    expect(outside).toHaveFocus();
+
+    fireEvent.keyDown(outside, { key: "2" });
+    await waitFor(() =>
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          configId: "quality",
+          value: 1,
+          stringValue: "True",
+        }),
+      ),
+    );
+
+    outside.focus();
+    fireEvent.keyDown(outside, { key: "s" });
+    expect(row).toHaveFocus();
+
+    filter.focus();
+    fireEvent.keyDown(filter, { key: "1" });
+    fireEvent.keyDown(filter, { key: "s" });
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(filter).toHaveFocus();
+  });
+
   it("focuses a loaded empty form unless its drawer is closing", async () => {
     localStorage.clear();
     mocks.configsLoading = true;
@@ -776,13 +816,18 @@ describe("unified annotation targets", () => {
       within(traceRow).getByRole("button", { name: /Score actions/ }),
       { key: "ArrowDown" },
     );
+    // ControlledDropdownMenu opens after the keydown, so the menu role is not
+    // available on the same turn.
+    const menu = await screen.findByRole("menu");
     expect(
-      await screen.findByRole("menuitem", {
+      within(menu).getByRole("menuitem", {
         name: "Also score observation (already selected)",
       }),
     ).toHaveAttribute("aria-disabled", "true");
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    await waitFor(() => expect(traceRow).toHaveFocus());
+    fireEvent.keyDown(menu, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument(),
+    );
     expect(mocks.create).toHaveBeenCalledTimes(1);
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.remove).not.toHaveBeenCalled();
@@ -1598,7 +1643,7 @@ describe("unified annotation targets", () => {
     badInput.mockRestore();
   });
 
-  it("saves on another row's actions and when dismissing its own actions without clearing", async () => {
+  it("saves on another row's actions and leaves its own draft on dismissal", async () => {
     const text = {
       ...defaultConfig,
       id: "feedback",
@@ -1654,13 +1699,10 @@ describe("unified annotation targets", () => {
     expect(mocks.update).not.toHaveBeenCalled();
     fireEvent.keyDown(clearItem, { key: "Escape" });
     await waitFor(() =>
-      expect(mocks.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          configId: "feedback",
-          stringValue: "Keep this edit",
-        }),
-      ),
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument(),
     );
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(input).toHaveValue("Keep this edit");
     expect(mocks.remove).not.toHaveBeenCalled();
     expect(otherInput).toHaveValue("Other draft");
   });

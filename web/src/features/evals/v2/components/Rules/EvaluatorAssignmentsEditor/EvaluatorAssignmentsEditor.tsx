@@ -23,6 +23,7 @@ import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 
 import { EvaluatorPickerOption } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/components/EvaluatorPickerOption/EvaluatorPickerOption";
 import type { RuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
+import { useEvaluatorTargetWarnings } from "@/src/features/evals/v2/hooks/useEvaluatorTargetWarnings";
 import { RuleEvaluatorCostEstimate } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleEvaluatorCostEstimate";
 import { cn } from "@/src/utils/tailwind";
 
@@ -67,6 +68,7 @@ export function EvaluatorAssignmentsEditor({
   const attachEvaluator = useRuleSetupStore(
     (state) => state.actions.attachEvaluator,
   );
+  const targetWarnings = useEvaluatorTargetWarnings();
   const attachedIdSet = new Set(attachedIds);
   const attached = evaluatorOptions.filter((evaluator) =>
     attachedIdSet.has(evaluator.id),
@@ -201,6 +203,7 @@ export function EvaluatorAssignmentsEditor({
                   sampleObject={sampleObject}
                   unvalidatedSourceColumnIds={unvalidatedSourceColumnIds}
                   sourceUnavailableMessage={sourceUnavailableMessage}
+                  targetWarning={targetWarnings[evaluatorId]}
                   disabled={disabled}
                   costEstimate={
                     estimatingEvaluatorIds.includes(evaluatorId) ? (

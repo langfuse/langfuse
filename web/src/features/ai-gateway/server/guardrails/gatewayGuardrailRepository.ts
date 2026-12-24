@@ -1,6 +1,6 @@
 import type {
   GatewayGuardrailAction,
-  GatewayGuardrailScope,
+  GatewayGuardrailTarget,
   GatewayGuardrailType,
   Prisma,
   PrismaClient,
@@ -12,7 +12,16 @@ import {
   gatewayApiKeySearch,
   gatewayApiKeyWhere,
 } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
-import type { GatewayGuardrailAssignmentInput } from "@/src/features/ai-gateway/types/gatewayGuardrail";
+import {
+  buildGatewayTargetAssignmentMatchWhere,
+  GATEWAY_TARGET_ASSIGNMENT_SELECT,
+  toGatewayTargetAssignmentCreateData,
+} from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
+import { GatewayTeamRepository } from "@/src/features/ai-gateway/server/team/gatewayTeamRepository";
+import {
+  guardrailTargetsToLegacyScope,
+  type GatewayGuardrailAssignmentInput,
+} from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
 const GUARDRAIL_SELECT = {
   id: true,
@@ -21,33 +30,14 @@ const GUARDRAIL_SELECT = {
   type: true,
   action: true,
   scope: true,
+  targets: true,
   redactionLabel: true,
   config: true,
   createdBy: true,
   createdAt: true,
   updatedAt: true,
   assignments: {
-    select: {
-      id: true,
-      scope: true,
-      apiKeyId: true,
-      userId: true,
-      apiKey: {
-        select: {
-          id: true,
-          note: true,
-          displaySecretKey: true,
-          userId: true,
-        },
-      },
-      user: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-    },
+    select: GATEWAY_TARGET_ASSIGNMENT_SELECT,
     orderBy: [
       { scope: "asc" as const },
       { createdAt: "asc" as const },
@@ -66,8 +56,8 @@ export class GatewayGuardrailRepository {
 
   /**
    * The organization's guardrails assigned to the whole organization, to the
-   * key, or to the key's user, each once. One query; the assignment lookups
-   * use the per-scope unique indexes on `guardrail_id`.
+   * key, to the key's user, or to any group the key's user belongs to, each
+   * once. One query; the assignment lookups use the per-scope unique indexes.
    */
   findAssigned(params: {
     organizationId: string;
@@ -78,13 +68,7 @@ export class GatewayGuardrailRepository {
       where: {
         organizationId: params.organizationId,
         assignments: {
-          some: {
-            OR: [
-              { scope: "ORGANIZATION" },
-              { apiKeyId: params.apiKeyId },
-              ...(params.userId ? [{ userId: params.userId }] : []),
-            ],
-          },
+          some: buildGatewayTargetAssignmentMatchWhere(params),
         },
       },
       orderBy: [{ name: "asc" }, { id: "asc" }],
@@ -94,6 +78,7 @@ export class GatewayGuardrailRepository {
         type: true,
         action: true,
         scope: true,
+        targets: true,
         redactionLabel: true,
         config: true,
         encryptedCredential: true,
@@ -160,7 +145,7 @@ export class GatewayGuardrailRepository {
         type: "DECISION_MODEL",
         ...(params.excludeId ? { id: { not: params.excludeId } } : {}),
       },
-      select: { id: true, scope: true, config: true },
+      select: { id: true, scope: true, targets: true, config: true },
     });
   }
 
@@ -209,7 +194,7 @@ export class GatewayGuardrailRepository {
     name: string;
     type: GatewayGuardrailType;
     action: GatewayGuardrailAction;
-    scope: GatewayGuardrailScope;
+    targets: GatewayGuardrailTarget[];
     redactionLabel?: string | null;
     config: Prisma.InputJsonValue;
     encryptedCredential?: string | null;
@@ -223,7 +208,8 @@ export class GatewayGuardrailRepository {
         name: params.name,
         type: params.type,
         action: params.action,
-        scope: params.scope,
+        scope: guardrailTargetsToLegacyScope(params.targets),
+        targets: params.targets,
         redactionLabel: params.redactionLabel ?? null,
         config: params.config,
         ...(params.encryptedCredential !== undefined
@@ -235,7 +221,10 @@ export class GatewayGuardrailRepository {
         createdBy: params.createdBy,
         assignments: {
           create: params.assignments.map((assignment) =>
-            toAssignmentCreateData(params.organizationId, assignment),
+            toGatewayTargetAssignmentCreateData(
+              params.organizationId,
+              assignment,
+            ),
           ),
         },
       },
@@ -259,7 +248,10 @@ export class GatewayGuardrailRepository {
       data: params.ids.flatMap((guardrailId) =>
         params.assignments.map((assignment) => ({
           guardrailId,
-          ...toAssignmentCreateData(params.organizationId, assignment),
+          ...toGatewayTargetAssignmentCreateData(
+            params.organizationId,
+            assignment,
+          ),
         })),
       ),
     });
@@ -274,7 +266,7 @@ export class GatewayGuardrailRepository {
     id: string;
     name: string;
     action: GatewayGuardrailAction;
-    scope: GatewayGuardrailScope;
+    targets: GatewayGuardrailTarget[];
     redactionLabel?: string | null;
     config: Prisma.InputJsonValue;
     encryptedCredential?: string;
@@ -289,7 +281,8 @@ export class GatewayGuardrailRepository {
       data: {
         name: params.name,
         action: params.action,
-        scope: params.scope,
+        scope: guardrailTargetsToLegacyScope(params.targets),
+        targets: params.targets,
         redactionLabel: params.redactionLabel ?? null,
         config: params.config,
         ...(params.encryptedCredential !== undefined
@@ -300,7 +293,10 @@ export class GatewayGuardrailRepository {
           : {}),
         assignments: {
           create: params.assignments.map((assignment) =>
-            toAssignmentCreateData(params.organizationId, assignment),
+            toGatewayTargetAssignmentCreateData(
+              params.organizationId,
+              assignment,
+            ),
           ),
         },
       },
@@ -318,73 +314,19 @@ export class GatewayGuardrailRepository {
     });
   }
 
-  async findValidTargetIds(params: {
-    organizationId: string;
-    apiKeyIds: string[];
-    userIds: string[];
-  }) {
-    const [apiKeys, memberships] = await Promise.all([
-      params.apiKeyIds.length > 0
-        ? this.prisma.apiKey.findMany({
-            where: {
-              ...gatewayApiKeyWhere({ organizationId: params.organizationId }),
-              gatewayAssociation: { isNot: null },
-              id: { in: params.apiKeyIds },
-            },
-            select: { id: true },
-          })
-        : Promise.resolve([]),
-      params.userIds.length > 0
-        ? this.prisma.organizationMembership.findMany({
-            where: {
-              orgId: params.organizationId,
-              userId: { in: params.userIds },
-            },
-            select: { userId: true },
-          })
-        : Promise.resolve([]),
-    ]);
-
-    return {
-      apiKeyIds: new Set(apiKeys.map(({ id }) => id)),
-      userIds: new Set(memberships.map(({ userId }) => userId)),
-    };
-  }
-
   async searchTargets(params: {
     organizationId: string;
     memberRoles: Role[];
     searchQuery?: string;
+    includeGroups?: boolean;
     limit: number;
   }) {
-    const search = params.searchQuery
-      ? ({
-          contains: escapeSqlLikePattern(params.searchQuery),
-          mode: "insensitive",
-        } as const)
-      : undefined;
-
-    const [memberships, apiKeys] = await Promise.all([
-      this.prisma.organizationMembership.findMany({
-        where: {
-          orgId: params.organizationId,
-          role: { in: params.memberRoles },
-          user: {
-            email: { not: null },
-            ...(search && { OR: [{ name: search }, { email: search }] }),
-          },
-        },
-        select: {
-          user: {
-            select: { id: true, name: true, email: true },
-          },
-        },
-        orderBy: [
-          { user: { name: { sort: "asc", nulls: "last" } } },
-          { userId: "asc" },
-        ],
-        take: params.limit,
-      }),
+    const team = new GatewayTeamRepository(this.prisma);
+    const [groups, users, apiKeys] = await Promise.all([
+      params.includeGroups === false
+        ? Promise.resolve([])
+        : team.searchGroups(params),
+      team.searchUsers(params),
       this.prisma.apiKey.findMany({
         where: {
           ...gatewayApiKeyWhere({ organizationId: params.organizationId }),
@@ -405,11 +347,8 @@ export class GatewayGuardrailRepository {
     ]);
 
     return {
-      users: memberships.map(({ user }) => ({
-        id: user.id,
-        name: user.name,
-        email: user.email,
-      })),
+      groups,
+      users,
       apiKeys: apiKeys.map((apiKey) => ({
         id: apiKey.id,
         name: apiKey.note ?? apiKey.displaySecretKey,
@@ -434,26 +373,4 @@ function toGuardrailWhere(params: {
         }
       : {}),
   };
-}
-
-function toAssignmentCreateData(
-  organizationId: string,
-  assignment: GatewayGuardrailAssignmentInput,
-) {
-  switch (assignment.scope) {
-    case "ORGANIZATION":
-      return { organizationId, scope: "ORGANIZATION" as const };
-    case "API_KEY":
-      return {
-        organizationId,
-        scope: "API_KEY" as const,
-        apiKeyId: assignment.apiKeyId,
-      };
-    case "USER":
-      return {
-        organizationId,
-        scope: "USER" as const,
-        userId: assignment.userId,
-      };
-  }
 }

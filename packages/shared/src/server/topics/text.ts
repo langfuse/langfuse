@@ -31,8 +31,10 @@ import { writeInternalTraceViaOtelIngestion } from "../otel/internalTraceOtelWri
 import type { TopicsModel } from "./model-config";
 
 const TIMEOUT_MS = 60_000;
-/** Output floor when Topics cannot turn reasoning off; common models cap output at or above it. */
-export const TOPICS_REASONING_OUTPUT_TOKENS = 4_096;
+/** Output floors when Topics cannot turn reasoning off. Older OpenAI models such as gpt-4-turbo cap output at 4,096. */
+export const TOPICS_OPENAI_REASONING_OUTPUT_TOKENS = 4_096;
+/** Reasoning models, such as o3 or Mistral's GLM, reason past 4,096 tokens. */
+export const TOPICS_REASONING_OUTPUT_TOKENS = 8_192;
 
 // Error identity and lifetime are preserved, including for frozen SDK errors.
 const responseMetadataByError = new WeakMap<
@@ -74,12 +76,15 @@ export async function generateTopicText<T>(
 ): Promise<TopicTextResult & TopicTextUsageDetails> {
   // Reasoning we cannot turn off spends output tokens before the JSON starts.
   const params =
-    topicReasoning(requested.model) === undefined
+    topicReasoning(requested.model) === undefined ||
+    requested.model.modelParams?.reasoning_effort === "low"
       ? {
           ...requested,
           maxOutputTokens: Math.max(
             requested.maxOutputTokens,
-            TOPICS_REASONING_OUTPUT_TOKENS,
+            hasLegacyOpenAIOutputCap(requested.model)
+              ? TOPICS_OPENAI_REASONING_OUTPUT_TOKENS
+              : TOPICS_REASONING_OUTPUT_TOKENS,
           ),
         }
       : requested;
@@ -299,9 +304,9 @@ async function generateWithConnection<T>(
     connection: params.model.connection,
     internalEnvironment: LangfuseInternalTraceEnvironment.Topics,
     // Custom base URLs (gateways, proxies) also need max_completion_tokens for
-    // OpenAI reasoning models; the compatible adapter only sends max_tokens.
-    openAIChatProvider:
-      params.model.adapter === LLMAdapter.OpenAI ? "native" : undefined,
+    // OpenAI reasoning models; the compatible adapter only sends max_tokens, but
+    // parses the content-chunk arrays other reasoning models (e.g. Mistral) return.
+    openAIChatProvider: isOpenAIModel(params.model) ? "native" : undefined,
     // The static system prompt comes first so providers with automatic prefix
     // caching can reuse it across traces.
     messages: topicMessages(params),
@@ -322,6 +327,16 @@ async function generateWithConnection<T>(
     // @ai-sdk/openai detects reasoning models by ID prefix, which gateway slugs hide.
     ...(isOpenAIReasoningModel(params.model)
       ? { providerOptions: { openai: { forceReasoning: true } } }
+      : {}),
+    // It drops a stored effort on the Responses API otherwise; the compatible
+    // Chat Completions adapter would forward these options into the request body.
+    ...(params.model.connection.config?.useResponsesApi === true &&
+    params.model.modelParams?.reasoning_effort
+      ? {
+          providerOptions: {
+            openai: { forceReasoning: true, systemMessageMode: "system" },
+          },
+        }
       : {}),
     // The AI SDK retries 429 and 5xx responses with exponential backoff.
     maxRetries: params.maxRetries ?? 2,
@@ -347,6 +362,11 @@ async function generateWithConnection<T>(
     output: result.output,
     usage,
     providedCostDetails: suppliedCosts(body),
+    reasoned:
+      Boolean(usage.reasoningTokens) ||
+      result.finalStep.content.some(
+        (part) => part.type === "reasoning" && part.text.length > 0,
+      ),
   };
 }
 
@@ -421,6 +441,8 @@ function hasOpenAIRefusal(body: unknown): boolean {
 function topicReasoning(
   model: TopicsModel,
 ): "none" | "minimal" | "low" | undefined {
+  if (model.modelParams?.reasoning_effort)
+    return model.modelParams.reasoning_effort;
   if (isFirstPartyOpenAI(model)) return openAIReasoning(model.model);
   const effort =
     model.adapter === LLMAdapter.OpenAI
@@ -430,10 +452,19 @@ function topicReasoning(
   /** Compatible endpoints choose their own supported reasoning settings. */
   if (
     model.adapter === LLMAdapter.OpenAI &&
-    model.connection.config?.useResponsesApi !== true
+    (model.connection.config?.useResponsesApi !== true || !isOpenAIModel(model))
   )
     return undefined;
   return "none";
+}
+
+/** Custom models Topics has no reasoning setting for; the setup check finds and stores one. */
+export function needsReasoningCheck(model: TopicsModel): boolean {
+  return (
+    model.modelParams === undefined &&
+    !isOpenAIModel(model) &&
+    topicReasoning(model) === undefined
+  );
 }
 
 /** Topics owns its OpenAI request options; saved evaluator options keep their routing. */
@@ -455,6 +486,21 @@ function isFirstPartyOpenAI(model: TopicsModel): boolean {
 /** AI gateway model IDs are `<connection>:<provider model>`. */
 function providerModelId(model: TopicsModel): string {
   return model.model.slice(model.model.indexOf(":") + 1);
+}
+
+function hasLegacyOpenAIOutputCap(model: TopicsModel): boolean {
+  return (
+    isOpenAIModel(model) &&
+    /^(?:openai\/)?(?:gpt-[34]|chatgpt-)/.test(providerModelId(model))
+  );
+}
+
+function isOpenAIModel(model: TopicsModel): boolean {
+  if (model.adapter !== LLMAdapter.OpenAI) return false;
+  return (
+    isFirstPartyOpenAI(model) ||
+    /^(?:openai\/)?(?:gpt-|chatgpt-|o\d+(?:-|$))/.test(providerModelId(model))
+  );
 }
 
 function isOpenAIReasoningModel(model: TopicsModel): boolean {
@@ -684,6 +730,8 @@ type TopicTextResult = {
     cacheWriteTokens?: number;
     reasoningTokens?: number;
   };
+  /** Whether the response showed reasoning tokens or reasoning text. */
+  reasoned?: boolean;
 };
 
 type TopicTextParams<T> = {

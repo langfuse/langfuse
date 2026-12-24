@@ -1,14 +1,9 @@
 import {
   getTraceEvalsProcessingSampling,
-  isTraceEvalsProjectEnabled,
   logger,
   recordIncrement,
 } from "@langfuse/shared/src/server";
 import { getTopicsProcessingSampling } from "@langfuse/shared/topics/server";
-import {
-  getDeterministicSamplingValue,
-  shouldSampleEvaluation,
-} from "../evaluation/deterministicSampling";
 import { isEventsDispatchEnabled } from "../eventsDispatch/config";
 
 /**
@@ -46,27 +41,15 @@ async function resolveTraceEvalsRate(projectId: string): Promise<number> {
   try {
     return await getTraceEvalsProcessingSampling(projectId);
   } catch (error) {
-    // Preserve trace evals intake during an outage; rules are still matched per trace.
+    // Fail closed: admitting on error would dispatch every project's traces.
     recordIncrement("langfuse.trace_dispatch.trace_evals_gate_failures", 1);
     logger.warn(
-      "Failed to read trace evals processing state, using allowlist",
+      "Failed to read trace evals processing state, skipping dispatch",
       {
         projectId,
         error,
       },
     );
-    return isTraceEvalsProjectEnabled(projectId) ? 1 : 0;
+    return 0;
   }
-}
-
-export function isTraceDispatchSampled(
-  traceId: string,
-  samplingRate: number,
-): boolean {
-  if (samplingRate <= 0) return false;
-  if (samplingRate >= 1) return true;
-  return shouldSampleEvaluation({
-    samplingValue: getDeterministicSamplingValue(traceId),
-    samplingRate,
-  });
 }

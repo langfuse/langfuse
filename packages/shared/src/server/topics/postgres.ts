@@ -1,12 +1,23 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
 import { JobConfigState, prisma, Prisma } from "../../db";
 import {
-  DEFAULT_TOPIC_FACETS,
+  BUILT_IN_TOPIC_FACETS,
+  DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
   DEFAULT_TOPIC_RULE_NAME,
+  latestReleasedBuiltInTopicFacetVersion,
   TOPICS_MAX_RULES,
+  topicFacetLabelValues,
+  topicFacetOutputDefinitionSchema,
+  topicFacetOutputConfigSchema,
+  topicLabelColorSchema,
   topicRuleSettingsSchema,
   topicTimeRangeSchema,
   sameTopicGeometry,
+  type OrganizationTopicsSettings,
   type TopicFacet,
+  type TopicFacetOutputDefinition,
+  type TopicFacetOutputConfig,
   type TopicFacetVersion,
   type TopicRun,
   type TopicRule,
@@ -20,9 +31,12 @@ import {
   writeTopicDefinitions,
 } from "./clickhouse";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { LangfuseConflictError } from "../../errors/ConflictError";
+import { liveOpenRunWhere } from "./open-runs";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
-import { TopicsTargetObject } from "../../features/evals/types";
+import { EvalTargetObject } from "../../features/evals/types";
 import { topicRuleWhere } from "./processing-gate";
+import { getProjectTopicsPolicy } from "./organization-settings";
 import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
 import { recordIncrement } from "../instrumentation";
@@ -31,8 +45,54 @@ import { clearTopicRuleSetup } from "./rule-setup";
 import { clearTopicRuleRefreshCooldown } from "./rule-refresh";
 
 type FacetVersionRow = Prisma.EvaluatorVersionGetPayload<object>;
-type FacetRow = Prisma.EvaluatorGetPayload<{ include: { versions: true } }>;
+type FacetRow = Prisma.EvaluatorGetPayload<{
+  include: { versions: true; facetOutputConfig: true };
+}>;
+
+// Stored rows are partial overrides; a malformed part falls back to the defaults.
+const storedClusteringSchema = z
+  .object({ mode: z.enum(["per_label", "global"]).optional() })
+  .catch({});
+const storedDisplaySchema = z
+  .object({
+    hiddenLabels: z.array(z.string()).optional(),
+    // A color this build does not know leaves its label on the automatic color.
+    labelColors: z
+      .record(z.string(), z.unknown())
+      .transform((colors) =>
+        Object.fromEntries(
+          Object.entries(colors).flatMap(([label, color]) => {
+            const parsed = topicLabelColorSchema.safeParse(color);
+            return parsed.success ? [[label, parsed.data] as const] : [];
+          }),
+        ),
+      )
+      .optional(),
+  })
+  .catch({});
 type RunRow = Prisma.TopicClusteringRunGetPayload<object>;
+
+function parseFacetOutputDefinition(
+  raw: Prisma.JsonValue | null | undefined,
+): TopicFacetOutputDefinition | null {
+  const parsed = topicFacetOutputDefinitionSchema.safeParse(raw);
+  return parsed.success && parsed.data.labels ? parsed.data : null;
+}
+
+/** Only definitions with labels are kept; anything else is a plain facet. */
+function normalizeFacetOutputDefinition(
+  outputDefinition: TopicFacetOutputDefinition | null | undefined,
+): TopicFacetOutputDefinition | null {
+  if (!outputDefinition) return null;
+  const parsed = topicFacetOutputDefinitionSchema.parse(outputDefinition);
+  return parsed.labels ? parsed : null;
+}
+
+export function serializeFacetOutputDefinition(
+  outputDefinition: TopicFacetOutputDefinition | null | undefined,
+): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  return normalizeFacetOutputDefinition(outputDefinition) ?? Prisma.DbNull;
+}
 
 function facetVersion(
   row: FacetVersionRow,
@@ -44,8 +104,102 @@ function facetVersion(
     facetId: row.evaluatorId,
     version: row.version,
     prompt: row.prompt,
+    outputDefinition: parseFacetOutputDefinition(row.outputDefinition),
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+/** The stored output config over the built-in or plain defaults. */
+function facetOutputConfig(row: FacetRow): TopicFacetOutputConfig {
+  const newest = row.versions.reduce<FacetVersionRow | undefined>(
+    (max, version) => (!max || version.version > max.version ? version : max),
+    undefined,
+  );
+  const builtIn = row.isBuiltIn
+    ? BUILT_IN_TOPIC_FACETS.find(
+        ({ name }) => name === row.name,
+      )?.versions.find(({ version }) => version === newest?.version)
+        ?.outputConfig
+    : undefined;
+  const defaults = builtIn ?? DEFAULT_TOPIC_FACET_OUTPUT_CONFIG;
+  // Labels no option uses simply match nothing.
+  return {
+    clustering: {
+      ...defaults.clustering,
+      ...storedClusteringSchema.parse(row.facetOutputConfig?.clustering ?? {}),
+    },
+    display: {
+      ...defaults.display,
+      ...storedDisplaySchema.parse(row.facetOutputConfig?.display ?? {}),
+    },
+  };
+}
+
+type FacetConfigEdit =
+  | TopicFacetOutputConfig
+  | { patch: z.input<typeof topicFacetOutputConfigSchema> };
+
+/** Merge PATCH fields against the locked row. Full editor saves replace the config. */
+function serializeFacetConfigEdit(
+  facet: FacetRow,
+  edit: FacetConfigEdit,
+  definition: TopicFacetOutputDefinition | null,
+) {
+  if (!("patch" in edit)) return serializeFacetOutputConfig(edit, definition);
+  const current = facetOutputConfig(facet);
+  const { hiddenLabels, labelColors } = current.display;
+  // Inherit settings only for labels that still exist. Validate explicit edits as usual.
+  const labels = new Set(topicFacetLabelValues(definition));
+  return serializeFacetOutputConfig(
+    {
+      clustering: { ...current.clustering, ...edit.patch.clustering },
+      display: {
+        hiddenLabels: hiddenLabels.filter((label) => labels.has(label)),
+        labelColors:
+          labelColors &&
+          Object.fromEntries(
+            Object.entries(labelColors).filter(([label]) => labels.has(label)),
+          ),
+        ...edit.patch.display,
+      },
+    },
+    definition,
+  );
+}
+
+/** Rejects an output config that names labels the facet version does not define. */
+function serializeFacetOutputConfig(
+  outputConfig: TopicFacetOutputConfig,
+  outputDefinition: TopicFacetOutputDefinition | null,
+): { clustering: Prisma.InputJsonValue; display: Prisma.InputJsonValue } {
+  const parsed = topicFacetOutputConfigSchema.parse(outputConfig);
+  const values = topicFacetLabelValues(outputDefinition);
+  if (
+    [
+      ...parsed.display.hiddenLabels,
+      ...Object.keys(parsed.display.labelColors ?? {}),
+    ].some((label) => !values.includes(label))
+  )
+    throw new InvalidRequestError(
+      "The output config names a label the facet lacks.",
+    );
+  return { clustering: parsed.clustering, display: parsed.display };
+}
+
+async function upsertFacetOutputConfig(
+  tx: Prisma.TransactionClient,
+  input: { projectId: string; facetId: string },
+  config: { clustering: Prisma.InputJsonValue; display: Prisma.InputJsonValue },
+) {
+  await tx.facetEvaluatorOutputConfig.upsert({
+    where: { evaluatorId: input.facetId },
+    create: {
+      evaluatorId: input.facetId,
+      projectId: input.projectId,
+      ...config,
+    },
+    update: config,
+  });
 }
 
 function topicFacet(row: FacetRow): TopicFacet {
@@ -58,7 +212,47 @@ function topicFacet(row: FacetRow): TopicFacet {
     versions: row.versions.map((version) =>
       facetVersion(version, row.projectId),
     ),
+    outputConfig: facetOutputConfig(row),
   };
+}
+
+/** A display edit does not create a new evaluator version but must invalidate pending edits. */
+export function topicFacetRevision(
+  facet: Pick<TopicFacet, "id" | "outputConfig"> & { version: number },
+) {
+  return createHash("sha256")
+    .update(JSON.stringify([facet.id, facet.version, facet.outputConfig]))
+    .digest("hex");
+}
+
+async function lockFacet(
+  tx: Prisma.TransactionClient,
+  input: { projectId: string; facetId: string; ifRevision?: string },
+) {
+  await tx.$queryRaw`SELECT id FROM evaluators
+    WHERE project_id = ${input.projectId} AND id = ${input.facetId} AND type = 'FACET'
+    FOR UPDATE`;
+  const facet = await tx.evaluator.findFirst({
+    where: { id: input.facetId, projectId: input.projectId, type: "FACET" },
+    include: {
+      versions: { orderBy: { version: "desc" }, take: 1 },
+      facetOutputConfig: true,
+    },
+  });
+  if (!facet)
+    throw new LangfuseNotFoundError("Facet not found in this project.");
+  if (
+    input.ifRevision !== undefined &&
+    topicFacetRevision({
+      id: facet.id,
+      version: facet.versions[0]?.version ?? 0,
+      outputConfig: facetOutputConfig(facet),
+    }) !== input.ifRevision
+  )
+    throw new LangfuseConflictError(
+      "The facet changed. Read it again before editing.",
+    );
+  return facet;
 }
 
 export async function listTopicFacets(
@@ -66,7 +260,10 @@ export async function listTopicFacets(
 ): Promise<TopicFacet[]> {
   const rows = await prisma.evaluator.findMany({
     where: { projectId, type: "FACET" },
-    include: { versions: { orderBy: { version: "desc" } } },
+    include: {
+      versions: { orderBy: { version: "desc" } },
+      facetOutputConfig: true,
+    },
     // A stable order keeps the Topics summary prompt (and its cache) identical across traces.
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
@@ -91,57 +288,138 @@ export async function getTopicFacetVersion(
 interface FacetVersionInput {
   projectId: string;
   prompt: string;
+  /** Undefined keeps the latest version's definition; null removes it. */
+  outputDefinition?: TopicFacetOutputDefinition | null;
 }
 
 export async function createTopicFacet(
-  input: FacetVersionInput & { name: string; description: string },
+  input: FacetVersionInput & {
+    name: string;
+    description: string;
+    outputConfig?: TopicFacetOutputConfig;
+  },
 ): Promise<TopicFacet> {
-  const row = await prisma.evaluator.create({
-    data: {
-      projectId: input.projectId,
-      type: "FACET",
-      name: input.name.trim(),
-      description: input.description.trim(),
-      versions: { create: { version: 1, prompt: input.prompt.trim() } },
-    },
-    include: { versions: true },
+  const name = input.name.trim();
+  const row = await prisma.$transaction(async (tx) => {
+    // Serialize the case-insensitive name check with other creates in this project.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`topics-facet:${input.projectId}`}, 0))`;
+    const names = await tx.evaluator.findMany({
+      where: { projectId: input.projectId, type: "FACET" },
+      select: { name: true },
+    });
+    if (
+      names.some(
+        (facet) => facet.name.trim().toLowerCase() === name.toLowerCase(),
+      )
+    )
+      throw new LangfuseConflictError("A facet with this name already exists.");
+    return tx.evaluator.create({
+      data: {
+        projectId: input.projectId,
+        type: "FACET",
+        name,
+        description: input.description.trim(),
+        ...(input.outputConfig
+          ? {
+              facetOutputConfig: {
+                create: {
+                  project: { connect: { id: input.projectId } },
+                  ...serializeFacetOutputConfig(
+                    input.outputConfig,
+                    normalizeFacetOutputDefinition(input.outputDefinition),
+                  ),
+                },
+              },
+            }
+          : {}),
+        versions: {
+          create: {
+            version: 1,
+            prompt: input.prompt.trim(),
+            outputDefinition: serializeFacetOutputDefinition(
+              input.outputDefinition,
+            ),
+          },
+        },
+      },
+      include: { versions: true, facetOutputConfig: true },
+    });
   });
   return topicFacet(row);
 }
 
 export async function createTopicFacetVersion(
-  input: FacetVersionInput & { facetId: string },
+  input: FacetVersionInput & {
+    facetId: string;
+    ifRevision?: string;
+    /** Unversioned; undefined keeps the stored output config. */
+    outputConfig?: FacetConfigEdit;
+  },
 ): Promise<TopicFacetVersion> {
   const row = await prisma.$transaction(async (tx) => {
-    const facets = await tx.$queryRaw<
-      { id: string; isBuiltIn: boolean }[]
-    >`SELECT id, is_built_in AS "isBuiltIn" FROM evaluators
-      WHERE project_id = ${input.projectId} AND id = ${input.facetId} AND type = 'FACET'
-      FOR UPDATE`;
-    if (facets.length === 0)
-      throw new InvalidRequestError("Facet not found in this project.");
-    if (facets[0].isBuiltIn)
+    const facet = await lockFacet(tx, input);
+    if (facet.isBuiltIn)
       throw new InvalidRequestError("Built-in facets cannot be changed.");
-    const last = await tx.evaluatorVersion.findFirst({
-      where: { evaluatorId: input.facetId },
-      orderBy: { version: "desc" },
-    });
-    if (last?.prompt === input.prompt.trim()) return last;
+    const last = facet.versions[0];
+    const prompt = input.prompt.trim();
+    const lastDefinition = parseFacetOutputDefinition(last?.outputDefinition);
+    const definition =
+      input.outputDefinition === undefined
+        ? lastDefinition
+        : normalizeFacetOutputDefinition(input.outputDefinition);
+    if (input.outputConfig)
+      await upsertFacetOutputConfig(
+        tx,
+        input,
+        serializeFacetConfigEdit(facet, input.outputConfig, definition),
+      );
+    if (last?.prompt === prompt && isEqual(lastDefinition, definition))
+      return last;
     return tx.evaluatorVersion.create({
       data: {
         evaluatorId: input.facetId,
         version: (last?.version ?? 0) + 1,
-        prompt: input.prompt.trim(),
+        prompt,
+        outputDefinition: serializeFacetOutputDefinition(definition),
       },
     });
   });
   return facetVersion(row, input.projectId);
 }
 
+/** Saves a facet's unversioned output config, built-in facets included; the version stays. */
+export async function updateTopicFacetOutputConfig(input: {
+  projectId: string;
+  facetId: string;
+  outputConfig: FacetConfigEdit;
+  ifRevision?: string;
+}): Promise<TopicFacet> {
+  const row = await prisma.$transaction(async (tx) => {
+    const facet = await lockFacet(tx, input);
+    await upsertFacetOutputConfig(
+      tx,
+      input,
+      serializeFacetConfigEdit(
+        facet,
+        input.outputConfig,
+        parseFacetOutputDefinition(facet.versions[0]?.outputDefinition),
+      ),
+    );
+    return tx.evaluator.findUniqueOrThrow({
+      where: { id: facet.id, projectId: input.projectId, type: "FACET" },
+      include: {
+        versions: { orderBy: { version: "desc" } },
+        facetOutputConfig: true,
+      },
+    });
+  });
+  return topicFacet(row);
+}
+
 export async function ensureDefaultTopicFacets(
   projectId: string,
 ): Promise<TopicFacet[]> {
-  const presets = DEFAULT_TOPIC_FACETS;
+  const presets = BUILT_IN_TOPIC_FACETS;
   const facets = await listTopicFacets(projectId);
   if (
     presets.every((preset) =>
@@ -158,15 +436,26 @@ export async function ensureDefaultTopicFacets(
       where: { projectId, type: "FACET", isBuiltIn: true },
       select: { name: true },
     });
-    for (const { prompt, ...preset } of presets) {
+    for (const preset of presets) {
+      const latest = latestReleasedBuiltInTopicFacetVersion(preset);
       if (!existing.some((facet) => facet.name === preset.name))
         await tx.evaluator.create({
           data: {
             projectId,
-            ...preset,
+            name: preset.name,
+            description: preset.description,
             type: "FACET",
             isBuiltIn: true,
-            versions: { create: { version: 1, prompt } },
+            versions: {
+              create: {
+                // Numbered like the catalog, so a version compares across projects.
+                version: latest.version,
+                prompt: latest.prompt,
+                outputDefinition: serializeFacetOutputDefinition(
+                  latest.outputDefinition,
+                ),
+              },
+            },
           },
         });
     }
@@ -213,9 +502,12 @@ export async function setTopicRuleEnabled(
   id: string,
   enabled: boolean,
 ): Promise<TopicRule> {
-  const updated = await prisma.evaluationRule.updateMany({
-    where: { ...topicRuleWhere(projectId), id },
-    data: { status: enabled ? "ACTIVE" : "INACTIVE" },
+  const updated = await prisma.$transaction(async (tx) => {
+    await lockProjectTopicRule(tx, projectId);
+    return tx.evaluationRule.updateMany({
+      where: { ...topicRuleWhere(projectId), id },
+      data: { status: enabled ? "ACTIVE" : "INACTIVE" },
+    });
   });
   if (!updated.count)
     throw new LangfuseNotFoundError("Topic rule not found in this project.");
@@ -226,6 +518,7 @@ export async function setTopicRuleEnabled(
 export async function deleteTopicRule(
   projectId: string,
   id: string,
+  ifRevision?: string,
 ): Promise<TopicRule> {
   const deleted = await prisma.$transaction(async (tx) => {
     await lockProjectTopicRule(tx, projectId);
@@ -235,12 +528,22 @@ export async function deleteTopicRule(
     });
     if (!existing)
       throw new LangfuseNotFoundError("Topic rule not found in this project.");
-    // Resolve before deleting the rule so legacy runs owned by the oldest rule are included.
-    const runWhere = await topicRuleRunWhere(projectId, existing.id, tx);
-    await tx.evaluationRule.delete({ where: { id: existing.id } });
+    if (ifRevision !== undefined) {
+      if (existing.updatedAt.toISOString() !== ifRevision)
+        throw new LangfuseConflictError(
+          "The map changed. Read it again before deleting.",
+        );
+      if (
+        await tx.topicClusteringRun.count({
+          where: { projectId, ruleId: id, ...liveOpenRunWhere(new Date()) },
+        })
+      )
+        throw new LangfuseConflictError("The map is being refreshed.");
+    }
+    await tx.evaluationRule.delete({ where: { id: existing.id, projectId } });
     // TopicClusteringRun has no FK on ruleId, so delete its rows explicitly.
     await tx.topicClusteringRun.deleteMany({
-      where: { projectId, ...runWhere },
+      where: { projectId, ruleId: existing.id },
     });
     return topicRule(existing);
   });
@@ -263,7 +566,7 @@ export async function getTopicRuleRefits(
       where: {
         projectId,
         status: "completed",
-        ...(await topicRuleRunWhere(projectId, rule.id)),
+        ruleId: rule.id,
       },
       orderBy: { finishedAt: "desc" },
       select: { finishedAt: true },
@@ -284,6 +587,23 @@ export async function getTopicRule(
   return row ? topicRule(row) : null;
 }
 
+/** A stored rate above the cap stays valid, so other edits of the map still save. */
+export function validateTopicRuleSampling(
+  policy: Pick<OrganizationTopicsSettings, "maxSamplingRate">,
+  sampling: number | undefined,
+  storedSampling?: number,
+) {
+  if (
+    sampling !== undefined &&
+    sampling !== storedSampling &&
+    policy.maxSamplingRate !== null &&
+    sampling > policy.maxSamplingRate
+  )
+    throw new InvalidRequestError(
+      `Your organization limits live map sampling to ${Math.round(policy.maxSamplingRate * 100)}%.`,
+    );
+}
+
 /**
  * A project has at most TOPICS_MAX_RULES Topics rules. Postgres has no
  * constraint for this, so writers hold this per-project lock while they count
@@ -302,6 +622,8 @@ export type TopicRuleInput = Omit<
 > &
   Partial<Pick<TopicRule, "name" | "sampling" | "filter">> & {
     id?: string;
+    /** Match the last read inside the same transaction as the edit. */
+    ifRevision?: string;
     /** The user saving the rule; recorded when it is created. */
     userId?: string | null;
     /** Setup's rule: updates the first rule if a concurrent save created it. */
@@ -333,32 +655,55 @@ export async function writeTopicRule(
   const rules = await tx.evaluationRule.findMany({
     where: topicRuleWhere(input.projectId),
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, name: true, sampling: true, filter: true },
+    select: {
+      id: true,
+      name: true,
+      sampling: true,
+      filter: true,
+      updatedAt: true,
+    },
   });
   const existing = input.id
     ? rules.find((rule) => rule.id === input.id)
     : (input.firstRule && rules[0]) || undefined;
   if (input.id && !existing)
     throw new LangfuseNotFoundError("Topic rule not found in this project.");
+  if (
+    input.ifRevision !== undefined &&
+    existing?.updatedAt.toISOString() !== input.ifRevision
+  )
+    throw new LangfuseConflictError(
+      "The map changed. Read it again before editing.",
+    );
   if (!existing && rules.length >= TOPICS_MAX_RULES)
     throw new InvalidRequestError(
       `A project can have at most ${TOPICS_MAX_RULES} Topics rules.`,
     );
   const ruleId = existing?.id;
   const name = input.name?.trim() || existing?.name || DEFAULT_TOPIC_RULE_NAME;
-  // A write without sampling or a filter keeps the rule's stored rate and filter.
+  // Setup does not send sampling. New rules default to the organization's
+  // maximum; existing rates remain stored and are capped at dispatch.
+  const policy = await getProjectTopicsPolicy(input.projectId, tx);
   const config = topicRuleSettingsSchema.parse({
     ...input,
     sampling:
-      input.sampling ?? (existing ? Number(existing.sampling) : undefined),
+      input.sampling ??
+      (existing
+        ? Number(existing.sampling)
+        : (policy.maxSamplingRate ?? undefined)),
     filter: input.filter ?? existing?.filter ?? [],
   });
+  validateTopicRuleSampling(
+    policy,
+    input.sampling,
+    existing && Number(existing.sampling),
+  );
   const data = {
     name,
     filter: JSON.parse(JSON.stringify(config.filter)) as Prisma.InputJsonValue,
     sampling: config.sampling,
     delay: 0,
-    targetObject: TopicsTargetObject,
+    targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
     timeScope: ["NEW"],
   };
   const assignments = facetIds.map((evaluatorId) => ({
@@ -370,6 +715,18 @@ export async function writeTopicRule(
         where: { ...topicRuleWhere(input.projectId), id: ruleId },
         data: {
           ...data,
+          // A second edit within the same millisecond must get a new revision.
+          updatedAt: new Date(
+            Math.max(Date.now(), existing.updatedAt.getTime() + 1),
+          ),
+          // Unversioned saves may carry a stale status from a full rule read.
+          ...(input.ifRevision !== undefined && input.enabled !== undefined
+            ? {
+                status: input.enabled
+                  ? JobConfigState.ACTIVE
+                  : JobConfigState.INACTIVE,
+              }
+            : {}),
           assignments: { deleteMany: {}, create: assignments },
         },
         include: { assignments: true },
@@ -377,7 +734,7 @@ export async function writeTopicRule(
     : await tx.evaluationRule.create({
         data: {
           ...data,
-          status: "ACTIVE",
+          status: input.enabled === false ? "INACTIVE" : "ACTIVE",
           projectId: input.projectId,
           createdByUserId: input.userId ?? null,
           assignments: { create: assignments },
@@ -480,6 +837,17 @@ export async function getTopicRuns(
   return hydrateRuns(projectId, rows);
 }
 
+/** Runs without their topic definitions, for listings that show only topic counts. */
+export async function getTopicRunRows(
+  projectId: string,
+  ids: string[],
+): Promise<RunRow[]> {
+  if (ids.length === 0) return [];
+  return prisma.topicClusteringRun.findMany({
+    where: { projectId, id: { in: ids } },
+  });
+}
+
 // Higher facet versions win; a late-finishing older run cannot replace a newer map.
 const servingMapOrder = [
   { facetVersion: "desc" },
@@ -495,28 +863,16 @@ const servingMapOrder = [
 async function findServingRuns(projectId: string, facetIds: string[]) {
   const runs = await Promise.all(
     [...new Set(facetIds)].map(async (facetId) => {
-      // Analyses never serve; runs without the key predate them.
-      const where = {
-        projectId,
-        facetId,
-        status: "completed",
-        config: { path: ["analysis"], equals: Prisma.DbNull },
-      };
-      // One row per query: a facet gains a completed run with every refit.
-      const newest = await prisma.topicClusteringRun.findFirst({
-        where,
-        orderBy: servingMapOrder,
-      });
-      if (!newest || newest.ruleId !== null) return newest;
-      const map = await prisma.topicClusteringRun.findFirst({
+      // Analyses never serve. One row per query: a facet gains a completed run with every refit.
+      return prisma.topicClusteringRun.findFirst({
         where: {
-          ...where,
-          facetVersion: newest.facetVersion,
-          ruleId: { not: null },
+          projectId,
+          facetId,
+          status: "completed",
+          config: { path: ["analysis"], equals: Prisma.DbNull },
         },
         orderBy: servingMapOrder,
       });
-      return map ?? newest;
     }),
   );
   return runs.filter((run) => run !== null);
@@ -534,9 +890,7 @@ type CurrentTopicMap = { ruleId: string | null; run: RunRow };
 
 /**
  * Each rule's current map of the facets, as the Topics map picker shows them.
- * The oldest rule also shows setup's snapshot until its first fit, though online
- * assignment writes only to rule-owned maps; a facet no rule covers keeps its
- * serving map.
+ * A facet no rule covers keeps its serving map, so Tracing still shows its topics.
  */
 export async function getCurrentTopicMapRows(
   projectId: string,
@@ -550,17 +904,13 @@ export async function getCurrentTopicMapRows(
   const maps = await Promise.all(
     [...new Set(facetIds)].flatMap(
       (facetId): Promise<CurrentTopicMap | null>[] => {
-        const fallback = serving.find((run) => run.facetId === facetId) ?? null;
         const owners = rules.filter((rule) => rule.facetIds.includes(facetId));
-        if (owners.length === 0)
-          return [Promise.resolve(fallback && { ruleId: null, run: fallback })];
+        if (owners.length === 0) {
+          const run = serving.find((item) => item.facetId === facetId);
+          return [Promise.resolve(run ? { ruleId: null, run } : null)];
+        }
         return owners.map(async (rule) => {
-          const own = await getTopicRuleMapRow(projectId, rule.id, facetId);
-          const run =
-            own ??
-            (rule.id === rules[0]?.id && fallback && !fallback.ruleId
-              ? fallback
-              : null);
+          const run = await getTopicRuleMapRow(projectId, rule.id, facetId);
           return run && { ruleId: rule.id, run };
         });
       },
@@ -674,25 +1024,6 @@ export async function createTopicRun(input: {
   return runResult(row, new Map());
 }
 
-/**
- * Runs of one rule's continuous map. Runs written before rules carry neither a
- * rule nor a snapshot and belong to the project's oldest rule.
- */
-export async function topicRuleRunWhere(
-  projectId: string,
-  ruleId: string,
-  db: Pick<Prisma.TransactionClient, "evaluationRule"> = prisma,
-): Promise<Prisma.TopicClusteringRunWhereInput> {
-  const oldest = await db.evaluationRule.findFirst({
-    where: topicRuleWhere(projectId),
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true },
-  });
-  return oldest?.id === ruleId
-    ? { OR: [{ ruleId }, { ruleId: null, batchActionId: null }] }
-    : { ruleId };
-}
-
 /** The rule's published map row of a facet, without reading its topics. */
 export async function getTopicRuleMapRow(
   projectId: string,
@@ -704,7 +1035,7 @@ export async function getTopicRuleMapRow(
       projectId,
       facetId,
       status: "completed",
-      ...(await topicRuleRunWhere(projectId, ruleId)),
+      ruleId,
     },
     orderBy: servingMapOrder,
   });
@@ -857,6 +1188,17 @@ function definitionDifferences(
     )
   )
     differences.push("costDetails");
+  // Tree fields compare as written: "" and absent are top level, any non-parent is a leaf.
+  if (
+    fields.delete("parentTopicId") &&
+    (stored.parentTopicId || "") !== (candidate.parentTopicId || "")
+  )
+    differences.push("parentTopicId");
+  if (
+    fields.delete("type") &&
+    (stored.type === "parent") !== (candidate.type === "parent")
+  )
+    differences.push("type");
   for (const field of fields) {
     if (field === "centroid" || field === "radius" || field === "metadata")
       continue;

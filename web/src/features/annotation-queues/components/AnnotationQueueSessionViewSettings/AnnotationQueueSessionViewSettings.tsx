@@ -20,8 +20,11 @@ export function AnnotationQueueSessionViewSettings({
   onChange: (value: string | null) => void;
   disabled: boolean;
   canSaveViews: boolean;
-  onCreate: () => void;
-  onEdit: (view: RouterOutputs["sessionViews"]["list"][number]) => void;
+  onCreate: (opener: HTMLElement) => void;
+  onEdit: (
+    view: RouterOutputs["sessionViews"]["list"][number],
+    opener: HTMLElement,
+  ) => void;
 }) {
   const selectedView =
     viewsState.status === "success"
@@ -90,14 +93,14 @@ export function AnnotationQueueSessionViewSettings({
                 disabled={
                   disabled || !canSaveViews || viewsState.status === "forbidden"
                 }
-                onClick={onCreate}
+                onClick={(event) => onCreate(event.currentTarget)}
               />
               {selectedView && (
                 <Button
                   text="Edit view"
                   variant="ghost"
                   disabled={disabled || !canSaveViews || !selectedView.canEdit}
-                  onClick={() => onEdit(selectedView)}
+                  onClick={(event) => onEdit(selectedView, event.currentTarget)}
                 />
               )}
             </div>

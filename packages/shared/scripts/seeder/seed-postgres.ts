@@ -16,7 +16,7 @@ import {
   ScoreDataTypeEnum,
   type ScoreDataTypeType,
 } from "../../src/index";
-import { createApiKey, getDisplaySecretKey, logger } from "../../src/server";
+import { createApiKey, logger, redactApiKey } from "../../src/server";
 import {
   OrganizationId,
   ProjectId,
@@ -167,6 +167,12 @@ async function main() {
     orgMembershipId: orgMembership.id,
   });
 
+  await seedGroups({
+    organizationId: seedOrgId,
+    ownerOrgMembershipId: orgMembership.id,
+    memberOrgMembershipId: orgMembership2.id,
+  });
+
   const summaryPrompt = await prisma.prompt.upsert({
     where: {
       projectId_name_version: {
@@ -287,7 +293,7 @@ async function main() {
         data: {
           projectId: project1.id,
           secretKey: encrypt(OPENAI_API_KEY),
-          displaySecretKey: getDisplaySecretKey(OPENAI_API_KEY),
+          displaySecretKey: redactApiKey(OPENAI_API_KEY),
           provider: "openai",
           adapter: "openai",
         },
@@ -537,7 +543,7 @@ async function seedAiGateway(params: {
           name: "OpenAI production",
           provider: "OPENAI",
           encryptedCredential: encrypt("sk-seed-openai-not-valid"),
-          displaySecret: getDisplaySecretKey("sk-seed-openai-not-valid"),
+          displaySecret: redactApiKey("sk-seed-openai-not-valid"),
           createdById: params.userId,
           status: "ENABLED",
         },
@@ -547,11 +553,39 @@ async function seedAiGateway(params: {
           name: "Anthropic production",
           provider: "ANTHROPIC",
           encryptedCredential: encrypt("sk-ant-seed-not-valid"),
-          displaySecret: getDisplaySecretKey("sk-ant-seed-not-valid"),
+          displaySecret: redactApiKey("sk-ant-seed-not-valid"),
           createdById: params.userId,
           status: "ENABLED",
         },
       ],
+    });
+  }
+
+  if (
+    (await prisma.gatewayPolicy.count({
+      where: { organizationId: params.organizationId, type: "MODEL_ACCESS" },
+    })) === 0
+  ) {
+    await prisma.gatewayPolicy.create({
+      data: {
+        id: "seed-gateway-default-model-access",
+        organizationId: params.organizationId,
+        type: "MODEL_ACCESS",
+        name: "Default",
+        config: {
+          modelPatterns: ["*"],
+          onlyPricedModels: true,
+          allowFastMode: true,
+          maxReasoningLevel: null,
+        },
+        createdBy: params.userId,
+        assignments: {
+          create: {
+            organizationId: params.organizationId,
+            scope: "ORGANIZATION",
+          },
+        },
+      },
     });
   }
 
@@ -581,6 +615,71 @@ async function seedAiGateway(params: {
     },
     update: {},
   });
+}
+
+async function seedGroups(params: {
+  organizationId: string;
+  ownerOrgMembershipId: string;
+  memberOrgMembershipId: string;
+}) {
+  const groups = [
+    {
+      id: "seed-group-engineering",
+      displayName: "Engineering",
+      source: "MANUAL" as const,
+      externalId: null,
+      orgMembershipIds: [
+        params.ownerOrgMembershipId,
+        params.memberOrgMembershipId,
+      ],
+    },
+    {
+      id: "seed-group-platform",
+      displayName: "Platform",
+      source: "SCIM" as const,
+      externalId: "scim-seed-platform",
+      orgMembershipIds: [params.ownerOrgMembershipId],
+    },
+    {
+      id: "seed-group-support",
+      displayName: "Support",
+      source: "MANUAL" as const,
+      externalId: null,
+      orgMembershipIds: [params.memberOrgMembershipId],
+    },
+    {
+      id: "seed-group-contractors",
+      displayName: "Contractors",
+      source: "SCIM" as const,
+      externalId: "scim-seed-contractors",
+      orgMembershipIds: [],
+    },
+  ];
+
+  for (const group of groups) {
+    await prisma.group.upsert({
+      where: { id: group.id },
+      create: {
+        id: group.id,
+        orgId: params.organizationId,
+        displayName: group.displayName,
+        source: group.source,
+        externalId: group.externalId,
+      },
+      update: {
+        displayName: group.displayName,
+      },
+    });
+    if (group.orgMembershipIds.length > 0) {
+      await prisma.groupMembership.createMany({
+        data: group.orgMembershipIds.map((orgMembershipId) => ({
+          groupId: group.id,
+          orgMembershipId,
+        })),
+        skipDuplicates: true,
+      });
+    }
+  }
 }
 
 async function createDashboardsAndWidgets(projects: Project[]) {
@@ -1273,7 +1372,7 @@ async function generateQueues(
     projectId: project.id,
   };
 
-  await prisma.annotationQueue.upsert({
+  const saved = await prisma.annotationQueue.upsert({
     where: {
       projectId_name: {
         projectId: queue.projectId,
@@ -1284,9 +1383,9 @@ async function generateQueues(
       ...queue,
     },
     update: {
-      id: queue.id,
+      scoreConfigIds: queue.scoreConfigIds,
     },
   });
 
-  return [queue.id];
+  return [saved.id];
 }

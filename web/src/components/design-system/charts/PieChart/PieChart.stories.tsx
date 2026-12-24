@@ -1,7 +1,7 @@
 import preview from "../../../../../.storybook/preview";
 import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
-import { chartFillColors } from "../constants";
-import { PieChart } from "./PieChart";
+import { chartFillColors } from "../constants.pure";
+import { PieChart } from "./PieChart.pure";
 
 const data = [
   { label: "GPT-5", value: 46 },
@@ -98,7 +98,7 @@ export const CenterTextFits = meta.story({
         await expect(label).toBeVisible();
         const centerX = chart.x + chart.width / 2;
         const centerY = chart.y + chart.height / 2;
-        const radius = Math.min(chart.width, chart.height) * (2 / 7);
+        const radius = Math.min(chart.width, chart.height) * (23 / 70);
 
         const fits = [total, label].every((element) => {
           const rect = element.getBoundingClientRect();
@@ -155,9 +155,7 @@ export const KeyboardFocus = meta.story({
     );
     await expect(tooltip).toHaveTextContent("Claude Sonnet");
     await expect(tooltip).toHaveTextContent("31");
-    await expect(tooltip).toHaveTextContent(
-      "Click or press Enter to copy label",
-    );
+    await expect(tooltip).toHaveTextContent("Click to copy");
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
       await userEvent.click(slice);

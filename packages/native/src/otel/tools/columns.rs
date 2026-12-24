@@ -12,8 +12,8 @@ use super::super::attributes::{
 use super::super::types::JsonObject;
 use super::super::value::{JsString, Value};
 use super::{
-    definition_data, definition_name_js, javascript_to_string_throws, string_value_js,
-    NormalizedTools, PropertyKeyTypeError,
+    definition_data, definition_name_js, javascript_to_string_throws, NormalizedTools,
+    PropertyKeyTypeError,
 };
 
 /// Extract tool definitions and calls from borrowed normalized values.
@@ -93,9 +93,10 @@ impl<'a> ToolColumns<'a> {
                 return Ok(());
             }
         }
+        // TypeScript stores the description as the JSON value it received.
         let description = first(data, &["description", "desc"])
-            .and_then(string_value_js)
-            .unwrap_or_default();
+            .cloned()
+            .unwrap_or_else(|| Value::String(JsString::default()));
         let parameters = first(
             data,
             &["parameters", "parameters_json_schema", "inputSchema"],
@@ -104,7 +105,7 @@ impl<'a> ToolColumns<'a> {
         .map(javascript_json_stringify)
         .unwrap_or_default();
         let normalized = Value::Object(JsonObject::from_iter([
-            ("description".into(), Value::String(description)),
+            ("description".into(), description),
             ("parameters".into(), parameters.into()),
         ]));
         self.result.tool_definitions.insert(
@@ -273,10 +274,17 @@ impl<'a> ToolColumns<'a> {
         {
             return Ok(());
         }
-        let kind = object
-            .get("type")
-            .and_then(string_value_js)
-            .unwrap_or_else(|| function.map_or_else(JsString::default, |_| "function".into()));
+        // TypeScript stores the type as the JSON value it received. Without one, a call with
+        // a truthy `function` is a `function` call.
+        let kind = first(object, &["type"]).cloned().unwrap_or_else(|| {
+            let has_function =
+                !content_tool_use && object.get("function").is_some_and(is_js_truthy);
+            Value::String(if has_function {
+                "function".into()
+            } else {
+                JsString::default()
+            })
+        });
         let index = if content_tool_use {
             None
         } else {
@@ -294,7 +302,7 @@ impl<'a> ToolColumns<'a> {
                     .unwrap_or_else(|| Value::String(JsString::default())),
             ),
             ("arguments".into(), Value::String(arguments)),
-            ("type".into(), Value::String(kind)),
+            ("type".into(), kind),
             ("index".into(), index.unwrap_or_else(|| Value::from(0))),
         ]));
         self.result.tool_call_names.push(stored_name);

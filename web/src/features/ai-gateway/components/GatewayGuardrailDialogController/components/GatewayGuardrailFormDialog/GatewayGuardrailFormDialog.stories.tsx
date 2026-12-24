@@ -1,20 +1,26 @@
 import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { useState } from "react";
 import { expect, fn, within } from "storybook/test";
-import { KeyRound, User } from "@langfuse/icons";
+import { KeyRound, User, Users } from "@langfuse/icons";
 
 import preview from "@/.storybook/preview";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { GATEWAY_GUARDRAIL_LIMIT_ERROR_MESSAGE } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import { GATEWAY_GUARDRAIL_TEMPLATES } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
-import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/guardrailTargetConstants";
+import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import {
   GatewayGuardrailFormDialog,
   type GatewayGuardrailFormDialogProps,
 } from "./GatewayGuardrailFormDialog";
 
 const TARGET_OPTIONS: AsyncAutocompleteOption[] = [
+  {
+    value: "group:1",
+    label: "Engineering",
+    secondaryLabel: "12 members",
+    icon: Users,
+  },
   {
     value: "user:1",
     label: "Priya Raman",
@@ -124,7 +130,7 @@ export const CreatePii = meta.story({
       secretPrefixes: [],
       containsWords: [],
       action: "BLOCK",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     initialTestText: piiTemplate.sampleTestText,
@@ -146,7 +152,7 @@ export const CreateSecretDetection = meta.story({
       secretPrefixes: ["acme_sk_"],
       containsWords: [],
       action: "BLOCK",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     initialTestText: secretsTemplate.sampleTestText,
@@ -168,7 +174,7 @@ export const CreatePromptInjection = meta.story({
       secretPrefixes: [],
       containsWords: [],
       action: promptInjectionTemplate.defaultAction ?? "LOG",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     initialTestText: promptInjectionTemplate.sampleTestText,
@@ -190,7 +196,7 @@ export const CreateKeywordBlocklist = meta.story({
       secretPrefixes: [],
       containsWords: ["confidential", "internal only"],
       action: "BLOCK",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     initialTestText: containsTemplate.sampleTestText,
@@ -213,12 +219,12 @@ export const CreateCustomRegex = meta.story({
       containsWords: [],
       customRegex: String.raw`\bORD-\d{6}\b`,
       action: "BLOCK",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     initialTestText: customRegexTemplate.sampleTestText,
-    customRegexPreview: {
-      pattern: String.raw`\bORD-\d{6}\b`,
+    regexPreview: {
+      configKey: JSON.stringify({ customRegex: String.raw`\bORD-\d{6}\b` }),
       text: customRegexTemplate.sampleTestText,
       isFetching: false,
       result: { valid: true, matches: [{ start: 6, end: 16 }] },
@@ -247,7 +253,7 @@ export const CreateBedrock = meta.story({
       secretPrefixes: [],
       containsWords: [],
       action: "ENFORCE",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     isSubmitting: false,
@@ -282,7 +288,7 @@ export const EditBedrock = meta.story({
         },
       },
       action: "ENFORCE",
-      scope: "LAST_TURN_AND_OUTPUT",
+      runsOn: ["LAST_TURN", "OUTPUT"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     isSubmitting: false,
@@ -330,7 +336,7 @@ export const EditBedrockIamRole = meta.story({
         },
       },
       action: "ENFORCE",
-      scope: "LAST_TURN_AND_OUTPUT",
+      runsOn: ["LAST_TURN", "OUTPUT"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     isSubmitting: false,
@@ -355,7 +361,7 @@ export const CreateLakera = meta.story({
       secretPrefixes: [],
       containsWords: [],
       action: "BLOCK",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     isSubmitting: false,
@@ -401,7 +407,7 @@ export const CreateDecisionModel = meta.story({
       secretPrefixes: [],
       containsWords: [],
       action: "BLOCK",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     isSubmitting: false,
@@ -432,7 +438,7 @@ export const CreateDecisionModelNoConnections = meta.story({
       secretPrefixes: [],
       containsWords: [],
       action: "BLOCK",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     isSubmitting: false,
@@ -513,7 +519,7 @@ export const EditDecisionModel = meta.story({
         },
       },
       action: "BLOCK",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     initialTestText:
@@ -535,7 +541,7 @@ export const EditGuardrail = meta.story({
       secretPrefixes: [],
       containsWords: [],
       action: "BLOCK",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [TARGET_OPTIONS[1]!, TARGET_OPTIONS[2]!],
     },
     isSubmitting: false,
@@ -555,7 +561,7 @@ export const EditRedactGuardrail = meta.story({
       secretPrefixes: [],
       containsWords: [],
       action: "REDACT",
-      scope: "OUTPUT",
+      runsOn: ["OUTPUT"],
       redactionLabel: "[EMAIL]",
       targets: [EVERYONE_TARGET_OPTION],
     },
@@ -578,7 +584,7 @@ export const OutputStreamingNotice = meta.story({
       secretPrefixes: [],
       containsWords: [],
       action: "REDACT",
-      scope: "OUTPUT",
+      runsOn: ["OUTPUT"],
       redactionLabel: "[EMAIL]",
       targets: [EVERYONE_TARGET_OPTION],
     },
@@ -606,7 +612,7 @@ export const InputHidesStreamingNotice = meta.story({
       secretPrefixes: [],
       containsWords: [],
       action: "BLOCK",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     isSubmitting: false,
@@ -630,7 +636,7 @@ export const LimitReachedError = meta.story({
       secretPrefixes: [],
       containsWords: [],
       action: "BLOCK",
-      scope: "LAST_TURN",
+      runsOn: ["LAST_TURN"],
       targets: [EVERYONE_TARGET_OPTION],
     },
     isSubmitting: false,

@@ -78,6 +78,23 @@ const TRACE_SENTIMENTS = ["positive", "negative", "neutral"] as const;
 // `tier` metadata: traces without the key cover the "is not set" side.
 const TRACE_TIERS = ["gold", "silver", undefined] as const;
 
+// Rotation indexes for the three-value vocabulary. `d0` and `d1` are the two
+// low base-3 digits of the trace index; `d0`, `d1`, `(d0 + d1) % 3` and
+// `(d0 + 2 * d1) % 3` are pairwise independent, so any nine consecutive traces
+// hold every value combination of any two of them. A filter on one key then
+// never implies the value of another, and an observation-level filter that
+// reads the trace-level score (or the reverse) returns different rows.
+const ternaryRotations = (t: number) => {
+  const d0 = t % 3;
+  const d1 = Math.floor(t / 3) % 3;
+  return {
+    observationQuality: d0,
+    observationSentiment: d1,
+    traceSentiment: (d0 + d1) % 3,
+    observationRelevance: (d0 + 2 * d1) % 3,
+  };
+};
+
 // Child shapes rotate per trace. The primary observation is always a GENERATION
 // (it carries the scores). A GENERATION shape names the primary; a SPAN or
 // EVENT shape becomes a child of the primary, and the primary is then named
@@ -299,23 +316,23 @@ const buildObservationScores = (slot: TraceSlot): ScoreRecordInsertType[] => {
   );
   // Filter vocabulary, observation side (-> `scores_avg`, `score_categories`,
   // `score_booleans`).
+  const rotation = ternaryRotations(t);
   rows.push(
     observationScore(slot, "quality", {
-      value: OBSERVATION_QUALITY_VALUES[t % OBSERVATION_QUALITY_VALUES.length]!,
+      value: OBSERVATION_QUALITY_VALUES[rotation.observationQuality]!,
       data_type: "NUMERIC",
     }),
   );
   rows.push(
     observationScore(slot, "relevance", {
-      value:
-        OBSERVATION_RELEVANCE_VALUES[t % OBSERVATION_RELEVANCE_VALUES.length]!,
+      value: OBSERVATION_RELEVANCE_VALUES[rotation.observationRelevance]!,
       data_type: "NUMERIC",
     }),
   );
   rows.push(
     observationScore(slot, "sentiment", {
       value: 0,
-      string_value: OBSERVATION_SENTIMENTS[t % OBSERVATION_SENTIMENTS.length]!,
+      string_value: OBSERVATION_SENTIMENTS[rotation.observationSentiment]!,
       data_type: "CATEGORICAL",
     }),
   );
@@ -381,14 +398,18 @@ const buildTraceScores = (slot: TraceSlot): ScoreRecordInsertType[] => {
   rows.push(
     traceScore(slot, "sentiment", {
       value: 0,
-      string_value: TRACE_SENTIMENTS[t % TRACE_SENTIMENTS.length]!,
+      string_value: TRACE_SENTIMENTS[ternaryRotations(t).traceSentiment]!,
       data_type: "CATEGORICAL",
     }),
   );
+  // `floor(t / 4)` is independent of the observation-level `safe` (t % 5) and
+  // of the shape, content and SDK rotations (t % 4), so 24 traces hold every
+  // pair of trace `safe` with each of them.
+  const traceSafe = Math.floor(t / 4) % 3 === 0;
   rows.push(
     traceScore(slot, "safe", {
-      value: t % 5 >= 2 ? 1 : 0,
-      string_value: t % 5 >= 2 ? "True" : "False",
+      value: traceSafe ? 1 : 0,
+      string_value: traceSafe ? "True" : "False",
       data_type: "BOOLEAN",
     }),
   );
@@ -410,7 +431,7 @@ const buildRootScore = (
     data_type: "NUMERIC",
   });
 
-// The shape child under the generation (SPAN, EVENT or RETRIEVER).
+// The shape child under the generation (SPAN or EVENT).
 const buildShapeChild = (
   slot: TraceSlot,
   shape: ObservationShape,
@@ -435,8 +456,9 @@ const buildShapeChild = (
     event_ts: Date.now(),
   });
 
-// Score-less children (see bareCount). The EVENT one keeps scores_avg null on at
-// least one row, which the `is null` filter needs.
+// Score-less children (see bareCount): rows whose joined score arrays are empty.
+// Those arrays are `[]`, never NULL, so a `scores_avg is null` filter matches no
+// row on any seed.
 const buildBareChildren = (slot: TraceSlot): ObservationRecordInsertType[] => {
   const bareChildren: Array<{
     suffix: string;
@@ -554,7 +576,10 @@ const run = async (
     const timestamp =
       startMs + Math.floor(t * stepMs) + jitter(ctx.seed, t, 1000);
     const environment = environmentForTrace(t, ctx.environment);
-    const tier = TRACE_TIERS[t % TRACE_TIERS.length];
+    // Blocks of seven: the default 24 traces pair every `tier` value, including
+    // unset, with every value of the score, shape and environment rotations.
+    // "silver" needs 8 traces and the unset side 15.
+    const tier = TRACE_TIERS[Math.floor(t / 7) % TRACE_TIERS.length];
     const shape = OBSERVATION_SHAPES[t % OBSERVATION_SHAPES.length]!;
     const content = CONTENT_VARIANTS[t % CONTENT_VARIANTS.length]!;
     const slot: TraceSlot = {

@@ -8,7 +8,7 @@ import { ControlledDropdownMenu } from "@/src/components/design-system/Controlle
 import { HeaderActionButton } from "@/src/components/HeaderActionButton";
 import { EntityTitle } from "@/src/components/EntityTitle";
 import { EntityTitleTabs } from "@/src/components/EntityTitleTabs";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { staleProps } from "@/src/features/traces/fns/staleProps";
 import { cn } from "@/src/utils/tailwind";
 import {
@@ -21,11 +21,12 @@ import {
 import { assertUnreachable } from "@/src/utils/types";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Metric } from "@/src/components/design-system/Metric/Metric";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import Link from "next/link";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { ScoreBadge } from "@/src/components/ScoreBadge/ScoreBadge";
+import { TopicSummaryBadge } from "@/src/features/topics/TopicSummaryBadge";
 import { CorrectionBadge } from "@/src/features/traces/components/CorrectionBadge";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
@@ -34,6 +35,8 @@ import { Input } from "@/src/components/ui/input";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
 import { CollapsibleBadgeRow } from "@/src/features/traces/components/CollapsibleBadgeRow";
+import { AgentChip } from "@/src/features/agents/components/AgentChip";
+import { AgentMarkStack } from "@/src/features/agents/components/AgentMarkStack";
 import { CostBadge } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
 import { UsageCostWarningBadge } from "@/src/features/traces/components/UsageCostWarningBadge";
 
@@ -80,6 +83,12 @@ export type HeaderMetric = {
             typeof BreakdownTooltip
           >["priceSource"];
         }
+      | { type: "agent"; projectId: string; name: string; href: string }
+      | {
+          /** Several agents as one stack of marks. */
+          type: "agents";
+          agents: React.ComponentProps<typeof AgentMarkStack>["agents"];
+        }
       | { type: "missing-cost"; projectId: string; hasUsage: boolean }
       | { type: "missing-usage"; projectId: string }
       | { type: "model"; model: string; onCreate: () => void }
@@ -105,6 +114,8 @@ export type HeaderMetric = {
               text: string;
               caption?: string;
               color?: React.ComponentProps<typeof Badge>["color"];
+              leadingIcon?: IconComponent;
+              description?: string;
             }[];
             description?: string;
           }[];
@@ -137,11 +148,14 @@ export type EntityDetailHeaderAction = {
   | {
       type: "button";
       label: string;
+      /** Supporting note shown in the button tooltip and overflow menu item. */
+      description?: string;
       icon: IconComponent;
       iconOnly?: boolean;
       disabled?: boolean;
       count?: number;
       isLoading?: boolean;
+      shortcut?: React.ComponentProps<typeof HeaderActionButton>["shortcut"];
       onClick: () => void;
     }
   | {
@@ -271,6 +285,7 @@ function EntityDetailHeaderChrome({
     actions = [],
   } = headerProps;
   const [isMenuOpen, setMenuOpen] = useState(false);
+  const [activeMenuItemId, setActiveMenuItemId] = useState<string | null>(null);
   const [headerRef, headerSize] = useElementSize<HTMLDivElement>();
   // Controls can resize as data loads without changing the available header width.
   const [clusterRef, clusterSize] = useElementSize<HTMLDivElement>();
@@ -436,7 +451,13 @@ function EntityDetailHeaderChrome({
     return (
       <HeaderActionButton
         label={action.label}
+        tooltip={
+          action.description
+            ? `${action.label}\n${action.description}`
+            : undefined
+        }
         icon={icon}
+        shortcut={action.shortcut}
         count={action.count}
         showLabel={!action.iconOnly && !iconOnly}
         disabled={action.disabled}
@@ -480,6 +501,7 @@ function EntityDetailHeaderChrome({
           type: "item",
           id: action.id,
           title: action.label,
+          description: action.description,
           icon: action.icon,
           disabled,
           badge: (action.isLoading || !!action.count) && (
@@ -557,6 +579,8 @@ function EntityDetailHeaderChrome({
               items={overflowItems}
               open={isMenuOpen}
               onOpenChange={setMenuOpen}
+              activeItemId={activeMenuItemId}
+              onActiveItemChange={setActiveMenuItemId}
               placement="bottom-end"
               maxHeight="24rem"
             >
@@ -618,6 +642,16 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
         hasUsage={metric.hasUsage}
       />
     );
+  if (metric.type === "agent")
+    return (
+      <AgentChip
+        projectId={metric.projectId}
+        name={metric.name}
+        href={metric.href}
+      />
+    );
+  if (metric.type === "agents")
+    return <AgentMarkStack agents={metric.agents} />;
   if (metric.type === "missing-usage")
     return (
       <UsageCostWarningBadge
@@ -700,7 +734,14 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
           <div className="ph-no-capture flex max-h-[70vh] w-120 flex-col overflow-y-auto px-4">
             <div className="flex items-center justify-between gap-2 border-b py-2.5">
               <span className="text-sm font-bold">{metric.title}</span>
-              <TextLink path={metric.href} value={metric.linkText} />
+              <Link
+                className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+                href={metric.href}
+                title={metric.linkText}
+                prefetch={false}
+              >
+                {metric.linkText}
+              </Link>
             </div>
             {metric.rows.map((row) => {
               // Several or captioned values get a line each under the label.
@@ -730,11 +771,20 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
                           </span>
                         )}
                         <span className="flex min-w-0 justify-end">
-                          <Badge
-                            text={value.text}
-                            color={value.color}
-                            shouldWrap
-                          />
+                          {value.description ? (
+                            <TopicSummaryBadge
+                              badge={value}
+                              size="default"
+                              shouldWrap
+                            />
+                          ) : (
+                            <Badge
+                              text={value.text}
+                              color={value.color}
+                              leadingIcon={value.leadingIcon}
+                              shouldWrap
+                            />
+                          )}
                         </span>
                       </Fragment>
                     ))}
@@ -841,7 +891,7 @@ function EntityMetrics({ metrics }: { metrics: readonly HeaderMetric[] }) {
                     }}
                     placeholder="Search details"
                     aria-label="Search details"
-                    className="h-8 pl-8 text-xs"
+                    className="h-7 pl-8 text-xs"
                   />
                 </div>
                 <div

@@ -1,5 +1,6 @@
+import { type WidgetDefinition } from "@langfuse/shared/dashboards";
 import { useCallback, useMemo } from "react";
-import { Copy, CopyPlus, FileJson, Trash } from "@langfuse/icons";
+import { Check, Copy, CopyPlus, FileJson, Trash } from "@langfuse/icons";
 import startCase from "lodash/startCase";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
 
@@ -67,14 +68,42 @@ export type WidgetTableRow = {
   description: string;
   view: string;
   chartType: string;
+  definition?: WidgetDefinition | null;
+  invalid?: boolean;
   createdAt: Date;
   updatedAt: Date;
   owner: "PROJECT" | "LANGFUSE";
 };
 
+export type WidgetCopyStatus =
+  | "idle"
+  | "copying"
+  | "copied"
+  | "failed"
+  | "load-failed";
+
+function getCopyActionPresentation(status: WidgetCopyStatus): {
+  title: string;
+  description?: string;
+} {
+  switch (status) {
+    case "copying":
+      return { title: "Copying..." };
+    case "copied":
+      return { title: "Copied" };
+    case "failed":
+      return { title: "Couldn't copy", description: "Clipboard unavailable" };
+    case "load-failed":
+      return { title: "Couldn't copy", description: "Couldn't load widget" };
+    case "idle":
+      return { title: "Copy widget" };
+  }
+}
+
 export function DashboardWidgetTable({
   projectId,
   hasCUDAccess,
+  getCopyStatus,
   onCopy,
   onDelete,
   onDownload,
@@ -92,6 +121,7 @@ export function DashboardWidgetTable({
 > & {
   projectId: string | undefined;
   hasCUDAccess: boolean;
+  getCopyStatus?: (widgetId: string) => WidgetCopyStatus;
   onCopy: (widget: WidgetTableRow) => void;
   onDelete: (widget: WidgetTableRow) => void;
   onDownload: (widget: WidgetTableRow) => void;
@@ -116,7 +146,9 @@ export function DashboardWidgetTable({
             : undefined,
       }),
       createTextTableColumn<WidgetTableRow>({
-        accessorKey: "description",
+        id: "description",
+        accessorFn: (widget) =>
+          widget.definition?.kind === "markdown" ? "" : widget.description,
         header: "Description",
         size: 300,
       }),
@@ -126,8 +158,11 @@ export function DashboardWidgetTable({
         header: "View Type",
         enableSorting: true,
         size: TYPE_COLUMN_SIZE,
-        getBadge: (view) => ({
-          value: startCase(view.toLowerCase()),
+        getBadge: (view, { row }) => ({
+          value:
+            row.original.definition?.kind === "markdown"
+              ? "Text"
+              : startCase(view.toLowerCase()),
           variant:
             viewBadgeVariants[view as keyof typeof viewBadgeVariants] ?? "blue",
         }),
@@ -138,8 +173,11 @@ export function DashboardWidgetTable({
         header: "Chart Type",
         enableSorting: true,
         size: TYPE_COLUMN_SIZE,
-        getBadge: (chartType) => ({
-          value: chartTypeLabels[chartType as DashboardWidgetChartType],
+        getBadge: (chartType, { row }) => ({
+          value:
+            row.original.definition?.kind === "markdown"
+              ? "Markdown"
+              : chartTypeLabels[chartType as DashboardWidgetChartType],
           variant:
             chartTypeBadgeVariants[chartType as DashboardWidgetChartType],
           icon: dashboardWidgetChartTypeIcons[
@@ -149,8 +187,13 @@ export function DashboardWidgetTable({
       }),
       createBadgeTableColumn<WidgetTableRow>({
         range: "decorative",
-        accessorFn: (row) =>
-          chartDisplayModes[row.chartType as DashboardWidgetChartType],
+        accessorFn: (row) => {
+          if (row.invalid) return "Invalid configuration";
+          if (row.definition?.kind === "markdown") return "Text";
+          if (row.definition?.kind === "multiQuery")
+            return `${row.definition.config.queries.length} series`;
+          return chartDisplayModes[row.chartType as DashboardWidgetChartType];
+        },
         id: "displayMode",
         header: "Display Mode",
         enableSorting: true,
@@ -184,48 +227,72 @@ export function DashboardWidgetTable({
   const actions = useCallback<
     NonNullable<TableProps<WidgetTableRow>["actions"]>
   >(
-    (row) => [
-      {
-        id: "copy",
-        type: "item",
-        title: "Copy widget",
-        icon: Copy,
-        onClick: () => onCopy(row),
-      },
-      {
-        id: "clone",
-        type: "item",
-        title: "Clone",
-        icon: CopyPlus,
-        disabled: hasCUDAccess
-          ? undefined
-          : { reason: "You do not have permission to clone widgets" },
-        onClick: () => onDuplicate(row),
-      },
-      {
-        id: "download",
-        type: "item",
-        title: "Download as JSON",
-        icon: FileJson,
-        onClick: () => onDownload(row),
-      },
-      { id: "delete-separator", type: "separator" },
-      {
-        id: "delete",
-        type: "item",
-        title: "Delete",
-        icon: Trash,
-        variant: "destructive",
-        disabled:
-          hasCUDAccess && row.owner !== "LANGFUSE"
-            ? undefined
-            : {
-                reason: "You do not have permission to delete this widget",
-              },
-        onClick: () => onDelete(row),
-      },
-    ],
-    [hasCUDAccess, onCopy, onDelete, onDownload, onDuplicate],
+    (row) => {
+      const copyStatus = getCopyStatus?.(row.id) ?? "idle";
+      const copyPresentation = getCopyActionPresentation(copyStatus);
+      return [
+        {
+          id: "copy",
+          type: "item",
+          title: copyPresentation.title,
+          description: copyPresentation.description,
+          icon: copyStatus === "copied" ? Check : Copy,
+          disabled: row.invalid
+            ? { reason: "Repair this widget's configuration before copying it" }
+            : undefined,
+          onClick: () => {
+            if (copyStatus !== "copying") {
+              onCopy(row);
+            }
+            return false;
+          },
+        },
+        {
+          id: "clone",
+          type: "item",
+          title: "Clone",
+          icon: CopyPlus,
+          disabled: (() => {
+            if (row.invalid)
+              return {
+                reason: "Repair this widget's configuration before cloning it",
+              };
+            if (!hasCUDAccess)
+              return {
+                reason: "You do not have permission to clone widgets",
+              };
+            return undefined;
+          })(),
+          onClick: () => onDuplicate(row),
+        },
+        {
+          id: "download",
+          type: "item",
+          title: "Download as JSON",
+          icon: FileJson,
+          disabled: row.invalid
+            ? { reason: "This widget's configuration cannot be exported" }
+            : undefined,
+          onClick: () => onDownload(row),
+        },
+        { id: "delete-separator", type: "separator" },
+        {
+          id: "delete",
+          type: "item",
+          title: "Delete",
+          icon: Trash,
+          variant: "destructive",
+          disabled:
+            hasCUDAccess && row.owner !== "LANGFUSE"
+              ? undefined
+              : {
+                  reason: "You do not have permission to delete this widget",
+                },
+          onClick: () => onDelete(row),
+        },
+      ];
+    },
+    [getCopyStatus, hasCUDAccess, onCopy, onDelete, onDownload, onDuplicate],
   );
 
   return (

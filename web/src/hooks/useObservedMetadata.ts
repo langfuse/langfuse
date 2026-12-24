@@ -2,18 +2,20 @@
 // the currently visible rows' metadata into the persisted per-project key map
 // (once per fetch — the rows identity only changes when new data lands), and
 // the readers project that map into the option-map entries both suggestion
-// surfaces look up (fns/observedMetadata/metadataPaths.ts). Split in two
+// surfaces look up (fns/observedMetadata/collectMetadataPathTypes.ts). Split in two
 // because EventsTable derives its observed options before the table data hook
 // runs, while the recorder needs the loaded rows.
 
 import { useEffect, useMemo } from "react";
 import {
   collectMetadataPathTypes,
-  METADATA_SAMPLE_ROWS,
-  observedMetadataOptions,
-  type MetadataSuggestion,
   type StoredKeyInfo,
-} from "@/src/fns/observedMetadata/metadataPaths";
+} from "@/src/fns/observedMetadata/collectMetadataPathTypes";
+import { METADATA_SAMPLE_ROWS } from "@/src/constants/observedMetadata";
+import {
+  getObservedMetadataOptions,
+  type MetadataSuggestion,
+} from "@/src/fns/observedMetadata/getObservedMetadataOptions";
 import { useObservedMetadataStore } from "@/src/stores/observedMetadataStore";
 
 /**
@@ -39,7 +41,7 @@ export function useFacetOptionsWithObservedMetadata<
 >(projectId: string, options: T): T & Record<string, MetadataSuggestion[]> {
   const paths = useObservedMetadataPaths(projectId);
   return useMemo(
-    () => ({ ...options, ...observedMetadataOptions(paths) }),
+    () => ({ ...options, ...getObservedMetadataOptions(paths) }),
     [options, paths],
   );
 }

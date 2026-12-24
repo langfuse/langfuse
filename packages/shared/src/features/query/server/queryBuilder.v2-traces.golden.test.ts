@@ -38,7 +38,7 @@ import { env } from "../../../env";
 import { granularities, type QueryType } from "../types";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
   resetCaptures,
 } from "../../../server/repositories/__tests__/goldenHarness";
@@ -55,12 +55,17 @@ vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
 });
 
 // build() otherwise asks Redis whether the project is an OTEL user.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", async (importOriginal) => ({
+  SKIP_SCORES_DEDUP_REASON: (
+    await importOriginal<
+      typeof import("../../../server/clickhouse/queryOptions")
+    >()
+  ).SKIP_SCORES_DEDUP_REASON,
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
 
-import { shouldSkipScoresDedup } from "../../../server/queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
 import { executeQuery } from "./queryExecutor";
 
 const PROJECT = "golden-project";
@@ -94,16 +99,6 @@ const METADATA_FULL: Filter = {
   operator: "contains",
   value: "eu",
 };
-
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
-}
 
 // One per-trace measure per kind, read as it is in the inner select.
 // `count` is the default metric of every case.
@@ -225,6 +220,54 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
   // routes the outer events read to events_full; the root-event subquery
   // reads no truncated column and stays on events_core
   ["metadata contains", METADATA_FULL],
+  // toFloat64OrNull parses the truncated value, so it stays on events_core;
+  // a value over 200 code points compares on its cut (accepted approximation)
+  [
+    "metadata numberObject >",
+    {
+      column: "metadata",
+      type: "numberObject",
+      key: "latency_ms",
+      operator: ">",
+      value: 200,
+    },
+  ],
+  // presence only: `not(has(names, k))`, stays on events_core
+  [
+    "metadata is not set",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "is not set",
+      value: "",
+    },
+  ],
+  // A negative match reads the full metadata value on events_full, since a
+  // cut value could hide the substring. No index prefilter applies.
+  [
+    "metadata does not contain",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "does not contain",
+      value: "eu",
+    },
+  ],
+  // `=` routes to events_full from 200 code points, the events_core
+  // truncation limit: a cut value equals every longer value it prefixes.
+  // 199 would stay on events_core.
+  [
+    "metadata = 200-char value",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "=",
+      value: "a".repeat(200),
+    },
+  ],
   // compares the event's `YYYY-MM` month, `formatDateTime(start_time,
   // '%Y-%m')`, with the value
   [
@@ -240,17 +283,6 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
 
 // Rejected before SQL is built.
 const REJECTED_FILTERS: ReadonlyArray<[string, Filter]> = [
-  // no numeric metadata lowering on traces
-  [
-    "metadata numberObject",
-    {
-      column: "metadata",
-      type: "numberObject",
-      key: "latency_ms",
-      operator: ">",
-      value: 200,
-    },
-  ],
   [
     "metadata contains empty-value",
     {
@@ -276,7 +308,7 @@ const REJECTED_FILTERS: ReadonlyArray<[string, Filter]> = [
   ],
 ];
 
-describeWithClickhouse("golden: executeQuery v2 traces", () => {
+describeGolden("golden: executeQuery v2 traces", () => {
   const originalSingleLevel =
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION;
   const originalMaxWindowHours =
@@ -293,7 +325,6 @@ describeWithClickhouse("golden: executeQuery v2 traces", () => {
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION = originalSingleLevel;
     env.LANGFUSE_ROOT_EVENT_CONDITION_MAX_WINDOW_HOURS = originalMaxWindowHours;
   });
-  beforeEach(resetCaptures);
 
   describe("levels", () => {
     // count has no `aggs`, so the single-level flag still builds two levels.

@@ -16,6 +16,7 @@
 
 # Code review policy
 /REVIEW.md @bezbac
+/context/ @bezbac
 
 # Normalized I/O and transcripts
 /packages/shared/src/utils/normalized-io/ @marliessophie
@@ -24,6 +25,9 @@
 # Trace dispatch
 /worker/src/features/traceDispatch/ @LysanderKie
 /packages/shared/src/server/eventsDispatch/ @LysanderKie
+
+# Database migrations
+/packages/shared/clickhouse/migrations/ @langfuse/maintainers
 
 # ---------------------------------------------------------------------------
 # Security-sensitive paths
@@ -47,6 +51,7 @@
 # RBAC and entitlements
 /packages/shared/src/features/rbac/ @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/rbac/ @marksalpeter @jordibosch20 @Steffen911
+/web/src/features/rbac/components/
 /web/src/features/entitlements/ @marksalpeter @jordibosch20 @Steffen911
 /packages/shared/src/features/entitlements/ @marksalpeter @jordibosch20 @Steffen911
 /packages/shared/src/server/entitlements/ @marksalpeter @jordibosch20 @Steffen911
@@ -63,10 +68,7 @@
 # Public API security: API-key auth, access scopes, rate limiting and request middleware
 /web/src/features/public-api/server/apiAuth.ts @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/public-api/server/enforceAuth.ts @marksalpeter @jordibosch20 @Steffen911
-/web/src/features/public-api/server/verifyProjectApiKeyAuth.ts @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/public-api/server/authenticateOrganizationApiRequest.ts @marksalpeter @jordibosch20 @Steffen911
-/web/src/features/public-api/server/shadowAuth.ts @marksalpeter @jordibosch20 @Steffen911
-/web/src/features/public-api/server/shadowAuthDiff.ts @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/public-api/server/toApiAccessScope.ts @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/public-api/server/apiKeyCreationRoleSchema.ts @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/public-api/server/RateLimitService.ts @marksalpeter @jordibosch20 @Steffen911
@@ -81,6 +83,11 @@
 
 # SSO
 /web/src/ee/features/multi-tenant-sso/ @jordibosch20 @Steffen911 @marksalpeter
+
+# SCIM (IdP provisioning: org memberships, roles, groups)
+/web/src/pages/api/public/scim/ @jordibosch20 @Steffen911 @marksalpeter
+/web/src/features/scim/ @jordibosch20 @Steffen911 @marksalpeter
+/web/src/ee/features/scim/ @jordibosch20 @Steffen911 @marksalpeter
 
 # Query builder: code that applies the project_id (tenant isolation) filter.
 /packages/shared/src/features/query/server/queryBuilder.ts @niklassemmler

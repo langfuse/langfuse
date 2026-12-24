@@ -2,7 +2,7 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
 import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
 
 // Gate for the SCIM 2.0 Groups endpoints: authentication and the entitlement check live here,
@@ -40,10 +40,9 @@ export async function authorizeScimGroupsRequest(
     return null;
   }
 
-  const authCheck = await shadowAuth({
+  const authCheck = await enforceAuth({
     req,
     action: req.method === "GET" ? "groups:read" : "groups:CUD",
-    allowedAccessLevels: ["organization"],
   });
   if (!authCheck.success) {
     writeScimError(res, authCheck.error);

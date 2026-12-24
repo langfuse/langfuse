@@ -72,16 +72,22 @@ pub(crate) struct InferenceFacts {
     pub response_body_bytes: u64,
     pub metadata: Value,
     pub outcome: RelayOutcome,
+    /// The caller left before the response, which the gateway still read to its end.
+    pub client_disconnected: bool,
+    /// `usage_details` holds the gateway's estimate for counts the provider never reported.
+    pub usage_estimated: bool,
     /// What a spend-limited key was charged, priced from the model's tiers. The
     /// generation carries it so Langfuse stores the amount the limit counted.
     pub charged_cost_details: Option<crate::spend::UsageCostType>,
+    /// Why a spend-limited request added no cost to its budget counters, if any.
+    pub spend_uncharged_reason: Option<&'static str>,
     pub rejection: Option<GatewayRejection>,
     #[serde(flatten)]
     pub inference: ProviderFacts,
 }
 
 /// Provider adapters fill this common envelope without translating native payloads.
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 pub(crate) struct ProviderFacts {
     pub model: Option<String>,
     pub requested_model: Option<String>,

@@ -5,6 +5,7 @@ import type {
   InternalTraceEventInput,
   InternalTraceExperimentContext,
 } from "@langfuse/shared/src/server";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { clickhouseClient, redis } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
 import { ClickhouseWriter } from "../../services/ClickhouseWriter";

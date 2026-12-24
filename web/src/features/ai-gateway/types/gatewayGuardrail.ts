@@ -7,6 +7,10 @@ import type {
   GatewayGuardrailScope,
   GatewayGuardrailType,
 } from "@langfuse/shared/src/db";
+import {
+  createGatewayTargetAssignmentsInputSchema,
+  type GatewayTargetAssignmentInput,
+} from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 import { z } from "zod/v4";
 
 import {
@@ -17,13 +21,13 @@ import {
   GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH,
   GATEWAY_GUARDRAIL_MAX_REDACTION_LABEL_LENGTH,
   GATEWAY_GUARDRAIL_MAX_SECRET_PREFIXES,
-  GATEWAY_GUARDRAIL_SCOPES,
   GATEWAY_GUARDRAIL_SECRET_BODY_MIN_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MAX_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
+  GATEWAY_GUARDRAIL_TARGETS,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
-import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatting/formatDecisionModelPredicateInstructions";
 
 export type GatewayGuardrailPresetGroup =
   | "pii"
@@ -34,6 +38,48 @@ const REGEX_META_CHARS = /[.*+?^${}()|[\]\\]/g;
 
 function escapeRegexLiteral(literal: string) {
   return literal.replace(REGEX_META_CHARS, "\\$&");
+}
+
+function getSimpleCaseClass(
+  char: string,
+): { chars: string; folded: string } | null {
+  // Greek sigma has two lowercase forms (σ medial, ς final); fold all three together.
+  if (char === "Σ" || char === "σ" || char === "ς") {
+    return { chars: "Σσς", folded: "σ" };
+  }
+  const lower = char.toLowerCase();
+  const upper = char.toUpperCase();
+  // Require a round-tripping 1-to-1 pair containing `char` so compiled classes
+  // and dedup agree (excludes ß/SS, İ/i\u0307, ı, ẞ, and titlecase ǅ/ǈ/ǋ/ǲ).
+  if (
+    lower !== upper &&
+    (char === lower || char === upper) &&
+    [...lower].length === 1 &&
+    [...upper].length === 1 &&
+    lower.toUpperCase() === upper &&
+    upper.toLowerCase() === lower
+  ) {
+    return { chars: `${upper}${lower}`, folded: lower };
+  }
+  return null;
+}
+
+function escapeContainsWordCaseInsensitive(literal: string) {
+  let out = "";
+  for (const char of literal) {
+    const group = getSimpleCaseClass(char);
+    out += group ? `[${group.chars}]` : escapeRegexLiteral(char);
+  }
+  return out;
+}
+
+export function foldContainsWord(value: string) {
+  let out = "";
+  for (const char of value) {
+    const group = getSimpleCaseClass(char);
+    out += group ? group.folded : char;
+  }
+  return out;
 }
 
 function escapeAsciiCaseInsensitive(literal: string) {
@@ -125,6 +171,34 @@ export const GATEWAY_GUARDRAIL_PRESETS = {
       // Anchored to a German tax-ID keyword so bare 11-digit numbers never match;
       // named capture group `__lf_match` isolates the 11-digit ID for redaction.
       String.raw`\b(?:${escapeAsciiCaseInsensitive("steuer")}(?:[ -]?${escapeAsciiCaseInsensitive("id")}(?:${escapeAsciiCaseInsensitive("nr")}\.?)?|[ -]?${escapeAsciiCaseInsensitive("identifikationsnummer")})|${escapeAsciiCaseInsensitive("id")}[ ._-]?${escapeAsciiCaseInsensitive("nr")}\.?)(?:[ \t]*[:=#-][ \t]*|[ \t]+(?:${escapeAsciiCaseInsensitive("is")}[Tt]?[ \t]+)?)(?<__lf_match>[1-9]\d{10}|[1-9]\d \d{3} \d{3} \d{3}|[1-9]\d-\d{3}-\d{3}-\d{3})\b`,
+    ],
+  },
+  india_pan: {
+    group: "pii",
+    patterns: [
+      // Income Tax PAN: 5 letters, 4 digits, 1 letter; the 4th letter is the
+      // holder status (A AOP, B BOI, C company, F firm/LLP, G Government,
+      // H HUF, J artificial juridical person, L local authority,
+      // P individual, T trust).
+      String.raw`\b[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]\b`,
+    ],
+  },
+  india_aadhaar: {
+    group: "pii",
+    patterns: [
+      // UIDAI Aadhaar number (12 digits) in the printed 4-4-4 form. The 2-9
+      // leading digit is a false-positive filter, not a validated rule; use
+      // [0-9] instead to match any leading digit. Neighbouring digit groups are
+      // rejected so 16-digit card numbers and longer digit runs do not match.
+      // The check digit is not validated: the engine has no lookaround or
+      // arithmetic. ASCII digits only, so non-ASCII (e.g. Devanagari) digits
+      // are not detected.
+      String.raw`(?:^|[^0-9A-Za-z_ .+-]|(?:^|[^0-9.+-]) )(?<__lf_match>[2-9]\d{3} \d{4} \d{4}|[2-9]\d{3}-\d{4}-\d{4})(?:$|\.(?:$|[^0-9A-Za-z_])|[^0-9A-Za-z_ .-]|[ -](?:$|[^0-9]))`,
+      // After an Aadhaar keyword (also as a quoted JSON key or value): bare
+      // 12 digits, so order IDs and timestamps never match unanchored, and the
+      // 4-4-4 forms after prefixes the first pattern rejects ("No. ", "- ").
+      // `__lf_match` isolates the number for redaction.
+      String.raw`\b(?:${escapeAsciiCaseInsensitive("aadhaar")}|${escapeAsciiCaseInsensitive("aadhar")})(?:[ _-]?(?:${escapeAsciiCaseInsensitive("number")}|${escapeAsciiCaseInsensitive("no")}\.?))?(?:["']?[ \t]*[:=#-][ \t]*["']?|[ \t]+(?:${escapeAsciiCaseInsensitive("is")}[ \t]+)?)(?<__lf_match>[2-9]\d{11}|[2-9]\d{3} \d{4} \d{4}|[2-9]\d{3}-\d{4}-\d{4})(?:$|\.(?:$|[^0-9A-Za-z_])|[^0-9A-Za-z_ .-]|[ -](?:$|[^0-9]))`,
     ],
   },
   phone_number: {
@@ -363,10 +437,15 @@ export const GatewayGuardrailPresetSchema = z.enum(
 );
 
 /** Printable ASCII without whitespace (0x21-0x7E). */
-export const PRINTABLE_ASCII_NO_WHITESPACE_REGEX = /^[\x21-\x7E]+$/;
+const PRINTABLE_ASCII_NO_WHITESPACE_REGEX = /^[\x21-\x7E]+$/;
 
-/** Printable ASCII including spaces (0x20-0x7E). */
-export const PRINTABLE_ASCII_TEXT_REGEX = /^[\x20-\x7E]+$/;
+const INVALID_CONTAINS_WORD_CHAR_REGEX = /[\p{Cc}\p{Cs}]/u;
+const CONTAINS_WORD_INVALID_CHAR_MESSAGE =
+  "Entries cannot contain control characters or invalid Unicode characters";
+
+function isValidContainsWord(value: string) {
+  return !INVALID_CONTAINS_WORD_CHAR_REGEX.test(value);
+}
 
 const EXTERNAL_GUARDRAIL_API_KEY_MAX_LENGTH = 8192;
 
@@ -613,14 +692,16 @@ export const GatewayGuardrailSecretPrefixesSchema = z
 const GatewayGuardrailContainsWordSchema = z
   .string()
   .trim()
-  .min(1, "Word entries cannot be empty")
-  .max(
-    GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
-    `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`,
-  )
-  .refine(
-    (value) => PRINTABLE_ASCII_TEXT_REGEX.test(value),
-    "Only ASCII characters are supported in word lists",
+  .transform((value) => value.normalize("NFC"))
+  .pipe(
+    z
+      .string()
+      .min(1, "Word entries cannot be empty")
+      .max(
+        GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
+        `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`,
+      )
+      .refine(isValidContainsWord, CONTAINS_WORD_INVALID_CHAR_MESSAGE),
   );
 
 export const GatewayGuardrailContainsListSchema = z
@@ -734,45 +815,86 @@ export function resolveSupportedGuardrailAction<T extends GatewayGuardrailType>(
     : capability.defaultAction;
 }
 
-export const GatewayGuardrailScopeSchema = z.enum(GATEWAY_GUARDRAIL_SCOPES);
+const GatewayGuardrailTargetSchema = z.enum(GATEWAY_GUARDRAIL_TARGETS);
 
-/** Evaluation scopes permitted per guardrail action. Blocking only evaluates the last turn on input. */
-export const GATEWAY_GUARDRAIL_ACTION_SCOPES = {
-  BLOCK: ["LAST_TURN", "OUTPUT", "LAST_TURN_AND_OUTPUT"],
-  LOG: GATEWAY_GUARDRAIL_SCOPES,
-  REDACT: GATEWAY_GUARDRAIL_SCOPES,
-  ENFORCE: GATEWAY_GUARDRAIL_SCOPES,
-} as const satisfies Record<
-  GatewayGuardrailAction,
-  readonly [GatewayGuardrailScope, ...GatewayGuardrailScope[]]
+export type GatewayGuardrailTarget = z.infer<
+  typeof GatewayGuardrailTargetSchema
 >;
+
+export function normalizeGuardrailTargets(
+  targets: readonly GatewayGuardrailTarget[],
+): GatewayGuardrailTarget[] {
+  const present = new Set(targets);
+  return GATEWAY_GUARDRAIL_TARGETS.filter((target) => present.has(target));
+}
+
+export const GatewayGuardrailTargetsSchema = z
+  .array(GatewayGuardrailTargetSchema)
+  .min(1, "Select at least one target")
+  .refine(
+    (targets) =>
+      !(targets.includes("LAST_TURN") && targets.includes("ENTIRE_INPUT")),
+    "Select either Last turn or Entire input, not both",
+  )
+  .transform(normalizeGuardrailTargets);
 
 export function supportsEntireInputScope(
   action: GatewayGuardrailAction,
 ): boolean {
-  return (
-    GATEWAY_GUARDRAIL_ACTION_SCOPES[action] as readonly GatewayGuardrailScope[]
-  ).includes("ENTIRE_INPUT");
+  return action !== "BLOCK";
 }
 
-export function guardrailScopeChecksOutput(
-  scope: GatewayGuardrailScope,
-): boolean {
-  return (
-    scope === "OUTPUT" ||
-    scope === "LAST_TURN_AND_OUTPUT" ||
-    scope === "ENTIRE_INPUT_AND_OUTPUT"
-  );
-}
+const GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS = {
+  LAST_TURN: ["LAST_TURN"],
+  ENTIRE_INPUT: ["ENTIRE_INPUT"],
+  OUTPUT: ["OUTPUT"],
+  LAST_TURN_AND_OUTPUT: ["LAST_TURN", "OUTPUT"],
+  ENTIRE_INPUT_AND_OUTPUT: ["ENTIRE_INPUT", "OUTPUT"],
+} as const satisfies Record<
+  GatewayGuardrailScope,
+  readonly GatewayGuardrailTarget[]
+>;
 
-export function resolveSupportedGuardrailScope(
-  action: GatewayGuardrailAction,
-  scope: GatewayGuardrailScope,
+/** `LAST_TURN` when no target has a legacy equivalent, since the column is required. */
+export function guardrailTargetsToLegacyScope(
+  targets: readonly GatewayGuardrailTarget[],
 ): GatewayGuardrailScope {
-  if (supportsEntireInputScope(action)) return scope;
-  if (scope === "ENTIRE_INPUT") return "LAST_TURN";
-  if (scope === "ENTIRE_INPUT_AND_OUTPUT") return "LAST_TURN_AND_OUTPUT";
-  return scope;
+  const hasOutput = targets.includes("OUTPUT");
+  if (targets.includes("ENTIRE_INPUT")) {
+    return hasOutput ? "ENTIRE_INPUT_AND_OUTPUT" : "ENTIRE_INPUT";
+  }
+  if (targets.includes("LAST_TURN")) {
+    return hasOutput ? "LAST_TURN_AND_OUTPUT" : "LAST_TURN";
+  }
+  return hasOutput ? "OUTPUT" : "LAST_TURN";
+}
+
+export function resolveGuardrailTargets(record: {
+  targets: readonly GatewayGuardrailTarget[];
+  scope: GatewayGuardrailScope;
+}): GatewayGuardrailTarget[] {
+  return record.targets.length > 0
+    ? normalizeGuardrailTargets(record.targets)
+    : [...GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS[record.scope]];
+}
+
+export function areGuardrailTargetsSupportedByAction(
+  action: GatewayGuardrailAction,
+  targets: readonly GatewayGuardrailTarget[],
+): boolean {
+  return supportsEntireInputScope(action) || !targets.includes("ENTIRE_INPUT");
+}
+
+export function resolveSupportedGuardrailTargets(
+  action: GatewayGuardrailAction,
+  targets: readonly GatewayGuardrailTarget[],
+): GatewayGuardrailTarget[] {
+  if (supportsEntireInputScope(action)) {
+    return normalizeGuardrailTargets(targets);
+  }
+  return normalizeGuardrailTargets(
+    targets.map((target) => (target === "ENTIRE_INPUT" ? "LAST_TURN" : target)),
+  );
 }
 
 export const GatewayGuardrailRedactionLabelSchema = z
@@ -788,25 +910,12 @@ export const GatewayGuardrailRedactionLabelSchema = z
     "Replacement label cannot contain control characters or line breaks",
   );
 
-const GatewayGuardrailAssignmentInputSchema = z.discriminatedUnion("scope", [
-  z.object({ scope: z.literal("ORGANIZATION") }),
-  z.object({ scope: z.literal("API_KEY"), apiKeyId: z.string().min(1) }),
-  z.object({ scope: z.literal("USER"), userId: z.string().min(1) }),
-]);
+export type GatewayGuardrailAssignmentInput = GatewayTargetAssignmentInput;
 
-export type GatewayGuardrailAssignmentInput = z.infer<
-  typeof GatewayGuardrailAssignmentInputSchema
->;
-
-export const GatewayGuardrailAssignmentsInputSchema = z
-  .array(GatewayGuardrailAssignmentInputSchema)
-  .min(1, "Select who this guardrail applies to")
-  .refine(
-    (assignments) =>
-      assignments.length === 1 ||
-      assignments.every((assignment) => assignment.scope !== "ORGANIZATION"),
-    "Everyone cannot be combined with specific users or API keys",
-  );
+export const GatewayGuardrailAssignmentsInputSchema =
+  createGatewayTargetAssignmentsInputSchema({
+    emptyMessage: "Select who this guardrail applies to",
+  });
 
 /**
  * The stored `config` of a regex guardrail. Preset ids stay strings, so an id
@@ -842,19 +951,19 @@ function compileSecretPrefixPattern(prefix: string): string {
 }
 
 /**
- * Compiles a "contains" word list into one escaped, ASCII case-insensitive,
- * whole-word alternation bounded by explicit non-word characters.
+ * Compiles a "contains" word list into one escaped alternation with simple
+ * Unicode case folding and ASCII word boundaries.
  */
 function compileContainsPattern(words: readonly string[]): string | null {
   const deduped = deduplicateContainsWords(words);
   if (deduped.length === 0) return null;
   // Longest first so phrases win over shorter prefixes in leftmost-first engines.
   const sorted = [...deduped].sort((a, b) => b.length - a.length);
-  const alternatives = sorted.map(escapeAsciiCaseInsensitive);
+  const alternatives = sorted.map(escapeContainsWordCaseInsensitive);
   return `(?:^|[^A-Za-z0-9_])(?<__lf_match>(?:${alternatives.join("|")}))(?:$|[^A-Za-z0-9_])`;
 }
 
-/** Parses newline-separated words/phrases and deduplicates case-insensitively. */
+/** Parses newline-separated words/phrases and deduplicates using compiled case folding. */
 export function parseContainsWordsText(text: string): string[] {
   return deduplicateContainsWords(text.split(/\r?\n/));
 }
@@ -886,8 +995,8 @@ export function validateContainsWordsText(text: string): string | null {
     if (word.length > GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH) {
       return `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`;
     }
-    if (!PRINTABLE_ASCII_TEXT_REGEX.test(word)) {
-      return "Only ASCII characters are supported in word lists";
+    if (!isValidContainsWord(word)) {
+      return CONTAINS_WORD_INVALID_CHAR_MESSAGE;
     }
   }
   return null;
@@ -897,17 +1006,17 @@ export function deduplicateContainsWords(words: readonly string[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const raw of words) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
+    const normalized = raw.trim().normalize("NFC");
+    if (!normalized) continue;
+    const key = foldContainsWord(normalized);
     if (seen.has(key)) continue;
     seen.add(key);
-    result.push(trimmed);
+    result.push(normalized);
   }
   return result;
 }
 
-/** Expands a stored guardrail config into the ASCII regex patterns sent to `ai-gateway`. */
+/** Expands a stored guardrail config into the regex patterns sent to `ai-gateway`. */
 export function compileGuardrailConfigPatterns(config: {
   presets?: readonly string[];
   secretPrefixes?: readonly string[];
@@ -928,7 +1037,7 @@ export function compileGuardrailConfigPatterns(config: {
     }
   }
   const validContains = (config.containsWords ?? []).filter((word) =>
-    PRINTABLE_ASCII_TEXT_REGEX.test(word.trim()),
+    isValidContainsWord(word.trim()),
   );
   const containsPattern = compileContainsPattern(validContains);
   if (containsPattern) patterns.push(containsPattern);

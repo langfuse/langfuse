@@ -1,11 +1,15 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
+import { getEvaluatorBlockResolutionPath } from "../../features/evals/evalConfigBlocking";
 import { type APIScoreV3 } from "../../features/scores/interfaces/api/v3/schemas";
 import {
+  buildDashboardPath,
   buildDashboardWidgetPath,
   buildDashboardsPath,
   buildExperimentPath,
   buildMonitorsPath,
+  buildProjectSettingsPath,
   buildSessionPath,
+  buildTopicsPath,
   buildTracePath,
 } from "../../utils/productUrl";
 import { getProductBaseUrl } from "./baseUrl";
@@ -209,13 +213,9 @@ export const buildDashboardWidgetUrl = (params: {
 export const buildDashboardsUrl = (params: { projectId: string }) =>
   buildProductUrl(buildDashboardsPath(params));
 
-export const buildDashboardUrl = (params: {
-  projectId: string;
-  dashboardId: string;
-}) =>
-  buildProductUrl(
-    `${buildDashboardsPath(params)}/${encodeURIComponent(params.dashboardId)}`,
-  );
+export const buildDashboardUrl = (
+  params: Parameters<typeof buildDashboardPath>[0],
+) => buildProductUrl(buildDashboardPath(params));
 
 export const buildEvaluatorUrl = (params: {
   projectId: string;
@@ -224,3 +224,32 @@ export const buildEvaluatorUrl = (params: {
   buildProductUrl(
     `/project/${encodeURIComponent(params.projectId)}/evals/v2/${encodeURIComponent(params.evaluatorId)}`,
   );
+
+export const buildEvaluatorBlockResolutionUrl = (
+  params: Parameters<typeof getEvaluatorBlockResolutionPath>[0],
+) => buildProductUrl(getEvaluatorBlockResolutionPath(params));
+
+export const buildIntegrationSettingsUrl = (params: {
+  projectId: string;
+  integration: "blobstorage" | "posthog" | "mixpanel";
+}) =>
+  buildProductUrl(
+    buildProjectSettingsPath({
+      projectId: params.projectId,
+      page: `integrations/${params.integration}`,
+    }),
+  );
+
+export const buildOrganizationSettingsUrl = (params: {
+  orgId: string;
+  page: "audit-log-export";
+}) =>
+  buildProductUrl(
+    `/organization/${encodeURIComponent(params.orgId)}/settings/${params.page}`,
+  );
+
+export const buildTopicMapUrl = (params: {
+  projectId: string;
+  mapId: string;
+  facetId?: string;
+}) => buildProductUrl(buildTopicsPath(params));

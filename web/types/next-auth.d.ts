@@ -5,7 +5,7 @@ import {
   type Organization as PrismaOrganization,
 } from "@langfuse/shared/src/db";
 import { type Flags } from "@/src/features/feature-flags/types";
-import { type Policy } from "@/src/features/rbac/types";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { type CloudConfigSchema, type Plan } from "@langfuse/shared";
 
 /**
@@ -52,9 +52,8 @@ declare module "next-auth" {
               deletedAt: PrismaProject["deletedAt"];
               retentionDays: PrismaProject["retentionDays"];
               hasTraces: PrismaProject["hasTraces"];
-              traceEvalsEnabled?: boolean; // deployment allowlist, resolved server-side; absent = off
               scoreEditsDisabled?: boolean; // scores are read without dedup, so existing scores stay immutable; absent = off
-              forceV3Experience?: boolean; // LANGFUSE_FORCE_V3_EXPERIENCE allowlist, resolved server-side; absent = off
+              sessionEvalsEnabled?: boolean; // LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS allowlist, resolved server-side; absent = off
               metadata: Record<string, unknown>;
               createdAt: string; // iso datetime string — JWT does not support Date objects
             }[];
@@ -64,8 +63,10 @@ declare module "next-auth" {
         } & DefaultSession["user"])
       | null; // null if user does not exist anymore in the database but has active jwt
 
+    principal?: AuthorizationContext["principal"];
+
     // The user's policy sets; empty when the session has no user.
-    policies: Policy[][];
+    policies: AuthorizationContext["policies"];
 
     environment: {
       // Run-time environment variables that need to be available client-side
@@ -90,7 +91,7 @@ declare module "next-auth" {
       // Optional so existing session mocks need not set it; the real session
       // callback always populates it.
       v4WriteMode?: "legacy" | "dual" | "events_only";
-      // Role selection requires API_AUTH_MIGRATION=enforce and the scope's rollout flag.
+      // Role selection requires the scope's rollout flag.
       apiKeyProjectRoleSelectionEnabled?: boolean;
       apiKeyOrgRoleSelectionEnabled?: boolean;
       // Mirrors LANGFUSE_AUDIT_LOG_ACCESS_EVENTS. Optional so existing session
@@ -99,6 +100,7 @@ declare module "next-auth" {
       // LANGFUSE_DISABLE_PUBLIC_SHARING, applied only with an enterprise
       // license. Optional so existing session mocks need not set it.
       publicSharingDisabledByInstance?: boolean;
+      batchExportsDisabledByInstance?: boolean;
     };
   }
 

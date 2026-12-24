@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
   type FilterState,
   type TracingSearchType,
 } from "@langfuse/shared";
@@ -8,63 +8,62 @@ import { StringParam, useQueryParam } from "use-query-params";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState";
-import { useTraceSampleTranscript } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
+import {
+  useTraceSampleTranscript,
+  type TraceTranscriptUnavailableReason,
+} from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import { useTraceMatchingObservationIds } from "@/src/features/evals/v2/hooks/useTraceMatchingObservationIds";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+import { SampleHeader } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleHeader/SampleHeader";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { TraceDetailBody } from "@/src/features/traces/components/TraceDetailBody";
 import { TracePresentationProvider } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
-import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
 
 const SAMPLE_LIST_KEY = "evaluator-samples";
-
-// Placeholder until the trace evaluation docs page is published.
-const TRACE_EVALUATION_DOCS_HREF =
-  "https://langfuse.com/docs/evaluation/overview";
-
-function SampleHeader({
-  title,
-  count,
-  children,
-  nav,
-}: {
-  title: string;
-  count: string | null;
-  /** Texts after the title, on the title's baseline. */
-  children?: ReactNode;
-  /** Prev/next arrows, centred in the row. */
-  nav?: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-7 shrink-0 items-center gap-2">
-      <div className="flex min-w-0 flex-1 items-baseline gap-2">
-        <h3
-          className="min-w-0 truncate text-base font-bold"
-          title={count ? `${title} ${count}` : title}
-        >
-          {title}
-          {count ? (
-            <span className="text-muted-foreground text-sm font-normal">
-              {" "}
-              {count}
-            </span>
-          ) : null}
-        </h3>
-        {children}
-      </div>
-      {nav}
-    </div>
-  );
-}
 
 const SAMPLE_CARD_CLASS_NAME =
   "bg-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border";
 
-/** Trace evaluations can't run on a trace without messages. */
-function NoMessagesEmptyState() {
+const TRACE_UNAVAILABLE_COPY: Record<
+  TraceTranscriptUnavailableReason,
+  { title: string; description: string; docsHref: string }
+> = {
+  no_messages: {
+    title: "This trace cannot be evaluated",
+    description:
+      "Evaluations only run on traces that produce messages. Check the docs to see why this trace produced none.",
+    docsHref: "https://langfuse.com/faq/all/trace-has-no-messages",
+  },
+  too_large: {
+    title: "This trace is too large to evaluate",
+    description:
+      "Evaluations only run on traces up to 1,000,000 characters. Check the docs to learn more about trace limits.",
+    docsHref:
+      "https://langfuse.com/faq/all/trace-has-no-messages#stay-within-the-size-limits",
+  },
+  too_many_observations: {
+    title: "This trace is too large to evaluate",
+    description:
+      "Evaluator tests only read traces up to the observation limit. Check the docs to learn more about trace limits.",
+    docsHref:
+      "https://langfuse.com/faq/all/trace-has-no-messages#stay-within-the-size-limits",
+  },
+};
+
+/** Shown in place of the messages preview when a trace cannot be evaluated. */
+function TraceSampleUnavailableState({
+  reason,
+}: {
+  reason: TraceTranscriptUnavailableReason;
+}) {
+  const capture = useEvalCapture();
+  const copy = TRACE_UNAVAILABLE_COPY[reason];
   return (
     <div className="flex min-h-0 flex-1 items-center-safe justify-center-safe overflow-y-auto">
       <EmptyState size="sm">
@@ -74,18 +73,19 @@ function NoMessagesEmptyState() {
           backdrop="grid"
           accent="none"
         />
-        <EmptyState.Title level="h4">
-          This trace cannot be evaluated
-        </EmptyState.Title>
-        <EmptyState.Description>
-          Evaluations only run on traces that produce messages. Check the docs
-          to see why this trace produced none.
-        </EmptyState.Description>
+        <EmptyState.Title level="h4">{copy.title}</EmptyState.Title>
+        <EmptyState.Description>{copy.description}</EmptyState.Description>
         <EmptyState.Actions>
           <Button
             text="Open docs"
             variant="secondary"
-            href={TRACE_EVALUATION_DOCS_HREF}
+            href={copy.docsHref}
+            onAnalyticsEvent={() =>
+              capture("evaluators:trace_sample_docs_click", {
+                reason,
+                surface: "evaluator_setup",
+              })
+            }
           />
         </EmptyState.Actions>
       </EmptyState>
@@ -108,7 +108,7 @@ export function EvaluatorSampleDetail({
   searchType,
 }: {
   projectId: string;
-  targetObject: RuleTargetObject;
+  targetObject: EvalTargetObject;
   title: string;
   count: string | null;
   observations: SampleObservation[];
@@ -135,7 +135,7 @@ export function EvaluatorSampleDetail({
 
   const [, setObservation] = useQueryParam("observation", StringParam);
   const intentRef = useRef<string | null>(null);
-  const isTraceTarget = targetObject === TopicsTargetObject;
+  const isTraceTarget = targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
 
   const detail = useTraceDetailData({
     projectId,
@@ -158,6 +158,17 @@ export function EvaluatorSampleDetail({
   });
   const traceName =
     detail.data?.name || selected?.traceName || selected?.name || "Sample";
+  const unavailableReason = isTraceTarget ? transcript.unavailableReason : null;
+  const capture = useEvalCapture();
+  const evaluatorType = useEvaluatorSetupStore((state) => state.type);
+  useViewCapture(unavailableReason ? (selected?.traceId ?? null) : null, () => {
+    if (!unavailableReason) return;
+    capture("evaluators:trace_sample_unavailable", {
+      reason: unavailableReason,
+      surface: "evaluator_setup",
+      evaluatorType,
+    });
+  });
 
   if (!selected) {
     return (
@@ -172,6 +183,7 @@ export function EvaluatorSampleDetail({
               >
                 <TraceDetailBody
                   trace={undefined}
+                  rootIOStatus={undefined}
                   context="peek"
                   header={{
                     variant: "page",
@@ -181,7 +193,7 @@ export function EvaluatorSampleDetail({
               </TracePresentationProvider>
             </div>
           ) : (
-            <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-sm">
+            <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-base">
               No samples in this time range.
             </div>
           )}
@@ -253,8 +265,8 @@ export function EvaluatorSampleDetail({
     >
       {sampleNavigation}
       <div className={SAMPLE_CARD_CLASS_NAME}>
-        {isTraceTarget && transcript.hasNoMessages ? (
-          <NoMessagesEmptyState />
+        {unavailableReason ? (
+          <TraceSampleUnavailableState reason={unavailableReason} />
         ) : (
           <div className="min-h-0 flex-1">
             <TracePresentationProvider
@@ -269,6 +281,7 @@ export function EvaluatorSampleDetail({
             >
               <TraceDetailBody
                 trace={detail.data}
+                rootIOStatus={detail.rootIOStatus}
                 context="peek"
                 truncatedAtObservations={detail.truncatedAtObservations}
                 isPlaceholderData={detail.isPlaceholderData}

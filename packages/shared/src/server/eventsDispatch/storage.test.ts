@@ -5,9 +5,9 @@ import type { ExecutionIssue, Transcript } from "../transcript/types";
 import storedV1 from "./fixtures/inputs-v1.json";
 import { createEventUploadStorageService } from "../s3";
 import {
-  createTraceTranscriptStorage,
-  serializeTraceTranscriptInputs,
-  TRACE_TRANSCRIPT_MAX_CHARACTERS,
+  createTranscriptStorage,
+  serializeTranscriptInputs,
+  TRANSCRIPT_MAX_CHARACTERS,
 } from "./storage";
 
 const storage = vi.hoisted(() => ({
@@ -17,15 +17,17 @@ const storage = vi.hoisted(() => ({
 vi.mock("../s3", () => ({
   createEventUploadStorageService: vi.fn(() => storage),
 }));
+const mockedEnv = vi.hoisted(() => ({
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: "events",
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: "test/",
+  LANGFUSE_S3_EVENT_KEY_MAX_SEGMENT_BYTES: 200,
+  LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS: 1_000_000,
+}));
 vi.mock("../../env", () => ({
-  env: {
-    LANGFUSE_S3_EVENT_UPLOAD_BUCKET: "events",
-    LANGFUSE_S3_EVENT_UPLOAD_PREFIX: "test/",
-    LANGFUSE_S3_EVENT_KEY_MAX_SEGMENT_BYTES: 200,
-  },
+  env: mockedEnv,
 }));
 
-const inputStorage = createTraceTranscriptStorage();
+const inputStorage = createTranscriptStorage();
 
 const reference = {
   projectId: "project",
@@ -41,17 +43,18 @@ const traceContext = {
 };
 
 beforeEach(() => {
+  mockedEnv.LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS = 1_000_000;
   storage.uploadFile.mockReset().mockResolvedValue(undefined);
   storage.download.mockReset().mockResolvedValue(JSON.stringify(storedV1));
 });
 
-describe("trace transcript storage", () => {
+describe("transcript storage", () => {
   it("initializes the provider lazily and reuses it across storage instances", async () => {
     vi.resetModules();
     vi.mocked(createEventUploadStorageService).mockClear();
-    const { createTraceTranscriptStorage } = await import("./storage.js");
-    const first = createTraceTranscriptStorage();
-    const second = createTraceTranscriptStorage();
+    const { createTranscriptStorage } = await import("./storage.js");
+    const first = createTranscriptStorage();
+    const second = createTranscriptStorage();
     expect(createEventUploadStorageService).not.toHaveBeenCalled();
 
     await first.get("stored.json");
@@ -136,6 +139,31 @@ describe("trace transcript storage", () => {
     expect(storage.download).toHaveBeenLastCalledWith(storedKey);
   });
 
+  it("writes a session reference under the session prefix and reads it from the returned key", async () => {
+    const key =
+      "test/events-dispatch/session-transcript/78d/project/session/revision.json";
+    const inputs = {
+      transcript: transcript(),
+      executionIssues: [],
+      traceContext: { ...traceContext, sessionId: "session" },
+    };
+
+    await expect(
+      inputStorage.put(
+        { projectId: "project", sessionId: "session", revision: "revision" },
+        inputs,
+      ),
+    ).resolves.toMatchObject({ outcome: "stored", key });
+    const upload = storage.uploadFile.mock.calls[0][0];
+    expect(upload.fileName).toBe(key);
+
+    let json = "";
+    for await (const chunk of upload.data) json += chunk;
+    storage.download.mockResolvedValueOnce(json);
+    expect(await inputStorage.get(key)).toEqual(inputs);
+    expect(storage.download).toHaveBeenCalledWith(key);
+  });
+
   it("reads an explicitly stored null transcript", async () => {
     storage.download.mockResolvedValueOnce(
       JSON.stringify({ schemaVersion: 1, transcript: null, traceContext }),
@@ -183,7 +211,7 @@ describe("trace transcript storage", () => {
 
   it("reports the stored envelope length and flags the limit for reuse off the storage path", () => {
     const value = transcript("");
-    const overhead = serializeTraceTranscriptInputs({
+    const overhead = serializeTranscriptInputs({
       transcript: value,
       executionIssues: [],
       traceContext,
@@ -192,20 +220,71 @@ describe("trace transcript storage", () => {
       value.threads[0].currentTurn.messages[0].parts = [
         { type: "text", text: "x".repeat(length - overhead) },
       ];
-      return serializeTraceTranscriptInputs({
+      return serializeTranscriptInputs({
         transcript: value,
         executionIssues: [],
         traceContext,
       });
     };
 
-    expect(fill(TRACE_TRANSCRIPT_MAX_CHARACTERS)).toMatchObject({
-      jsonLength: TRACE_TRANSCRIPT_MAX_CHARACTERS,
+    expect(fill(TRANSCRIPT_MAX_CHARACTERS)).toMatchObject({
+      jsonLength: TRANSCRIPT_MAX_CHARACTERS,
       tooLarge: false,
     });
-    expect(fill(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1)).toMatchObject({
-      jsonLength: TRACE_TRANSCRIPT_MAX_CHARACTERS + 1,
+    expect(fill(TRANSCRIPT_MAX_CHARACTERS + 1)).toMatchObject({
+      jsonLength: TRANSCRIPT_MAX_CHARACTERS + 1,
       tooLarge: true,
+    });
+  });
+
+  it("respects LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS when serializing and storing", async () => {
+    const value = transcript("");
+    const overhead = serializeTranscriptInputs({
+      transcript: value,
+      executionIssues: [],
+      traceContext,
+    }).jsonLength;
+    const configuredLimit = overhead + 20;
+    mockedEnv.LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS =
+      configuredLimit;
+
+    value.threads[0].currentTurn.messages[0].parts = [
+      { type: "text", text: "x".repeat(20) },
+    ];
+    expect(
+      await inputStorage.put(reference, {
+        transcript: value,
+        executionIssues: [],
+        traceContext,
+      }),
+    ).toMatchObject({ outcome: "stored", jsonLength: configuredLimit });
+
+    value.threads[0].currentTurn.messages[0].parts = [
+      { type: "text", text: "x".repeat(21) },
+    ];
+    expect(
+      await inputStorage.put(reference, {
+        transcript: value,
+        executionIssues: [],
+        traceContext,
+      }),
+    ).toEqual({ outcome: "too_large", jsonLength: configuredLimit + 1 });
+    expect(storage.uploadFile).toHaveBeenCalledTimes(1);
+
+    mockedEnv.LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS =
+      1_000_000 + 100;
+    value.threads[0].currentTurn.messages[0].parts = [
+      { type: "text", text: "x".repeat(1_000_000 + 1 - overhead) },
+    ];
+    expect(
+      serializeTranscriptInputs({
+        transcript: value,
+        executionIssues: [],
+        traceContext,
+      }),
+    ).toMatchObject({
+      jsonLength: 1_000_001,
+      tooLarge: false,
     });
   });
 

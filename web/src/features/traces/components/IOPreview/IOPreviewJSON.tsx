@@ -1,7 +1,17 @@
 /* eslint-disable boundaries/dependencies -- TODO: component privacy */
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  useMemo,
+  startTransition,
+} from "react";
 import { useTheme } from "next-themes";
-import { countJsonRows } from "@/src/features/traces/components/AdvancedJsonViewer/utils/rowCount";
+import {
+  EAGER_JSON_VIRTUALIZE_NODE_THRESHOLD,
+  countJsonRows,
+} from "@/src/features/traces/components/AdvancedJsonViewer/utils/rowCount";
 import {
   MultiSectionJsonViewer,
   type MultiSectionJsonViewerHandle,
@@ -20,7 +30,10 @@ import {
 import { CommentableJsonView } from "@/src/features/comments/components/CommentableJsonView";
 import { InlineCommentBubble } from "@/src/features/comments/components/InlineCommentBubble";
 import { type CommentedPathsByField } from "@/src/features/traces/components/AdvancedJsonViewer/utils/commentRanges";
-import { type ExpansionState } from "@/src/features/traces/components/AdvancedJsonViewer/types";
+import {
+  type ExpansionState,
+  type PartialJSONTheme,
+} from "@/src/features/traces/components/AdvancedJsonViewer/types";
 import { type Prisma, type ScoreDomain, deepParseJson } from "@langfuse/shared";
 import {
   decodeUnicodeInJson,
@@ -42,11 +55,13 @@ import {
   type ObservationStatusMessage,
 } from "./components/statusMessagePresentation";
 
-// A field needing windowing is gated to the lazy byte-engine viewer, so the
-// gate row limit IS the virtualization threshold (single source of truth). The
-// eager virtualized viewer is therefore unreachable for trace I/O — see the
-// `needsVirtualization` note below.
-const VIRTUALIZATION_THRESHOLD = JSON_VIEW_RENDER_ROW_LIMIT;
+// Stable across renders. The viewer memoizes on this object, so a new one
+// rebuilds every visible row.
+const JSON_BETA_THEME: PartialJSONTheme = {
+  fontSize: "0.7rem",
+  lineHeight: 14,
+  indentSize: 12,
+};
 
 // Light values are Tailwind red-50 / yellow-50, matching status IOSection tones.
 function statusMessageBackgroundColor(
@@ -122,6 +137,93 @@ export interface IOPreviewJSONProps {
  * This component is ~150ms faster than the full IOPreview for large data
  * because it skips all ChatML processing.
  */
+function JsonBetaSearchControls({
+  onDebouncedQuery,
+  searchMatchCount,
+  currentMatchIndex,
+  onNextMatch,
+  onPreviousMatch,
+}: {
+  onDebouncedQuery: (query: string) => void;
+  searchMatchCount: number;
+  currentMatchIndex: number;
+  onNextMatch: () => void;
+  onPreviousMatch: () => void;
+}) {
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // The tree only hears the settled query. Keystrokes stay in this component.
+  useEffect(() => {
+    if (searchQuery === "") return;
+    const timer = setTimeout(() => {
+      onDebouncedQuery(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, onDebouncedQuery]);
+
+  const handleQueryChange = (value: string) => {
+    setSearchQuery(value);
+    if (value === "") onDebouncedQuery("");
+  };
+
+  return (
+    <>
+      <Command className="flex-1 rounded-none border-0 bg-transparent">
+        <CommandInput
+          showBorder={false}
+          placeholder="Search across all sections..."
+          className="h-7 border-0 focus:ring-0"
+          value={searchQuery}
+          onValueChange={handleQueryChange}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              if (e.shiftKey) {
+                onPreviousMatch();
+              } else {
+                onNextMatch();
+              }
+            } else if (e.key === "Escape") {
+              handleQueryChange("");
+            }
+          }}
+        />
+      </Command>
+
+      {searchQuery && (
+        <span className="text-muted-foreground text-xs whitespace-nowrap">
+          {searchMatchCount > 0
+            ? `${currentMatchIndex + 1} of ${searchMatchCount}`
+            : "No matches"}
+        </span>
+      )}
+
+      {searchQuery && searchMatchCount > 0 && (
+        <>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            onClick={onPreviousMatch}
+            title="Previous match (Shift+Enter)"
+          >
+            <ChevronUp size="base" color="default" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            onClick={onNextMatch}
+            title="Next match (Enter)"
+          >
+            <ChevronDown size="base" color="default" />
+          </Button>
+        </>
+      )}
+    </>
+  );
+}
+
 function IOPreviewJSONInner({
   input,
   output,
@@ -306,38 +408,32 @@ function IOPreviewJSONInner({
     metadataRows,
   ]);
 
-  // Whether the eager MultiSectionJsonViewer must virtualize its own DOM. This
-  // is now ALWAYS false: a field with more rows than VIRTUALIZATION_THRESHOLD is
-  // gated to the lazy viewer above (so it contributes 0 to rowCounts), and a
-  // field with fewer never crosses the threshold. The eager virtualized path is
-  // effectively retired for trace I/O (it froze the tab at tens of thousands of
-  // nodes — LFE-10847); the residual small data renders eagerly non-virtualized.
-  // Left in place until that path is removed wholesale in a follow-up.
+  // Fields at/above the row gate render in the lazy viewer and count as 0.
+  // What remains is already built; window its DOM once that set is large
+  // enough that mounting every row makes search and expand stall.
   const needsVirtualization = useMemo(() => {
     return (
-      rowCounts.input > VIRTUALIZATION_THRESHOLD ||
-      rowCounts.output > VIRTUALIZATION_THRESHOLD ||
-      rowCounts.metadata > VIRTUALIZATION_THRESHOLD
+      rowCounts.input + rowCounts.output + rowCounts.metadata >
+      EAGER_JSON_VIRTUALIZE_NODE_THRESHOLD
     );
   }, [rowCounts]);
 
   // Hooks for multi-section viewer - must be called unconditionally
   const { stringWrapMode, setStringWrapMode } = useJsonViewPreferences();
-  const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [currentMatchIndex, setCurrentMatchIndex] = useState(0);
   const [searchMatchCount, setSearchMatchCount] = useState(0);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<MultiSectionJsonViewerHandle>(null);
 
-  // Debounce search query
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearchQuery(searchQuery);
+  const handleDebouncedQuery = useCallback((query: string) => {
+    // A long query still walks the tree. Mark that render interruptible so
+    // the next keystroke in the search field is not stuck behind it.
+    startTransition(() => {
+      setDebouncedSearchQuery(query);
       setCurrentMatchIndex(0);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
+    });
+  }, []);
 
   // Notify parent about virtualization state
   useEffect(() => {
@@ -356,12 +452,6 @@ function IOPreviewJSONInner({
       prev === 0 ? searchMatchCount - 1 : prev - 1,
     );
   }, [searchMatchCount]);
-
-  const handleClearSearch = useCallback(() => {
-    setSearchQuery("");
-    setDebouncedSearchQuery("");
-    setCurrentMatchIndex(0);
-  }, []);
 
   // Handle string wrap mode cycling
   const handleCycleWrapMode = useCallback(() => {
@@ -462,7 +552,6 @@ function IOPreviewJSONInner({
           return (
             <LargeJsonFieldFallback
               title={title}
-              hideTitle
               serialized={probe.serialized}
               isString={probe.isString}
               charCount={probe.size}
@@ -484,7 +573,6 @@ function IOPreviewJSONInner({
             </div>
             <LargeJsonFieldFallback
               title={title}
-              hideTitle
               serialized={probe.serialized}
               isString={probe.isString}
               charCount={probe.size}
@@ -632,17 +720,6 @@ function IOPreviewJSONInner({
     environment,
   ]);
 
-  // Wait for parsing to complete before rendering to avoid flicker
-  if (isParsing) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col border-t border-b">
-        <div className="flex h-full items-center justify-center">
-          <div className="text-muted-foreground text-base">Parsing data...</div>
-        </div>
-      </div>
-    );
-  }
-
   // The viewer content - wrapped in CommentableJsonView when comments are enabled
   const viewerContent = (
     <MultiSectionJsonViewer
@@ -661,11 +738,7 @@ function IOPreviewJSONInner({
       commentedPathsByField={commentedPathsByField}
       externalExpansionState={expansionState}
       onExpansionChange={onExpansionChange}
-      theme={{
-        fontSize: "0.7rem",
-        lineHeight: 14,
-        indentSize: 12,
-      }}
+      theme={JSON_BETA_THEME}
     />
   );
 
@@ -681,61 +754,13 @@ function IOPreviewJSONInner({
 
       {/* Header - matches LogViewToolbar styling */}
       <div className="bg-background flex h-9 shrink-0 items-center gap-1.5 border-b px-2">
-        {/* Search input - expands to fill available width */}
-        <Command className="flex-1 rounded-none border-0 bg-transparent">
-          <CommandInput
-            showBorder={false}
-            placeholder="Search across all sections..."
-            className="h-7 border-0 focus:ring-0"
-            value={searchQuery}
-            onValueChange={setSearchQuery}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (e.shiftKey) {
-                  handlePreviousMatch();
-                } else {
-                  handleNextMatch();
-                }
-              } else if (e.key === "Escape") {
-                handleClearSearch();
-              }
-            }}
-          />
-        </Command>
-
-        {/* Match counter - inline text (only when searching) */}
-        {searchQuery && (
-          <span className="text-muted-foreground text-xs whitespace-nowrap">
-            {searchMatchCount > 0
-              ? `${currentMatchIndex + 1} of ${searchMatchCount}`
-              : "No matches"}
-          </span>
-        )}
-
-        {/* Navigation buttons (only when matches exist) */}
-        {searchQuery && searchMatchCount > 0 && (
-          <>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7"
-              onClick={handlePreviousMatch}
-              title="Previous match (Shift+Enter)"
-            >
-              <ChevronUp size="base" color="default" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7"
-              onClick={handleNextMatch}
-              title="Next match (Enter)"
-            >
-              <ChevronDown size="base" color="default" />
-            </Button>
-          </>
-        )}
+        <JsonBetaSearchControls
+          onDebouncedQuery={handleDebouncedQuery}
+          searchMatchCount={searchMatchCount}
+          currentMatchIndex={currentMatchIndex}
+          onNextMatch={handleNextMatch}
+          onPreviousMatch={handlePreviousMatch}
+        />
 
         {/* Wrap mode toggle */}
         <Button
@@ -760,63 +785,74 @@ function IOPreviewJSONInner({
         </Button>
       </div>
 
-      {/* Section navigation hint bar */}
-      <div className="bg-background flex h-6 shrink-0 items-center gap-1.5 border-b px-2">
-        <span className="text-muted-foreground text-xs">Jump to:</span>
-        {sections.map((section, index) => (
-          <span key={section.key} className="flex items-center">
-            <button
-              onClick={() => handleScrollToSection(section.key)}
-              className="text-primary cursor-pointer text-xs hover:underline"
-            >
-              {section.title}
-            </button>
-            {index < sections.length - 1 && (
-              <span className="text-muted-foreground text-xs">,&nbsp;</span>
-            )}
-          </span>
-        ))}
-        {needsVirtualization && (
-          <HoverCard
-            placement="bottom-end"
-            content={
-              <div className="w-80 p-3">
-                <div className="space-y-2">
-                  <p className="text-base font-bold">Virtualized View</p>
-                  <p className="text-muted-foreground text-xs">
-                    This view is using virtualization due to a large number of
-                    keys ({rowCounts.input.toLocaleString()} input,{" "}
-                    {rowCounts.output.toLocaleString()} output,{" "}
-                    {rowCounts.metadata.toLocaleString()} metadata). Only
-                    visible rows are rendered for optimal performance.
-                  </p>
-                </div>
-              </div>
-            }
-          >
-            {({ getTriggerProps }) => (
-              <span
-                className="bg-muted text-muted-foreground ml-auto cursor-help rounded px-1.5 py-px text-[10px] font-bold"
-                tabIndex={0}
-                {...getTriggerProps()}
-              >
-                Virtualized
+      {isParsing ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <div className="text-muted-foreground text-base">Parsing data...</div>
+        </div>
+      ) : (
+        <>
+          {/* Section navigation hint bar */}
+          <div className="bg-background flex h-6 shrink-0 items-center gap-1.5 border-b px-2">
+            <span className="text-muted-foreground text-xs">Jump to:</span>
+            {sections.map((section, index) => (
+              <span key={section.key} className="flex items-center">
+                <button
+                  onClick={() => handleScrollToSection(section.key)}
+                  className="text-primary cursor-pointer text-xs hover:underline"
+                >
+                  {section.title}
+                </button>
+                {index < sections.length - 1 && (
+                  <span className="text-muted-foreground text-xs">,&nbsp;</span>
+                )}
               </span>
+            ))}
+            {needsVirtualization && (
+              <HoverCard
+                placement="bottom-end"
+                content={
+                  <div className="w-80 p-3">
+                    <div className="space-y-2">
+                      <p className="text-base font-bold">Virtualized View</p>
+                      <p className="text-muted-foreground text-xs">
+                        This view is using virtualization due to a large number
+                        of keys ({rowCounts.input.toLocaleString()} input,{" "}
+                        {rowCounts.output.toLocaleString()} output,{" "}
+                        {rowCounts.metadata.toLocaleString()} metadata). Only
+                        visible rows are rendered for optimal performance.
+                      </p>
+                    </div>
+                  </div>
+                }
+              >
+                {({ getTriggerProps }) => (
+                  <span
+                    className="bg-muted text-muted-foreground ml-auto cursor-help rounded px-1.5 py-px text-[10px] font-bold"
+                    tabIndex={0}
+                    {...getTriggerProps()}
+                  >
+                    Virtualized
+                  </span>
+                )}
+              </HoverCard>
             )}
-          </HoverCard>
-        )}
-      </div>
+          </div>
 
-      {/* Body with MultiSectionJsonViewer */}
-      <div className="min-h-0 flex-1 overflow-auto" ref={scrollContainerRef}>
-        {enableInlineComments ? (
-          <CommentableJsonView enabled={enableInlineComments}>
-            {viewerContent}
-          </CommentableJsonView>
-        ) : (
-          viewerContent
-        )}
-      </div>
+          {/* Body with MultiSectionJsonViewer */}
+          <div
+            className="min-h-0 flex-1 overflow-auto"
+            ref={scrollContainerRef}
+          >
+            {enableInlineComments ? (
+              <CommentableJsonView enabled={enableInlineComments}>
+                {viewerContent}
+              </CommentableJsonView>
+            ) : (
+              viewerContent
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

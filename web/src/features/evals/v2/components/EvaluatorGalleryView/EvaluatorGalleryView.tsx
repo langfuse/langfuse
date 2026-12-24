@@ -14,10 +14,8 @@ import {
   EVALUATOR_GALLERY_ALL_SECTION_KEY,
   EVALUATOR_GALLERY_PROJECT_SECTION_KEY,
 } from "../../constants/evaluatorGallery";
-import {
-  gallerySidebarItems,
-  visibleGallerySections,
-} from "../../fns/templateGallery/visibleGallerySections";
+import { gallerySidebarItems } from "../../fns/templateGallery/gallerySidebarItems";
+import { visibleGallerySections } from "../../fns/templateGallery/visibleGallerySections";
 
 function GallerySkeleton() {
   return (
@@ -48,6 +46,7 @@ export function EvaluatorGalleryView({
   hasMoreProjectTemplates = false,
   isLoadingMoreProjectTemplates = false,
   onLoadMoreProjectTemplates,
+  showTarget = false,
   errorMessage,
 }: {
   search: string;
@@ -65,6 +64,7 @@ export function EvaluatorGalleryView({
   hasMoreProjectTemplates?: boolean;
   isLoadingMoreProjectTemplates?: boolean;
   onLoadMoreProjectTemplates?: () => void;
+  showTarget?: boolean;
   errorMessage?: string;
 }) {
   const sidebarItems = gallerySidebarItems(navigationItems, sections);
@@ -173,6 +173,7 @@ export function EvaluatorGalleryView({
                             }
                       }
                       onSelectTemplate={onSelectTemplate}
+                      showTarget={showTarget}
                     />
                   ))
                 ) : (

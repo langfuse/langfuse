@@ -19,9 +19,7 @@ import {
  * builder. Categorical scores have no numeric value to aggregate (see the
  * `ScoreChartDataset` doc comment), so their only metric is a plain count.
  *
- * Labels are the plain measure name ("Count"/"Value"), matching the widget
- * builder's own `startCase(measureKey)` labeling (`WidgetForm.tsx`'s
- * `singleChartMetrics`) instead of a more "explanatory" label invented here.
+ * Labels use the plain measure name ("Count"/"Value").
  */
 const VALUE_AGGREGATIONS: ScoreMetricDef["aggregations"] = [
   "avg",

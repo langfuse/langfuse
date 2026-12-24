@@ -6,18 +6,31 @@ import {
   logger,
   recordIncrement,
   dispatchProjectNotification,
+  buildIntegrationSettingsUrl,
+  notifyAuditLogExportFailed,
 } from "@langfuse/shared/src/server";
 import {
   BLOB_INTEGRATION_DISABLED_METRIC,
   type CustomerFaultReason,
 } from "./isCustomerFaultError";
 import { setLastError } from "./planDisable";
+import {
+  describeBlobExportOwner,
+  getBlobExportOwnerFields,
+  type BlobExportOwner,
+  isProjectOwner,
+} from "./manifest";
 import { isRecordNotFoundError } from "../integrations/prismaErrors";
 import { env } from "../../env";
 
-// What the terminal bookkeeping for a failed run did. Each case is a situation
-// some earlier revision guarded against, named so the notification decision can
-// switch over them instead of recombining flags.
+/**
+ * The integration a run exports. Bookkeeping writes key on the integration id;
+ * notifications go to the project or the organization.
+ */
+export type BlobExportTarget = BlobExportOwner & { integrationId: string };
+
+// What the terminal bookkeeping for a failed run did, so the notification
+// decision can switch over the cases instead of recombining flags.
 type TerminalExportErrorOutcome =
   | { kind: "integration-deleted" } // deleted mid-run: job is obsolete
   | { kind: "persist-failed" } // write failed, so the row's state is unknown
@@ -32,27 +45,28 @@ type TerminalExportErrorOutcome =
 // racing the same fault (distinct jobIds, so not queue-deduped) and stops it
 // claiming a state we failed to write.
 export async function recordTerminalExportError({
-  projectId,
+  target,
   errorMessage,
   disableReason,
 }: {
-  projectId: string;
+  target: BlobExportTarget;
   errorMessage: string;
   disableReason: CustomerFaultReason | undefined;
 }): Promise<TerminalExportErrorOutcome> {
+  const subject = describeBlobExportOwner(target);
   try {
     const updated = await prisma.blobStorageIntegration.update({
-      where: { projectId },
+      where: { id: target.integrationId },
       data: { runStartedAt: null },
     });
-    await setLastError(projectId, errorMessage);
+    await setLastError(target.integrationId, errorMessage);
 
     if (disableReason === undefined) {
       return { kind: "error-recorded", stillEnabled: updated.enabled };
     }
 
     const { count } = await prisma.blobStorageIntegration.updateMany({
-      where: { projectId, enabled: true },
+      where: { id: target.integrationId, enabled: true },
       data: { enabled: false },
     });
     if (count !== 1) return { kind: "lost-disable-race" };
@@ -64,19 +78,22 @@ export async function recordTerminalExportError({
       reason: disableReason,
     });
     logger.warn(
-      `[BLOB INTEGRATION] Disabled blob storage integration for project ${projectId} after a customer fault (reason=${disableReason}): ${errorMessage}`,
-      { blobStorageDisableReason: disableReason, projectId },
+      `[BLOB INTEGRATION] Disabled blob storage integration for ${subject} after a customer fault (reason=${disableReason}): ${errorMessage}`,
+      {
+        blobStorageDisableReason: disableReason,
+        ...getBlobExportOwnerFields(target),
+      },
     );
     return { kind: "disabled-by-us" };
   } catch (persistError) {
     if (isRecordNotFoundError(persistError)) {
       logger.info(
-        `[BLOB INTEGRATION] Blob storage integration for project ${projectId} was deleted mid-run; dropping obsolete job after error: ${errorMessage}`,
+        `[BLOB INTEGRATION] Blob storage integration for ${subject} was deleted mid-run; dropping obsolete job after error: ${errorMessage}`,
       );
       return { kind: "integration-deleted" };
     }
     logger.error(
-      `[BLOB INTEGRATION] Failed to persist blob storage error for project ${projectId}`,
+      `[BLOB INTEGRATION] Failed to persist blob storage error for ${subject}`,
       persistError,
     );
     return { kind: "persist-failed" };
@@ -87,17 +104,19 @@ export async function recordTerminalExportError({
 // deliberate resolve back into a job failure. Delivery is therefore best-effort
 // even on the awaited path; the persisted lastError is the durable signal.
 export async function notifyBlobStorageExportFailed(
-  projectId: string,
+  target: BlobExportTarget,
   {
     disabledMessage,
     bypassCooldown = disabledMessage !== undefined,
   }: {
     // Set when the integration was disabled: says why and how to restore it.
-    disabledMessage?: (projectName: string) => string;
+    // Receives the project or organization name.
+    disabledMessage?: (name: string) => string;
     bypassCooldown?: boolean;
   } = {},
 ): Promise<void> {
   const disabled = disabledMessage !== undefined;
+  const subject = describeBlobExportOwner(target);
   try {
     // Called once per exhausted run. The cooldown gates across scheduled
     // runs (the scheduler re-enqueues every frequency period, and each
@@ -117,7 +136,7 @@ export async function notifyBlobStorageExportFailed(
       // after cooldown expiry will retry the notification.
       const claimed = await prisma.blobStorageIntegration.updateMany({
         where: {
-          projectId,
+          id: target.integrationId,
           OR: [
             { lastFailureNotificationSentAt: null },
             {
@@ -132,24 +151,38 @@ export async function notifyBlobStorageExportFailed(
 
       if (claimed.count === 0) {
         logger.info(
-          `[BLOB INTEGRATION] Skipping failure notification for project ${projectId}, cooldown still active`,
+          `[BLOB INTEGRATION] Skipping failure notification for ${subject}, cooldown still active`,
         );
         return;
       }
     }
 
+    if (!isProjectOwner(target)) {
+      const org = await prisma.organization.findUnique({
+        where: { id: target.orgId },
+        select: { name: true },
+      });
+      const orgName = org?.name ?? target.orgId;
+      await notifyAuditLogExportFailed({
+        orgId: target.orgId,
+        orgName,
+        disabledMessage: disabledMessage?.(orgName),
+      });
+      return;
+    }
+
+    const { projectId } = target;
     const [project, integration] = await Promise.all([
       prisma.project.findUnique({
         where: { id: projectId },
         select: { name: true },
       }),
       prisma.blobStorageIntegration.findUnique({
-        where: { projectId },
+        where: { id: target.integrationId },
         select: { bucketName: true },
       }),
     ]);
     const projectName = project?.name ?? projectId;
-    const settingsPath = `/project/${projectId}/settings/integrations/blobstorage`;
 
     // Route to configured notification channels and admin emails. The
     // cooldown claim above already deduped, so no extra throttle is needed.
@@ -170,14 +203,17 @@ export async function notifyBlobStorageExportFailed(
           ? disabledMessage(projectName)
           : `Blob storage export failed for project "${projectName}".`,
         url: env.NEXTAUTH_URL
-          ? `${env.NEXTAUTH_URL}${settingsPath}`
+          ? buildIntegrationSettingsUrl({
+              projectId,
+              integration: "blobstorage",
+            })
           : undefined,
         disabled,
       },
     });
   } catch (error) {
     logger.error(
-      `[BLOB INTEGRATION] Failed to send failure notification for project ${projectId}`,
+      `[BLOB INTEGRATION] Failed to send failure notification for ${subject}`,
       error,
     );
   }

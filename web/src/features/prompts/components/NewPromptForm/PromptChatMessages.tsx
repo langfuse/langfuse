@@ -17,10 +17,10 @@ import {
 import { type NewPromptFormSchemaType } from "./validation";
 import { PromptSelectionDialog } from "../PromptSelectionDialog";
 import {
-  MessageSearchPageProvider,
   MessageSearchProvider,
   useSyncMessageSearchMessages,
-} from "@/src/components/ChatMessages/messageSearch/context";
+} from "@/src/components/ChatMessages/messageSearch/MessageSearchProvider";
+import { MessageSearchPageProvider } from "@/src/components/ChatMessages/messageSearch/MessageSearchPageProvider";
 import { MessageSearchToolbar } from "@/src/components/ChatMessages/messageSearch/toolbar";
 
 import type { ControllerRenderProps } from "react-hook-form";

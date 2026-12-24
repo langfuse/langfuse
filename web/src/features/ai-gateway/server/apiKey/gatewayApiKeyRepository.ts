@@ -76,14 +76,22 @@ export class GatewayApiKeyRepository {
     organizationId: string;
     ownerUserId?: string;
     searchQuery?: string;
+    userIds?: string[];
+    groupIds?: string[];
     orderBy?: OrderByState;
     page: number;
     limit: number;
   }) {
+    const ownerFilters = gatewayApiKeyOwnerFilter({
+      organizationId: params.organizationId,
+      userIds: params.userIds,
+      groupIds: params.groupIds,
+    });
     const where = {
       apiKey: {
         ...gatewayApiKeyWhere(params),
         ...(params.searchQuery && gatewayApiKeySearch(params.searchQuery)),
+        ...(ownerFilters.length > 0 && { AND: ownerFilters }),
       },
     };
     const findPage = this.prisma.gatewayApiKeyAssociation.findMany({
@@ -158,6 +166,22 @@ export class GatewayApiKeyRepository {
     });
   }
 
+  /** Resolves a visible gateway key's ID and owning user ID (null for service-account keys). */
+  getGatewayApiKeySubject(params: {
+    organizationId: string;
+    ownerUserId?: string;
+    apiKeyId: string;
+  }) {
+    return this.prisma.apiKey.findFirst({
+      where: {
+        id: params.apiKeyId,
+        ...gatewayApiKeyWhere(params),
+        gatewayAssociation: { isNot: null },
+      },
+      select: { id: true, userId: true },
+    });
+  }
+
   /**
    * Writes only while the key is still in scope and its patterns are the ones
    * the editor loaded, so a connection rename committed in between is not
@@ -221,6 +245,36 @@ export function gatewayApiKeySearch(searchQuery: string) {
       { user: { email: contains } },
     ],
   };
+}
+
+/** Filters gateway keys by their owner's user ID and/or group membership within the organization. */
+export function gatewayApiKeyOwnerFilter(params: {
+  organizationId: string;
+  userIds?: string[];
+  groupIds?: string[];
+}): Prisma.ApiKeyWhereInput[] {
+  const filters: Prisma.ApiKeyWhereInput[] = [];
+  if (params.userIds && params.userIds.length > 0) {
+    filters.push({ userId: { in: params.userIds } });
+  }
+  if (params.groupIds && params.groupIds.length > 0) {
+    filters.push({
+      user: {
+        organizationMemberships: {
+          some: {
+            orgId: params.organizationId,
+            groupMemberships: {
+              some: {
+                groupId: { in: params.groupIds },
+                group: { orgId: params.organizationId },
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+  return filters;
 }
 
 /**

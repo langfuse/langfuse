@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 
 import { Card, CardContent } from "@/src/components/ui/card";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { EvaluatorAssignmentsEditor } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/EvaluatorAssignmentsEditor";
 import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
@@ -11,7 +11,7 @@ import {
   type RuleCostEstimate,
 } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
 
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export function EvaluatorMappingStep({
   projectId,
@@ -112,11 +112,16 @@ function EvaluatorMappingStepWithCosts({
         <div>
           <div className="flex items-center justify-end gap-1.5">
             <p className="font-mono leading-none font-bold whitespace-nowrap tabular-nums">
-              ≈ {usdFormatter(totalCostUsd, 2, 2)}
+              ≈{" "}
+              {formatUsd(totalCostUsd, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
             </p>
-            <InfoTooltip label="About total estimated LLM costs">
-              Sum of the available LLM cost estimates for this run.
-            </InfoTooltip>
+            <InfoHint
+              label="About total estimated LLM costs"
+              content="Sum of the available LLM cost estimates for this run."
+            />
           </div>
           <p className="text-muted-foreground text-xs whitespace-nowrap">
             estimated LLM costs for this run

@@ -15,6 +15,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/src/components/ui/form";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Textarea } from "@/src/components/ui/textarea";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
@@ -43,6 +44,7 @@ import { PromptVariableListPreview } from "@/src/features/prompts/components/Pro
 import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
 import { PromptLinkingEditor } from "@/src/components/editor/PromptLinkingEditor";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useFormSubmission } from "@/src/features/form-validation/useFormSubmission";
 import { default as usePlaygroundCache } from "@/src/features/playground/page/hooks/usePlaygroundCache";
 import { useQueryParam } from "use-query-params";
 import { usePromptNameValidation } from "@/src/features/prompts/hooks/usePromptNameValidation";
@@ -51,15 +53,13 @@ import { useFormPersistence } from "@/src/hooks/useFormPersistence";
 
 type NewPromptFormProps = {
   initialPrompt?: Prompt | null;
-  onFormSuccess?: () => void;
 };
 
 export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
-  const { onFormSuccess, initialPrompt } = props;
+  const { initialPrompt } = props;
   const projectId = useProjectIdFromURL();
   const [shouldLoadPlaygroundCache] = useQueryParam("loadPlaygroundCache");
   const [folderPath] = useQueryParam("folder");
-  const [formError, setFormError] = useState<string | null>(null);
   const { playgroundCache } = usePlaygroundCache();
   const [initialMessages, setInitialMessages] = useState<unknown>([]);
 
@@ -109,7 +109,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
 
   const createPromptMutation = api.prompts.create.useMutation({
     onSuccess: () => utils.prompts.invalidate(),
-    onError: (error) => setFormError(error.message),
+    onError: (error) => reportTrpcErrorWithoutToast(error, "prompts"),
   });
 
   const allPrompts = api.prompts.filterOptions.useQuery(
@@ -125,7 +125,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
     },
   ).data?.name;
 
-  function onSubmit(values: NewPromptFormSchemaType) {
+  async function onSubmit(values: NewPromptFormSchemaType) {
     capture(
       initialPrompt ? "prompts:update_form_submit" : "prompts:new_form_submit",
       {
@@ -162,18 +162,25 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
       };
     }
 
-    createPromptMutation
-      .mutateAsync(newPrompt)
-      .then((newPrompt) => {
-        clearDraft();
-        onFormSuccess?.();
-        form.reset();
-        if ("name" in newPrompt) {
-          router.push(getPromptDetailHref(projectId, newPrompt.name));
-        }
-      })
-      .catch((error) => reportTrpcErrorWithoutToast(error, "prompts"));
+    const createdPrompt = await createPromptMutation.mutateAsync(newPrompt);
+    clearDraft();
+    if ("name" in createdPrompt) {
+      router.push(getPromptDetailHref(projectId, createdPrompt.name));
+    }
   }
+
+  const submission = useFormSubmission(form, {
+    onSubmit,
+    onAfterSubmitSuccess: () => form.reset(),
+    area: "prompts",
+    fallbackError: initialPrompt
+      ? "Couldn't save the prompt version. Try again."
+      : "Couldn't create the prompt. Try again.",
+    fieldPaths: {
+      prompt: currentType === PromptType.Chat ? "chatPrompt" : "textPrompt",
+      labels: null,
+    },
+  });
 
   const hasInitializedMessages = useRef(false);
   useEffect(() => {
@@ -220,10 +227,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
 
   return (
     <Form {...form}>
-      <form
-        onSubmit={form.handleSubmit(onSubmit)}
-        className="flex flex-col gap-6"
-      >
+      <form onSubmit={submission.handleSubmit} className="flex flex-col gap-6">
         {/* Prompt name field - text vs. chat only for new prompts */}
         {!initialPrompt ? (
           <FormField
@@ -242,7 +246,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
                       <a
                         target="_blank"
                         rel="noopener noreferrer"
-                        href="https://langfuse.com/docs/prompt-management/get-started#prompt-folders-for-organization"
+                        href="https://langfuse.com/docs/prompt-management/features/folders"
                       >
                         <i>folders</i>
                       </a>
@@ -357,7 +361,6 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
                           value={field.value}
                           onChange={field.onChange}
                           onBlur={field.onBlur}
-                          minHeight={200}
                         />
                       </FormControl>
                       <FormMessage />
@@ -449,7 +452,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
                 <Textarea
                   placeholder="Add commit message..."
                   {...field}
-                  className="rounded-md border text-sm focus:ring-0 focus:outline-hidden focus-visible:ring-0 focus-visible:ring-offset-0 active:ring-0"
+                  className="rounded-sm border text-sm focus:ring-0 focus:outline-hidden focus-visible:ring-0 focus-visible:ring-offset-0 active:ring-0"
                 />
               </FormControl>
               <FormMessage />
@@ -457,13 +460,16 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
           )}
         />
 
+        <FormError announce message={submission.formError} />
+
         {initialPrompt ? (
           <div className="flex flex-col gap-2">
             <ReviewPromptDialogController
               initialPrompt={initialPrompt}
               getNewPromptValues={form.getValues}
-              isLoading={createPromptMutation.isPending}
-              onConfirm={form.handleSubmit(onSubmit)}
+              isLoading={submission.isSubmitting}
+              error={submission.errorSummary}
+              onConfirm={submission.handleSubmit}
             >
               {({ openDialog }) => (
                 <Button
@@ -480,7 +486,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
 
             <Button
               type="submit"
-              loading={createPromptMutation.isPending}
+              loading={submission.isSubmitting}
               className="w-full"
               disabled={!form.formState.isValid}
             >
@@ -490,7 +496,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
         ) : (
           <Button
             type="submit"
-            loading={createPromptMutation.isPending}
+            loading={submission.isSubmitting}
             className="w-full"
             disabled={Boolean(
               !initialPrompt && form.formState.errors.name?.message,
@@ -500,11 +506,6 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
           </Button>
         )}
       </form>
-      {formError && (
-        <p className="text-center">
-          <span className="font-bold">Error:</span> {formError}
-        </p>
-      )}
     </Form>
   );
 };

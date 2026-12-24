@@ -1,8 +1,10 @@
 import { type ReactNode } from "react";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import {
   topicRuleFreshness,
+  topicRuleFreshnessDetail,
   topicWindowLabel,
   type TopicAnalysisMap,
   type TopicRuleMap,
@@ -10,11 +12,14 @@ import {
 
 function Strip({
   status,
+  statusDetail,
   onViewRun,
   controls,
   options,
 }: {
   status?: string;
+  /** Shown on hover over the status. */
+  statusDetail?: string;
   onViewRun?: () => void;
   controls?: ReactNode;
   options?: ReactNode;
@@ -35,18 +40,11 @@ function Strip({
           onViewRun ? "gap-x-3" : "gap-x-6",
         )}
       >
-        {status && (
-          <span className="text-muted-foreground whitespace-nowrap">
-            {status}
-          </span>
-        )}
+        {status && <StripStatus status={status} detail={statusDetail} />}
         {onViewRun && (
-          <Button
-            text="View run"
-            size="sm"
-            variant="text"
-            onClick={onViewRun}
-          />
+          <span className="inline-flex text-xs">
+            <InlineButton text="View run" onClick={onViewRun} />
+          </span>
         )}
         {options && <span className="hidden md:flex">{options}</span>}
       </span>
@@ -54,7 +52,21 @@ function Strip({
   );
 }
 
-/** The selected live map's controls and when its map was last fitted or refreshed. */
+function StripStatus({ status, detail }: { status: string; detail?: string }) {
+  const className = "text-muted-foreground whitespace-nowrap";
+  if (!detail) return <span className={className}>{status}</span>;
+  return (
+    <Tooltip label={detail} placement="bottom">
+      {({ getTriggerProps }) => (
+        <span {...getTriggerProps({ tabIndex: 0 })} className={className}>
+          {status}
+        </span>
+      )}
+    </Tooltip>
+  );
+}
+
+/** The selected live map's controls, and its status while it is refreshing, paused or pending. */
 function TopicRuleStrip({
   rule,
   now,
@@ -69,16 +81,20 @@ function TopicRuleStrip({
   controls?: ReactNode;
   options?: ReactNode;
 }) {
+  // The map picker card shows when the clusters were last processed.
+  const processed =
+    rule.enabled !== false && rule.lastRefitAt && !rule.refresh.running;
   return (
     <Strip
-      status={topicRuleStatus(rule, now, mapShown)}
+      status={processed ? undefined : topicRuleStatus(rule, now, mapShown)}
+      statusDetail={topicRuleFreshnessDetail(rule, now)}
       controls={controls}
       options={options}
     />
   );
 }
 
-/** A live map's status line, e.g. "Updated 2h ago"; empty when there is nothing to say. */
+/** A live map's status line, e.g. "Clusters processed 2h ago"; empty when there is nothing to say. */
 export function topicRuleStatus(
   rule: TopicRuleMap,
   now: number,
