@@ -7,7 +7,11 @@ import { CloudFreeTierUsageThresholdQueue } from "./cloudFreeTierUsageThresholdQ
 import { DatasetRunItemUpsertQueue } from "./datasetRunItemUpsert";
 import { ExperimentCreateQueue } from "./experimentCreateQueue";
 import { TraceDeleteQueue } from "./traceDelete";
-import { TopicsSetupQueue, TopicsUpdateQueue } from "../topics/queue";
+import {
+  TopicsSetupQueue,
+  TopicsUpdateQueue,
+  TopicsWindowAssignmentQueue,
+} from "../topics/queue";
 import { EventsDispatchQueue } from "./eventsDispatchQueue";
 import { ProjectDeleteQueue } from "./projectDelete";
 import { PostHogIntegrationQueue } from "./postHogIntegrationQueue";
@@ -55,6 +59,8 @@ export function getQueue(
       return TopicsUpdateQueue.getInstance();
     case QueueName.TopicsSetup:
       return TopicsSetupQueue.getInstance();
+    case QueueName.TopicsWindowAssignment:
+      return TopicsWindowAssignmentQueue.getInstance();
     case QueueName.EventsDispatch:
       return EventsDispatchQueue.getInstance();
     case QueueName.BatchExport:

@@ -498,10 +498,9 @@ fn bedrock_enforce_applies_anonymized_outputs_and_blocks_on_block_or_failure() {
         let blocking = outcome.blocking().expect("expected blocking finding");
         assert_eq!(blocking.id, "br");
         assert_eq!(blocking.action, GuardrailAction::Block);
-        assert_eq!(
-            outcome.rejection().map(|r| r.error_code()),
-            Some(expected_code)
-        );
+        let rejection = outcome.rejection().unwrap();
+        assert_eq!(rejection.error_code(), expected_code);
+        assert_eq!(rejection.is_final(), expected_code == "guardrail_blocked");
     }
 }
 
@@ -1244,6 +1243,7 @@ fn redact_scan_budget_fails_closed_and_span_scratch_respects_memory_budget() {
     );
     let rejection = outcome.rejection().unwrap();
     assert_eq!(rejection.error_code(), "guardrail_evaluation_failed");
+    assert!(rejection.is_final());
 
     // 2. Dense 1-byte matches on 64 KiB with a 1-byte label ("X") would need only
     //    ~128 KiB for the output buffer (fitting inside 512 KiB), but ~2.5 MiB for

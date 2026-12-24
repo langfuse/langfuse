@@ -4,8 +4,8 @@ use serde_json::{Map, Value, json, value::RawValue};
 use super::{
     context::GenerationContext,
     mapping::{
-        USER_ID_ATTRIBUTE, attribute, guardrail_match_message, guardrail_metadata_from_values,
-        reserved_metadata,
+        IS_APP_ROOT_ATTRIBUTE, USER_ID_ATTRIBUTE, attribute, guardrail_match_message,
+        guardrail_metadata_from_values, reserved_metadata,
     },
 };
 use crate::{
@@ -142,6 +142,10 @@ pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Valu
             attributes.push(attribute("langfuse.observation.output", output.to_string()));
         }
     }
+    let turn_parent_id = context.turn_parent_id.as_ref();
+    if turn_parent_id.is_some() {
+        attributes.push(attribute(IS_APP_ROOT_ATTRIBUTE, "true"));
+    }
     attributes.push(attribute("langfuse.observation.level", level));
     if let Some(message) = status_message {
         attributes.push(attribute("langfuse.observation.status_message", message));
@@ -167,7 +171,7 @@ pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Valu
         "status": { "code": if is_error { 2 } else { 0 } },
     });
     if let Some(span) = span.as_object_mut() {
-        if let Some(parent) = &context.parent_span_id {
+        if let Some(parent) = context.parent_span_id.as_ref().or(turn_parent_id) {
             span.insert("parentSpanId".into(), json!(parent));
         }
         if !context.trace_state.is_empty() {

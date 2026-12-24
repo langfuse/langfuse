@@ -396,8 +396,10 @@ unchanged. Inference routes drop request query strings: the Anthropic SDK's
 their status and body. Gateway errors use the namespace's native envelope:
 `{"error":{"message":"...","type":"...","param":null,"code":"..."},"request_id":"..."}`
 for OpenAI and `{"type":"error","error":{"type":"...","message":"..."},"request_id":"..."}`
-for Anthropic, where `request_id` is the gateway request ID and the
-error type follows the status (`authentication_error`, `permission_error`,
+for Anthropic, where a guardrail's 400 also carries
+`"details":{"error_code":"dlp_request_denied"}`, which stops Claude Code from resending the
+request. `request_id` is the gateway request ID and the error type follows the
+status (`authentication_error`, `permission_error`,
 `not_found_error`, `request_too_large`, `invalid_request_error`, `overloaded_error`,
 `api_error`).
 
@@ -699,8 +701,8 @@ The gateway also recognizes correlation headers emitted by coding agents:
 
 | Agent       | Session source                                                                                          | Turn source                          |
 | ----------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| Claude Code | `x-claude-code-session-id`                                                                              | Not available                        |
-| Codex       | `thread_id` in the Codex turn snapshot                                                                  | `turn_id` in the Codex turn snapshot |
+| Claude Code | `x-claude-code-session-id`                                                                              | `x-claude-code-prompt-id`            |
+| Codex       | `session_id` in the Codex turn snapshot, falling back to `thread_id`                                    | `root_turn_id`, or else `turn_id`    |
 | OpenCode    | `x-opencode-session`, falling back to `x-session-id` or `x-session-affinity` for an OpenCode user agent | `x-opencode-request`                 |
 | Pi          | `x-session-id`, `session_id`, `x-session-affinity`, or `x-client-request-id` for a Pi user agent        | Not available                        |
 
@@ -710,12 +712,25 @@ execution into one trace. A valid `traceparent` always wins trace identity; expl
 Langfuse session and trace-name headers or baggage always win their respective
 attributes. Agent headers never infer a user ID.
 
+Claude Code sends `x-claude-code-prompt-id` to a custom base URL only when
+`CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is set. Without it and without a `traceparent`,
+each Claude Code request starts its own trace.
+
+A subagent's generations join the turn's trace with a `parentSpanId` that matches no span.
+They show up at the top level of the trace, but only the main agent's requests set the
+trace's input and output. `langfuse.internal.is_app_root` keeps them visible in root filters.
+
 Original identifiers remain searchable in generation metadata under `agent.*`.
 This includes `agent.name`, `agent.project_id`, `agent.session_id`,
 `agent.thread_id`, `agent.turn_id`, `agent.id`, `agent.parent_id`, and
-`agent.parent_session_id` when the source agent provides them. Codex's
-routing-oriented `session_id` is retained as metadata, while its
-conversation-oriented `thread_id` supplies the Langfuse session.
+`agent.parent_session_id` when the source agent provides them. A Codex
+subagent has its own `thread_id` and `turn_id` but shares the main agent's `session_id`
+and `root_turn_id`, so its generations join the main turn's trace and session.
+
+Codex also sends the snapshot in `params._meta["x-codex-turn-metadata"]` of MCP requests,
+so its tool calls join the trace of the turn that made them. That copy has no
+`root_turn_id`: a subagent's tool calls join the session but keep a separate trace.
+MCP calls get the same `parentSpanId` and `is_app_root` as subagent generations.
 
 Codex sends its turn snapshot canonically in the request body as
 `client_metadata["x-codex-turn-metadata"]`; the `x-codex-turn-metadata` header and the
