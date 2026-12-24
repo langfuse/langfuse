@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import type * as SharedServer from "@langfuse/shared/src/server";
 import { assembleTranscript } from "@langfuse/shared/src/server/transcript/transcript";
 import { loadTraceTranscript } from "@/src/features/events/server/loadTraceTranscript";
 import { groupTranscriptMessages } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/groupTranscriptMessages";
@@ -8,10 +9,14 @@ const mocks = vi.hoisted(() => ({
   observations: vi.fn(),
   root: vi.fn(),
 }));
-vi.mock("@langfuse/shared/src/server", async () => {
+vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
   const { normalizeSpanIO } =
     await import("@langfuse/shared/src/utils/normalized-io");
+  const { withStatusOnlyToolResult, withToolObservationStatus } =
+    await importOriginal<typeof SharedServer>();
   return {
+    withStatusOnlyToolResult,
+    withToolObservationStatus,
     MAX_OBSERVATIONS_PER_TRACE: 10000,
     orderObservations: (observations: unknown[]) => observations,
     assembleTranscriptContext: (observations: unknown[]) => {
