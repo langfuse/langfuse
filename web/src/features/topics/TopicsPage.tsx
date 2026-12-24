@@ -5,7 +5,7 @@ import {
   pickedTopicId,
 } from "./topic-trace-filters";
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, Sparkles } from "@langfuse/icons";
+import { ChevronLeft } from "@langfuse/icons";
 import {
   keepPreviousData,
   useQuery,
@@ -41,6 +41,7 @@ import {
   topicFacetHref,
 } from "./facet-page/TopicFacetPage";
 import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
+import { TopicFacetUpdateButton } from "./TopicFacetUpdateButton";
 import { useTopicFacetUpdates } from "./useTopicFacetUpdates";
 import { TopicsMobileControls } from "./TopicsMobileControls";
 import { resolveTopicFacetId } from "./topic-facet-selection";
@@ -50,7 +51,6 @@ import {
   TopicsResultsViewSelect,
   useTopicsResultsView,
 } from "./TopicsResultsViewSelect";
-import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { useTopicSettings } from "./useTopicSettings";
 import { ConfigureTopicsDialogController } from "./ConfigureTopicsDialogController";
@@ -841,17 +841,13 @@ function TopicsWorkspaceContent({
                     now={Date.now()}
                   />
                 )}
-                {canWrite && facetUpdates.offerLabel && (
-                  <Button
+                {canWrite && facetUpdates.offeredFacets.length > 0 && (
+                  <TopicFacetUpdateButton
                     ref={facetUpdates.offerRef}
-                    text={facetUpdates.offerLabel}
-                    icon={Sparkles}
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      openSliceDialog({ kind: "facet-update" });
-                      facetUpdates.recordDialogOpen();
-                    }}
+                    facetNames={facetUpdates.offeredFacets}
+                    updating={facetUpdates.updating}
+                    error={facetUpdates.updateError}
+                    onUpdate={facetUpdates.update}
                   />
                 )}
               </span>

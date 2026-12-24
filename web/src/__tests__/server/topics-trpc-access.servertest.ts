@@ -548,7 +548,6 @@ describe("Topics tRPC access", () => {
           admin.applyFacetUpdates({
             projectId,
             facetIds: [b.facetId],
-            mode: "going_forward",
           }),
         ).rejects.toThrow(
           "Only built-in facets with an available update can be updated.",
