@@ -33,15 +33,33 @@ checkout:
   fetch-depth: 0
 
 # Use a plain model ID for consistent routing and Langfuse pricing.
-model: claude-opus-5-5
+model: claude-opus-5-6
+
+# Supply USD/token rates for the firewall's credit limits until its bundled
+# catalog includes Opus 5.6. Claude Code uses five-minute cache writes here.
+models:
+  providers:
+    anthropic:
+      models:
+        claude-opus-5-6:
+          cost:
+            input: 0.000004
+            output: 0.000020
+            cache_read: 0.0000002
+            cache_write: 0.000005
 
 engine:
   id: claude
-  version: "2.1.345"
+  version: "2.1.354"
+  # Two-day exception for the first CLI with Opus 5.6 support. Restore the
+  # default three days when changing this pin.
+  cooldown: 2
   max-turns: 180
   env:
     ANTHROPIC_BASE_URL: https://gateway.cloud.langfuse.com/anthropic
     ANTHROPIC_API_KEY: ${{ secrets.LANGFUSE_AI_GATEWAY_KEY }}
+    # Keep the independent threat detector at the model's default effort.
+    CLAUDE_CODE_EFFORT_LEVEL: ${{ github.job == 'agent' && 'low' || 'medium' }}
     NODE_USE_ENV_PROXY: "1"
 
 timeout-minutes: 90
@@ -138,10 +156,10 @@ tools:
 
 steps:
   - name: Verify security automation helpers
-    run: node --test scripts/ci/code-scanning-alerts.test.mjs scripts/ci/cargo-security.test.mjs
+    run: node --test scripts/ci/code-scanning-alerts.test.mjs scripts/ci/cargo-security.test.mjs scripts/ci/dependabot-tracing.test.mjs
 
   - name: Setup pnpm
-    uses: pnpm/setup@v2.1.0
+    uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
     with:
       dest: ${{ runner.temp }}/gh-aw/pnpm
       install: false
@@ -248,6 +266,30 @@ steps:
       jq -e 'type == "array"' "$ALERTS_PATH" >/dev/null
       jq -r '"Code Scanning inputs: \(length) non-license findings; \([.[] | select(.remediation == "npm-upgrade")] | length) for npm upgrades; \([.[] | select(.remediation == "code-fix")] | length) for other security repairs. License findings are skipped."' \
         "$ALERTS_PATH" >> "$GITHUB_STEP_SUMMARY"
+
+  # Stage the trusted exporter and input before the agent can edit the
+  # checkout. The sandbox mounts this directory read-only.
+  - name: Prepare workflow input for Langfuse
+    id: prepare_trace
+    continue-on-error: true
+    shell: bash
+    run: |
+      set -euo pipefail
+      install -m 0444 scripts/ci/dependabot-tracing.mjs "$RUNNER_TEMP/gh-aw/dependabot-tracing.mjs"
+      jq -n --rawfile prompt /tmp/gh-aw/aw-prompts/user.txt \
+        --slurpfile npm /tmp/gh-aw/agent/dependabot-alerts.json \
+        --slurpfile rust /tmp/gh-aw/agent/dependabot-rust-alerts.json \
+        --slurpfile scanning /tmp/gh-aw/agent/code-scanning-alerts.json \
+        'def ids: .[0] | map(.number | numbers);
+         {prompt: $prompt, npm: ($npm | ids), rust: ($rust | ids), codeScanning: ($scanning | ids)}' \
+        > "$RUNNER_TEMP/gh-aw/trace-input.json"
+
+post-steps:
+  - name: Trace the workflow input and redacted final answer in Langfuse
+    if: always() && steps.prepare_trace.outcome == 'success' && steps.redact_secrets.outcome == 'success' && steps.validate_recovery_envelopes.outcome == 'success'
+    continue-on-error: true
+    shell: bash
+    run: node "$RUNNER_TEMP/gh-aw/dependabot-tracing.mjs"
 
 safe-outputs:
   github-app:
