@@ -1,4 +1,5 @@
 import { PinIcon } from "@langfuse/icons";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
@@ -25,12 +26,15 @@ export function DashboardDefaultRangeFooter({
   defaultDateRange,
   canEdit,
   isSaving,
+  error,
   onChange,
 }: {
   timeRange: TimeRange;
   defaultDateRange: string | null;
   canEdit: boolean;
   isSaving: boolean;
+  /** Why the last save or clear failed. */
+  error: string | null;
   onChange: (defaultDateRange: string | null) => void;
 }) {
   const selected = rangeToString(timeRange);
@@ -62,6 +66,9 @@ export function DashboardDefaultRangeFooter({
           )}
         </p>
       )}
+      <div className="px-2">
+        <FormError announce message={error} />
+      </div>
     </div>
   );
 }

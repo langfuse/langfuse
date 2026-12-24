@@ -118,6 +118,7 @@ import {
   useRecordRecentView,
 } from "@/src/features/recent-views/useRecentViews";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 
 import {
   CopyHomeWidgetDialogController,
@@ -460,13 +461,7 @@ function DashboardDetailView({
           (current) => (current ? { ...current, defaultDateRange } : current),
         );
       },
-      onError: (error) => {
-        showErrorToast(
-          "Error saving the default time range",
-          error.message,
-          classifyTrpcToastError(error, "dashboard.update"),
-        );
-      },
+      onError: (error) => reportTrpcErrorWithoutToast(error, "dashboards"),
     });
 
   const saveDefaultDateRange = (defaultDateRange: string | null) => {
@@ -1847,6 +1842,13 @@ function DashboardDetailView({
                                     }
                                     canEdit={hasCUDAccess}
                                     isSaving={updateDefaultDateRange.isPending}
+                                    error={
+                                      updateDefaultDateRange.error &&
+                                      formatActionError(
+                                        updateDefaultDateRange.error,
+                                        "Could not save the default time range. Try again.",
+                                      )
+                                    }
                                     onChange={saveDefaultDateRange}
                                   />
                                 )}
