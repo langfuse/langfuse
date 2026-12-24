@@ -220,7 +220,6 @@ test("Connected applications groups an app's sign-ins and revoking ends all of t
 
   await page.goto(settings);
   await expect(gatewayRow()).toHaveCount(1);
-  await expect(gatewayRow()).toContainText("2 sign-ins");
   await expect(gatewayRow()).toContainText("Seed Org");
   await expect(gatewayRow()).toContainText("AI gateway");
 

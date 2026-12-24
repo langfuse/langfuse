@@ -43,7 +43,6 @@ function toConnection(id: string, signIns: SignIn[]) {
       client.registration === "CIMD" ? new URL(client.clientId).host : null,
     organization: organizationMembership.organization,
     permissions: permissionsOf(signIns.flatMap((g) => g.scopes)),
-    signIns: signIns.length,
     createdAt: new Date(Math.min(...signIns.map((g) => g.createdAt.getTime()))),
     lastActiveAt: new Date(
       Math.max(...signIns.map((g) => (g.lastUsedAt ?? g.createdAt).getTime())),
@@ -54,15 +53,18 @@ function toConnection(id: string, signIns: SignIn[]) {
 /**
  * Lists and revokes the signed-in user's own OAuth connections, across all
  * their organizations. A connection is one application in one organization;
- * each sign-in to it, from any machine, is a grant of its own. A connection is
+ * each sign-in to it, from any machine, is a grant of its own. It is listed
+ * while a sign-in has a token the application can still use. A connection is
  * part of the user's account, so nobody else sees or revokes it here; leaving
  * an organization ends its connections.
  */
 export const oauthConnectionsRouter = createTRPCRouter({
   list: authenticatedProcedure.query(async ({ ctx }) => {
+    const now = new Date();
     const grants = await ctx.prisma.oAuthGrant.findMany({
       where: {
-        expiresAt: { gt: new Date() },
+        expiresAt: { gt: now },
+        tokens: { some: { expiresAt: { gt: now }, consumedAt: null } },
         organizationMembership: { userId: ctx.session.user.id },
       },
       select: signInSelect,
