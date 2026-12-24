@@ -1,4 +1,5 @@
 import { SquareArrowOutUpRight, Trash } from "@langfuse/icons";
+import { createContext, use } from "react";
 
 import Header from "@/src/components/layouts/header";
 import { TableCard } from "@/src/components/TableCard/TableCard";
@@ -61,18 +62,18 @@ function TwoLines({ value, detail }: { value: string; detail: string }) {
   );
 }
 
+/** OpenPermissionsContext lets a row's permissions button open the page's permissions dialog. */
+const OpenPermissionsContext = createContext<
+  ((opener: HTMLElement, connection: Connection) => void) | null
+>(null);
+
 /** PermissionsButton shows a connection's access and opens its permissions. */
-function PermissionsButton({
-  connection,
-  onOpen,
-}: {
-  connection: Connection;
-  onOpen: (opener: HTMLElement) => void;
-}) {
+function PermissionsButton({ connection }: { connection: Connection }) {
+  const openPermissions = use(OpenPermissionsContext);
   return (
     <button
       type="button"
-      onClick={(event) => onOpen(event.currentTarget)}
+      onClick={(event) => openPermissions?.(event.currentTarget, connection)}
       aria-haspopup="dialog"
       className="group/permissions focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2"
     >
@@ -106,86 +107,58 @@ function PermissionsDialog({ connection }: { connection: Connection }) {
   );
 }
 
-/** connectionColumns are the table's columns; the cells open the permissions and revoke dialogs. */
-function connectionColumns({
-  openPermissions,
-  openRevoke,
-  revoking,
-}: {
-  openPermissions: (opener: HTMLElement, connection: Connection) => void;
-  openRevoke: (connection: Connection) => void;
-  revoking: boolean;
-}) {
-  return [
-    createTableColumn<Connection, string>({
-      id: "application",
-      header: "Application",
-      size: 220,
-      sensitive: true,
-      accessorFn: (row) => row.clientName,
-      loadingCell: <SkeletonText length={16} />,
-      renderCell: (_, { row }) => (
-        <TwoLines
-          value={row.original.clientName}
-          detail={row.original.clientHost ?? "Langfuse app"}
-        />
-      ),
-    }),
-    createTextTableColumn<Connection>({
-      id: "organization",
-      header: "Organization",
-      size: 130,
-      sensitive: true,
-      accessorFn: (row) => row.organization.name,
-    }),
-    createTableColumn<Connection, string>({
-      id: "permissions",
-      header: "Permissions",
-      size: 160,
-      accessorFn: (row) => accessLabel(row.scopes),
-      loadingCell: <SkeletonText length={14} />,
-      renderCell: (_, { row }) => (
-        <PermissionsButton
-          connection={row.original}
-          onOpen={(opener) => openPermissions(opener, row.original)}
-        />
-      ),
-    }),
-    createDateTableColumn<Connection>({
-      accessorKey: "createdAt",
-      header: "Connected",
-      size: 140,
-      mode: "relative",
-      headerTooltip: {
-        description: "When you first signed in with it in this organization.",
-      },
-    }),
-    createDateTableColumn<Connection>({
-      accessorKey: "lastActiveAt",
-      header: "Last active",
-      size: 140,
-      mode: "relative",
-      headerTooltip: {
-        description:
-          "When it last renewed its access, which it does every few minutes while in use.",
-      },
-    }),
-    createButtonTableColumn<Connection, string>({
-      id: "revoke",
-      header: "",
-      size: 110,
-      cellClassName: "text-right",
-      accessorFn: (row) => row.id,
-      getButton: ({ row }) => ({
-        text: "Revoke",
-        variant: "outline",
-        icon: Trash,
-        disabled: revoking,
-        onClick: () => openRevoke(row.original),
-      }),
-    }),
-  ];
-}
+// Defined once, so a cell keeps its element type while a dialog is open and
+// the button that opened it gets focus back.
+const columns = [
+  createTableColumn<Connection, string>({
+    id: "application",
+    header: "Application",
+    size: 220,
+    sensitive: true,
+    accessorFn: (row) => row.clientName,
+    loadingCell: <SkeletonText length={16} />,
+    renderCell: (_, { row }) => (
+      <TwoLines
+        value={row.original.clientName}
+        detail={row.original.clientHost ?? "Langfuse app"}
+      />
+    ),
+  }),
+  createTextTableColumn<Connection>({
+    id: "organization",
+    header: "Organization",
+    size: 130,
+    sensitive: true,
+    accessorFn: (row) => row.organization.name,
+  }),
+  createTableColumn<Connection, string>({
+    id: "permissions",
+    header: "Permissions",
+    size: 160,
+    accessorFn: (row) => accessLabel(row.scopes),
+    loadingCell: <SkeletonText length={14} />,
+    renderCell: (_, { row }) => <PermissionsButton connection={row.original} />,
+  }),
+  createDateTableColumn<Connection>({
+    accessorKey: "createdAt",
+    header: "Connected",
+    size: 140,
+    mode: "relative",
+    headerTooltip: {
+      description: "When you first signed in with it in this organization.",
+    },
+  }),
+  createDateTableColumn<Connection>({
+    accessorKey: "lastActiveAt",
+    header: "Last active",
+    size: 140,
+    mode: "relative",
+    headerTooltip: {
+      description:
+        "When it last renewed its access, which it does every few minutes while in use.",
+    },
+  }),
+];
 
 function tableData(list: {
   data?: { connections: Connection[] };
@@ -219,36 +192,50 @@ export function ConnectedApplicationsSettings() {
       <DialogController<Connection>
         renderDialog={({ state }) => <PermissionsDialog connection={state} />}
       >
-        {({ openDialogFrom: openPermissions }) => (
-          <ConfirmationDialogController<Connection>
-            title={(connection) =>
-              `Revoke ${connection.clientName}'s access to ${connection.organization.name}?`
-            }
-            text="It loses access now on every device where you signed in. To use it again, sign in from the application."
-            confirmLabel="Revoke"
-            variant="destructive"
-            noCapture
-            loading={revoke.isPending}
-            onConfirm={async (connection) => {
-              await revoke.mutateAsync({
-                applicationId: connection.applicationId,
-                organizationId: connection.organization.id,
-              });
-            }}
-          >
-            {({ openDialog: openRevoke }) => (
-              <TableCard<Connection>
-                tableName="oauth-connected-applications"
-                columns={connectionColumns({
-                  openPermissions,
-                  openRevoke,
-                  revoking: revoke.isPending,
-                })}
-                data={tableData(list)}
-                noResultsMessage="No applications are connected"
-              />
-            )}
-          </ConfirmationDialogController>
+        {({ openDialogFrom }) => (
+          <OpenPermissionsContext value={openDialogFrom}>
+            <ConfirmationDialogController<Connection>
+              title={(connection) =>
+                `Revoke ${connection.clientName}'s access to ${connection.organization.name}?`
+              }
+              text="It loses access now on every device where you signed in. To use it again, sign in from the application."
+              confirmLabel="Revoke"
+              variant="destructive"
+              noCapture
+              loading={revoke.isPending}
+              onConfirm={async (connection) => {
+                await revoke.mutateAsync({
+                  applicationId: connection.applicationId,
+                  organizationId: connection.organization.id,
+                });
+              }}
+            >
+              {({ openDialog }) => (
+                <TableCard<Connection>
+                  tableName="oauth-connected-applications"
+                  columns={[
+                    ...columns,
+                    createButtonTableColumn<Connection, string>({
+                      id: "revoke",
+                      header: "",
+                      size: 110,
+                      cellClassName: "text-right",
+                      accessorFn: (row) => row.id,
+                      getButton: ({ row }) => ({
+                        text: "Revoke",
+                        variant: "outline",
+                        icon: Trash,
+                        disabled: revoke.isPending,
+                        onClick: () => openDialog(row.original),
+                      }),
+                    }),
+                  ]}
+                  data={tableData(list)}
+                  noResultsMessage="No applications are connected"
+                />
+              )}
+            </ConfirmationDialogController>
+          </OpenPermissionsContext>
         )}
       </DialogController>
     </div>
