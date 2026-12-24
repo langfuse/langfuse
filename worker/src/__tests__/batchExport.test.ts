@@ -1601,6 +1601,77 @@ describe("batch export test suite", () => {
     });
   });
 
+  it("should filter dataset items batch export by validFrom cutoff rather than createdAt", async () => {
+    const { projectId } = await createOrgProjectAndApiKey();
+
+    const datasetId = randomUUID();
+    await prisma.dataset.create({
+      data: {
+        id: datasetId,
+        name: "cutoff-dataset",
+        projectId,
+      },
+    });
+
+    const beforeCutoff = new Date("2025-06-01T11:00:00.000Z");
+    const cutoff = new Date("2025-06-01T12:00:00.000Z");
+    const afterCutoff = new Date("2025-06-01T13:00:00.000Z");
+
+    const validBeforeCreatedAfterId = randomUUID();
+    const validAfterCreatedBeforeId = randomUUID();
+
+    await prisma.datasetItem.createMany({
+      data: [
+        {
+          id: validBeforeCreatedAfterId,
+          projectId,
+          datasetId,
+          status: DatasetStatus.ACTIVE,
+          input: { label: "valid-before-created-after" },
+          validFrom: beforeCutoff,
+          validTo: null,
+          isDeleted: false,
+          createdAt: afterCutoff,
+          updatedAt: afterCutoff,
+        },
+        {
+          id: validAfterCreatedBeforeId,
+          projectId,
+          datasetId,
+          status: DatasetStatus.ACTIVE,
+          input: { label: "valid-after-created-before" },
+          validFrom: afterCutoff,
+          validTo: null,
+          isDeleted: false,
+          createdAt: beforeCutoff,
+          updatedAt: beforeCutoff,
+        },
+      ],
+    });
+
+    const stream = await getDatabaseReadStreamPaginated({
+      projectId,
+      tableName: BatchExportTableName.DatasetItems,
+      cutoffCreatedAt: cutoff,
+      filter: [
+        {
+          type: "stringOptions",
+          operator: "any of",
+          column: "datasetId",
+          value: [datasetId],
+        },
+      ],
+      orderBy: { column: "createdAt", order: "DESC" },
+    });
+
+    const rows: any[] = [];
+    for await (const chunk of stream) {
+      rows.push(chunk);
+    }
+
+    expect(rows.map((r) => r.id)).toEqual([validBeforeCreatedAfterId]);
+  });
+
   it("should export audit logs", async () => {
     const { projectId, orgId } = await createOrgProjectAndApiKey();
 
