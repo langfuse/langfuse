@@ -58,8 +58,7 @@ engine:
   env:
     ANTHROPIC_BASE_URL: https://gateway.cloud.langfuse.com/anthropic
     ANTHROPIC_API_KEY: ${{ secrets.LANGFUSE_AI_GATEWAY_KEY }}
-    # Keep the independent threat detector at the model's default effort.
-    CLAUDE_CODE_EFFORT_LEVEL: ${{ github.job == 'agent' && 'low' || 'medium' }}
+    CLAUDE_CODE_EFFORT_LEVEL: medium
     NODE_USE_ENV_PROXY: "1"
 
 timeout-minutes: 90
@@ -156,7 +155,7 @@ tools:
 
 steps:
   - name: Verify security automation helpers
-    run: node --test scripts/ci/code-scanning-alerts.test.mjs scripts/ci/cargo-security.test.mjs scripts/ci/dependabot-tracing.test.mjs
+    run: node --test scripts/ci/code-scanning-alerts.test.mjs scripts/ci/cargo-security.test.mjs
 
   - name: Setup pnpm
     uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
@@ -266,30 +265,6 @@ steps:
       jq -e 'type == "array"' "$ALERTS_PATH" >/dev/null
       jq -r '"Code Scanning inputs: \(length) non-license findings; \([.[] | select(.remediation == "npm-upgrade")] | length) for npm upgrades; \([.[] | select(.remediation == "code-fix")] | length) for other security repairs. License findings are skipped."' \
         "$ALERTS_PATH" >> "$GITHUB_STEP_SUMMARY"
-
-  # Stage the trusted exporter and input before the agent can edit the
-  # checkout. The sandbox mounts this directory read-only.
-  - name: Prepare workflow input for Langfuse
-    id: prepare_trace
-    continue-on-error: true
-    shell: bash
-    run: |
-      set -euo pipefail
-      install -m 0444 scripts/ci/dependabot-tracing.mjs "$RUNNER_TEMP/gh-aw/dependabot-tracing.mjs"
-      jq -n --rawfile prompt /tmp/gh-aw/aw-prompts/user.txt \
-        --slurpfile npm /tmp/gh-aw/agent/dependabot-alerts.json \
-        --slurpfile rust /tmp/gh-aw/agent/dependabot-rust-alerts.json \
-        --slurpfile scanning /tmp/gh-aw/agent/code-scanning-alerts.json \
-        'def ids: .[0] | map(.number | numbers);
-         {prompt: $prompt, npm: ($npm | ids), rust: ($rust | ids), codeScanning: ($scanning | ids)}' \
-        > "$RUNNER_TEMP/gh-aw/trace-input.json"
-
-post-steps:
-  - name: Trace the workflow input and redacted final answer in Langfuse
-    if: always() && steps.prepare_trace.outcome == 'success' && steps.redact_secrets.outcome == 'success' && steps.validate_recovery_envelopes.outcome == 'success'
-    continue-on-error: true
-    shell: bash
-    run: node "$RUNNER_TEMP/gh-aw/dependabot-tracing.mjs"
 
 safe-outputs:
   github-app:
