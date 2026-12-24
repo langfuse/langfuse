@@ -349,6 +349,30 @@ impl Write for SizeCounter {
 }
 
 pub(crate) fn debug_record(facts: &InferenceFacts) {
+    // Parallel tests share one process-wide callsite interest cache. Another
+    // thread can register this debug event as `Interest::never` before this
+    // thread's subscriber exists, and `tracing` will not consult that subscriber
+    // on later emits. Rebuild under the same lock that covers the emit. A thread
+    // with no subscriber must not rebuild; that caches every callsite as `never`.
+    #[cfg(test)]
+    {
+        static INTEREST: Mutex<()> = Mutex::new(());
+        let _exclusive = INTEREST.lock().unwrap_or_else(PoisonError::into_inner);
+        let subscriber_installed = tracing::dispatcher::get_default(|dispatch| {
+            dispatch
+                .downcast_ref::<tracing::subscriber::NoSubscriber>()
+                .is_none()
+        });
+        if subscriber_installed {
+            tracing::callsite::rebuild_interest_cache();
+        }
+        emit_debug_record(facts);
+    }
+    #[cfg(not(test))]
+    emit_debug_record(facts);
+}
+
+fn emit_debug_record(facts: &InferenceFacts) {
     tracing::debug!(
         api_format = facts.api_format.as_str(),
         outcome = facts.outcome.as_str(),
