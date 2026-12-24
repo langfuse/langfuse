@@ -39,7 +39,7 @@ export function TopicGroupZoomOut({
 }) {
   useEscapeToShowAll(onShowAll);
   return (
-    <div className="bg-background/85 absolute top-2 left-2 z-20 rounded-md border shadow-sm backdrop-blur-sm">
+    <div className="bg-background/85 absolute top-2 left-2 z-20 rounded-md border backdrop-blur-sm">
       <IconButton
         label={`Back to all ${groupNoun(groups)}`}
         icon={ArrowLeft}
