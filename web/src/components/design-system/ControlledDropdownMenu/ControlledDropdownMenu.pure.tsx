@@ -68,6 +68,10 @@ const menuBodyVariants = cva(
         true: "before:top-7.5",
         false: "before:top-0",
       },
+      hasTitleLine: {
+        true: "before:top-10.25",
+        false: "",
+      },
     },
   },
 );
@@ -317,7 +321,7 @@ type DropdownMenuProps = {
   placement?: Placement;
   search?: { placeholder: string };
   title?: string;
-  /** Path of a small square image shown before the title. */
+  /** Path of a small square image shown before the title; the title then gets a line under it. */
   titleImageSrc?: string;
   /** Compact link at the right of the header; `tooltip` is also its accessible name. */
   headerAction?: {
@@ -417,6 +421,8 @@ function DropdownMenuNode({
   open: isOpen,
 }: React.ComponentProps<typeof ControlledDropdownMenu>) {
   const hasHeader = Boolean(title) || internal || Boolean(headerAction);
+  // The search row already draws the line under the header.
+  const hasTitleLine = Boolean(titleImageSrc) && !search;
   // A menu whose rows all carry a description reads as a list of things: bold titles, roomier rows.
   const isDescribedList =
     items.length > 0 &&
@@ -1023,6 +1029,7 @@ function DropdownMenuNode({
                   className={clsx(
                     "bg-popover text-muted-foreground sticky top-0 z-1 px-3 pt-2.5 text-xs font-bold",
                     search && "pb-1",
+                    hasTitleLine && "border-b pb-2.5",
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -1155,6 +1162,7 @@ function DropdownMenuNode({
               <div
                 className={menuBodyVariants({
                   hasTitle: hasHeader || Boolean(search),
+                  hasTitleLine,
                   showBottomGradient: bottom && !footerItems?.length,
                   showTopGradient: top,
                 })}
