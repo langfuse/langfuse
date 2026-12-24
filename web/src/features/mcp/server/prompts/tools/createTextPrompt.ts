@@ -12,8 +12,9 @@ import {
   PromptNameSchema,
   COMMIT_MESSAGE_MAX_LENGTH,
   PROMPT_NAME_MAX_LENGTH,
+  PromptTagListSchema,
 } from "@langfuse/shared";
-import { createPromptForApi } from "@/src/features/prompts/server";
+import { createPromptForApi } from "@/src/features/prompts/server/prompt-api-service";
 import { buildPromptUrl } from "@langfuse/shared/src/server";
 import { runMcpTool } from "../../../core/run-mcp-tool";
 import { ParamCreatePromptLabels } from "../validation";
@@ -62,7 +63,7 @@ const CreateTextPromptInputSchema = z.object({
   prompt: z.string(),
   labels: ParamCreatePromptLabels,
   config: z.record(z.string(), z.any()).optional(),
-  tags: z.array(z.string()).optional(),
+  tags: PromptTagListSchema.optional(),
   commitMessage: z.string().max(COMMIT_MESSAGE_MAX_LENGTH).optional(),
 });
 
@@ -134,5 +135,5 @@ export const [createTextPromptTool, handleCreateTextPrompt] = defineTool({
       },
     });
   },
-  destructiveHint: true,
+  annotations: { destructiveHint: true },
 });

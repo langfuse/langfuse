@@ -1,19 +1,31 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
+/* oxlint-disable unicorn/no-useless-length-check -- baseline before rule enablement */
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
-import type { MissingBucketValue } from "@/src/features/widgets";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
+import type { MissingBucketValue } from "@/src/features/widgets/chart-library/chart-props";
+import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
+import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 
 export type TimeSeriesChartDataPoint = {
   ts: number;
   values: { label: string; value?: number }[];
 };
-import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
-import { type ViewVersion } from "@langfuse/shared/query";
-import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
-import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 
 type UseAllModelsOptions = {
   enabled?: boolean;
   queryId: string;
+  refreshKey?: number;
+};
+
+const extractAllModels = (
+  data: Record<string, unknown>[],
+): { model: string; count: number }[] => {
+  return data
+    .filter((item) => item.providedModelName !== null)
+    .map((item) => ({
+      model: item.providedModelName as string,
+      count: item.count as number,
+    }));
 };
 
 export const useAllModels = (
@@ -28,8 +40,7 @@ export const useAllModels = (
     {
       projectId,
       version: metricsVersion,
-      query: {
-        view: "observations",
+      query: dashboardQuery(metricsVersion, "observations", {
         dimensions: [{ field: "providedModelName" }],
         metrics: [],
         filters: [
@@ -45,7 +56,7 @@ export const useAllModels = (
         fromTimestamp: fromTimestamp.toISOString(),
         toTimestamp: toTimestamp.toISOString(),
         orderBy: null,
-      },
+      }),
     },
     {
       trpc: {
@@ -53,23 +64,20 @@ export const useAllModels = (
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: options?.refreshKey,
       enabled: options?.enabled ?? true,
       queryId: `${options?.queryId ?? "dashboard:all-models"}:models`,
     },
   );
 
-  return allModels.data ? extractAllModels(allModels.data) : [];
-};
-
-const extractAllModels = (
-  data: Record<string, unknown>[],
-): { model: string; count: number }[] => {
-  return data
-    .filter((item) => item.providedModelName !== null)
-    .map((item) => ({
-      model: item.providedModelName as string,
-      count: item.count as number,
-    }));
+  return {
+    data: allModels.data ? extractAllModels(allModels.data) : [],
+    hasData: Boolean(allModels.data),
+    isPending: allModels.isPending,
+    isError: allModels.isError,
+    error: allModels.errorCause ?? allModels.error,
+  };
 };
 
 type ChartData = {
@@ -175,6 +183,7 @@ export function fillMissingValuesAndTransform(
   return result;
 }
 
+/** @internal */
 export const isEmptyTimeSeries = ({
   data,
   isNullValueAllowed = false,

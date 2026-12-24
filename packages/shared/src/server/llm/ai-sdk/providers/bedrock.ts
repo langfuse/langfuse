@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
 import { type EmbeddingModel, type LanguageModel } from "ai";
@@ -8,12 +9,15 @@ import {
   BedrockConfigSchema,
   BedrockCredentialSchema,
   type LLMConnectionConfig,
+  parseBedrockIamRole,
 } from "../../../../interfaces/customLLMProviderConfigSchemas";
+import { createSessionCache } from "../../../cache/createSessionCache";
+import { createBedrockRoleCredentialProvider } from "../../../ee/bedrockRoleAuth/bedrockRoleCredentials";
+import { parseOutboundUrl } from "../../../outbound-url/validation";
 import {
-  OutboundUrlValidationError,
-  parseOutboundUrl,
-} from "../../../outbound-url";
-import { llmBaseUrlWhitelistFromEnv } from "../../baseUrlValidation";
+  assertLlmProviderHostAllowed,
+  llmBaseUrlWhitelistFromEnv,
+} from "../../baseUrlValidation";
 import type { LLMCredentialSource, TranslatedProviderOptions } from "./types";
 import { isPlainObject } from "./utils";
 
@@ -113,6 +117,34 @@ export function translateBedrockProviderOptions(
 // requestShape.test.ts.
 const SUPPRESS_BEARER_TOKEN_ENV_FALLBACK = { apiKey: "" };
 
+type DefaultBedrockCredentials = Awaited<
+  ReturnType<ReturnType<typeof fromNodeProviderChain>>
+>;
+
+// Refresh 5 minutes before expiry (matching @aws-sdk/credential-provider-node)
+// while still serving cached credentials down to 1 minute before expiry if a
+// background refresh is pending or backing off.
+/** @internal */
+export const DEFAULT_BEDROCK_REFRESH_MARGIN_MS = 5 * 60 * 1000;
+/** @internal */
+export const DEFAULT_BEDROCK_MIN_REMAINING_MS = 60 * 1000;
+
+// A stalled STS/SSO call would otherwise hold the shared in-flight refresh
+// forever. Set the backstop timeout above requestTimeout so STS/SSO aborts its
+// own socket first, while still bounding container HTTP and credential_process
+// lookups that do not enforce throwOnRequestTimeout.
+const DEFAULT_BEDROCK_CLIENT_CONFIG = {
+  requestHandler: {
+    connectionTimeout: 3_000,
+    requestTimeout: 10_000,
+    throwOnRequestTimeout: true,
+  },
+};
+const DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS = 15_000;
+
+const defaultBedrockCredentials =
+  createSessionCache<DefaultBedrockCredentials>();
+
 /**
  * Returns the Bedrock auth options for the AWS default credential chain.
  *
@@ -120,16 +152,36 @@ const SUPPRESS_BEARER_TOKEN_ENV_FALLBACK = { apiKey: "" };
  * ambient AWS_BEARER_TOKEN_BEDROCK value ahead of the configured AWS
  * credentials. An optional profile is useful for local worker development;
  * production workloads should normally rely on the default AWS role chain.
+ *
+ * Resolved credentials are cached in-process per profile via
+ * `createSessionCache` rather than reusing one `fromNodeProviderChain()`
+ * instance, because `@aws-sdk/credential-provider-node`'s `memoizeChain`
+ * starts unguarded background refreshes that emit fatal `unhandledRejection`
+ * errors on transient STS/IMDS failures.
  */
 export function createDefaultBedrockProviderAuth(params?: {
   profile?: string;
-}): Pick<
-  Parameters<typeof createAmazonBedrock>[0] & object,
-  "apiKey" | "credentialProvider"
-> {
+}) {
   const profile = params?.profile;
+  const cacheKey = profile || "";
   return {
-    credentialProvider: fromNodeProviderChain(profile ? { profile } : {}),
+    credentialProvider: () =>
+      defaultBedrockCredentials(
+        cacheKey,
+        "",
+        async () =>
+          fromNodeProviderChain({
+            ...(profile ? { profile } : {}),
+            clientConfig: DEFAULT_BEDROCK_CLIENT_CONFIG,
+          })(),
+        {
+          refreshMarginMs: DEFAULT_BEDROCK_REFRESH_MARGIN_MS,
+          minRemainingMs: DEFAULT_BEDROCK_MIN_REMAINING_MS,
+          backoffWithoutValidCredentials: false,
+          cacheWithoutExpiration: false,
+          timeoutMs: DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS,
+        },
+      ),
     ...SUPPRESS_BEARER_TOKEN_ENV_FALLBACK,
   };
 }
@@ -146,10 +198,19 @@ export function canUseBedrockDefaultCredentials(projectId?: string): boolean {
   );
 }
 
-/** Resolves a default-credential sentinel, AWS access key JSON, or Bedrock API key. */
+/**
+ * Resolves a default-credential sentinel, an IAM role, AWS access key JSON, or
+ * a Bedrock API key. An IAM role needs the project that runs the model, or
+ * the organization when an organization connection is tested outside a
+ * project, and the connection's external ID, which the role trusts.
+ */
 export function resolveBedrockProviderAuth(params: {
   secretKey: string;
   allowDefaultCredentials: boolean;
+  projectId?: string | null;
+  organizationId?: string | null;
+  /** Encrypted, from the connection row. */
+  externalId?: string | null;
   profile?: string;
 }): Pick<
   Parameters<typeof createAmazonBedrock>[0] & object,
@@ -164,6 +225,31 @@ export function resolveBedrockProviderAuth(params: {
     // Unlike the AI SDK's built-in env-only fallback, the node provider chain
     // includes env, profile, IMDS, IRSA, and the remaining AWS defaults.
     return createDefaultBedrockProviderAuth({ profile: params.profile });
+  }
+
+  const iamRole = parseBedrockIamRole(secretKey);
+  if (iamRole) {
+    if (!params.projectId && !params.organizationId) {
+      throw new Error(
+        "Bedrock IAM role auth needs the project or organization that uses the connection.",
+      );
+    }
+    const caller = params.projectId
+      ? { projectId: params.projectId }
+      : { organizationId: params.organizationId! };
+    if (!params.externalId) {
+      throw new Error(
+        "Bedrock IAM role auth: the LLM connection has no external ID.",
+      );
+    }
+    return {
+      credentialProvider: createBedrockRoleCredentialProvider({
+        caller,
+        roleArn: iamRole.roleArn,
+        externalId: params.externalId,
+      }),
+      ...SUPPRESS_BEARER_TOKEN_ENV_FALLBACK,
+    };
   }
 
   try {
@@ -226,16 +312,9 @@ function bedrockRuntimeHostname(region: string | undefined): string {
 
 /** assertBedrockHostAllowed rejects a Bedrock host outside a configured LLM allowlist. */
 function assertBedrockHostAllowed(region: string | undefined): void {
-  const allowedHosts = llmBaseUrlWhitelistFromEnv().allowedHosts ?? [];
-  if (allowedHosts.length === 0) return;
-
-  const hostname = bedrockRuntimeHostname(region);
-  if (allowedHosts.includes(hostname)) return;
-
-  throw new OutboundUrlValidationError(
-    "host-not-allowed",
-    "Host is not in the outbound URL allowlist",
-  );
+  // Without an allowlist the region may stay unresolved for the AWS SDK.
+  if (!llmBaseUrlWhitelistFromEnv().allowedHosts?.length) return;
+  assertLlmProviderHostAllowed(bedrockRuntimeHostname(region));
 }
 
 /**
@@ -247,6 +326,8 @@ function assertBedrockHostAllowed(region: string | undefined): void {
  */
 function createBedrockProvider(params: {
   projectId?: string;
+  organizationId?: string;
+  externalId?: string | null;
   apiKey: string;
   config?: LLMConnectionConfig | null;
   credentialSource: LLMCredentialSource;
@@ -265,6 +346,9 @@ function createBedrockProvider(params: {
     allowDefaultCredentials:
       shouldUseLangfuseAPIKey ||
       canUseBedrockDefaultCredentials(params.projectId),
+    projectId: shouldUseLangfuseAPIKey ? undefined : params.projectId,
+    organizationId: shouldUseLangfuseAPIKey ? undefined : params.organizationId,
+    externalId: shouldUseLangfuseAPIKey ? undefined : params.externalId,
     profile: shouldUseLangfuseAPIKey ? getLangfuseAIAwsProfile() : undefined,
   });
 
@@ -276,16 +360,29 @@ function createBedrockProvider(params: {
 
 export function buildBedrockModel(params: {
   projectId?: string;
+  organizationId?: string;
+  externalId?: string | null;
   modelId: string;
   apiKey: string;
   config?: LLMConnectionConfig | null;
   credentialSource: LLMCredentialSource;
 }): LanguageModel {
-  return createBedrockProvider(params)(params.modelId);
+  const provider = createBedrockProvider(params);
+  const modelFamily =
+    params.credentialSource !== "langfuse"
+      ? BedrockConfigSchema.parse(params.config).customModelConfig?.[
+          params.modelId
+        ]?.modelFamily
+      : undefined;
+  return modelFamily
+    ? provider(params.modelId, { modelFamily })
+    : provider(params.modelId);
 }
 
 export function buildBedrockEmbeddingModel(params: {
   projectId?: string;
+  organizationId?: string;
+  externalId?: string | null;
   modelId: string;
   apiKey: string;
   config?: LLMConnectionConfig | null;

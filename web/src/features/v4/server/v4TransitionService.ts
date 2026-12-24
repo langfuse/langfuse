@@ -9,7 +9,6 @@ import {
   type PrismaClient,
 } from "@langfuse/shared/src/db";
 import type { Session } from "next-auth";
-import { isForceV3ExperienceProject } from "@langfuse/shared/src/server";
 import {
   readExperimentPostUsageCache,
   readLegacyApiUsageCache,
@@ -42,7 +41,10 @@ const isLegacyIntegrationExportSource = (
 
 const isEnabledLegacyIntegration = (
   integration:
-    | { enabled: boolean; exportSource: AnalyticsIntegrationExportSource }
+    | {
+        enabled: boolean;
+        exportSource: AnalyticsIntegrationExportSource | null;
+      }
     | null
     | undefined,
 ) =>
@@ -76,7 +78,7 @@ const getAccessibleOrganizationProjectWhere = ({
   return {
     orgId,
     deletedAt: null,
-    ...(session.user?.admin ? {} : { id: { in: projectIds ?? [] } }),
+    id: { in: projectIds ?? [] },
   };
 };
 
@@ -94,7 +96,10 @@ const getLegacyIntegrations = ({
     | null
     | undefined;
   blobStorageIntegration:
-    | { enabled: boolean; exportSource: AnalyticsIntegrationExportSource }
+    | {
+        enabled: boolean;
+        exportSource: AnalyticsIntegrationExportSource | null;
+      }
     | null
     | undefined;
 }): LegacyIntegrations => ({
@@ -238,7 +243,6 @@ export const getProjectV4MigrationData = async ({
 
   return {
     projectId,
-    forceV3Experience: isForceV3ExperienceProject(projectId),
     sdkUsage: sdkUsage[0]!,
     legacyIntegrations: legacyIntegrations[0]!,
     legacyApiUsage,
@@ -252,28 +256,26 @@ export const getProjectV4MigrationData = async ({
  * pill cannot go stale relative to them. Deprecated API / experiment signals
  * read worker-maintained Redis caches when available (`null` = unknown).
  */
-export const getMigrationActions = async ({
+export type MigrationActions = {
+  sdkActionNeeded: boolean | null;
+  experimentsActionNeeded: boolean | null;
+  apisActionNeeded: boolean | null;
+  evalsActionNeeded: boolean;
+  exportsActionNeeded: boolean;
+};
+
+export const getMigrationActionsByProject = async ({
   prisma,
-  projectId,
+  projectIds,
 }: {
   prisma: PrismaClient;
-  projectId: string;
-}) => {
-  // Forced-v3 projects are partner-managed: the client suppresses every
-  // migration signal, so skip all I/O on this always-mounted hot path.
-  if (isForceV3ExperienceProject(projectId)) {
-    return {
-      forceV3Experience: true,
-      sdkActionNeeded: null,
-      experimentsActionNeeded: null,
-      apisActionNeeded: null,
-      evalsActionNeeded: false,
-      exportsActionNeeded: false,
-    };
+  projectIds: string[];
+}): Promise<Map<string, MigrationActions>> => {
+  if (projectIds.length === 0) {
+    return new Map();
   }
 
   const nowMs = Date.now();
-  const projectIds = [projectId];
 
   const [
     evalSummaries,
@@ -283,45 +285,80 @@ export const getMigrationActions = async ({
     apiBlobs,
   ] = await Promise.all([
     getTraceLevelEvalSummaries({ prisma, projectIds }),
-    getLegacyIntegrationSummaries({ prisma, projectIds }),
+    getLegacyIntegrationSummaries({
+      prisma,
+      projectIds,
+    }),
     getSdkUsageSeriesByProject({ projectIds, nowMs }),
     readExperimentPostUsageCache(projectIds),
     readLegacyApiUsageCache(projectIds),
   ]);
 
-  const sdkUsageSeries = seriesByProject.get(projectId) ?? [];
-  const postBlob = postBlobs[0] ?? null;
-  const apiBlob = apiBlobs[0] ?? null;
+  const evalByProjectId = new Map(
+    evalSummaries.map((summary) => [summary.projectId, summary]),
+  );
+  const integrationByProjectId = new Map(
+    integrationSummaries.map((summary) => [summary.projectId, summary]),
+  );
+  const postBlobByProjectId = new Map(
+    projectIds.map((projectId, index) => [projectId, postBlobs[index] ?? null]),
+  );
+  const apiBlobByProjectId = new Map(
+    projectIds.map((projectId, index) => [projectId, apiBlobs[index] ?? null]),
+  );
 
-  const experimentsActionNeeded = (() => {
-    if (postBlob === null) {
-      return null;
-    }
-    if (postBlob.used === false) {
-      return false;
-    }
-    return ["required", "sdk_usage_inconclusive"].includes(
-      deriveExperimentInstrumentationMigration({
-        sdkUsageSeries,
-        postUsage: true,
-      }).status,
-    );
-  })();
+  return new Map<string, MigrationActions>(
+    projectIds.map((projectId): [string, MigrationActions] => {
+      const sdkUsageSeries = seriesByProject.get(projectId) ?? [];
+      const postBlob = postBlobByProjectId.get(projectId) ?? null;
+      const apiBlob = apiBlobByProjectId.get(projectId) ?? null;
+      let experimentsActionNeeded: boolean | null = null;
+      if (postBlob !== null) {
+        experimentsActionNeeded =
+          postBlob.used === false
+            ? false
+            : ["required", "sdk_usage_inconclusive"].includes(
+                deriveExperimentInstrumentationMigration({
+                  sdkUsageSeries,
+                  postUsage: true,
+                }).status,
+              );
+      }
 
-  return {
-    forceV3Experience: isForceV3ExperienceProject(projectId),
-    sdkActionNeeded: sdkUsageSeries.some(
-      (series) => series.actionLevel === "required",
-    ),
-    experimentsActionNeeded,
-    apisActionNeeded:
-      apiBlob === null
-        ? null
-        : trimLegacyApiUsageRows(apiBlob.rows, nowMs).some(
-            isActionableLegacyApiUsage,
+      return [
+        projectId,
+        {
+          sdkActionNeeded: sdkUsageSeries.some(
+            (series) => series.actionLevel === "required",
           ),
-    evalsActionNeeded: (evalSummaries[0]?.traceLevelEvalCount ?? 0) > 0,
-    exportsActionNeeded:
-      (integrationSummaries[0]?.legacyIntegrationCount ?? 0) > 0,
-  };
+          experimentsActionNeeded,
+          apisActionNeeded:
+            apiBlob === null
+              ? null
+              : trimLegacyApiUsageRows(apiBlob.rows, nowMs).some(
+                  isActionableLegacyApiUsage,
+                ),
+          evalsActionNeeded:
+            (evalByProjectId.get(projectId)?.traceLevelEvalCount ?? 0) > 0,
+          exportsActionNeeded:
+            (integrationByProjectId.get(projectId)?.legacyIntegrationCount ??
+              0) > 0,
+        } satisfies MigrationActions,
+      ];
+    }),
+  );
+};
+
+export const getMigrationActions = async ({
+  prisma,
+  projectId,
+}: {
+  prisma: PrismaClient;
+  projectId: string;
+}): Promise<MigrationActions> => {
+  const actionsByProject = await getMigrationActionsByProject({
+    prisma,
+    projectIds: [projectId],
+  });
+  return actionsByProject.get(projectId)!;
 };

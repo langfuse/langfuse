@@ -134,3 +134,68 @@ export function hasModifier(event: KeyboardEvent): boolean {
     return false;
   return event.metaKey || (event.ctrlKey && !event.altKey);
 }
+
+/**
+ * True for a bare letter or digit shortcut. Shift, Alt, and platform modifiers
+ * stay with the browser. AltGr still counts as bare: on international layouts
+ * it is how those keys are produced. Caps Lock still matches: the letter is
+ * compared without case, and Shift is what keeps Shift+A with the browser.
+ */
+export function isPlainKey(event: KeyboardEvent, key: string): boolean {
+  if (
+    event.key?.toLowerCase() !== key.toLowerCase() ||
+    event.repeat ||
+    event.isComposing
+  )
+    return false;
+  if (hasModifier(event) || event.shiftKey) return false;
+  if (
+    event.altKey &&
+    !(event.getModifierState && event.getModifierState("AltGraph"))
+  )
+    return false;
+  return true;
+}
+
+function isTextEntry(target: HTMLElement): boolean {
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    target.isContentEditable
+  ) {
+    return true;
+  }
+  // Some DOM implementations leave `isContentEditable` unset. The attribute
+  // still marks the query bar and other editors.
+  const editable = target.getAttribute("contenteditable")?.toLowerCase();
+  return (
+    editable === "" || editable === "true" || editable === "plaintext-only"
+  );
+}
+
+/**
+ * True when a bare annotation shortcut would steal a key the user is typing
+ * or using to move through an open list.
+ *
+ * A closed score picker is a button with role=combobox, so `1`-`9` still
+ * pick its option. A combobox that is itself a text field (a filter input
+ * or the query bar) keeps the key. An open list moves focus to the listbox,
+ * an option, or the search box, and those keep the key too.
+ */
+export function blocksAnnotationShortcut(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.getAttribute("role") === "combobox" && !isTextEntry(target)) {
+    return false;
+  }
+  return isTypingTarget(target);
+}
+
+/** A form that is mounted and not inside a closed, hidden, or inert surface. */
+export function isAvailableAnnotationForm(node: Element | null): boolean {
+  return (
+    node instanceof HTMLElement &&
+    node.isConnected &&
+    !node.closest('[hidden], [inert], [data-state="closed"]')
+  );
+}

@@ -11,6 +11,7 @@ import {
   parseInAppAgentInterruptEvent,
 } from "@langfuse/shared/in-app-agent";
 import { createInAppAgentMessageId } from "../ids";
+import { withToolErrorFromMetadata } from "./backgroundAgentClient";
 import { BackgroundExecutionConnectionError } from "./backgroundExecutionErrors";
 import {
   createInAppAgentDisplayState,
@@ -28,7 +29,7 @@ export type ApprovalDecision = {
   runId: string;
   toolCallId: string;
   approved: boolean;
-  approvalScope?: "once" | "conversation";
+  approvalScope?: "once" | "conversation" | "auto";
   toolInputs?: InAppAgentToolInputs;
 };
 
@@ -82,8 +83,8 @@ export type BackgroundExecutionSession = {
 type BackgroundExecutionAgent = {
   threadId: string;
   messages: readonly unknown[];
-  addMessage(message: AgUiMessage): void;
-  setMessages(messages: AgUiMessage[]): void;
+  addMessage(message: { id: string; role: "user"; content: string }): void;
+  setPersistedMessages(messages: AgUiMessage[]): void;
   subscribe(subscriber: AgentSubscriber): { unsubscribe(): void };
   runAgent(input: { context: AgUiContext }): Promise<unknown>;
   connectAgent(): Promise<unknown>;
@@ -108,6 +109,12 @@ type BackgroundExecutionHydration = Omit<
 type BackgroundExecutionAgentSubscriber = Pick<
   AgentSubscriber,
   | "onRunStartedEvent"
+  | "onRunFinishedEvent"
+  | "onTextMessageStartEvent"
+  | "onTextMessageEndEvent"
+  | "onReasoningMessageStartEvent"
+  | "onReasoningMessageEndEvent"
+  | "onToolCallStartEvent"
   | "onEvent"
   | "onMessagesChanged"
   | "onStateChanged"
@@ -133,6 +140,7 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
   private view: BackgroundExecutionView;
   private attachGeneration = 0;
   private isReplacingMessages = false;
+  private notifyScheduled = false;
 
   constructor(config: {
     agent: BackgroundExecutionAgent;
@@ -380,7 +388,9 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
 
   private observeMessages(messages: readonly unknown[]): void {
     const parsedMessages = messages.flatMap((message) => {
-      const parsed = AgUiMessageSchema.safeParse(message);
+      const parsed = AgUiMessageSchema.safeParse(
+        withToolErrorFromMetadata(message),
+      );
       return parsed.success ? [parsed.data] : [];
     });
     let displayState = recordInAppAgentMessagesForDisplay(
@@ -498,7 +508,7 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
 
     this.isReplacingMessages = true;
     try {
-      this.agent.setMessages(hydrated.messages);
+      this.agent.setPersistedMessages(hydrated.messages);
     } finally {
       this.isReplacingMessages = false;
     }
@@ -551,8 +561,17 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
 
   private setView(view: BackgroundExecutionView): void {
     this.view = view;
-    this.listeners.forEach((listener) => {
-      listener();
+    // Snapshot reads stay current. Listeners see the last write of the turn so
+    // a burst of AG-UI events cannot nested-update React past its limit.
+    if (this.notifyScheduled) {
+      return;
+    }
+    this.notifyScheduled = true;
+    queueMicrotask(() => {
+      this.notifyScheduled = false;
+      this.listeners.forEach((listener) => {
+        listener();
+      });
     });
   }
 }

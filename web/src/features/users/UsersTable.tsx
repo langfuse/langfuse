@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
@@ -23,26 +22,29 @@ import { getUsersFilterConfig } from "@/src/features/filters/config/users-config
 import {
   USERS_FIELD_REGISTRY,
   LEGACY_USERS_FIELD_REGISTRY,
+} from "@/src/features/filters/config/usersSearchRegistry";
+import {
   useSidebarFilterPresentation,
   useSidebarFilterStateCore,
   type FacetOptions,
   type UseSidebarFilterStateOptions,
-  buildSidebarFilterSessionContextId,
-  sortOptionValues,
-} from "@/src/features/filters";
+} from "@/src/features/filters/hooks/useSidebarFilterState";
 
-import { useDetailPageLists } from "@/src/features/navigate-detail-pages";
-import { useEventsFilterOptions } from "@/src/features/events";
-import { TableSearchBar, toObservedOptions } from "@/src/features/search-bar";
+import { buildSidebarFilterSessionContextId } from "@/src/features/filters/lib/persistedSidebarFilterQuery";
+import { sortOptionValues } from "@/src/features/filters/lib/option-sort";
+
+import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
+import { useEventsFilterOptions } from "@/src/features/events/hooks/useEventsFilterOptions";
+import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
+import { toObservedOptions } from "@/src/features/search-bar/lib/observed-options";
 
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
-import {
-  useColumnOrder,
-  useColumnVisibility,
-} from "@/src/features/column-visibility";
+import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
+import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { api } from "@/src/utils/api";
-import { compactNumberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { type RouterOutput } from "@/src/utils/types";
 import {
   DEFAULT_SIDEBAR_IMPLICIT_ENVIRONMENT_CONFIG,
@@ -68,10 +70,11 @@ type RowData = {
 
 export function UsersTable({
   isV4,
-  showControlsInPageHeader = false,
+  showControlsInPageHeader,
 }: {
   isV4: boolean;
-  showControlsInPageHeader?: boolean;
+  /** false while the page hides the table, so its controls don't show in the page header before it */
+  showControlsInPageHeader: boolean;
 }) {
   const router = useRouter();
   const projectId = router.query.projectId as string;
@@ -235,6 +238,8 @@ export function UsersTable({
     filterOptions: v4FacetOptions,
     isFilterOptionsPending: isV4FacetOptionsPending,
     erroredColumns,
+    retryingColumns,
+    retryColumn,
     loadingColumns,
     requestColumns,
   } = useEventsFilterOptions({
@@ -243,6 +248,7 @@ export function UsersTable({
     refiningFilter: filterCore.filterState,
     lazy: true,
     enabled: isV4,
+    silence422: true,
   });
 
   const isSidebarFilterLoading = isV4
@@ -257,6 +263,9 @@ export function UsersTable({
     {
       loading: isSidebarFilterLoading,
       loadingColumns,
+      erroredColumns,
+      retryingColumns,
+      onRetryColumn: retryColumn,
       isV4,
     },
   );
@@ -379,8 +388,15 @@ export function UsersTable({
         users.data.users.map((u) => ({ id: encodeURIComponent(u.userId) })),
       );
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [users.isSuccess, users.data]);
+  }, [setDetailPageList, users.data, users.isSuccess]);
+
+  const userDetailPath = (userId: string) =>
+    `/project/${projectId}/users/${encodeURIComponent(userId)}`;
+
+  const handleRowClick = (row: RowData) => {
+    if (!row.userId) return;
+    router.push(userDetailPath(row.userId));
+  };
 
   const columns: LangfuseColumnDef<RowData>[] = [
     createLinkTableColumn<RowData>({
@@ -399,7 +415,7 @@ export function UsersTable({
         return {
           type: "link",
           props: {
-            path: `/project/${projectId}/users/${encodeURIComponent(value)}`,
+            path: userDetailPath(value),
             value,
           },
         };
@@ -417,7 +433,7 @@ export function UsersTable({
       headerTooltip: {
         description: "The earliest trace recorded for this user.",
       },
-      size: 150,
+      size: 160,
       mapValue: (value) =>
         userMetrics.isSuccess ? (value ?? undefined) : { type: "loading" },
     }),
@@ -427,7 +443,7 @@ export function UsersTable({
       headerTooltip: {
         description: "The latest trace recorded for this user.",
       },
-      size: 150,
+      size: 160,
       mapValue: (value) =>
         userMetrics.isSuccess ? (value ?? undefined) : { type: "loading" },
     }),
@@ -527,6 +543,43 @@ export function UsersTable({
     setColumnVisibility(next);
   };
 
+  const usersTableData = (() => {
+    if (users.isLoading || isViewLoading) {
+      return { isLoading: true, isError: false } as const;
+    }
+    if (users.isError) {
+      return {
+        isLoading: false,
+        isError: true,
+        error: users.error.message,
+      } as const;
+    }
+    return {
+      isLoading: false,
+      isError: false,
+      data: userRowData.rows?.map((t) => ({
+        userId: t.id,
+        environment: t.environment ?? undefined,
+        totalTraces: formatNumber(Number(t.traceCount), {
+          notation: "compact",
+        }),
+        firstEvent: t.firstTrace?.toLocaleString() ?? "No event yet",
+        lastEvent: t.lastTrace?.toLocaleString() ?? "No event yet",
+        totalEvents: formatNumber(
+          isV4
+            ? Number(t.totalObservations ?? 0)
+            : Number(t.totalTraces ?? 0) + Number(t.totalObservations ?? 0),
+          { notation: "compact" },
+        ),
+        totalTokens: formatNumber(t.totalTokens ?? 0, { notation: "compact" }),
+        totalCost: formatUsd(t.sumCalculatedTotalCost ?? 0, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }),
+      })),
+    } as const;
+  })();
+
   return (
     <DataTableControlsProvider tableName={usersFilterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
@@ -539,17 +592,23 @@ export function UsersTable({
         <StickySearchableTableFilterLayout
           search={
             <TableSearchBar
-              size={showControlsInPageHeader ? "large" : "default"}
+              spacing="page"
+              size="large"
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
               isV4={isV4}
               filterState={queryFilter.searchBarFilterState}
+              managedEnvironmentPolicy={
+                queryFilter.managedEnvironmentPolicyConfig
+              }
               setFilterState={setFiltersWrapper}
               search={{ query: searchQuery, setQuery: handleSearchChange }}
               projectId={projectId}
               tableName={usersFilterConfig.tableName}
               observed={observedOptions}
               erroredColumns={erroredColumns}
+              retryingColumns={retryingColumns}
               onRequestColumns={requestColumns}
+              onRetryColumn={retryColumn}
               registry={
                 isV4 ? USERS_FIELD_REGISTRY : LEGACY_USERS_FIELD_REGISTRY
               }
@@ -557,13 +616,12 @@ export function UsersTable({
           }
           toolbar={
             <DataTableToolbar
+              className="px-3"
               tableName={usersFilterConfig.tableName}
               isV4={isV4}
               rowClassName="my-1"
               filterState={queryFilter.explicitFilterState}
               columns={columns}
-              timeRange={showControlsInPageHeader ? undefined : timeRange}
-              setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
               currentSearchQuery={searchQuery ?? ""}
               columnVisibility={columnVisibility}
               setColumnVisibility={handleColumnVisibilityChange}
@@ -585,47 +643,7 @@ export function UsersTable({
             <DataTable
               tableName="users"
               columns={columns}
-              data={
-                users.isLoading || isViewLoading
-                  ? { isLoading: true, isError: false }
-                  : users.isError
-                    ? {
-                        isLoading: false,
-                        isError: true,
-                        error: users.error.message,
-                      }
-                    : {
-                        isLoading: false,
-                        isError: false,
-                        data: userRowData.rows?.map((t) => {
-                          return {
-                            userId: t.id,
-                            environment: t.environment ?? undefined,
-                            totalTraces: compactNumberFormatter(
-                              Number(t.traceCount),
-                            ),
-                            firstEvent:
-                              t.firstTrace?.toLocaleString() ?? "No event yet",
-                            lastEvent:
-                              t.lastTrace?.toLocaleString() ?? "No event yet",
-                            totalEvents: compactNumberFormatter(
-                              isV4
-                                ? Number(t.totalObservations ?? 0)
-                                : Number(t.totalTraces ?? 0) +
-                                    Number(t.totalObservations ?? 0),
-                            ),
-                            totalTokens: compactNumberFormatter(
-                              t.totalTokens ?? 0,
-                            ),
-                            totalCost: usdFormatter(
-                              t.sumCalculatedTotalCost ?? 0,
-                              2,
-                              2,
-                            ),
-                          };
-                        }),
-                      }
-              }
+              data={usersTableData}
               pagination={{
                 totalCount,
                 onChange: setPaginationState,
@@ -636,6 +654,7 @@ export function UsersTable({
               columnOrder={columnOrder}
               onColumnOrderChange={handleColumnOrderChange}
               cellPadding="comfortable"
+              onRowClick={handleRowClick}
             />
           </div>
         </StickySearchableTableFilterLayout>

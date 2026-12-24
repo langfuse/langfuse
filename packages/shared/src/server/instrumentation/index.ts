@@ -4,7 +4,7 @@ import {
   PutMetricDataCommand,
 } from "@aws-sdk/client-cloudwatch";
 import * as opentelemetry from "@opentelemetry/api";
-import * as dd from "dd-trace";
+import type * as DdTrace from "dd-trace";
 import { env } from "../../env";
 import { logger } from "../logger";
 import { getProjectSize } from "../projectSize";
@@ -132,6 +132,14 @@ export function instrumentSync<T>(
 }
 
 export const getCurrentSpan = () => opentelemetry.trace.getActiveSpan();
+
+/** withoutBaggage runs fn with the active context's baggage removed. */
+export function withoutBaggage<T>(fn: () => T): T {
+  return opentelemetry.context.with(
+    opentelemetry.propagation.deleteBaggage(opentelemetry.context.active()),
+    fn,
+  );
+}
 
 export const getActiveTraceId = () => {
   const span = opentelemetry.trace.getActiveSpan();
@@ -338,6 +346,18 @@ function buildCloudWatchKey(
   return suffix ? `${stat}.${suffix}` : stat;
 }
 
+// Loading dd-trace takes ~0.5s. Web and worker load it at startup anyway, but
+// every other importer of this barrel (e.g. each isolated test process) would
+// pay for it, so require it on first use. Keep the module, not `dogstatsd`:
+// `init()` replaces the noop client.
+let ddTrace: typeof DdTrace | undefined;
+const dogstatsd = () => {
+  if (!ddTrace) {
+    ddTrace = require("dd-trace") as typeof DdTrace;
+  }
+  return ddTrace.dogstatsd;
+};
+
 export const recordGauge = (
   stat: string,
   value?: number | undefined,
@@ -350,7 +370,7 @@ export const recordGauge = (
   if (env.ENABLE_AWS_CLOUDWATCH_METRIC_PUBLISHING === "true") {
     sendCloudWatchMetric(buildCloudWatchKey(stat, tags), value ?? 0, true);
   }
-  dd.dogstatsd.gauge(stat, value, tags);
+  dogstatsd().gauge(stat, value, tags);
 };
 
 export const recordIncrement = (
@@ -361,7 +381,7 @@ export const recordIncrement = (
   if (env.ENABLE_AWS_CLOUDWATCH_METRIC_PUBLISHING === "true") {
     sendCloudWatchMetric(buildCloudWatchKey(stat, tags), value ?? 1, false);
   }
-  dd.dogstatsd.increment(stat, value, tags);
+  dogstatsd().increment(stat, value, tags);
 };
 
 export const recordHistogram = (
@@ -369,7 +389,7 @@ export const recordHistogram = (
   value?: number | undefined,
   tags?: { [tag: string]: string | number } | undefined,
 ) => {
-  dd.dogstatsd.histogram(stat, value, tags);
+  dogstatsd().histogram(stat, value, tags);
 };
 
 export const recordDistribution = (
@@ -377,7 +397,7 @@ export const recordDistribution = (
   value?: number | undefined,
   tags?: { [tag: string]: string | number } | undefined,
 ) => {
-  dd.dogstatsd.distribution(stat, value, tags);
+  dogstatsd().distribution(stat, value, tags);
 };
 
 /**

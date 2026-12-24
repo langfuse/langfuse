@@ -20,7 +20,7 @@ import {
 } from "@langfuse/shared";
 import { Button } from "@/src/components/ui/button";
 import { Card, CardContent } from "@/src/components/ui/card";
-import { CodeMirrorEditor } from "@/src/components/editor";
+import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
 import type { MessagesContext } from "./types";
 import { useSortable } from "@dnd-kit/sortable";
 import { cn } from "@/src/utils/tailwind";
@@ -34,10 +34,8 @@ import {
   SelectValue,
 } from "@/src/components/ui/select";
 import { useOptionalPlaygroundContext } from "@/src/features/playground/page/context/PlaygroundProvider";
-import {
-  useOptionalMessageSearchActions,
-  useOptionalMessageSearchPageId,
-} from "./MessageSearch";
+import { useOptionalMessageSearchActions } from "@/src/components/ChatMessages/messageSearch/MessageSearchProvider";
+import { useOptionalMessageSearchPageId } from "@/src/components/ChatMessages/messageSearch/MessageSearchPageProvider";
 
 export type MessageRowRefs = {
   rowRef: RefObject<HTMLDivElement | null>;
@@ -141,7 +139,7 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
     if (!("role" in message)) return;
 
     // if user has set custom roles, available roles will be non-empty and we toggle through custom and default roles (assistant, user)
-    if (!!availableRoles && Boolean(availableRoles.length)) {
+    if (!!availableRoles && Boolean(availableRoles.length > 0)) {
       let randomRole = availableRoles[roleIndex % availableRoles.length];
       if (randomRole === message.role) {
         randomRole = availableRoles[(roleIndex + 1) % availableRoles.length];

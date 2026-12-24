@@ -1,7 +1,7 @@
 import { useRouter } from "next/router";
 import { useRef, useState, type ReactNode } from "react";
 import { type CommentObjectType } from "@langfuse/shared";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
 import {
   useTraceReviewPanelOptional,
@@ -11,10 +11,8 @@ import {
   createCommentOverlayStore,
   type CommentTarget,
 } from "./state/commentOverlayStore";
-import {
-  CommentOverlayHost,
-  CommentOverlayState,
-} from "./components/CommentOverlayHost";
+import { CommentOverlayHost } from "./components/CommentOverlayHost";
+import { CommentOverlayState } from "./components/CommentOverlayState";
 
 export type CommentDrawerControllerProps = {
   projectId: string;
@@ -23,6 +21,11 @@ export type CommentDrawerControllerProps = {
   mode?: "read-write" | "read-only";
   count?: number;
   onCommentChange?: () => void | Promise<void>;
+  /**
+   * Node selected when the drawer opens. Keeps an explicit trace or session
+   * target while that node stays selected.
+   */
+  pinnedNodeId?: string | null;
   children: (control: {
     disabled: boolean;
     openDrawer: (state: CommentTarget) => void;
@@ -56,6 +59,7 @@ export function CommentDrawerController({
   mode = "read-write",
   count,
   onCommentChange,
+  pinnedNodeId,
 }: CommentDrawerControllerProps) {
   const router = useRouter();
   const onOpen = useReviewPanelOpen();
@@ -90,6 +94,7 @@ export function CommentDrawerController({
             actions.openComments({
               target,
               onCommentChange,
+              ...(pinnedNodeId !== undefined ? { pinnedNodeId } : {}),
               confirmDiscard: () =>
                 window.confirm("Discard your unsent comment?"),
             });

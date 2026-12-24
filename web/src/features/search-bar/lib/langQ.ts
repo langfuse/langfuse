@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 // Search-bar query language: tolerant hand-rolled lexer + recursive-descent
 // parser and the canonical serializer.
 //
@@ -7,6 +6,11 @@
 //   orExpr    := andExpr (OR andExpr)*
 //   andExpr   := unary ((AND)? unary)*            -- implicit AND on adjacency
 //   unary     := NOT unary | '-'term | '(' expr ')' | term
+//
+// AND / OR / NOT match in any case. An `and` that is not the exact word
+// `AND` stays in a phrase between plain words (`terms and conditions`,
+// `Terms And Conditions`); it is an operator inside `key:(...)` and next to
+// a field filter. Canonical text still writes the operators in uppercase.
 //   term      := (target '.')? key ':' valueExpr | freeText
 //   target    := quotedName | hostKeyword        -- registry capability only
 //   valueExpr := ('>'|'<'|'>='|'<=') scalar | '=' scalar | globValue | '(' value (OR value)* ')'
@@ -27,6 +31,10 @@ import {
   operatorIssue,
   type FieldRegistry,
 } from "./fields";
+import {
+  isNumericMetadataLiteral,
+  metadataNumberLiteral,
+} from "./number-literal";
 import { NEEDS_QUOTES, quote, unquote } from "./quoting";
 
 // Re-exported for back-compat: quoting primitives now live in the shared
@@ -36,6 +44,7 @@ export type Diagnostic = {
   to: number;
   severity: "error" | "warning";
   message: string;
+  code?: "unknown-field";
 };
 
 export type ParseResult = {
@@ -53,6 +62,7 @@ export type LexToken =
   | { type: "term"; raw: string; span: Span };
 
 type Token = LexToken;
+export const MAX_QUERY_TOKENS = 1024;
 
 /**
  * The raw token stream for `input` (diagnostics discarded). The composer's
@@ -208,11 +218,62 @@ export function indexOfOutsideQuotes(s: string, ch: string): number {
 
 // ---- term classification ----
 
-function isKeyword(raw: string): "and" | "or" | "not" | null {
-  if (raw === "AND") return "and";
-  if (raw === "OR") return "or";
-  if (raw === "NOT") return "not";
-  return null;
+function booleanKeyword(raw: string): "and" | "or" | "not" | null {
+  switch (raw.toLowerCase()) {
+    case "and":
+      return "and";
+    case "or":
+      return "or";
+    case "not":
+      return "not";
+    default:
+      return null;
+  }
+}
+
+function isStructuredFilterTerm(raw: string): boolean {
+  const body = raw.startsWith("-") ? raw.slice(1) : raw;
+  return indexOfOutsideQuotes(body, ":") !== -1;
+}
+
+/**
+ * True when this neighbor means a non-uppercase `and` is joining filters
+ * rather than sitting inside a phrase. A parenthesis, a `field:value` term,
+ * or another operator (`or` / `not` / exact `AND`) counts; a plain word does
+ * not.
+ */
+function andJoinsFilters(token: LexToken | null): boolean {
+  if (token === null) return false;
+  if (token.type !== "term") return true;
+  if (isStructuredFilterTerm(token.raw)) return true;
+  const word = booleanKeyword(token.raw);
+  if (word === "or" || word === "not") return true;
+  return word === "and" && token.raw === "AND";
+}
+
+/**
+ * `and` / `or` / `not` in any case, except an `and` that is not the exact
+ * word `AND` and sits between plain words. That word is part of the phrase
+ * (`terms and conditions`, `Terms And Conditions`) and must not be dropped.
+ * Exact `AND` stays an operator. Inside `key:(...)` the caller uses
+ * {@link groupedValueSeparator} instead, where `and` is always a separator.
+ */
+export function isBooleanOperatorToken(
+  raw: string,
+  neighbors: { prev: LexToken | null; next: LexToken | null },
+): "and" | "or" | "not" | null {
+  const word = booleanKeyword(raw);
+  if (word === null) return null;
+  if (word !== "and" || raw === "AND") return word;
+  if (!andJoinsFilters(neighbors.prev) && !andJoinsFilters(neighbors.next)) {
+    return null;
+  }
+  return word;
+}
+
+export function groupedValueSeparator(raw: string): "or" | "and" | null {
+  const word = booleanKeyword(raw);
+  return word === "or" || word === "and" ? word : null;
 }
 
 // Operator prefixes between ':' and the value. Longest first so '>=' wins
@@ -241,24 +302,22 @@ export function parseGlob(
   if (leading) core = core.slice(1);
   if (trailing) core = core.slice(0, -1);
   if (core.length === 0) return null; // lone `*` / `**` → treat as literal
-  const op: CompareOp = leading && trailing ? "~" : trailing ? "^" : "$";
+  let op: CompareOp;
+  if (leading && trailing) {
+    op = "~";
+  } else if (trailing) {
+    op = "^";
+  } else {
+    op = "$";
+  }
   return { op, core };
 }
 
-// Operator-looking tokens we don't support yet. Rather than silently treat
-// them as free text (lowercase `not`/`or`/`and`) or as a cryptic "unknown
-// field" (`!foo:bar`), surface an explicit "not supported yet" error. Quoting
-// (`"or"`) escapes the word back into free text.
+// A leading "!" would otherwise look like negation. Say so, instead of
+// parsing it as an unknown field. Quote a word (`"or"`) to search for it.
 function reservedTokenIssue(raw: string): string | null {
   if (raw.startsWith("!")) {
     return '"!" is not supported yet — use -field:value to exclude (e.g. -env:dev)';
-  }
-  const lower = raw.toLowerCase();
-  if (lower === "not") {
-    return '"not" is not supported yet — use -field:value to exclude (e.g. -env:dev)';
-  }
-  if (lower === "or" || lower === "and") {
-    return `"${raw}" between filters is not supported yet — combine one field's values with field:(A OR B), or quote "${raw}" to search text`;
   }
   return null;
 }
@@ -339,6 +398,7 @@ function parseUnscopedTermNode(
       to: span.from + Math.max(colon, 1),
       severity: "error",
       message: `Unknown field "${keyRaw}"`,
+      code: "unknown-field",
     });
   }
   // A dot-path key segment with grammar chars (`scores."Rouge Score"`,
@@ -348,6 +408,11 @@ function parseUnscopedTermNode(
   // out as "Unknown field" above.
 
   const key = ref === null ? keyRaw : canonicalKey(ref);
+  // Quotes on a metadata equality value pick text over number matching, on
+  // views that compare metadata numbers, and only for a value that would
+  // otherwise read as a number (`:="2"`); everywhere else they only delimit.
+  const quotesMatter = (quoted: boolean, value: string | undefined) =>
+    quoted && value !== undefined && isNumericMetadataLiteral(ref, value);
 
   // Op×field validity comes from the shared table so parser, validator, and
   // adapter agree (fields.operatorIssue).
@@ -396,6 +461,26 @@ function parseUnscopedTermNode(
         message: `Missing grouped value after "${keyRaw}:("`,
       });
     }
+    // A single grouped metadata value (`metadata.k:(2)`) is the same strict
+    // equality as `metadata.k:=2`, so it parses and serializes as one.
+    if (
+      ref?.type === "metadata" &&
+      group.values.length === 1 &&
+      group.valueOp === "or"
+    ) {
+      pushOpIssue("exact");
+      return {
+        kind: "filter",
+        key,
+        rawKey: keyRaw,
+        op: "exact",
+        values: group.values,
+        ...(quotesMatter(group.quoted, group.values[0])
+          ? { quoted: true }
+          : {}),
+        span,
+      };
+    }
     pushOpIssue("=", group.valueOp);
     return {
       kind: "filter",
@@ -431,6 +516,7 @@ function parseUnscopedTermNode(
         rawKey: keyRaw,
         op,
         values: value.length > 0 || quoted ? [value] : [],
+        ...(op === "exact" && quotesMatter(quoted, value) ? { quoted } : {}),
         span,
       };
     }
@@ -468,6 +554,7 @@ function parseUnscopedTermNode(
   }
 
   const values: string[] = [];
+  let anyQuoted = false;
   for (const seg of segments) {
     const { value, quoted } = unquote(seg.text);
     // A quoted empty string ("") is an intentional empty value (e.g. a filter
@@ -481,17 +568,38 @@ function parseUnscopedTermNode(
       });
       continue;
     }
+    if (quoted) anyQuoted = true;
     values.push(value);
   }
-  pushOpIssue("=");
-  return { kind: "filter", key, rawKey: keyRaw, op: "=", values, span };
+  // Metadata has no contains default: a single bare value is the same strict
+  // equality as `:=`, so it parses (and serializes) as `metadata.k:=v`.
+  const metadataEquality =
+    ref?.type === "metadata" && segments.length === 1 && values.length === 1;
+  const op: CompareOp = metadataEquality ? "exact" : "=";
+  pushOpIssue(op);
+  return {
+    kind: "filter",
+    key,
+    rawKey: keyRaw,
+    op,
+    values,
+    ...(metadataEquality && quotesMatter(anyQuoted, values[0])
+      ? { quoted: true }
+      : {}),
+    span,
+  };
 }
 
+/**
+ * The values of a `key:(a OR b)` group, how they combine, and whether any was
+ * quoted. Malformed groups (nested parens, commas, a dangling or missing
+ * separator) push a diagnostic and keep the values they could read.
+ */
 function parseGroupedValues(
   raw: string,
   offset: number,
   diagnostics: Diagnostic[],
-): { values: string[]; valueOp: "or" | "and" } {
+): { values: string[]; valueOp: "or" | "and"; quoted: boolean } {
   const innerEnd = raw.endsWith(")") ? raw.length - 1 : raw.length;
   const inner = raw.slice(1, innerEnd);
   const localDiagnostics: Diagnostic[] = [];
@@ -505,6 +613,7 @@ function parseGroupedValues(
   }
 
   const values: string[] = [];
+  let anyQuoted = false;
   let valueOp: "or" | "and" = "or";
   let sawSeparator: "or" | "and" | null = null;
   let expectValue = true;
@@ -525,8 +634,8 @@ function parseGroupedValues(
       continue;
     }
 
-    if (token.raw === "OR" || token.raw === "AND") {
-      const sep = token.raw === "OR" ? "or" : "and";
+    const separator = groupedValueSeparator(token.raw);
+    if (separator !== null) {
       if (expectValue) {
         diagnostics.push({
           from: span.from,
@@ -535,7 +644,7 @@ function parseGroupedValues(
           message: `${token.raw} is missing a left-hand value`,
         });
       }
-      if (sawSeparator !== null && sawSeparator !== sep) {
+      if (sawSeparator !== null && sawSeparator !== separator) {
         diagnostics.push({
           from: span.from,
           to: span.to,
@@ -543,8 +652,8 @@ function parseGroupedValues(
           message: "Cannot mix AND and OR inside one value group",
         });
       }
-      sawSeparator = sep;
-      valueOp = sep;
+      sawSeparator = separator;
+      valueOp = separator;
       expectValue = true;
       lastSeparator = { span, raw: token.raw };
       continue;
@@ -555,8 +664,7 @@ function parseGroupedValues(
         from: span.from,
         to: span.to,
         severity: "error",
-        message:
-          "Expected uppercase OR (any of) or AND (all of) between grouped values",
+        message: "Expected OR (any of) or AND (all of) between grouped values",
       });
     }
 
@@ -573,7 +681,7 @@ function parseGroupedValues(
     } else {
       // A bare comma inside a group (`tags:(a,b)`) lexes as one token, so it
       // would otherwise become the literal value "a,b" with no diagnostic.
-      // Grouped values separate with uppercase OR/AND — flag it, but still push
+      // Grouped values separate with OR/AND — flag a comma, but still push
       // the value so parseTermNode doesn't stack a misleading "missing grouped
       // value" on top of the comma error.
       if (indexOfOutsideQuotes(token.raw, ",") !== -1) {
@@ -581,10 +689,10 @@ function parseGroupedValues(
           from: span.from,
           to: span.to,
           severity: "error",
-          message:
-            "Separate grouped values with uppercase OR or AND, not commas",
+          message: "Separate grouped values with OR or AND, not commas",
         });
       }
+      if (quoted) anyQuoted = true;
       values.push(value);
     }
     expectValue = false;
@@ -604,10 +712,12 @@ function parseGroupedValues(
     });
   }
 
-  return { values, valueOp };
+  return { values, valueOp, quoted: anyQuoted };
 }
 
 // ---- parser ----
+
+const MAX_NESTING_DEPTH = 128;
 
 export function parse(
   input: string,
@@ -615,18 +725,40 @@ export function parse(
 ): ParseResult {
   const diagnostics: Diagnostic[] = [];
   const tokens = lex(input, diagnostics);
+  if (tokens.length > MAX_QUERY_TOKENS)
+    return {
+      ast: null,
+      valid: false,
+      diagnostics: [
+        {
+          from: 0,
+          to: input.length,
+          severity: "error",
+          message: `Query has too many terms (max ${MAX_QUERY_TOKENS})`,
+        },
+      ],
+    };
   let pos = 0;
+  let nestingError: Diagnostic | undefined;
 
   const peek = (): Token | null => tokens[pos] ?? null;
   const next = (): Token | null => tokens[pos++] ?? null;
+  const keywordAt = (index: number): "and" | "or" | "not" | null => {
+    const token = tokens[index];
+    if (token?.type !== "term") return null;
+    return isBooleanOperatorToken(token.raw, {
+      prev: tokens[index - 1] ?? null,
+      next: tokens[index + 1] ?? null,
+    });
+  };
 
-  function parseOr(): ASTNode | null {
-    let left = parseAnd();
+  function parseOr(depth = 0): ASTNode | null {
+    let left = parseAnd(depth);
     while (true) {
       const t = peek();
-      if (t?.type === "term" && isKeyword(t.raw) === "or") {
+      if (keywordAt(pos) === "or" && t !== null) {
         next();
-        const right = parseAnd();
+        const right = parseAnd(depth);
         if (right === null) {
           diagnostics.push({
             from: t.span.from,
@@ -657,13 +789,13 @@ export function parse(
     }
   }
 
-  function parseAnd(): ASTNode | null {
+  function parseAnd(depth: number): ASTNode | null {
     const children: ASTNode[] = [];
     while (true) {
       const t = peek();
       if (t === null || t.type === "rparen") break;
       if (t.type === "term") {
-        const kw = isKeyword(t.raw);
+        const kw = keywordAt(pos);
         if (kw === "or") break;
         if (kw === "and") {
           next();
@@ -681,7 +813,7 @@ export function parse(
           const ends =
             upcoming === null ||
             upcoming.type === "rparen" ||
-            (upcoming.type === "term" && isKeyword(upcoming.raw) === "or");
+            keywordAt(pos) === "or";
           // Only the "missing left-hand" message fires for a bare `AND`; the
           // dangling-AND message is for an AND that HAD a left operand but no
           // right, so gate it on children so one typo gets one diagnostic.
@@ -696,7 +828,7 @@ export function parse(
           continue;
         }
       }
-      const node = parseUnary();
+      const node = parseUnary(depth);
       const suffix = peek();
       if (
         registry.targeting &&
@@ -743,9 +875,18 @@ export function parse(
     return { kind: "and", children };
   }
 
-  function parseUnary(): ASTNode | null {
+  function parseUnary(depth: number): ASTNode | null {
     const t = peek();
     if (t === null) return null;
+    if (depth > MAX_NESTING_DEPTH) {
+      nestingError = {
+        ...t.span,
+        severity: "error",
+        message: `Query nesting is too deep (max ${MAX_NESTING_DEPTH} levels)`,
+      };
+      pos = tokens.length;
+      return null;
+    }
 
     if (t.type === "rparen") {
       next();
@@ -760,7 +901,7 @@ export function parse(
 
     if (t.type === "lparen") {
       next();
-      const inner = parseOr();
+      const inner = parseOr(depth + 1);
       const close = peek();
       let closedTo: number | null = null;
       if (close?.type === "rparen") {
@@ -791,10 +932,9 @@ export function parse(
     }
 
     // term
-    const kw = isKeyword(t.raw);
-    if (kw === "not") {
+    if (keywordAt(pos) === "not") {
       next();
-      const child = parseUnary();
+      const child = parseUnary(depth + 1);
       if (child === null) {
         diagnostics.push({
           from: t.span.from,
@@ -869,6 +1009,9 @@ export function parse(
     }
   }
 
+  if (nestingError !== undefined)
+    return { ast: null, diagnostics: [nestingError], valid: false };
+
   // Tolerant recovery can flag the same span from more than one path (e.g. an
   // unclosed "(" caught by both the lexer and parseTermNode). Drop exact
   // duplicates so the composer doesn't render the same message twice.
@@ -931,10 +1074,10 @@ const LEADING_OPERATOR = /^[-=><]/;
 // glob anchor (`*v`/`v*`), so it must be quoted to stay literal.
 const STAR_ANCHOR = /^\*|\*$/;
 
-// Tokens reservedTokenIssue rejects as bare free text — they must round-trip
-// quoted or the bar lands invalid on the next derive. Mirror that set exactly:
-// AND/OR/NOT in any case lex as boolean operators, and a leading "!" is
-// reserved for future negation (and not covered by LEADING_OPERATOR).
+// A bare free-text term that would lex as an operator, or a value that would
+// lex as a group separator (`name:(a OR and)`), must round-trip quoted. A
+// leading "!" is reserved and is not covered by LEADING_OPERATOR. Lowercase
+// `and` inside a phrase is emitted unquoted by the AND serializer.
 const RESERVED_BARE_TOKEN = /^(?:and|or|not)$/i;
 
 export function serializeValue(value: string): string {
@@ -967,6 +1110,11 @@ function serializeFilter(node: FilterNode): string {
   return node.target ? `${serializeTarget(node.target)}${text}` : text;
 }
 
+/**
+ * A filter without its target prefix: a grouped list `key:(a OR b)`, a glob
+ * `key:*v*`, a single value after its operator prefix `key:>=v`, or a bare
+ * comma list `key:a,b`.
+ */
 function serializeBareFilter(node: FilterNode): string {
   // Prefer the user's typed key (alias/casing) — surgery fallbacks shouldn't
   // canonicalize untouched filters.
@@ -989,7 +1137,30 @@ function serializeBareFilter(node: FilterNode): string {
     })();
     return `${key}:${wrapped}`;
   }
-  return `${key}:${OP_SYMBOL[node.op] ?? ""}${node.values.map(serializeValue).join(",")}`;
+  const prefix = OP_SYMBOL[node.op] ?? "";
+  const [only, ...rest] = node.values;
+  if (prefix !== "" && only !== undefined && rest.length === 0) {
+    return `${key}:${prefix}${serializeOperand(only, node.quoted === true)}`;
+  }
+  return `${key}:${prefix}${node.values.map(serializeValue).join(",")}`;
+}
+
+/**
+ * A single value after an operator prefix (`:=`, `:>`, …), for any field.
+ * Quoted stays quoted (`metadata.k:="2"` matches text); an unquoted number
+ * literal stays bare, `-` included.
+ */
+export function serializeOperand(value: string, quoted: boolean): string {
+  return quoted ? quote(value) : serializeMetadataValue(value);
+}
+
+/**
+ * A metadata value after `key:` or an operator prefix. A number literal stays
+ * bare even with a leading `-`: the colon or prefix already ends the operator,
+ * and quoting `-1` would turn a numeric metadata equality into a text one.
+ */
+function serializeMetadataValue(value: string): string {
+  return metadataNumberLiteral(value) !== null ? value : serializeValue(value);
 }
 
 function sameFieldOrGroup(node: ASTNode): FilterNode[] | null {
@@ -1077,9 +1248,25 @@ export function serialize(
           // force-quote a field-name word inside it (see serializeText).
           if (c.kind === "text") {
             const children = ast.children;
+            const prev = children[i - 1];
+            const next = children[i + 1];
             const phraseInternal =
-              children[i - 1]?.kind === "text" ||
-              children[i + 1]?.kind === "text";
+              prev?.kind === "text" || next?.kind === "text";
+            // Keep a phrase's non-uppercase "and" bare, in the case the user
+            // typed, so `terms and conditions` round-trips as that phrase.
+            // A group, negation, or filter beside it must stay quoted, or the
+            // next parse reads it as the operator and drops it. Exact `AND`
+            // is an operator and never reaches this text node.
+            const besideText = (node: ASTNode | undefined) =>
+              node === undefined || node.kind === "text";
+            if (
+              c.value.toLowerCase() === "and" &&
+              c.value !== "AND" &&
+              besideText(prev) &&
+              besideText(next)
+            ) {
+              return c.value;
+            }
             return serializeText(c, phraseInternal, registry);
           }
           return serialize(c, registry);

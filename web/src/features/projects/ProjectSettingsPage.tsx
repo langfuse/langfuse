@@ -11,51 +11,50 @@ import { PagedSettingsContainer } from "@/src/components/PagedSettingsContainer"
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { ConnectedMembershipInvitesSettingsTable } from "@/src/features/rbac/components/MembershipInvitesSettingsTable/ConnectedMembershipInvitesSettingsTable";
 import { ConnectedMembersSettingsTable } from "@/src/features/rbac/components/MembersSettingsTable/ConnectedMembersSettingsTable";
-import {
-  useHasProjectAccess,
-  useHasOrganizationAccess,
-} from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
 import { PostHogLogo } from "@/src/components/PostHogLogo";
 import { MixpanelLogo } from "@/src/components/MixpanelLogo";
 import { Card } from "@/src/components/ui/card";
 import { TransferProjectDialogController } from "@/src/features/projects/components/TransferProjectDialogController";
-import { useHasEntitlement } from "@/src/features/entitlements";
+import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
 import { useRouter } from "next/router";
 import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { ActionButton } from "@/src/components/ActionButton";
+import { isCloudPlan } from "@langfuse/shared";
 import { Webhook } from "@langfuse/icons";
-import { BatchExportsSettingsPage } from "@/src/features/batch-exports";
-import { BatchActionsSettingsPage } from "@/src/features/batch-actions";
-import { AuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer";
-import { ModelsSettings } from "@/src/features/models";
+import { BatchExportsSettingsPage } from "@/src/features/batch-exports/components/BatchExportsSettingsPage";
+import { BatchActionsSettingsPage } from "@/src/features/batch-actions/components/BatchActionsSettingsPage";
+import { AuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer/AuditLogsSettingsPage";
+import { ModelsSettings } from "@/src/features/models/components/ModelsSettings";
 import ConfigureRetention from "@/src/features/projects/components/ConfigureRetention";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
-import { NoDataOrLoading } from "@/src/components/NoDataOrLoading";
-import { ProtectedLabelsSettings } from "@/src/features/prompts";
+import { default as ProtectedLabelsSettings } from "@/src/features/prompts/components/ProtectedLabelsSettings";
 import { SiSlack } from "@langfuse/icons/si";
-import { ScoreConfigSettings } from "@/src/features/score-configs";
+import { ScoreConfigSettings } from "@/src/features/score-configs/components/ScoreConfigSettings";
 import { env } from "@/src/env.mjs";
 import { PersonalNotificationSettings } from "@/src/features/notifications/components/PersonalNotificationSettings";
 import { ProjectNotificationChannels } from "@/src/features/notifications/components/ProjectNotificationChannels";
 import useSessionStorage from "@/src/components/useSessionStorage";
-import { useWebCallouts } from "@/src/features/web-callouts";
-import { DeveloperToolsSettings } from "@/src/features/developer-tools";
+import { useWebCallouts } from "@/src/features/web-callouts/useWebCallouts";
+import { DeveloperToolsSettings } from "@/src/features/developer-tools/components/DeveloperToolsSettings";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { api } from "@/src/utils/api";
-import {
-  StatusBadge,
-  type Status,
-} from "@/src/components/ui/StatusBadge/StatusBadge";
+import { BlobStorageIntegrationCard } from "@/src/features/blobstorage-integration/components/BlobStorageIntegrationCard";
+import { IntegrationCardHeader } from "@/src/features/projects/components/IntegrationCardHeader/IntegrationCardHeader";
 import { usePostHogIntegration } from "@/src/features/posthog-integration/usePostHogIntegration";
 import { useMixpanelIntegration } from "@/src/features/mixpanel-integration/useMixpanelIntegration";
 import { useBlobStorageIntegration } from "@/src/features/blobstorage-integration/useBlobStorageIntegration";
-import { useExternalMediaStorage } from "@/src/features/external-media-storage/useExternalMediaStorage";
-import { useSlackIntegration } from "@/src/features/slack/useSlackIntegration";
+import { useExternalMediaStorage } from "@/src/ee/features/external-media-storage/useExternalMediaStorage";
+import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
+import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
+import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
 
 type ProjectSettingsPageEntry = {
   title: string;
   slug: string;
+  isInternalFeature?: boolean;
   show?: boolean | (() => boolean);
   cmdKKeywords?: string[];
 } & ({ content: React.ReactNode } | { href: string });
@@ -64,10 +63,11 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
   const router = useRouter();
   const { project, organization } = useQueryProject();
   const showBillingSettings = useHasEntitlement("cloud-billing");
-  const showRetentionSettings = useHasEntitlement("data-retention");
-  const showProtectedLabelsSettings = useHasEntitlement(
-    "prompt-protected-labels",
-  );
+  // On Cloud, plan-gated settings are shown locked rather than hidden.
+  const isCloud = isCloudPlan(usePlan()) === true;
+  const showRetentionSettings = useHasEntitlement("data-retention") || isCloud;
+  const showProtectedLabelsSettings =
+    useHasEntitlement("prompt-protected-labels") || isCloud;
   const showProjectNotificationChannels = useHasProjectAccess({
     projectId: project?.id,
     scope: "automations:CUD",
@@ -77,6 +77,11 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "scoreConfigs:read",
   });
   const showV4Migration = useV4UpgradeUiFlag();
+  const canReadGroups = useHasProjectAccess({
+    projectId: project?.id,
+    scope: "projectGroups:read",
+  });
+  const showGroups = canReadGroups;
   if (!project || !organization || !router.query.projectId) {
     return [];
   }
@@ -91,6 +96,7 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     showProjectNotificationChannels,
     showScoreConfigSettings,
     showV4Migration,
+    showGroups,
   });
 }
 
@@ -104,6 +110,7 @@ const getProjectSettingsPages = ({
   showProjectNotificationChannels,
   showScoreConfigSettings,
   showV4Migration,
+  showGroups,
 }: {
   project: { id: string; name: string; metadata: Record<string, unknown> };
   organization: { id: string; name: string; metadata: Record<string, unknown> };
@@ -114,6 +121,7 @@ const getProjectSettingsPages = ({
   showProjectNotificationChannels: boolean;
   showScoreConfigSettings: boolean;
   showV4Migration: boolean;
+  showGroups: boolean;
 }): ProjectSettingsPageEntry[] => [
   {
     title: "General",
@@ -277,6 +285,13 @@ const getProjectSettingsPages = ({
     ),
   },
   {
+    title: "Groups",
+    slug: "groups",
+    cmdKKeywords: ["scim", "groups", "okta", "entra", "idp"],
+    content: <ProjectGroupsSettings projectId={project.id} />,
+    show: showGroups,
+  },
+  {
     title: "Integrations",
     slug: "integrations",
     cmdKKeywords: ["posthog", "mixpanel", "analytics", "callback", "webhook"],
@@ -325,7 +340,7 @@ const getProjectSettingsPages = ({
     href: `/organization/${organization.id}/settings`,
   },
   {
-    title: "v4 Migration",
+    title: "V4 migration",
     slug: "v4-migration",
     href: "/v4-migration",
     show: showV4Migration,
@@ -344,7 +359,9 @@ export default function ProjectSettingsPage() {
           title: "Project Settings",
         }}
       >
-        <NoDataOrLoading isLoading />
+        <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
+          <div className="bg-skeleton h-full w-full rounded-md" />
+        </div>
       </ContainerPage>
     );
   }
@@ -420,20 +437,6 @@ function ProjectMembersSettings({
     </div>
   );
 }
-
-const IntegrationCardHeader = (props: {
-  status: Status | undefined;
-  isLoading: boolean;
-  hasAccess: boolean;
-  children: React.ReactNode;
-}) => (
-  <div className="mb-4 flex items-center justify-between gap-2">
-    <div className="flex items-center gap-2">{props.children}</div>
-    {props.hasAccess && !props.isLoading && (
-      <StatusBadge type={props.status ?? "not_configured"} />
-    )}
-  </div>
-);
 
 const Integrations = (props: { projectId: string }) => {
   const hasAccess = useHasProjectAccess({
@@ -519,72 +522,30 @@ const Integrations = (props: { projectId: string }) => {
           </div>
         </Card>
 
-        <Card className="p-3">
-          <IntegrationCardHeader
-            status={blobStorage.status}
-            isLoading={blobStorage.query.isLoading}
-            hasAccess={hasAccess}
-          >
-            <span className="font-bold">Blob Storage</span>
-          </IntegrationCardHeader>
-          <p className="text-primary mb-4 text-sm">
-            Configure scheduled exports of your trace data to S3 compatible
-            storages, Azure Blob Storage, or Google Cloud Storage. Set up a
-            scheduled export to your own storage for data analysis or backup
-            purposes.
-          </p>
-          <div className="flex items-center gap-2">
-            <ActionButton
-              variant="secondary"
-              hasAccess={hasAccess}
-              hasEntitlement={blobStorage.hasEntitlement}
-              href={`/project/${props.projectId}/settings/integrations/blobstorage`}
-            >
-              Configure
-            </ActionButton>
-            <Button asChild variant="ghost">
-              <Link
-                href="https://langfuse.com/docs/query-traces#blob-storage"
-                target="_blank"
-              >
-                Integration Docs ↗
-              </Link>
-            </Button>
-          </div>
-        </Card>
+        <BlobStorageIntegrationCard
+          exportedData="your trace data"
+          status={blobStorage.status}
+          isLoading={blobStorage.query.isLoading}
+          hasAccess={hasAccess}
+          isConfigured={Boolean(blobStorage.query.data?.config)}
+          configureHref={`/project/${props.projectId}/settings/integrations/blobstorage`}
+          docsHref="https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage"
+          docsLabel="Integration Docs"
+        />
 
-        {externalMediaStorage.isFeatureEnabled ? (
-          <Card className="p-3">
-            <IntegrationCardHeader
-              status={externalMediaStorage.status}
-              isLoading={externalMediaStorage.query.isLoading}
-              hasAccess={hasAccess}
-            >
-              <span className="font-bold">External Media Storage</span>
-            </IntegrationCardHeader>
-            <p className="text-primary mb-4 text-sm">
-              Resolve media referenced by s3:// URIs from your own Amazon S3 or
-              S3-compatible bucket.
-            </p>
-            <div className="flex items-center gap-2">
-              <ActionButton
-                variant="secondary"
-                hasAccess={hasAccess}
-                href={`/project/${props.projectId}/settings/integrations/external-media-storage`}
-              >
-                Configure
-              </ActionButton>
-              <Button asChild variant="ghost">
-                <Link
-                  href="https://langfuse.com/docs/observability/features/multi-modality#external-s3-media"
-                  target="_blank"
-                >
-                  Integration Docs ↗
-                </Link>
-              </Button>
-            </div>
-          </Card>
-        ) : null}
+        <ExternalMediaStorageIntegrationCard
+          projectId={props.projectId}
+          hasAccess={hasAccess}
+          hasEntitlement={
+            externalMediaStorage.isFeatureEnabled ||
+            externalMediaStorage.featureAvailability.isPending
+          }
+          isLoading={
+            externalMediaStorage.featureAvailability.isPending ||
+            externalMediaStorage.query.isLoading
+          }
+          status={externalMediaStorage.status}
+        />
 
         <Card className="p-3">
           <IntegrationCardHeader

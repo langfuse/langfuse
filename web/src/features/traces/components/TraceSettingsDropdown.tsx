@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 /* eslint-disable @repo/no-abstracted-overlay-trigger, @repo/component-file-structure */
 /**
  * TraceSettingsDropdown - View preferences dropdown component
@@ -27,7 +28,7 @@ import {
   DropdownMenuLabel,
 } from "@/src/components/ui/dropdown-menu";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 import { useTraceAnalyticsDimensions } from "@/src/features/traces/hooks/useTraceAnalyticsDimensions";
 

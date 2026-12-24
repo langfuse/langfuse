@@ -1,12 +1,11 @@
-import { ToolSchema } from "@modelcontextprotocol/sdk/types.js";
+import { ToolSchema } from "@modelcontextprotocol/core";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { isoDateTime } from "@langfuse/shared";
 import { mockServerContext } from "../mcp-helpers";
 
-import { __dangerouslySkipAuthz } from "@/src/features/public-api/server";
+import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { defineTool } from "../../../features/mcp/core/define-tool";
-import type { ServerContext } from "../../../features/mcp/types";
 
 describe("defineTool", () => {
   it("publishes and validates both ISO timestamp precisions without a union", async () => {
@@ -35,12 +34,16 @@ describe("defineTool", () => {
     ]) {
       expect(pattern.test(timestamp)).toBe(true);
       await run({ timestamp }, context);
-      expect(handler).toHaveBeenLastCalledWith({ timestamp }, context);
+      expect(handler).toHaveBeenLastCalledWith(
+        { timestamp },
+        context,
+        undefined,
+      );
     }
     const invalid = "2024-02-30T06:15Z";
     expect(pattern.test(invalid)).toBe(false);
     await expect(run({ timestamp: invalid }, context)).rejects.toThrow(
-      "Validation failed",
+      z.ZodError,
     );
     expect(handler).toHaveBeenCalledTimes(2);
   });
@@ -86,15 +89,11 @@ describe("defineTool", () => {
       inputSchema: schema,
       handler,
     });
-    const context: ServerContext = {
+    const context = mockServerContext({
       projectId: "project-id",
       orgId: "org-id",
       apiKeyId: "api-key-id",
-      accessLevel: "project",
-      publicKey: "pk-lf-test",
-      plan: "oss",
-      rateLimitOverrides: [],
-    };
+    });
     const input = {
       id: "score-id",
       filter: { name: "score", count: 1 },
@@ -130,9 +129,9 @@ describe("defineTool", () => {
       // MCP clients submit unvalidated JSON to the typed handler.
       await expect(
         run(invalid as Parameters<typeof run>[0], context),
-      ).rejects.toThrow("Validation failed");
+      ).rejects.toThrow(z.ZodError);
     }
-    expect(handler).toHaveBeenCalledExactlyOnceWith(input, context);
+    expect(handler).toHaveBeenCalledExactlyOnceWith(input, context, undefined);
   });
 
   it("preserves root type: 'object' for plain object schemas", () => {
@@ -148,6 +147,27 @@ describe("defineTool", () => {
     });
 
     expect(tool.inputSchema.type).toBe("object");
+  });
+
+  it("publishes annotations as given, including hints set to false", () => {
+    const schema = z.object({});
+    const annotations = {
+      title: "Closed world tool",
+      idempotentHint: true,
+      openWorldHint: false,
+    };
+
+    const [tool] = defineTool({
+      name: "closedWorldTool",
+      description: "",
+      action: __dangerouslySkipAuthz,
+      baseSchema: schema,
+      inputSchema: schema,
+      handler: async (input) => input,
+      annotations,
+    });
+
+    expect(tool.annotations).toEqual(annotations);
   });
 
   it("allows plain object fields named like JSON Schema combinators", () => {

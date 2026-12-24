@@ -1,4 +1,8 @@
-use super::{ResolutionError, valid_token};
+use super::{ResolutionError, alibaba_cloud, bedrock, valid_token, vertex};
+use crate::{
+    aws_sigv4::{AwsSigV4Auth, AwsSigV4Credentials},
+    guardrails::{Guardrail, GuardrailLocation},
+};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{
@@ -13,6 +17,10 @@ pub enum ApiFormat {
     OpenAiResponses,
     #[serde(rename = "openai.chat-completions")]
     OpenAiChatCompletions,
+    #[serde(rename = "openai.decisions")]
+    OpenAiDecisions,
+    #[serde(rename = "openai.embeddings")]
+    OpenAiEmbeddings,
     #[serde(rename = "anthropic.messages")]
     AnthropicMessages,
 }
@@ -22,13 +30,18 @@ impl ApiFormat {
         match self {
             Self::OpenAiResponses => "openai.responses",
             Self::OpenAiChatCompletions => "openai.chat-completions",
+            Self::OpenAiDecisions => "openai.decisions",
+            Self::OpenAiEmbeddings => "openai.embeddings",
             Self::AnthropicMessages => "anthropic.messages",
         }
     }
 
     pub fn provider(self) -> Provider {
         match self {
-            Self::OpenAiResponses | Self::OpenAiChatCompletions => Provider::OpenAi,
+            Self::OpenAiResponses
+            | Self::OpenAiChatCompletions
+            | Self::OpenAiDecisions
+            | Self::OpenAiEmbeddings => Provider::OpenAi,
             Self::AnthropicMessages => Provider::Anthropic,
         }
     }
@@ -39,6 +52,16 @@ impl ApiFormat {
 pub enum Provider {
     OpenAi,
     Anthropic,
+    Azure,
+    Bedrock,
+    OpenRouter,
+    Xai,
+    Vercel,
+    #[serde(rename = "google_ai_studio")]
+    GoogleAiStudio,
+    Vertex,
+    #[serde(rename = "alibaba_cloud")]
+    AlibabaCloud,
 }
 
 impl Provider {
@@ -47,32 +70,111 @@ impl Provider {
         match self {
             Self::OpenAi => "openai",
             Self::Anthropic => "anthropic",
+            Self::Azure => "azure",
+            Self::Bedrock => "bedrock",
+            Self::OpenRouter => "openrouter",
+            Self::Xai => "xai",
+            Self::Vercel => "vercel",
+            Self::GoogleAiStudio => "google_ai_studio",
+            Self::Vertex => "vertex",
+            Self::AlibabaCloud => "alibaba_cloud",
         }
     }
 
-    pub fn official_origin(self) -> &'static str {
+    /// Vercel serves every API format. `OpenRouter`, Azure and Alibaba Cloud serve
+    /// every format but Decisions, each under its own path, and Bedrock neither
+    /// Decisions nor Embeddings. xAI serves only the `OpenAI` Responses and Chat
+    /// Completions formats, Google AI Studio only Chat Completions and Embeddings,
+    /// and Vertex AI only its OpenAI-compatible Chat Completions endpoint.
+    pub(crate) fn supports(self, api_format: ApiFormat) -> bool {
         match self {
-            Self::OpenAi => "https://api.openai.com/v1",
-            Self::Anthropic => "https://api.anthropic.com/v1",
+            Self::OpenAi | Self::Anthropic => api_format.provider() == self,
+            Self::OpenRouter | Self::Azure | Self::AlibabaCloud => {
+                api_format != ApiFormat::OpenAiDecisions
+            }
+            Self::Xai => matches!(
+                api_format,
+                ApiFormat::OpenAiResponses | ApiFormat::OpenAiChatCompletions
+            ),
+            Self::Bedrock => !matches!(
+                api_format,
+                ApiFormat::OpenAiDecisions | ApiFormat::OpenAiEmbeddings
+            ),
+            Self::Vercel => true,
+            Self::GoogleAiStudio => matches!(
+                api_format,
+                ApiFormat::OpenAiChatCompletions | ApiFormat::OpenAiEmbeddings
+            ),
+            Self::Vertex => api_format == ApiFormat::OpenAiChatCompletions,
         }
     }
 
-    fn supports(self, api_format: ApiFormat) -> bool {
+    /// The credential scheme follows the API format, so Bedrock takes both.
+    /// Azure takes a Bearer key/token on `OpenAI` formats and either `x-api-key`
+    /// (API key) or `Bearer` (Microsoft Entra ID) on Anthropic Messages.
+    /// Bedrock also accepts AWS `SigV4` credentials on every format it supports.
+    /// `OpenRouter` and Vercel take a Bearer key on every format, including Anthropic Messages,
+    /// and Vertex AI a Google OAuth access token.
+    fn accepts(self, api_format: ApiFormat, credential: ProviderCredential<'_>) -> bool {
+        if matches!(credential, ProviderCredential::AwsSigV4(_)) {
+            return self == Self::Bedrock;
+        }
+        if matches!(self, Self::OpenRouter | Self::Vercel | Self::Vertex) {
+            return matches!(credential, ProviderCredential::Bearer(_));
+        }
+        if self == Self::Azure && matches!(credential, ProviderCredential::Bearer(_)) {
+            return true;
+        }
         matches!(
-            (self, api_format),
-            (
-                Self::OpenAi,
-                ApiFormat::OpenAiResponses | ApiFormat::OpenAiChatCompletions
-            ) | (Self::Anthropic, ApiFormat::AnthropicMessages)
-        )
-    }
-
-    fn accepts(self, credential: ProviderCredential<'_>) -> bool {
-        matches!(
-            (self, credential),
+            (api_format.provider(), credential),
             (Self::OpenAi, ProviderCredential::Bearer(_))
                 | (Self::Anthropic, ProviderCredential::XApiKey(_))
         )
+    }
+
+    // OpenAI and Anthropic connections may point at a compatible proxy, OpenRouter
+    // connections at another OpenRouter endpoint such as its EU one, and Azure at
+    // the customer's resource, which Web validated on save; the transport's
+    // outbound policy still decides whether the destination is reachable. Azure
+    // serves each format family under its own path. Bedrock and Vertex AI only
+    // ever target their regional endpoints, and xAI, Vercel and Google AI Studio
+    // their single hosted API.
+    pub(crate) fn allows_base_url(self, api_format: ApiFormat, base_url: &str) -> bool {
+        match self {
+            Self::OpenAi | Self::Anthropic | Self::OpenRouter => valid_custom_base_url(base_url),
+            Self::Azure => {
+                let path = match api_format {
+                    ApiFormat::AnthropicMessages => AZURE_ANTHROPIC_PATH,
+                    ApiFormat::OpenAiResponses
+                    | ApiFormat::OpenAiChatCompletions
+                    | ApiFormat::OpenAiDecisions
+                    | ApiFormat::OpenAiEmbeddings => AZURE_OPENAI_PATH,
+                };
+                valid_custom_base_url(base_url) && base_url.ends_with(path)
+            }
+            Self::Bedrock => bedrock::allows_runtime_base_url(api_format, base_url),
+            Self::Xai => base_url == XAI_BASE_URL,
+            Self::Vercel => base_url == VERCEL_BASE_URL,
+            Self::GoogleAiStudio => base_url == GOOGLE_AI_STUDIO_BASE_URL,
+            Self::Vertex => vertex::allows_openai_compatible_base_url(base_url),
+            Self::AlibabaCloud => alibaba_cloud::allows_base_url(api_format, base_url),
+        }
+    }
+
+    /// Bedrock's, Vertex AI's and Alibaba Cloud's regional hosts and the official origins
+    /// are fixed, so only a user-entered base URL goes through the outbound policy.
+    pub(crate) fn has_custom_base_url(self, base_url: &str) -> bool {
+        let official = match self {
+            Self::OpenAi => OPENAI_BASE_URL,
+            Self::Anthropic => ANTHROPIC_BASE_URL,
+            Self::OpenRouter => OPENROUTER_BASE_URL,
+            Self::Xai => XAI_BASE_URL,
+            Self::Vercel => VERCEL_BASE_URL,
+            Self::GoogleAiStudio => GOOGLE_AI_STUDIO_BASE_URL,
+            Self::Azure => return true,
+            Self::Bedrock | Self::Vertex | Self::AlibabaCloud => return false,
+        };
+        base_url.trim_end_matches('/') != official
     }
 }
 
@@ -111,14 +213,8 @@ pub enum ProviderCredential<'a> {
     Bearer(&'a str),
     /// `x-api-key: <key>`
     XApiKey(&'a str),
-}
-
-impl<'a> ProviderCredential<'a> {
-    fn secret(self) -> &'a str {
-        match self {
-            Self::Bearer(token) | Self::XApiKey(token) => token,
-        }
-    }
+    /// AWS `SigV4` credentials for Amazon Bedrock.
+    AwsSigV4(AwsSigV4Credentials<'a>),
 }
 
 #[derive(Deserialize)]
@@ -155,6 +251,7 @@ struct XApiKeyAuth {
 enum Auth {
     Bearer(BearerAuth),
     XApiKey(XApiKeyAuth),
+    AwsSigV4(AwsSigV4Auth),
 }
 
 impl Auth {
@@ -162,6 +259,7 @@ impl Auth {
         match self {
             Self::Bearer(auth) => ProviderCredential::Bearer(auth.token.expose_secret()),
             Self::XApiKey(auth) => ProviderCredential::XApiKey(auth.value.expose_secret()),
+            Self::AwsSigV4(auth) => ProviderCredential::AwsSigV4(auth.credentials()),
         }
     }
 }
@@ -179,6 +277,9 @@ pub struct ProviderConnection {
     api_format: ApiFormat,
     base_url: String,
     auth: Auth,
+    /// Sent with every provider request, after the caller's headers.
+    #[serde(default)]
+    extra_headers: BTreeMap<String, SecretString>,
 }
 
 impl ProviderConnection {
@@ -201,9 +302,64 @@ impl ProviderConnection {
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
+    /// Bedrock's and Vertex AI's regional hosts and the official origins are fixed, so only a
+    /// user-entered base URL goes through the outbound policy.
+    pub fn has_custom_base_url(&self) -> bool {
+        self.provider.has_custom_base_url(&self.base_url)
+    }
     pub fn credential(&self) -> ProviderCredential<'_> {
         self.auth.credential()
     }
+    pub fn extra_headers(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.extra_headers
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.expose_secret()))
+    }
+}
+
+/// Headers that carry the credential or shape the HTTP exchange; a connection's
+/// extra headers must not override them.
+const RESERVED_EXTRA_HEADERS: &[&str] = &[
+    "accept-encoding",
+    "authorization",
+    "connection",
+    "content-length",
+    "host",
+    "keep-alive",
+    "langfuse-gateway-hop",
+    "proxy-authorization",
+    "proxy-connection",
+    "te", // codespell:ignore
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+    "x-api-key",
+];
+
+pub(crate) fn valid_extra_header(name: &str, value: &str) -> bool {
+    axum::http::HeaderName::from_bytes(name.as_bytes()).is_ok_and(|name| {
+        !RESERVED_EXTRA_HEADERS.contains(&name.as_str()) && !name.as_str().starts_with("proxy-")
+    }) && axum::http::HeaderValue::from_str(value).is_ok()
+}
+
+const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
+const ANTHROPIC_BASE_URL: &str = "https://api.anthropic.com/v1";
+const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
+const XAI_BASE_URL: &str = "https://api.x.ai/v1";
+const VERCEL_BASE_URL: &str = "https://ai-gateway.vercel.sh/v1";
+const GOOGLE_AI_STUDIO_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai";
+const AZURE_OPENAI_PATH: &str = "/openai/v1";
+const AZURE_ANTHROPIC_PATH: &str = "/anthropic/v1";
+
+fn valid_custom_base_url(base_url: &str) -> bool {
+    url::Url::parse(base_url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && url.host().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+    })
 }
 
 /// A Langfuse organization ID, typed apart from [`ProjectId`] so the tenant pair
@@ -236,8 +392,25 @@ impl From<&str> for ProjectId {
     }
 }
 
-#[derive(Deserialize)]
-pub struct RequestAttribution {
+#[derive(Clone, Deserialize)]
+pub struct UserGroup {
+    id: String,
+    name: String,
+}
+
+impl UserGroup {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+/// Shared gateway attribution stamped on both inference and MCP resolve
+/// responses and propagated onto OTLP spans.
+#[derive(Clone, Deserialize)]
+pub struct GatewayAttribution {
     organization_id: OrganizationId,
     /// Absent only in [`IngestionMode::None`], which needs no ingestion project.
     project_id: Option<ProjectId>,
@@ -253,11 +426,15 @@ pub struct RequestAttribution {
     user_name: Option<String>,
     #[serde(default)]
     user_email: Option<String>,
+    /// Organization groups the key's owner belongs to. Empty for service keys,
+    /// orgs without groups, and Web versions that predate the field.
+    #[serde(default)]
+    user_groups: Vec<UserGroup>,
+    #[serde(default)]
     key_metadata: BTreeMap<String, MetadataValue>,
-    provider_connection_id: String,
 }
 
-impl RequestAttribution {
+impl GatewayAttribution {
     pub fn organization_id(&self) -> &OrganizationId {
         &self.organization_id
     }
@@ -268,7 +445,7 @@ impl RequestAttribution {
         &self.key_id
     }
     pub fn user_id(&self) -> Option<&str> {
-        self.user_id.as_deref()
+        non_blank(self.user_id.as_deref())
     }
     pub fn key_name(&self) -> Option<&str> {
         non_blank(self.key_name.as_deref())
@@ -279,8 +456,56 @@ impl RequestAttribution {
     pub fn user_email(&self) -> Option<&str> {
         non_blank(self.user_email.as_deref())
     }
+    pub fn user_groups(&self) -> &[UserGroup] {
+        &self.user_groups
+    }
     pub fn key_metadata(&self) -> &BTreeMap<String, MetadataValue> {
         &self.key_metadata
+    }
+
+    pub(super) fn has_valid_identifiers(&self) -> bool {
+        ![self.organization_id.as_str(), self.key_id.as_str()]
+            .into_iter()
+            .chain(self.project_id.as_ref().map(ProjectId::as_str))
+            .chain(self.user_id.as_deref())
+            .any(|value| value.trim().is_empty())
+    }
+}
+
+#[derive(Deserialize)]
+pub struct RequestAttribution {
+    #[serde(flatten)]
+    gateway: GatewayAttribution,
+    provider_connection_id: String,
+}
+
+impl RequestAttribution {
+    pub fn organization_id(&self) -> &OrganizationId {
+        self.gateway.organization_id()
+    }
+    pub fn project_id(&self) -> Option<&ProjectId> {
+        self.gateway.project_id()
+    }
+    pub fn key_id(&self) -> &str {
+        self.gateway.key_id()
+    }
+    pub fn user_id(&self) -> Option<&str> {
+        self.gateway.user_id()
+    }
+    pub fn key_name(&self) -> Option<&str> {
+        self.gateway.key_name()
+    }
+    pub fn user_name(&self) -> Option<&str> {
+        self.gateway.user_name()
+    }
+    pub fn user_email(&self) -> Option<&str> {
+        self.gateway.user_email()
+    }
+    pub fn user_groups(&self) -> &[UserGroup] {
+        self.gateway.user_groups()
+    }
+    pub fn key_metadata(&self) -> &BTreeMap<String, MetadataValue> {
+        self.gateway.key_metadata()
     }
     pub fn provider_connection_id(&self) -> &str {
         &self.provider_connection_id
@@ -305,33 +530,349 @@ impl IngestionGrant {
 }
 
 #[derive(Deserialize)]
-struct ResolutionResponse {
+struct WireResolutionResponse {
     version: u8,
-    connection: ProviderConnection,
+    /// Present on version 1 responses (older Web pods or v1 clients).
+    #[serde(default)]
+    connection: Option<ProviderConnection>,
     attribution: RequestAttribution,
     #[serde(deserialize_with = "string_enum")]
     ingestion_mode: IngestionMode,
     /// Absent only in [`IngestionMode::None`]; nothing is delivered without it.
     ingestion: Option<IngestionGrant>,
+    /// Empty when the key has no limits or its spend is not recorded.
+    #[serde(default)]
+    spend_limits: Vec<SpendLimit>,
+    /// Checked on requests in every ingestion mode; absent from Web versions without rate limits.
+    #[serde(default)]
+    rate_limits: Vec<crate::rate_limits::GatewayRateLimit>,
+    /// Present on version 1 responses; absent when the key has no limits or the
+    /// model has no prices.
+    #[serde(default)]
+    pricing: Option<ModelPricing>,
+    /// Checked in every ingestion mode; absent from Web versions without guardrails.
+    /// `runs_on` names the checked sides on version 3; earlier versions list only
+    /// request guardrails here.
+    #[serde(default)]
+    guardrails: Vec<Guardrail>,
+    /// Guardrails for provider responses before version 3.
+    #[serde(default)]
+    response_guardrails: Vec<Guardrail>,
+    /// Checked on incoming inference requests; unrestricted when omitted by older Web versions.
+    #[serde(default)]
+    request_limits: RequestPolicyLimits,
+    /// Present from version 2 responses on: unified ordered routing steps for both
+    /// direct (1 step, 1 target) and virtual model (`route:<slug>`) requests.
+    #[serde(default)]
+    steps: Option<Vec<RoutingStep>>,
+    /// Present from version 2 responses on for virtual model (`route:<slug>`) requests.
+    #[serde(default)]
+    virtual_model: Option<VirtualModelInfo>,
+}
+
+enum ResolvedTarget {
+    Direct {
+        connection: Box<ProviderConnection>,
+        pricing: Option<ModelPricing>,
+    },
+    Virtual(Box<RoutingPlan>),
+}
+
+struct ResolutionResponse {
+    target: ResolvedTarget,
+    attribution: RequestAttribution,
+    ingestion_mode: IngestionMode,
+    ingestion: Option<IngestionGrant>,
+    spend_limits: Vec<SpendLimit>,
+    rate_limits: Vec<crate::rate_limits::GatewayRateLimit>,
+    guardrails: Vec<Guardrail>,
+    request_limits: RequestPolicyLimits,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RoutingStrategy {
+    Weighted,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct VirtualModelInfo {
+    pub id: String,
+    pub slug: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct TargetHeaderConfig {
+    #[serde(default)]
+    pub set: BTreeMap<String, SecretString>,
+    #[serde(default)]
+    pub remove: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct TargetRequestConfig {
+    #[serde(default)]
+    pub override_params: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default)]
+    pub drop_params: Vec<String>,
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub retries: Option<u8>,
+    #[serde(default)]
+    pub headers: Option<TargetHeaderConfig>,
+}
+
+impl TargetRequestConfig {
+    pub(crate) fn has_param_edits(&self) -> bool {
+        self.override_params
+            .as_ref()
+            .is_some_and(|map| !map.is_empty())
+            || !self.drop_params.is_empty()
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RoutingTarget {
+    pub connection: ProviderConnection,
+    #[serde(default)]
+    pub pricing: Option<ModelPricing>,
+    pub weight: u32,
+    #[serde(default)]
+    pub request_config: Option<TargetRequestConfig>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RoutingStep {
+    #[serde(deserialize_with = "string_enum")]
+    pub strategy: RoutingStrategy,
+    pub targets: Vec<RoutingTarget>,
+}
+
+pub(crate) struct NonEmptyRoutingStep {
+    pub strategy: RoutingStrategy,
+    first_target: RoutingTarget,
+    other_targets: Vec<RoutingTarget>,
+}
+
+impl NonEmptyRoutingStep {
+    fn len(&self) -> usize {
+        1 + self.other_targets.len()
+    }
+
+    fn target(&self, index: usize) -> Option<&RoutingTarget> {
+        if index == 0 {
+            Some(&self.first_target)
+        } else {
+            self.other_targets.get(index - 1)
+        }
+    }
+
+    fn weights(&self) -> Vec<u32> {
+        std::iter::once(self.first_target.weight)
+            .chain(self.other_targets.iter().map(|target| target.weight))
+            .collect()
+    }
+}
+
+pub(crate) struct RoutingPlan {
+    pub virtual_model: VirtualModelInfo,
+    first_step: NonEmptyRoutingStep,
+    fallback_steps: Vec<RoutingStep>,
+}
+
+impl RoutingPlan {
+    pub(crate) fn from_wire(
+        virtual_model: VirtualModelInfo,
+        steps: Vec<RoutingStep>,
+    ) -> Option<Self> {
+        let mut steps_iter = steps.into_iter();
+        let first_step = steps_iter.next()?;
+        let mut targets_iter = first_step.targets.into_iter();
+        let first_target = targets_iter.next()?;
+        Some(Self {
+            virtual_model,
+            first_step: NonEmptyRoutingStep {
+                strategy: first_step.strategy,
+                first_target,
+                other_targets: targets_iter.collect(),
+            },
+            fallback_steps: steps_iter.collect(),
+        })
+    }
+
+    pub(crate) fn primary_target(&self) -> &RoutingTarget {
+        &self.first_step.first_target
+    }
+
+    pub(crate) fn step_count(&self) -> usize {
+        1 + self.fallback_steps.len()
+    }
+
+    pub(crate) fn has_weighted_step(&self) -> bool {
+        self.first_step.len() > 1
+            || self
+                .fallback_steps
+                .iter()
+                .any(|step| step.targets.len() > 1)
+    }
+
+    pub(crate) fn step_strategy_and_weights(
+        &self,
+        step_index: usize,
+    ) -> Option<(RoutingStrategy, Vec<u32>)> {
+        if step_index == 0 {
+            return Some((self.first_step.strategy, self.first_step.weights()));
+        }
+        let step = self.fallback_steps.get(step_index - 1)?;
+        Some((
+            step.strategy,
+            step.targets.iter().map(|target| target.weight).collect(),
+        ))
+    }
+
+    pub(crate) fn target(&self, step_index: usize, target_index: usize) -> Option<&RoutingTarget> {
+        if step_index == 0 {
+            self.first_step.target(target_index)
+        } else {
+            self.fallback_steps
+                .get(step_index - 1)?
+                .targets
+                .get(target_index)
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Ordered reasoning effort levels enforced by model access policies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ReasoningLevel {
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+impl ReasoningLevel {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        if value.eq_ignore_ascii_case("none") {
+            Some(Self::None)
+        } else if value.eq_ignore_ascii_case("minimal") {
+            Some(Self::Minimal)
+        } else if value.eq_ignore_ascii_case("low") {
+            Some(Self::Low)
+        } else if value.eq_ignore_ascii_case("medium") {
+            Some(Self::Medium)
+        } else if value.eq_ignore_ascii_case("high") {
+            Some(Self::High)
+        } else if value.eq_ignore_ascii_case("xhigh") {
+            Some(Self::Xhigh)
+        } else if value.eq_ignore_ascii_case("max") {
+            Some(Self::Max)
+        } else {
+            None
+        }
+    }
+}
+
+/// Cap deserialized from `/resolve`. Unknown future strings fail closed on
+/// explicit reasoning requests instead of failing resolution for every request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReasoningLevelCap {
+    Known(ReasoningLevel),
+    Unknown,
+}
+
+/// Request-parameter limits merged across the caller's matching model access policies.
+/// Unknown fields are ignored so newer Web versions can evolve `request_limits`
+/// without breaking older gateways during rolling deploys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub(crate) struct RequestPolicyLimits {
+    #[serde(default = "default_true")]
+    pub allow_fast_mode: bool,
+    #[serde(default, deserialize_with = "option_reasoning_level_cap")]
+    pub max_reasoning_level: Option<ReasoningLevelCap>,
+}
+
+impl Default for RequestPolicyLimits {
+    fn default() -> Self {
+        Self {
+            allow_fast_mode: true,
+            max_reasoning_level: None,
+        }
+    }
+}
+
+fn default_alert_thresholds() -> Vec<u8> {
+    vec![100]
+}
+
+/// A cap on what a scope spends per UTC calendar window.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct SpendLimit {
+    pub id: String,
+    #[serde(deserialize_with = "string_enum")]
+    pub scope: crate::spend::SpendLimitScope,
+    #[serde(deserialize_with = "string_enum")]
+    pub interval: crate::spend::SpendLimitInterval,
+    pub limit_usd: f64,
+    /// When the gateway started counting, in Unix milliseconds. Part of the
+    /// counter key, so a new counting start begins a new counter.
+    pub counting_started_at: i64,
+    /// Unix milliseconds. Set on a default limit whose key or user is younger than it;
+    /// no spend counts against the limit before then.
+    #[serde(default)]
+    pub active_since: Option<i64>,
+    /// Usage percentages (e.g. 85, 95, 100) that trigger an email alert.
+    /// Defaults to `[100]` for Web versions that predate warning thresholds.
+    #[serde(default = "default_alert_thresholds")]
+    pub alert_thresholds: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct ModelPricing {
+    pub model_id: String,
+    pub tiers: Vec<crate::spend::PricingTierWithPrices>,
 }
 
 /// A validated v1 execution. Construction is restricted to successful resolution.
 pub struct ResolvedRequestContext(ResolutionResponse);
 
-fn non_blank(value: Option<&str>) -> Option<&str> {
+pub(super) fn non_blank(value: Option<&str>) -> Option<&str> {
     value.filter(|value| !value.trim().is_empty())
 }
 
 // Web enums are JSON strings. Serde's externally tagged enums also accept objects.
-fn string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+pub(crate) fn string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     deserializer: D,
 ) -> Result<T, D::Error> {
     T::deserialize(String::deserialize(deserializer)?.into_deserializer())
 }
 
+fn option_reasoning_level_cap<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ReasoningLevelCap>, D::Error> {
+    let Some(value) = Option::<String>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    Ok(Some(ReasoningLevel::parse(&value).map_or(
+        ReasoningLevelCap::Unknown,
+        ReasoningLevelCap::Known,
+    )))
+}
+
 impl ResolvedRequestContext {
     pub fn connection(&self) -> &ProviderConnection {
-        &self.0.connection
+        match &self.0.target {
+            ResolvedTarget::Direct { connection, .. } => connection,
+            ResolvedTarget::Virtual(plan) => &plan.primary_target().connection,
+        }
     }
     pub fn attribution(&self) -> &RequestAttribution {
         &self.0.attribution
@@ -342,16 +883,47 @@ impl ResolvedRequestContext {
     pub fn ingestion(&self) -> Option<&IngestionGrant> {
         self.0.ingestion.as_ref()
     }
+    pub(crate) fn spend_limits(&self) -> &[SpendLimit] {
+        &self.0.spend_limits
+    }
+    pub(crate) fn rate_limits(&self) -> &[crate::rate_limits::GatewayRateLimit] {
+        &self.0.rate_limits
+    }
+    pub(crate) fn pricing(&self) -> Option<&ModelPricing> {
+        match &self.0.target {
+            ResolvedTarget::Direct { pricing, .. } => pricing.as_ref(),
+            ResolvedTarget::Virtual(plan) => plan.primary_target().pricing.as_ref(),
+        }
+    }
+    pub(crate) fn guardrails(&self) -> &[Guardrail] {
+        &self.0.guardrails
+    }
+    pub(crate) fn request_limits(&self) -> RequestPolicyLimits {
+        self.0.request_limits
+    }
+    pub(crate) fn routing_plan(&self) -> Option<&RoutingPlan> {
+        match &self.0.target {
+            ResolvedTarget::Direct { .. } => None,
+            ResolvedTarget::Virtual(plan) => Some(plan),
+        }
+    }
+    pub(crate) fn routing_target(
+        &self,
+        step_index: usize,
+        target_index: usize,
+    ) -> Option<&RoutingTarget> {
+        self.routing_plan()?.target(step_index, target_index)
+    }
+    pub(crate) fn has_active_guardrails(&self) -> bool {
+        self.0.guardrails.iter().any(Guardrail::is_active)
+    }
     /// The project and grant telemetry is delivered with. Resolution guarantees both
     /// in every mode but [`IngestionMode::None`], which never delivers.
     pub fn delivery_target(&self) -> Option<(&ProjectId, &IngestionGrant)> {
         if self.0.ingestion_mode == IngestionMode::None {
             return None;
         }
-        Some((
-            self.0.attribution.project_id.as_ref()?,
-            self.0.ingestion.as_ref()?,
-        ))
+        Some((self.0.attribution.project_id()?, self.0.ingestion.as_ref()?))
     }
 }
 
@@ -368,7 +940,11 @@ struct IngestionClaims {
     project_id: ProjectId,
 }
 
-fn ingestion_claims_match(token: &str, attribution: &RequestAttribution) -> bool {
+fn ingestion_claims_match_tenant(
+    token: &str,
+    organization_id: &OrganizationId,
+    project_id: Option<&ProjectId>,
+) -> bool {
     let mut segments = token.split('.');
     let (Some(_header), Some(payload), Some(_signature), None) = (
         segments.next(),
@@ -383,23 +959,70 @@ fn ingestion_claims_match(token: &str, attribution: &RequestAttribution) -> bool
         .ok()
         .and_then(|bytes| serde_json::from_slice::<IngestionClaims>(&bytes).ok())
         .is_some_and(|claims| {
-            claims.organization_id == attribution.organization_id
-                && Some(&claims.project_id) == attribution.project_id.as_ref()
+            claims.organization_id == *organization_id && Some(&claims.project_id) == project_id
         })
 }
 
 /// A grant must be valid and bound to the attributed tenant whenever it is sent;
 /// only [`IngestionMode::None`] may omit it.
-fn valid_ingestion(response: &ResolutionResponse, now: u64) -> bool {
-    match &response.ingestion {
-        None => response.ingestion_mode == IngestionMode::None,
+pub(super) fn valid_ingestion_for_tenant(
+    ingestion: Option<&IngestionGrant>,
+    ingestion_mode: IngestionMode,
+    organization_id: &OrganizationId,
+    project_id: Option<&ProjectId>,
+    now: u64,
+) -> bool {
+    match ingestion {
+        None => ingestion_mode == IngestionMode::None,
         Some(grant) => {
             let token = grant.access_token.expose_secret();
             valid_token(token)
-                && ingestion_claims_match(token, &response.attribution)
+                && ingestion_claims_match_tenant(token, organization_id, project_id)
                 && grant.expires_at > now
         }
     }
+}
+
+fn valid_ingestion(
+    ingestion: Option<&IngestionGrant>,
+    ingestion_mode: IngestionMode,
+    attribution: &RequestAttribution,
+    now: u64,
+) -> bool {
+    valid_ingestion_for_tenant(
+        ingestion,
+        ingestion_mode,
+        attribution.organization_id(),
+        attribution.project_id(),
+        now,
+    )
+}
+
+fn valid_connection_credential(connection: &ProviderConnection) -> bool {
+    match connection.credential() {
+        ProviderCredential::Bearer(token) | ProviderCredential::XApiKey(token) => {
+            valid_token(token)
+        }
+        ProviderCredential::AwsSigV4(sigv4) => {
+            sigv4.is_valid()
+                && bedrock::runtime_region(connection.api_format, &connection.base_url)
+                    == Some(sigv4.region())
+        }
+    }
+}
+
+fn valid_provider_connection(connection: &ProviderConnection, expected_format: ApiFormat) -> bool {
+    let provider = connection.provider;
+    connection.api_format == expected_format
+        && provider.supports(connection.api_format)
+        && provider.allows_base_url(connection.api_format, &connection.base_url)
+        && provider.accepts(connection.api_format, connection.credential())
+        && valid_connection_credential(connection)
+        && connection
+            .extra_headers()
+            .all(|(name, value)| valid_extra_header(name, value))
+        && !connection.id.trim().is_empty()
+        && !connection.provider_model.trim().is_empty()
 }
 
 pub(super) fn decode(
@@ -407,31 +1030,99 @@ pub(super) fn decode(
     expected_format: ApiFormat,
     now: u64,
 ) -> Result<ResolvedRequestContext, ResolutionError> {
-    let response: ResolutionResponse =
+    let wire: WireResolutionResponse =
         serde_json::from_slice(bytes).map_err(|_| ResolutionError::InvalidResponse)?;
-    let connection = &response.connection;
-    let attribution = &response.attribution;
-    let provider = connection.provider;
-    if response.version != 1
-        || connection.api_format != expected_format
-        || !provider.supports(connection.api_format)
-        || connection.base_url != provider.official_origin()
-        || !provider.accepts(connection.credential())
-        || !valid_token(connection.credential().secret())
-        || !valid_ingestion(&response, now)
-        || [
-            connection.id.as_str(),
-            attribution.organization_id.as_str(),
-            attribution.key_id.as_str(),
-            attribution.provider_connection_id.as_str(),
-        ]
-        .into_iter()
-        .chain(attribution.project_id.as_ref().map(ProjectId::as_str))
-        .chain(attribution.user_id.as_deref())
-        .any(|value| value.trim().is_empty())
-        || connection.provider_model.trim().is_empty()
+    let target = match wire.version {
+        1 => {
+            let connection = wire.connection.ok_or(ResolutionError::InvalidResponse)?;
+            if !valid_provider_connection(&connection, expected_format) {
+                return Err(ResolutionError::InvalidResponse);
+            }
+            ResolvedTarget::Direct {
+                connection: Box::new(connection),
+                pricing: wire.pricing,
+            }
+        }
+        2 | 3 => {
+            let steps = wire.steps.ok_or(ResolutionError::InvalidResponse)?;
+            let primary = steps
+                .first()
+                .and_then(|step| step.targets.first())
+                .ok_or(ResolutionError::InvalidResponse)?;
+            if !valid_provider_connection(&primary.connection, expected_format) {
+                return Err(ResolutionError::InvalidResponse);
+            }
+            // Keep the primary-only hard failure so a misconfigured fallback
+            // connection never breaks requests while the primary is healthy.
+            let steps: Vec<RoutingStep> = steps
+                .into_iter()
+                .filter_map(|mut step| {
+                    step.targets.retain(|target| {
+                        valid_provider_connection(&target.connection, expected_format)
+                    });
+                    (!step.targets.is_empty()).then_some(step)
+                })
+                .collect();
+            if let Some(virtual_model) = wire.virtual_model {
+                let plan = RoutingPlan::from_wire(virtual_model, steps)
+                    .ok_or(ResolutionError::InvalidResponse)?;
+                ResolvedTarget::Virtual(Box::new(plan))
+            } else {
+                let first_step = steps
+                    .into_iter()
+                    .next()
+                    .ok_or(ResolutionError::InvalidResponse)?;
+                let primary = first_step
+                    .targets
+                    .into_iter()
+                    .next()
+                    .ok_or(ResolutionError::InvalidResponse)?;
+                ResolvedTarget::Direct {
+                    connection: Box::new(primary.connection),
+                    pricing: primary.pricing,
+                }
+            }
+        }
+        _ => return Err(ResolutionError::InvalidResponse),
+    };
+    let mut guardrails = wire.guardrails;
+    if wire.version < 3 {
+        for guardrail in &mut guardrails {
+            guardrail.runs_on = vec![GuardrailLocation::Request];
+        }
+    }
+    guardrails.extend(
+        wire.response_guardrails
+            .into_iter()
+            .map(|guardrail| Guardrail {
+                runs_on: vec![GuardrailLocation::Response],
+                ..guardrail
+            }),
+    );
+    let attribution = &wire.attribution;
+    if !valid_ingestion(
+        wire.ingestion.as_ref(),
+        wire.ingestion_mode,
+        attribution,
+        now,
+    ) || !guardrails.iter().all(Guardrail::is_valid_from_resolve)
+        || !wire
+            .rate_limits
+            .iter()
+            .all(crate::rate_limits::GatewayRateLimit::is_valid)
+        || !attribution.gateway.has_valid_identifiers()
+        || attribution.provider_connection_id.trim().is_empty()
     {
         return Err(ResolutionError::InvalidResponse);
     }
-    Ok(ResolvedRequestContext(response))
+    Ok(ResolvedRequestContext(ResolutionResponse {
+        target,
+        attribution: wire.attribution,
+        ingestion_mode: wire.ingestion_mode,
+        ingestion: wire.ingestion,
+        spend_limits: wire.spend_limits,
+        rate_limits: wire.rate_limits,
+        guardrails,
+        request_limits: wire.request_limits,
+    }))
 }

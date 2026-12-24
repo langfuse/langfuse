@@ -61,6 +61,7 @@ export function parseSSEBuffer(buffer: string): {
   return { events, remaining };
 }
 
+/** @internal */
 export function computeMonotonicPercent(
   readRows: number,
   totalRows: number,
@@ -82,6 +83,7 @@ const SSE_STALL_TIMEOUT_MS = 60_000;
  * forever-pending query holding a scheduler slot.
  *
  * Exported for tests; the hook below is the only production caller.
+ * @internal
  */
 export async function fetchDashboardSSERows(
   input: DashboardExecuteQueryInput,
@@ -284,7 +286,9 @@ export function useSSEDashboardQuery(
     // An errored re-run must not keep stale success rows behind the error
     // state (keep-previous-data applies to in-flight/success only).
     data: query.isError ? undefined : query.data,
-    progress: query.isError ? null : progress,
+    // A failed stream keeps its last progress event for a chart that is
+    // still waiting on another query.
+    progress,
     isLoading: query.isLoading,
     isSuccess: query.isSuccess,
     isError: query.isError,

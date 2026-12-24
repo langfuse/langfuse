@@ -2,14 +2,14 @@
 // from web/.storybook/preview.tsx's decorator (which mirrors _app.tsx/_document.tsx):
 // next-themes ThemeProvider (class strategy), the `div#__next > div` DOM scaffold
 // that globals.css scopes layout rules to, a null next-auth session (feature flags
-// resolve to false), the Radix TooltipProvider, and the LayerProvider z-index stack.
+// resolve to false) and the LayerProvider z-index stack.
 // It also mounts an inert pages-router stub (Storybook's nextjs framework mocks the
 // router; table rows call `useRouter()` from next/router and throw without one).
 import { type ReactNode } from "react";
 import { SessionProvider } from "next-auth/react";
 import { type NextRouter } from "next/router";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
-import { TooltipProvider } from "../../web/src/components/ui/tooltip";
+import { CodeHighlightingProvider } from "../../web/src/context/CodeHighlightingContext/CodeHighlightingProvider";
 import { LayerProvider } from "../../web/src/context/LayerContext/LayerContext";
 import { ThemeProvider } from "../../web/src/features/theming/ThemeProvider";
 
@@ -59,7 +59,7 @@ export function LangfuseProvider({
           >
             <div>
               <SessionProvider session={null}>
-                <TooltipProvider>{children}</TooltipProvider>
+                <CodeHighlightingProvider>{children}</CodeHighlightingProvider>
               </SessionProvider>
             </div>
           </div>

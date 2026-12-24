@@ -1,6 +1,7 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { type UseFormReturn, useForm } from "react-hook-form";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Input } from "@/src/components/ui/input";
 import { Button } from "@/src/components/ui/button";
 import {
@@ -14,7 +15,6 @@ import {
 } from "@/src/components/ui/form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { Badge } from "@/src/components/design-system/Badge/Badge";
 import {
   tracesTableColsWithOptions,
   singleFilterList,
@@ -31,19 +31,23 @@ import {
   variableMapping,
   observationVariableMapping,
   EvalTargetObject,
-  EvalTargetObjectSchema,
   getCodeEvalVariableMapping,
 } from "@langfuse/shared";
 import { z } from "zod";
 import { useEffect, useMemo, useState, memo, Suspense, lazy } from "react";
-import { api } from "@/src/utils/api";
-import { InlineFilterBuilder } from "@/src/features/filters";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
+import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
+import { filterMatchesColumn } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import {
+  createFieldError,
+  useFormSubmission,
+} from "@/src/features/form-validation/useFormSubmission";
 import { useRouter } from "next/router";
-import { TRPCClientError } from "@trpc/client";
 import { reportError } from "@/src/utils/reportError";
 import { Slider } from "@/src/components/ui/Slider";
 import { Card } from "@/src/components/ui/card";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import {
@@ -68,7 +72,6 @@ import {
   EvalVersionCallout,
   getEvalVersionCalloutContent,
 } from "@/src/features/evals/components/EvalVersionCallout";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   Dialog,
   DialogBody,
@@ -77,11 +80,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/src/components/ui/dialog";
-import {
-  Tooltip,
-  TooltipTrigger,
-  TooltipContent,
-} from "@/src/components/ui/tooltip";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider.pure";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import {
   BetweenHorizonalStart,
   CircleDot,
@@ -89,7 +90,7 @@ import {
   FlaskConical,
   InfoIcon,
   ListTree,
-  ExternalLink,
+  SquareArrowOutUpRight,
 } from "@langfuse/icons";
 import Link from "next/link";
 import {
@@ -110,7 +111,7 @@ import {
 } from "@/src/features/evals/utils/evaluator-constants";
 import { useEvalConfigFilterOptions } from "@/src/features/evals/hooks/useEvalConfigFilterOptions";
 import { VariableMappingCard } from "@/src/features/evals/components/VariableMappingCard";
-import { useReadPath } from "@/src/features/events";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { useIsCodeEvalEnabled } from "@/src/features/evals/hooks/useIsCodeEvalEnabled";
 import {
   isCodeEvalTemplate,
@@ -120,13 +121,12 @@ import { CodeEvalTestRunCard } from "@/src/features/evals/components/CodeEvalTes
 import { getExperimentEvalPreviewFilters } from "@/src/features/evals/utils/experiment-eval-preview-utils";
 import { cn } from "@/src/utils/tailwind";
 import { PeekTableStateProvider } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
+import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 
 // Lazy load tables
 const TracesTable = lazy(() => import("@/src/features/traces/TracesTable"));
-const ObservationsTable = lazy(() =>
-  import("@/src/features/tracing-tables").then((m) => ({
-    default: m.ObservationsTable,
-  })),
+const ObservationsTable = lazy(
+  () => import("@/src/features/tracing-tables/observations/ObservationsTable"),
 );
 
 const EventsTable = lazy(
@@ -161,7 +161,11 @@ const TracesPreview = memo(
           </FormDescription>
         </div>
         <div className="mb-4 flex max-h-[30dvh] w-full flex-col overflow-hidden border-r border-b border-l">
-          <Suspense fallback={<Skeleton className="h-[30dvh] w-full" />}>
+          <Suspense
+            fallback={
+              <div className="bg-skeleton h-[30dvh] w-full rounded-md" />
+            }
+          >
             {/* Match peek tables: preview state stays local and never touches the URL. */}
             <PeekTableStateProvider>
               <TracesTable
@@ -216,7 +220,11 @@ const ObservationsPreview = memo(
           </FormDescription>
         </div>
         <div className="mb-4 flex max-h-[30dvh] w-full flex-col overflow-hidden border-r border-b border-l">
-          <Suspense fallback={<Skeleton className="h-[30dvh] w-full" />}>
+          <Suspense
+            fallback={
+              <div className="bg-skeleton h-[30dvh] w-full rounded-md" />
+            }
+          >
             {showSdkUpgradeMessage ? (
               <div className="flex h-[30dvh] flex-col items-center justify-center gap-2 border-t p-4 text-center">
                 <AlertTriangle size="xl" __rawClassName="text-dark-yellow " />
@@ -304,7 +312,11 @@ function CodeEvalSourceLink({
         rel="noopener noreferrer"
       >
         Edit source code
-        <ExternalLink size="base" color="default" __rawClassName="ml-1" />
+        <SquareArrowOutUpRight
+          size="base"
+          color="default"
+          __rawClassName="ml-1"
+        />
       </Link>
     </Button>
   ) : (
@@ -314,7 +326,11 @@ function CodeEvalSourceLink({
       title="Only user-managed templates can be edited"
     >
       Edit source code
-      <ExternalLink size="base" color="default" __rawClassName="ml-1" />
+      <SquareArrowOutUpRight
+        size="base"
+        color="default"
+        __rawClassName="ml-1"
+      />
     </Button>
   );
 
@@ -347,7 +363,6 @@ export const InnerEvaluatorForm = (props: {
   showPreviewTargetBadge?: boolean;
   evalCapabilities: EvalCapabilities;
   defaultRunOnLive?: boolean;
-  defaultTarget?: EvalTargetObject;
   renderFooter?: (params: {
     isLoading: boolean;
     isSaveDisabled: boolean;
@@ -358,6 +373,14 @@ export const InnerEvaluatorForm = (props: {
   const capture = usePostHogClientCapture();
   const router = useRouter();
   const [showTraceConfirmDialog, setShowTraceConfirmDialog] = useState(false);
+  const inheritedPopoverLayer = useLayerContainer("popover");
+  const [dialogFilterOptionLayer, setDialogFilterOptionLayer] =
+    useState<HTMLDivElement | null>(null);
+  const filterOptionLayer = resolveFilterOptionLayer(
+    props.useDialog,
+    dialogFilterOptionLayer,
+    inheritedPopoverLayer,
+  );
   const { isV4 } = useReadPath();
   const { enabled: isCodeEvalEnabled } = useIsCodeEvalEnabled();
   const isCodeEvalConfig =
@@ -409,10 +432,8 @@ export const InnerEvaluatorForm = (props: {
     return !validation.isValid;
   }, [props.existingEvaluator?.filter, props.existingEvaluator?.targetObject]);
 
-  const defaultTargetResult = EvalTargetObjectSchema.safeParse(
-    props.existingEvaluator?.targetObject ??
-      props.defaultTarget ??
-      EvalTargetObject.EVENT,
+  const defaultTargetResult = evalConfigFormSchema.shape.target.safeParse(
+    props.existingEvaluator?.targetObject ?? EvalTargetObject.EVENT,
   );
   const parsedDefaultTarget = defaultTargetResult.success
     ? defaultTargetResult.data
@@ -547,13 +568,13 @@ export const InnerEvaluatorForm = (props: {
   ]);
 
   const utils = api.useUtils();
-  // No onError override: the react-query default (handleTrpcError) owns
-  // classification, Sentry capture, and the standard error toast.
   const createJobMutation = api.evals.createJob.useMutation({
     onSuccess: () => utils.models.invalidate(),
+    onError: (error) => reportTrpcErrorWithoutToast(error, "evals"),
   });
   const updateJobMutation = api.evals.updateEvalJob.useMutation({
     onSuccess: () => utils.evals.invalidate(),
+    onError: (error) => reportTrpcErrorWithoutToast(error, "evals"),
   });
   const [availableVariables, setAvailableVariables] = useState<
     typeof availableTraceEvalVariables | typeof availableDatasetEvalVariables
@@ -595,7 +616,9 @@ export const InnerEvaluatorForm = (props: {
     }
   }, [watchedTarget, form]);
 
-  function onSubmit(values: z.infer<typeof evalConfigFormSchema>) {
+  const redirectsOnSuccess = props.mode !== "edit" && !props.preventRedirect;
+
+  async function onSubmit(values: z.infer<typeof evalConfigFormSchema>) {
     capture(
       props.mode === "edit"
         ? "eval_config:update"
@@ -614,27 +637,17 @@ export const InnerEvaluatorForm = (props: {
       props.mode === "edit" &&
       !values.timeScope.includes("EXISTING")
     ) {
-      form.setError("timeScope", {
-        type: "manual",
-        message:
-          "The evaluator ran on existing traces already. This cannot be changed anymore.",
-      });
-      return;
+      throw createFieldError(
+        "timeScope",
+        "The evaluator ran on existing traces already. This cannot be changed anymore.",
+      );
     }
     if (form.getValues("timeScope").length === 0) {
-      form.setError("timeScope", {
-        type: "manual",
-        message: "Please select at least one.",
-      });
-      return;
+      throw createFieldError("timeScope", "Please select at least one.");
     }
 
     if (validatedFilter.success === false) {
-      form.setError("filter", {
-        type: "manual",
-        message: "Please fill out all filter fields",
-      });
-      return;
+      throw createFieldError("filter", "Please fill out all filter fields");
     }
 
     if (
@@ -642,11 +655,10 @@ export const InnerEvaluatorForm = (props: {
       !isEventTarget(values.target) &&
       !isExperimentTarget(values.target)
     ) {
-      form.setError("target", {
-        type: "manual",
-        message: "Code evaluators can only run on observations or experiments.",
-      });
-      return;
+      throw createFieldError(
+        "target",
+        "Code evaluators can only run on observations or experiments.",
+      );
     }
 
     // Block NEW trace-level evals that target observations
@@ -658,12 +670,10 @@ export const InnerEvaluatorForm = (props: {
         (m) => m.langfuseObject && m.langfuseObject !== "trace",
       )
     ) {
-      form.setError("mapping", {
-        type: "manual",
-        message:
-          "Trace-level evaluators targeting observations are no longer supported. Please use observation-level evaluators or target trace IO instead.",
-      });
-      return;
+      throw createFieldError(
+        "mapping",
+        "Legacy trace evaluators targeting observations are no longer supported. Please use observation-level evaluators or target trace IO instead.",
+      );
     }
 
     const validatedVarMapping = isCodeEvalConfig
@@ -677,11 +687,7 @@ export const InnerEvaluatorForm = (props: {
         );
 
     if (!validatedVarMapping.success) {
-      form.setError("mapping", {
-        type: "manual",
-        message: validatedVarMapping.error,
-      });
-      return;
+      throw createFieldError("mapping", validatedVarMapping.error);
     }
 
     const delay = values.delay * 1000; // convert to ms
@@ -702,7 +708,7 @@ export const InnerEvaluatorForm = (props: {
       return undefined;
     })();
 
-    (props.mode === "edit" && props.existingEvaluator?.id
+    await (props.mode === "edit" && props.existingEvaluator?.id
       ? updateJobMutation.mutateAsync({
           projectId: props.projectId,
           evalConfigId: props.existingEvaluator.id,
@@ -734,33 +740,38 @@ export const InnerEvaluatorForm = (props: {
                   props.sourceRuleAction ?? ("mark-inactive" as const),
               }
             : {}),
-        })
-    )
-      .then(() => {
-        props.onFormSuccess?.();
+        }));
 
-        if (props.mode !== "edit" && !props.preventRedirect) {
-          router.push(`/project/${props.projectId}/evals/legacy`);
-          // Don't reset form when redirecting - it will unmount anyway
-        } else {
-          // Only reset form when NOT redirecting
-          form.reset();
-        }
-      })
-      .catch((error) => {
-        // Mutation failures were already classified + toasted by the
-        // react-query default onError; only post-success errors
-        // (onFormSuccess, router.push) need reporting here. reportError
-        // captures with an area tag and warns — console.error would mint a
-        // second, unclassified Sentry event via captureConsoleIntegration.
-        if (!(error instanceof TRPCClientError)) {
-          reportError(error, {
-            area: "evals",
-            extra: { context: "evaluator-form-post-submit" },
-          });
-        }
+    // The evaluator is saved at this point; a failure below must not be shown
+    // as a failed save.
+    try {
+      props.onFormSuccess?.();
+      if (redirectsOnSuccess) {
+        router.push(`/project/${props.projectId}/evals/legacy`);
+      }
+    } catch (error) {
+      reportError(error, {
+        area: "evals",
+        extra: { context: "evaluator-form-post-submit" },
       });
+    }
   }
+
+  const submission = useFormSubmission(form, {
+    onSubmit,
+    // A redirect unmounts the form, so only a form that stays needs a reset.
+    onAfterSubmitSuccess: redirectsOnSuccess ? undefined : () => form.reset(),
+    area: "evals",
+    fallbackError: "Couldn't save the evaluator. Try again.",
+    fieldPaths: {
+      "config.scoreName": "scoreName",
+      "config.filter": "filter",
+      "config.variableMapping": "mapping",
+      "config.sampling": "sampling",
+      "config.delay": "delay",
+      "config.timeScope": "timeScope",
+    },
+  });
 
   function handleAndResolveTarget(value: string) {
     const newUserFacingTarget = value as
@@ -858,14 +869,11 @@ export const InnerEvaluatorForm = (props: {
       {!props.hideTargetSection && (
         <Card className="flex max-w-full flex-col gap-2 overflow-y-auto p-4">
           {hasInvalidTraceFilters && (
-            <Alert variant="destructive" icon={AlertTriangle}>
-              <Alert.Title>Unsupported filter detected</Alert.Title>
-              <Alert.Description>
-                This evaluator has a filter that is not supported for
-                trace-level evaluators. It is effectively paused. Please remove
-                all filters and re-add them from scratch to resume execution.
-              </Alert.Description>
-            </Alert>
+            <Banner variant="error" title="Unsupported filter detected">
+              This evaluator has a filter that is not supported for trace-level
+              evaluators. It is effectively paused. Please remove all filters
+              and re-add them from scratch to resume execution.
+            </Banner>
           )}
           <div className="flex flex-col gap-4">
             {!props.hideTargetSelection && (
@@ -877,16 +885,12 @@ export const InnerEvaluatorForm = (props: {
                     <FormLabel>
                       Run on{" "}
                       {props.mode === "edit" && (
-                        <Tooltip>
-                          <TooltipTrigger>
-                            <InfoIcon size="sm" color="muted" />
-                          </TooltipTrigger>
-                          <TooltipContent className="max-w-[200px] p-2">
-                            <span className="leading-4">
-                              An evaluator&apos;s target data may only be
-                              configured at creation.
-                            </span>
-                          </TooltipContent>
+                        <Tooltip label="An evaluator's target data may only be configured at creation.">
+                          {({ getTriggerProps }) => (
+                            <button type="button" {...getTriggerProps()}>
+                              <InfoIcon size="sm" color="muted" />
+                            </button>
+                          )}
                         </Tooltip>
                       )}
                     </FormLabel>
@@ -924,7 +928,7 @@ export const InnerEvaluatorForm = (props: {
                                 icon={ListTree}
                               >
                                 Traces
-                                <Badge color="filled" text="Legacy" />
+                                <FeatureReleaseStatus status="legacy" />
                               </Tabs.Trigger>
                             </span>
                           )}
@@ -1004,7 +1008,7 @@ export const InnerEvaluatorForm = (props: {
                           icon={BetweenHorizonalStart}
                         >
                           Low-level SDK methods
-                          <Badge color="filled" text="Legacy" />
+                          <FeatureReleaseStatus status="legacy" />
                         </Tabs.Trigger>
                       </span>
                     </Tabs.List>
@@ -1078,25 +1082,17 @@ export const InnerEvaluatorForm = (props: {
                               {field.value.includes("EXISTING") &&
                                 !props.disabled &&
                                 (props.mode === "edit" ? (
-                                  <Tooltip>
-                                    <TooltipTrigger>
-                                      <InfoIcon size="sm" color="muted" />
-                                    </TooltipTrigger>
-                                    <TooltipContent className="max-w-[300px] p-2">
-                                      <span className="leading-4">
-                                        This evaluator has already run on
-                                        existing{" "}
-                                        {getTargetDisplayName(
-                                          form.watch("target"),
-                                        )}{" "}
-                                        once. Set up a new evaluator to re-run
-                                        on existing{" "}
-                                        {getTargetDisplayName(
-                                          form.watch("target"),
-                                        )}
-                                        .
-                                      </span>
-                                    </TooltipContent>
+                                  <Tooltip
+                                    label={`This evaluator has already run on existing ${getTargetDisplayName(form.watch("target"))} once. Set up a new evaluator to re-run on existing ${getTargetDisplayName(form.watch("target"))}.`}
+                                  >
+                                    {({ getTriggerProps }) => (
+                                      <button
+                                        type="button"
+                                        {...getTriggerProps()}
+                                      >
+                                        <InfoIcon size="sm" color="muted" />
+                                      </button>
+                                    )}
                                   </Tooltip>
                                 ) : (
                                   <ExecutionCountTooltip
@@ -1204,62 +1200,110 @@ export const InnerEvaluatorForm = (props: {
                       );
                     };
 
-                    const hasFilters = field.value && field.value.length > 0;
+                    const customValueColumnIds = (() => {
+                      if (isTraceTarget(target))
+                        return ["traceTags", "traceName"];
+                      if (isEventTarget(target)) {
+                        return ["tags", "name", "calledToolNames"];
+                      }
+                      return [];
+                    })();
+                    const columns = getFilterColumns().map((column) => ({
+                      ...column,
+                      allowCustomValues: customValueColumnIds.includes(
+                        column.id,
+                      ),
+                    }));
+                    const persistColumnId =
+                      !isDatasetTarget(target) && !isTraceTarget(target);
+                    const filters = field.value ?? [];
+                    const hasFilters = filters.length > 0;
+                    const visibleFilters: typeof filters = [];
+                    const unsupportedFilters: typeof filters = [];
+                    for (const filter of filters) {
+                      const column =
+                        columns.find(
+                          (column) =>
+                            filterMatchesColumn(column, filter) &&
+                            column.id === filter.column,
+                        ) ??
+                        columns.find((column) =>
+                          filterMatchesColumn(column, filter),
+                        );
+                      if (column) {
+                        visibleFilters.push({ ...filter, column: column.name });
+                      } else {
+                        unsupportedFilters.push(filter);
+                      }
+                    }
 
                     return (
                       <FormItem>
                         <FormLabel>Filter</FormLabel>
                         <FormControl>
                           <div className="max-w-[500px]">
+                            {unsupportedFilters.length > 0 && (
+                              <p className="text-muted-foreground mb-2 text-xs">
+                                Some saved filters aren’t supported by this
+                                editor and will be kept unchanged.
+                              </p>
+                            )}
                             {props.disabled && !hasFilters ? (
                               <p className="text-muted-foreground text-xs">
                                 All {getTargetDisplayName(target)} will be
                                 evaluated
                               </p>
                             ) : (
-                              <InlineFilterBuilder
-                                key={target}
-                                columnIdentifier={
-                                  isDatasetTarget(target) ||
-                                  isTraceTarget(target)
-                                    ? "name"
-                                    : "id"
-                                }
-                                columns={getFilterColumns()}
-                                filterState={field.value ?? []}
-                                onChange={(
-                                  value: z.infer<
-                                    typeof singleFilterList
-                                  >[number][],
-                                ) => {
-                                  field.onChange(value);
-                                  if (router.query.traceId) {
-                                    const { traceId, ...otherParams } =
-                                      router.query;
-                                    router.replace(
-                                      {
-                                        pathname: router.pathname,
-                                        query: otherParams,
-                                      },
-                                      undefined,
-                                      { shallow: true },
-                                    );
+                              <PopoverLayerProvider
+                                container={filterOptionLayer}
+                              >
+                                <FilterBuilderEditor
+                                  key={target}
+                                  columns={
+                                    isTraceTarget(target)
+                                      ? columns.map((column) => ({
+                                          ...column,
+                                          hiddenUnlessSelected:
+                                            RETIRED_TRACE_FILTER_COLUMNS.some(
+                                              (identifier) =>
+                                                identifier === column.id ||
+                                                identifier === column.name,
+                                            ),
+                                        }))
+                                      : columns
                                   }
-                                }}
-                                disabled={props.disabled}
-                                columnsWithCustomSelect={
-                                  isTraceTarget(target)
-                                    ? ["traceTags", "traceName"]
-                                    : isEventTarget(target)
-                                      ? ["tags", "name", "calledToolNames"]
-                                      : undefined
-                                }
-                                columnsHiddenUnlessSelected={
-                                  isTraceTarget(target)
-                                    ? RETIRED_TRACE_FILTER_COLUMNS
-                                    : undefined
-                                }
-                              />
+                                  value={visibleFilters}
+                                  onChange={(value) => {
+                                    const storedFilters = persistColumnId
+                                      ? value.map((filter) => ({
+                                          ...filter,
+                                          column:
+                                            columns.find(
+                                              ({ name }) =>
+                                                name === filter.column,
+                                            )?.id ?? filter.column,
+                                        }))
+                                      : value;
+                                    field.onChange([
+                                      ...storedFilters,
+                                      ...unsupportedFilters,
+                                    ]);
+                                    if (router.query.traceId) {
+                                      const { traceId, ...otherParams } =
+                                        router.query;
+                                      router.replace(
+                                        {
+                                          pathname: router.pathname,
+                                          query: otherParams,
+                                        },
+                                        undefined,
+                                        { shallow: true },
+                                      );
+                                    }
+                                  }}
+                                  disabled={props.disabled}
+                                />
+                              </PopoverLayerProvider>
                             )}
                           </div>
                         </FormControl>
@@ -1402,12 +1446,16 @@ export const InnerEvaluatorForm = (props: {
     </div>
   );
 
-  const mutationIsLoading =
-    createJobMutation.isPending || updateJobMutation.isPending;
+  const formContent = (
+    <>
+      {formBody}
+      <FormError announce message={submission.formError} />
+    </>
+  );
 
   const formFooter = props.renderFooter ? (
     props.renderFooter({
-      isLoading: mutationIsLoading,
+      isLoading: submission.isSubmitting,
       isSaveDisabled: hasJsonPathCompatibilityError,
     })
   ) : (
@@ -1415,7 +1463,7 @@ export const InnerEvaluatorForm = (props: {
       {!props.disabled ? (
         <Button
           type="submit"
-          loading={mutationIsLoading}
+          loading={submission.isSubmitting}
           disabled={hasJsonPathCompatibilityError}
           className="mt-3 max-w-fit"
         >
@@ -1431,7 +1479,7 @@ export const InnerEvaluatorForm = (props: {
         <form
           onSubmit={(e) => {
             e.stopPropagation(); // Prevent event bubbling to parent forms
-            form.handleSubmit(onSubmit)(e);
+            submission.handleSubmit(e);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
@@ -1440,7 +1488,11 @@ export const InnerEvaluatorForm = (props: {
           }}
           className="flex w-full flex-col gap-4"
         >
-          {props.useDialog ? <DialogBody>{formBody}</DialogBody> : formBody}
+          {props.useDialog ? (
+            <DialogBody>{formContent}</DialogBody>
+          ) : (
+            formContent
+          )}
 
           {formFooter &&
             (props.useDialog ? (
@@ -1450,6 +1502,10 @@ export const InnerEvaluatorForm = (props: {
             ))}
         </form>
       </Form>
+      {/* Filter option popovers stay inside the dialog but outside the form. */}
+      {props.useDialog && (
+        <div ref={setDialogFilterOptionLayer} className="contents" />
+      )}
 
       <Dialog
         open={showTraceConfirmDialog}
@@ -1460,9 +1516,9 @@ export const InnerEvaluatorForm = (props: {
             <DialogTitle>You selected a legacy evaluator</DialogTitle>
           </DialogHeader>
           <DialogBody className="text-sm">
-            We strongly recommend using observation evaluators. Trace evaluators
-            will be deprecated in the future. Only proceed if you are sure you
-            cannot upgrade your SDK version now.
+            We strongly recommend using observation evaluators. Legacy trace
+            evaluators will be deprecated in the future. Only proceed if you are
+            sure you cannot upgrade your SDK version now.
           </DialogBody>
           <DialogFooter>
             <Button
@@ -1497,3 +1553,13 @@ export const InnerEvaluatorForm = (props: {
     </>
   );
 };
+
+/** resolveFilterOptionLayer picks the dialog-scoped option layer in dialog mode and the inherited popover layer otherwise. */
+function resolveFilterOptionLayer(
+  useDialog: boolean,
+  dialogLayer: HTMLDivElement | null,
+  inheritedLayer: HTMLElement | null,
+) {
+  if (useDialog) return dialogLayer;
+  return inheritedLayer;
+}

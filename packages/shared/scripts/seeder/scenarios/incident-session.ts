@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { prisma } from "../../../src/db";
 import {
   convertCallsToArrays,
@@ -16,7 +17,7 @@ import {
   ScoreRecordInsertType,
   TraceRecordInsertType,
 } from "../../../src/server";
-import { ObservationType } from "../../../src/domain";
+import { ObservationType } from "../../../src/domain/observations";
 import { observationToEvent, traceToEvent } from "./event-mirror";
 import { utcDayStartMs } from "./rng";
 import {

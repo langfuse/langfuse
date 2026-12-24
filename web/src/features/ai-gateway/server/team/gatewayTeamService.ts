@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "crypto";
 import { TRPCError } from "@trpc/server";
 import { getHTTPStatusCodeFromError } from "@trpc/server/http";
 
-import { Role } from "@langfuse/shared";
+import { isBaseError, Role } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import {
   logger,
@@ -13,13 +13,20 @@ import {
 
 import { env } from "@/src/env.mjs";
 import {
-  inviteOrganizationMember,
-  OrganizationMembersService,
-} from "@/src/features/rbac/server";
+  getSfdcService,
+  type SfdcService,
+  type SetUserRoleInput,
+} from "@/src/ee/features/sfdc-sync/server/sfdcService";
+import { inviteOrganizationMember } from "@/src/features/rbac/server/inviteOrganizationMember";
+import {
+  normalizeInviteEmails,
+  syncSfdcUserRolesInBackground,
+} from "@/src/features/rbac/server/inviteOrganizationMembers";
+import { OrganizationMembersService } from "@/src/features/rbac/server/organizationMembersService";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
 const MEMBER_SUGGESTION_LIMIT = 4;
-const GATEWAY_USER_SCOPE = "gateway:invoke";
+export const GATEWAY_USER_SCOPE = "gateway:invoke";
 
 type GatewayInvitationEmail = Extract<
   NotificationEventType,
@@ -28,6 +35,7 @@ type GatewayInvitationEmail = Extract<
 
 /** Client errors carry messages written for the user; others may leak internals. */
 function getClientErrorMessage(error: unknown) {
+  if (isBaseError(error)) return error.isUserError() ? error.message : null;
   if (!(error instanceof TRPCError)) return null;
   const status = getHTTPStatusCodeFromError(error);
   return status >= 400 && status < 500 ? error.message : null;
@@ -45,22 +53,20 @@ function isEmailConfigured() {
   return Boolean(env.SMTP_CONNECTION_URL && env.EMAIL_FROM_ADDRESS);
 }
 
-/** Addresses are stored lowercase, so lookups and dedupe compare lowercase. */
-function normalizeEmails(emails: string[]) {
-  return [...new Set(emails.map((email) => email.trim().toLowerCase()))];
-}
-
 type GatewayTeamContext = Pick<OrgAuthedContext, "session" | "prisma">;
 
 /**
- * Owns every email the gateway setup sends: invitations for new people (as
- * organization members) and the announcement to existing members who can use
+ * Owns every email the gateway setup sends: invitations for new people (with
+ * the AI Gateway organization role) and the announcement to existing members who can use
  * the gateway. Emails are queued, one job per recipient, and sent by the worker.
  */
 export class GatewayTeamService {
   private readonly members: OrganizationMembersService;
 
-  constructor(prisma: PrismaClient) {
+  constructor(
+    prisma: PrismaClient,
+    private readonly sfdc: SfdcService | null = getSfdcService(),
+  ) {
     this.members = new OrganizationMembersService(prisma);
   }
 
@@ -90,7 +96,7 @@ export class GatewayTeamService {
       organizationId: params.organizationId,
       scope: GATEWAY_USER_SCOPE,
       excludeUserId: params.currentUserId,
-      excludeEmails: normalizeEmails(params.excludeEmails),
+      excludeEmails: normalizeInviteEmails(params.excludeEmails),
       search: params.search,
       limit: MEMBER_SUGGESTION_LIMIT,
     });
@@ -106,7 +112,7 @@ export class GatewayTeamService {
     currentUserId: string;
     emails: string[];
   }) {
-    const emails = normalizeEmails(params.emails);
+    const emails = normalizeInviteEmails(params.emails);
     const members = new Map(
       (
         await this.members.findMembersByEmail({
@@ -157,8 +163,9 @@ export class GatewayTeamService {
       inviterEmail: ctx.session.user.email ?? "",
     } as const;
     const emailJobs: GatewayInvitationEmail[] = [];
+    const sfdcUserRoles: SetUserRoleInput[] = [];
 
-    const emails = normalizeEmails(params.emails);
+    const emails = normalizeInviteEmails(params.emails);
     const existingMembers = new Map(
       (
         await this.members.findMembersByEmail({
@@ -203,13 +210,17 @@ export class GatewayTeamService {
       try {
         await inviteOrganizationMember({
           ctx,
-          input: { orgId: organizationId, email, orgRole: Role.MEMBER },
+          input: { orgId: organizationId, email, orgRole: Role.AI_GATEWAY },
+          source: "ai_gateway",
           sendInvitationEmail: async ({ to, userExists }) => {
             emailJobs.push({
               ...sender,
               to,
               audience: { kind: "invitee", hasAccount: userExists },
             });
+          },
+          syncSfdcUserRole: async (input) => {
+            sfdcUserRoles.push(input);
           },
         });
         invited.add(email);
@@ -227,6 +238,9 @@ export class GatewayTeamService {
         failed.push({ email, message: message ?? "Invitation failed" });
       }
     }
+    // Started before anything else can throw: the memberships are saved, and a
+    // retry would find these users as members and never sync them again.
+    syncSfdcUserRolesInBackground(this.sfdc, sfdcUserRoles);
 
     if (params.notifyMembers && sendsEmail) {
       const members = await this.members.findMembersWithScope({

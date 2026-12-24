@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 /**
  * CollapsibleBadgeRow - metadata-badge row wrapper shared by the trace and
  * observation detail headers.
@@ -11,16 +10,14 @@
 
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "@langfuse/icons";
-import { Button } from "@/src/components/ui/button";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { cn } from "@/src/utils/tailwind";
 import { useIsMobile } from "@/src/hooks/use-mobile";
 
 export function CollapsibleBadgeRow({
   children,
-  className,
 }: {
   children: React.ReactNode;
-  className?: string;
 }) {
   const isMobile = useIsMobile();
   const [expanded, setExpanded] = useState(false);
@@ -28,9 +25,7 @@ export function CollapsibleBadgeRow({
   // Desktop: unchanged full wrapped badge row.
   if (!isMobile) {
     return (
-      <div
-        className={cn("flex flex-wrap items-center gap-x-4 gap-y-0", className)}
-      >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-0">
         {children}
       </div>
     );
@@ -51,21 +46,17 @@ export function CollapsibleBadgeRow({
       >
         {children}
       </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        aria-label={expanded ? "Show fewer details" : "Show more details"}
-        aria-expanded={expanded}
-        className="mt-0.5 shrink-0"
-        onClick={() => setExpanded((prev) => !prev)}
-      >
-        {expanded ? (
-          <ChevronUp size="sm" color="default" />
-        ) : (
-          <ChevronDown size="sm" color="default" />
-        )}
-      </Button>
+      <div className="mt-0.5 flex shrink-0 items-center">
+        <IconButton
+          type="button"
+          variant="ghost"
+          size="xsTouch"
+          label={expanded ? "Show fewer details" : "Show more details"}
+          aria-expanded={expanded}
+          icon={expanded ? ChevronUp : ChevronDown}
+          onClick={() => setExpanded((prev) => !prev)}
+        />
+      </div>
     </div>
   );
 }

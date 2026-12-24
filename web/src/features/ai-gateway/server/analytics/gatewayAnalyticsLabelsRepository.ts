@@ -1,31 +1,43 @@
 import type { PrismaClient } from "@langfuse/shared/src/db";
+import { orgBoundApiKeyScopes } from "@langfuse/shared/src/server/auth/apiKeys";
+
+import {
+  getKeyOwnerFilter,
+  type GatewayUsageScope,
+} from "@/src/features/ai-gateway/server/gatewayUsageScope";
 
 type LabelUser = { id: string; name: string | null; email: string | null };
 
 /**
- * Names for the IDs gateway analytics group by: organization API keys and the
- * users traffic is attributed to (organization members and key owners).
+ * Names for the IDs gateway analytics group by: gateway keys and the users
+ * traffic is attributed to (organization members and key owners).
  */
 export class GatewayAnalyticsLabelsRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
   /**
-   * Gateway keys are always included. Plain organization keys can also call
-   * the gateway, but only callers who may list organization API keys get them.
+   * Plain organization keys can also call the gateway but are not gateway
+   * keys, so they are never named.
+   * With an `ownUsage` scope, only that user and the keys bound to them are named.
+   * Organization groups are included only for managers of orgs with groups entitlement.
    */
   async getLabels(params: {
     organizationId: string;
-    includePlainOrganizationKeys: boolean;
+    usageScope: GatewayUsageScope;
+    includeGroups?: boolean;
   }) {
-    const [keys, memberships] = await Promise.all([
+    const ownerUserId = getKeyOwnerFilter(params.usageScope);
+    const ownedBy = ownerUserId !== undefined && { userId: ownerUserId };
+    const shouldLoadGroups =
+      ownerUserId === undefined && Boolean(params.includeGroups);
+    const [keys, memberships, groups] = await Promise.all([
       this.prisma.apiKey.findMany({
         where: {
           orgId: params.organizationId,
-          scope: "ORGANIZATION",
+          scope: { in: orgBoundApiKeyScopes },
           isInAppAgentKey: false,
-          ...(!params.includePlainOrganizationKeys && {
-            gatewayAssociation: { isNot: null },
-          }),
+          gatewayAssociation: { isNot: null },
+          ...ownedBy,
         },
         select: {
           id: true,
@@ -35,9 +47,16 @@ export class GatewayAnalyticsLabelsRepository {
         },
       }),
       this.prisma.organizationMembership.findMany({
-        where: { orgId: params.organizationId },
+        where: { orgId: params.organizationId, ...ownedBy },
         select: { user: { select: { id: true, name: true, email: true } } },
       }),
+      shouldLoadGroups
+        ? this.prisma.group.findMany({
+            where: { orgId: params.organizationId },
+            select: { id: true, displayName: true },
+            orderBy: [{ displayName: "asc" }, { id: "asc" }],
+          })
+        : Promise.resolve([]),
     ]);
 
     const users = new Map<string, LabelUser>();
@@ -51,11 +70,17 @@ export class GatewayAnalyticsLabelsRepository {
         id: apiKey.id,
         name: apiKey.note,
         detail: apiKey.displaySecretKey,
+        ownerUserId: apiKey.user?.id ?? null,
       })),
       users: [...users.values()].map((user) => ({
         id: user.id,
         name: user.name,
         detail: user.email,
+      })),
+      groups: groups.map((group) => ({
+        id: group.id,
+        name: group.displayName,
+        detail: null,
       })),
     };
   }

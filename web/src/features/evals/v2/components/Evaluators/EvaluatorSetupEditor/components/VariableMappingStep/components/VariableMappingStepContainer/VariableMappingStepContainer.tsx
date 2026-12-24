@@ -1,21 +1,20 @@
-import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
 import { VariableMappingStep } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupEditor/components/VariableMappingStep/VariableMappingStep";
 import { VariableMappingEditorContainer } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupEditor/components/VariableMappingStep/components/VariableMappingEditorContainer/VariableMappingEditorContainer";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 export function VariableMappingStepContainer({
   projectId,
-  store,
+  timeRange,
   onStepOpenChange,
 }: {
   projectId: string;
-  store: EvaluatorSetupStore;
+  timeRange: AbsoluteTimeRange | null;
   onStepOpenChange: (step: number, open: boolean) => void;
 }) {
-  const { open, type } = useStore(
-    store,
+  const { open, type } = useEvaluatorSetupStore(
     useShallow((state) => ({
       open: Boolean(state.openSteps[2]),
       type: state.type,
@@ -28,7 +27,10 @@ export function VariableMappingStepContainer({
       variant={type === "DECISION_MODEL" ? "state" : "variables"}
       onOpenChange={(open) => onStepOpenChange(2, open)}
       mappingEditor={
-        <VariableMappingEditorContainer projectId={projectId} store={store} />
+        <VariableMappingEditorContainer
+          projectId={projectId}
+          timeRange={timeRange}
+        />
       }
     />
   );

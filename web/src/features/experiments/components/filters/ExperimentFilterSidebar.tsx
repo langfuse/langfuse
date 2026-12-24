@@ -1,7 +1,7 @@
 import { type ComponentProps } from "react";
 import { type FilterState } from "@langfuse/shared";
 import { useDataTableControls } from "@/src/components/table/data-table-controls";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { ExperimentFilterSidebarView } from "./ExperimentFilterSidebarView";
 import { editExperimentFilter } from "./experimentFilterEditing";
 
@@ -15,7 +15,6 @@ export function ExperimentFilterSidebar({
   legacyDefaultTarget,
   optionsError,
   onRetryOptions,
-  layout = "panel",
 }: ExperimentFilterSidebarProps) {
   const { open, setOpen, isMobile } = useDataTableControls();
   const capture = usePostHogClientCapture();
@@ -86,8 +85,8 @@ export function ExperimentFilterSidebar({
       legacyDefaultTarget={legacyDefaultTarget}
       optionsError={optionsError}
       onRetryOptions={onRetryOptions}
-      layout={layout}
-      isCollapsed={layout === "panel" && !isMobile && !open}
+      layout="panel"
+      isCollapsed={!isMobile && !open}
       onOpenChange={handleOpenChange}
       onActiveOnlyChange={handleActiveOnlyChange}
     />
@@ -103,4 +102,6 @@ type ExperimentFilterSidebarProps = Pick<
   | "legacyDefaultTarget"
   | "optionsError"
   | "onRetryOptions"
-> & { onChange: (filters: FilterState) => void; layout?: "panel" | "inline" };
+> & {
+  onChange: (filters: FilterState) => void;
+};

@@ -1,9 +1,9 @@
 import { useRouter } from "next/router";
 import { useEffect } from "react";
 import { DatasetRunItemsByItemTable } from "@/src/features/datasets/components/DatasetRunItemsByItemTable";
-import { DATASET_ITEM_TABS } from "@/src/features/navigation";
+import { DATASET_ITEM_TABS } from "@/src/features/navigation/utils/dataset-item-tabs";
 import { DatasetItemDetailPage } from "@/src/features/datasets/components/DatasetItemDetailPage";
-import { useExperimentAccess } from "@/src/features/experiments";
+import { useExperimentAccess } from "@/src/features/experiments/hooks/useExperimentAccess";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
 import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
 
@@ -51,10 +51,7 @@ function DatasetItemRuns({
   if (isExperimentsBetaActive) return <RouteParamsPendingFallback />;
 
   return (
-    <DatasetItemDetailPage
-      withPadding={false}
-      activeTab={DATASET_ITEM_TABS.RUNS}
-    >
+    <DatasetItemDetailPage activeTab={DATASET_ITEM_TABS.RUNS}>
       <DatasetRunItemsByItemTable
         projectId={projectId}
         datasetItemId={itemId}

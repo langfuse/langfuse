@@ -35,6 +35,7 @@ import { generateWebhookSecret } from "@langfuse/shared/encryption";
 import { setupServer } from "msw/node";
 import { http, HttpResponse } from "msw";
 import { executeWebhook } from "../queues/webhooks";
+import { StaleAlertError } from "@langfuse/shared/monitors/server";
 
 const outboundWhitelistBuilders = vi.hoisted(() => ({
   webhookWhitelistFromEnv: vi.fn(),
@@ -295,6 +296,122 @@ describe("Webhook Integration Tests", () => {
 
   afterAll(() => {
     webhookServer.teardown();
+  });
+
+  describe("skill version delivery", () => {
+    it.each([
+      { github: false, oversized: false },
+      { github: true, oversized: true },
+    ])(
+      "serializes skill metadata (github=$github, oversized=$oversized)",
+      async ({ github, oversized }) => {
+        if (github) {
+          await prisma.action.update({
+            where: { id: actionId, projectId },
+            data: {
+              type: "GITHUB_DISPATCH",
+              config: {
+                type: "GITHUB_DISPATCH",
+                url: "https://webhook.example.com/dispatches",
+                eventType: "skill-update",
+                githubToken: encrypt("github-test-token"),
+                displayGitHubToken: "github-...",
+              },
+            },
+          });
+        }
+        const skillId = v4();
+        const webhookInput: WebhookInput = {
+          projectId,
+          automationId,
+          executionId,
+          payload: {
+            type: "skill-version",
+            action: "created",
+            skill: {
+              id: skillId,
+              projectId,
+              name: "test-skill",
+              description: "Test skill",
+              version: 2,
+              frontmatter: oversized ? { detail: "x".repeat(70_000) } : {},
+              tags: [],
+              labels: ["latest"],
+              commitMessage: null,
+              createdBy: "test-user",
+              createdAt: new Date("2026-01-01T00:00:00Z"),
+              updatedAt: new Date("2026-01-01T00:00:00Z"),
+              files: [
+                {
+                  id: "file-id",
+                  blobId: "blob-id",
+                  path: "SKILL.md",
+                  sha256Hash: "file-hash",
+                  contentType: "text/markdown",
+                  contentLength: 42,
+                },
+              ],
+            },
+            user: {
+              id: "internal-user",
+              name: "Test user",
+              email: "test@example.com",
+            },
+          },
+        };
+        Object.assign(webhookInput.payload.skill.files[0], {
+          content: "must not be exported",
+        });
+        await prisma.automationExecution.create({
+          data: {
+            id: executionId,
+            projectId,
+            triggerId,
+            actionId,
+            automationId,
+            status: ActionExecutionStatus.PENDING,
+            sourceId: skillId,
+            input: {},
+          },
+        });
+        await executeWebhook(webhookInput, { skipValidation: true });
+        const requests = webhookServer.getReceivedRequests();
+        expect(requests).toHaveLength(1);
+        const request = requests[0];
+        const parsed = JSON.parse(request.body);
+        const payload = github ? parsed.client_payload : parsed;
+        expect(payload).toMatchObject({
+          id: executionId,
+          type: "skill-version",
+          action: "created",
+          apiVersion: "v1",
+          skill: { id: skillId, projectId, name: "test-skill", version: 2 },
+        });
+        expect(payload).not.toHaveProperty("prompt");
+        expect(payload.user?.id).toBeUndefined();
+        if (github) {
+          expect(parsed.event_type).toBe("skill-update");
+          expect(Buffer.byteLength(request.body, "utf8")).toBeLessThan(
+            64 * 1024,
+          );
+        }
+        if (oversized) {
+          expect(payload.truncation.payloadTruncated).toBe(true);
+          expect(payload.skill.files).toBeUndefined();
+        } else {
+          expect(payload.skill.createdAt).toBe("2026-01-01T00:00:00.000Z");
+          expect(payload.skill.files).toMatchObject([
+            { path: "SKILL.md", sha256Hash: "file-hash", contentLength: 42 },
+          ]);
+          expect(payload.skill.files[0].content).toBeUndefined();
+        }
+        expect(
+          await prisma.automationExecution.findUnique({
+            where: { id: executionId },
+          }),
+        ).toMatchObject({ status: ActionExecutionStatus.COMPLETED });
+      },
+    );
   });
 
   describe("executeWebhook function", () => {
@@ -2333,9 +2450,11 @@ describe("Webhook Integration Tests", () => {
       const failureKey = `automation-failures:${projectId}:${automationId}`;
       await redis!.del(failureKey);
 
-      await executeWebhook(buildMonitorAlertInput(alertedAt), {
-        skipValidation: true,
-      });
+      await expect(
+        executeWebhook(buildMonitorAlertInput(alertedAt), {
+          skipValidation: true,
+        }),
+      ).rejects.toThrow(new StaleAlertError("alert_stale"));
 
       expect(webhookServer.getReceivedRequests()).toHaveLength(0);
       expect(await redis!.get(failureKey)).toBeNull();
@@ -2344,9 +2463,11 @@ describe("Webhook Integration Tests", () => {
     it("drops the alert when its monitor was deleted", async () => {
       await prisma.monitor.delete({ where: { id: monitorId } });
 
-      await executeWebhook(buildMonitorAlertInput(alertedAt), {
-        skipValidation: true,
-      });
+      await expect(
+        executeWebhook(buildMonitorAlertInput(alertedAt), {
+          skipValidation: true,
+        }),
+      ).rejects.toThrow(new StaleAlertError("alert_deleted"));
 
       expect(webhookServer.getReceivedRequests()).toHaveLength(0);
     });
@@ -2370,9 +2491,11 @@ describe("Webhook Integration Tests", () => {
         },
       });
 
-      await executeWebhook(buildMonitorAlertInput(alertedAt), {
-        skipValidation: true,
-      });
+      await expect(
+        executeWebhook(buildMonitorAlertInput(alertedAt), {
+          skipValidation: true,
+        }),
+      ).rejects.toThrow(new StaleAlertError("alert_stale"));
 
       expect(webhookServer.getReceivedRequests()).toHaveLength(0);
     });
@@ -2457,6 +2580,7 @@ describe("Webhook Integration Tests", () => {
           projectId,
           severity,
           permalink: `https://cloud.langfuse.com/project/${projectId}/alerts/${monitorId}`,
+          dataPermalink: `https://cloud.langfuse.com/project/${projectId}/observations?dateRange=1780063200000-1780065000000`,
           timestamp: new Date("2026-05-27T14:32:00.000Z"),
           fromTimestamp: new Date("2026-05-27T14:00:00.000Z"),
           toTimestamp: new Date("2026-05-27T14:30:00.000Z"),
@@ -2494,22 +2618,27 @@ describe("Webhook Integration Tests", () => {
       await redis!.del(`automation-failures:${projectId}:${automationId}`);
     });
 
-    it("triggers a critical alert keyed by the monitor with LLMOps details", async () => {
-      await executeWebhook(buildMonitorInput("ALERT"));
+    it("triggers a critical alert keyed by the monitor with the alert as its details", async () => {
+      const input = buildMonitorInput("ALERT");
+      await executeWebhook(input);
 
       const [{ url, body }] = pagerDutyRequests();
       const project = await prisma.project.findUniqueOrThrow({
         where: { id: projectId },
       });
+      const permalink = `https://cloud.langfuse.com/project/${projectId}/alerts/${monitorId}`;
       expect(url).toBe("https://events.pagerduty.com/v2/enqueue");
       expect(body).toMatchObject({
         routing_key: routingKey,
         event_action: "trigger",
         dedup_key: `langfuse-${projectId}-${monitorId}`,
         client: "Langfuse",
+        client_url: permalink,
         links: [
+          { href: permalink, text: "View in Langfuse" },
           {
-            href: `https://cloud.langfuse.com/project/${projectId}/alerts/${monitorId}`,
+            href: input.payload.payload.dataPermalink,
+            text: "View observations",
           },
         ],
         payload: {
@@ -2519,21 +2648,11 @@ describe("Webhook Integration Tests", () => {
           timestamp: "2026-05-27T14:32:00.000Z",
           class: "monitor-alert",
           component: "observations",
-          custom_details: {
-            llmops: {
-              model_name: "gpt-4o",
-              project_name: project.name,
-              monitor_name: "Hallucination rate",
-              monitor_id: monitorId,
-              monitor_alert_start: "2026-05-27T14:00:00.000Z",
-              monitor_alert_end: "2026-05-27T14:30:00.000Z",
-              metric_value: 0.42,
-              threshold_value: 0.3,
-            },
-            langfuse: { window: "30m" },
-          },
         },
       });
+      expect(body.payload.custom_details).toEqual(
+        JSON.parse(JSON.stringify(input.payload.payload)),
+      );
     });
 
     it.each([
@@ -2586,50 +2705,81 @@ describe("Webhook Integration Tests", () => {
       );
     });
 
-    it("sends prompt changes as change events and completes the execution", async () => {
-      const fullPrompt = await prisma.prompt.findUniqueOrThrow({
-        where: { id: promptId },
-      });
-      const input: WebhookInput = {
-        projectId,
-        automationId,
-        executionId,
-        payload: {
-          prompt: PromptDomainSchema.parse(fullPrompt),
-          action: "created",
-          type: "prompt-version",
-        },
-      };
-      await prisma.automationExecution.create({
-        data: {
-          id: executionId,
+    it.each(["prompt", "skill"] as const)(
+      "sends %s changes as change events and completes the execution",
+      async (entity) => {
+        const fullPrompt = await prisma.prompt.findUniqueOrThrow({
+          where: { id: promptId },
+        });
+        const input: WebhookInput = {
           projectId,
-          triggerId,
           automationId,
-          actionId,
-          status: ActionExecutionStatus.PENDING,
-          sourceId: executionId,
-          input: {},
-        },
-      });
+          executionId,
+          payload:
+            entity === "prompt"
+              ? {
+                  prompt: PromptDomainSchema.parse(fullPrompt),
+                  action: "created",
+                  type: "prompt-version",
+                }
+              : {
+                  type: "skill-version",
+                  action: "created",
+                  skill: {
+                    id: v4(),
+                    projectId,
+                    name: "test-skill",
+                    version: 1,
+                    description: "Test skill",
+                    frontmatter: {},
+                    files: [],
+                    tags: [],
+                    labels: ["latest"],
+                    commitMessage: null,
+                    createdBy: "test-user",
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                  },
+                },
+        };
+        await prisma.automationExecution.create({
+          data: {
+            id: executionId,
+            projectId,
+            triggerId,
+            automationId,
+            actionId,
+            status: ActionExecutionStatus.PENDING,
+            sourceId: executionId,
+            input: {},
+          },
+        });
 
-      await executeWebhook(input);
+        await executeWebhook(input);
 
-      const { url, body } = lastPagerDutyRequest();
-      expect(url).toBe("https://events.pagerduty.com/v2/change/enqueue");
-      expect(body).toMatchObject({
-        routing_key: routingKey,
-        payload: {
-          summary: 'Langfuse prompt "test-prompt" version 1 created',
-          custom_details: { prompt_name: "test-prompt", prompt_version: 1 },
-        },
-      });
-      expect(body).not.toHaveProperty("event_action");
-      const execution = await prisma.automationExecution.findUniqueOrThrow({
-        where: { id: executionId },
-      });
-      expect(execution.status).toBe(ActionExecutionStatus.COMPLETED);
-    });
+        const { url, body } = lastPagerDutyRequest();
+        expect(url).toBe("https://events.pagerduty.com/v2/change/enqueue");
+        expect(body).toMatchObject({
+          routing_key: routingKey,
+          payload: {
+            summary: `Langfuse ${entity} "test-${entity}" version 1 created`,
+            custom_details: {
+              [`${entity}_name`]: `test-${entity}`,
+              [`${entity}_version`]: 1,
+            },
+          },
+        });
+        expect(body).not.toHaveProperty("event_action");
+        expect(body.links[0].href).toContain(
+          `/project/${projectId}/${entity}s/`,
+        );
+        expect(body.links[0].href).toContain("version=1");
+        const execution = await prisma.automationExecution.findUniqueOrThrow({
+          where: { id: executionId },
+        });
+        expect(execution.status).toBe(ActionExecutionStatus.COMPLETED);
+      },
+    );
 
     it("always triggers project notifications keyed by event type and resource", async () => {
       await prisma.automationExecution.create({

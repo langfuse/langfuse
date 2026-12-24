@@ -21,6 +21,13 @@ export type InAppAgentApprovalDecision = z.infer<
   typeof InAppAgentApprovalDecisionSchema
 >;
 
+/** A conversation's approval mode; `auto` approves every change except deletes. */
+export const InAppAgentApprovalModeSchema = z.enum(["ask", "auto"]);
+
+export type InAppAgentApprovalMode = z.infer<
+  typeof InAppAgentApprovalModeSchema
+>;
+
 export const InAppAgentToolApprovalSourceSchema = z.enum([
   "auto",
   "human",

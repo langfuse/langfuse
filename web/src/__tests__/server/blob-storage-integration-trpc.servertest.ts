@@ -1,18 +1,20 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import type { Mock } from "vitest";
 import type { Session } from "next-auth";
 
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
-import { prisma } from "@langfuse/shared/src/db";
+import { prisma, type Role } from "@langfuse/shared/src/db";
 import {
   BlobStorageIntegrationProcessingQueue,
+  convertAuditLogStagingRowToClickhouse,
   createOrgProjectAndApiKey,
+  deriveAuditLogEventId,
   logger,
   QueueJobs,
   StorageServiceFactory,
 } from "@langfuse/shared/src/server";
+import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 import {
   OBSERVATION_FIELD_GROUPS_FULL,
   LEGACY_EXPORT_PROJECT_CUTOFF,
@@ -22,6 +24,7 @@ import {
 } from "@langfuse/shared";
 import { env } from "@/src/env.mjs";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const PRE_CUTOFF = new Date(
@@ -51,55 +54,41 @@ vi.mock("@langfuse/shared/src/server", async () => {
   };
 });
 
+vi.mock(
+  "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials",
+  async () => ({
+    ...(await vi.importActual(
+      "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials",
+    )),
+    getCrossAccountRoleArn: vi.fn().mockReturnValue(null),
+  }),
+);
+
 const __orgIds: string[] = [];
 
 const prepare = async ({
-  admin = true,
-  plan = "cloud:hobby",
+  plan = "cloud:team",
+  orgRole = "OWNER",
+  projectRole = "ADMIN",
 }: {
-  admin?: boolean;
   plan?: Plan;
+  orgRole?: Role;
+  projectRole?: Role;
 } = {}) => {
   const { project, org } = await createOrgProjectAndApiKey();
 
-  const session: Session = {
-    expires: "1",
-    user: {
-      id: "user-1",
-      canCreateOrganizations: true,
-      name: "Demo User",
-      organizations: [
-        {
-          id: org.id,
-          name: org.name,
-          role: "OWNER",
-          plan,
-          cloudConfig: undefined,
-          metadata: {},
-          aiFeaturesEnabled: false,
-          aiTelemetryEnabled: false,
-          projects: [
-            {
-              id: project.id,
-              role: "ADMIN",
-              retentionDays: 30,
-              deletedAt: null,
-              hasTraces: false,
-              name: project.name,
-              metadata: {},
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        },
-      ],
-      featureFlags: testFeatureFlags(),
-      admin,
-    },
-    environment: {
-      enableExperimentalFeatures: false,
-      selfHostedInstancePlan: plan,
-    },
-  };
+  const session: Session = createSession({
+    organizations: [
+      {
+        id: org.id,
+        role: orgRole,
+        name: org.name,
+        plan,
+        projects: [{ id: project.id, role: projectRole, name: project.name }],
+      },
+    ],
+    environment: { selfHostedInstancePlan: plan },
+  });
 
   const ctx = createInnerTRPCContext({ session, headers: {} });
   const caller = appRouter.createCaller({ ...ctx, prisma });
@@ -112,7 +101,7 @@ const prepare = async ({
 const createIntegration = async ({
   projectId,
   enabled = true,
-  exportSource,
+  exportSource = "TRACES_OBSERVATIONS",
 }: {
   projectId: string;
   enabled?: boolean;
@@ -135,7 +124,7 @@ const createIntegration = async ({
       forcePathStyle: false,
       fileType: "JSONL",
       exportMode: "FULL_HISTORY",
-      ...(exportSource ? { exportSource } : {}),
+      exportSource,
     },
   });
 
@@ -181,6 +170,28 @@ const baseConfig = {
   exportSource: "EVENTS" as const,
 };
 
+const roleArn = "arn:aws:iam::123456789012:role/langfuse-export";
+
+const createRoleIntegration = (projectId: string) =>
+  prisma.blobStorageIntegration.create({
+    data: {
+      projectId,
+      type: "S3",
+      bucketName: baseConfig.bucketName,
+      region: baseConfig.region,
+      authType: "ROLE_ARN",
+      roleArn,
+      externalId: encrypt("lf-0123456789abcdef0123456789abcdef"),
+      prefix: baseConfig.prefix,
+      exportFrequency: "daily",
+      enabled: true,
+      forcePathStyle: false,
+      fileType: "JSONL",
+      exportMode: "FULL_HISTORY",
+      exportSource: "EVENTS",
+    },
+  });
+
 describe("Blob Storage Integration tRPC Router", () => {
   afterAll(async () => {
     await prisma.auditLog.deleteMany({
@@ -196,15 +207,14 @@ describe("Blob Storage Integration tRPC Router", () => {
   });
 
   describe("scheduled-blob-exports entitlement", () => {
-    it("blocks a non-admin OWNER on cloud:hobby from all blobStorageIntegration procedures", async () => {
+    it("lets an OWNER on cloud:hobby read and delete the integration but nothing else", async () => {
       const { caller, project } = await prepare({
-        admin: false,
         plan: "cloud:hobby",
       });
       await createIntegration({ projectId: project.id });
 
       await expect(
-        caller.blobStorageIntegration.get({ projectId: project.id }),
+        caller.blobStorageIntegration.getExternalId({ projectId: project.id }),
       ).rejects.toMatchObject({
         code: "FORBIDDEN",
         message: expect.stringContaining("scheduled-blob-exports"),
@@ -225,19 +235,51 @@ describe("Blob Storage Integration tRPC Router", () => {
         caller.blobStorageIntegration.validate({ projectId: project.id }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-      await expect(
-        caller.blobStorageIntegration.delete({ projectId: project.id }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      const result = await caller.blobStorageIntegration.get({
+        projectId: project.id,
+      });
+      expect(result.config?.projectId).toBe(project.id);
 
-      const stillThere = await prisma.blobStorageIntegration.findUnique({
+      await caller.blobStorageIntegration.delete({ projectId: project.id });
+      const remaining = await prisma.blobStorageIntegration.findUnique({
         where: { projectId: project.id },
       });
-      expect(stillThere).not.toBeNull();
+      expect(remaining).toBeNull();
     });
 
-    it("allows a non-admin OWNER on cloud:team to read the integration", async () => {
+    it("does not let cloud:hobby read or delete another project's integration", async () => {
+      const tenantA = await prepare({ plan: "cloud:hobby" });
+      const tenantB = await prepare({ plan: "cloud:hobby" });
+      await createIntegration({ projectId: tenantA.project.id });
+
+      await expect(
+        tenantB.caller.blobStorageIntegration.get({
+          projectId: tenantA.project.id,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+      await expect(
+        tenantB.caller.blobStorageIntegration.delete({
+          projectId: tenantA.project.id,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+      const remaining = await prisma.blobStorageIntegration.findUnique({
+        where: { projectId: tenantA.project.id },
+      });
+      expect(remaining).not.toBeNull();
+    });
+
+    it("returns NOT_FOUND when deleting an integration that does not exist", async () => {
+      const { caller, project } = await prepare();
+
+      await expect(
+        caller.blobStorageIntegration.delete({ projectId: project.id }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    });
+
+    it("allows an OWNER on cloud:team to read the integration", async () => {
       const { caller, project } = await prepare({
-        admin: false,
         plan: "cloud:team",
       });
       await createIntegration({ projectId: project.id });
@@ -252,6 +294,303 @@ describe("Blob Storage Integration tRPC Router", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
+  });
+
+  describe("organization audit log export", () => {
+    const createOrgExport = (orgId: string) =>
+      prisma.blobStorageIntegration.create({
+        data: {
+          scope: "ORGANIZATION",
+          orgId,
+          type: "S3",
+          bucketName: "audit-bucket",
+          region: "us-east-1",
+          accessKeyId: "test-access-key",
+          secretAccessKey: encrypt("test-secret-key"),
+          prefix: "audit/",
+          exportFrequency: "daily",
+          enabled: true,
+          forcePathStyle: false,
+        },
+      });
+    const { exportSource: _exportSource, ...exportConfig } = baseConfig;
+
+    const findOrgAuditLog = (
+      orgId: string,
+      resourceId: string,
+      action: string,
+    ) =>
+      prisma.auditLog.findFirst({
+        where: {
+          orgId,
+          resourceType: "blobStorageIntegration",
+          resourceId,
+          action,
+        },
+        orderBy: { createdAt: "desc" },
+      });
+
+    it.each(["OWNER", "ADMIN"] as const)(
+      "saves an Enterprise organization's export as an organization row (%s)",
+      async (orgRole) => {
+        const { caller, org } = await prepare({
+          plan: "cloud:enterprise",
+          orgRole,
+        });
+
+        const saved = await caller.auditLogExport.update({
+          orgId: org.id,
+          ...exportConfig,
+          exportFieldGroups: ["audit_snapshots"],
+        });
+        expect(saved).toMatchObject({ hasSecretAccessKey: true });
+        expect(saved).not.toHaveProperty("secretAccessKey");
+        expect(saved).not.toHaveProperty("externalId");
+
+        const row = await prisma.blobStorageIntegration.findUniqueOrThrow({
+          where: { orgId: org.id },
+        });
+        expect(row).toMatchObject({
+          scope: "ORGANIZATION",
+          projectId: null,
+          exportFieldGroups: ["audit_snapshots"],
+        });
+        const audit = await findOrgAuditLog(org.id, row.id, "update");
+        expect(audit).toMatchObject({ projectId: null });
+        const { config } = await caller.auditLogExport.get({ orgId: org.id });
+        expect(config).toMatchObject({
+          orgId: org.id,
+          hasSecretAccessKey: true,
+        });
+        expect(config).not.toHaveProperty("secretAccessKey");
+      },
+    );
+
+    it("keeps the stored file type and field groups when an update leaves them out", async () => {
+      const { caller, org } = await prepare({ plan: "cloud:enterprise" });
+      await caller.auditLogExport.update({
+        orgId: org.id,
+        ...exportConfig,
+        fileType: "CSV",
+        exportFieldGroups: ["audit_query_details"],
+      });
+
+      const { fileType: _fileType, ...withoutFileType } = exportConfig;
+      await caller.auditLogExport.update({ orgId: org.id, ...withoutFileType });
+
+      const row = await prisma.blobStorageIntegration.findUniqueOrThrow({
+        where: { orgId: org.id },
+      });
+      expect(row).toMatchObject({
+        fileType: "CSV",
+        exportFieldGroups: ["audit_query_details"],
+      });
+    });
+
+    it("lets an owner without audit logs in the plan read and delete the export but nothing else", async () => {
+      const { caller, org } = await prepare({ plan: "cloud:team" });
+      await createOrgExport(org.id);
+
+      for (const call of [
+        () => caller.auditLogExport.getExternalId({ orgId: org.id }),
+        () => caller.auditLogExport.update({ orgId: org.id, ...exportConfig }),
+        () => caller.auditLogExport.runNow({ orgId: org.id }),
+        () => caller.auditLogExport.validate({ orgId: org.id }),
+      ]) {
+        await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
+      }
+      // Denied manual runs and validations are audited as failures.
+      for (const action of ["runNow", "validate"]) {
+        const audit = await findOrgAuditLog(org.id, org.id, action);
+        expect(parseAuditLogAfter(audit?.after ?? null)).toMatchObject({
+          outcome: "failure",
+        });
+      }
+
+      const { config } = await caller.auditLogExport.get({ orgId: org.id });
+      expect(config?.orgId).toBe(org.id);
+      await caller.auditLogExport.delete({ orgId: org.id });
+      expect(
+        await prisma.blobStorageIntegration.findUnique({
+          where: { orgId: org.id },
+        }),
+      ).toBeNull();
+    });
+
+    it("refuses members and owners of other organizations", async () => {
+      const owner = await prepare({ plan: "cloud:enterprise" });
+      const otherOwner = await prepare({ plan: "cloud:enterprise" });
+      const member = await prepare({
+        plan: "cloud:enterprise",
+        orgRole: "MEMBER",
+      });
+      await createOrgExport(owner.org.id);
+      await createOrgExport(member.org.id);
+
+      await expect(
+        member.caller.auditLogExport.get({ orgId: member.org.id }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      for (const caller of [member.caller, otherOwner.caller]) {
+        await expect(
+          caller.auditLogExport.get({ orgId: owner.org.id }),
+        ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+        await expect(
+          caller.auditLogExport.delete({ orgId: owner.org.id }),
+        ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+      }
+      expect(
+        await prisma.blobStorageIntegration.findUnique({
+          where: { orgId: owner.org.id },
+        }),
+      ).not.toBeNull();
+    });
+
+    it("keeps the FROM_TODAY start date when a save keeps the mode", async () => {
+      const { caller, org } = await prepare({ plan: "cloud:enterprise" });
+      const save = (exportMode: "FROM_TODAY" | "FULL_HISTORY") =>
+        caller.auditLogExport.update({
+          orgId: org.id,
+          ...exportConfig,
+          exportMode,
+        });
+      const setUpAt = new Date("2026-01-01T00:00:00.000Z");
+      const startDate = async () =>
+        (
+          await prisma.blobStorageIntegration.findUniqueOrThrow({
+            where: { orgId: org.id },
+          })
+        ).exportStartDate;
+
+      await save("FROM_TODAY");
+      await prisma.blobStorageIntegration.update({
+        where: { orgId: org.id },
+        data: { exportStartDate: setUpAt },
+      });
+      await save("FROM_TODAY");
+      expect(await startDate()).toEqual(setUpAt);
+
+      await save("FULL_HISTORY");
+      expect(await startDate()).toBeNull();
+      await save("FROM_TODAY");
+      expect((await startDate())!.getTime()).toBeGreaterThan(
+        Date.now() - 60_000,
+      );
+    });
+
+    it("returns NOT_FOUND when deleting an export that does not exist", async () => {
+      const { caller, org } = await prepare({ plan: "cloud:enterprise" });
+
+      await expect(
+        caller.auditLogExport.delete({ orgId: org.id }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    });
+
+    it("returns the decrypted external ID", async () => {
+      const { caller, org } = await prepare({ plan: "cloud:enterprise" });
+      const row = await createOrgExport(org.id);
+      await prisma.blobStorageIntegration.update({
+        where: { id: row.id },
+        data: { externalId: encrypt("external-id-123") },
+      });
+
+      await expect(
+        caller.auditLogExport.getExternalId({ orgId: org.id }),
+      ).resolves.toBe("external-id-123");
+    });
+
+    it("queues a manual organization job and audits it against the export", async () => {
+      const add = vi.fn().mockResolvedValue(undefined);
+      (
+        BlobStorageIntegrationProcessingQueue.getInstance as Mock
+      ).mockReturnValue({ add });
+      const { caller, org } = await prepare({ plan: "cloud:enterprise" });
+      const row = await createOrgExport(org.id);
+
+      const result = await caller.auditLogExport.runNow({ orgId: org.id });
+
+      expect(result.jobId).toMatch(new RegExp(`^org-${org.id}-manual-`));
+      expect(add).toHaveBeenCalledWith(
+        QueueJobs.BlobStorageIntegrationOrgProcessingJob,
+        expect.objectContaining({
+          name: QueueJobs.BlobStorageIntegrationOrgProcessingJob,
+          payload: { orgId: org.id },
+        }),
+        { jobId: result.jobId },
+      );
+      const audit = await findOrgAuditLog(org.id, row.id, "runNow");
+      expect(parseAuditLogAfter(audit?.after ?? null)).toMatchObject({
+        outcome: "success",
+        jobId: result.jobId,
+      });
+    });
+
+    it("refuses a manual run of a missing or disabled export without queueing", async () => {
+      const add = vi.fn().mockResolvedValue(undefined);
+      (
+        BlobStorageIntegrationProcessingQueue.getInstance as Mock
+      ).mockReturnValue({ add });
+      const missing = await prepare({ plan: "cloud:enterprise" });
+      const disabled = await prepare({ plan: "cloud:enterprise" });
+      const row = await createOrgExport(disabled.org.id);
+      await prisma.blobStorageIntegration.update({
+        where: { id: row.id },
+        data: { enabled: false },
+      });
+
+      await expect(
+        missing.caller.auditLogExport.runNow({ orgId: missing.org.id }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(
+        disabled.caller.auditLogExport.runNow({ orgId: disabled.org.id }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+      expect(add).not.toHaveBeenCalled();
+      // Before the export is loaded, the failure is recorded against the
+      // organization.
+      const missingAudit = await findOrgAuditLog(
+        missing.org.id,
+        missing.org.id,
+        "runNow",
+      );
+      expect(parseAuditLogAfter(missingAudit?.after ?? null)).toMatchObject({
+        outcome: "failure",
+      });
+      const disabledAudit = await findOrgAuditLog(
+        disabled.org.id,
+        row.id,
+        "runNow",
+      );
+      expect(parseAuditLogAfter(disabledAudit?.after ?? null)).toMatchObject({
+        outcome: "failure",
+      });
+    });
+
+    it("uploads a validation file that names the organization", async () => {
+      const uploadWithSignedUrl = vi.fn().mockResolvedValue({
+        signedUrl: "https://signed.example/upload",
+      });
+      (StorageServiceFactory.getInstance as Mock).mockReturnValue({
+        uploadWithSignedUrl,
+        deleteFiles: vi.fn().mockResolvedValue(undefined),
+      });
+      const { caller, org } = await prepare({ plan: "cloud:enterprise" });
+      const row = await createOrgExport(org.id);
+
+      const result = await caller.auditLogExport.validate({ orgId: org.id });
+
+      expect(result.testFileName).toMatch(/^audit\/langfuse-validation-test-/);
+      expect(uploadWithSignedUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fileName: result.testFileName,
+          data: expect.stringContaining(`Organization ID: ${org.id}`),
+        }),
+      );
+      const audit = await findOrgAuditLog(org.id, row.id, "validate");
+      expect(parseAuditLogAfter(audit?.after ?? null)).toMatchObject({
+        outcome: "success",
+        testFileName: result.testFileName,
+      });
+    });
   });
 
   describe("GOOGLE_CLOUD_STORAGE", () => {
@@ -428,8 +767,7 @@ describe("Blob Storage Integration tRPC Router", () => {
             useGoogleCloudStorage: true,
             bucketName: "allowed-bucket",
             googleCloudCredentials: undefined,
-            accessKeyId: undefined,
-            secretAccessKey: undefined,
+            credentials: undefined,
           }),
         );
         expect(uploadFile).toHaveBeenCalledWith(
@@ -509,6 +847,36 @@ describe("Blob Storage Integration tRPC Router", () => {
         );
       });
 
+      it("requires the key again when the bucket changes", async () => {
+        const { caller, project } = await prepare({
+          plan: "self-hosted:enterprise",
+        });
+        await caller.blobStorageIntegration.update({
+          projectId: project.id,
+          ...gcsKeyConfig,
+        });
+
+        await expect(
+          caller.blobStorageIntegration.update({
+            projectId: project.id,
+            ...gcsKeyConfig,
+            bucketName: "allowed-bucket",
+            secretAccessKey: null,
+          }),
+        ).rejects.toMatchObject({
+          code: "BAD_REQUEST",
+          message: expect.stringContaining(
+            "Secret access key is required when changing",
+          ),
+        });
+
+        const integration = await findIntegration(project.id);
+        expect(integration?.bucketName).toBe("customer-bucket");
+        expect(decrypt(integration!.secretAccessKey!)).toBe(
+          fakeServiceAccountKey,
+        );
+      });
+
       it("drops the stored key when switched to default credentials", async () => {
         const { caller, project } = await prepare({
           plan: "self-hosted:enterprise",
@@ -551,7 +919,7 @@ describe("Blob Storage Integration tRPC Router", () => {
             useGoogleCloudStorage: true,
             bucketName: "customer-bucket",
             googleCloudCredentials: fakeServiceAccountKey,
-            secretAccessKey: undefined,
+            credentials: undefined,
           }),
         );
         expect(uploadWithSignedUrl).toHaveBeenCalled();
@@ -622,6 +990,240 @@ describe("Blob Storage Integration tRPC Router", () => {
         }),
       ).rejects.toThrow(/Secret access key is required/);
     });
+
+    const storedS3 = {
+      type: "S3",
+      endpoint: null,
+      forcePathStyle: false,
+    } as const;
+    const storedS3Compatible = {
+      type: "S3_COMPATIBLE",
+      endpoint: "https://storage.example.com",
+      forcePathStyle: true,
+    } as const;
+
+    const createStoredIntegration = async (
+      projectId: string,
+      destination: typeof storedS3 | typeof storedS3Compatible,
+    ) => {
+      await createIntegration({ projectId });
+      await prisma.blobStorageIntegration.update({
+        where: { projectId },
+        data: destination,
+      });
+    };
+
+    const updateWithoutSecret = {
+      ...baseConfig,
+      bucketName: "test-bucket",
+      accessKeyId: "test-access-key",
+      secretAccessKey: null,
+    };
+
+    it.each([
+      ["bucket", storedS3, { bucketName: "other-bucket" }],
+      ["access key ID", storedS3, { accessKeyId: "other-access-key" }],
+      [
+        "endpoint",
+        storedS3Compatible,
+        { endpoint: "https://other-storage.example.com" },
+      ],
+      ["storage provider", storedS3, storedS3Compatible],
+    ])(
+      "requires the secret again when the %s changes",
+      async (_case, stored, change) => {
+        const { caller, project } = await prepare();
+        await createStoredIntegration(project.id, stored);
+
+        await expect(
+          caller.blobStorageIntegration.update({
+            projectId: project.id,
+            ...updateWithoutSecret,
+            ...stored,
+            ...change,
+          }),
+        ).rejects.toMatchObject({
+          code: "BAD_REQUEST",
+          message:
+            "Secret access key is required when changing the storage provider, bucket, endpoint, or access key ID",
+        });
+
+        const integration = await prisma.blobStorageIntegration.findUnique({
+          where: { projectId: project.id },
+        });
+        expect(integration).toMatchObject({
+          bucketName: "test-bucket",
+          accessKeyId: "test-access-key",
+          ...stored,
+        });
+        expect(decrypt(integration!.secretAccessKey!)).toBe("test-secret-key");
+      },
+    );
+
+    it("keeps the stored secret for an equivalent endpoint URL", async () => {
+      const { caller, project } = await prepare();
+      await createStoredIntegration(project.id, storedS3Compatible);
+
+      await caller.blobStorageIntegration.update({
+        projectId: project.id,
+        ...updateWithoutSecret,
+        ...storedS3Compatible,
+        endpoint: "https://STORAGE.example.com/",
+      });
+
+      const integration = await prisma.blobStorageIntegration.findUnique({
+        where: { projectId: project.id },
+      });
+      expect(decrypt(integration!.secretAccessKey!)).toBe("test-secret-key");
+    });
+  });
+
+  describe("IAM role auth", () => {
+    it("drops the access keys and keeps the external ID stable across saves", async () => {
+      const { caller, project } = await prepare({ plan: "cloud:enterprise" });
+      const roleConfig = {
+        projectId: project.id,
+        ...baseConfig,
+        authType: "ROLE_ARN" as const,
+        roleArn: "arn:aws:iam::123456789012:role/langfuse-export",
+      };
+
+      await expect(
+        caller.blobStorageIntegration.update(roleConfig),
+      ).rejects.toThrow("IAM role auth is not available");
+
+      const crossAccountRoleArn =
+        "arn:aws:iam::210987654321:role/langfuse-customer-storage-access";
+      (getCrossAccountRoleArn as Mock).mockReturnValue(crossAccountRoleArn);
+      try {
+        await caller.blobStorageIntegration.update(roleConfig);
+        const first = await caller.blobStorageIntegration.get({
+          projectId: project.id,
+        });
+        const firstExternalId =
+          await caller.blobStorageIntegration.getExternalId({
+            projectId: project.id,
+          });
+        await caller.blobStorageIntegration.update(roleConfig);
+        const second = await caller.blobStorageIntegration.get({
+          projectId: project.id,
+        });
+
+        expect(second.crossAccountRoleArn).toBe(crossAccountRoleArn);
+        expect(second.config).toMatchObject({
+          authType: "ROLE_ARN",
+          roleArn: roleConfig.roleArn,
+          accessKeyId: null,
+          hasSecretAccessKey: false,
+        });
+        expect(first.config).not.toHaveProperty("externalId");
+        expect(first.config?.hasExternalId).toBe(true);
+        const externalId = await caller.blobStorageIntegration.getExternalId({
+          projectId: project.id,
+        });
+        expect(externalId).toMatch(/^lf-[0-9a-f]{32}$/);
+        expect(externalId).toBe(firstExternalId);
+        // The trust policy cannot reference a newly minted external ID yet.
+        expect(first.config?.enabled).toBe(false);
+        expect(second.config?.enabled).toBe(true);
+
+        const stored = await prisma.blobStorageIntegration.findUnique({
+          where: { projectId: project.id },
+          select: { externalId: true },
+        });
+        expect(decrypt(stored!.externalId!)).toBe(externalId);
+      } finally {
+        (getCrossAccountRoleArn as Mock).mockReturnValue(null);
+      }
+    });
+
+    it("requires the Enterprise plan for IAM role auth", async () => {
+      const { caller, project } = await prepare({ plan: "cloud:team" });
+      (getCrossAccountRoleArn as Mock).mockReturnValue(
+        "arn:aws:iam::210987654321:role/langfuse-customer-storage-access",
+      );
+      try {
+        await expect(
+          caller.blobStorageIntegration.update({
+            projectId: project.id,
+            ...baseConfig,
+            authType: "ROLE_ARN",
+            roleArn: "arn:aws:iam::123456789012:role/langfuse-export",
+          }),
+        ).rejects.toThrow("IAM role auth requires an Enterprise plan");
+        const result = await caller.blobStorageIntegration.get({
+          projectId: project.id,
+        });
+        expect(result.crossAccountRoleArn).toBeNull();
+        expect(result.roleAuthRequiresUpgrade).toBe(true);
+      } finally {
+        (getCrossAccountRoleArn as Mock).mockReturnValue(null);
+      }
+    });
+
+    it("still saves an unchanged role without the Enterprise plan or deployment support", async () => {
+      const { caller, project } = await prepare({ plan: "cloud:team" });
+      await createRoleIntegration(project.id);
+      const roleConfig = {
+        projectId: project.id,
+        ...baseConfig,
+        authType: "ROLE_ARN" as const,
+        roleArn,
+      };
+
+      await caller.blobStorageIntegration.update({
+        ...roleConfig,
+        enabled: false,
+      });
+      const stored = await prisma.blobStorageIntegration.findUnique({
+        where: { projectId: project.id },
+        select: { enabled: true, authType: true, roleArn: true },
+      });
+      expect(stored).toEqual({ enabled: false, authType: "ROLE_ARN", roleArn });
+
+      await expect(
+        caller.blobStorageIntegration.update({
+          ...roleConfig,
+          roleArn: "arn:aws:iam::123456789012:role/another-role",
+        }),
+      ).rejects.toThrow("IAM role auth is not available");
+    });
+
+    describe("getExternalId access", () => {
+      it("does not return another project's external ID", async () => {
+        const tenantA = await prepare({ plan: "cloud:team" });
+        const tenantB = await prepare({ plan: "cloud:team" });
+        await createRoleIntegration(tenantA.project.id);
+
+        await expect(
+          tenantB.caller.blobStorageIntegration.getExternalId({
+            projectId: tenantA.project.id,
+          }),
+        ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+        await expect(
+          tenantB.caller.blobStorageIntegration.getExternalId({
+            projectId: tenantB.project.id,
+          }),
+        ).resolves.toBeNull();
+      });
+
+      it("requires integrations:CRUD within the project", async () => {
+        const { caller, project } = await prepare({
+          plan: "cloud:team",
+          projectRole: "MEMBER",
+        });
+        await createRoleIntegration(project.id);
+
+        await expect(
+          caller.blobStorageIntegration.getExternalId({
+            projectId: project.id,
+          }),
+        ).rejects.toMatchObject({
+          code: "FORBIDDEN",
+          message: "User does not have access to this resource or action",
+        });
+      });
+    });
   });
 
   describe("region normalization", () => {
@@ -681,6 +1283,74 @@ describe("Blob Storage Integration tRPC Router", () => {
       await catchUp();
       await save({ exportMode: "FROM_TODAY" });
       expect(await backfill()).toBe(true);
+    });
+  });
+
+  describe("update audit log", () => {
+    it("records the state before and after a save that re-enables an auto-disabled integration, without secrets", async () => {
+      const { caller, project } = await prepare();
+      const save = (
+        overrides: Partial<
+          Parameters<typeof caller.blobStorageIntegration.update>[0]
+        >,
+      ) =>
+        caller.blobStorageIntegration.update({
+          projectId: project.id,
+          ...baseConfig,
+          ...overrides,
+        });
+      const lastError = "The AWS Access Key Id you provided does not exist";
+
+      await save({});
+      // What the worker writes when it disables the integration.
+      const { secretAccessKey: storedSecret } =
+        await prisma.blobStorageIntegration.update({
+          where: { projectId: project.id },
+          data: { enabled: false, lastError, lastErrorAt: new Date() },
+        });
+      expect(storedSecret).toEqual(expect.any(String));
+      // Rejected saves leave no audit log row.
+      await expect(
+        save({ accessKeyId: "AKIAOTHERKEY", secretAccessKey: undefined }),
+      ).rejects.toThrow();
+      await save({ secretAccessKey: undefined });
+
+      const rows = await prisma.auditLog.findMany({
+        where: {
+          projectId: project.id,
+          resourceType: "blobStorageIntegration",
+          action: "update",
+        },
+      });
+      expect(rows).toHaveLength(2);
+      const destination = {
+        type: baseConfig.type,
+        bucketName: baseConfig.bucketName,
+        prefix: baseConfig.prefix,
+        region: baseConfig.region,
+        endpoint: baseConfig.endpoint,
+      };
+      const reenableRow = rows.find((row) => row.before !== null);
+      expect(JSON.parse(reenableRow?.before ?? "null")).toMatchObject({
+        ...destination,
+        enabled: false,
+        accessKeyId: baseConfig.accessKeyId,
+        hasSecretAccessKey: true,
+        lastError,
+      });
+      expect(JSON.parse(reenableRow?.after ?? "null")).toMatchObject({
+        ...destination,
+        enabled: true,
+        accessKeyId: baseConfig.accessKeyId,
+        request: { requestedEnabled: true, secretAccessKeyProvided: false },
+      });
+      const createRow = rows.find((row) => row.before === null);
+      expect(JSON.parse(createRow?.after ?? "null")).toMatchObject(destination);
+      for (const row of rows) {
+        const serialized = JSON.stringify(row);
+        expect(serialized).not.toContain(baseConfig.secretAccessKey);
+        expect(serialized).not.toContain(storedSecret as string);
+      }
     });
   });
 
@@ -765,6 +1435,46 @@ describe("Blob Storage Integration tRPC Router", () => {
       expect(result.success).toBe(true);
       expect(add).toHaveBeenCalledTimes(1);
       expect(auditLogCreateSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("runNow and validate audit request context", () => {
+    it("records the caller's user agent on success and failure audits", async () => {
+      (
+        BlobStorageIntegrationProcessingQueue.getInstance as Mock
+      ).mockReturnValue({ add: vi.fn().mockResolvedValue(undefined) });
+      (StorageServiceFactory.getInstance as Mock).mockReturnValue({
+        uploadWithSignedUrl: vi
+          .fn()
+          .mockRejectedValue(new Error("provider rejected the upload")),
+      });
+
+      const { session, project } = await prepare();
+      await createIntegration({ projectId: project.id });
+      const ctx = createInnerTRPCContext({
+        session,
+        headers: { "user-agent": "blob-audit-test/1.0" },
+      });
+      const caller = appRouter.createCaller({ ...ctx, prisma });
+
+      await caller.blobStorageIntegration.runNow({ projectId: project.id });
+      await expect(
+        caller.blobStorageIntegration.validate({ projectId: project.id }),
+      ).rejects.toThrow("Validation failed");
+
+      for (const action of ["runNow", "validate"]) {
+        const record = await findAuditLog({ projectId: project.id, action });
+        expect(record).not.toBeNull();
+        const id = deriveAuditLogEventId(record!.id, record!.createdAt);
+        const staged = await prisma.auditLogStaging.findUniqueOrThrow({
+          where: { id },
+        });
+        expect(convertAuditLogStagingRowToClickhouse(staged)).toMatchObject({
+          action,
+          user_agent: "blob-audit-test/1.0",
+        });
+        await prisma.auditLogStaging.delete({ where: { id } });
+      }
     });
   });
 
@@ -868,6 +1578,39 @@ describe("Blob Storage Integration tRPC Router", () => {
         error: "Error",
       });
       expect(JSON.stringify(after)).not.toContain("provider rejected");
+    });
+
+    // The customer's storage not answering is a customer-side failure, not a
+    // Langfuse outage, so the readable message must survive (5xx is scrubbed).
+    it("reports a hung test upload as a bad request with the timeout message", async () => {
+      (StorageServiceFactory.getInstance as Mock).mockReturnValue({
+        uploadWithSignedUrl: () => new Promise<never>(() => {}),
+      });
+      const { caller, project } = await prepare();
+      await createIntegration({ projectId: project.id });
+
+      const realSetTimeout = globalThis.setTimeout;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      let error: unknown;
+      try {
+        caller.blobStorageIntegration
+          .validate({ projectId: project.id })
+          .catch((e: unknown) => {
+            error = e;
+          });
+        // The timeout starts only after real DB I/O, so step the fake clock
+        // while letting that I/O progress.
+        for (let i = 0; i < 100 && error === undefined; i++) {
+          await vi.advanceTimersByTimeAsync(1_000);
+          await new Promise((resolve) => realSetTimeout(resolve, 20));
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(error).toMatchObject({
+        code: "BAD_REQUEST",
+        message: "Validation failed: Test upload timed out after 10 seconds",
+      });
     });
 
     it("does not fail validation when success audit logging fails", async () => {

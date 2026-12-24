@@ -25,7 +25,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
 import { telemetry } from "@/src/features/telemetry";
-import { auditLog } from "@/src/features/audit-logs/server";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
 import {
   generateTracesForPublicApi,
   getTracesCountForPublicApi,
@@ -36,7 +36,12 @@ import {
   LEGACY_WRITES_DEPRECATION,
   TRACES_DEPRECATION,
 } from "@/src/features/public-api/server/deprecations";
-import { clampToDataAccessDays } from "@/src/features/entitlements/server";
+import { clampToDataAccessDays } from "@/src/features/entitlements/server/hasEntitlementLimit";
+
+export const config = {
+  api: { bodyParser: { sizeLimit: 1_048_576 } }, // 1 MiB
+};
+
 export default withMiddlewares(
   {
     POST: createAuthedProjectAPIRoute({
@@ -62,6 +67,7 @@ export default withMiddlewares(
           event.body.id = v4();
         }
         const result = await processEventBatch([event], auth, {
+          maxInputBytes: config.api.bodyParser.sizeLimit,
           attribution: createIngestionAttribution({
             headers: req.headers,
             authCheck: auth,
@@ -239,18 +245,15 @@ export default withMiddlewares(
       fn: async ({ body, auth }) => {
         const { traceIds } = body;
 
-        await Promise.all(
-          traceIds.map((traceId) =>
-            auditLog({
-              resourceType: "trace",
-              resourceId: traceId,
-              action: "delete",
-              projectId: auth.scope.projectId,
-              apiKeyId: auth.scope.apiKeyId,
-              orgId: auth.scope.orgId,
-            }),
-          ),
-        );
+        await auditLog({
+          resourceType: "project",
+          resourceId: auth.scope.projectId,
+          action: "deleteTraces",
+          before: { traceIds },
+          projectId: auth.scope.projectId,
+          apiKeyId: auth.scope.apiKeyId,
+          orgId: auth.scope.orgId,
+        });
 
         await traceDeletionProcessor(auth.scope.projectId, traceIds, {
           actor: {

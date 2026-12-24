@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { z } from "zod";
 import { omit } from "lodash";
 import {
@@ -7,14 +6,14 @@ import {
 } from "@/src/server/api/trpc";
 import { Prisma, type Dataset } from "@langfuse/shared/src/db";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
-import { throwIfNoProjectAccess } from "@/src/features/rbac";
-import { auditLog } from "@/src/features/audit-logs/server";
+import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { createMediaUploadUrl } from "@/src/features/media/server/mediaService";
 import {
-  createMediaUploadUrl,
   datasetItemMediaReferenceKey,
-  resolveDatasetItemMediaReferences,
-  MediaContentType,
-} from "@/src/features/media/server";
+  resolveDatasetItemMediaReferencesForDisplay,
+} from "@/src/features/media/server/datasetItemMediaReferences";
+import { MediaContentType } from "@/src/features/media/validation";
 import {
   paginationZod,
   singleFilterList,
@@ -94,7 +93,7 @@ import {
   deleteDatasetsByIds,
   findDatasetsForDeletion,
 } from "@langfuse/shared/src/server";
-import { aggregateScores } from "@/src/features/scores/server";
+import { aggregateScores } from "@/src/features/scores/lib/aggregateScores";
 import {
   updateDataset,
   upsertDataset,
@@ -109,7 +108,7 @@ import {
   RemoteExperimentHeadersSchema,
 } from "@/src/features/datasets/server/remoteExperimentHelpers";
 import { v4 } from "uuid";
-import { createBatchActionJob } from "@/src/features/table/server";
+import { createBatchActionJob } from "@/src/features/table/server/createBatchActionJob";
 
 // Batch size kept small (100) as items may have large input/output/metadata JSON
 const DUPLICATE_DATASET_ITEMS_BATCH_SIZE = 100;
@@ -126,6 +125,7 @@ const getAzureStorageVersionFromUploadUrl = (uploadUrl?: string | null) => {
   }
 };
 
+/** @internal */
 export const getItemMediaUploadHeaders = ({
   sha256Hash,
   uploadUrl,
@@ -411,6 +411,8 @@ export const datasetRouter = createTRPCRouter({
     .input(
       z.object({
         projectId: z.string(),
+        // The command menu takes the first matches; full selectors don't need a sort.
+        recentFirst: z.boolean().default(true),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -423,7 +425,7 @@ export const datasetRouter = createTRPCRouter({
       return ctx.prisma.dataset.findMany({
         where: { projectId: input.projectId },
         select: { id: true, name: true },
-        orderBy: { updatedAt: "desc" },
+        orderBy: input.recentFirst ? { updatedAt: "desc" } : undefined,
       });
     }),
   allDatasets: protectedProjectProcedure
@@ -1045,10 +1047,11 @@ export const datasetRouter = createTRPCRouter({
       }
 
       const item = { id: input.datasetItemId, validFrom };
-      const referencesByItem = await resolveDatasetItemMediaReferences({
-        projectId: input.projectId,
-        items: [item],
-      });
+      const referencesByItem =
+        await resolveDatasetItemMediaReferencesForDisplay({
+          projectId: input.projectId,
+          items: [item],
+        });
 
       return referencesByItem.get(datasetItemMediaReferenceKey(item)) ?? [];
     }),
@@ -2276,18 +2279,22 @@ export const datasetRouter = createTRPCRouter({
           remoteExperimentUrl: input.url,
           remoteExperimentPayload: input.defaultPayload ?? {},
           remoteExperimentEnabled: input.enabled,
-          ...(input.signingEnabled === false
-            ? {
+          ...(() => {
+            if (input.signingEnabled === false) {
+              return {
                 remoteExperimentSecretKey: null,
                 remoteExperimentDisplaySecretKey: null,
-              }
-            : signingSecret.secretKey && signingSecret.displaySecretKey
-              ? {
-                  remoteExperimentSecretKey: signingSecret.secretKey,
-                  remoteExperimentDisplaySecretKey:
-                    signingSecret.displaySecretKey,
-                }
-              : {}),
+              };
+            }
+            if (signingSecret.secretKey && signingSecret.displaySecretKey) {
+              return {
+                remoteExperimentSecretKey: signingSecret.secretKey,
+                remoteExperimentDisplaySecretKey:
+                  signingSecret.displaySecretKey,
+              };
+            }
+            return {};
+          })(),
           remoteExperimentRequestHeaders: requestHeaders,
           remoteExperimentDisplayHeaders: displayHeaders,
         },

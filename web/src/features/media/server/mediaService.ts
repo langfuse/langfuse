@@ -1,4 +1,5 @@
 import { env } from "@/src/env.mjs";
+import { getMediaUploadErrorGroup } from "@/src/features/media/fns/getMediaUploadErrorGroup";
 import { getMediaStorageServiceClient } from "@/src/features/media/server/getMediaStorageClient";
 import {
   GetMediaResponseSchema,
@@ -8,6 +9,7 @@ import {
 } from "@/src/features/media/validation";
 import {
   type DatasetItemMediaField,
+  ForbiddenError,
   InternalServerError,
   isBaseError,
   LangfuseNotFoundError,
@@ -16,7 +18,9 @@ import {
 import { Prisma, prisma } from "@langfuse/shared/src/db";
 import {
   declarePendingDatasetItemMedia,
+  findMediaByHash,
   getMediaBucketPath,
+  getMediaDownloadUrl,
   getMediaId,
   getCurrentSpan,
   linkMediaToTraceOrObservation,
@@ -42,6 +46,18 @@ export async function createMediaUploadUrl(params: {
     field,
   } = body;
 
+  // Validation guarantees either a trace context (traceId + field) or a
+  // dataset item context.
+  const traceLink =
+    traceId && field
+      ? {
+          traceId,
+          observationId,
+          field,
+          origin: MediaAssociationOrigin.CLIENT_UPLOAD,
+        }
+      : undefined;
+
   const linkUploadedMedia = (mediaId: string) => {
     if (datasetId && datasetItemId) {
       return declarePendingDatasetItemMedia({
@@ -52,39 +68,31 @@ export async function createMediaUploadUrl(params: {
         field: field as DatasetItemMediaField,
       });
     }
-    // Validation guarantees a trace context here (traceId + field).
-    if (traceId && field) {
+    if (traceLink) {
       return linkMediaToTraceOrObservation({
         projectId,
-        traceId,
-        observationId,
         mediaId,
-        field,
-        origin: MediaAssociationOrigin.CLIENT_UPLOAD,
+        ...traceLink,
       });
     }
   };
 
   try {
-    const existingMedia = await prisma.media.findUnique({
-      where: {
-        projectId_sha256Hash: {
-          projectId,
-          sha256Hash,
-        },
-      },
+    const existingMedia = await findMediaByHash({
+      projectId,
+      sha256Hash,
+      contentType,
+      linkIfUploaded: traceLink,
     });
 
     const mediaId = existingMedia?.id ?? getMediaId(sha256Hash);
     getCurrentSpan()?.setAttribute("mediaId", mediaId);
 
-    if (
-      existingMedia &&
-      (existingMedia.uploadHttpStatus === 200 ||
-        existingMedia.uploadHttpStatus === 201) &&
-      existingMedia.contentType === contentType
-    ) {
-      await linkUploadedMedia(mediaId);
+    if (existingMedia?.isUploaded) {
+      // Trace and observation links were written by the lookup itself.
+      if (!traceLink) {
+        await linkUploadedMedia(mediaId);
+      }
 
       return GetMediaUploadUrlResponseSchema.parse({
         mediaId,
@@ -159,11 +167,17 @@ export async function getMedia(params: { projectId: string; mediaId: string }) {
   }
 
   const ttlSeconds = env.LANGFUSE_S3_MEDIA_DOWNLOAD_URL_EXPIRY_SECONDS;
-  const url = await getMediaStorageServiceClient(media.bucketName).getSignedUrl(
-    media.bucketPath,
+  const url = await getMediaDownloadUrl({
+    storageService: getMediaStorageServiceClient(media.bucketName),
+    bucketPath: media.bucketPath,
+    contentType: media.contentType,
     ttlSeconds,
-    false,
-  );
+  });
+  if (!url) {
+    throw new ForbiddenError(
+      `Media of type ${media.contentType} cannot be downloaded from this storage provider`,
+    );
+  }
 
   return GetMediaResponseSchema.parse({
     mediaId,
@@ -203,6 +217,10 @@ export async function updateMediaUploadStatus(params: {
 
     recordIncrement("langfuse.media.upload_http_status", 1, {
       status_code: uploadHttpStatus,
+      upload_error_group: getMediaUploadErrorGroup({
+        uploadHttpStatus,
+        uploadHttpError,
+      }),
     });
 
     if (uploadTimeMs) {

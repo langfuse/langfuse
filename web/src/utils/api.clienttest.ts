@@ -1,11 +1,17 @@
 // @vitest-environment node
 
+import {
+  InfiniteQueryObserver,
+  keepPreviousData,
+  QueryClient,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { TRPCClientError } from "@trpc/client";
 import { observable } from "@trpc/server/observable";
 import { vi } from "vitest";
 import type { AppRouter } from "@/src/server/api/root";
 import {
-  EXPECTED_TRPC_BAD_REQUEST_PATHS,
+  createAppQueryClientConfig,
   EXPECTED_TRPC_CONFLICT_PATHS,
   EXPECTED_TRPC_ERROR_CODES,
   buildIdLink,
@@ -18,15 +24,21 @@ import {
   isExpectedTrpcClientError,
   isNetworkConnectivityError,
   isTrpcResponseParseError,
-  isTrpcZodValidationError,
   MAX_TRPC_GET_URL_BYTES,
   reportNonTrpcError,
+  reportTrpcError,
   reportTrpcErrorWithoutToast,
   shouldRetryQuery,
   shouldRetryResourceQuery,
   shouldSendQueryAsPost,
 } from "@/src/utils/api";
-import { getTrpcToastOperation } from "@/src/utils/trpcToastOperation";
+import { EXPECTED_TRPC_BAD_REQUEST_PATHS } from "@/src/utils/trpcErrorClassification";
+import { isTrpcZodValidationError } from "@/src/utils/trpcValidationError";
+import { TrpcNonJsonResponseError } from "@/src/utils/trpcResponseParseError";
+import {
+  getTrpcToastOperation,
+  rememberTrpcToastOperation,
+} from "@/src/utils/trpcToastOperation";
 
 const {
   captureExceptionMock,
@@ -99,6 +111,38 @@ const ZOD4_TOO_SMALL_MESSAGE = JSON.stringify([
 ]);
 
 describe("buildIdLink toast operation context", () => {
+  it("remembers the procedure path for a non-JSON response error", async () => {
+    const cause = new TrpcNonJsonResponseError(504);
+    const requestError = TRPCClientError.from(cause);
+    const execute = buildIdLink()({} as never);
+    const result = execute({
+      op: {
+        id: 1,
+        type: "query",
+        path: "prompts.allVersions",
+        input: undefined,
+        context: {},
+        signal: undefined,
+      },
+      next: () =>
+        observable((observer) => {
+          observer.error(requestError);
+        }),
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      result.subscribe({
+        next: () => reject(new Error("expected request to fail")),
+        error: (error) => {
+          expect(error).toBe(requestError);
+          expect(getTrpcErrorPath(error)).toBe("prompts.allVersions");
+          resolve();
+        },
+        complete: () => reject(new Error("expected request to fail")),
+      });
+    });
+  });
+
   it("records the typed request path before forwarding a transport error", async () => {
     const requestError = new TypeError("Failed to fetch");
     const execute = buildIdLink()({} as never);
@@ -277,6 +321,19 @@ describe("isTrpcResponseParseError", () => {
 
     expect(isTrpcResponseParseError(error)).toBe(true);
   });
+
+  // Safari's Response.json() rejects with a DOMException whose name is
+  // "SyntaxError" — it is not `instanceof SyntaxError` (LANGFUSE-55X).
+  it("matches Safari's Response.json() DOMException", () => {
+    const cause = new DOMException(
+      "The string did not match the expected pattern.",
+      "SyntaxError",
+    );
+    const error = TRPCClientError.from(cause);
+
+    expect(cause instanceof SyntaxError).toBe(false);
+    expect(isTrpcResponseParseError(error)).toBe(true);
+  });
 });
 
 describe("shouldSendQueryAsPost", () => {
@@ -371,12 +428,26 @@ describe("shouldSendQueryAsPost", () => {
   });
 });
 
+const responseWithJson = (
+  body: BodyInit | null,
+  status: number,
+  contentType: string,
+  json?: () => Promise<unknown>,
+) => {
+  const response = new Response(body, {
+    status,
+    headers: { "content-type": contentType },
+  });
+  if (json) response.json = json;
+  return response;
+};
+
 describe("fetchWithParseErrorStatus", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("annotates the parse SyntaxError with the response HTTP status", async () => {
+  it("wraps an empty non-JSON body with the response HTTP status", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("", { status: 431 })),
@@ -384,19 +455,130 @@ describe("fetchWithParseErrorStatus", () => {
 
     const response = await fetchWithParseErrorStatus("http://localhost/x");
     await expect(response.json()).rejects.toMatchObject({
-      name: "SyntaxError",
+      name: "TrpcNonJsonResponseError",
       responseStatus: 431,
     });
   });
 
-  it("returns parsed JSON unchanged when the body is valid", async () => {
+  it("returns parsed JSON unchanged when the body is valid JSON", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response('{"ok":true}', { status: 200 })),
+      vi.fn(
+        async () =>
+          new Response('{"ok":true}', {
+            status: 200,
+            headers: { "content-type": "application/json; charset=utf-8" },
+          }),
+      ),
     );
 
     const response = await fetchWithParseErrorStatus("http://localhost/x");
     await expect(response.json()).resolves.toEqual({ ok: true });
+  });
+
+  it.each([
+    [502, "text/html"],
+    [504, "text/html; charset=utf-8"],
+  ] as const)(
+    "does not parse a %i %s gateway body",
+    async (status, contentType) => {
+      const response = new Response("<html><title>gateway</title></html>", {
+        status,
+        headers: { "content-type": contentType },
+      });
+      const json = vi.fn(response.json.bind(response));
+      response.json = json;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => response),
+      );
+
+      const wrapped = await fetchWithParseErrorStatus(
+        "http://localhost/api/trpc/prompts.allVersions",
+      );
+      await expect(wrapped.json()).rejects.toMatchObject({
+        name: "TrpcNonJsonResponseError",
+        responseStatus: status,
+      });
+      expect(json).not.toHaveBeenCalled();
+    },
+  );
+
+  it("wraps Chrome's Response.json() SyntaxError with the HTTP status", async () => {
+    const chrome = new SyntaxError(
+      "Failed to execute 'json' on 'Response': Unexpected token '<', \"<html>\" is not valid JSON",
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        responseWithJson("<html>", 502, "application/json", async () => {
+          throw chrome;
+        }),
+      ),
+    );
+
+    const response = await fetchWithParseErrorStatus("http://localhost/x");
+    const thrown = await response.json().then(
+      () => {
+        throw new Error("expected json() to reject");
+      },
+      (error: unknown) => error,
+    );
+
+    expect(thrown).toBeInstanceOf(TrpcNonJsonResponseError);
+    expect(thrown).toMatchObject({ responseStatus: 502, cause: chrome });
+  });
+
+  it("wraps Safari's Response.json() DOMException with the HTTP status", async () => {
+    const safari = new DOMException(
+      "The string did not match the expected pattern.",
+      "SyntaxError",
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        responseWithJson("<html>", 504, "application/json", async () => {
+          throw safari;
+        }),
+      ),
+    );
+
+    const response = await fetchWithParseErrorStatus("http://localhost/x");
+    const thrown = await response.json().then(
+      () => {
+        throw new Error("expected json() to reject");
+      },
+      (error: unknown) => error,
+    );
+
+    expect(safari instanceof SyntaxError).toBe(false);
+    expect(thrown).toBeInstanceOf(TrpcNonJsonResponseError);
+    expect(thrown).toMatchObject({ responseStatus: 504, cause: safari });
+  });
+
+  it("wraps Firefox truncated-body TypeError with the HTTP status", async () => {
+    const firefox = new TypeError(
+      "Content-Length header of network response exceeds response Body.",
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        responseWithJson("", 200, "application/json", async () => {
+          throw firefox;
+        }),
+      ),
+    );
+
+    const response = await fetchWithParseErrorStatus("http://localhost/x");
+    const thrown = await response.json().then(
+      () => {
+        throw new Error("expected json() to reject");
+      },
+      (error: unknown) => error,
+    );
+
+    expect(thrown).toBeInstanceOf(TrpcNonJsonResponseError);
+    expect(thrown).toMatchObject({ responseStatus: 200, cause: firefox });
   });
 });
 
@@ -533,10 +715,11 @@ describe("isExpectedTrpcClientError", () => {
     ).toBe(false);
   });
 
-  it("treats a rejected remote-experiment URL as expected", () => {
-    // triggerRemoteExperiment / upsertRemoteExperiment throw BAD_REQUEST
-    // only when validateWebhookURL rejects a user-configured URL (DNS
-    // lookup failed, private IP, …). The UI already toasts the message.
+  it("treats BAD_REQUEST on an allowlisted procedure as expected", () => {
+    // Each path throws BAD_REQUEST for rejected user input the UI already
+    // explains: a remote-experiment URL, a model or gateway connection, an
+    // invite for someone who is already a member or already invited, or a
+    // prompt export over the version limit.
     for (const path of EXPECTED_TRPC_BAD_REQUEST_PATHS) {
       expect(
         isExpectedTrpcClientError(
@@ -796,6 +979,30 @@ describe("getTrpcErrorFingerprint", () => {
     ]);
   });
 
+  it("fingerprints a gateway non-JSON response apart from an app tRPC error", () => {
+    const gateway = TRPCClientError.from(new TrpcNonJsonResponseError(504));
+    rememberTrpcToastOperation(gateway, "prompts.allVersions");
+    const app = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "prompts.allVersions",
+    });
+
+    expect(getTrpcErrorFingerprint(gateway)).toEqual([
+      "trpc-gateway-response",
+      "504",
+    ]);
+    expect(getTrpcErrorPath(gateway)).toBe("prompts.allVersions");
+    expect(getTrpcErrorFingerprint(app)).toEqual([
+      "trpc-client-error",
+      "INTERNAL_SERVER_ERROR",
+      "prompts.allVersions",
+    ]);
+    expect(getTrpcErrorFingerprint(gateway)).not.toEqual(
+      getTrpcErrorFingerprint(app),
+    );
+  });
+
   it("never leaks the error message into the fingerprint (bounded cardinality)", () => {
     const message = "user-specific advice with dynamic content 12345";
     const error = trpcServerError({
@@ -868,12 +1075,10 @@ describe("reportTrpcErrorWithoutToast", () => {
     });
   });
 
-  it("suppresses expected codes (breadcrumb, no capture) — same policy as the seam", () => {
-    // The organizations.delete FORBIDDEN advice: previously console.error'd by
-    // the component (one Sentry event per retry), now classified as expected.
+  it("suppresses organization deletion while projects are still purging", () => {
     const error = trpcServerError({
-      code: "FORBIDDEN",
-      httpStatus: 403,
+      code: "PRECONDITION_FAILED",
+      httpStatus: 412,
       path: "organizations.delete",
       message:
         "Deletion of your projects is still being processed, please try deleting the organization later",
@@ -884,7 +1089,7 @@ describe("reportTrpcErrorWithoutToast", () => {
     expect(captureExceptionMock).not.toHaveBeenCalled();
     expect(addBreadcrumbMock).toHaveBeenCalledTimes(1);
     expect(addBreadcrumbMock.mock.calls[0]![0].data).toMatchObject({
-      code: "FORBIDDEN",
+      code: "PRECONDITION_FAILED",
       path: "organizations.delete",
     });
   });
@@ -947,6 +1152,76 @@ describe("reportTrpcErrorWithoutToast", () => {
       "trpc.code": "INTERNAL_SERVER_ERROR",
       "trpc.path": "projects.create",
     });
+    expect(options.tags["http.status"]).toBeUndefined();
+    expect(options.fingerprint[0]).toBe("trpc-client-error");
+  });
+
+  it("does not capture Safari, Chrome, HTML gateway, or Firefox truncated-body parse failures", async () => {
+    const safari = TRPCClientError.from(
+      new DOMException(
+        "The string did not match the expected pattern.",
+        "SyntaxError",
+      ),
+    );
+    const chromeCause = new TrpcNonJsonResponseError(
+      502,
+      new SyntaxError(
+        "Failed to execute 'json' on 'Response': Unexpected token '<'",
+      ),
+    );
+    const chrome = TRPCClientError.from(chromeCause);
+    rememberTrpcToastOperation(chrome, "prompts.allVersions");
+    const html = TRPCClientError.from(new TrpcNonJsonResponseError(504));
+    rememberTrpcToastOperation(html, "prompts.allVersions");
+    const firefox = TRPCClientError.from(
+      new TrpcNonJsonResponseError(
+        200,
+        new TypeError(
+          "Content-Length header of network response exceeds response Body.",
+        ),
+      ),
+    );
+    rememberTrpcToastOperation(firefox, "events.all");
+
+    reportTrpcErrorWithoutToast(safari, "prompts");
+    reportTrpcErrorWithoutToast(chrome, "prompts");
+    reportTrpcErrorWithoutToast(html, "prompts");
+    reportTrpcErrorWithoutToast(firefox, "traces");
+
+    expect(captureExceptionMock).not.toHaveBeenCalled();
+    expect(addBreadcrumbMock).toHaveBeenCalledTimes(4);
+    expect(addBreadcrumbMock.mock.calls[1]![0].data).toMatchObject({
+      status: 502,
+      path: "prompts.allVersions",
+    });
+    expect(addBreadcrumbMock.mock.calls[2]![0].data).toMatchObject({
+      status: 504,
+      path: "prompts.allVersions",
+    });
+    expect(addBreadcrumbMock.mock.calls[3]![0].data).toMatchObject({
+      status: 200,
+      path: "events.all",
+    });
+  });
+
+  it("reports an oversized non-JSON response with http status and procedure path", () => {
+    const oversized = TRPCClientError.from(new TrpcNonJsonResponseError(431));
+    rememberTrpcToastOperation(oversized, "traces.all");
+
+    reportTrpcErrorWithoutToast(oversized, "traces");
+
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    const [, options] = captureExceptionMock.mock.calls[0]!;
+    expect(options.tags).toMatchObject({
+      area: "trpc",
+      "http.status": "431",
+      "trpc.path": "traces.all",
+    });
+    expect(options.fingerprint).toEqual([
+      "trpc-client-error",
+      "unknown",
+      "traces.all",
+    ]);
   });
 
   it("still captures a 5xx on an allowlisted remote-experiment path", () => {
@@ -990,6 +1265,21 @@ describe("reportTrpcErrorWithoutToast", () => {
     reportTrpcErrorWithoutToast(new Error("boom"), "projects");
 
     expect(trpcErrorToastMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the fallback error toast when reportTrpcError is called with showToast: true", () => {
+    const trpcErr = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "automations.deleteAutomation",
+    });
+    reportTrpcError(trpcErr, "automations", { showToast: true });
+
+    expect(trpcErrorToastMock).toHaveBeenCalledTimes(1);
+    expect(trpcErrorToastMock).toHaveBeenCalledWith(
+      trpcErr,
+      "mutation.execute",
+    );
   });
 });
 
@@ -1090,5 +1380,201 @@ describe("400/404 tRPC errors must not be remapped to a version-update toast", (
     expect(showVersionUpdateToastMock).not.toHaveBeenCalled();
     expect(captureExceptionMock).not.toHaveBeenCalled();
     expect(addBreadcrumbMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("QueryCache quiet background refetches", () => {
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    captureExceptionMock.mockClear();
+    addBreadcrumbMock.mockClear();
+    trpcErrorToastMock.mockClear();
+    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warnSpy.mockRestore();
+  });
+
+  it("toasts on a first-load query error and captures to Sentry", async () => {
+    const queryClient = new QueryClient(createAppQueryClientConfig());
+    const error = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "traces.firstLoadTest",
+      message: "Database unavailable",
+    });
+
+    await expect(
+      queryClient.fetchQuery({
+        queryKey: ["traces.firstLoadTest", { page: 0 }],
+        queryFn: async () => {
+          throw error;
+        },
+        retry: false,
+      }),
+    ).rejects.toBe(error);
+
+    expect(trpcErrorToastMock).toHaveBeenCalledTimes(1);
+    expect(trpcErrorToastMock).toHaveBeenCalledWith(error, "query.execute");
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("silences background refetch errors when cached data is already present while still capturing to Sentry", async () => {
+    const queryClient = new QueryClient(createAppQueryClientConfig());
+    const queryKey = ["traces.backgroundRefetchTest", { page: 0 }] as const;
+    const cachedRows = [{ id: "trace-1" }];
+    const trpcRefetchError = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "traces.backgroundRefetchTest",
+      message: "Transient timeout",
+    });
+
+    let attempt = 0;
+    const queryFn = async () => {
+      attempt += 1;
+      if (attempt === 1) return cachedRows;
+      if (attempt === 2) throw trpcRefetchError;
+      throw new Error("Non-tRPC refetch failure");
+    };
+
+    const initial = await queryClient.fetchQuery({
+      queryKey,
+      queryFn,
+      retry: false,
+    });
+    expect(initial).toEqual(cachedRows);
+
+    await expect(
+      queryClient.fetchQuery({ queryKey, queryFn, retry: false }),
+    ).rejects.toBe(trpcRefetchError);
+    expect(trpcErrorToastMock).not.toHaveBeenCalled();
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(queryKey)).toEqual(cachedRows);
+
+    await expect(
+      queryClient.fetchQuery({ queryKey, queryFn, retry: false }),
+    ).rejects.toThrow("Non-tRPC refetch failure");
+    expect(trpcErrorToastMock).not.toHaveBeenCalled();
+    expect(captureExceptionMock).toHaveBeenCalledTimes(2);
+    expect(queryClient.getQueryData(queryKey)).toEqual(cachedRows);
+  });
+
+  it("keeps user-initiated infinite pagination errors visible while silencing background refetches of loaded pages", async () => {
+    const queryClient = new QueryClient(createAppQueryClientConfig());
+    const queryKey = ["events.infiniteRefetchTest"] as const;
+    const loadMoreError = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "events.infiniteLoadMoreTest",
+      message: "Could not load next page",
+    });
+    const refetchError = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "events.infiniteBackgroundRefetchTest",
+      message: "Background refresh failed",
+    });
+
+    let shouldFailFirstPage = false;
+    const observer = new InfiniteQueryObserver(queryClient, {
+      queryKey,
+      initialPageParam: 0,
+      retry: false,
+      queryFn: async ({ pageParam }) => {
+        if (pageParam === 0) {
+          if (shouldFailFirstPage) throw refetchError;
+          return { items: ["page-0"], nextCursor: 1 as number | undefined };
+        }
+        throw loadMoreError;
+      },
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+
+    try {
+      const firstPage = await observer.refetch();
+      expect(firstPage.data?.pages).toHaveLength(1);
+      expect(trpcErrorToastMock).not.toHaveBeenCalled();
+
+      // User-initiated "Load more" failure must still toast.
+      await observer.fetchNextPage();
+      expect(trpcErrorToastMock).toHaveBeenCalledTimes(1);
+      expect(trpcErrorToastMock).toHaveBeenCalledWith(
+        loadMoreError,
+        "query.execute",
+      );
+      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+
+      // Background refetch of the already-loaded infinite query stays quiet.
+      shouldFailFirstPage = true;
+      await observer.refetch();
+      expect(trpcErrorToastMock).toHaveBeenCalledTimes(1);
+      expect(captureExceptionMock).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("silences initialData refetches but still toasts when placeholderData/keepPreviousData drops on error", async () => {
+    const queryClient = new QueryClient(createAppQueryClientConfig());
+    const initialDataError = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "projects.initialDataRefetchTest",
+    });
+    const placeholderError = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "traces.keepPreviousDataTest",
+    });
+
+    // Query seeded with initialData already has query.state.data !== undefined.
+    const initialDataObserver = new QueryObserver(queryClient, {
+      queryKey: ["projects.initialDataRefetchTest"],
+      initialData: [{ id: "project-1" }],
+      retry: false,
+      queryFn: async () => {
+        throw initialDataError;
+      },
+    });
+    const unsubscribeInitialData = initialDataObserver.subscribe(() => {});
+
+    try {
+      await initialDataObserver.refetch();
+      expect(trpcErrorToastMock).not.toHaveBeenCalled();
+      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribeInitialData();
+    }
+
+    // Query with keepPreviousData has query.state.data === undefined for a new
+    // page key; when the fetch fails the placeholder disappears, so it toasts.
+    queryClient.setQueryData(["traces.keepPreviousDataTest", { page: 0 }], {
+      items: ["page-0"],
+    });
+    const pagedObserver = new QueryObserver(queryClient, {
+      queryKey: ["traces.keepPreviousDataTest", { page: 1 }],
+      placeholderData: keepPreviousData,
+      retry: false,
+      queryFn: async () => {
+        throw placeholderError;
+      },
+    });
+    const unsubscribePaged = pagedObserver.subscribe(() => {});
+
+    try {
+      await pagedObserver.refetch();
+      expect(trpcErrorToastMock).toHaveBeenCalledTimes(1);
+      expect(trpcErrorToastMock).toHaveBeenCalledWith(
+        placeholderError,
+        "query.execute",
+      );
+      expect(captureExceptionMock).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribePaged();
+    }
   });
 });

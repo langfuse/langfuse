@@ -1,12 +1,12 @@
-/* eslint-disable no-nested-ternary */
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ScoreDataTypeEnum, type ScoreConfigDataType } from "@langfuse/shared";
-import { useId, useState } from "react";
+import { useId } from "react";
 import { type UseFormReturn, useFieldArray, useForm } from "react-hook-form";
 
 import { Button } from "@/src/components/design-system/Button/Button";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import {
   Form,
@@ -16,15 +16,16 @@ import {
   FormLabel,
   FormMessage,
 } from "@/src/components/ui/form";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Textarea } from "@/src/components/ui/textarea";
-import DocPopup from "@/src/components/layouts/doc-popup";
+import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
+import { useFormSubmission } from "@/src/features/form-validation/useFormSubmission";
 import {
   isBooleanDataType,
   isCategoricalDataType,
   isNumericDataType,
   isTextDataType,
-} from "@/src/features/scores";
+} from "@/src/features/scores/lib/helpers";
 import {
   createConfigSchema,
   type CreateConfig,
@@ -35,9 +36,9 @@ import { validateScoreConfigUpsertFormInput } from "@/src/features/score-configs
 import { Trash } from "@langfuse/icons";
 
 type SharedUpsertScoreConfigDialogContentProps = {
+  /** Rejects with the mutation error when saving fails; it is shown inline. */
   onSubmit: (values: CreateConfig | UpdateConfig) => Promise<void>;
   onFormSuccess: () => void;
-  isSubmitting: boolean;
 };
 
 export type UpsertScoreConfigDialogContentProps =
@@ -55,10 +56,8 @@ export function UpsertScoreConfigDialogContent({
   defaultValues,
   onSubmit,
   onFormSuccess,
-  isSubmitting,
 }: UpsertScoreConfigDialogContentProps) {
   const formId = useId();
-  const [formError, setFormError] = useState<string | null>(null);
   const form = useForm({
     resolver: zodResolver(
       mode === "edit" ? updateConfigSchema : createConfigSchema,
@@ -72,23 +71,23 @@ export function UpsertScoreConfigDialogContent({
   });
   const dataType = form.watch("dataType");
 
-  async function handleSubmit(values: CreateConfig | UpdateConfig) {
-    const error = validateScoreConfigUpsertFormInput(values);
-    setFormError(error);
-    if (error) return;
-
-    try {
+  const submission = useFormSubmission(form, {
+    area: "score-configs",
+    fallbackError:
+      mode === "edit"
+        ? "Couldn't update the score config. Try again."
+        : "Couldn't create the score config. Try again.",
+    // Category uniqueness is checked on the whole list, which has no message of its own.
+    fieldPaths: { categories: null },
+    onSubmit: async (values) => {
+      validateScoreConfigUpsertFormInput(values);
       await onSubmit(values);
+    },
+    onAfterSubmitSuccess: () => {
       form.reset();
       onFormSuccess();
-    } catch (error) {
-      setFormError(
-        error instanceof Error
-          ? error.message
-          : "An error occurred while submitting config.",
-      );
-    }
-  }
+    },
+  });
 
   return (
     <Dialog
@@ -98,7 +97,7 @@ export function UpsertScoreConfigDialogContent({
           label: "Submit",
           type: "submit",
           form: formId,
-          loading: isSubmitting,
+          loading: submission.isSubmitting,
         },
       ]}
     >
@@ -108,7 +107,7 @@ export function UpsertScoreConfigDialogContent({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
           onSubmit={(event) => {
             event.stopPropagation();
-            return form.handleSubmit(handleSubmit)(event);
+            return submission.handleSubmit(event);
           }}
         >
           <Dialog.Body>
@@ -177,7 +176,7 @@ export function UpsertScoreConfigDialogContent({
                 </FormItem>
               )}
             />
-            {isNumericDataType(dataType) ? (
+            {isNumericDataType(dataType) && (
               <>
                 <FormField
                   control={form.control}
@@ -226,7 +225,8 @@ export function UpsertScoreConfigDialogContent({
                   )}
                 />
               </>
-            ) : isTextDataType(dataType) ? null : (
+            )}
+            {!isNumericDataType(dataType) && !isTextDataType(dataType) && (
               <div className="grid grid-flow-row gap-2">
                 <FormField
                   control={form.control}
@@ -243,7 +243,13 @@ export function UpsertScoreConfigDialogContent({
                                   ? "category"
                                   : "boolean"
                               } label is mapped to an integer value internally.`}
-                            />
+                            >
+                              {({ getTriggerProps }) => (
+                                <DocPopupTrigger
+                                  triggerProps={getTriggerProps()}
+                                />
+                              )}
+                            </DocPopup>
                           </FormLabel>
                           <FormLabel>Label</FormLabel>
                         </div>
@@ -350,11 +356,7 @@ export function UpsertScoreConfigDialogContent({
                 </FormItem>
               )}
             />
-            {formError && (
-              <p role="alert">
-                <span className="font-bold">Error:</span> {formError}
-              </p>
-            )}
+            <FormError announce message={submission.formError} />
           </Dialog.Body>
         </form>
       </Form>

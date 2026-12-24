@@ -9,9 +9,9 @@ import {
   createEventsCh,
   createScoresCh,
   createTraceScore,
-  DateTimeFilter,
   queryClickhouse,
 } from "@langfuse/shared/src/server";
+import { DateTimeFilter } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { env } from "@/src/env.mjs";
 import waitForExpect from "wait-for-expect";
 import { isMetricsV2Available } from "@/src/pages/api/public/v2/metrics";
@@ -112,11 +112,6 @@ describe("/api/public/v2/metrics API Endpoint", () => {
       5000,
       10,
     );
-  });
-
-  it("should kill redis connection", () => {
-    // we need at least one test case to avoid hanging
-    // redis connection when everything else is skipped.
   });
 
   maybe("Basic Functionality", () => {
@@ -1132,34 +1127,6 @@ describe("/api/public/v2/metrics API Endpoint", () => {
     });
 
     it("should support filtering by sessionId from scores table", async () => {
-      const query = {
-        view: "scores-numeric",
-        dimensions: [{ field: "name" }],
-        metrics: [{ measure: "count", aggregation: "count" }],
-        filters: [
-          {
-            column: "sessionId",
-            operator: "=",
-            value: scoreSessionId,
-            type: "string",
-          },
-        ],
-        fromTimestamp: new Date(Date.now() - 86400000).toISOString(),
-        toTimestamp: new Date().toISOString(),
-      };
-
-      const response = await makeZodVerifiedAPICall(
-        GetMetricsV1Response,
-        "GET",
-        `/api/public/v2/metrics?query=${encodeURIComponent(JSON.stringify(query))}`,
-      );
-
-      expect(response.status).toBe(200);
-      expect(response.body.data).toBeDefined();
-      expect(response.body.data.length).toBeGreaterThan(0);
-    });
-
-    it("should support filtering by sessionId", async () => {
       const query = {
         view: "scores-numeric",
         dimensions: [{ field: "name" }],

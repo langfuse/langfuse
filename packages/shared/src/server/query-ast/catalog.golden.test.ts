@@ -1,37 +1,18 @@
-import { describe, expect, it } from "vitest";
+// Pins that each catalog shape compiles to its reference SQL and analyzes.
+
+import { expect, it } from "vitest";
 
 import {
-  clickhouseFormatAvailable,
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
   formatSql,
   normalizeParams,
   substituteNamedParams,
-} from "../repositories/goldenHarness";
-import { CATALOG, CATALOG_PROJECT_ID } from "./fixtures/catalog";
+} from "../repositories/__tests__/goldenHarness";
+import { CATALOG, CATALOG_PROJECT_ID } from "./__tests__/fixtures/catalog";
 import { compileClickhouseQuery } from "./compile";
 
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-const describeWithClickhouseLocal = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[catalog] `clickhouse format` unavailable — skipping catalog parity tests.",
-  );
-}
-
-if (!clickhouseLocalAvailable()) {
-  console.warn(
-    "[catalog] `clickhouse local` unavailable — skipping JOIN execution tests.",
-  );
-}
-
-describeWithClickhouse("catalog parity", () => {
+describeGolden("catalog parity", () => {
   for (const entry of CATALOG) {
     it(`${entry.id} (tier ${entry.tier}) compile(AST) ≡ referenceSQL`, () => {
       const compiled = compileClickhouseQuery(
@@ -67,7 +48,7 @@ const JOIN_MEMORY_DDL = `
   ) ENGINE = Memory;
 `;
 
-describeWithClickhouseLocal("catalog JOIN execution", () => {
+describeGolden("catalog JOIN execution", { needs: "local" }, () => {
   it("join_observations_traces is valid ClickHouse with table-qualified project_id on both sides", () => {
     const entry = CATALOG.find((e) => e.id === "join_observations_traces");
     expect(entry).toBeDefined();
@@ -146,7 +127,7 @@ const EXECUTABLE_TIER_5_7 = [
   "variant_legacy_union",
 ];
 
-describeWithClickhouseLocal("catalog tier 5-7 execution", () => {
+describeGolden("catalog tier 5-7 execution", { needs: "local" }, () => {
   for (const id of EXECUTABLE_TIER_5_7) {
     it(`${id} compiles to valid analyzable ClickHouse`, () => {
       const entry = CATALOG.find((e) => e.id === id);
@@ -163,7 +144,7 @@ describeWithClickhouseLocal("catalog tier 5-7 execution", () => {
   }
 });
 
-describeWithClickhouseLocal("catalog metadata semantics", () => {
+describeGolden("catalog metadata semantics", { needs: "local" }, () => {
   it("metadata_group_by takes the last value of a duplicated metadata key", () => {
     const entry = CATALOG.find((e) => e.id === "metadata_group_by");
     expect(entry).toBeDefined();

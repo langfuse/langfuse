@@ -1,5 +1,4 @@
 import type { EvalTemplateType } from "@langfuse/shared";
-import { useStore } from "zustand";
 
 import {
   TestResultPanelView,
@@ -10,7 +9,9 @@ import { TestRerunAction } from "@/src/features/evals/v2/components/EvaluatorTes
 import { TestResultActions } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TestSection/components/TestResultActions/TestResultActions";
 import { TestRunCard } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TestSection/components/TestRunCard/TestRunCard";
 import { toTestResultPanelState } from "@/src/features/evals/v2/fns/evaluatorTesting/toTestResultPanelState";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 const RESULT_TITLES: Record<
   Exclude<EvalTemplateType, "FACET">,
@@ -23,26 +24,23 @@ const RESULT_TITLES: Record<
 
 export function TestSectionContainer({
   projectId,
-  store,
-  hasValidModel,
+  timeRange,
   testResult,
   testPending,
-  rawResultOpen,
-  onRawResultOpenChange,
   onRunTest,
-  onOpenExecutionTrace,
 }: {
   projectId: string;
-  store: EvaluatorSetupStore;
-  hasValidModel: boolean;
+  timeRange: AbsoluteTimeRange | null;
   testResult: unknown;
   testPending: boolean;
-  rawResultOpen: boolean;
-  onRawResultOpenChange: (open: boolean) => void;
   onRunTest: () => void;
-  onOpenExecutionTrace: (traceId: string) => void;
 }) {
-  const type = useStore(store, (state) => state.type);
+  const type = useEvaluatorSetupStore((state) => state.type);
+  const rawResultOpen = useEvaluatorSetupStore((state) => state.rawResultOpen);
+  const setRawResultOpen = useEvaluatorSetupStore(
+    (state) => state.actions.setRawResultOpen,
+  );
+  const { openPeek } = useSampleTracePeekNavigation(projectId);
   const executionTraceId =
     testResult &&
     typeof testResult === "object" &&
@@ -59,8 +57,7 @@ export function TestSectionContainer({
         testResult === null && !testPending ? (
           <TestRunCard
             projectId={projectId}
-            store={store}
-            hasValidModel={hasValidModel}
+            timeRange={timeRange}
             onRunTest={onRunTest}
           />
         ) : (
@@ -75,20 +72,19 @@ export function TestSectionContainer({
             estimatedCostUsd={estimatedCostUsd}
             rawOutput={testResult}
             rawOpen={rawResultOpen}
-            onRawOpenChange={onRawResultOpenChange}
+            onRawOpenChange={setRawResultOpen}
             traceActions={
               executionTraceId ? (
                 <TestResultActions
                   executionTraceId={executionTraceId}
-                  onOpenExecutionTrace={onOpenExecutionTrace}
+                  onOpenExecutionTrace={openPeek}
                 />
               ) : undefined
             }
             rerunAction={
               <TestRerunAction
                 projectId={projectId}
-                store={store}
-                hasValidModel={hasValidModel}
+                timeRange={timeRange}
                 isPending={testPending}
                 onRerun={onRunTest}
               />

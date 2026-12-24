@@ -8,8 +8,12 @@ export function buildEvalExecutionData(
     | {
         type: "TEST";
         evaluatorId?: string | null;
-        targetTraceId: string;
-        targetObservationId: string;
+        /** Null when the test evaluates a session transcript. */
+        targetTraceId: string | null;
+        /** Null when the test evaluates a trace or session transcript. */
+        targetObservationId: string | null;
+        /** Set when the test evaluates a session transcript. */
+        targetSessionId?: string | null;
       }
     | {
         type: "JOB";
@@ -21,6 +25,8 @@ export function buildEvalExecutionData(
         evaluatorVersionId?: string;
         targetTraceId: string | null;
         targetObservationId: string | null;
+        /** Set when the execution evaluates a session transcript. */
+        targetSessionId?: string | null;
         targetDatasetItemId: string | null;
         /** Set when the execution belongs to a manual batch evaluation run. */
         batchActionId?: string;
@@ -36,6 +42,7 @@ export function buildEvalExecutionData(
           [EvalExecutionMetadataKey.TARGET_TRACE_ID]: params.targetTraceId,
           [EvalExecutionMetadataKey.TARGET_OBSERVATION_ID]:
             params.targetObservationId,
+          [EvalExecutionMetadataKey.TARGET_SESSION_ID]: params.targetSessionId,
         }
       : {
           [EvalExecutionMetadataKey.JOB_EXECUTION_ID]: params.jobExecutionId,
@@ -59,6 +66,7 @@ export function buildEvalExecutionData(
           [EvalExecutionMetadataKey.TARGET_TRACE_ID]: params.targetTraceId,
           [EvalExecutionMetadataKey.TARGET_OBSERVATION_ID]:
             params.targetObservationId,
+          [EvalExecutionMetadataKey.TARGET_SESSION_ID]: params.targetSessionId,
           [EvalExecutionMetadataKey.TARGET_DATASET_ITEM_ID]:
             params.targetDatasetItemId,
           [EvalExecutionMetadataKey.BATCH_ACTION_ID]: params.batchActionId,

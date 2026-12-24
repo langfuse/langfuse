@@ -6,11 +6,9 @@ import {
   SkillVersionSchema,
   UpdateSkillTagsBodySchema,
 } from "@langfuse/shared";
-import {
-  createAuthedProjectAPIRoute,
-  withMiddlewares,
-} from "@/src/features/public-api/server";
-import { SkillService } from "@/src/features/skills/server";
+import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
+import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
+import { SkillService } from "@/src/features/skills/server/skill-service";
 import { GetSkillResponseSchema } from "@/src/features/public-api/types/skills";
 
 const querySchema = SkillSelectorSchema.and(
@@ -40,7 +38,6 @@ export default withMiddlewares({
           apiKeyId: auth.scope.apiKeyId!,
           orgId: auth.scope.orgId,
           projectId: auth.scope.projectId,
-          accessLevel: auth.scope.accessLevel,
           ctx,
         },
       }),

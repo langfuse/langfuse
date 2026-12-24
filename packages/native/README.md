@@ -20,6 +20,7 @@ CPU-bound fits can be killed without blocking the worker.
 | `src/lib.rs`          | Rust source. Every `#[napi]` item is exported to Node.js.                    |
 | `src/telemetry.rs`    | Metrics and log setup shared by all native code; see Observability.          |
 | `src/topics.rs`       | Seeded UMAP reductions and HDBSCAN for Topics.                               |
+| `vendor/holomap`      | holomap 0.3.1 with a reusable neighbour graph; see its `Cargo.toml`.         |
 | `Cargo.toml`          | Crate manifest (`cdylib`). `Cargo.lock` is committed.                        |
 | `build.rs`            | napi-rs build hook.                                                          |
 | `rust-toolchain.toml` | Pinned compiler version, kept equal to the one `worker/Dockerfile` installs. |
@@ -76,7 +77,7 @@ is always present when the worker starts or its tests run. A direct
    and `tracing::info!` and friends; never return values for Node to record.
 2. Run the build. It regenerates `index.d.ts`; commit that change.
 3. Import it from `@langfuse/native` where the worker needs it and cover the
-   behaviour with a worker test (`worker/src/__tests__/nativeHello.unit.test.ts`
+   behaviour with a worker test (`worker/src/__tests__/nativeHello.test.ts`
    shows how to capture metrics and logs).
 
 ## How it ships

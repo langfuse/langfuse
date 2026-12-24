@@ -1,13 +1,16 @@
 import {
   createEvent,
+  createOrgProjectAndApiKey,
   createEventsCh,
-  getTraceBatchEventStream,
+  getEventsDispatchEventStream,
   getObservationsForTraceFromEventsTable,
+  getObservationsWithIOForSessionFromEvents,
   getObservationsWithModelDataFromEventsTable,
   getObservationsCountFromEventsTable,
+  MAX_SESSION_EVENT_BYTES,
   getObservationsCountsFromEventsTable,
   getObservationByIdFromEventsTable,
-  getObservationFullIOForSessionFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   getAgentGraphDataFromEventsTable,
   getObservationsFromEventsTableForPublicApi,
   getObservationsCountFromEventsTableForPublicApi,
@@ -29,8 +32,9 @@ import {
   getUsersFromEventsTable,
   getUsersCountFromEventsTable,
   getTracingCountsByProjectInCreationIntervalFromEventsTable,
-  type EventFilterOptionColumn,
+  queryClickhouse,
 } from "@langfuse/shared/src/server";
+import { type EventFilterOptionColumn } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import {
   getEventListCursor,
   getEventFilterNumericRange,
@@ -38,7 +42,12 @@ import {
   getEventFilterValuePage,
 } from "@/src/features/events/server/eventsService";
 import { prisma } from "@langfuse/shared/src/db";
+import { eventsRouter } from "@/src/features/events/server/eventsRouter";
+import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { randomUUID } from "crypto";
+import { readFileSync } from "fs";
+import path from "path";
 import { env } from "@/src/env.mjs";
 import {
   AI_GATEWAY_SERVICE_NAME,
@@ -72,7 +81,168 @@ const findFilterOption = (
 ) => rows.find((row) => row.column === column && row.value === value);
 
 describe("Clickhouse Events Repository Test", () => {
-  it("streams complete trace batches with full payloads and exact per-trace time bounds", async () => {
+  it("applies agent scope before observation pagination and counts", async () => {
+    const { projectId: scopedProjectId, orgId } =
+      await createOrgProjectAndApiKey();
+    const traceId = randomUUID();
+    const boundaryId = randomUUID();
+    const start = Date.now() - 3_600_000;
+    const agentScope = { name: "Researcher" };
+    const event = (
+      minute: number,
+      metadata_names: string[],
+      metadata_values: string[],
+      overrides: Parameters<typeof createEvent>[0] = {},
+    ) =>
+      createEvent({
+        project_id: scopedProjectId,
+        trace_id: traceId,
+        parent_span_id: boundaryId,
+        user_id: "selected-user",
+        start_time: new Date(start + minute * 60_000),
+        metadata_names,
+        metadata_values,
+        ...overrides,
+      });
+    const matching = [
+      event(0, ["attributes.agent.name"], ["Researcher"], {
+        id: boundaryId,
+        span_id: boundaryId,
+        parent_span_id: randomUUID(),
+        type: "SPAN",
+      }),
+      event(1, ["lc_agent_name"], ["Researcher"], { type: "GENERATION" }),
+      event(2, ["attributes.gen_ai.agent.name"], ["Researcher"], {
+        type: "GENERATION",
+      }),
+      event(
+        3,
+        ["attributes.agent.name", "lc_agent_name"],
+        ["Researcher", "Researcher"],
+      ),
+    ];
+    await createEventsCh([
+      ...matching,
+      event(4, [], [], { type: "GENERATION" }),
+      event(5, ["attributes.agent.name"], ["researcher"]),
+      event(6, ["lc_agent_name"], ["Researcher assistant"]),
+      event(7, ["attributes.gen_ai.agent.name"], ["Researcher "]),
+      event(8, ["lc_agent_name"], ["Researcher"], {
+        user_id: "other-user",
+      }),
+      event(9, ["attributes.gen_ai.agent.name"], ["Researcher"], {
+        project_id: randomUUID(),
+      }),
+      event(61, ["attributes.agent.name"], ["Researcher"]),
+    ]);
+    const caller = eventsRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: createSession({
+          organizations: [
+            {
+              id: orgId,
+              role: "OWNER",
+              projects: [
+                { id: scopedProjectId, role: "ADMIN", hasTraces: true },
+              ],
+            },
+          ],
+        }),
+        headers: {},
+      }),
+      prisma,
+    });
+    const filter: FilterCondition[] = [
+      {
+        type: "string",
+        column: "userId",
+        operator: "=",
+        value: "selected-user",
+      },
+      {
+        type: "datetime",
+        column: "startTime",
+        operator: ">=",
+        value: new Date(start),
+      },
+      {
+        type: "datetime",
+        column: "startTime",
+        operator: "<=",
+        value: new Date(start + 3_600_000),
+      },
+    ];
+    const input = {
+      projectId: scopedProjectId,
+      filter,
+      searchQuery: null,
+      searchType: [],
+      agentScope,
+    };
+    const orderBy = { column: "startTime", order: "DESC" as const };
+    const expectedIds = matching.toReversed().map(({ id }) => id);
+    const first = await caller.all({ ...input, orderBy, page: 1, limit: 2 });
+    const second = await caller.all({ ...input, orderBy, page: 2, limit: 2 });
+    expect(
+      [...first.observations, ...second.observations].map(({ id }) => id),
+    ).toEqual(expectedIds);
+    expect([first.hasMore, second.hasMore]).toEqual([true, false]);
+    await expect(caller.countAll({ ...input, orderBy: null })).resolves.toEqual(
+      {
+        totalCount: 4,
+        uniqueTraceCount: 1,
+      },
+    );
+    const cursorFirst = await caller.listCursor({ ...input, limit: 2 });
+    const cursorSecond = await caller.listCursor({
+      ...input,
+      limit: 2,
+      cursor: cursorFirst.nextCursor,
+    });
+    expect(
+      [...cursorFirst.observations, ...cursorSecond.observations].map(
+        ({ id }) => id,
+      ),
+    ).toEqual(expectedIds);
+    expect([cursorFirst.hasMore, cursorSecond.hasMore]).toEqual([true, false]);
+    const facetInput = {
+      projectId: scopedProjectId,
+      filter,
+      startTimeFilter: filter.filter(
+        (condition) => condition.type === "datetime",
+      ),
+      agentScope,
+      columns: ["name" as const],
+      includeApproxCount: true,
+    };
+    const facets = await caller.filterOptions(facetInput);
+    expect(facets.approxTotalCount).toBe(4);
+    expect(facets.approxTotalCountIsPartial).toBe(false);
+    await expect(
+      caller.countAll({
+        ...input,
+        agentScope: { name: "Researcher " },
+        orderBy: null,
+      }),
+    ).resolves.toEqual({ totalCount: 1, uniqueTraceCount: 1 });
+    await expect(
+      caller.all({
+        ...input,
+        agentScope: { name: "" },
+        orderBy,
+        page: 1,
+        limit: 2,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      caller.countAll({ ...input, agentScope: undefined, orderBy: null }),
+    ).resolves.toEqual({
+      totalCount: 8,
+      uniqueTraceCount: 1,
+    });
+  });
+
+  it("streams complete traces with full payloads and exact per-trace time bounds", async () => {
     const batchProjectId = randomUUID();
     const otherProjectId = randomUUID();
     const firstTraceId = randomUUID();
@@ -199,7 +369,7 @@ describe("Clickhouse Events Repository Test", () => {
     let repeatedIntervalRowCount = 0;
     const foundTraces = new Set<string>();
     const traceGroups: string[] = [];
-    for await (const event of getTraceBatchEventStream({
+    for await (const event of getEventsDispatchEventStream({
       traces: [
         {
           projectId: batchProjectId,
@@ -312,7 +482,7 @@ describe("Clickhouse Events Repository Test", () => {
     await createEventsCh(expectedRows);
 
     const foundSpanIds: string[] = [];
-    for await (const event of getTraceBatchEventStream({ traces })) {
+    for await (const event of getEventsDispatchEventStream({ traces })) {
       foundSpanIds.push(event.span_id);
     }
 
@@ -320,11 +490,6 @@ describe("Clickhouse Events Repository Test", () => {
       expectedRows.map(({ span_id }) => span_id).sort(),
     );
   }, 120_000);
-
-  it("should kill redis connection", () => {
-    // we need at least one test case to avoid hanging
-    // redis connection when everything else is skipped.
-  });
 
   maybe("evaluator execution metrics", () => {
     it("returns evaluator costs from the last seven days excluding test runs", async () => {
@@ -363,6 +528,37 @@ describe("Clickhouse Events Repository Test", () => {
       await expect(
         getTotalCostByEvaluatorIds(projectId, [evaluatorId]),
       ).resolves.toEqual([{ evaluatorId, totalCost: 1.5 }]);
+    });
+
+    it("adds the cost of trace events without the evaluator id", async () => {
+      const evaluatorId = randomUUID();
+      const traceId = randomUUID();
+
+      await createEventsCh([
+        createEvent({
+          project_id: projectId,
+          trace_id: traceId,
+          type: "SPAN",
+          evaluator_id: evaluatorId,
+          cost_details: { total: 0.25 },
+        }),
+        createEvent({
+          project_id: projectId,
+          trace_id: traceId,
+          type: "GENERATION",
+          cost_details: { total: 0.75 },
+        }),
+        // Another trace in the same week, without the evaluator.
+        createEvent({
+          project_id: projectId,
+          type: "GENERATION",
+          cost_details: { total: 5 },
+        }),
+      ]);
+
+      await expect(
+        getTotalCostByEvaluatorIds(projectId, [evaluatorId]),
+      ).resolves.toEqual([{ evaluatorId, totalCost: 1 }]);
     });
 
     it("returns the latest evaluator trace cost", async () => {
@@ -734,6 +930,7 @@ describe("Clickhouse Events Repository Test", () => {
       await prisma.model.create({
         data: {
           id: modelId,
+          scope: "PROJECT",
           projectId,
           modelName: `gpt-4-${modelId}`,
           matchPattern: `(?i)^(gpt-?4-${modelId})$`,
@@ -1230,38 +1427,51 @@ describe("Clickhouse Events Repository Test", () => {
     });
   });
 
-  maybe("latest-version reads of a soft-deleted observation", () => {
-    it("read it as missing even though an older live version exists", async () => {
+  maybe("getObservationIdentityByIdFromEventsTable", () => {
+    it("returns the full read's identity fields and throws on a miss", async () => {
       const traceId = randomUUID();
       const observationId = randomUUID();
-      const sessionId = randomUUID();
-      const start = Date.now() - 60_000;
-      const version = {
-        id: observationId,
-        span_id: observationId,
-        project_id: projectId,
-        trace_id: traceId,
-        session_id: sessionId,
-        start_time: start,
-      };
+      const startTime = new Date("2026-01-01T00:00:00.000Z");
 
       await createEventsCh([
-        createEvent({ ...version, event_ts: start }),
-        createEvent({ ...version, event_ts: start + 1000, is_deleted: 1 }),
+        createEvent({
+          id: observationId,
+          span_id: observationId,
+          project_id: projectId,
+          trace_id: traceId,
+          type: "GENERATION",
+          start_time: startTime,
+        }),
       ]);
 
+      const full = await getObservationByIdFromEventsTable({
+        id: observationId,
+        projectId,
+      });
+      const identity = await getObservationIdentityByIdFromEventsTable({
+        id: observationId,
+        projectId,
+        startTime,
+      });
+      expect(identity).toEqual({
+        id: full?.id,
+        traceId: full?.traceId,
+        type: full?.type,
+        startTime: full?.startTime,
+      });
+      expect(identity).toEqual({
+        id: observationId,
+        traceId,
+        type: "GENERATION",
+        startTime,
+      });
+
       await expect(
-        getObservationByIdFromEventsTable({ id: observationId, projectId }),
-      ).rejects.toThrow(LangfuseNotFoundError);
-      await expect(
-        getObservationFullIOForSessionFromEventsTable({
+        getObservationIdentityByIdFromEventsTable({
+          id: randomUUID(),
           projectId,
-          sessionId,
-          traceId,
-          observationId,
-          startTime: new Date(start),
         }),
-      ).resolves.toBeNull();
+      ).rejects.toThrow(LangfuseNotFoundError);
     });
   });
 
@@ -4215,7 +4425,7 @@ describe("Clickhouse Events Repository Test", () => {
           traceId,
           projectId,
           selectIOAndMetadata: false,
-          selectToolData: false,
+          toolData: "none",
         });
 
       expect(totalCount).toBe(1);
@@ -4508,6 +4718,7 @@ describe("Clickhouse Events Repository Test", () => {
       await prisma.model.create({
         data: {
           id: modelId,
+          scope: "PROJECT",
           projectId: projectId,
           modelName: `test-model-${modelId}`,
           matchPattern: `(?i)^(test-model-${modelId})$`,
@@ -4704,43 +4915,88 @@ describe("Clickhouse Events Repository Test", () => {
         ]);
       });
     });
+  });
 
-    it("should skip traces whose session spans are all soft-deleted", async () => {
-      const uniqueProjectId = randomUUID();
+  maybe("getObservationsWithIOForSessionFromEvents", () => {
+    it("should read every observation of the session with its I/O", async () => {
       const sessionId = randomUUID();
-      const deletedTraceId = randomUUID();
-      const liveTraceId = randomUUID();
-      const nowMicro = Date.now() * 1000;
+      const traceId = randomUUID();
+      const spanId = randomUUID();
+      const generationId = randomUUID();
+      const start = new Date();
 
       await createEventsCh([
         createEvent({
-          id: randomUUID(),
-          span_id: randomUUID(),
-          project_id: uniqueProjectId,
-          trace_id: deletedTraceId,
+          id: spanId,
+          span_id: spanId,
+          project_id: projectId,
+          trace_id: traceId,
           session_id: sessionId,
-          start_time: nowMicro,
-          event_ts: nowMicro,
-          is_deleted: 1,
+          type: "SPAN",
+          input: "span input",
+          output: "span output",
+          start_time: start,
         }),
         createEvent({
-          id: randomUUID(),
-          span_id: randomUUID(),
-          project_id: uniqueProjectId,
-          trace_id: liveTraceId,
+          id: generationId,
+          span_id: generationId,
+          project_id: projectId,
+          trace_id: traceId,
           session_id: sessionId,
-          start_time: nowMicro + 1_000,
-          event_ts: nowMicro + 1_000,
+          parent_span_id: spanId,
+          type: "GENERATION",
+          input: "generation input",
+          output: "generation output",
+          // The latest start, with microseconds past its last millisecond.
+          start_time: new Date(start.getTime() + 1000)
+            .toISOString()
+            .replace("T", " ")
+            .replace("Z", "456"),
+        }),
+        createEvent({
+          project_id: projectId,
+          trace_id: traceId,
+          session_id: randomUUID(),
+          type: "GENERATION",
+          start_time: start,
         }),
       ]);
 
-      await waitForExpect(async () => {
-        const traces = await getTracesIdentifierForSessionFromEvents(
-          uniqueProjectId,
-          sessionId,
-        );
-        expect(traces.map((trace) => trace.id)).toEqual([liveTraceId]);
+      const result = await getObservationsWithIOForSessionFromEvents({
+        projectId,
+        sessionId,
+        timestamp: start,
       });
+
+      const observations = "observations" in result ? result.observations : [];
+      expect(
+        Object.fromEntries(
+          observations.map(({ id, input, output }) => [id, [input, output]]),
+        ),
+      ).toEqual({
+        [spanId]: ["span input", "span output"],
+        [generationId]: ["generation input", "generation output"],
+      });
+    });
+
+    it("should report a session past the event byte cap as too large", async () => {
+      const sessionId = randomUUID();
+      await createEventsCh([
+        createEvent({
+          project_id: projectId,
+          trace_id: randomUUID(),
+          session_id: sessionId,
+          event_bytes: MAX_SESSION_EVENT_BYTES + 1,
+        }),
+      ]);
+
+      await expect(
+        getObservationsWithIOForSessionFromEvents({
+          projectId,
+          sessionId,
+          timestamp: new Date(),
+        }),
+      ).resolves.toEqual({ unavailableReason: "too_large" });
     });
   });
 
@@ -6047,17 +6303,17 @@ describe("tracing counts by project on the events table", () => {
       }),
       event({ project_id: projectA, trace_id: randomUUID(), created_at: end }),
       event({ project_id: projectB, trace_id: randomUUID() }),
-      // AI gateway generations carry the gateway service; outside the window they don't count.
-      event({
-        project_id: projectB,
-        trace_id: randomUUID(),
-        service_name: AI_GATEWAY_SERVICE_NAME,
-      }),
-      event({
-        project_id: projectB,
-        trace_id: randomUUID(),
-        service_name: AI_GATEWAY_SERVICE_NAME,
-      }),
+      // AI gateway rows carry the gateway service; outside the window they don't count.
+      ...["GENERATION", "EMBEDDING", "TOOL", "TOOL", "SPAN"].map((type) =>
+        event({
+          project_id: projectB,
+          trace_id: randomUUID(),
+          type,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+        }),
+      ),
+      // A tool call from any other service is not a gateway call.
+      event({ project_id: projectB, trace_id: randomUUID(), type: "TOOL" }),
       event({
         project_id: projectB,
         trace_id: randomUUID(),
@@ -6077,10 +6333,76 @@ describe("tracing counts by project on the events table", () => {
       counts.sort((a, b) => a.projectId.localeCompare(b.projectId)),
     ).toEqual(
       [
-        { projectId: projectA, traces: 3, observations: 5, gatewayRequests: 0 },
-        { projectId: projectB, traces: 3, observations: 3, gatewayRequests: 2 },
+        {
+          projectId: projectA,
+          traces: 3,
+          observations: 5,
+          gatewayRequests: 0,
+          gatewayMcpRequests: 0,
+        },
+        {
+          projectId: projectB,
+          traces: 7,
+          observations: 7,
+          gatewayRequests: 5,
+          gatewayMcpRequests: 3,
+        },
       ].sort((a, b) => a.projectId.localeCompare(b.projectId)),
     );
+  });
+});
+
+describe("analytics_events_core view", () => {
+  it("counts AI gateway rows by type and ignores other services", async () => {
+    // Runs the view's own query because not every test environment creates the view.
+    const devTablesScript = readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../../packages/shared/clickhouse/scripts/dev-tables.sh",
+      ),
+      "utf8",
+    );
+    const viewQuery = devTablesScript.match(
+      /CREATE VIEW analytics_events_core AS\n([^;]+);/,
+    )?.[1];
+    expect(viewQuery).toBeDefined();
+
+    const projectId = randomUUID();
+    const startTime = new Date("2026-01-10T06:00:00.000Z");
+    const event = (type: string, serviceName: string) =>
+      createEvent({
+        project_id: projectId,
+        trace_id: randomUUID(),
+        start_time: startTime,
+        type,
+        service_name: serviceName,
+      });
+    await createEventsCh([
+      event("GENERATION", AI_GATEWAY_SERVICE_NAME),
+      event("GENERATION", AI_GATEWAY_SERVICE_NAME),
+      event("EMBEDDING", AI_GATEWAY_SERVICE_NAME),
+      event("TOOL", AI_GATEWAY_SERVICE_NAME),
+      event("SPAN", AI_GATEWAY_SERVICE_NAME),
+      event("GENERATION", "my-app"),
+      event("TOOL", "my-app"),
+    ]);
+
+    const rows = await queryClickhouse<{
+      count_gateway_types: Record<string, string>;
+    }>({
+      query: `SELECT count_gateway_types FROM (${viewQuery}) WHERE project_id = {projectId: String}`,
+      params: { projectId },
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(
+      Object.fromEntries(
+        Object.entries(rows[0].count_gateway_types).map(([type, count]) => [
+          type,
+          Number(count),
+        ]),
+      ),
+    ).toEqual({ GENERATION: 2, EMBEDDING: 1, TOOL: 1, SPAN: 1 });
   });
 });
 

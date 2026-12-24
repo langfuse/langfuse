@@ -12,14 +12,12 @@ vi.mock("next-auth/react", () => ({
 
 const mockSession = ({
   aiGateway,
-  langfuseTopics = false,
-  admin = false,
+  email,
   enableExperimentalFeatures = false,
   internalFeatures,
 }: {
   aiGateway: boolean;
-  langfuseTopics?: boolean;
-  admin?: boolean;
+  email?: string;
   enableExperimentalFeatures?: boolean;
   internalFeatures?: boolean;
 }) => {
@@ -27,16 +25,15 @@ const mockSession = ({
     data: {
       environment: { enableExperimentalFeatures },
       user: {
-        admin,
+        email,
         featureFlags: testFeatureFlags({
           aiGateway: false,
-          langfuseTopics,
           [INTERNAL_FEATURE_FLAG]: internalFeatures,
         }),
         organizations: [
           {
             id: "org-1",
-            featureFlags: testFeatureFlags({ aiGateway, langfuseTopics }),
+            featureFlags: testFeatureFlags({ aiGateway }),
             projects: [],
           },
         ],
@@ -46,27 +43,43 @@ const mockSession = ({
 };
 
 describe("useIsFeatureEnabled", () => {
+  it("honors preview preferences for internal users while preserving the deployment override", () => {
+    mockSession({ aiGateway: false, email: "staff@clickhouse.com" });
+    const { result, rerender } = renderHook(() =>
+      useIsFeatureEnabled("sessionViewV2"),
+    );
+    expect(result.current).toBe(false);
+
+    mockSession({
+      aiGateway: false,
+      email: "staff@clickhouse.com",
+      enableExperimentalFeatures: true,
+    });
+    rerender();
+    expect(result.current).toBe(true);
+  });
+
   it.each([
     {
-      admin: true,
+      email: "staff@clickhouse.com",
       internalFeatures: false,
       enableExperimentalFeatures: true,
       expected: false,
     },
     {
-      admin: true,
+      email: "staff@clickhouse.com",
       internalFeatures: true,
       enableExperimentalFeatures: false,
       expected: true,
     },
     {
-      admin: false,
+      email: "user@example.com",
       internalFeatures: true,
       enableExperimentalFeatures: false,
       expected: false,
     },
   ])(
-    "resolves internal view as $expected for $admin admin / $internalFeatures preference",
+    "resolves internal view as $expected for $email / $internalFeatures preference",
     ({ expected, ...options }) => {
       mockSession({ aiGateway: false, ...options });
       const { result } = renderHook(() => useInternalFeaturesEnabled());
@@ -74,20 +87,40 @@ describe("useIsFeatureEnabled", () => {
     },
   );
 
-  it("requires explicit opt-in for restricted and admin-only flags despite admin and experimental overrides", () => {
+  it.each([
+    ["member@langfuse.com", true],
+    ["MEMBER@CLICKHOUSE.COM", true],
+    ["member@sub.langfuse.com", false],
+    ["member@clickhouse.com.example.org", false],
+    ["member@notclickhouse.com", false],
+  ] as const)("internal view for %s: %s", (email, expected) => {
     mockSession({
       aiGateway: false,
-      admin: true,
+      email,
+    });
+    const { result } = renderHook(() => ({
+      internal: useInternalFeaturesEnabled(),
+      aiGateway: useIsFeatureEnabled("aiGateway"),
+    }));
+    expect(result.current).toEqual({
+      internal: expected,
+      aiGateway: false,
+    });
+  });
+
+  it("requires explicit opt-in for restricted flags even for internal users on experimental deployments", () => {
+    mockSession({
+      aiGateway: false,
+      email: "staff@clickhouse.com",
       enableExperimentalFeatures: true,
     });
-    const { result, rerender } = renderHook(() => ({
-      aiGateway: useIsFeatureEnabled("aiGateway", { organizationId: "org-1" }),
-      langfuseTopics: useIsFeatureEnabled("langfuseTopics"),
-    }));
-    expect(result.current).toEqual({ aiGateway: false, langfuseTopics: false });
+    const { result, rerender } = renderHook(() =>
+      useIsFeatureEnabled("aiGateway", { organizationId: "org-1" }),
+    );
+    expect(result.current).toBe(false);
 
-    mockSession({ aiGateway: true, langfuseTopics: true });
+    mockSession({ aiGateway: true });
     rerender();
-    expect(result.current).toEqual({ aiGateway: true, langfuseTopics: true });
+    expect(result.current).toBe(true);
   });
 });

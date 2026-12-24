@@ -19,8 +19,7 @@ describe("InAppAgentWidgetComposer", () => {
     render(
       <InAppAgentWidgetComposer
         onSubmitted={onSubmitted}
-        openAssistant={openAssistant}
-        submit={submit}
+        halo={{ status: "ready", openAssistant, submit }}
       />,
     );
 
@@ -45,8 +44,7 @@ describe("InAppAgentWidgetComposer", () => {
     render(
       <InAppAgentWidgetComposer
         onSubmitted={vi.fn()}
-        openAssistant={openAssistant}
-        submit={submit}
+        halo={{ status: "ready", openAssistant, submit }}
       />,
     );
 
@@ -64,8 +62,7 @@ describe("InAppAgentWidgetComposer", () => {
     render(
       <InAppAgentWidgetComposer
         onSubmitted={onSubmitted}
-        openAssistant={openAssistant}
-        submit={submit}
+        halo={{ status: "ready", openAssistant, submit }}
       />,
     );
 
@@ -91,8 +88,7 @@ describe("InAppAgentWidgetComposer", () => {
     render(
       <InAppAgentWidgetComposer
         onSubmitted={onSubmitted}
-        openAssistant={openAssistant}
-        submit={submit}
+        halo={{ status: "ready", openAssistant, submit }}
       />,
     );
 

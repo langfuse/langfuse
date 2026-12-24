@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { api } from "@/src/utils/api";
-import { showErrorToast, showSuccessToast } from "@/src/features/notifications";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { Card } from "@/src/components/ui/card";
 import { DeleteSsoConfigDialogController } from "../DeleteSsoConfigDialogController";
@@ -33,6 +34,7 @@ export function ConnectedSsoConfigsTable({ orgId }: { orgId: string }) {
     onSuccess: (_, { payload }) => {
       utils.ssoConfig.get.invalidate({ orgId });
       const existing = configByDomain.has(payload.domain);
+      // oxlint-disable-next-line typescript/no-deprecated -- Async IdP propagation takes up to 1 hour.
       showSuccessToast({
         operation: existing ? "sso.update" : "sso.configure",
         title: existing ? "SSO updated" : "SSO configured",

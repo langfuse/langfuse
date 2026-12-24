@@ -13,8 +13,8 @@ import {
   createTRPCRouter,
   protectedProjectProcedure,
 } from "@/src/server/api/trpc";
-import { throwIfNoProjectAccess } from "@/src/features/rbac";
-import { SkillService } from "./index";
+import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { SkillService } from "@/src/features/skills/server/skill-service";
 
 import { GetSkillFileContentsInputSchema } from "@/src/features/public-api/types/skills";
 import { SkillListOrderBySchema } from "../constants/skillsSorting";
@@ -119,17 +119,18 @@ export const skillRouter = createTRPCRouter({
       const userIds = [
         ...new Set(history.items.map((item) => item.createdBy)),
       ].filter((id) => id !== "API");
-      const users = userIds.length
-        ? await ctx.prisma.user.findMany({
-            select: { id: true, name: true },
-            where: {
-              id: { in: userIds },
-              organizationMemberships: {
-                some: { orgId: ctx.session.orgId },
+      const users =
+        userIds.length > 0
+          ? await ctx.prisma.user.findMany({
+              select: { id: true, name: true },
+              where: {
+                id: { in: userIds },
+                organizationMemberships: {
+                  some: { orgId: ctx.session.orgId },
+                },
               },
-            },
-          })
-        : [];
+            })
+          : [];
       const namesById = new Map(users.map((user) => [user.id, user.name]));
       return {
         ...history,

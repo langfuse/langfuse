@@ -37,6 +37,8 @@ _Before making any significant changes, please [open an issue](https://github.co
 
 Once we've discussed your changes and you've got your code ready, make sure that tests are passing and open your pull request.
 
+All changes to the default branch require a PR and approval. A clean Bugbot review of the latest commit can trigger approver-bot approval; sensitive paths such as CI workflows and `CODEOWNERS` require a person. Public fork PRs need a maintainer's approval first, followed by the bot's second approval. See the [approval policy](.agents/skills/git-workflow/references/protected-branches.md) for the full process. Never push directly, force-push, or delete the default branch.
+
 Four checks gate every pull request and are cheaper to run before you open it than to discover in CI:
 
 ```bash
@@ -46,7 +48,9 @@ pnpm exec knip       # unused files, exports and dependencies
 pnpm run test        # see "Running Unit Tests" below for the setup this needs
 ```
 
-`lint` and `typecheck` are cached, so a pass can be a replay of an earlier run. Read turbo's `Cached:` line as well as its `Tasks:` line, and re-run with `pnpm exec turbo run lint --force` if you need to be sure it executed. For a user-visible change, also open the affected screen in a browser and check it — every pull request gets a full preview deployment at `pr-<N>.preview.langfuse.com`.
+`lint` and `typecheck` are cached, so a pass can be a replay of an earlier run. Read turbo's `Cached:` line as well as its `Tasks:` line, and re-run with `pnpm exec turbo run lint --force` if you need to be sure it executed. For a user-visible change, also open the affected screen in a browser and check it — maintainers can add the `preview` label to a same-repo pull request to get a full preview deployment at `pr-<N>.preview.langfuse.com`.
+
+Repository formatting uses [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html). Run `pnpm run format` to format JavaScript, TypeScript, and CSS, or `pnpm run format:check` to check them. The configuration keeps 80-column lines and uses Oxfmt's default Tailwind class sorting in `web`; extra helper-call sorting (`cn`/`clsx`) is not enabled. VS Code and Cursor use the recommended Oxc extension. The web app still uses Prettier standalone in the browser for code evaluator editing.
 
 If a change is too large to review in one pull request, split it into a chained stack of small PRs rather than widening one.
 
@@ -130,8 +134,8 @@ We built a monorepo using [pnpm](https://pnpm.io/motivation) and [turbo](https:/
 
 Requirements
 
-- Node.js 24 as specified in the [.nvmrc](.nvmrc)
-- The pnpm version pinned in `package.json` under `devEngines.packageManager`. The Docker setup uses Corepack 0.36.0; CI reads the same pin through `pnpm/setup`.
+- Node.js 26 as specified in the [.nvmrc](.nvmrc)
+- The pnpm version pinned in `package.json` under `devEngines.packageManager`. From the repository root, `source scripts/agents/enable-pnpm.sh` activates it in Bash. With system-managed Node, include `~/.local/bin` on your shell's `PATH`. CI reads the same pin through `pnpm/setup`. The web, shared and worker type checks and selected unit tests use `pnpm dlx` to download and cache Bun 1.5.0 on first use. On x64, Bun requires [SSE4.2](https://bun.com/docs/installation#cpu-requirements).
 - [Rust via rustup](https://rust-lang.org/tools/install/) and a native compiler/linker, for the AI gateway (which starts with `pnpm dev`, see [gateway setup](ai-gateway/README.md#run-locally)) and for the worker's native addon (compiled during the worker build, see [packages/native/README.md](packages/native/README.md)). Each crate pins its own toolchain in `rust-toolchain.toml`; rustup installs it on first use.
 - Docker to run the database locally
 - Clickhouse client
@@ -150,7 +154,7 @@ bootstrap is versioned in:
 Recommended Codex UI configuration:
 
 1. Create a new cloud environment for this repository in the Codex UI.
-2. Choose a base environment with Node.js 24 support.
+2. Choose a base environment with Node.js 26 support.
 3. Set the setup script to:
 
    ```bash
@@ -198,9 +202,10 @@ inside Cloud should also set secret `LINEAR_API_KEY` (personal Linear API key)
 in the Cloud Agents dashboard; Linear MCP OAuth does not complete in Cloud.
 
 After local verification, a Cursor agent should open a same-repo reviewable
-PR (not a draft), apply the GitHub `cursor` label, and test its
+PR (not a draft) and apply the GitHub `cursor` label. When a live deployment
+helps verify the change, it also adds the `preview` label and tests the
 `pr-<N>.preview.langfuse.com` deployment.
-Use Linear's git branch name (`lfe-XXXX-short-title`), not a `cursor/` prefix.
+Follow the [Git workflow branch guidance](.agents/skills/git-workflow/SKILL.md#branch-names), including its tracker-free fallback. Do not require a tracker lookup just to name a branch, and never use a `cursor/` prefix.
 When handing work to a human, give a one-sentence TL;DR, a preview URL with
 exact test steps (including how to seed or hit the same path on
 `http://localhost:3000`), and proof of the fix for user-visible changes
@@ -409,7 +414,31 @@ On the main branch, we adhere to the best practices of [conventional commits](ht
 ## Running Unit Tests
 
 All tests run in the CI and must pass before merging.
-All tests run against a running langfuse instance and **write/delete real data from the database**.
+Run the service-independent unit tests with Bun after installing dependencies.
+
+```bash
+pnpm run test:unit
+pnpm --filter @langfuse/shared run test:unit -t "provider convention registry"
+```
+
+The root command generates the Prisma client, builds shared, and runs the
+web, worker, shared and sandbox unit tests. No running services are required.
+
+Name service-independent tests `*.unit.test.ts` and keep the `vitest` imports.
+In web, put server units in `src/__tests__/server/unit/` and client units next
+to their source. Keep tests that need Vite transforms, Vitest module mocks,
+native addons or running services on Vitest with their existing suffix
+(`*.clienttest.ts(x)`, `*.servertest.ts` or `*.test.ts`).
+
+Unfiltered `test` in shared, worker and web, web `test-client`, and worker
+`test:exclude-llm-connections` run unit files with up to four isolated Bun
+workers. Web `test-client` then runs the files in [the jsdom list](web/bun-jsdom-tests.txt)
+with Bun and jsdom. These keep their `*.clienttest.ts(x)` suffix. Vitest runs
+the remaining files, starting alongside Bun in CI. Passing a filename or
+flags to these commands selects from the full suite with Vitest. FIPS runs
+always use Node.
+
+Integration tests **write and delete real data**. Set up a test database first.
 
 ### Test Database Setup
 
@@ -431,7 +460,7 @@ Tests automatically create the PostgreSQL test database if it doesn't exist and 
 
 ### Tests in the `web` package (public API)
 
-We're using Vitest in the `web` package. There are two types of unit tests:
+The `web` package has two main test commands.
 
 - `test` (server tests)
 - `test-client`
@@ -457,7 +486,7 @@ pnpm run test:watch
 
 ### Tests in the `worker` package
 
-For the `worker` package, we're also using Vitest to run unit tests.
+Run a specific worker test with Vitest.
 
 ```sh
 pnpm --filter worker run test FILE_YOU_WANT_TO_TEST.ts -t "test name"
@@ -500,13 +529,17 @@ You can use the staging environment end-to-end with the Langfuse integrations or
 
 ## Production environment
 
+The default-branch PR and approval policy also covers release version commits. `pnpm run release` runs local preflight checks and dispatches [`cut-release.yml`](.github/workflows/cut-release.yml) instead of pushing directly from a local machine. The promotion workflows below write `production`, whose rules and approved automation identity must be checked separately; their existence does not grant a default-branch bypass.
+
 We run two separate release/deployment processes:
 
 1. **Langfuse Cloud deployment (frequent):**
    - Every commit on the `production` branch triggers an ECS deployment to Langfuse Cloud.
    - To deploy current `main` to Langfuse Cloud, promote `main` to `production` via [`promote-main-to-production.yml`](.github/workflows/promote-main-to-production.yml) (instead of force pushing from a local machine).
 2. **Open-source release (less frequent):**
-   - The open-source Docker release process is handled via [`release.yml`](.github/workflows/release.yml) for self-hosted production users.
+   - Cut a release via `pnpm run release` (or **Actions** -> **Cut Release** -> **Run workflow**). [Cut Release](.github/workflows/cut-release.yml) bumps the version, pushes the `vX.Y.Z` tag, and creates the GitHub release.
+   - For releases from `main`, [CI/CD](.github/workflows/pipeline.yml) runs the web, worker and AI gateway FIPS suites on the tagged commit. All must pass before Docker images are built and published. [Cloud promotion](.github/workflows/release.yml) runs independently. The `v3` maintenance line uses Alpine and skips FIPS.
+   - [FIPS compatibility](.github/workflows/fips.yml) checks `main` hourly and runs all three suites when the commit changes. A failed run alerts Slack. Use **Run workflow** to retry the same commit or test another branch.
 
 You can trigger the Langfuse Cloud promotion in either way:
 
@@ -575,8 +608,8 @@ The background color of the following component will be `hsl(var(--primary))` an
 | --dark-yellow                    | Dark yellow for warning text                                       | LevelColor                       |
 | --light-green                    | Light green for success status badge background                    | StatusBadge                      |
 | --dark-green                     | Dark green for success text, badge text and dots (emerald-800)     | StatusBadge, Badge, Switch       |
-| --light-blue                     | Light blue for background of Staging label                         | LangfuseLogo                     |
-| --dark-blue                      | Dark blue for info text, links and badge text (blue-800)           | StatusBadge, Badge, Alert        |
+| --light-blue                     | Light blue for background of Staging label                         | StatusBadge                      |
+| --dark-blue                      | Dark blue for info text, links and badge text (blue-800)           | StatusBadge, Badge, Banner       |
 | --accent-light-blue              | Light blue accent for table link hover effect                      | TableLink                        |
 | --accent-dark-blue               | Dark blue accent for table link text                               | TableLink                        |
 | --find-match-selected-background | Background color for selected search matches                       | CodeMirrorEditor                 |
@@ -586,7 +619,7 @@ The background color of the following component will be `hsl(var(--primary))` an
 | --surface-section                | Grey box behind every I/O section body in the trace preview        | IOSection, IOPreview, CodeView   |
 | --line-dotted                    | Dotted connector lines; dimmed in dark                             | dotted-line-y, prompt timeline   |
 | --surface                        | Sticky table chrome fill; follows --surface-context                | Table headers, footers           |
-| --observation-<type>-line        | Observation type colour for stroked icons and borders              | ItemTypeIcon, graph nodes        |
+| --observation-<type>-line        | Observation type colour for stroked icons and borders              | LangfuseEntityTypeIcon, graph nodes |
 | --observation-<type>-fill        | Observation type colour for fills under white icons                | ItemTypeTile, timeline bars      |
 | --primary-accent-fill            | Accent fill under white icons; darker than --primary-accent in dark | ItemTypeTile                     |
 
@@ -657,8 +690,11 @@ If the CLA check still isn't passing after signing, it may be due to this [known
 
 If it still isn't passing, the author header in your commits is likely missing your GitHub email address ([example patch](https://github.com/langfuse/langfuse/commit/f301bb528f5ca6944bd04afae3c1a87390f9b92e.patch)). To fix this, set your email address in your git config and rebase.
 
+Run this only on your unprotected PR branch, substituting its name and the remote that hosts it below. For a fork PR, use your fork remote as `YOUR_PR_REMOTE`. Never rewrite or force-push the default branch or another protected branch.
+
 ```bash
+git switch YOUR_PR_BRANCH
 git config user.email "YOUR_GITHUB_EMAIL"
 git rebase --exec "git commit --amend --no-edit --reset-author" origin/main
-git push --force-with-lease
+git push --force-with-lease YOUR_PR_REMOTE HEAD:refs/heads/YOUR_PR_BRANCH
 ```

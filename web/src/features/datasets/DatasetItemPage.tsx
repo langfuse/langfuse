@@ -1,4 +1,4 @@
-import { DATASET_ITEM_TABS } from "@/src/features/navigation";
+import { DATASET_ITEM_TABS } from "@/src/features/navigation/utils/dataset-item-tabs";
 import { DatasetItemDetailPage } from "@/src/features/datasets/components/DatasetItemDetailPage";
 import { DatasetItemViewModeContent } from "@/src/features/datasets/components/DatasetItemViewModeContent";
 import { DatasetItemVersionedContent } from "@/src/features/datasets/components/DatasetItemVersionedContent";
@@ -114,10 +114,7 @@ function DatasetItemContent({
     );
 
   return (
-    <DatasetItemDetailPage
-      activeTab={DATASET_ITEM_TABS.ITEM}
-      withPadding={false}
-    >
+    <DatasetItemDetailPage activeTab={DATASET_ITEM_TABS.ITEM}>
       <div className="flex h-full">
         {/* Main content area */}
         <div className="relative flex flex-1 flex-col overflow-auto">

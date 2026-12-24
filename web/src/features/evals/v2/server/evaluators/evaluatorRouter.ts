@@ -1,5 +1,8 @@
-import { auditLog } from "@/src/features/audit-logs/server";
-import { hasProjectAccess, throwIfNoProjectAccess } from "@/src/features/rbac";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
+import {
+  hasProjectAccess,
+  throwIfNoProjectAccess,
+} from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
@@ -21,22 +24,48 @@ import {
   UpdateEvaluatorSchema,
 } from "./evaluatorTypes";
 import { EvaluatorService } from "./evaluatorService";
+import { throwIfSessionEvalsUnavailable } from "@/src/features/evals/server/sessionEvalsAccess";
+import { throwIfTraceTranscriptEvalsUnavailable } from "@/src/features/evals/server/traceTranscriptEvalsAccess";
+import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { canViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
 import { ruleRouter } from "../rules/ruleRouter";
+import type { RuleVisibility } from "../rules/ruleRepository";
 import { getActivationCostEstimates } from "./activationCostService";
 
-const TestEvaluatorSchema = z.object({
+const TestEvaluatorBaseSchema = z.object({
   projectId: z.string(),
   evaluatorId: z.string(),
   definition: EvaluatorDefinitionInputSchema,
-  observationId: z.string(),
-  traceId: z.string(),
+  /** The sample observation's start time, or the sample session's timestamp; anchors the read. */
   startTime: z.coerce.date(),
 });
+
+const TestEvaluatorSchema = z.union([
+  TestEvaluatorBaseSchema.extend({
+    sessionId: z.string().min(1),
+  }),
+  TestEvaluatorBaseSchema.extend({
+    /** Absent when the test evaluates the trace transcript instead of one observation. */
+    observationId: z.string().optional(),
+    traceId: z.string(),
+  }),
+]);
 
 function serviceForContext(ctx: ProjectAuthedContext) {
   return new EvaluatorService(ctx.prisma, ({ action, evaluatorId }) =>
     auditEvaluator(ctx, action, evaluatorId),
   );
+}
+
+/** Rule assignments that count toward an evaluator's rules and status. */
+function assignmentVisibility(ctx: ProjectAuthedContext): RuleVisibility {
+  return {
+    includeTraceTranscriptRules: true,
+    includeSessionTranscriptRules: canViewSessionEvals(
+      ctx.session,
+      ctx.session.projectId,
+    ),
+  };
 }
 
 function auditEvaluator(
@@ -65,6 +94,7 @@ export const evaluatorRouter = createTRPCRouter({
       return serviceForContext(ctx).list({
         ...input,
         projectId: ctx.session.projectId,
+        ruleVisibility: assignmentVisibility(ctx),
       });
     }),
 
@@ -228,6 +258,18 @@ export const evaluatorRouter = createTRPCRouter({
       return service.update(
         { ...input, projectId: ctx.session.projectId },
         ctx.session.user.id,
+        {
+          ruleVisibility: {
+            includeTraceTranscriptRules: canViewTraceTranscriptsEvals(
+              ctx.session,
+              ctx.session.projectId,
+            ),
+            includeSessionTranscriptRules: canViewSessionEvals(
+              ctx.session,
+              ctx.session.projectId,
+            ),
+          },
+        },
       );
     }),
 
@@ -267,10 +309,10 @@ export const evaluatorRouter = createTRPCRouter({
         scope: "evaluator:CUD",
       });
       const service = serviceForContext(ctx);
-      await service.deleteMany({
-        ...input,
-        projectId: ctx.session.projectId,
-      });
+      await service.deleteMany(
+        { ...input, projectId: ctx.session.projectId },
+        { ruleVisibility: assignmentVisibility(ctx) },
+      );
       return { success: true };
     }),
 
@@ -282,6 +324,36 @@ export const evaluatorRouter = createTRPCRouter({
         projectId: ctx.session.projectId,
         scope: "evaluator:CUD",
       });
+      if ("sessionId" in input) {
+        throwIfNoProjectAccess({
+          session: ctx.session,
+          projectId: ctx.session.projectId,
+          scope: "sessions:read",
+        });
+        throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+        return serviceForContext(ctx).testEvaluatorOnSession({
+          orgId: ctx.session.orgId,
+          projectId: ctx.session.projectId,
+          evaluatorId: input.evaluatorId,
+          definition: input.definition,
+          sessionId: input.sessionId,
+          timestamp: input.startTime,
+        });
+      }
+      if (input.observationId === undefined) {
+        throwIfTraceTranscriptEvalsUnavailable(
+          ctx.session,
+          ctx.session.projectId,
+        );
+        return serviceForContext(ctx).testEvaluatorOnTrace({
+          orgId: ctx.session.orgId,
+          projectId: ctx.session.projectId,
+          evaluatorId: input.evaluatorId,
+          definition: input.definition,
+          traceId: input.traceId,
+          timestamp: input.startTime,
+        });
+      }
       return serviceForContext(ctx).testEvaluator({
         orgId: ctx.session.orgId,
         projectId: ctx.session.projectId,

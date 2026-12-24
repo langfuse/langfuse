@@ -1,6 +1,8 @@
 //! Owned facts at the capture/telemetry boundary. Content and usage remain native JSON.
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, value::RawValue};
+
+use crate::resolution::ApiFormat;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,9 +34,10 @@ impl RelayOutcome {
 pub(crate) enum InputOmissionReason {
     SizeLimit,
     ContentEncoding,
-    InvalidJson,
     RecordLimit,
     TelemetryBuffer,
+    /// Refused before an active `REDACT` or `ENFORCE` guardrail could rewrite the input.
+    Guardrail,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -43,9 +46,21 @@ pub(crate) struct InputOmission {
     pub body_bytes: usize,
 }
 
+/// A request the gateway refused before it reached the provider.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct GatewayRejection {
+    /// The HTTP status the caller received.
+    pub status: u16,
+    #[serde(skip)]
+    pub origin: crate::observability::ErrorOrigin,
+    /// The bounded `error.reason` of the gateway's own request telemetry.
+    pub reason: &'static str,
+    pub message: String,
+}
+
 #[derive(Serialize)]
 pub(crate) struct InferenceFacts {
-    pub api_format: &'static str,
+    pub api_format: ApiFormat,
     pub start_time_unix_ms: u128,
     pub duration_ms: u128,
     pub first_byte_ms: Option<u128>,
@@ -57,12 +72,22 @@ pub(crate) struct InferenceFacts {
     pub response_body_bytes: u64,
     pub metadata: Value,
     pub outcome: RelayOutcome,
+    /// The caller left before the response, which the gateway still read to its end.
+    pub client_disconnected: bool,
+    /// `usage_details` holds the gateway's estimate for counts the provider never reported.
+    pub usage_estimated: bool,
+    /// What a spend-limited key was charged, priced from the model's tiers. The
+    /// generation carries it so Langfuse stores the amount the limit counted.
+    pub charged_cost_details: Option<crate::spend::UsageCostType>,
+    /// Why a spend-limited request added no cost to its budget counters, if any.
+    pub spend_uncharged_reason: Option<&'static str>,
+    pub rejection: Option<GatewayRejection>,
     #[serde(flatten)]
     pub inference: ProviderFacts,
 }
 
 /// Provider adapters fill this common envelope without translating native payloads.
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 pub(crate) struct ProviderFacts {
     pub model: Option<String>,
     pub requested_model: Option<String>,
@@ -70,7 +95,10 @@ pub(crate) struct ProviderFacts {
     pub request_metadata: Map<String, Value>,
     pub error_message: Option<String>,
     pub usage_details: Option<Value>,
-    pub input: Option<Value>,
+    /// The response's top-level `provider_metadata`, where gateways such as
+    /// Vercel report what they billed when `usage` has no cost.
+    pub provider_metadata: Option<Value>,
+    pub input: Option<Box<RawValue>>,
     pub input_omission: Option<InputOmission>,
     pub output: Option<Value>,
     pub provider_response_id: Option<String>,
@@ -79,4 +107,13 @@ pub(crate) struct ProviderFacts {
     pub input_complete: bool,
     pub output_complete: bool,
     pub capture_complete: bool,
+}
+
+#[cfg(test)]
+impl ProviderFacts {
+    pub(crate) fn input_json(&self) -> Option<Value> {
+        self.input
+            .as_ref()
+            .map(|raw| serde_json::from_str(raw.get()).unwrap())
+    }
 }

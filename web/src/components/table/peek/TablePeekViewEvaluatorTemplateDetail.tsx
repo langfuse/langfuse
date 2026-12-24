@@ -1,5 +1,4 @@
 import { useRouter } from "next/router";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { usePeekEvalTemplateData } from "@/src/components/table/peek/hooks/usePeekEvalTemplateData";
 import { EvalTemplateForm } from "@/src/features/evals/components/EvalTemplateForm";
 import { MaintainerTooltip } from "@/src/features/evals/components/MaintainerTooltip";
@@ -20,7 +19,7 @@ const PeekViewEvaluatorTemplateDetail = ({
   });
 
   if (!template) {
-    return <Skeleton className="h-full w-full rounded-none" />;
+    return <div className="bg-skeleton h-full w-full rounded-none" />;
   }
 
   return (

@@ -19,6 +19,7 @@ export function useDashboardFilterOptions({
   timeRange,
 }: UseDashboardFilterOptionsParams) {
   const commonQueryOptions = {
+    meta: { silentAllErrors: true },
     trpc: { context: { skipBatch: true } },
     refetchOnMount: false,
     refetchOnWindowFocus: false,

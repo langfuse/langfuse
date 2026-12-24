@@ -1,7 +1,10 @@
 import { StrictMode, type ReactNode } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import { vi } from "vitest";
-import { showCustomToast, showToast } from "@/src/features/notifications";
+import {
+  showCustomToast,
+  showToast,
+} from "@/src/features/notifications/showToast";
 
 vi.mock("@/src/features/notifications/showErrorToast", () => ({
   showErrorToast: vi.fn(),
@@ -27,9 +30,6 @@ const mocks = vi.hoisted(() => ({
   message: vi.fn<(content: unknown, options?: unknown) => string>(
     () => "message-return-id",
   ),
-  success: vi.fn<(content: unknown, options?: unknown) => string>(
-    () => "success-return-id",
-  ),
   warning: vi.fn<(content: unknown, options?: unknown) => string>(
     () => "warning-return-id",
   ),
@@ -42,12 +42,11 @@ vi.mock("sonner", () => ({
     info: mocks.info,
     loading: mocks.loading,
     message: mocks.message,
-    success: mocks.success,
     warning: mocks.warning,
   },
 }));
 
-vi.mock("@/src/features/posthog-analytics", () => ({
+vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => mocks.capture,
 }));
 
@@ -57,7 +56,6 @@ describe("showToast", () => {
   });
 
   it.each([
-    ["SUCCESS", "success"],
     ["INFO", "info"],
     ["LOADING", "loading"],
     ["MESSAGE", "message"],
@@ -70,7 +68,7 @@ describe("showToast", () => {
         {
           type,
           title: `PRIVATE-${type}-TITLE`,
-          analytics: { operation: "dashboard.create" },
+          analytics: { operation: "widget.create" },
         },
         options,
       );
@@ -87,7 +85,7 @@ describe("showToast", () => {
         expect(mocks.capture).toHaveBeenCalledWith("toast:shown", {
           toastType: type,
           source: "application",
-          operation: "dashboard.create",
+          operation: "widget.create",
           hasErrorId: false,
         });
       });
@@ -109,7 +107,7 @@ describe("showToast", () => {
         type,
         title: titleSentinel,
         analytics: {
-          operation: "dashboard.create",
+          operation: "widget.create",
           errorOrigin: "backend",
           errorCategory: "internal",
           trpcCode: "INTERNAL_SERVER_ERROR",
@@ -127,7 +125,7 @@ describe("showToast", () => {
         expect(mocks.capture).toHaveBeenCalledWith("toast:shown", {
           toastType: type,
           source: "application",
-          operation: "dashboard.create",
+          operation: "widget.create",
           errorOrigin: "backend",
           errorCategory: "internal",
           trpcCode: "INTERNAL_SERVER_ERROR",
@@ -145,11 +143,11 @@ describe("showToast", () => {
 
   it("captures a queued toast exactly once across StrictMode and rerenders", async () => {
     showToast({
-      type: "SUCCESS",
+      type: "INFO",
       title: "PRIVATE-QUEUED-TITLE",
-      analytics: { operation: "dashboard.create" },
+      analytics: { operation: "widget.create" },
     });
-    const content = mocks.success.mock.calls[0]?.[0] as ReactNode;
+    const content = mocks.info.mock.calls[0]?.[0] as ReactNode;
 
     expect(mocks.capture).not.toHaveBeenCalled();
     const view = render(<StrictMode>{content}</StrictMode>);
@@ -159,13 +157,13 @@ describe("showToast", () => {
     expect(mocks.capture).toHaveBeenCalledOnce();
   });
 
-  it("captures a loading toast's success transition when the same ID is reused", async () => {
+  it("captures a loading toast's completion transition when the same ID is reused", async () => {
     const options = { id: "shared-toast-id" };
     showToast(
       {
         type: "LOADING",
         title: "Preparing",
-        analytics: { operation: "dashboard.create" },
+        analytics: { operation: "widget.create" },
       },
       options,
     );
@@ -174,18 +172,18 @@ describe("showToast", () => {
 
     showToast(
       {
-        type: "SUCCESS",
+        type: "INFO",
         title: "Created",
-        analytics: { operation: "dashboard.create" },
+        analytics: { operation: "widget.create" },
       },
       options,
     );
-    view.rerender(mocks.success.mock.calls[0]?.[0] as ReactNode);
+    view.rerender(mocks.info.mock.calls[0]?.[0] as ReactNode);
 
     await waitFor(() => expect(mocks.capture).toHaveBeenCalledTimes(2));
     expect(mocks.capture.mock.calls.map((call) => call[1].toastType)).toEqual([
       "LOADING",
-      "SUCCESS",
+      "INFO",
     ]);
   });
 
@@ -195,7 +193,7 @@ describe("showToast", () => {
       (id) => <span>PRIVATE-CUSTOM-CONTENT {id}</span>,
       {
         type: "CUSTOM",
-        analytics: { operation: "dashboard.create" },
+        analytics: { operation: "widget.create" },
       },
       options,
     );
@@ -218,7 +216,7 @@ describe("showToast", () => {
     expect(mocks.capture).toHaveBeenCalledWith("toast:shown", {
       toastType: "CUSTOM",
       source: "application",
-      operation: "dashboard.create",
+      operation: "widget.create",
       hasErrorId: false,
     });
     expect(JSON.stringify(mocks.capture.mock.calls)).not.toContain(
@@ -230,18 +228,24 @@ describe("showToast", () => {
 // These invalid calls guard the TypeScript contract without invoking UI code.
 if (false) {
   // @ts-expect-error analytics are mandatory for every native toast
-  showToast({ type: "SUCCESS", title: "Saved" });
+  showToast({ type: "INFO", title: "Saved" });
   showToast({
+    // @ts-expect-error success toasts are not supported through showToast
     type: "SUCCESS",
     title: "Saved",
-    // @ts-expect-error success operations must be registered static IDs
+    analytics: { operation: "widget.create" },
+  });
+  showToast({
+    type: "INFO",
+    title: "Saved",
+    // @ts-expect-error operations must be registered static IDs
     analytics: { operation: "resource.dynamic" },
   });
   // @ts-expect-error errors require both origin and category
   showToast({
     type: "ERROR",
     title: "Failed",
-    analytics: { operation: "dashboard.create", errorOrigin: "backend" },
+    analytics: { operation: "widget.create", errorOrigin: "backend" },
   });
   // @ts-expect-error custom rendering requires metadata too
   showCustomToast(() => "Rendered");

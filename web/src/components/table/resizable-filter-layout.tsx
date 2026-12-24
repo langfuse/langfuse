@@ -12,12 +12,13 @@ import { X } from "@langfuse/icons";
 import { ResizableSplitLayout } from "@/src/components/ui/ResizableSplitLayout";
 import { Sheet, SheetContent, SheetTitle } from "@/src/components/ui/sheet";
 import { Button } from "@/src/components/ui/button";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   SearchBarDraftCacheContext,
   useSearchBarDraftCache,
 } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { useDataTableControls } from "./data-table-controls";
+import { TableTopRuleContext } from "./tableTopRule";
 
 // Mirrors the trace peek's collapsed-panel rail (TraceLayoutDesktop): instead
 // of hiding, the sidebar collapses to a thin rail carrying a re-open button
@@ -105,7 +106,7 @@ export function StickySearchableTableFilterLayout({
 
   return (
     <SearchBarDraftCacheContext.Provider value={searchDraftCache}>
-      <div className="bg-surface sticky top-0 z-30 pb-1.5">
+      <div className="bg-surface sticky top-0 z-30 pb-3">
         {isMobile ? null : search}
         {toolbar}
       </div>
@@ -201,7 +202,7 @@ function FilterPanels({
                       variant="ghost"
                       size="icon"
                       aria-label="Close filters"
-                      className="ml-auto h-8 w-8 shrink-0"
+                      className="ml-auto h-7 w-7 shrink-0"
                       onClick={() => {
                         setOpen(false);
                         emitMobileClose("header");
@@ -255,9 +256,11 @@ function FilterPanels({
   return (
     <ResizableSplitLayout
       primaryContent={
-        <div className="flex h-full flex-col overflow-hidden">
-          {tableContent}
-        </div>
+        <TableTopRuleContext.Provider value="section">
+          <div className="flex h-full flex-col overflow-hidden">
+            {tableContent}
+          </div>
+        </TableTopRuleContext.Provider>
       }
       secondaryContent={filterSidebar}
       open={open}

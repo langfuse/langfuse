@@ -37,7 +37,7 @@ export function ExperimentPeekFooter({ projectId }: { projectId: string }) {
         >
           {currentName}
         </span>
-        <ExperimentRunBadge colorClass={colorStyles?.badgeClass} strong>
+        <ExperimentRunBadge colorClass={colorStyles?.badgeClass}>
           {currentIndex === 0 ? "Baseline" : "Comp"}
         </ExperimentRunBadge>
       </div>

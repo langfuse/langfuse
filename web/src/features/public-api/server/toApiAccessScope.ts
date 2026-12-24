@@ -1,8 +1,5 @@
 import { InternalServerError } from "@langfuse/shared";
-import {
-  type ApiAccessLevel,
-  type ApiAccessScope,
-} from "@langfuse/shared/src/server";
+import { type ApiAccessScope } from "@langfuse/shared/src/server";
 
 import { type Principal } from "@/src/features/auth/policy/types";
 
@@ -26,13 +23,14 @@ function adminScope(target: TargetResource): ApiAccessScope {
   return {
     orgId: target.orgId,
     projectId: target.projectId,
-    accessLevel: "project",
     plan: "oss",
     rateLimitOverrides: [],
     apiKeyId: "ADMIN_API_KEY",
     publicKey: "ADMIN_API_KEY",
     isIngestionSuspended: false,
     isInAppAgentKey: false,
+    // The admin key carries no org.
+    accessAuditLogEnabled: null,
   };
 }
 
@@ -52,22 +50,8 @@ function apiKeyScope(
     publicKey: principal.publicKey,
     isIngestionSuspended: org.isIngestionSuspended,
     isInAppAgentKey: principal.isInAppAgentKey,
-    accessLevel: apiKeyAccessLevel(principal, target.projectId),
+    accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
   };
-}
-
-/** apiKeyAccessLevel is the access level a key's presentation grants on the target. */
-function apiKeyAccessLevel(
-  principal: ApiKeyPrincipal,
-  projectId: string | null,
-): ApiAccessLevel {
-  if (projectId === null) {
-    return "organization";
-  }
-  if (principal.presentation === "publicKey") {
-    return "scores";
-  }
-  return "project";
 }
 
 /** TargetResource is the resolved org and optional project a seam maps the principal onto. */

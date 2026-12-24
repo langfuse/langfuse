@@ -7,17 +7,19 @@ import { type ObservationReturnTypeWithMetadata } from "@/src/server/api/routers
 import { type WithStringifiedMetadata } from "@/src/utils/clientSideDomainTypes";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
+import { type RootIOStatus } from "@/src/features/events/hooks/useEventsTraceData";
 import { useCallback, useMemo, useState } from "react";
 import { cn } from "@/src/utils/tailwind";
 import { IO_STICKY_HEADERS_CLASS } from "@/src/features/traces/constants/ioSectionClasses";
 import {
   CommentDrawerController,
   getCommentDrawerInitialStateFromUrl,
-  useCommentedPaths,
-} from "@/src/features/comments";
-import { api } from "@/src/utils/api";
+} from "@/src/features/comments/CommentDrawerController";
+import { useCommentedPaths } from "@/src/features/comments/hooks/useCommentedPaths";
 import { useRouter } from "next/router";
+import { useRefreshTraceScores } from "@/src/features/traces/hooks/useRefreshTraceScores";
+import { api } from "@/src/utils/api";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 
 // Preview tab components
@@ -38,20 +40,20 @@ import {
   type DetailTab,
   useSelection,
 } from "@/src/features/traces/contexts/SelectionProvider";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useTraceAnalyticsDimensions } from "@/src/features/traces/hooks/useTraceAnalyticsDimensions";
-import { useIsAuthenticatedAndProjectMember } from "@/src/features/auth";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useIsAuthenticatedAndProjectMember } from "@/src/features/auth/hooks";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useSession } from "next-auth/react";
 
 // Extracted components
 import { TraceDetailViewHeader } from "./components/TraceDetailViewHeader";
 import { TraceLogView } from "../TraceLogView/TraceLogView";
 import { TRACE_VIEW_CONFIG } from "@/src/features/traces/constants/traceViewConfig";
-import { ScoresTable } from "@/src/features/scores";
-import { getMostRecentCorrection } from "@/src/features/corrections";
-import { useInternalFeaturesEnabled } from "@/src/features/feature-flags";
-import { useReadPath } from "@/src/features/events";
+import { default as ScoresTable } from "@/src/features/scores/ScoresTable";
+import { getMostRecentCorrection } from "@/src/features/corrections/utils/getMostRecentCorrection";
+import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { TraceDetailTabsBarList } from "../TraceDetailTabsBarList";
 import { DetailAttributesTab } from "../DetailAttributesTab";
 import { getDetailTabs } from "../../fns/getDetailTabs";
@@ -68,6 +70,7 @@ export interface TraceDetailViewProps {
   corrections: ScoreDomain[];
   scores: WithStringifiedMetadata<ScoreDomain>[];
   projectId: string;
+  rootIOStatus?: RootIOStatus;
 }
 
 const rootClassName = "flex h-full flex-col overflow-hidden";
@@ -92,10 +95,10 @@ function TraceDetailViewLoading() {
           <div className="flex min-h-0 w-full flex-1 flex-col gap-6 overflow-auto px-4 pt-4 pb-4">
             {LOADING_SECTIONS.map((section) => (
               <div key={section} className="space-y-2">
-                <Skeleton className="h-4 w-20" />
-                <Skeleton className="h-3 w-full" />
-                <Skeleton className="h-3 w-11/12" />
-                <Skeleton className="h-3 w-2/3" />
+                <div className="bg-skeleton h-4 w-20 rounded-md" />
+                <div className="bg-skeleton h-3 w-full rounded-md" />
+                <div className="bg-skeleton h-3 w-11/12 rounded-md" />
+                <div className="bg-skeleton h-3 w-2/3 rounded-md" />
               </div>
             ))}
           </div>
@@ -111,13 +114,13 @@ function LoadedTraceDetailView({
   scores,
   corrections,
   projectId,
+  rootIOStatus,
 }: TraceDetailViewProps) {
   const router = useRouter();
   // Tab and view state from URL (via SelectionContext)
   const { selectedTab: globalSelectedTab, setSelectedTab } = useSelection();
   const internalFeaturesEnabled = useInternalFeaturesEnabled();
   const { isV4 } = useReadPath();
-  const utils = api.useUtils();
   const capture = usePostHogClientCapture();
   const analyticsDimensions = useTraceAnalyticsDimensions();
   const [isPrettyViewAvailable, setIsPrettyViewAvailable] = useState(true);
@@ -250,16 +253,11 @@ function LoadedTraceDetailView({
   const isLogViewVirtualized =
     observations.length >= TRACE_VIEW_CONFIG.logView.virtualizationThreshold;
 
-  const refreshTraceScores = useCallback(() => {
-    utils.traces.byIdWithObservationsAndScores.invalidate({
-      projectId,
-      traceId: trace.id,
-    });
-    utils.events.scoresForTrace.invalidate({
-      projectId,
-      traceId: trace.id,
-    });
-  }, [projectId, trace.id, utils]);
+  const refreshTraceScores = useRefreshTraceScores({
+    projectId,
+    traceId: trace.id,
+    sessionId: trace.sessionId,
+  });
 
   // Handle tab change
   const handleTabChange = (value: string) => {
@@ -275,6 +273,23 @@ function LoadedTraceDetailView({
     }
     setSelectedTab(value as DetailTab);
   };
+
+  const showRootIOError = Boolean(rootIOStatus?.isError);
+  const rootIOErrorState = rootIOStatus ? (
+    <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center p-6">
+      {rootIOStatus.isTooLarge ? (
+        <p role="status" className="text-muted-foreground text-center text-sm">
+          This trace is too large to show here
+        </p>
+      ) : (
+        <InlineErrorState
+          message="Couldn't load this trace's input and output"
+          onRetry={rootIOStatus.refetch}
+          isRetrying={rootIOStatus.isRetrying}
+        />
+      )}
+    </div>
+  ) : null;
 
   return (
     <CommentDrawerController
@@ -323,8 +338,10 @@ function LoadedTraceDetailView({
                       "flex shrink-0 items-center",
                       !(
                         selectedTab === "log" ||
-                        selectedTab === "attributes" ||
-                        (selectedTab === "preview" && isPrettyViewAvailable)
+                        (selectedTab === "attributes" && !showRootIOError) ||
+                        (selectedTab === "preview" &&
+                          isPrettyViewAvailable &&
+                          !showRootIOError)
                       ) && "invisible",
                     )}
                   >
@@ -413,148 +430,155 @@ function LoadedTraceDetailView({
 
             {/* Preview tab content */}
             <Tabs.Content value="preview" layout="fill">
-              <div
-                className={cn(
-                  "flex min-h-0 w-full flex-1 flex-col",
-                  currentView === "json-beta" && isJSONBetaVirtualized
-                    ? "overflow-hidden"
-                    : cn("overflow-auto pb-4", IO_STICKY_HEADERS_CLASS),
-                  // The JSON beta viewer runs edge to edge with its own toolbar.
-                  currentView !== "json-beta" && "px-4",
-                )}
-              >
-                {/* I/O Preview */}
-                <IOPreview
-                  key={trace.id + "-io"}
-                  input={trace.input ?? undefined}
-                  output={trace.output ?? undefined}
-                  metadata={trace.metadata ?? undefined}
-                  outputCorrection={outputCorrection}
-                  parsedInput={parsedInput}
-                  parsedOutput={parsedOutput}
-                  parsedMetadata={parsedMetadata}
-                  isParsing={isParsing}
-                  media={traceMedia.data}
-                  currentView={currentView}
-                  setIsPrettyViewAvailable={setIsPrettyViewAvailable}
-                  inputExpansionState={formattedExpansion.input}
-                  outputExpansionState={formattedExpansion.output}
-                  metadataExpansionState={formattedExpansion.metadata}
-                  onInputExpansionChange={(exp) =>
-                    setFormattedFieldExpansion(
-                      "input",
-                      exp as Record<string, boolean>,
-                    )
-                  }
-                  onOutputExpansionChange={(exp) =>
-                    setFormattedFieldExpansion(
-                      "output",
-                      exp as Record<string, boolean>,
-                    )
-                  }
-                  onMetadataExpansionChange={(exp) =>
-                    setFormattedFieldExpansion(
-                      "metadata",
-                      exp as Record<string, boolean>,
-                    )
-                  }
-                  advancedJsonExpansionState={advancedJsonExpansion}
-                  onAdvancedJsonExpansionChange={(expansion) =>
-                    setAdvancedJsonExpansion({
-                      ...Object.fromEntries(
-                        Object.entries(advancedJsonExpansion).filter(
-                          ([path]) =>
-                            path === "metadata" || path.startsWith("metadata."),
+              {showRootIOError ? (
+                rootIOErrorState
+              ) : (
+                <div
+                  className={cn(
+                    "flex min-h-0 w-full flex-1 flex-col",
+                    currentView === "json-beta" && isJSONBetaVirtualized
+                      ? "overflow-hidden"
+                      : cn("overflow-auto pb-4", IO_STICKY_HEADERS_CLASS),
+                    // The JSON beta viewer runs edge to edge with its own toolbar.
+                    currentView !== "json-beta" && "px-4",
+                  )}
+                >
+                  {/* I/O Preview */}
+                  <IOPreview
+                    key={trace.id + "-io"}
+                    input={trace.input ?? undefined}
+                    output={trace.output ?? undefined}
+                    metadata={trace.metadata ?? undefined}
+                    traceOutputCorrection={outputCorrection}
+                    parsedInput={parsedInput}
+                    parsedOutput={parsedOutput}
+                    parsedMetadata={parsedMetadata}
+                    isParsing={isParsing}
+                    media={traceMedia.data}
+                    currentView={currentView}
+                    setIsPrettyViewAvailable={setIsPrettyViewAvailable}
+                    inputExpansionState={formattedExpansion.input}
+                    outputExpansionState={formattedExpansion.output}
+                    metadataExpansionState={formattedExpansion.metadata}
+                    onInputExpansionChange={(exp) =>
+                      setFormattedFieldExpansion(
+                        "input",
+                        exp as Record<string, boolean>,
+                      )
+                    }
+                    onOutputExpansionChange={(exp) =>
+                      setFormattedFieldExpansion(
+                        "output",
+                        exp as Record<string, boolean>,
+                      )
+                    }
+                    onMetadataExpansionChange={(exp) =>
+                      setFormattedFieldExpansion(
+                        "metadata",
+                        exp as Record<string, boolean>,
+                      )
+                    }
+                    advancedJsonExpansionState={advancedJsonExpansion}
+                    onAdvancedJsonExpansionChange={(expansion) =>
+                      setAdvancedJsonExpansion({
+                        ...Object.fromEntries(
+                          Object.entries(advancedJsonExpansion).filter(
+                            ([path]) =>
+                              path === "metadata" ||
+                              path.startsWith("metadata."),
+                          ),
                         ),
-                      ),
-                      ...expansion,
-                    })
-                  }
-                  jsonInputExpanded={jsonExpansion.input}
-                  jsonOutputExpanded={jsonExpansion.output}
-                  jsonMetadataExpanded={jsonExpansion.metadata}
-                  onJsonInputExpandedChange={(expanded) =>
-                    setJsonFieldExpansion("input", expanded)
-                  }
-                  onJsonOutputExpandedChange={(expanded) =>
-                    setJsonFieldExpansion("output", expanded)
-                  }
-                  onJsonMetadataExpandedChange={(expanded) =>
-                    setJsonFieldExpansion("metadata", expanded)
-                  }
-                  enableInlineComments={true}
-                  onAddInlineComment={(selection) =>
-                    openDrawer({
-                      type: "inline-comment",
-                      selection,
-                      objectId: trace.id,
-                      objectType: "TRACE",
-                    })
-                  }
-                  commentedPathsByField={commentedPathsByField}
-                  onVirtualizationChange={setIsJSONBetaVirtualized}
-                  projectId={projectId}
-                  traceId={trace.id}
-                  environment={trace.environment}
-                />
-              </div>
+                        ...expansion,
+                      })
+                    }
+                    jsonInputExpanded={jsonExpansion.input}
+                    jsonOutputExpanded={jsonExpansion.output}
+                    jsonMetadataExpanded={jsonExpansion.metadata}
+                    onJsonInputExpandedChange={(expanded) =>
+                      setJsonFieldExpansion("input", expanded)
+                    }
+                    onJsonOutputExpandedChange={(expanded) =>
+                      setJsonFieldExpansion("output", expanded)
+                    }
+                    onJsonMetadataExpandedChange={(expanded) =>
+                      setJsonFieldExpansion("metadata", expanded)
+                    }
+                    enableInlineComments={true}
+                    onAddInlineComment={(selection) =>
+                      openDrawer({
+                        type: "inline-comment",
+                        selection,
+                        objectId: trace.id,
+                        objectType: "TRACE",
+                      })
+                    }
+                    commentedPathsByField={commentedPathsByField}
+                    onVirtualizationChange={setIsJSONBetaVirtualized}
+                    projectId={projectId}
+                    traceId={trace.id}
+                    environment={trace.environment}
+                  />
+                </div>
+              )}
             </Tabs.Content>
 
             <Tabs.Content value="attributes" layout="fill">
-              {currentView === "json-beta" ? (
-                <IOPreviewJSON
-                  key={trace.id + "-metadata"}
-                  metadata={trace.metadata ?? undefined}
-                  parsedMetadata={parsedMetadata}
-                  isParsing={isParsing}
-                  media={traceMedia.data}
-                  hideInput
-                  hideOutput
-                  showCorrections={false}
-                  projectId={projectId}
-                  traceId={trace.id}
-                  expansionState={advancedJsonExpansion}
-                  onExpansionChange={(expansion) =>
-                    setAdvancedJsonExpansion({
-                      ...Object.fromEntries(
-                        Object.entries(advancedJsonExpansion).filter(
-                          ([path]) =>
-                            path !== "metadata" &&
-                            !path.startsWith("metadata."),
+              {showRootIOError ? rootIOErrorState : null}
+              {!showRootIOError &&
+                (currentView === "json-beta" ? (
+                  <IOPreviewJSON
+                    key={trace.id + "-metadata"}
+                    metadata={trace.metadata ?? undefined}
+                    parsedMetadata={parsedMetadata}
+                    isParsing={isParsing}
+                    media={traceMedia.data}
+                    hideInput
+                    hideOutput
+                    showCorrections={false}
+                    projectId={projectId}
+                    traceId={trace.id}
+                    expansionState={advancedJsonExpansion}
+                    onExpansionChange={(expansion) =>
+                      setAdvancedJsonExpansion({
+                        ...Object.fromEntries(
+                          Object.entries(advancedJsonExpansion).filter(
+                            ([path]) =>
+                              path !== "metadata" &&
+                              !path.startsWith("metadata."),
+                          ),
                         ),
-                      ),
-                      ...expansion,
-                    })
-                  }
-                  enableInlineComments
-                  onAddInlineComment={(selection) =>
-                    openDrawer({
-                      type: "inline-comment",
-                      selection,
-                      objectId: trace.id,
-                      objectType: "TRACE",
-                    })
-                  }
-                  commentedPathsByField={commentedPathsByField}
-                />
-              ) : (
-                <DetailAttributesTab
-                  metadata={trace.metadata}
-                  parsedMetadata={parsedMetadata}
-                  objectId={trace.id}
-                  projectId={projectId}
-                  currentView={selectedViewTab}
-                  media={traceMedia.data}
-                  metadataExpansionState={formattedExpansion.metadata}
-                  onMetadataExpansionChange={(expansion) =>
-                    setFormattedFieldExpansion("metadata", expansion)
-                  }
-                  jsonMetadataExpanded={jsonExpansion.metadata}
-                  onJsonMetadataExpandedChange={(expanded) =>
-                    setJsonFieldExpansion("metadata", expanded)
-                  }
-                />
-              )}
+                        ...expansion,
+                      })
+                    }
+                    enableInlineComments
+                    onAddInlineComment={(selection) =>
+                      openDrawer({
+                        type: "inline-comment",
+                        selection,
+                        objectId: trace.id,
+                        objectType: "TRACE",
+                      })
+                    }
+                    commentedPathsByField={commentedPathsByField}
+                  />
+                ) : (
+                  <DetailAttributesTab
+                    metadata={trace.metadata}
+                    parsedMetadata={parsedMetadata}
+                    objectId={trace.id}
+                    projectId={projectId}
+                    currentView={selectedViewTab}
+                    media={traceMedia.data}
+                    metadataExpansionState={formattedExpansion.metadata}
+                    onMetadataExpansionChange={(expansion) =>
+                      setFormattedFieldExpansion("metadata", expansion)
+                    }
+                    jsonMetadataExpanded={jsonExpansion.metadata}
+                    onJsonMetadataExpandedChange={(expanded) =>
+                      setJsonFieldExpansion("metadata", expanded)
+                    }
+                  />
+                ))}
             </Tabs.Content>
 
             {/* Log View tab content */}

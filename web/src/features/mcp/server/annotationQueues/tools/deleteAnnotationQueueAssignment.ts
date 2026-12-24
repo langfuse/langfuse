@@ -1,5 +1,5 @@
-import { deleteAnnotationQueueAssignment } from "@/src/features/annotation-queues/server";
-import { DeleteAnnotationQueueAssignmentResponse } from "@/src/features/public-api/server";
+import { deleteAnnotationQueueAssignment } from "@/src/features/annotation-queues/server/publicAnnotationQueueService";
+import { DeleteAnnotationQueueAssignmentResponse } from "@/src/features/public-api/types/annotation-queues";
 import { LangfuseNotFoundError, Prisma } from "@langfuse/shared";
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
@@ -9,7 +9,7 @@ export const [
   deleteAnnotationQueueAssignmentTool,
   handleDeleteAnnotationQueueAssignment,
 ] = defineTool({
-  name: "deleteAnnotationQueueAssignment",
+  name: "deleteQueueAssignment",
   description: "Remove a project user's assignment from an annotation queue.",
   action: "annotationQueueAssignments:CUD",
   baseSchema: DeleteAnnotationQueueAssignmentToolSchema,
@@ -43,5 +43,5 @@ export const [
         }
       },
     }),
-  destructiveHint: true,
+  annotations: { destructiveHint: true },
 });

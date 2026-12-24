@@ -15,7 +15,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::Grant;
-use crate::resolution::{ControlPlaneConfig, ResolutionError, signing};
+use crate::resolution::{ControlPlaneConfig, HEALTH_PATH, ResolutionError, signing};
 
 const INGESTION_PATH: &str = "/api/public/otel/v1/traces";
 pub(super) const MAX_PAYLOAD_BYTES: usize = 20 * 1024 * 1024;
@@ -25,6 +25,7 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 pub(super) struct Uploader {
     client: ClientWithMiddleware,
     endpoint: Url,
+    health_endpoint: Url,
     service_key: SecretString,
 }
 
@@ -87,8 +88,14 @@ impl Uploader {
         Ok(Self {
             client: crate::observability::instrument_client(client, "ingestion"),
             endpoint: config.endpoint(INGESTION_PATH),
+            health_endpoint: config.endpoint(HEALTH_PATH),
             service_key: config.service_key().clone(),
         })
+    }
+
+    /// Open a pooled connection to Web so the first export skips connection setup.
+    pub(super) async fn open_connection(&self) -> bool {
+        crate::resolution::open_connection(&self.client, self.health_endpoint.clone()).await
     }
 
     pub(super) async fn export(&self, grant: &Grant, payload: &Payload) -> Result<(), ExportError> {
@@ -100,16 +107,24 @@ impl Uploader {
             .filter(|duration| !duration.is_zero())
             .ok_or(ExportError::Expired)?;
         let mut authorization =
-            HeaderValue::from_str(&format!("Bearer {}", grant.access_token.expose_secret()))
+            HeaderValue::try_from(format!("Bearer {}", grant.access_token.expose_secret()))
                 .map_err(|_| ExportError::Payload)?;
         authorization.set_sensitive(true);
-        let mut signature = HeaderValue::from_str(&signing::authorization(
+        // OTLP uploads can be up to 20 MiB and are already authenticated by a
+        // short-lived project-scoped ES256 JWT, so the v2 signature binds method,
+        // route path, and JWT hash without hashing the compressed payload bytes.
+        let signature = signing::authorization_header(
             self.service_key.expose_secret(),
-            grant.access_token.expose_secret(),
-            now.as_secs(),
-        ))
+            &signing::RequestSignatureInput {
+                method: &reqwest::Method::POST,
+                path: INGESTION_PATH,
+                query: None,
+                credential: grant.access_token.expose_secret(),
+                body: &[],
+                timestamp: now.as_secs(),
+            },
+        )
         .map_err(|_| ExportError::Payload)?;
-        signature.set_sensitive(true);
         let mut response = self
             .client
             .post(self.endpoint.clone())

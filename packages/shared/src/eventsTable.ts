@@ -1,4 +1,5 @@
-import { type ColumnDefinition } from "./tableDefinitions";
+import { sumMapValuesWhereKeyContainsSql } from "./utils/clickhouseMapSql";
+import type { ColumnDefinition } from "./tableDefinitions/types";
 
 export const eventsTableHasParentObservationSql = "e.parent_span_id != ''";
 export const eventsTableIsRootObservationSqlForAlias = (alias: string) => {
@@ -29,7 +30,7 @@ export const eventsTableTraceNameSelectSql =
  *
  * Blob storage export deliberately does NOT use this: its published contract
  * types `trace_name` as a plain string
- * (https://langfuse.com/docs/api-and-data-platform/features/blob-storage-export-fields),
+ * (https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage#export-field-reference),
  * and its raw JSONL / Parquet paths never pass through JS, so normalizing only
  * the enriched path would make the three export formats disagree.
  */
@@ -37,7 +38,7 @@ export const normalizeEventsTraceName = (
   traceName: string | null | undefined,
 ): string | null => traceName || null;
 export const eventsTableTraceNameAggregationSqlForAlias = (alias: string) =>
-  `COALESCE(nullIf(argMaxIf(${alias}.trace_name, ${alias}.event_ts, ${alias}.trace_name <> ''), ''), nullIf(argMaxIf(${alias}.name, ${alias}.event_ts, ${eventsTableIsRootObservationSqlForAlias(alias)} AND ${alias}.name <> ''), ''))`;
+  `COALESCE(nullIf(argMaxIf(${alias}.trace_name, ${alias}.event_ts, ${alias}.trace_name <> ''), ''), nullIf(argMaxIf(${alias}.name, ${alias}.event_ts, (${eventsTableIsRootObservationSqlForAlias(alias)} AND ${alias}.name <> '')), ''))`;
 export const eventsTableTraceNameAggregationSql =
   eventsTableTraceNameAggregationSqlForAlias("e");
 
@@ -283,8 +284,7 @@ const eventsTableColsDefinition = [
     id: "inputTokens",
     type: "number",
     step: 1,
-    internal:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, usage_details)))",
+    internal: sumMapValuesWhereKeyContainsSql("usage_details", "input"),
     nullable: true,
   },
   {
@@ -300,8 +300,7 @@ const eventsTableColsDefinition = [
     id: "outputTokens",
     type: "number",
     step: 1,
-    internal:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, usage_details)))",
+    internal: sumMapValuesWhereKeyContainsSql("usage_details", "output"),
     nullable: true,
   },
   {
@@ -317,8 +316,7 @@ const eventsTableColsDefinition = [
     name: "Input Cost ($)",
     id: "inputCost",
     type: "number",
-    internal:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, cost_details)))",
+    internal: sumMapValuesWhereKeyContainsSql("cost_details", "input"),
     nullable: true,
   },
   {
@@ -332,8 +330,7 @@ const eventsTableColsDefinition = [
     name: "Output Cost ($)",
     id: "outputCost",
     type: "number",
-    internal:
-      "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, cost_details)))",
+    internal: sumMapValuesWhereKeyContainsSql("cost_details", "output"),
     nullable: true,
   },
   {
@@ -352,12 +349,12 @@ const eventsTableColsDefinition = [
     nullable: true,
   },
   {
-    name: "Tokens per second",
+    name: "Output tokens per second",
     id: "tokensPerSecond",
     type: "number",
-    internal:
-      "(arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, usage_details))) / (date_diff('millisecond', start_time, end_time) / 1000))",
+    internal: `(${sumMapValuesWhereKeyContainsSql("usage_details", "output")} / (nullIf(greatest(date_diff('millisecond', start_time, end_time), 0), 0) / 1000))`,
     nullable: true,
+    aliases: ["Tokens per second"],
   },
   {
     name: "Input",
@@ -454,6 +451,13 @@ const eventsTableColsDefinition = [
     id: "commentContent",
     type: "string",
     internal: "", // handled by comment filter helpers
+  },
+  {
+    name: "Topics",
+    id: "topics",
+    type: "categoryOptions",
+    internal: "", // resolved to trace ids by the web topic filter
+    options: [], // to be added at runtime
   },
   {
     name: "Has Parent Observation",

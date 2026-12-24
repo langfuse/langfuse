@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Label } from "@/src/components/ui/label";
 import { api } from "@/src/utils/api";
 import { type UIModelParams } from "@langfuse/shared";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 export const LLMApiKeyComponent = (p: {
   projectId: string;
   modelParams: UIModelParams;
@@ -46,7 +46,7 @@ export const LLMApiKeyComponent = (p: {
       <div>
         {apiKey ? (
           <Link href={`/project/${p.projectId}/settings/llm-connections`}>
-            <span className="bg-input mr-2 rounded-sm p-1 text-xs">
+            <span className="bg-border text-2xs mr-2 rounded-xs p-1 font-mono">
               {apiKey.displaySecretKey}
             </span>
           </Link>

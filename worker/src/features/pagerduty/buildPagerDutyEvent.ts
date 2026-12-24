@@ -6,7 +6,7 @@ import {
   type PagerDutyLink,
   type PagerDutySeverity,
 } from "@langfuse/shared/pagerduty/server";
-import { type MonitorAlert } from "@langfuse/shared/monitors";
+import { monitorDataTable, type MonitorAlert } from "@langfuse/shared/monitors";
 
 const client = "Langfuse";
 
@@ -27,11 +27,6 @@ const notificationSeverities: Record<
   INFO: "info",
 };
 
-const modelFilterColumns = new Set([
-  "providedModelName",
-  "observationModelName",
-]);
-
 /** buildPagerDutyEvent maps a validated webhook envelope to its PagerDuty event, or undefined when the alert has nothing to send. */
 export function buildPagerDutyEvent(args: {
   envelope: PagerDutyEnvelope;
@@ -50,7 +45,8 @@ export function buildPagerDutyEvent(args: {
     case "project-notification":
       return buildProjectNotificationEvent(args.envelope.event, context);
     case "prompt-version":
-      return buildPromptChangeEvent(args.envelope, context);
+    case "skill-version":
+      return buildVersionChangeEvent(args.envelope, context);
   }
 }
 
@@ -76,17 +72,17 @@ function buildMonitorResolveEvent(
     event: {
       routing_key: context.routingKey,
       event_action: "resolve",
-      dedup_key: monitorDedupKey(context, alert.monitorId),
+      dedup_key: toDedupeKey(context, alert.monitorId),
     },
   };
 }
 
-/** monitorDedupKey keys a monitor's alert so later triggers update its severity and OK resolves it. */
-function monitorDedupKey(context: EventContext, monitorId: string): string {
+/** toDedupeKey keys a monitor's PagerDuty alert across its triggers and resolve. */
+function toDedupeKey(context: EventContext, monitorId: string): string {
   return `langfuse-${context.projectId}-${monitorId}`;
 }
 
-/** buildMonitorTriggerEvent triggers the monitor's alert for the alert's severity. */
+/** buildMonitorTriggerEvent triggers the monitor's alert at the given severity. */
 function buildMonitorTriggerEvent(
   alert: MonitorAlert,
   severity: PagerDutySeverity,
@@ -97,42 +93,57 @@ function buildMonitorTriggerEvent(
     event: {
       routing_key: context.routingKey,
       event_action: "trigger",
-      dedup_key: monitorDedupKey(context, alert.monitorId),
-      ...clientFields(context.projectId),
-      links: compactLinks([
-        { href: alert.permalink, text: "View monitor in Langfuse" },
-        { href: alert.dataPermalink, text: "View data in the alert window" },
-      ]),
-      payload: {
-        summary: truncatePagerDutySummary(alert.message.title),
-        source: source(context.projectName),
-        severity,
-        timestamp: alert.timestamp.toISOString(),
-        class: "monitor-alert",
-        component: alert.view,
-        custom_details: {
-          llmops: buildLlmOpsDetails(alert, context.projectName),
-          langfuse: {
-            severity: alert.severity,
-            message: alert.message.body,
-            filters: alert.filters,
-            window: alert.window,
-          },
-        },
-      },
+      dedup_key: toDedupeKey(context, alert.monitorId),
+      ...clientFields(context.projectId, alert.permalink),
+      links: toLinks(alert),
+      payload: toPayload(alert, severity, context.projectName),
     },
   };
 }
 
-/** clientFields names Langfuse as the sending client and links the project. */
+/** toLinks links the alert and its breaching data window. */
+function toLinks(alert: MonitorAlert): PagerDutyLink[] {
+  return compactLinks([
+    { href: alert.permalink, text: "View in Langfuse" },
+    { href: alert.dataPermalink, text: dataLinkText(alert.view) },
+  ]);
+}
+
+/** dataLinkText labels the data link by the table it opens. */
+function dataLinkText(view: MonitorAlert["view"]): string {
+  if (monitorDataTable(view) === "observations") return "View observations";
+  return "View scores";
+}
+
+/** toPayload maps the alert to its PagerDuty payload, with the alert as custom details. */
+function toPayload(
+  alert: MonitorAlert,
+  severity: PagerDutySeverity,
+  projectName: string,
+): NonNullable<PagerDutyAlertEvent["payload"]> {
+  return {
+    summary: truncatePagerDutySummary(alert.message.title),
+    source: source(projectName),
+    severity,
+    timestamp: alert.timestamp.toISOString(),
+    class: "monitor-alert",
+    component: alert.view,
+    custom_details: { ...alert },
+  };
+}
+
+/** clientFields names Langfuse as the sender and links `href`, or else the project. */
 function clientFields(
   projectId: string,
+  href?: string,
 ): Pick<PagerDutyAlertEvent, "client" | "client_url"> {
   return {
     client,
-    client_url: safeUrl(() =>
-      new URL(`project/${projectId}`, getProductBaseUrl()).toString(),
-    ),
+    client_url:
+      href ??
+      safeUrl(() =>
+        new URL(`project/${projectId}`, getProductBaseUrl()).toString(),
+      ),
   };
 }
 
@@ -158,68 +169,6 @@ function compactLinks(
 /** source identifies the Langfuse project as the affected system. */
 function source(projectName: string): string {
   return `langfuse/${projectName}`;
-}
-
-/** buildLlmOpsDetails fills PagerDuty's LLMOps fields from the alert. */
-function buildLlmOpsDetails(
-  alert: MonitorAlert,
-  projectName: string,
-): Record<string, unknown> {
-  const metricDescription = describeMetric(alert.metric);
-  return {
-    model_name: filteredModelName(alert.filters),
-    project_name: projectName,
-    monitor_name: alert.monitorName,
-    monitor_id: alert.monitorId,
-    monitor_alert_start: alert.fromTimestamp.toISOString(),
-    monitor_alert_end: alert.toTimestamp.toISOString(),
-    metric_description: metricDescription,
-    metric_definition: metricDefinition(metricDescription, alert),
-    metric_value: alert.metricValue ?? undefined,
-    threshold_value: breachedThreshold(alert),
-  };
-}
-
-/** describeMetric renders a metric as `aggregation(measure)`. */
-function describeMetric(metric: MonitorAlert["metric"]): string | undefined {
-  if (!metric) return undefined;
-  return `${metric.aggregation}(${metric.measure})`;
-}
-
-/** filteredModelName returns the model a monitor filters on, when it filters on exactly one. */
-function filteredModelName(
-  filters: MonitorAlert["filters"],
-): string | undefined {
-  for (const filter of filters) {
-    if (!modelFilterColumns.has(filter.column)) continue;
-    if (filter.type === "string" && filter.operator === "=")
-      return filter.value;
-    if (
-      filter.type === "stringOptions" &&
-      filter.operator === "any of" &&
-      filter.value.length === 1
-    ) {
-      return filter.value[0];
-    }
-  }
-  return undefined;
-}
-
-/** metricDefinition states the metric, its view and the threshold rule. */
-function metricDefinition(
-  metricDescription: string | undefined,
-  alert: MonitorAlert,
-): string | undefined {
-  if (!metricDescription) return undefined;
-  const definition = `${metricDescription} over ${alert.view} per ${alert.window}`;
-  if (!alert.thresholdOperator) return definition;
-  return `${definition} ${alert.thresholdOperator} ${alert.alertThreshold}`;
-}
-
-/** breachedThreshold is the warning threshold for a warning and the alert threshold otherwise. */
-function breachedThreshold(alert: MonitorAlert): number | undefined {
-  if (alert.severity === "WARNING") return alert.warningThreshold ?? undefined;
-  return alert.alertThreshold;
 }
 
 /** buildProjectNotificationEvent always triggers, keyed by event type and resource; these are never resolved automatically. */
@@ -250,12 +199,17 @@ function buildProjectNotificationEvent(
   };
 }
 
-/** buildPromptChangeEvent records a prompt version change as a PagerDuty change event, which never pages anyone. */
-function buildPromptChangeEvent(
-  envelope: Extract<PagerDutyEnvelope, { type: "prompt-version" }>,
+/** buildVersionChangeEvent records a prompt or skill version change without paging anyone. */
+function buildVersionChangeEvent(
+  envelope: Extract<
+    PagerDutyEnvelope,
+    { type: "prompt-version" | "skill-version" }
+  >,
   context: EventContext,
 ): PagerDutyEvent {
-  const { prompt } = envelope;
+  const entity = envelope.type === "prompt-version" ? "prompt" : "skill";
+  const version =
+    envelope.type === "prompt-version" ? envelope.prompt : envelope.skill;
   return {
     kind: "change",
     event: {
@@ -263,28 +217,33 @@ function buildPromptChangeEvent(
       links: compactLinks([
         {
           href: safeUrl(() =>
-            buildPromptUrl({
-              projectId: context.projectId,
-              name: prompt.name,
-              version: prompt.version,
-            }),
+            envelope.type === "prompt-version"
+              ? buildPromptUrl({
+                  projectId: context.projectId,
+                  name: version.name,
+                  version: version.version,
+                })
+              : new URL(
+                  `project/${encodeURIComponent(context.projectId)}/skills/${encodeURIComponent(version.name)}?version=${version.version}`,
+                  getProductBaseUrl(),
+                ).toString(),
           ),
-          text: "View prompt in Langfuse",
+          text: `View ${entity} in Langfuse`,
         },
       ]),
       payload: {
         summary: truncatePagerDutySummary(
-          `Langfuse prompt "${prompt.name}" version ${prompt.version} ${envelope.action}`,
+          `Langfuse ${entity} "${version.name}" version ${version.version} ${envelope.action}`,
         ),
         source: source(context.projectName),
         timestamp: new Date().toISOString(),
         custom_details: {
-          prompt_name: prompt.name,
-          prompt_version: prompt.version,
+          [`${entity}_name`]: version.name,
+          [`${entity}_version`]: version.version,
           action: envelope.action,
-          labels: prompt.labels,
-          tags: prompt.tags,
-          commit_message: prompt.commitMessage,
+          labels: version.labels,
+          tags: version.tags,
+          commit_message: version.commitMessage,
         },
       },
     },
@@ -309,14 +268,22 @@ type PagerDutyEnvelope =
   | {
       type: "prompt-version";
       action: string;
-      prompt: {
-        name: string;
-        version: number;
-        labels: string[];
-        tags: string[];
-        commitMessage: string | null;
-      };
+      prompt: VersionChange;
+    }
+  | {
+      type: "skill-version";
+      action: string;
+      skill: VersionChange;
     };
+
+/** VersionChange is the prompt or skill metadata included in a PagerDuty change event. */
+type VersionChange = {
+  name: string;
+  version: number;
+  labels: string[];
+  tags: string[];
+  commitMessage: string | null;
+};
 
 /** ProjectNotificationEvent is the subset of a project notification PagerDuty needs. */
 type ProjectNotificationEvent = {

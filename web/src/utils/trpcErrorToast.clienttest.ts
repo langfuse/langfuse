@@ -2,6 +2,7 @@
 
 import { TRPCClientError } from "@trpc/client";
 import { vi } from "vitest";
+import { TrpcNonJsonResponseError } from "@/src/utils/trpcResponseParseError";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { formatTrpcZodValidationDescription } from "@/src/utils/trpcValidationError";
 
@@ -31,6 +32,8 @@ const trpcError = (opts: {
   path?: string;
   zodError?: unknown;
   traceId?: string;
+  errorName?: string;
+  clickhouseErrorType?: string;
 }) =>
   TRPCClientError.from({
     error: {
@@ -42,12 +45,16 @@ const trpcError = (opts: {
         ...(opts.path !== undefined ? { path: opts.path } : {}),
         ...(opts.zodError !== undefined ? { zodError: opts.zodError } : {}),
         ...(opts.traceId !== undefined ? { traceId: opts.traceId } : {}),
+        ...(opts.errorName !== undefined ? { errorName: opts.errorName } : {}),
+        ...(opts.clickhouseErrorType !== undefined
+          ? { clickhouseErrorType: opts.clickhouseErrorType }
+          : {}),
       },
     },
   });
 
 describe("formatTrpcZodValidationDescription", () => {
-  it("turns a Zod 4 JSON issue list into field: message lines", () => {
+  it("turns a Zod 4 JSON issue list into readable Field: message lines", () => {
     const error = trpcError({
       code: "BAD_REQUEST",
       httpStatus: 400,
@@ -55,7 +62,7 @@ describe("formatTrpcZodValidationDescription", () => {
     });
 
     expect(formatTrpcZodValidationDescription(error)).toBe(
-      "name: Too small: expected string to have >=1 characters",
+      "Name: This field is required.",
     );
   });
 
@@ -67,7 +74,7 @@ describe("formatTrpcZodValidationDescription", () => {
     });
 
     expect(formatTrpcZodValidationDescription(error)).toBe(
-      "name: Too small: expected string to have >=1 characters",
+      "Name: This field is required.",
     );
   });
 
@@ -86,11 +93,9 @@ describe("formatTrpcZodValidationDescription", () => {
     });
 
     expect(formatTrpcZodValidationDescription(error)).toBe(
-      [
-        "name: Too small: expected string to have >=1 characters",
-        "slug: Required",
-        "Fix the form",
-      ].join("\n"),
+      ["Name: This field is required.", "Slug: Required", "Fix the form"].join(
+        "\n",
+      ),
     );
   });
 
@@ -133,6 +138,36 @@ describe("trpcErrorToast", () => {
     );
   });
 
+  it.each([
+    [
+      "Safari DOMException",
+      new DOMException(
+        "The string did not match the expected pattern.",
+        "SyntaxError",
+      ),
+    ],
+    ["typed non-JSON gateway response", new TrpcNonJsonResponseError(504)],
+  ] as const)("shows the transport toast for a %s", (_label, cause) => {
+    trpcErrorToast(
+      new TRPCClientError(cause.message, { cause }),
+      "prompts.allVersions",
+    );
+
+    expect(showErrorToastMock).toHaveBeenCalledWith(
+      "Unexpected Response",
+      "The request could not be completed. Please try again or contact support if this persists.",
+      expect.objectContaining({
+        operation: "prompts.allVersions",
+        errorOrigin: "network",
+        errorCategory: "transient",
+      }),
+      "WARNING",
+      undefined,
+      undefined,
+      "trpc",
+    );
+  });
+
   it("shows a readable Invalid input toast instead of the Zod JSON dump", () => {
     trpcErrorToast(
       trpcError({
@@ -146,7 +181,7 @@ describe("trpcErrorToast", () => {
 
     expect(showErrorToastMock).toHaveBeenCalledWith(
       "Invalid input",
-      "name: Too small: expected string to have >=1 characters",
+      "Name: This field is required.",
       {
         errorOrigin: "backend",
         errorCategory: "user_input",
@@ -154,6 +189,28 @@ describe("trpcErrorToast", () => {
         trpcCode: "BAD_REQUEST",
         httpStatus: 400,
       },
+      "WARNING",
+      "prompts.create",
+      undefined,
+      "trpc",
+    );
+  });
+
+  it("never shows serialized data as the description", () => {
+    trpcErrorToast(
+      trpcError({
+        code: "BAD_REQUEST",
+        httpStatus: 400,
+        path: "prompts.create",
+        message: '[{"code":"invalid_union","path":[]}]',
+      }),
+      "prompts.create",
+    );
+
+    expect(showErrorToastMock).toHaveBeenCalledWith(
+      "Bad Request",
+      "The request could not be completed. Please try again.",
+      expect.any(Object),
       "WARNING",
       "prompts.create",
       undefined,
@@ -218,6 +275,39 @@ describe("trpcErrorToast", () => {
       "trpc",
     );
   });
+
+  it.each([
+    [undefined, "Query hit a resource limit"],
+    ["MEMORY_LIMIT", "Query ran out of memory"],
+    ["OVERCOMMIT", "Query ran out of memory"],
+    ["RESULT_SIZE", "Query result too large"],
+    ["TIMEOUT", "Query timed out"],
+  ] as const)(
+    "titles a ClickHouse %s resource error as %s",
+    (clickhouseErrorType, expectedTitle) => {
+      trpcErrorToast(
+        trpcError({
+          code: "UNPROCESSABLE_CONTENT",
+          httpStatus: 422,
+          path: "events.batchIO",
+          message: "Resource advice",
+          errorName: "ClickHouseResourceError",
+          clickhouseErrorType,
+        }),
+        "events.batchIO",
+      );
+
+      expect(showErrorToastMock).toHaveBeenCalledWith(
+        expectedTitle,
+        "Resource advice",
+        expect.any(Object),
+        "WARNING",
+        "events.batchIO",
+        undefined,
+        "trpc",
+      );
+    },
+  );
 
   it.each([
     ["FORBIDDEN", 403, "permission"],

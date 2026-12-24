@@ -75,9 +75,12 @@ export function isNoisyHttpClientPollEvent(event: ErrorEvent): boolean {
 
 /**
  * Proxy / load-balancer statuses that mean the browser reached an edge (ALB,
- * nginx, Cloudflare) which could not get a response from our app: Bad Gateway,
- * Service Unavailable, Gateway Timeout. Our tRPC handlers do not produce these
- * — application failures serialize as JSON with HTTP 500 (`INTERNAL_SERVER_ERROR`).
+ * nginx, Cloudflare) which could not get a response from our app. Our tRPC
+ * handlers do not produce these — application failures serialize as JSON with
+ * HTTP 500 (`INTERNAL_SERVER_ERROR`). Next.js never emits 520–530 either;
+ * those are Cloudflare origin-error codes (unknown origin response, origin
+ * down, connect timeout, unreachable, timeout, SSL, Railgun, origin DNS /
+ * tunnel).
  *
  * `httpClientIntegration` still reports them as unhandled
  * `HTTP Client Error with status code: N`. The tRPC seam already treats the
@@ -87,14 +90,15 @@ export function isNoisyHttpClientPollEvent(event: ErrorEvent): boolean {
  *
  * URL-scoped like {@link isNoisyHttpClientPollEvent}: only same-origin URLs,
  * {@link HTTP_CLIENT_NOISE_PATHS}, and `/api/trpc/...` paths. Third-party
- * httpClient 502/503/504 (e.g. S3/GCS presigned uploads) are KEPT — those are
- * not our edge and are often the only Sentry signal for a failed upload.
+ * httpClient 502/503/504/530 (e.g. S3/GCS presigned uploads) are KEPT — those
+ * are not our edge and are often the only Sentry signal for a failed upload.
  *
- * True only for `auto.http.client.*` events whose status is 502, 503, or 504
- * AND whose request URL is app-owned. Never drops:
+ * True only for `auto.http.client.*` events whose status is in
+ * {@link HTTP_CLIENT_GATEWAY_STATUSES} AND whose request URL is app-owned.
+ * Never drops:
  *  - a genuine thrown exception or console error (different / no mechanism);
- *  - an application HTTP 500 (or any non-gateway 5xx) on tRPC or the public API
- *    — those still flow, and JSON 5xx are also captured at `handleTrpcError`;
+ *  - an application HTTP 500 on tRPC or the public API — those still flow,
+ *    and JSON 5xx are also captured at `handleTrpcError`;
  *  - a gateway status on a third-party origin (storage, analytics, …).
  *
  * Real outages remain observable server-side via request tracing/APM spans and
@@ -102,6 +106,8 @@ export function isNoisyHttpClientPollEvent(event: ErrorEvent): boolean {
  */
 const HTTP_CLIENT_GATEWAY_STATUSES: ReadonlySet<number> = new Set([
   502, 503, 504,
+  // Cloudflare origin-error codes. The app never returns these.
+  520, 521, 522, 523, 524, 525, 526, 527, 530,
 ]);
 
 const HTTP_CLIENT_STATUS_MESSAGE =
@@ -203,6 +209,10 @@ const TRANSPORT_FAILURE_MESSAGES: readonly string[] = [
   "Failed to fetch", // Chrome / Chromium fetch network failure
   "NetworkError when attempting to fetch resource", // Firefox fetch network failure
   "Load failed", // Safari / WebKit fetch network failure
+  // Firefox truncated body: headers arrived, body shorter than Content-Length.
+  // Chrome/Safari surface the same truncation as a JSON SyntaxError / DOMException
+  // already classified at the tRPC seam (`isTrpcResponseParseError`).
+  "Content-Length header of network response exceeds response Body",
 ];
 
 /**
@@ -447,6 +457,53 @@ function coreMessage(value: string): string {
 }
 
 /**
+ * WebKit's DOM SYNTAX_ERR text. `Response.json()` throws a DOMException with
+ * this exact message and `name` `"SyntaxError"` when the body is not JSON
+ * (LANGFUSE-55X). Sentry records `error.name`, so the cause's type is
+ * `SyntaxError` even though the thrown value is not a JS `SyntaxError`.
+ * Chrome's equivalent starts with "Failed to execute 'json' on 'Response'"
+ * ({@link NOISE_MESSAGE_PREFIXES}); Firefox's starts with "JSON.parse:".
+ *
+ * The phrase is also WebKit's generic SyntaxError wording, so a whole-message
+ * match alone would hide an app `JSON.parse` failure or a server error that
+ * happens to use the sentence. Drop only a `TRPCClientError` wrapped around a
+ * chained `SyntaxError` / `DOMException` that both carry this exact message —
+ * the shape `captureException` records when the tRPC client fails `res.json()`.
+ * A lone SyntaxError, a TRPCClientError with no parse-error cause, and any
+ * longer message are kept.
+ *
+ * Stored without a trailing period because {@link coreMessage} strips one.
+ */
+const SAFARI_RESPONSE_JSON_PARSE_MESSAGE =
+  "The string did not match the expected pattern";
+
+function isSafariResponseJsonParseMessage(value: string): boolean {
+  return coreMessage(value) === SAFARI_RESPONSE_JSON_PARSE_MESSAGE;
+}
+
+/**
+ * True for LANGFUSE-55X: Safari's `Response.json()` failure captured as a
+ * TRPCClientError whose cause is that DOM SYNTAX_ERR. See
+ * {@link SAFARI_RESPONSE_JSON_PARSE_MESSAGE}.
+ */
+function isSafariResponseJsonParseEvent(event: ErrorEvent): boolean {
+  const values = event.exception?.values;
+  if (!values || values.length < 2) return false;
+
+  let sawTrpcClientError = false;
+  let sawJsonParseCause = false;
+  for (const value of values) {
+    if (typeof value?.value !== "string") continue;
+    if (!isSafariResponseJsonParseMessage(value.value)) continue;
+    if (value.type === "TRPCClientError") sawTrpcClientError = true;
+    if (value.type === "SyntaxError" || value.type === "DOMException") {
+      sawJsonParseCause = true;
+    }
+  }
+  return sawTrpcClientError && sawJsonParseCause;
+}
+
+/**
  * True for React DevTools' internal probes against React's private fiber
  * properties (`__reactContextDevtoolDebugId` and similar). These are benign:
  * DevTools reads properties React does not guarantee exist, and the resulting
@@ -523,6 +580,12 @@ export function isReactDevtoolsInternalEvent(event: ErrorEvent): boolean {
  *    Only the console-captured sibling is dropped (LANGFUSE-61R).
  */
 export function isDenylistedNoiseEvent(event: ErrorEvent): boolean {
+  // Safari Response.json() on a non-JSON body (LANGFUSE-55X). The WebKit
+  // sentence is a generic SyntaxError message, unlike Chrome's
+  // "Failed to execute 'json' on 'Response'" prefix, so it must be the tRPC
+  // client wrap of a chained parse error.
+  if (isSafariResponseJsonParseEvent(event)) return true;
+
   const exception = event.exception?.values?.[0];
   const exceptionType = exception?.type;
   const exceptionValue = exception?.value;
@@ -1003,4 +1066,37 @@ export function isKitesurfInternalEvent(event: ErrorEvent): boolean {
     return false;
   }
   return sawKitesurfVendorFrame;
+}
+
+/**
+ * Drop `user.email` from error and transaction events.
+ *
+ * `dataCollection.userInfo: false` only stops the SDK from *inferring* a user.
+ * Anything set with `Sentry.setUser({ email })` is still sent on every event
+ * and on static-lifecycle transactions. Keep `user.id` for impact grouping.
+ */
+export function scrubUserEmailFromEvent(event: {
+  user?: { email?: string | null } | null;
+}): void {
+  if (event.user && "email" in event.user) {
+    delete event.user.email;
+  }
+}
+
+const EMAIL_SPAN_ATTRIBUTE_KEY = /email/i;
+
+/**
+ * Drop span attributes whose keys name an email field (`user.email`, `email`,
+ * …). Static-lifecycle spans carry attributes on `data`; streamed spans use
+ * `attributes`. Mutates in place so `beforeSendSpan` can return the same object.
+ */
+export function scrubEmailFromSpanAttributes(
+  attributes: Record<string, unknown> | undefined,
+): void {
+  if (!attributes) return;
+  for (const key of Object.keys(attributes)) {
+    if (EMAIL_SPAN_ATTRIBUTE_KEY.test(key)) {
+      delete attributes[key];
+    }
+  }
 }

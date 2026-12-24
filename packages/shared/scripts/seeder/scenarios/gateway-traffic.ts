@@ -1,4 +1,5 @@
-import { prisma } from "../../../src/db";
+import { prisma, type Role } from "../../../src/db";
+import { organizationRoleAccessRights } from "../../../src/features/rbac/organizationAccessRights";
 import {
   OrganizationId,
   SystemRoleId,
@@ -9,6 +10,7 @@ import {
   createEvent,
   createEventsCh,
   EventRecordInsertType,
+  orgBoundApiKeyScopes,
 } from "../../../src/server";
 import {
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
@@ -39,17 +41,30 @@ import { countRows, escapeLike } from "./verify";
  *
  * Writes go to the ingestion project of the --project's organization, not to
  * --project itself. Missing gateway keys are created (bound round-robin to
- * organization members) until the organization has --keys of them. One extra
- * service key, bound to no user, sends requests whose user ID the caller set.
+ * organization members whose role can invoke the gateway) until the
+ * organization has --keys of them. One extra service key, bound to no user,
+ * sends requests whose user ID the caller set.
  */
 
-const MODELS = [
+/** A `null` rate is a model without a Langfuse price: requests carry usage but no cost. */
+export const GATEWAY_MODELS: ReadonlyArray<{
+  name: string;
+  rate: number | null;
+}> = [
   { name: "gpt-5.4-mini", rate: 1 },
   { name: "claude-haiku-4-5", rate: 1.5 },
   { name: "gpt-5.6-sol", rate: 6 },
+  { name: "self-hosted-llama", rate: null },
 ];
 
 const SDK_EVENTS_PER_DAY = 3;
+
+// The gateway rejects keys whose owner's organization role cannot invoke it.
+const GATEWAY_INVOKER_ROLES = (
+  Object.keys(organizationRoleAccessRights) as Role[]
+).filter((role) =>
+  organizationRoleAccessRights[role].includes("gateway:invoke"),
+);
 
 const ensureGatewayKeys = async (params: {
   organizationId: string;
@@ -60,7 +75,7 @@ const ensureGatewayKeys = async (params: {
     where: {
       apiKey: {
         orgId: params.organizationId,
-        scope: "ORGANIZATION",
+        scope: { in: orgBoundApiKeyScopes },
         userId: { not: null },
       },
     },
@@ -71,13 +86,16 @@ const ensureGatewayKeys = async (params: {
   if (keys.length >= params.keyCount) return keys;
 
   const members = await prisma.organizationMembership.findMany({
-    where: { orgId: params.organizationId },
+    where: {
+      orgId: params.organizationId,
+      role: { in: GATEWAY_INVOKER_ROLES },
+    },
     select: { userId: true },
     orderBy: { createdAt: "asc" },
   });
   if (members.length === 0) {
     throw new SeedError(
-      "The gateway organization has no members to bind keys to",
+      "The gateway organization has no members that can invoke the gateway to bind keys to",
       "run `pnpm run dx` to seed the default organization and its members",
     );
   }
@@ -101,7 +119,7 @@ const ensureGatewayKeys = async (params: {
         await createApiKey(prisma, {
           tenant: OrganizationId(params.organizationId),
           scope: UserId(userId),
-          role: SystemRoleId("AI_GATEWAY"),
+          role: SystemRoleId("AI_GATEWAY_INFERENCE"),
           createdBy: UserId(userId),
           name: `Seeded team key ${i}`,
           predefinedKeys: {
@@ -145,7 +163,7 @@ const ensureServiceKey = async (params: {
       await createApiKey(prisma, {
         tenant: OrganizationId(params.organizationId),
         scope: OrganizationId(params.organizationId),
-        role: SystemRoleId("AI_GATEWAY"),
+        role: SystemRoleId("AI_GATEWAY_INFERENCE"),
         createdBy: "system",
         name: "Seeded service key",
         predefinedKeys: {
@@ -165,13 +183,21 @@ const ensureServiceKey = async (params: {
 const generationCost = (
   usageInput: number,
   usageOutput: number,
-  rate: number,
+  rate: number | null,
 ) => {
   const usage = {
     input: usageInput,
     output: usageOutput,
     total: usageInput + usageOutput,
   };
+  if (rate === null) {
+    return {
+      provided_usage_details: usage,
+      usage_details: usage,
+      provided_cost_details: {},
+      cost_details: {},
+    };
+  }
   const inputCost = usageInput * GEN_INPUT_PRICE * rate;
   const outputCost = usageOutput * GEN_OUTPUT_PRICE * rate;
   const cost = {
@@ -187,7 +213,7 @@ const generationCost = (
   };
 };
 
-const toGenerationEvent = (params: {
+export const toGatewayGenerationEvent = (params: {
   projectId: string;
   environment: string;
   id: string;
@@ -195,7 +221,7 @@ const toGenerationEvent = (params: {
   userId: string | null;
   gatewayKeyId: string | null;
   keyOwnerUserId: string | null;
-  model: (typeof MODELS)[number];
+  model: (typeof GATEWAY_MODELS)[number];
   usageInput: number;
   usageOutput: number;
   startTime: number;
@@ -313,9 +339,7 @@ const run = async (
     sdkEvents,
     events: gatewayEvents + sdkEvents,
   };
-  const links = [
-    `${ctx.baseUrl}/organization/${project.orgId}/settings/ai-gateway-analytics`,
-  ];
+  const links = [`${ctx.baseUrl}/organization/${project.orgId}/ai-gateway`];
   const summary = {
     scenario: "gateway-traffic",
     target: "clickhouse" as const,
@@ -374,7 +398,7 @@ const run = async (
           )
         ];
       events.push(
-        toGenerationEvent({
+        toGatewayGenerationEvent({
           projectId: ingestionProjectId,
           environment: ctx.environment,
           id: isGateway
@@ -387,7 +411,10 @@ const run = async (
             : "sdk-user",
           gatewayKeyId: isGateway ? key.id : null,
           keyOwnerUserId: isGateway ? key.userId : null,
-          model: MODELS[jitter(ctx.seed, g * 11 + 2, MODELS.length - 1)],
+          model:
+            GATEWAY_MODELS[
+              jitter(ctx.seed, g * 11 + 2, GATEWAY_MODELS.length - 1)
+            ],
           usageInput: 300 + jitter(ctx.seed, g * 13 + 3, 4000),
           usageOutput: 100 + jitter(ctx.seed, g * 17 + 4, 1500),
           startTime: dayStart + jitter(ctx.seed, g * 19 + 5, 86_399_000),
@@ -435,7 +462,7 @@ const run = async (
 export const gatewayTrafficScenario: ScenarioDefinition = {
   name: "gateway-traffic",
   description:
-    "AI Gateway requests in the organization's gateway ingestion project: one GENERATION per request attributed to the gateway service, its gateway key, and the key's user, plus a few SDK events. Creates gateway keys up to --keys, plus one service key bound to no user. Built for the AI Gateway analytics settings tab.",
+    "AI Gateway requests in the organization's gateway ingestion project: one GENERATION per request attributed to the gateway service, its gateway key, and the key's user, plus a few SDK events. One model has no price, so its requests carry usage but no cost. Creates gateway keys up to --keys, plus one service key bound to no user. Built for the AI Gateway analytics settings tab.",
   supportsV4: true,
   flags: [
     {

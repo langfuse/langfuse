@@ -1,5 +1,5 @@
-import { Settings } from "@langfuse/icons";
-import { type ComponentProps } from "react";
+import { Check, Copy, PlusIcon, Settings } from "@langfuse/icons";
+import { type ComponentProps, useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
@@ -44,6 +44,48 @@ export const Internal = meta.story({
     title: undefined,
     ariaLabel: "Session actions",
     internal: true,
+  },
+});
+
+export const WithHeaderAction = meta.story({
+  args: {
+    title: "Projects",
+    headerAction: {
+      text: "New",
+      tooltip: "New project",
+      href: "/projects/new",
+      icon: PlusIcon,
+    },
+    search: { placeholder: "Search projects..." },
+  },
+});
+
+export const TestHeaderActionKeyboard = meta.story({
+  name: "(Test) Header action keyboard navigation",
+  args: WithHeaderAction.input.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
+    // FloatingFocusManager moves focus after paint, so the field is not focused
+    // on the same turn the menu opens.
+    await waitFor(() =>
+      expect(
+        body.getByRole("searchbox", { name: "Search projects..." }),
+      ).toHaveFocus(),
+    );
+
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.keyboard("{ArrowUp}");
+    const headerAction = body.getByRole("menuitem", { name: "New project" });
+    await waitFor(() => expect(headerAction).toHaveFocus());
+    await expect(headerAction).toHaveAttribute("href", "/projects/new");
+
+    const onNavigate = fn((event: MouseEvent) => event.preventDefault());
+    headerAction.addEventListener("click", onNavigate);
+    await userEvent.keyboard("{Enter}");
+    await expect(onNavigate).toHaveBeenCalledOnce();
+    await expect(body.queryByRole("menu", { name: "Projects" })).toBeNull();
   },
 });
 
@@ -277,6 +319,7 @@ export const TestClickActions = meta.story({
 });
 
 const onDisabledAction = fn();
+const onHostKeyDown = fn();
 
 export const TestDisabledAction = meta.story({
   name: "(Test) Disabled action",
@@ -291,8 +334,17 @@ export const TestDisabledAction = meta.story({
       },
     ],
   },
+  decorators: [
+    (Story) => (
+      // A host that acts on keys, like a selectable row holding the menu.
+      <div role="presentation" onKeyDown={onHostKeyDown}>
+        <Story />
+      </div>
+    ),
+  ],
   play: async ({ canvasElement }) => {
     onDisabledAction.mockClear();
+    onHostKeyDown.mockClear();
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
 
@@ -303,8 +355,17 @@ export const TestDisabledAction = meta.story({
       "title",
       "You don't have permission to edit this item.",
     );
+    await expect(within(menuItem).getByText("Edit")).toHaveAttribute(
+      "title",
+      "You don't have permission to edit this item.",
+    );
 
     await userEvent.click(body.getByRole("button", { name: "Edit" }));
+    await expect(onDisabledAction).not.toHaveBeenCalled();
+
+    menuItem.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(onHostKeyDown).not.toHaveBeenCalled();
     await expect(onDisabledAction).not.toHaveBeenCalled();
   },
 });
@@ -403,7 +464,9 @@ export const TestCheckboxAndSubmenu = meta.story({
     await expect(
       body.getByRole("menuitem", { name: "Destinations" }),
     ).toHaveFocus();
-    await expect(menu).toBeVisible();
+    // The menu fades in while keyboard navigation continues. Visibility is
+    // opacity, so this can fail until the enter animation leaves 0.
+    await waitFor(() => expect(menu).toBeVisible());
 
     await userEvent.hover(body.getByRole("menuitem", { name: "Destinations" }));
     const submenu = await body.findByRole("menu", { name: "Destinations" });
@@ -431,6 +494,49 @@ export const TestCheckboxAndSubmenu = meta.story({
 
     await userEvent.hover(body.getByRole("menuitem", { name: "Unavailable" }));
     await expect(body.queryByRole("menu", { name: "Unavailable" })).toBeNull();
+  },
+});
+
+const onRadioSelect = fn();
+
+export const TestRadioItems = meta.story({
+  name: "(Test) Radio items",
+  args: {
+    items: [
+      {
+        type: "radio",
+        id: "small",
+        title: "Small",
+        checked: true,
+        onSelect: onRadioSelect,
+      },
+      {
+        type: "radio",
+        id: "large",
+        title: "Large",
+        checked: false,
+        onSelect: onRadioSelect,
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    onRadioSelect.mockClear();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
+    const small = await body.findByRole("menuitemradio", { name: "Small" });
+    await expect(small).toHaveAttribute("aria-checked", "true");
+
+    await userEvent.click(small);
+    await expect(onRadioSelect).not.toHaveBeenCalled();
+
+    await userEvent.click(body.getByRole("menuitemradio", { name: "Large" }));
+    await expect(onRadioSelect).toHaveBeenCalledOnce();
+    // The menu fades in. Visibility is opacity, so this can fail until the
+    // enter animation leaves 0.
+    const menu = await body.findByRole("menu", { name: "Actions" });
+    await waitFor(() => expect(menu).toBeVisible());
   },
 });
 
@@ -509,5 +615,91 @@ export const TestNestedMenusStayWithinViewport = meta.story({
         name: "Customer support quality evaluation with additional reference answers",
       }),
     ).toBeVisible();
+  },
+});
+
+export const TestClearsTheSearch = meta.story({
+  name: "(Test) Clears the search",
+  args: {
+    search: { placeholder: "Search items" },
+    items: [
+      { type: "item", id: "report", title: "Create report", onClick: fn() },
+      { type: "item", id: "help", title: "Help", onClick: fn() },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
+    const search = body.getByRole("searchbox", { name: "Search items" });
+    await expect(
+      body.queryByRole("button", { name: "Clear search" }),
+    ).toBeNull();
+
+    await userEvent.type(search, "report");
+    await expect(body.queryByRole("menuitem", { name: "Help" })).toBeNull();
+
+    await userEvent.click(body.getByRole("button", { name: "Clear search" }));
+    await expect(search).toHaveValue("");
+    // Clearing filters the list back open without dismissing the menu around
+    // it, and leaves focus in the field.
+    await expect(body.getByRole("menu", { name: "Actions" })).toBeVisible();
+    await expect(body.getByRole("menuitem", { name: "Help" })).toBeVisible();
+    await expect(search).toHaveFocus();
+  },
+});
+
+function KeepOpenCopyMenuStory() {
+  const [isCopied, setIsCopied] = useState(false);
+
+  return (
+    <DropdownMenu
+      title="Actions"
+      items={[
+        {
+          type: "item",
+          id: "copy",
+          title: isCopied ? "Copied" : "Copy link",
+          icon: isCopied ? Check : Copy,
+          onClick: () => {
+            setIsCopied(true);
+            return false;
+          },
+        },
+        {
+          type: "item",
+          id: "other",
+          title: "Other action",
+          onClick: fn(),
+        },
+      ]}
+    >
+      {({ getTriggerProps }) => (
+        <button type="button" {...getTriggerProps()}>
+          Open menu
+        </button>
+      )}
+    </DropdownMenu>
+  );
+}
+
+export const TestKeepOpenItem = meta.story({
+  name: "(Test) Item keeps menu open when onClick returns false",
+  render: () => <KeepOpenCopyMenuStory />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
+    const menu = body.getByRole("menu", { name: "Actions" });
+    await waitFor(() => expect(menu).toBeVisible());
+
+    await userEvent.click(body.getByRole("menuitem", { name: "Copy link" }));
+    await expect(menu).toBeVisible();
+    await expect(body.getByRole("menuitem", { name: "Copied" })).toBeVisible();
+
+    await userEvent.click(body.getByRole("menuitem", { name: "Other action" }));
+    await expect(body.queryByRole("menu", { name: "Actions" })).toBeNull();
   },
 });

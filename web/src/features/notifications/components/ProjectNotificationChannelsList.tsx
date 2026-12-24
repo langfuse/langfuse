@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable @repo/no-length-as-boolean */
 import { SiPagerduty, SiSlack } from "@langfuse/icons/si";
 import { Webhook, Plus, Pencil, Trash2 } from "@langfuse/icons";
 
@@ -40,7 +40,7 @@ export type ProjectNotificationChannelsListProps = {
 /**
  * ProjectNotificationChannelsList is the presentational list of configured
  * channels: props in, callbacks out. The create/edit form is the reused
- * <AutomationForm>, rendered by the container instead of this component.
+ * <ConnectedAutomationForm>, rendered by the container instead of this component.
  */
 export function ProjectNotificationChannelsList({
   channels,
@@ -52,9 +52,10 @@ export function ProjectNotificationChannelsList({
 }: ProjectNotificationChannelsListProps) {
   return (
     <div className="flex flex-col gap-4">
-      {isLoading ? (
+      {isLoading && (
         <p className="text-muted-foreground text-sm">Loading channels...</p>
-      ) : !channels || channels.length === 0 ? null : (
+      )}
+      {!isLoading && channels && channels.length > 0 && (
         <div className="flex flex-col gap-3">
           {channels.map((channel) => (
             <div

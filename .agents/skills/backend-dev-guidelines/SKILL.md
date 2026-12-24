@@ -39,6 +39,8 @@ caller — or before concluding that no change is needed — read
 
 ## Quick Start Checklists
 
+Whether to add a test follows root [`AGENTS.md`](../../../AGENTS.md). Place a warranted test as described in [references/testing-guide.md](references/testing-guide.md).
+
 ### UI: New tRPC Feature
 
 - Define the router in `features/[feature]/server/*Router.ts`.
@@ -48,7 +50,6 @@ caller — or before concluding that no change is needed — read
 - Validate input with Zod v4.
 - Put business logic in a service file.
 - Use `traceException` for error handling where relevant.
-- Add unit or integration tests in `__tests__/`.
 - Access config via `env.mjs`.
 
 ### Existing Endpoint: Additive Field or Filter
@@ -66,7 +67,6 @@ For an additive field/filter:
 - Do not create API-version-specific field sets, casts, or "must be selected"
   runtime assertions unless compatibility requires them.
 - Extend examples and contracts; do not replace an existing filter example.
-- Write one test per unique boundary, not one test per file touched.
 
 ### SDKs: New Public API Endpoint
 
@@ -77,7 +77,6 @@ For an additive field/filter:
 - Validate query, body, and response with Zod schemas.
 - Include API versioning in paths and schemas.
 - Update Fern API definitions to match TypeScript types.
-- Add end-to-end tests in `__tests__/async/`.
 
 ### Worker: New Queue Processor
 
@@ -86,7 +85,6 @@ For an additive field/filter:
 - Place business logic in `features/` or `worker/src/features/`.
 - Distinguish failed jobs from jobs that should succeed with a recorded error.
 - Register the queue in `WorkerManager` in `app.ts`.
-- Add worker vitest coverage.
 
 ## Core Principles
 
@@ -99,7 +97,7 @@ For an additive field/filter:
 - Express new requirements in the vocabulary shared code already has; adding a
   concept to a shared abstraction is the last resort, not the first.
 - Use OpenTelemetry and DataDog for backend observability.
-- Always filter project-scoped database queries by `projectId`.
+- Filter project-scoped Prisma queries by `projectId`; raw-SQL ClickHouse reads write `project_id = {projectId: String}` themselves. New ClickHouse reads use the query AST in a shared repository and run through `queryClickhouseAst`, whose compile step injects the `project_id` filter (see `references/database-patterns.md`).
 - Keep Fern API definitions in sync with public TypeScript API contracts.
 - Keep backend tests independent and parallel-safe.
 
@@ -132,13 +130,13 @@ For an additive field/filter:
 
 ## Reference Map
 
-| Topic                               | Read this when                                                           | File                                                                               |
-| ----------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| Architecture and package boundaries | You need the web/worker/shared split, request flow, or queue lifecycle   | [references/architecture-overview.md](references/architecture-overview.md)         |
-| Routing and controllers             | You are writing tRPC procedures, public API routes, or queue entrypoints | [references/routing-and-controllers.md](references/routing-and-controllers.md)     |
-| Middleware and auth                 | You are changing request auth, permissions, or middleware composition    | [references/middleware-guide.md](references/middleware-guide.md)                   |
-| Services and repositories           | You are placing business logic, repository code, or DI patterns          | [references/services-and-repositories.md](references/services-and-repositories.md) |
-| Database access                     | You are touching Prisma, ClickHouse, tenant filters, or query patterns   | [references/database-patterns.md](references/database-patterns.md)                 |
-| New concepts in shared code         | You are adding a field, option, flag, or enum member to a shared abstraction | [references/new-concepts.md](references/new-concepts.md)                            |
-| Configuration                       | You are adding env vars, startup config, or runtime toggles              | [references/configuration.md](references/configuration.md)                         |
-| Testing                             | You are adding or updating backend tests                                 | [references/testing-guide.md](references/testing-guide.md)                         |
+| Topic                               | Read this when                                                               | File                                                                               |
+| ----------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Architecture and package boundaries | You need the web/worker/shared split, request flow, or queue lifecycle       | [references/architecture-overview.md](references/architecture-overview.md)         |
+| Routing and controllers             | You are writing tRPC procedures, public API routes, or queue entrypoints     | [references/routing-and-controllers.md](references/routing-and-controllers.md)     |
+| Middleware and auth                 | You are changing request auth, permissions, or middleware composition        | [references/middleware-guide.md](references/middleware-guide.md)                   |
+| Services and repositories           | You are placing business logic, repository code, or DI patterns              | [references/services-and-repositories.md](references/services-and-repositories.md) |
+| Database access                     | You are touching Prisma, ClickHouse, tenant filters, or query patterns       | [references/database-patterns.md](references/database-patterns.md)                 |
+| New concepts in shared code         | You are adding a field, option, flag, or enum member to a shared abstraction | [references/new-concepts.md](references/new-concepts.md)                           |
+| Configuration                       | You are adding env vars, startup config, or runtime toggles                  | [references/configuration.md](references/configuration.md)                         |
+| Testing                             | You are adding or updating backend tests                                     | [references/testing-guide.md](references/testing-guide.md)                         |

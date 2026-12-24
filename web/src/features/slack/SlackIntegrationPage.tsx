@@ -1,6 +1,6 @@
 import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
-import { AutomationButton } from "@/src/features/automations";
+import { AutomationButton } from "@/src/features/automations/components/AutomationButton";
 import { SlackConnectionCard } from "@/src/features/slack/components/SlackConnectionCard";
 import {
   ChannelSelector,
@@ -8,11 +8,11 @@ import {
 } from "@/src/features/slack/components/ChannelSelector";
 import { SlackTestMessageButton } from "@/src/features/slack/components/SlackTestMessageButton";
 import { PrivateChannelsInfoTooltip } from "@/src/features/slack/components/PrivateChannelsInfoTooltip";
-import { useSlackIntegration } from "@/src/features/slack/useSlackIntegration";
+import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
 import { useRouter } from "next/router";
 import { useState, useEffect } from "react";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   Card,
   CardContent,
@@ -94,7 +94,7 @@ export default function SlackIntegrationPage() {
     >
       <div className="space-y-6">
         {/* Connection Configuration */}
-        <SlackConnectionCard projectId={projectId} showConnectButton={true} />
+        <SlackConnectionCard projectId={projectId} />
 
         {/* Test Channel Section - Only show when connected */}
         {integrationStatus?.isConnected && (
@@ -146,7 +146,7 @@ export default function SlackIntegrationPage() {
                           </span>
                         ) : (
                           <Badge
-                            color="primary"
+                            color="outline"
                             text={
                               selectedChannel.isPrivate ? "Private" : "Public"
                             }

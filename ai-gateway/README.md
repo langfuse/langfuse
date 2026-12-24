@@ -2,10 +2,10 @@
 
 A standalone Rust gateway for native provider APIs under two namespaces:
 
-| Namespace       | Endpoints                                                                             | Generation ingested                     |
-| --------------- | ------------------------------------------------------------------------------------- | --------------------------------------- |
-| `/openai/v1`    | `POST /responses`, `POST /responses/compact`, `POST /chat/completions`, `GET /models` | Responses, compact and Chat Completions |
-| `/anthropic/v1` | `POST /messages`, `POST /messages/count_tokens`, `GET /models`                        | Messages                                |
+| Namespace       | Endpoints                                                                                                                    | Generation ingested                                            |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `/openai/v1`    | `POST /responses`, `POST /responses/compact`, `POST /chat/completions`, `POST /decisions`, `POST /embeddings`, `GET /models` | Responses, compact, Chat Completions, Decisions and Embeddings |
+| `/anthropic/v1` | `POST /messages`, `POST /messages/count_tokens`, `GET /models`                                                               | Messages                                                       |
 
 Web resolves the gateway key to a trusted provider connection for the namespace's API
 format; Rust relays native JSON or SSE without rewriting provider bytes, except that a
@@ -69,23 +69,37 @@ The binary reads configuration from the process environment. The pnpm developmen
 script loads the root `.env` before starting it; production and direct Cargo runs
 do not load dotenv files:
 
-| Variable                                                 | Default                   | Validation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| -------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LANGFUSE_AI_GATEWAY_WEB_URL`                            | unset; inference disabled | Trusted Web base URL, including any deployment prefix                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `LANGFUSE_AI_GATEWAY_SERVICE_KEY`                        | unset                     | Required with Web URL; same key configured in Web                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `LANGFUSE_AI_GATEWAY_ALLOW_HTTP_WEB_URL`                 | `false`                   | `true`, `false`; `true` also accepts a plain `http://` Web URL on any host. Only for internal traffic, such as Web's in-cluster Kubernetes Service (`http://<release>-web.<namespace>.svc.cluster.local:3000`) or another private network; never for a URL that crosses the public internet, because resolve responses carry provider API keys and requests carry the service key and ingestion tokens unencrypted. Resolution, model catalogs and trace uploads all use this URL. The gateway logs a warning at startup when it is used |
-| `LANGFUSE_AI_GATEWAY_LISTEN_ADDRESS`                     | `0.0.0.0:8080`            | IP address and port; IPv6 uses `[::]:8080`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `LANGFUSE_AI_GATEWAY_AUTO_INCREMENT_LISTEN_PORT`         | `false`                   | `true`, `false`; the pnpm dev task sets `true`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `LANGFUSE_LOG_FORMAT`                                    | `text`                    | `text`, `json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `LANGFUSE_LOG_LEVEL`                                     | `info`                    | `debug`, `info`, `warn`, `error`, `fatal`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `LANGFUSE_AI_GATEWAY_CONNECTION_DRAIN_TIMEOUT_SECONDS`   | `10`                      | Integer from 1 to 300; connection drain after the shutdown signal. Replaces the deprecated `LANGFUSE_AI_GATEWAY_SHUTDOWN_TIMEOUT_SECONDS`, which is still read when the new name is unset. On ECS behind an ALB, the deregistration delay drains streams before SIGTERM, so use `1`. On Kubernetes the gateway drains streams itself, so set it to the stream time to protect (for example `300`)                                                                                                                                        |
-| `LANGFUSE_AI_GATEWAY_TELEMETRY_SHUTDOWN_TIMEOUT_SECONDS` | `10`                      | Integer from 1 to 300; telemetry flush after the drain ends. On ECS use most of `stopTimeout` (max 120), for example `115`. On Kubernetes `30` is enough; set `terminationGracePeriodSeconds` above the `preStop` sleep plus both timeouts                                                                                                                                                                                                                                                                                               |
-| `LANGFUSE_AI_GATEWAY_TELEMETRY_BUFFER_BYTES`             | `67108864` (64 MiB)       | Integer from 4194304 (4 MiB) to 4294967296 (4 GiB); span and credential bytes an instance holds for upload before dropping new records                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `LANGFUSE_AI_GATEWAY_MAX_REQUEST_BYTES`                  | `16777216` (16 MiB)       | Integer from 1048576 (1 MiB) to 4294967295; largest accepted request body                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `LANGFUSE_AI_GATEWAY_MEMORY_BUDGET_BYTES`                | `1073741824` (1 GiB)      | Integer from the request limit plus the overhead up to Tokio's semaphore capacity; bytes all in-flight requests and model catalogs of an instance may reserve together                                                                                                                                                                                                                                                                                                                                                                   |
-| `LANGFUSE_AI_GATEWAY_REQUEST_MEMORY_OVERHEAD_BYTES`      | `2097152` (2 MiB)         | Integer from 0 to 4294967295; fixed bytes each request reserves on top of its body for response capture and buffers                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `LANGFUSE_AI_GATEWAY_MAX_EXECUTION_SECONDS`              | `600`                     | Integer of at least 60; ceiling from execution admission until the response completes. Web ingestion tokens last 15 minutes, so traces of longer executions may be dropped                                                                                                                                                                                                                                                                                                                                                               |
-| `LANGFUSE_AI_GATEWAY_STALL_TIMEOUT_SECONDS`              | `120`                     | Integer from 1 to the execution ceiling; longest wait without progress                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Variable                                                 | Default                                                          | Validation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LANGFUSE_AI_GATEWAY_WEB_URL`                            | unset; inference disabled                                        | Trusted Web base URL, including any deployment prefix                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `LANGFUSE_AI_GATEWAY_SERVICE_KEY`                        | unset                                                            | Required with Web URL; same key configured in Web                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `LANGFUSE_AI_GATEWAY_ALLOW_HTTP_WEB_URL`                 | `false`                                                          | `true`, `false`; `true` also accepts a plain `http://` Web URL on any host. Only for internal traffic, such as Web's in-cluster Kubernetes Service (`http://<release>-web.<namespace>.svc.cluster.local:3000`) or another private network; never for a URL that crosses the public internet, because resolve responses carry provider API keys and requests carry the service key and ingestion tokens unencrypted. Resolution, model catalogs and trace uploads all use this URL. The gateway logs a warning at startup when it is used |
+| `LANGFUSE_AI_GATEWAY_ALLOW_MISSING_SERVICE_KEY`          | `false`                                                          | `true`, `false`; `true` starts the gateway unconfigured (readiness and inference return 503, with a startup warning) when the Web URL is set but the service key is unset or blank, instead of failing startup. Docker Compose sets it so the gateway service can run before keys are configured                                                                                                                                                                                                                                         |
+| `LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST`               | unset                                                            | Comma-separated provider hostnames exempt from the private-address check, shared with Web's LLM connections                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS`                | unset                                                            | Comma-separated IP addresses exempt from the private-address check                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `LANGFUSE_LLM_CONNECTION_WHITELISTED_IP_SEGMENTS`        | unset                                                            | Comma-separated CIDR ranges exempt from the private-address check                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `LANGFUSE_LLM_CONNECTION_ALLOWED_HOSTS`                  | unset                                                            | Comma-separated hostnames; when set, provider requests may only go to these hosts, including the official origins and Bedrock regional hosts                                                                                                                                                                                                                                                                                                                                                                                             |
+| `LANGFUSE_OUTBOUND_BLOCKED_IP_SEGMENTS`                  | unset                                                            | Comma-separated CIDR ranges blocked in addition to the built-in private, loopback, link-local and metadata ranges                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `NEXT_PUBLIC_LANGFUSE_CLOUD_REGION`                      | unset                                                            | Marks a Langfuse Cloud deployment, as in Web: provider URLs must be `https` and the `LANGFUSE_LLM_CONNECTION_*` exemptions are ignored                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `LANGFUSE_AI_GATEWAY_LISTEN_ADDRESS`                     | `0.0.0.0:8080`                                                   | IP address and port; IPv6 uses `[::]:8080`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `LANGFUSE_AI_GATEWAY_AUTO_INCREMENT_LISTEN_PORT`         | `false`                                                          | `true`, `false`; the pnpm dev task sets `true`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `LANGFUSE_LOG_FORMAT`                                    | `text`                                                           | `text`, `json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `LANGFUSE_LOG_LEVEL`                                     | `info`                                                           | `debug`, `info`, `warn`, `error`, `fatal`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `LANGFUSE_AI_GATEWAY_CONNECTION_DRAIN_TIMEOUT_SECONDS`   | `10`                                                             | Integer from 1 to 300; connection drain after the shutdown signal. Replaces the deprecated `LANGFUSE_AI_GATEWAY_SHUTDOWN_TIMEOUT_SECONDS`, which is still read when the new name is unset. On ECS behind an ALB, the deregistration delay drains streams before SIGTERM, so use `1`. On Kubernetes the gateway drains streams itself, so set it to the stream time to protect (for example `300`)                                                                                                                                        |
+| `LANGFUSE_AI_GATEWAY_TELEMETRY_SHUTDOWN_TIMEOUT_SECONDS` | `10`                                                             | Integer from 1 to 300; telemetry flush after the drain ends. On ECS use most of `stopTimeout` (max 120), for example `115`. On Kubernetes `30` is enough; set `terminationGracePeriodSeconds` above the `preStop` sleep plus both timeouts                                                                                                                                                                                                                                                                                               |
+| `LANGFUSE_AI_GATEWAY_TELEMETRY_BUFFER_BYTES`             | `67108864` (64 MiB)                                              | Integer from 4194304 (4 MiB) to 4294967296 (4 GiB); span and credential bytes an instance holds for upload before dropping new records                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `LANGFUSE_AI_GATEWAY_TELEMETRY_BATCH_LINGER_MS`          | `5000` (5 s)                                                     | Integer from 0 to 60000; maximum milliseconds an open per-project telemetry batch waits before flushing to Web                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `LANGFUSE_AI_GATEWAY_MAX_REQUEST_BYTES`                  | `16777216` (16 MiB)                                              | Integer from 1048576 (1 MiB) to 4294967295; largest accepted request body                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `LANGFUSE_AI_GATEWAY_MEMORY_BUDGET_BYTES`                | 0.6 × cgroup limit − telemetry buffer; else `1073741824` (1 GiB) | Integer from the request limit plus the overhead up to Tokio's semaphore capacity; bytes all in-flight requests and model catalogs of an instance may reserve together. Unset, it is 60% of the cgroup v2 or v1 memory limit minus the telemetry buffer (at least one maximal request), or 1 GiB without a limit; the startup log reports it as `memory_budget_source`                                                                                                                                                                   |
+| `LANGFUSE_AI_GATEWAY_REQUEST_MEMORY_OVERHEAD_BYTES`      | `1048576` (1 MiB)                                                | Integer from 0 to 4294967295; fixed bytes each request reserves on top of its body for response capture and buffers                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `LANGFUSE_AI_GATEWAY_MAX_EXECUTION_SECONDS`              | `600`                                                            | Integer of at least 60; ceiling from execution admission until the response completes. Web ingestion tokens last 15 minutes, so traces of longer executions may be dropped                                                                                                                                                                                                                                                                                                                                                               |
+| `LANGFUSE_AI_GATEWAY_STALL_TIMEOUT_SECONDS`              | `120`                                                            | Integer from 1 to the execution ceiling; longest wait without progress                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `LANGFUSE_AI_GATEWAY_EXTERNAL_GUARDRAIL_TIMEOUT_SECONDS` | `3`                                                              | Integer from 1 to 60; per-call timeout for external guardrail providers (such as AWS Bedrock); TCP/TLS connect timeout is clamped to `min(timeout, 2s)`                                                                                                                                                                                                                                                                                                                                                                                  |
+| `LANGFUSE_AI_GATEWAY_GUARDRAIL_MAX_SCAN_BYTES`           | `1048576` (1 MiB)                                                | Integer from 1024 to 67108864 (64 MiB); maximum extracted text bytes scanned by local regex guardrails per scope (`last_turn` or `entire_input`) before failing closed (blocking non-`log` guardrails). External providers (such as AWS Bedrock) are not capped here and fail closed on provider errors/limits |
+| `LANGFUSE_AI_GATEWAY_REDIS_URL`                          | unset                                                            | `redis://` or `rediss://` URL, or comma-separated cluster node URLs, of the Redis that counts keys' spend and rate limits; see [Budgets](#budgets) and [Rate limits](#rate-limits). Without it, requests on a key with a budget return 503 and configured rate limit rules do not enforce |
+| `LANGFUSE_AI_GATEWAY_REDIS_CLUSTER_ENABLED`              | `false`                                                          | `true`, `false`; connect to `LANGFUSE_AI_GATEWAY_REDIS_URL` as a Redis Cluster                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `LANGFUSE_AI_GATEWAY_REDIS_AUTH`                         | unset                                                            | Password of the Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, such as an ElastiCache auth token. A password in the URL takes precedence                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `LANGFUSE_REQUIRE_FIPS`                                  | `false`                                                          | `true`, `false` (empty/whitespace treated as unset); `true` restricts outbound TLS to FIPS-approved AES-GCM cipher suites and NIST P-256/P-384 key-exchange groups (with Extended Master Secret required), requires `https://` for `LANGFUSE_AI_GATEWAY_WEB_URL` (rejecting `LANGFUSE_AI_GATEWAY_ALLOW_HTTP_WEB_URL=true`) and outbound providers/MCP/guardrails, logs the AWS-LC-FIPS module identity, and fails closed at startup unless AWS-LC FIPS mode and a FIPS-approved rustls provider are active. Release Docker images build with `--features fips` (local FIPS builds need CMake, Go, and Perl); default local builds omit `fips` and fail closed when set to `true` |
 
 The gateway shares `LANGFUSE_LOG_LEVEL` with Web and worker. Values are lowercase;
 `fatal` maps to Rust's `error` level and therefore includes ordinary error logs.
@@ -163,8 +177,8 @@ metadata; it is not forwarded to Web or the provider. The provider's own request
 generation metadata, and its response header is still relayed unchanged.
 
 When the request will produce a Langfuse generation (`/openai/v1/responses`,
-`/openai/v1/responses/compact`, `/openai/v1/chat/completions` and
-`/anthropic/v1/messages` with inference telemetry
+`/openai/v1/responses/compact`, `/openai/v1/chat/completions`, `/openai/v1/decisions`,
+`/openai/v1/embeddings` and `/anthropic/v1/messages` with inference telemetry
 configured), the response also carries `langfuse-trace-id` and
 `langfuse-observation-id`: the uploaded generation's trace ID, after `traceparent`
 and agent turn grouping, and its OpenTelemetry span ID, which Langfuse stores as the
@@ -238,8 +252,9 @@ reason (as `error.type`); it has an error status only for 5xx.
 Gateway-specific metrics:
 
 - `gateway.overhead.duration` (`http.route`, `gateway.provider`): time to response
-  headers minus the caller's upload and the provider's wait; recorded only for
-  requests that reached the provider.
+  headers minus the caller's upload, the provider's wait, and, for MCP, Web's wait on
+  the customer's login provider for an OAuth token; recorded only for requests that
+  reached the provider.
 - `http.server.request.body.size` (`http.route`, `gateway.provider`) and
   `http.server.response.body.size` (`gateway.provider`), in bytes: the buffered
   request body, and the bytes relayed from the provider, including truncated or
@@ -253,10 +268,10 @@ Gateway-specific metrics:
 - `gateway.phase.duration` (execution/provider.first_byte), `gateway.executions`,
   `gateway.admission.rejected` (`phase`: `request`, `request_body` or
   `model_catalog`), and `gateway.telemetry.records`.
+- `gateway.spend.usd` (`langfuse.organization.id`, `langfuse.project.id`, `gateway.provider`): monotonic counter of the USD a request on a spend-limited key added to its budget counters. Each charge also logs `gateway spend charged` with `cost_usd`, `user_id`, `organization_id` and `project_id`, so per-user spend can be derived from logs.
+- `gateway.guardrails.duration`, `gateway.guardrails.local.duration`, `gateway.guardrails.external.duration`, and `gateway.guardrails.scanned.size` (`langfuse.organization.id`): end-to-end wall-clock time of the guardrail check, CPU time of local turn extraction and regex scanning/redaction (excluding blocking-pool wait), wall-clock time of external provider calls (recorded only when external guardrails run), and the bytes of the last turn scanned; recorded for keys with guardrails.
 
-Durations use seconds; first-byte timing measures provider bytes arriving at the
-gateway, not first-token delivery to the caller. Metric attributes contain
-bounded categories, not tenant or request identifiers.
+Durations use seconds; first-byte timing measures provider bytes arriving at the gateway, not first-token delivery to the caller. Metric attributes contain bounded categories, not tenant or request identifiers, except the organization and project on `gateway.spend.usd`, which per-organization spend alerts need, and the organization on the `gateway.guardrails.*` metrics, to find the organizations whose guardrails cost the most. User ids never become metric attributes.
 
 Trace export uses a 512-span queue, batches of up to 64, and a one-second interval.
 Metrics export every 30 seconds. Export calls use a three-second timeout; failures
@@ -319,19 +334,7 @@ print(completion.choices[0].message.content)
 
 ### Chat Completions streaming usage
 
-OpenAI reports usage for a streamed Chat Completions request only when the request
-sets `stream_options.include_usage`. When a request has `"stream":true` and does not
-set it to `true`, the gateway adds `"include_usage":true` to the upstream copy so the
-generation still gets token usage and cost; other `stream_options` fields and every
-other top-level member keep their original bytes and order. The recorded input and
-model parameters are the caller's own request. The response stream is relayed byte
-for byte, so a client that did not request usage still receives OpenAI's final usage
-chunk: an extra event with an empty `choices` array and a `usage` object, just before
-`data: [DONE]`. The other chunks of such a stream also carry `"usage":null`. Clients
-must tolerate a chunk without choices, as they already must when they request usage
-themselves. Requests that already ask for usage, content-encoded bodies, ambiguous
-bodies (duplicate `stream` or `stream_options` members) and non-streamed requests are
-forwarded unchanged.
+OpenAI reports usage for a streamed Chat Completions request only when the request sets `stream_options.include_usage`. When a request has `"stream":true` and does not set it to `true`, the gateway adds `"include_usage":true` to the upstream copy so the generation still gets token usage and cost; other `stream_options` fields and every other top-level member keep their original bytes and order. The recorded input and model parameters are the caller's own request. The response stream is relayed byte for byte, so a client that did not request usage still receives OpenAI's final usage chunk: an extra event with an empty `choices` array and a `usage` object, just before `data: [DONE]`. The other chunks of such a stream also carry `"usage":null`. Clients must tolerate a chunk without choices, as they already must when they request usage themselves. Requests that already ask for usage and non-streamed requests are forwarded unchanged. Duplicate `stream` keys are rejected with `400` on every route, and streamed Chat Completions requests with duplicate or case-variant `stream_options` / `include_usage` keys or non-object `stream_options` are rejected with `400`.
 
 ### Anthropic Messages and Claude Code
 
@@ -393,8 +396,10 @@ unchanged. Inference routes drop request query strings: the Anthropic SDK's
 their status and body. Gateway errors use the namespace's native envelope:
 `{"error":{"message":"...","type":"...","param":null,"code":"..."},"request_id":"..."}`
 for OpenAI and `{"type":"error","error":{"type":"...","message":"..."},"request_id":"..."}`
-for Anthropic, where `request_id` is the gateway request ID and the
-error type follows the status (`authentication_error`, `permission_error`,
+for Anthropic, where a guardrail's 400 also carries
+`"details":{"error_code":"dlp_request_denied"}`, which stops Claude Code from resending the
+request. `request_id` is the gateway request ID and the error type follows the
+status (`authentication_error`, `permission_error`,
 `not_found_error`, `request_too_large`, `invalid_request_error`, `overloaded_error`,
 `api_error`).
 
@@ -404,7 +409,10 @@ buffers and validates the request and resolves the credential and model-aware ro
 through Web. A declared `Content-Length` is checked against the request limit before
 reading. The reservation grows with the body buffer's allocation as bytes arrive, so a
 client that declares a large body and stalls holds only the overhead and what it sent.
-The whole reservation stays held until the response ends. Model catalog requests
+The whole reservation stays held until the response ends. A request charged to spend
+limits reserves up to 7 MiB more only when a response body or event outgrows 1 MiB, so it
+can still read the usage; without that memory, the usage is not read and the response
+counts as uncharged. Model catalog requests
 reserve the overhead, grow it with Web's catalog buffer as it arrives, then to three
 times the catalog for parsing and the provider-shaped response, and hold it until the
 client has read that response; the response is relayed under the same stall timeout and
@@ -414,9 +422,8 @@ container.
 
 The overhead stands in for what a request holds besides its body: retained capture
 output (up to 1 MiB), one inspected response event (up to 1 MiB), the relay chunk and
-resolution context. The 2 MiB default sits above the typical request: on staging,
-responses average 8 KB (Anthropic) to 210 KB (OpenAI), with a largest of 3 MB. With
-the 1 GiB budget it admits about 400 typical concurrent requests. The parsed request
+resolution context. The 1 MiB default sits above the typical request: on staging,
+responses average 8 KB (Anthropic) to 210 KB (OpenAI), with a largest of 3 MB. The parsed request
 input kept for capture is covered by the body's reservation, which outlives the
 buffered bytes. These limits bound work; they do not guarantee fairness between
 clients or tenants.
@@ -445,6 +452,47 @@ timing/version/rate-limit headers, or Anthropic's `request-id`, `x-should-retry`
 `anthropic-organization-id` and `anthropic-ratelimit-*` headers. Cookies, routing
 overrides, gateway/ingestion credentials, client `x-claude-code-*` correlation
 headers, hop-by-hop headers and upstream framing are excluded.
+
+## Budgets
+
+A key with budgets is checked before its request reaches the provider: when a budget's counted spend has reached its amount, the request fails with 429. A request for a model without a Langfuse price fails with 400, unless its provider reports billed cost, and a key whose counters cannot be read fails with 503. After the response, its cost is added to the counter of every budget of the key. The cost is the provider's billed cost when it reports one, else the usage priced as Langfuse prices the generation.
+
+Web sends the budgets of the key, of its user and of its organization. A budget's counter is keyed by its id, so a user budget counts across the user's keys and an organization budget across every key of the organization.
+
+A budget counts spend from when it is set; earlier spend does not count. Daily, weekly and monthly budgets start over at 00:00 UTC each day, each Monday and on the 1st of each month; `total` budgets never do.
+
+Budgets are soft. Spend is added only once a response completes, so requests already in flight when a budget is reached still complete and can carry spend past the budget. A response that adds nothing counts in `gateway.spend.uncharged` and logs a warning: `reason=unpriced_cancelled` (caller cancelled a stream on an unpriced provider-billed-cost model before the final cost arrived, so estimated tokens priced at $0), `reason=zero_cost` (usage priced at $0), `reason=cancelled` (caller disconnected without usage), `reason=provider_failed` (in-stream provider failure without usage), or `reason=no_usage` (2xx response with no usage reported); `reason=attempt_timeout` and `reason=attempt_transport_error` count intermediate routing attempts abandoned before response headers, and `reason=backlog` counts costs dropped because too many counter writes were pending.
+
+Counters live in the Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, under keys prefixed `gateway-spend:`. Its password goes in `LANGFUSE_AI_GATEWAY_REDIS_AUTH` or in the URL; the URL's wins. Run a dedicated Redis 7 or later with `maxmemory-policy noeviction`: an evicted counter resets its budget's spend. Daily, weekly and monthly counters expire 10 minutes after their window ends. A `total` budget's counter, and its alert flags, expire 30 days after a request last read or added to the counter. When a request finds that counter missing and the budget started counting more than 30 days ago (for a default budget, also more than 30 days after the key or user it applies to was created), the gateway asks Web for the spend Langfuse recorded against the budget since then (`POST /api/internal/ai-gateway/v1/spend-limit-usage`, signed like resolve), restores the counter to it and checks against it; concurrent requests share one call. If Web cannot answer, the request fails with 503. Counters written before this expiry existed have no TTL; to let them expire too, run once against that Redis: `redis-cli --scan --pattern 'gateway-spend:*' | while read -r key; do redis-cli EXPIRE "$key" 2592000 NX; done` (`NX` keeps the expiry of windowed counters).
+
+The gateway connects to Redis at startup. Each Redis call times out after 500 ms. After three failed calls in a row, calls fail at once for one second, so keys with budgets get their 503 without waiting; after that, one failed call fails them again for a second and one successful call ends it.
+
+## Rate limits
+
+Customer-configured requests-per-minute (RPM) rules are returned by Web `/resolve` (including in `none` ingestion mode) and enforced in the gateway right after policy checks, before spend checks and guardrails. Every rule matching the caller and model must pass: if any counter is exhausted, no counter is decremented and the gateway returns a protocol-native `429` (`rate_limit_exceeded` on OpenAI routes, `rate_limit_error` on Anthropic routes) with `Retry-After` from the latest-resetting breached rule and `x-ratelimit-{limit,remaining,reset}-requests` headers.
+
+Counters live in the same dedicated Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, under Cluster-safe keys prefixed `gateway-rl:{<organizationId>}:...`. Each counter stores a single GCRA theoretical arrival time and expires dynamically via `PX` once its bucket refills (at most 60 seconds) on the `noeviction` Redis. Rejected requests increment `gateway.rate_limit.exceeded`. If `LANGFUSE_AI_GATEWAY_REDIS_URL` is not configured, rate limit rules are not enforced (a warning is logged); transient Redis outages fail open and increment `gateway.rate_limit.unavailable`.
+
+## Virtual MCP servers
+
+For 2026-07-28 clients, the gateway caches the last confirmed upstream protocol version for up to 24 hours in `LANGFUSE_AI_GATEWAY_REDIS_URL`. It uses one `gateway-mcp-protocol:` key per organization, upstream server, configuration revision and, for user credentials, user. The value is just the protocol version, never credentials, sessions or tool results.
+
+On a cache miss or when Redis is unavailable, the gateway negotiates before calling a tool. It never retries a tool call to detect the protocol. A 2025-11-25 upstream still gets a fresh session handshake on each request.
+
+## MCP guardrails
+
+Guardrails check the fields listed in `GUARDED_METHODS` in [`src/mcp/guardrails.rs`](src/mcp/guardrails.rs):
+
+| Message | Checked |
+| --- | --- |
+| `tools/call` request | Every string value in `params.arguments`. `Mcp-Param-*` headers follow the redacted arguments. |
+| `tools/call` response | `content[].text`, `content[].resource.text`, `structuredContent` and `error.message`. A match in an object key or number of `structuredContent` blocks, because it cannot be redacted. |
+
+Everything else passes unchecked: tool names, `_meta`, keys and numbers in arguments, images, resource links, questions from the server, and the user's answers to them. A new MCP field is unchecked until it is added to the list.
+
+Task results are not checked. Unless all response guardrails only log, the gateway refuses `tasks/get`, `tasks/result` and `tools/call` requests that ask for a task (`params.task`). A server can still start a task on its own, but the client cannot fetch its result.
+
+A response that cannot be read, for example because it is compressed, larger than 16 MiB or nested more than 32 levels deep, is blocked unless all response guardrails only log.
 
 ## Langfuse uploads
 
@@ -484,12 +532,15 @@ are dropped without re-resolving the execution. Requests explicitly select v4 in
 Each execution becomes one generation with a new observation ID and either the
 caller's trace/parent IDs or a generated root trace ID, the model, model parameters,
 native usage, and trusted key/connection attribution. Full mode includes the captured input/output; usage mode omits content.
+A full-mode record that is too large for one record or for the telemetry buffer drops its input,
+then its output, so its usage and cost are still delivered.
 Completion-start time is emitted only for upstream `text/event-stream` responses,
 on the first nonempty text, reasoning, refusal, tool-input, audio, or partial-image content. JSON responses
 and streams without a captured content delta have no completion-start time or TTFT.
-OpenAI Responses and Chat Completions usage are projected into the receiver's strict
+OpenAI Responses and Chat Completions usage are reduced to the receiver's strict
 native schemas (`input_tokens`/`output_tokens` or `prompt_tokens`/`completion_tokens`,
-plus `total_tokens`), keeping their nested detail counters. Anthropic usage is uploaded exactly as the provider reported
+plus `total_tokens`), keeping their nested detail counters. A Chat Completions response without
+`total_tokens` gets prompt plus completion as its total. Anthropic usage is uploaded exactly as the provider reported
 it; ingestion decides what to price. Usage is not duplicated in metadata. Missing usage
 is not reported as zero.
 
@@ -528,11 +579,13 @@ Every gateway fact is a metadata key under `langfuse.gateway.`, grouped by the r
 | `model.upstream`                   | string                                                                                                                                 | Web: the connection's provider model, sent upstream                  | When the request reached the provider path                                              |
 | `model.response`                   | string                                                                                                                                 | Provider: response `model`                                           | When the provider reported one                                                          |
 | `user_id_source`                   | string: `client`, `api_key_owner`, or `api_key_name`                                                                                   | Gateway                                                              | When the generation has a user ID                                                       |
+| `cost.source`                      | string: `calculated`                                                                                                                   | Gateway                                                              | When the gateway calculated the generation's cost from model pricing                    |
 | `request.id`                       | string                                                                                                                                 | Gateway                                                              | Always; also the `langfuse-request-id` response header                                  |
-| `request.api_format`               | string: `openai.responses`, `openai.chat-completions` or `anthropic.messages`                                                          | Gateway                                                              | Always                                                                                  |
+| `request.api_format`               | string: `openai.responses`, `openai.chat-completions`, `openai.decisions`, `openai.embeddings` or `anthropic.messages`                 | Gateway                                                              | Always                                                                                  |
 | `request.body_bytes`               | integer                                                                                                                                | Gateway: the caller's uncompressed request body                      | Always                                                                                  |
-| `request.input_omitted`            | string: `size_limit`, `content_encoding`, `invalid_json`, `record_limit` or `telemetry_buffer`                                         | Gateway                                                              | Full mode, when the input is not recorded                                               |
+| `request.input_omitted`            | string: `size_limit`, `content_encoding`, `invalid_json`, `record_limit`, `telemetry_buffer` or `guardrail`                            | Gateway                                                              | Full mode, when the input is not recorded                                               |
 | `request.input_limit_bytes`        | integer                                                                                                                                | Gateway                                                              | With `input_omitted` `size_limit`                                                       |
+| `response.output_omitted`          | string: `record_limit` or `telemetry_buffer`                                                                                           | Gateway                                                              | Full mode, when the record does not fit even without its input                          |
 | `client.request.id`                | string                                                                                                                                 | Caller: `x-request-id` header                                        | When valid                                                                              |
 | `client.user_agent`                | string, at most 256 bytes                                                                                                              | Caller: `User-Agent` header, trimmed                                 | When present, single and free of control characters                                     |
 | `client.request.metadata`          | JSON value as sent                                                                                                                     | Caller: request body `metadata`                                      | Full mode, when sent                                                                    |
@@ -648,8 +701,8 @@ The gateway also recognizes correlation headers emitted by coding agents:
 
 | Agent       | Session source                                                                                          | Turn source                          |
 | ----------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| Claude Code | `x-claude-code-session-id`                                                                              | Not available                        |
-| Codex       | `thread_id` in the Codex turn snapshot                                                                  | `turn_id` in the Codex turn snapshot |
+| Claude Code | `x-claude-code-session-id`                                                                              | `x-claude-code-prompt-id`            |
+| Codex       | `session_id` in the Codex turn snapshot, falling back to `thread_id`                                    | `root_turn_id`, or else `turn_id`    |
 | OpenCode    | `x-opencode-session`, falling back to `x-session-id` or `x-session-affinity` for an OpenCode user agent | `x-opencode-request`                 |
 | Pi          | `x-session-id`, `session_id`, `x-session-affinity`, or `x-client-request-id` for a Pi user agent        | Not available                        |
 
@@ -659,12 +712,25 @@ execution into one trace. A valid `traceparent` always wins trace identity; expl
 Langfuse session and trace-name headers or baggage always win their respective
 attributes. Agent headers never infer a user ID.
 
+Claude Code sends `x-claude-code-prompt-id` to a custom base URL only when
+`CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is set. Without it and without a `traceparent`,
+each Claude Code request starts its own trace.
+
+A subagent's generations join the turn's trace with a `parentSpanId` that matches no span.
+They show up at the top level of the trace, but only the main agent's requests set the
+trace's input and output. `langfuse.internal.is_app_root` keeps them visible in root filters.
+
 Original identifiers remain searchable in generation metadata under `agent.*`.
 This includes `agent.name`, `agent.project_id`, `agent.session_id`,
 `agent.thread_id`, `agent.turn_id`, `agent.id`, `agent.parent_id`, and
-`agent.parent_session_id` when the source agent provides them. Codex's
-routing-oriented `session_id` is retained as metadata, while its
-conversation-oriented `thread_id` supplies the Langfuse session.
+`agent.parent_session_id` when the source agent provides them. A Codex
+subagent has its own `thread_id` and `turn_id` but shares the main agent's `session_id`
+and `root_turn_id`, so its generations join the main turn's trace and session.
+
+Codex also sends the snapshot in `params._meta["x-codex-turn-metadata"]` of MCP requests,
+so its tool calls join the trace of the turn that made them. That copy has no
+`root_turn_id`: a subagent's tool calls join the session but keep a separate trace.
+MCP calls get the same `parentSpanId` and `is_app_root` as subagent generations.
 
 Codex sends its turn snapshot canonically in the request body as
 `client_metadata["x-codex-turn-metadata"]`; the `x-codex-turn-metadata` header and the
@@ -730,8 +796,13 @@ stored under `langfuse.gateway.client.request.*` only in full mode.
 In both modes, `usage_details` preserves the provider's entire usage object,
 including nested and unknown fields. The gateway does not rename counters,
 subtract cached tokens, or synthesize totals. Missing usage stays null.
+Embeddings are the exception: only `prompt_tokens` is kept, as `input`, because Langfuse would otherwise add `total_tokens` to it and double the total.
 `api_format` identifies the payload format (`openai.responses`,
-`openai.chat-completions` or `anthropic.messages`); it is also the generation's name.
+`openai.chat-completions`, `openai.decisions`, `openai.embeddings` or `anthropic.messages`); it is also the generation's name.
+
+For OpenAI Decisions, which answers with a single JSON body, the input is the request's `input` and `questions` and the output is the response's `answers` array.
+
+OpenAI Embeddings are recorded as `embedding` observations. The input is the request's `input`; `dimensions` and `encoding_format` are model parameters and `user` is metadata. The vectors are not recorded: the output is `{"dimensions": …, "count": …}`, measured while the response streams, so `usage` after vectors larger than the capture limit is still read.
 
 For Anthropic Messages, `message_start` supplies the response ID, actual model and the
 usage baseline; `message_delta` supplies `stop_reason` and cumulative usage counters that
@@ -829,6 +900,8 @@ are skipped and completeness is false. Malformed, truncated or compressed bodies
 do not interrupt the relay. Capture buffers are independent of forwarding, so
 these limits never cap the actual provider response. Media is not fetched/uploaded.
 
+A refused request (guardrail block, fail-closed guardrail, or spend limit) where an active `REDACT` or `ENFORCE` request guardrail applies is recorded without its input and sets `input_omitted` to `guardrail`.
+
 Provider credentials, the gateway credential and ingestion tokens are not part of
 the capture record; raw headers are not logged. Full captured content and resolved
 key metadata remain in Langfuse ingestion and are excluded from operational logs.
@@ -862,7 +935,8 @@ To build locally, from the repository root:
 ```sh
 docker build --target runtime \
   --build-arg BUILD_ID="$(git rev-parse HEAD)" \
-  -t langfuse-ai-gateway:dev ./ai-gateway
+  -f ai-gateway/Dockerfile \
+  -t langfuse-ai-gateway:dev .
 docker run --rm --name langfuse-ai-gateway-dev \
   -e LANGFUSE_LOG_FORMAT=json -p 127.0.0.1:8080:8080 langfuse-ai-gateway:dev
 # In another terminal:
@@ -911,10 +985,9 @@ async fn example(web_base_url: &str, service_key: &str, gateway_key: &str)
 
 After extracting the model, inference sends
 `POST <base path>/api/internal/ai-gateway/v1/resolve` with
-`Authorization: Bearer <gateway key>`, the Web v1 HMAC header, and exactly
-`{"apiFormat":"<format>","model":"<model>"}`, where the format is the one the public route serves
-(`openai.chat-completions` for `/openai/v1/chat/completions`, `openai.responses` for
-the other `/openai/v1` routes). The client neither receives nor
+`Authorization: Bearer <gateway key>`, the Web v2 HMAC header (binding timestamp, method, app-relative path/query, credential hash, and body hash), and exactly
+`{"apiFormat":"<format>","model":"<model>","requestBytes":<bytes>}`, where the format is the one the public route serves
+(`openai.chat-completions` for `/openai/v1/chat/completions`, `openai.decisions` for `/openai/v1/decisions`, `openai.embeddings` for `/openai/v1/embeddings`, `openai.responses` for the other `/openai/v1` routes). The client neither receives nor
 parses an inference request body. Reuse the resolver across requests: its connection
 pool is shared, while credentials and execution contexts stay request-local.
 
@@ -930,15 +1003,16 @@ The grant's JWT payload must name the attribution's `organization_id` and
 `project_id`: Web writes uploads into the token's project, and telemetry batches may
 send any record of a project with any of that project's grants. The gateway reads
 these claims without verifying the signature, which Web checks on ingestion.
-Its connection must also be one of the known official pairings: the `provider`
-serves the requested `api_format`, `base_url` is that provider's official origin,
-and `auth` uses that provider's credential scheme. Any other combination is an
-invalid response, even if Web selected it.
+Its connection must also be a known pairing: the `provider` serves the requested `api_format` and `auth` uses that provider's credential scheme. Any other combination is an invalid response, even if Web selected it.
 
-| Provider    | API format                                    | Official origin                | Credential                                                          |
-| ----------- | --------------------------------------------- | ------------------------------ | ------------------------------------------------------------------- |
-| `openai`    | `openai.responses`, `openai.chat-completions` | `https://api.openai.com/v1`    | `{"type":"Bearer","token":…}` → `Authorization: Bearer`             |
-| `anthropic` | `anthropic.messages`                          | `https://api.anthropic.com/v1` | `{"type":"x-api-key","header":"x-api-key","value":…}` → `x-api-key` |
+`base_url` defaults to the official origin below. OpenAI and Anthropic connections may set a custom `http` or `https` base URL without credentials, a query or a fragment, such as an OpenAI-compatible proxy. Requests to a custom base URL pass the same SSRF policy as Web's LLM connections: loopback, private, link-local and cloud metadata addresses are blocked, and each hostname is checked against every address it resolves to when the connection is opened, so a DNS change cannot redirect the request after the check. The `LANGFUSE_LLM_CONNECTION_*` variables above exempt or restrict those hosts. As in Web, setting `NEXT_PUBLIC_LANGFUSE_CLOUD_REGION` marks a Langfuse Cloud deployment: the gateway then ignores those exemptions and accepts only `https` custom base URLs. Requests to the official OpenAI and Anthropic origins and to Bedrock regional hosts skip the address checks, because those hosts may resolve to private VPC endpoint addresses, but a set `LANGFUSE_LLM_CONNECTION_ALLOWED_HOSTS` still applies to them.
+
+The optional `extra_headers` object maps header names to string values sent with every provider request; they replace caller headers of the same name. Names that carry the credential or control the HTTP exchange (`authorization`, `x-api-key`, `host`, `content-length`, `transfer-encoding`, `connection`, `accept-encoding`, `proxy-*` and other hop-by-hop headers) make the response invalid.
+
+| Provider    | API format                                                                             | Official origin                | Credential                                                          |
+| ----------- | -------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------- |
+| `openai`    | `openai.responses`, `openai.chat-completions`, `openai.decisions`, `openai.embeddings` | `https://api.openai.com/v1`    | `{"type":"Bearer","token":…}` → `Authorization: Bearer`             |
+| `anthropic` | `anthropic.messages`                                                                   | `https://api.anthropic.com/v1` | `{"type":"x-api-key","header":"x-api-key","value":…}` → `x-api-key` |
 
 The connection's `name` and the attribution's `user_id`, `key_name` and `user_name` are optional in the contract, so the gateway also resolves against a Web deployment that predates them. `user_id` is the user the key is bound to and is the key's owner; it must not be blank when present. Blank `name`, `key_name` and `user_name` count as absent. They are snapshots taken at resolve time, recorded on generations as described in [Langfuse uploads](#langfuse-uploads).
 
@@ -965,7 +1039,7 @@ not Cargo's potentially large `target` directory. Development similarly caches
 only the final debug binary so unchanged gateway builds can be reused across
 worktrees.
 The JavaScript CI jobs and commit-hook lint exclude it; the dedicated Rust CI job
-runs its checks without Node. Root Prettier formatting remains JavaScript/CSS-only;
+runs its checks without Node. Root Oxfmt formatting remains JavaScript/CSS-only;
 use the gateway `format` script for Rust. Docker builds also use Cargo directly.
 
 Equivalent Cargo checks, without pnpm:
@@ -990,7 +1064,7 @@ cargo test --locked
 - `transport/mod.rs`: per-format header policies, bounded byte relay and response lifetime.
 - `resolution/mod.rs`: trusted base URL configuration and bounded Web HTTP client.
 - `resolution/contracts.rs`: strict Web response validation and immutable execution context.
-- `resolution/signing.rs`: Web v1 HMAC; a literal shared fixture pins byte compatibility.
+- `resolution/signing.rs`: Web v2 HMAC; a literal shared fixture pins byte compatibility.
 - `tests/support`: local ephemeral-port HTTP servers with injected Axum routers.
   `fake_dependency_records_requests_and_returns_scripted_response` demonstrates
   configurable status/body/headers and request recording. Specialized provider

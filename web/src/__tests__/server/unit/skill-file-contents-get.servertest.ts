@@ -2,18 +2,21 @@ import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getFileContents, shadowAuth } = vi.hoisted(() => ({
+const { getFileContents, enforceAuth } = vi.hoisted(() => ({
   getFileContents: vi.fn(),
-  shadowAuth: vi.fn(),
+  enforceAuth: vi.fn(),
 }));
 
-vi.mock("@/src/features/skills/server", () => ({
+vi.mock("@/src/features/skills/server/skill-service", () => ({
   SkillService: class {
     getFileContents = getFileContents;
   },
 }));
 
-vi.mock("@/src/features/public-api/server/shadowAuth", () => ({ shadowAuth }));
+vi.mock("@/src/features/public-api/server/enforceAuth", async () => ({
+  ...(await vi.importActual("@/src/features/public-api/server/enforceAuth")),
+  enforceAuth,
+}));
 
 vi.mock("@/src/features/public-api/server/RateLimitService", () => ({
   RateLimitService: {
@@ -23,17 +26,9 @@ vi.mock("@/src/features/public-api/server/RateLimitService", () => ({
   },
 }));
 
-vi.mock("@/src/features/ai-gateway/server", () => ({
+vi.mock("@/src/features/ai-gateway/server/auth/ingestionTokenVerifier", () => ({
   verifyGatewayIngestionAuthorization: vi.fn(),
 }));
-
-vi.mock("@/src/features/public-api/server", async () => {
-  const { createAuthedProjectAPIRoute } =
-    await import("@/src/features/public-api/server/createAuthedProjectAPIRoute");
-  const { withMiddlewares } =
-    await import("@/src/features/public-api/server/withMiddlewares");
-  return { createAuthedProjectAPIRoute, withMiddlewares };
-});
 
 import handler from "@/src/pages/api/public/skills/files/content";
 import unstableHandler from "@/src/pages/api/public/unstable/skills/files/content";
@@ -65,12 +60,11 @@ describe("GET /api/public/skills/files/content", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    shadowAuth.mockResolvedValue({
+    enforceAuth.mockResolvedValue({
       success: true,
       scope: {
         projectId: "project-1",
         orgId: "org-1",
-        accessLevel: "project",
       },
     });
     getFileContents.mockResolvedValue({ data: [] });
@@ -89,7 +83,7 @@ describe("GET /api/public/skills/files/content", () => {
       projectId: "project-1",
       sha256Hashes: hashes,
     });
-    expect(shadowAuth).toHaveBeenCalledWith(
+    expect(enforceAuth).toHaveBeenCalledWith(
       expect.objectContaining({ action: "skills:read" }),
     );
   });

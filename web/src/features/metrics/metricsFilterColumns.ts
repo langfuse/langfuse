@@ -4,6 +4,8 @@ import {
 } from "@langfuse/shared";
 import { type ViewVersion, type views } from "@langfuse/shared/query";
 
+import { viewLowersNumericMetadata } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
+
 import { type z } from "zod";
 
 /** GetMetricsFilterColumnsParams is the option dictionary the metric filter column specs are built from. */
@@ -38,6 +40,14 @@ type MetricsFilterColumnSpec = {
   customSelect?: boolean;
 };
 
+/** billableUnitTypeOptions are the unit types the billing ledger records. */
+const billableUnitTypeOptions: SingleValueOption[] = [
+  { value: "trace" },
+  { value: "observation" },
+  { value: "score" },
+  { value: "topic_facet_summary" },
+];
+
 const getMetricsFilterColumnSpecs = ({
   selectedView,
   viewVersion,
@@ -70,8 +80,10 @@ const getMetricsFilterColumnSpecs = ({
     id: string,
     options: SingleValueOption[],
     aliases?: string[],
-  ): MetricsFilterColumnSpec =>
-    viewVersion === "v2"
+    nullable?: boolean,
+  ): MetricsFilterColumnSpec => {
+    const presence = nullable ? { nullable: true as const } : {};
+    return viewVersion === "v2"
       ? {
           column: {
             name,
@@ -79,19 +91,28 @@ const getMetricsFilterColumnSpecs = ({
             type: "stringOptions",
             options,
             internal: "internalValue",
+            ...presence,
             ...(aliases ? { aliases } : {}),
           },
           customSelect: true,
         }
       : {
-          column: { name, id, type: "string", internal: "internalValue" },
+          column: {
+            name,
+            id,
+            type: "string",
+            internal: "internalValue",
+            ...presence,
+          },
         };
+  };
   // v4 events hold one column per pair (e.version / e.release), so the v2
   // observations view offers a single Version / Release and the "Trace"
   // spellings of saved widgets alias onto it.
   const aliasesTraceSpelling =
     viewVersion === "v2" && selectedView === "observations";
   const metadataSuggest = viewVersion === "v2";
+  const numericMetadata = viewLowersNumericMetadata(selectedView, viewVersion);
   const filterColumns: MetricsFilterColumnSpec[] = [
     {
       column: {
@@ -110,6 +131,7 @@ const getMetricsFilterColumnSpecs = ({
         type: "stringOptions",
         options: nameOptions,
         internal: "internalValue",
+        nullable: true,
       },
       customSelect: true,
     },
@@ -128,8 +150,8 @@ const getMetricsFilterColumnSpecs = ({
       },
       customSelect: true,
     },
-    suggestString("User", "user", userOptions),
-    suggestString("Session", "session", sessionOptions),
+    suggestString("User", "user", userOptions, undefined, true),
+    suggestString("Session", "session", sessionOptions, undefined, true),
     {
       column: {
         name: "Metadata",
@@ -137,6 +159,7 @@ const getMetricsFilterColumnSpecs = ({
         type: "stringObject",
         internal: "internalValue",
         ...(metadataSuggest ? { keyOptions: metadataKeyOptions } : {}),
+        ...(numericMetadata ? { numericValues: true } : {}),
       },
       customSelect: metadataSuggest,
     },
@@ -145,6 +168,7 @@ const getMetricsFilterColumnSpecs = ({
       "version",
       versionOptions,
       aliasesTraceSpelling ? ["traceVersion", "Trace Version"] : undefined,
+      true,
     ),
   ];
 
@@ -156,6 +180,7 @@ const getMetricsFilterColumnSpecs = ({
         "release",
         releaseOptions,
         aliasesTraceSpelling ? ["traceRelease", "Trace Release"] : undefined,
+        true,
       ),
     );
   }
@@ -172,6 +197,7 @@ const getMetricsFilterColumnSpecs = ({
           type: "stringOptions",
           options: observationNameOptions,
           internal: "internalValue",
+          nullable: true,
         },
         customSelect: true,
       },
@@ -182,6 +208,8 @@ const getMetricsFilterColumnSpecs = ({
           type: "string",
           internal: "internalValue",
           options: evaluatorOptions,
+          // v1 observations have no evaluator dimension. v2 lowers '' to null.
+          ...(viewVersion === "v2" ? { nullable: true as const } : {}),
         },
         customSelect: true,
       },
@@ -210,6 +238,7 @@ const getMetricsFilterColumnSpecs = ({
           type: "stringOptions",
           options: observationNameOptions,
           internal: "internalValue",
+          nullable: true,
         },
         customSelect: true,
       },
@@ -220,6 +249,7 @@ const getMetricsFilterColumnSpecs = ({
           type: "string",
           internal: "internalValue",
           options: evaluatorOptions,
+          nullable: true,
         },
         customSelect: true,
       },
@@ -266,6 +296,7 @@ const getMetricsFilterColumnSpecs = ({
                 type: "stringOptions",
                 options: experimentNameOptions,
                 internal: "internalValue",
+                nullable: true,
               },
               customSelect: true,
             } satisfies MetricsFilterColumnSpec,
@@ -276,6 +307,7 @@ const getMetricsFilterColumnSpecs = ({
                 type: "stringOptions",
                 options: experimentDatasetOptions,
                 internal: "internalValue",
+                nullable: true,
               },
               customSelect: true,
             } satisfies MetricsFilterColumnSpec,
@@ -286,6 +318,7 @@ const getMetricsFilterColumnSpecs = ({
                 type: "stringOptions",
                 options: experimentIdOptions,
                 internal: "internalValue",
+                nullable: true,
               },
               customSelect: true,
             } satisfies MetricsFilterColumnSpec,
@@ -306,6 +339,7 @@ const getMetricsFilterColumnSpecs = ({
           type: "arrayOptions",
           options: toolNamesOptions,
           internal: "internalValue",
+          nullable: true,
         },
         customSelect: true,
       },
@@ -316,14 +350,15 @@ const getMetricsFilterColumnSpecs = ({
           type: "arrayOptions",
           options: calledToolNamesOptions,
           internal: "internalValue",
+          nullable: true,
         },
         customSelect: true,
       },
       // v1 joins traces for these; v4 has no separate trace-level pair.
       ...(viewVersion === "v1"
         ? [
-            suggestString("Trace Release", "traceRelease", []),
-            suggestString("Trace Version", "traceVersion", []),
+            suggestString("Trace Release", "traceRelease", [], undefined, true),
+            suggestString("Trace Version", "traceVersion", [], undefined, true),
           ]
         : []),
       {
@@ -333,6 +368,7 @@ const getMetricsFilterColumnSpecs = ({
           type: "stringOptions",
           options: modelOptions,
           internal: "internalValue",
+          nullable: true,
         },
         customSelect: true,
       },
@@ -365,6 +401,7 @@ const getMetricsFilterColumnSpecs = ({
         id: "stringValue",
         type: "string",
         internal: "internalValue",
+        nullable: true,
       },
     });
   }
@@ -389,6 +426,22 @@ const getMetricsFilterColumnSpecs = ({
         internal: "internalValue",
       },
     });
+  }
+
+  // The billing ledger only has the environment and the unit type.
+  if (selectedView === "billable-units") {
+    return [
+      ...filterColumns.filter(({ column }) => column.id === "environment"),
+      {
+        column: {
+          name: "Unit type",
+          id: "unitType",
+          type: "stringOptions",
+          options: billableUnitTypeOptions,
+          internal: "internalValue",
+        },
+      },
+    ];
   }
 
   return filterColumns;

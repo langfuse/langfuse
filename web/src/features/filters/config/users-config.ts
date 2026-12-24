@@ -1,6 +1,7 @@
 import { observationEventsFilterConfig } from "@/src/features/events/config/filter-config";
 import { traceFilterConfig } from "@/src/features/filters/config/traces-config";
 import {
+  dropNumericMetadataFilters,
   omitFilterFacets,
   type FilterConfig,
 } from "@/src/features/filters/lib/filter-config";
@@ -85,6 +86,12 @@ export const usersEventsFilterConfig: FilterConfig = {
   ),
   tableName: "users-events",
   defaultExpanded: ["environment", "name"],
+  // The users query rejects numeric metadata comparisons that the events
+  // table writes into the same URL param.
+  migrateFilterState: (filters) =>
+    dropNumericMetadataFilters(
+      observationEventsFilterConfig.migrateFilterState?.(filters) ?? filters,
+    ),
 };
 
 export function getUsersFilterConfig(fromEvents: boolean): FilterConfig {

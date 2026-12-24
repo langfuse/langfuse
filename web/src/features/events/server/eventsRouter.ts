@@ -1,11 +1,23 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
+import {
+  auditedQuery,
+  observationRefs,
+  scoreRefs,
+  refsIf,
+  ref,
+} from "@/src/features/audit-logs/server/auditedQuery";
 import { type z, z as zodSchema } from "zod";
+import { canViewAgents } from "@/src/features/agents/agentsAccess";
 import { TRPCError } from "@trpc/server";
 import { env } from "@/src/env.mjs";
 import {
   getContextualFeatureFlags,
   hasInternalAccess,
-} from "@/src/features/feature-flags/server";
+} from "@/src/features/feature-flags/utils";
+import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { throwIfSessionEvalsUnavailable } from "@/src/features/evals/server/sessionEvalsAccess";
+import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
@@ -13,6 +25,8 @@ import {
   protectedGetSessionProcedure,
 } from "@/src/server/api/trpc";
 import {
+  InvalidRequestError,
+  agentScopeSchema,
   isoDateTime,
   type OrderByState,
   type SkillsAvailable,
@@ -20,6 +34,7 @@ import {
   normalizeOrderByForTable,
   paginationZod,
   singleFilterList,
+  sessionTraceFilterSchema,
   timeFilter,
 } from "@langfuse/shared";
 import {
@@ -38,31 +53,47 @@ import {
   EVENT_FILTER_OPTIONS_COLUMNS,
 } from "./eventsService";
 import { loadTraceTranscript } from "./loadTraceTranscript";
+import { isTopicFilter } from "@langfuse/shared/topics";
+import {
+  loadTopicTranscript,
+  TopicTraceTooLarge,
+  prepareAssembledTopicTranscript,
+  renderStoredTopicText,
+} from "@langfuse/shared/topics/server";
 import {
   instrumentAsync,
+  getCurrentSpan,
   getScoresAndCorrectionsForTraces,
   getAgentGraphDataFromEventsTable,
   getObservationsForTraceFromEventsTable,
   MAX_OBSERVATIONS_PER_TRACE,
   applyCommentFilters,
+  isCommentFilterColumn,
   getLatestSdkVersionInfoFromEvents,
+  loadSessionTranscript,
 } from "@langfuse/shared/src/server";
 
-import {
-  AgentGraphDataSchema,
-  type AgentGraphDataResponse,
-} from "@/src/features/trace-graph-view/server";
+import { type AgentGraphDataResponse } from "@/src/features/trace-graph-view/types";
+import { mapAgentGraphRecord } from "@/src/features/trace-graph-view/fns/mapAgentGraphRecord";
+
 import type * as opentelemetry from "@opentelemetry/api";
+import { isProjectMember } from "@/src/server/utils/checkProjectMembership";
 
 const GetAllEventsInput = EventsTableOptions.safeExtend({
   ...paginationZod,
 });
 
+const directScope = agentScopeSchema
+  .refine((scope) => !scope.selection)
+  .optional();
+
 const GetSessionEventsInput = GetAllEventsInput.safeExtend({
+  agentScope: directScope,
   sessionId: zodSchema.string().min(1),
 });
 
 const GetEventsCursorInput = EventsCursorTableOptions.safeExtend({
+  agentScope: directScope,
   limit: paginationZod.limit,
   cursor: zodSchema
     .object({
@@ -86,6 +117,7 @@ export type GetAllEventsInput = z.infer<typeof GetAllEventsInput>;
 
 const GetEventFilterOptionsInput = zodSchema.object({
   projectId: zodSchema.string(),
+  agentScope: directScope,
   filter: singleFilterList.optional(),
   startTimeFilter: zodSchema.array(timeFilter).optional(),
   isRootObservation: zodSchema.boolean().optional(),
@@ -140,9 +172,24 @@ const SessionBatchIOInput = BatchIOInput.omit({ traceId: true }).extend({
 type BatchIOInput = z.infer<typeof BatchIOInput>;
 
 export const eventsRouter = createTRPCRouter({
-  all: protectedProjectProcedure
-    .input(GetAllEventsInput)
-    .query(async ({ input, ctx }) => {
+  all: auditedQuery(
+    protectedProjectProcedure.input(GetAllEventsInput),
+    { resourceType: "observation", action: "list" },
+    async ({ input, ctx, audit }) => {
+      if (
+        input.agentScope?.selection &&
+        !canViewAgents(ctx.session, input.projectId)
+      )
+        throw new TRPCError({ code: "FORBIDDEN" });
+      const normalizedOrderBy = normalizeOrderByForTable({
+        orderBy: input.orderBy,
+        expectedTimeColumn: "startTime",
+      });
+      const span = getCurrentSpan();
+      if (span) {
+        addAttributesToSpan({ span, input, orderBy: normalizedOrderBy });
+      }
+
       const { filterState, hasNoMatches } = await applyCommentFilters({
         filterState: input.filter ?? [],
         prisma: ctx.prisma,
@@ -159,34 +206,38 @@ export const eventsRouter = createTRPCRouter({
           name: "get-event-list-trpc",
         },
         async (span) => {
-          const normalizedOrderBy = normalizeOrderByForTable({
-            orderBy: input.orderBy,
-            expectedTimeColumn: "startTime",
-          });
           addAttributesToSpan({ span, input, orderBy: normalizedOrderBy });
 
-          return getEventList({
+          const events = await getEventList({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
             orderBy: normalizedOrderBy,
             page: input.page,
             limit: input.limit,
+            toolData: "counts",
           });
+          audit.refs(observationRefs(events.observations));
+          audit.count(events.observations.length);
+          return events;
         },
       );
-    }),
-  sessionAll: protectedGetSessionProcedure
-    .input(GetSessionEventsInput)
-    .query(async ({ input, ctx }) => {
-      const filter = ctx.session.projectRole
+    },
+  ),
+  sessionAll: auditedQuery(
+    protectedGetSessionProcedure.input(GetSessionEventsInput),
+    { resourceType: "observation", action: "list" },
+    async ({ input, ctx, audit }) => {
+      const filter = isProjectMember(ctx.session?.user, input.projectId)
         ? (input.filter ?? [])
         : (input.filter ?? []).filter(
-            ({ column }) =>
-              column !== "commentContent" && column !== "commentCount",
+            ({ column }) => !isCommentFilterColumn(column),
           );
 
+      if (filter.some(isTopicFilter))
+        throw new InvalidRequestError("Topic filters are not available here.");
       const { filterState, hasNoMatches } = await applyCommentFilters({
         filterState: filter,
         prisma: ctx.prisma,
@@ -203,8 +254,9 @@ export const eventsRouter = createTRPCRouter({
         expectedTimeColumn: "startTime",
       });
 
-      return getEventList({
+      const events = await getEventList({
         projectId: input.projectId,
+        agentScope: input.agentScope,
         filter: [
           ...filterState,
           {
@@ -220,10 +272,18 @@ export const eventsRouter = createTRPCRouter({
         page: input.page,
         limit: input.limit,
       });
-    }),
-  listCursor: protectedProjectProcedure
-    .input(GetEventsCursorInput)
-    .query(async ({ input, ctx }) => {
+      audit.refs([
+        ref("session", input.sessionId),
+        ...observationRefs(events.observations),
+      ]);
+      audit.count(events.observations.length);
+      return events;
+    },
+  ),
+  listCursor: auditedQuery(
+    protectedProjectProcedure.input(GetEventsCursorInput),
+    { resourceType: "observation", action: "list" },
+    async ({ input, ctx, audit }) => {
       const { filterState, hasNoMatches } = await applyCommentFilters({
         filterState: input.filter ?? [],
         prisma: ctx.prisma,
@@ -248,20 +308,30 @@ export const eventsRouter = createTRPCRouter({
             orderBy: { column: "startTime", order: "DESC" },
           });
 
-          return getEventListCursor({
+          const events = await getEventListCursor({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
             limit: input.limit,
             cursor: input.cursor,
           });
+          audit.refs(observationRefs(events.observations));
+          audit.count(events.observations.length);
+          return events;
         },
       );
-    }),
+    },
+  ),
   countAll: protectedProjectProcedure
     .input(EventsTableOptions)
     .query(async ({ input, ctx }) => {
+      if (
+        input.agentScope?.selection &&
+        !canViewAgents(ctx.session, input.projectId)
+      )
+        throw new TRPCError({ code: "FORBIDDEN" });
       const { filterState, hasNoMatches } = await applyCommentFilters({
         filterState: input.filter ?? [],
         prisma: ctx.prisma,
@@ -285,6 +355,7 @@ export const eventsRouter = createTRPCRouter({
           addAttributesToSpan({ span, input, orderBy: normalizedOrderBy });
           return getEventCount({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
@@ -305,6 +376,7 @@ export const eventsRouter = createTRPCRouter({
           addAttributesToSpan({ span, input, orderBy: undefined });
           return getEventFilterOptions({
             projectId: input.projectId,
+            agentScope: input.agentScope,
             filter: input.filter,
             startTimeFilter: input.startTimeFilter,
             isRootObservation:
@@ -333,9 +405,10 @@ export const eventsRouter = createTRPCRouter({
         },
       );
     }),
-  batchIO: protectedGetEventsTraceProcedure
-    .input(BatchIOInput)
-    .query(async ({ input }) => {
+  batchIO: auditedQuery(
+    protectedGetEventsTraceProcedure.input(BatchIOInput),
+    { resourceType: "observation", action: "read" },
+    async ({ input, audit }) => {
       return instrumentAsync(
         { name: "get-event-batch-io-trpc" },
         async (span) => {
@@ -359,13 +432,17 @@ export const eventsRouter = createTRPCRouter({
             includeSkillFields: input.includeSkills,
           });
 
+          audit.refs(observationRefs(batchIO));
+          audit.count(batchIO.length);
           return batchIO.map(toDomainWithStringifiedMetadata);
         },
       );
-    }),
-  sessionBatchIO: protectedGetSessionProcedure
-    .input(SessionBatchIOInput)
-    .query(async ({ input }) => {
+    },
+  ),
+  sessionBatchIO: auditedQuery(
+    protectedGetSessionProcedure.input(SessionBatchIOInput),
+    { resourceType: "observation", action: "read" },
+    async ({ input, audit }) => {
       return instrumentAsync(
         { name: "get-event-session-batch-io-trpc" },
         async (span) => {
@@ -385,13 +462,20 @@ export const eventsRouter = createTRPCRouter({
             includeSkillFields: input.includeSkills,
           });
 
+          audit.refs([
+            ref("session", input.sessionId),
+            ...observationRefs(batchIO),
+          ]);
+          audit.count(batchIO.length);
           return batchIO.map(toDomainWithStringifiedMetadata);
         },
       );
-    }),
-  experimentBatchIO: protectedProjectProcedure
-    .input(BatchIOInput)
-    .query(async ({ input, ctx }) => {
+    },
+  ),
+  experimentBatchIO: auditedQuery(
+    protectedProjectProcedure.input(BatchIOInput),
+    { resourceType: "observation", action: "read" },
+    async ({ input, ctx, audit }) => {
       return instrumentAsync(
         { name: "get-experiment-batch-io-trpc" },
         async (span) => {
@@ -410,55 +494,78 @@ export const eventsRouter = createTRPCRouter({
             includeSkillFields: input.includeSkills,
           });
 
+          audit.refs(observationRefs(batchIO));
+          audit.count(batchIO.length);
           return batchIO.map(toDomainWithStringifiedMetadata);
         },
       );
-    }),
+    },
+  ),
   /**
    * Fetch scores and corrections for a trace.
    * Used by the v4 trace detail view where trace data comes from events table.
    */
-  scoresForTrace: protectedGetEventsTraceProcedure
-    .input(
+  scoresForTrace: auditedQuery(
+    protectedGetEventsTraceProcedure.input(
       zodSchema.object({
         projectId: zodSchema.string(),
         traceId: zodSchema.string(),
         timestamp: zodSchema.date().optional(),
       }),
-    )
-    .query(async ({ input, ctx }) => {
+    ),
+    { resourceType: "score", action: "list" },
+    async ({ input, ctx, audit }) => {
       return instrumentAsync(
         { name: "get-events-scores-for-trace-trpc" },
         async (span) => {
           span.setAttribute("project_id", input.projectId);
           span.setAttribute("trace_id", input.traceId);
 
-          return getScoresAndCorrectionsForTraces({
+          const scores = await getScoresAndCorrectionsForTraces({
             projectId: input.projectId,
             traceIds: [input.traceId],
             // we need traceTS here because we filter for that in DB
             // fallback to input in case trace unavailable - shouldn't happen
             timestamp: ctx.trace?.timestamp ?? input.timestamp,
           });
+          audit.refs([ref("trace", input.traceId), ...scoreRefs(scores)]);
+          audit.count(scores.length);
+          return scores;
         },
       );
-    }),
+    },
+  ),
   /**
    * Assemble the message transcript of a trace from its generations and tools,
-   * see `loadTraceTranscript`. Available to internal users and Session Timeline
-   * preview users, only where the events tables are written.
+   * see `loadTraceTranscript`. Available to internal users, Session Timeline
+   * preview users and users with trace transcript evals, only where the events
+   * tables are written.
    */
-  transcriptByTraceId: protectedGetEventsTraceProcedure
-    .input(
-      zodSchema.object({
-        projectId: zodSchema.string(),
-        traceId: zodSchema.string(),
-        timestamp: zodSchema.date().optional(),
-        fallbackToRootIO: zodSchema.boolean().default(false),
-        transcriptSource: zodSchema.enum(["generations", "root"]).optional(),
-      }),
-    )
-    .query(async ({ input, ctx }) => {
+  transcriptByTraceId: auditedQuery(
+    protectedGetEventsTraceProcedure.input(
+      zodSchema
+        .object({
+          projectId: zodSchema.string(),
+          traceId: zodSchema.string(),
+          timestamp: zodSchema.date().optional(),
+          fallbackToRootIO: zodSchema.boolean().default(false),
+        })
+        .and(
+          zodSchema.discriminatedUnion("context", [
+            zodSchema.object({
+              context: zodSchema.literal("session"),
+              filter: sessionTraceFilterSchema.optional(),
+            }),
+            zodSchema.object({
+              context: zodSchema.literal("other"),
+              filter: zodSchema.never().optional(),
+              checkSizeLimit: zodSchema.boolean().optional(),
+            }),
+          ]),
+        ),
+    ),
+    { resourceType: "trace", action: "read", idKey: "traceId" },
+    async ({ input, ctx, audit }) => {
       const isSessionTimelineEnabled =
         getContextualFeatureFlags(ctx.session?.user, {
           projectId: input.projectId,
@@ -466,15 +573,28 @@ export const eventsRouter = createTRPCRouter({
       if (
         !isSessionTimelineEnabled &&
         !hasInternalAccess({
-          isAdmin: ctx.session?.user?.admin === true,
+          email: ctx.session?.user?.email,
           isExperimentalFeaturesEnabled:
             env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
-        })
+        }) &&
+        !(
+          ctx.session?.user &&
+          ctx.session.environment &&
+          canViewTraceTranscriptsEvals(
+            {
+              ...ctx.session,
+              user: ctx.session.user,
+              environment: ctx.session.environment,
+              expires: ctx.session.expires ?? "",
+            },
+            input.projectId,
+          )
+        )
       ) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message:
-            "Transcripts require internal access or the Session Timeline preview.",
+            "Transcripts require internal access, the Session Timeline preview, or trace evaluations.",
         });
       }
       if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
@@ -499,30 +619,148 @@ export const eventsRouter = createTRPCRouter({
           span.setAttribute("project_id", input.projectId);
           span.setAttribute("trace_id", input.traceId);
 
-          return loadTraceTranscript({
-            projectId: input.projectId,
-            traceId: input.traceId,
-            timestamp,
-            fallbackToRootIO: input.fallbackToRootIO,
-            transcriptSource: input.transcriptSource,
-          });
+          // Execution issues feed Topics tests only; the client gets the transcript.
+          const { executionIssues: _executionIssues, ...loaded } =
+            await loadTraceTranscript({
+              ...input,
+              timestamp,
+              checkSizeLimit:
+                input.context === "other" && input.checkSizeLimit
+                  ? { trace: ctx.trace }
+                  : undefined,
+            });
+          audit.refs(
+            (loaded.transcript?.threads ?? []).flatMap((thread) =>
+              thread.currentTurn.messages.flatMap((message) =>
+                refsIf("observation", message.observationId),
+              ),
+            ),
+          );
+          return loaded.tooLarge ? { ...loaded, transcript: null } : loaded;
         },
       );
-    }),
+    },
+  ),
   /**
-   * Fetch all observations for a trace from the events table.
-   * Returns up to MAX_OBSERVATIONS_PER_TRACE observations.
-   * Sets cutoffObservationsAfterMaxCount=true if trace exceeds the cap.
+   * One transcript over every observation of a session, as a session
+   * evaluation reads it, or the reason the session cannot be evaluated.
    */
-  byTraceId: protectedGetEventsTraceProcedure
-    .input(
+  transcriptBySessionId: auditedQuery(
+    protectedProjectProcedure.input(
+      zodSchema.object({
+        projectId: zodSchema.string(),
+        sessionId: zodSchema.string().min(1),
+        timestamp: zodSchema.date(),
+      }),
+    ),
+    { resourceType: "session", action: "read", idKey: "sessionId" },
+    async ({ input, ctx, audit }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: ctx.session.projectId,
+        scope: "sessions:read",
+      });
+      throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+      return instrumentAsync(
+        { name: "get-transcript-by-session-id-trpc" },
+        async (span) => {
+          span.setAttribute("project_id", input.projectId);
+          span.setAttribute("session_id", input.sessionId);
+          const { transcript, unavailableReason } =
+            await loadSessionTranscript(input);
+          audit.refs(
+            observationRefs(
+              (transcript?.threads ?? []).flatMap((thread) =>
+                thread.currentTurn.messages.map((message) => ({
+                  id: message.observationId,
+                  traceId: message.traceId,
+                })),
+              ),
+            ),
+          );
+          return { transcript, unavailableReason };
+        },
+      );
+    },
+  ),
+  /**
+   * Render a trace as the text the Topics summarizer receives, rebuilt from the
+   * events tables and bounded by the trace timestamp. Requires topics:read and
+   * events-backed writes.
+   */
+  topicsTranscriptByTraceId: auditedQuery(
+    protectedProjectProcedure.input(
       zodSchema.object({
         projectId: zodSchema.string(),
         traceId: zodSchema.string(),
         timestamp: zodSchema.date().optional(),
       }),
-    )
-    .query(async ({ input, ctx }) => {
+    ),
+    { resourceType: "trace", action: "read", idKey: "traceId" },
+    async ({ input, ctx, audit }) => {
+      if (!canViewTopics(ctx.session, input.projectId)) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Topics transcripts require topics:read access.",
+        });
+      }
+      if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Topics transcripts need the events-backed trace view.",
+        });
+      }
+
+      return instrumentAsync(
+        { name: "get-topics-transcript-by-trace-id-trpc" },
+        async (span) => {
+          span.setAttribute("project_id", input.projectId);
+          span.setAttribute("trace_id", input.traceId);
+          audit.refs([ref("trace", input.traceId)]);
+
+          let loaded: Awaited<ReturnType<typeof loadTopicTranscript>>;
+          try {
+            loaded = await loadTopicTranscript({
+              projectId: input.projectId,
+              traceId: input.traceId,
+              timestamp: input.timestamp,
+            });
+          } catch (error) {
+            if (error instanceof TopicTraceTooLarge)
+              return { text: null, hasContent: false, tooLarge: true };
+            throw error;
+          }
+          if (!loaded.transcript)
+            return { text: null, hasContent: false, tooLarge: false };
+          return {
+            text: renderStoredTopicText(
+              loaded.transcript,
+              loaded.executionIssues,
+            ).text,
+            // Topics skips traces without projected content as insufficient input.
+            hasContent: prepareAssembledTopicTranscript(loaded.transcript)
+              .hasContent,
+            tooLarge: false,
+          };
+        },
+      );
+    },
+  ),
+  /**
+   * Fetch all observations for a trace from the events table.
+   * Returns up to MAX_OBSERVATIONS_PER_TRACE observations.
+   * Sets cutoffObservationsAfterMaxCount=true if trace exceeds the cap.
+   */
+  byTraceId: auditedQuery(
+    protectedGetEventsTraceProcedure.input(
+      zodSchema.object({
+        projectId: zodSchema.string(),
+        traceId: zodSchema.string(),
+        timestamp: zodSchema.date().optional(),
+      }),
+    ),
+    { resourceType: "trace", action: "read", idKey: "traceId" },
+    async ({ input, ctx, audit }) => {
       return instrumentAsync(
         { name: "get-events-by-trace-id-trpc" },
         async (span) => {
@@ -537,6 +775,8 @@ export const eventsRouter = createTRPCRouter({
               // fallback to input in case trace unavailable - shouldn't happen
               timestamp: ctx.trace?.timestamp ?? input.timestamp,
             });
+          audit.refs(observationRefs(observations));
+          audit.count(observations.length);
 
           return {
             observations: toDomainArrayWithStringifiedMetadata(observations),
@@ -548,22 +788,24 @@ export const eventsRouter = createTRPCRouter({
           };
         },
       );
-    }),
+    },
+  ),
   /**
    * Fetch agent graph data from events table.
    * Used by v4 events-based trace detail view for graph visualization.
    * Returns same shape as traces.getAgentGraphData for frontend compatibility.
    */
-  getAgentGraphData: protectedGetEventsTraceProcedure
-    .input(
+  getAgentGraphData: auditedQuery(
+    protectedGetEventsTraceProcedure.input(
       zodSchema.object({
         projectId: zodSchema.string(),
         traceId: zodSchema.string(),
         minStartTime: isoDateTime({ offset: true }),
         maxStartTime: isoDateTime({ offset: true }),
       }),
-    )
-    .query(async ({ input }): Promise<Required<AgentGraphDataResponse>[]> => {
+    ),
+    { resourceType: "trace", action: "read", idKey: "traceId" },
+    async ({ input, audit }): Promise<AgentGraphDataResponse[]> => {
       return instrumentAsync(
         { name: "get-events-agent-graph-data-trpc" },
         async (span) => {
@@ -579,52 +821,20 @@ export const eventsRouter = createTRPCRouter({
             maxStartTime: new Date(maxStartTime),
           });
 
-          // Transform to AgentGraphDataResponse format
-          // TODO: Extract this transformation logic into a shared utility
-          // (duplicated from traces.getAgentGraphData in traces.ts)
-          const result = records
-            .map((r) => {
-              const parsed = AgentGraphDataSchema.safeParse(r);
-              if (!parsed.success) {
-                return null;
-              }
+          const result = records.flatMap((record) => {
+            const mapped = mapAgentGraphRecord(record);
+            if (!mapped) return [];
+            const { traceId: _traceId, ...graphData } = mapped;
+            return [graphData];
+          });
 
-              const data = parsed.data;
-              const hasLangGraphData = data.step != null && data.node != null;
-              const hasAgentData = data.type !== "EVENT";
-
-              if (hasLangGraphData) {
-                return {
-                  id: data.id,
-                  node: data.node,
-                  step: data.step,
-                  parentObservationId: data.parent_observation_id || null,
-                  name: data.name,
-                  startTime: data.start_time,
-                  endTime: data.end_time || undefined,
-                  observationType: data.type,
-                };
-              } else if (hasAgentData) {
-                return {
-                  id: data.id,
-                  node: data.name,
-                  step: 0,
-                  parentObservationId: data.parent_observation_id || null,
-                  name: data.name,
-                  startTime: data.start_time,
-                  endTime: data.end_time || undefined,
-                  observationType: data.type,
-                };
-              }
-
-              return null;
-            })
-            .filter((r): r is Required<AgentGraphDataResponse> => Boolean(r));
-
+          audit.refs(result.map((node) => ref("observation", node.id)));
+          audit.count(result.length);
           return result;
         },
       );
-    }),
+    },
+  ),
   /**
    * Get SDK metadata for a project.
    * Returns info about the SDK being used (name, version, language).

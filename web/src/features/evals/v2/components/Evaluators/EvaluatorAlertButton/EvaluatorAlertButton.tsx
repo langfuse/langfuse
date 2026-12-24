@@ -25,8 +25,8 @@ import {
   evaluatorAlertsListUrl,
   evaluatorAlertUrl,
 } from "@/src/features/evals/v2/fns/evaluators/evaluatorAlertUrl";
-import { MonitorSeverityBadge } from "@/src/features/monitors";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { MonitorSeverityBadge } from "@/src/features/monitors/components/MonitorSeverityBadge";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { renderEvaluatorAlertLastFired } from "@/src/features/evals/v2/fns/evaluators/renderEvaluatorAlertLastFired";
 import { renderEvaluatorAlertTriggerCondition } from "@/src/features/evals/v2/fns/evaluators/renderEvaluatorAlertTriggerCondition";
 import type { RouterOutputs } from "@/src/utils/api";
@@ -148,10 +148,12 @@ export function EvaluatorAlertButton(props: EvaluatorAlertButtonProps) {
                           {renderEvaluatorAlertLastFired(alert.alertedAt)}
                         </p>
                       </div>
-                      <MonitorSeverityBadge
-                        severity={alert.severity}
-                        className="ml-auto w-auto shrink-0 px-2 py-0.5 text-[10px]"
-                      />
+                      <span className="ml-auto shrink-0">
+                        <MonitorSeverityBadge
+                          severity={alert.severity}
+                          size="compact"
+                        />
+                      </span>
                       <ArrowUpRight size="base" color="muted" />
                     </CommandItem>
                   ))}
@@ -200,7 +202,7 @@ export function EvaluatorAlertButton(props: EvaluatorAlertButtonProps) {
             <CommandSeparator className="mx-0" />
             {connectedAlerts.length > 0 ? (
               <div className="flex items-center justify-between gap-3 p-2">
-                <span className="text-muted-foreground flex h-8 items-center px-1 text-sm leading-none">
+                <span className="text-muted-foreground flex h-7 items-center px-1 text-sm leading-none">
                   Add alert
                 </span>
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -209,7 +211,7 @@ export function EvaluatorAlertButton(props: EvaluatorAlertButtonProps) {
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-8 cursor-pointer gap-1.5"
+                      className="h-7 cursor-pointer gap-1.5"
                       disabled={createDisabled}
                       onClick={() =>
                         openAlertCreation(
@@ -229,7 +231,7 @@ export function EvaluatorAlertButton(props: EvaluatorAlertButtonProps) {
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-8 cursor-pointer gap-1.5"
+                      className="h-7 cursor-pointer gap-1.5"
                       disabled={createDisabled}
                       onClick={() =>
                         openAlertCreation(

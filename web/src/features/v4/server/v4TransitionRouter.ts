@@ -1,10 +1,10 @@
 import { z } from "zod/v4";
 import {
+  authenticatedProcedure,
   createTRPCRouter,
   protectedOrganizationProcedure,
   protectedProjectProcedure,
 } from "@/src/server/api/trpc";
-import { isForceV3ExperienceProject } from "@langfuse/shared/src/server";
 import {
   getAccessibleOrganizationProjects,
   getProjectV4MigrationData,
@@ -14,11 +14,14 @@ import {
   getSdkUsageSummaries,
   getTraceLevelEvalSummaries,
 } from "@/src/features/v4/server/v4TransitionService";
+import { getV4MigrationTopBannerState } from "@/src/features/v4-migration/server/v4MigrationTopBannerService";
+import { env } from "@/src/env.mjs";
 
 export const v4TransitionRouter = createTRPCRouter({
+  // Compatibility stub returning false for open client tabs during rolling deploys.
   forceV3Experience: protectedProjectProcedure
     .input(z.object({ projectId: z.string() }))
-    .query(({ input }) => isForceV3ExperienceProject(input.projectId)),
+    .query(() => false),
 
   migrationData: protectedProjectProcedure
     .input(z.object({ projectId: z.string() }))
@@ -76,7 +79,6 @@ export const v4TransitionRouter = createTRPCRouter({
           return {
             ...summary,
             projectName: project.name,
-            forceV3Experience: isForceV3ExperienceProject(project.id),
           };
         }),
       };
@@ -154,4 +156,19 @@ export const v4TransitionRouter = createTRPCRouter({
         projectId: input.projectId,
       }),
     ),
+
+  /**
+   * Account-wide legacy v3 top banner for routes without an organization
+   * context. Checks every eligible organization in the authenticated session.
+   */
+  legacyApiBannerState: authenticatedProcedure.query(({ ctx }) =>
+    getV4MigrationTopBannerState({
+      prisma: ctx.prisma,
+      session: ctx.session,
+      demoOrgId: env.NEXT_PUBLIC_DEMO_ORG_ID,
+      isLangfuseCloud: Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION),
+      cutoffExemptProjectIds: env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS,
+      decemberProjectIds: env.LANGFUSE_V4_BANNER_DECEMBER_PROJECT_IDS,
+    }),
+  ),
 });

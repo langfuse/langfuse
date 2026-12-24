@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 
 describe("useCopyToClipboard", () => {
   const originalClipboard = navigator.clipboard;
@@ -15,7 +16,9 @@ describe("useCopyToClipboard", () => {
   });
 
   afterEach(() => {
-    vi.runOnlyPendingTimers();
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
     vi.useRealTimers();
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -24,8 +27,9 @@ describe("useCopyToClipboard", () => {
   });
 
   it("copies the provided text and exposes a temporary success state", async () => {
-    const { result } = renderHook(() =>
-      useCopyToClipboard({ successDuration: 500 }),
+    const { result } = renderHook(
+      () => useCopyToClipboard({ successDuration: 500 }),
+      { wrapper: ClipboardProvider },
     );
 
     expect(result.current.isCopied).toBe(false);
@@ -62,7 +66,9 @@ describe("useCopyToClipboard", () => {
         writeText: vi.fn().mockRejectedValue(new Error("permission denied")),
       },
     });
-    const { result } = renderHook(() => useCopyToClipboard());
+    const { result } = renderHook(() => useCopyToClipboard(), {
+      wrapper: ClipboardProvider,
+    });
 
     await act(async () => {
       await expect(result.current.copy("sk-lf-secret")).rejects.toThrow(
@@ -71,6 +77,52 @@ describe("useCopyToClipboard", () => {
     });
 
     expect(result.current.isCopied).toBe(false);
+  });
+
+  it("tracks consecutive successes and clears success on a failed retry", async () => {
+    const { result } = renderHook(() => useCopyToClipboard(), {
+      wrapper: ClipboardProvider,
+    });
+
+    await act(async () => {
+      await result.current.copy("project-example");
+    });
+    expect(result.current.copyStatus).toEqual({
+      kind: "copied",
+      consecutiveSuccesses: 1,
+    });
+
+    await act(async () => {
+      await result.current.copy("project-example");
+    });
+    expect(result.current.copyStatus).toEqual({
+      kind: "copied",
+      consecutiveSuccesses: 2,
+    });
+
+    vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(
+      new Error("permission denied"),
+    );
+    await act(async () => {
+      await expect(result.current.copy("project-example")).rejects.toThrow(
+        "permission denied",
+      );
+    });
+    expect(result.current.isCopied).toBe(false);
+    expect(result.current.copyStatus.kind).toBe("failed");
+
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(result.current.copyStatus.kind).toBe("failed");
+
+    await act(async () => {
+      await result.current.copy("project-example");
+    });
+    expect(result.current.copyStatus).toEqual({
+      kind: "copied",
+      consecutiveSuccesses: 1,
+    });
   });
 
   it("falls back to plain text when the browser rejects a rich clipboard write", async () => {
@@ -82,8 +134,9 @@ describe("useCopyToClipboard", () => {
     });
     vi.stubGlobal("ClipboardItem", class ClipboardItemStub {});
 
-    const { result } = renderHook(() =>
-      useCopyToClipboard({ successDuration: 500 }),
+    const { result } = renderHook(
+      () => useCopyToClipboard({ successDuration: 500 }),
+      { wrapper: ClipboardProvider },
     );
 
     await act(async () => {
@@ -106,6 +159,7 @@ describe("useCopyToClipboard", () => {
       ({ successDuration }) => useCopyToClipboard({ successDuration }),
       {
         initialProps: { successDuration: 500 },
+        wrapper: ClipboardProvider,
       },
     );
 

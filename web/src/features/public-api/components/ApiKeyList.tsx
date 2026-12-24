@@ -1,21 +1,22 @@
 import startCase from "lodash/startCase";
 
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
 import Header from "@/src/components/layouts/header";
 import { CreateApiKeyButton } from "@/src/features/public-api/components/CreateApiKeyButton";
 import { ConnectedApiKeySettingsTable } from "@/src/features/public-api/components/ApiKeySettingsTable/ConnectedApiKeySettingsTable";
-import { useLangfuseEnvCode } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
 import {
-  useHasOrganizationAccess,
-  useHasProjectAccess,
-} from "@/src/features/rbac";
+  projectIdPlaceholder,
+  useLangfuseEnvCode,
+} from "@/src/features/public-api/hooks/useLangfuseEnvCode";
+import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
 type ApiKeyScope = "project" | "organization";
 
 export function ApiKeyList(props: { entityId: string; scope: ApiKeyScope }) {
   const { entityId, scope } = props;
-  const envCode = useLangfuseEnvCode();
+  const envCode = useLangfuseEnvCode(exampleProjectId(entityId, scope));
 
   if (!entityId) {
     throw new Error(
@@ -45,12 +46,9 @@ export function ApiKeyList(props: { entityId: string; scope: ApiKeyScope }) {
     return (
       <div>
         <Header title="API Keys" />
-        <Alert>
-          <Alert.Title>Access Denied</Alert.Title>
-          <Alert.Description>
-            You do not have permission to view API keys for this {scope}.
-          </Alert.Description>
-        </Alert>
+        <Banner title="Access denied">
+          You do not have permission to view API keys for this {scope}.
+        </Banner>
       </div>
     );
   }
@@ -64,7 +62,7 @@ export function ApiKeyList(props: { entityId: string; scope: ApiKeyScope }) {
           href:
             scope === "project"
               ? "https://langfuse.com/docs/api#authentication"
-              : "https://langfuse.com/docs/api#org-scoped-routes",
+              : "https://langfuse.com/docs/administration/scim-and-org-api",
         }}
         actionButtons={
           hasWriteAccess ? (
@@ -87,4 +85,10 @@ export function ApiKeyList(props: { entityId: string; scope: ApiKeyScope }) {
       />
     </div>
   );
+}
+
+/** exampleProjectId is the project id the .env example uses: the project itself, or a placeholder for an organization. */
+function exampleProjectId(entityId: string, scope: ApiKeyScope): string {
+  if (scope === "project") return entityId;
+  return projectIdPlaceholder;
 }

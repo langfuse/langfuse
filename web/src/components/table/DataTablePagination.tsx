@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable no-nested-ternary -- Legacy UI usage retained during migration to design-system components. */
 import {
   ChevronLeft,
   ChevronRight,
@@ -15,16 +15,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/src/components/ui/select";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { Input } from "@/src/components/ui/input";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { useEffect, useState } from "react";
 
 /** Tracing lists accept a limit of 100. Other tables keep the 50 default. */
@@ -137,48 +132,35 @@ export function DataTablePagination<TData>({
         {showExactTotal ? (
           // Result fits on the loaded page(s) — the total is exact, no estimate.
           <span className={totalCountClassName}>
-            Total&nbsp;{compactNumberFormatter(exactTotal)}
+            Total&nbsp;{formatNumber(exactTotal, { notation: "compact" })}
           </span>
         ) : showApproxTotal ? (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className={totalCountClassName}>
-                  Total&nbsp;≈&nbsp;
-                  {approxTotalCount != null ? (
-                    compactNumberFormatter(approxTotalCount)
-                  ) : (
-                    <span className="inline-flex align-middle">
-                      <Spinner size="xxs" variant="muted" display="inline" />
-                    </span>
-                  )}
-                  {approxTotalCountIsPartialScope &&
-                    approxTotalCount != null && (
-                      // Marks that the estimate ignores some filters (can exceed row count).
-                      <span className="text-muted-foreground/70 ml-0.5 align-super text-[0.65rem] leading-none">
-                        *
-                      </span>
-                    )}
-                </span>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs font-normal">
-                {approxTotalCountIsPartialScope ? (
-                  <>
-                    Approximate count over the active column filters and time
-                    range only. It excludes full-text search, score, and comment
-                    filters, so it can be noticeably higher than the number of
-                    matching rows.
-                  </>
+          <Tooltip
+            label={
+              approxTotalCountIsPartialScope
+                ? "Approximate count over the active column filters and time range only. It excludes full-text search, score, and comment filters, so it can be noticeably higher than the number of matching rows."
+                : "Approximate number of matching rows for the active filters and time range, estimated with ClickHouse's HyperLogLog (typically within a few percent of the true count)."
+            }
+          >
+            {({ getTriggerProps }) => (
+              <span {...getTriggerProps()} className={totalCountClassName}>
+                Total&nbsp;≈&nbsp;
+                {approxTotalCount != null ? (
+                  formatNumber(approxTotalCount, { notation: "compact" })
                 ) : (
-                  <>
-                    Approximate number of matching rows for the active filters
-                    and time range, estimated with ClickHouse&apos;s HyperLogLog
-                    (typically within a few percent of the true count).
-                  </>
+                  <span className="inline-flex align-middle">
+                    <Spinner size="xxs" variant="muted" display="inline" />
+                  </span>
                 )}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+                {approxTotalCountIsPartialScope && approxTotalCount != null && (
+                  // Marks that the estimate ignores some filters (can exceed row count).
+                  <span className="text-muted-foreground/70 ml-0.5 align-super text-[0.65rem] leading-none">
+                    *
+                  </span>
+                )}
+              </span>
+            )}
+          </Tooltip>
         ) : null}
         <div className="flex shrink-0 items-center gap-2">
           <p className="text-sm font-bold whitespace-nowrap @min-[440px]/pagination:hidden">
@@ -196,7 +178,7 @@ export function DataTablePagination<TData>({
               table.setPageSize(Number(value));
             }}
           >
-            <SelectTrigger className="h-8 w-[70px]">
+            <SelectTrigger className="h-7 w-[70px]">
               <SelectValue placeholder={table.getState().pagination.pageSize} />
             </SelectTrigger>
             <SelectContent side="top">
@@ -231,7 +213,7 @@ export function DataTablePagination<TData>({
                     onBlur={(e) => {
                       handlePageNavigation(e.target.value);
                     }}
-                    className="h-8 appearance-none"
+                    className="h-7 appearance-none"
                     style={{
                       width: `${3 + Math.max(1, pageCount.toString().length)}ch`,
                     }}
@@ -263,7 +245,7 @@ export function DataTablePagination<TData>({
             {canJumpPages && (
               <Button
                 variant="outline"
-                className="hidden h-8 w-8 p-0 @min-[560px]/pagination:flex"
+                className="hidden h-7 w-7 p-0 @min-[560px]/pagination:flex"
                 onClick={() => {
                   table.setPageIndex(0);
                   capture("table:pagination_button_click", {
@@ -278,7 +260,7 @@ export function DataTablePagination<TData>({
             )}
             <Button
               variant="outline"
-              className="h-8 w-8 p-0"
+              className="h-7 w-7 p-0"
               onClick={() => {
                 table.previousPage();
                 capture("table:pagination_button_click", {
@@ -292,7 +274,7 @@ export function DataTablePagination<TData>({
             </Button>
             <Button
               variant="outline"
-              className="h-8 w-8 p-0"
+              className="h-7 w-7 p-0"
               onClick={() => {
                 table.nextPage();
                 capture("table:pagination_button_click", {
@@ -307,7 +289,7 @@ export function DataTablePagination<TData>({
             {canJumpPages && (
               <Button
                 variant="outline"
-                className="hidden h-8 w-8 p-0 @min-[560px]/pagination:flex"
+                className="hidden h-7 w-7 p-0 @min-[560px]/pagination:flex"
                 onClick={() => {
                   table.setPageIndex(pageCount - 1);
                   capture("table:pagination_button_click", {

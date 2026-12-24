@@ -1,5 +1,5 @@
 /* eslint-disable no-nested-ternary, @repo/component-file-structure */
-import { LangfuseIcon } from "@/src/components/design-system/LangfuseIcon/LangfuseIcon";
+import { LangfuseWordmark } from "@/src/components/design-system/LangfuseWordmark/LangfuseWordmark";
 import { Button } from "@/src/components/ui/button";
 import {
   Form,
@@ -32,7 +32,7 @@ import { useForm } from "react-hook-form";
 import * as z from "zod";
 import { CloudPrivacyNotice } from "@/src/features/auth/components/CloudPrivacyNotice";
 import { CloudRegionSwitch } from "@/src/features/auth/components/CloudRegionSwitch";
-import { PasswordInput } from "@/src/components/design-system/PasswordInput/PasswordInput";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { Code, Key } from "@langfuse/icons";
 import { useRouter } from "next/router";
 import { reportError } from "@/src/utils/reportError";
@@ -42,12 +42,12 @@ import {
   isJsonParseSyntaxError,
 } from "@/src/features/auth/lib/expectedAuthErrors";
 import { captureUnknownError } from "@/src/utils/captureUnknownError";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { AuthProviderButton } from "@/src/features/auth/components/AuthProviderButton";
 import { cn } from "@/src/utils/tailwind";
-import { useLangfuseCloudRegion } from "@/src/features/organizations";
-import { getSafeRedirectPath } from "@/src/utils/redirect";
+import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
+import { getSafeRedirectPath, stripBasePath } from "@/src/utils/redirect";
 import { Spinner } from "@/src/components/layouts/Spinner";
 import {
   TurnstileWidget,
@@ -147,12 +147,14 @@ export function SSOButtons({
   onProviderSelect,
 }: {
   authProviders: PageProps["authProviders"];
-  action?: string;
+  action?: "sign in" | "sign up";
   callbackUrl?: string;
   lastUsedMethod?: NextAuthProvider | null;
   onProviderSelect?: (provider: NextAuthProvider) => void;
 }) {
   const capture = usePostHogClientCapture();
+  const clickEvent =
+    action === "sign up" ? "sign_up:button_click" : "sign_in:button_click";
   const [providerSigningIn, setProviderSigningIn] =
     useState<NextAuthProvider | null>(null);
 
@@ -165,7 +167,7 @@ export function SSOButtons({
 
   const handleSignIn = (provider: NextAuthProvider) => {
     setProviderSigningIn(provider);
-    capture("sign_in:button_click", { provider });
+    capture(clickEvent, { provider });
 
     // Notify parent component about provider selection
     onProviderSelect?.(provider);
@@ -343,7 +345,7 @@ export function SSOButtons({
                     : "Keycloak"
                 }
                 onClick={() => {
-                  capture("sign_in:button_click", { provider: "keycloak" });
+                  capture(clickEvent, { provider: "keycloak" });
                   onProviderSelect?.("keycloak");
                   signIn("keycloak", signInOptions);
                 }}
@@ -359,7 +361,7 @@ export function SSOButtons({
                   icon={<Code size="base" __rawClassName="mr-3" />}
                   label="WorkOS"
                   onClick={() => {
-                    capture("sign_in:button_click", { provider: "workos" });
+                    capture(clickEvent, { provider: "workos" });
                     onProviderSelect?.("workos");
                     signIn("workos", signInOptions, {
                       connection: (
@@ -379,7 +381,7 @@ export function SSOButtons({
                   icon={<Code size="base" __rawClassName="mr-3" />}
                   label="WorkOS"
                   onClick={() => {
-                    capture("sign_in:button_click", { provider: "workos" });
+                    capture(clickEvent, { provider: "workos" });
                     onProviderSelect?.("workos");
                     signIn("workos", signInOptions, {
                       organization: (
@@ -403,7 +405,7 @@ export function SSOButtons({
                       "Please enter your organization ID",
                     );
                     if (organization) {
-                      capture("sign_in:button_click", { provider: "workos" });
+                      capture(clickEvent, { provider: "workos" });
                       onProviderSelect?.("workos");
                       signIn("workos", signInOptions, {
                         organization,
@@ -423,7 +425,7 @@ export function SSOButtons({
                       "Please enter your connection ID",
                     );
                     if (connection) {
-                      capture("sign_in:button_click", { provider: "workos" });
+                      capture(clickEvent, { provider: "workos" });
                       onProviderSelect?.("workos");
                       signIn("workos", signInOptions, {
                         connection,
@@ -501,6 +503,27 @@ const signInErrors = [
   },
 ];
 
+async function clearMismatchedQueryEmail(
+  router: ReturnType<typeof useRouter>,
+  submittedEmail: string,
+) {
+  const queryEmail = router.query.email;
+  const normalizedSubmitted = submittedEmail.trim().toLowerCase();
+  const hasMismatch = Array.isArray(queryEmail)
+    ? queryEmail.some(
+        (value) => value.trim().toLowerCase() !== normalizedSubmitted,
+      )
+    : typeof queryEmail === "string" &&
+      queryEmail.trim().toLowerCase() !== normalizedSubmitted;
+  if (!hasMismatch) return;
+  const { email: _ignored, ...restQuery } = router.query;
+  await router.replace(
+    { pathname: router.pathname || "/auth/sign-in", query: restQuery },
+    undefined,
+    { shallow: true },
+  );
+}
+
 export default function SignInPage({
   authProviders = FALLBACK_AUTH_PROVIDERS,
   signUpDisabled,
@@ -511,12 +534,10 @@ export default function SignInPage({
 
   // handle NextAuth error codes: https://next-auth.js.org/configuration/pages#sign-in-page
   const nextAuthError =
-    typeof router.query.error === "string"
-      ? decodeURIComponent(router.query.error)
-      : null;
+    typeof router.query.error === "string" ? router.query.error : null;
   const nextAuthErrorDescription =
     typeof router.query.error_description === "string"
-      ? decodeURIComponent(router.query.error_description)
+      ? router.query.error_description
       : null;
 
   // Use error_description from IdP if available, otherwise use mapped error or error code
@@ -587,6 +608,10 @@ export default function SignInPage({
   const targetPath = queryTargetPath
     ? getSafeRedirectPath(queryTargetPath)
     : undefined;
+  // Pass an explicit callbackUrl so OAuth/SSO never defaults back to
+  // `/auth/sign-in?email=...` (which would look like an already-signed-in
+  // mismatch when the provider authenticates a different address).
+  const ssoCallbackUrl = targetPath ?? getSafeRedirectPath("/");
 
   // Credentials
   const credentialsForm = useForm({
@@ -637,10 +662,14 @@ export default function SignInPage({
       // Store credentials as the last used auth method before signing in
       setLastUsedAuthMethod("credentials");
 
+      // Drop a mismatched `?email=` before signing in so the session refresh
+      // triggered by `signIn` cannot race with `router.replace` below and make
+      // `useAuthGuard` show the wrong-account prompt.
+      await clearMismatchedQueryEmail(router, values.email);
       const result = await signIn("credentials", {
         email: values.email,
         password: values.password,
-        callbackUrl: targetPath ?? "/",
+        callbackUrl: ssoCallbackUrl,
         redirect: false,
         turnstileToken,
       });
@@ -667,6 +696,8 @@ export default function SignInPage({
         setCredentialsFormError(
           result?.error ?? "An unexpected error occurred.",
         );
+      } else {
+        await router.replace(stripBasePath(ssoCallbackUrl));
       }
     } catch (error) {
       if (isNextAuthMissingSignInUrlError(error)) {
@@ -724,14 +755,20 @@ export default function SignInPage({
     }
     // re-arm in case the flag flipped enabled after mount (query-only nav)
     setPreviewAutoSignInPending(true);
-    signIn("credentials", {
-      email: PREVIEW_DEMO_USER_EMAIL,
-      password: PREVIEW_DEMO_USER_PASSWORD,
-      callbackUrl: targetPath ?? "/",
-      redirect: false,
-    })
+    clearMismatchedQueryEmail(router, PREVIEW_DEMO_USER_EMAIL)
+      .then(() =>
+        signIn("credentials", {
+          email: PREVIEW_DEMO_USER_EMAIL,
+          password: PREVIEW_DEMO_USER_PASSWORD,
+          callbackUrl: ssoCallbackUrl,
+          redirect: false,
+        }),
+      )
       .then((result) => {
-        if (result?.ok) return; // session updates and useAuthGuard navigates
+        if (result?.ok) {
+          router.replace(stripBasePath(ssoCallbackUrl)).catch(() => {});
+          return;
+        }
         setPreviewAutoSignInPending(false);
         setCredentialsFormError(
           result?.error ?? "Automatic preview sign-in failed.",
@@ -749,7 +786,7 @@ export default function SignInPage({
         setPreviewAutoSignInPending(false);
         setCredentialsFormError("Automatic preview sign-in failed.");
       });
-  }, [previewAutoSignInEnabled, sessionStatus, targetPath]);
+  }, [previewAutoSignInEnabled, router, sessionStatus, ssoCallbackUrl]);
 
   /**
    * First-step handler ("Continue" button).
@@ -797,10 +834,7 @@ export default function SignInPage({
         setLastUsedAuthMethod(providerId as NextAuthProvider);
         setLastUsedSsoEmail(email.data);
 
-        signIn(
-          providerId,
-          targetPath ? { callbackUrl: targetPath } : undefined,
-        );
+        signIn(providerId, { callbackUrl: ssoCallbackUrl });
         return; // stop further execution – page redirect expected
       }
 
@@ -835,25 +869,12 @@ export default function SignInPage({
     <div className="flex flex-1 flex-col py-6 sm:min-h-full sm:justify-center sm:px-6 sm:py-12 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <div className="mx-auto w-fit">
-          <LangfuseIcon alt="" />
+          <LangfuseWordmark />
         </div>
         <h2 className="text-primary mt-4 text-center text-2xl leading-9 font-bold tracking-tight">
           Sign in to your account
         </h2>
       </div>
-
-      {isLangfuseCloud && (
-        <div className="bg-card mt-4 -mb-4 rounded-lg p-3 text-center text-sm shadow-sm sm:mx-auto sm:w-full sm:max-w-[480px] sm:px-6">
-          If you are experiencing issues signing in, please force refresh this
-          page (CMD + SHIFT + R) or clear your browser cache.{" "}
-          <a
-            href="mailto:support@langfuse.com"
-            className="text-link hover:text-link-hover cursor-pointer text-xs font-bold whitespace-nowrap"
-          >
-            (contact us)
-          </a>
-        </div>
-      )}
 
       {isLangfuseCloud && <CloudRegionSwitch />}
 
@@ -915,6 +936,7 @@ export default function SignInPage({
                           <FormControl>
                             <PasswordInput
                               allowPasswordManager
+                              autoComplete="current-password"
                               autoFocus={authProviders.sso}
                               {...field}
                             />
@@ -980,7 +1002,7 @@ export default function SignInPage({
           ) : null}
           <SSOButtons
             authProviders={authProviders}
-            callbackUrl={targetPath}
+            callbackUrl={ssoCallbackUrl}
             lastUsedMethod={lastUsedAuthMethod}
             onProviderSelect={setLastUsedAuthMethod}
           />
@@ -1000,6 +1022,19 @@ export default function SignInPage({
           </p>
         ) : null}
       </div>
+      {isLangfuseCloud && (
+        <p className="text-muted-foreground mt-6 text-center text-xs">
+          Trouble signing into your account?{" "}
+          <Link
+            className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+            href="mailto:support@langfuse.com"
+            title="Contact us"
+            prefetch={false}
+          >
+            Contact us
+          </Link>
+        </p>
+      )}
       {env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION !== undefined && (
         <CloudPrivacyNotice action="signing in" />
       )}

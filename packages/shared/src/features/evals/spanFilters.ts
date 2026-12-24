@@ -1,10 +1,11 @@
 import type {
   ColumnDefinition,
   SingleValueOption,
-} from "../../tableDefinitions";
+} from "../../tableDefinitions/types";
 import { formatColumnOptions } from "../../tableDefinitions/typeHelpers";
 import {
   evalFilterFields,
+  type EvalFilterDefinition,
   type ObservationEvalColumnDef,
 } from "./filterFields";
 import { experimentEvalFilterColumns } from "./experimentFilters";
@@ -38,6 +39,10 @@ export const eventsEvalFilterColumns: ObservationEvalColumnDef[] = [
   ...observationEvalFilterColumns,
   ...experimentEvalFilterColumns,
 ];
+
+export const eventFilterDefinition: EvalFilterDefinition = {
+  columns: eventsEvalFilterColumns,
+};
 
 // Options type for observation eval filters
 export type ObservationEvalOptions = {

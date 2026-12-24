@@ -1,4 +1,5 @@
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   ClickhouseClientType,
   getCurrentSpan,
@@ -27,7 +28,7 @@ export { TableName } from "./types";
 
 const MULTI_PROJECT_LOG_COMMENT_PROJECT_ID = "MULTI_PROJECT";
 
-export function isRetryableClickhouseInsertError(error: unknown): boolean {
+function isRetryableClickhouseInsertError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
 
   const errorMessage = (error as Error).message?.toLowerCase() || "";
@@ -72,7 +73,8 @@ export class ClickhouseWriter<
     this.strategyFactory = strategyFactory;
     this.allowedTable = allowedTable;
     this.logger = logger.child({ format: strategyFactory.format });
-    this.logPrefix = strategyFactory.format === "native" ? "[native] " : "";
+    this.logPrefix =
+      strategyFactory.format === "json" ? "" : `[${strategyFactory.format}] `;
     this.batchSize = env.LANGFUSE_INGESTION_CLICKHOUSE_WRITE_BATCH_SIZE;
     this.writeInterval = env.LANGFUSE_INGESTION_CLICKHOUSE_WRITE_INTERVAL_MS;
     this.maxAttempts = env.LANGFUSE_INGESTION_CLICKHOUSE_MAX_ATTEMPTS;
@@ -88,6 +90,8 @@ export class ClickhouseWriter<
       [TableName.BlobStorageFileLog]: [],
       [TableName.DatasetRunItems]: [],
       [TableName.EventsFull]: [],
+      [TableName.TopicFacetSummaries]: [],
+      [TableName.TopicAssignments]: [],
     };
 
     this.start();
@@ -128,7 +132,7 @@ export class ClickhouseWriter<
     return instance;
   }
 
-  /** Stop every writer instance created in this process. */
+  /** Stop every production writer instance created in this process. */
   public static async shutdownAll(): Promise<void> {
     await Promise.all([
       ClickhouseWriter.instance?.shutdown(),
@@ -174,16 +178,7 @@ export class ClickhouseWriter<
   public async flushAll(fullQueue = false) {
     const tables = this.allowedTable
       ? [this.allowedTable]
-      : [
-          TableName.Traces,
-          TableName.TracesNull,
-          TableName.Scores,
-          TableName.Observations,
-          TableName.ObservationsBatchStaging,
-          TableName.BlobStorageFileLog,
-          TableName.DatasetRunItems,
-          TableName.EventsFull,
-        ];
+      : Object.values(TableName);
     return this.trackActiveFlush(
       instrumentAsync(
         {

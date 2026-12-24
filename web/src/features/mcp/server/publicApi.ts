@@ -1,7 +1,7 @@
 import { CloudConfigSchema, type Plan } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { getOrganizationPlanServerSide } from "@/src/features/entitlements/server";
-import type { ServerContext } from "../types";
+import { getOrganizationPlanServerSide } from "@langfuse/shared/src/server";
+import type { AuthorizedServerContext } from "../types";
 
 export type McpPublicApiAuth = {
   validKey: true;
@@ -10,16 +10,16 @@ export type McpPublicApiAuth = {
     orgId: string;
     apiKeyId: string;
     publicKey: string;
-    accessLevel: "project";
     plan: Plan;
     rateLimitOverrides: [];
     isIngestionSuspended: false;
     isInAppAgentKey: boolean;
+    accessAuditLogEnabled: boolean | null;
   };
 };
 
 export const getMcpPublicApiAuth = async (
-  context: ServerContext,
+  context: AuthorizedServerContext,
 ): Promise<McpPublicApiAuth> => {
   const org = await prisma.organization.findUnique({
     where: { id: context.orgId },
@@ -37,11 +37,11 @@ export const getMcpPublicApiAuth = async (
       orgId: context.orgId,
       apiKeyId: context.apiKeyId,
       publicKey: context.publicKey,
-      accessLevel: "project",
       plan: getOrganizationPlanServerSide(cloudConfig),
       rateLimitOverrides: [],
       isIngestionSuspended: false,
       isInAppAgentKey: context.inAppAgent !== undefined,
+      accessAuditLogEnabled: context.accessAuditLogEnabled,
     },
   };
 };
