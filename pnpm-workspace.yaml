@@ -172,8 +172,9 @@ overrides:
   # CVE-2026-142183: ZIP64 entry-count event-loop DoS in unzip/unzipSync, fixed in 0.8.4.
   fflate@0.8.1: 0.8.4
   # CVE-2026-104844: quadratic flat-selector parsing, fixed in 6.1.5.
+  # CVE-2026-144684: quadratic selector parsing paths, fixed in 6.1.6.
   # @tailwindcss/typography pins exactly 6.0.10, including at its latest release.
-  "@tailwindcss/typography>postcss-selector-parser": 6.1.5
+  "@tailwindcss/typography>postcss-selector-parser": 6.1.6
   # Hono 4.13.18 fixes middleware bypasses, multipart and Content-Type
   # validation, bodyLimit chunk exhaustion, serveStatic double decoding,
   # mount() prefix stripping, CSS injection, and hyperlink-auditing CSRF.

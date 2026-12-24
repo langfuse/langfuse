@@ -582,6 +582,59 @@ describe("Native OTEL batch NAPI boundary", () => {
     }
   });
 
+  it("weights rows of sampled sessions whose traces are not sampled", async () => {
+    const spans = [
+      ["a", "session-sampled"],
+      ["b", "session-other"],
+    ].map(([trace, sessionId], index) => ({
+      traceId: trace.repeat(32),
+      spanId: spanId(index),
+      name: "session",
+      attributes: [
+        { key: "session.id", value: { stringValue: sessionId } },
+        { key: "langfuse.observation.input", value: { stringValue: "input" } },
+      ],
+    }));
+    // Without an overflow limit `complete` finalizes the batch; with one, `finalize` does.
+    for (const overflowLimitBytes of [undefined, 1]) {
+      const batch = await prepareOtelJson(
+        Buffer.from(JSON.stringify([{ scopeSpans: [{ spans }] }])),
+        false,
+      );
+      try {
+        const { batch: processing } = await batch.process(nativeContext);
+        try {
+          const completion = await processing.complete(
+            [],
+            encodeOtelLookups([]),
+            overflowLimitBytes,
+            undefined,
+            undefined,
+            ["session-sampled"],
+          );
+          expect(completion.finalized === undefined).toBe(
+            overflowLimitBytes !== undefined,
+          );
+          const { events } =
+            completion.finalized ??
+            (await processing.finalize(
+              completion.overflowRequests.map(({ index }) => ({ index })),
+              undefined,
+              undefined,
+              ["session-sampled"],
+            ));
+          expect(
+            events.map((event) => event.serializedEventBytes !== undefined),
+          ).toEqual([true, false]);
+        } finally {
+          await processing.dispose();
+        }
+      } finally {
+        await batch.dispose();
+      }
+    }
+  });
+
   it("drops invalid usage entries while preserving valid rows and pricing", async () => {
     const spans = [
       { input: 7, input_cached_tokens: 2 ** 64 },

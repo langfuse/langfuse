@@ -40,7 +40,14 @@ it("keeps ranked models and their metric columns together", () => {
     { ...example, dimensions: { providedModelName: null }, value: 5 },
     { ...example, dimensions: { providedModelName: "Alpha" }, value: 0 },
   ];
-  const table = groupedMetricTable(values, true)!;
+  const queries = [
+    {
+      ...createMultiQueryTab().queries[0]!,
+      id: "costs",
+      dimensions: [{ field: "providedModelName" }],
+    },
+  ];
+  const table = groupedMetricTable(values, queries, true)!;
   expect(table.columns.map((c) => c.label)).toEqual([
     "Model",
     "Cost",
@@ -101,7 +108,7 @@ it("shows zero for an absent filtered count only if all its groups were returned
     dimensions: [{ field: "name" }],
   }));
   const cell = (rowLimit: number) =>
-    groupedMetricTable(rows, false, { queries, rowLimit })!.rows[0]!.cells.find(
+    groupedMetricTable(rows, queries, false, rowLimit)!.rows[0]!.cells.find(
       (c) => c.columnId === "zero.count",
     )!.value;
   expect(cell(10)).toBe(0);

@@ -4,6 +4,7 @@ import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { LLMAdapter } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
+import { encrypt } from "@langfuse/shared/encryption";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
@@ -214,5 +215,47 @@ describe("organization LLM connections", () => {
     await expect(
       caller.organizationLlmApiKey.all({ orgId: otherSetup.orgId }),
     ).rejects.toThrow("not a member of this organization");
+  });
+
+  it("does not list models with another organization's connection", async () => {
+    const [ownSetup, foreignSetup] = await Promise.all([
+      createOrgProjectAndApiKey(),
+      createOrgProjectAndApiKey(),
+    ]);
+    const foreignConnection = await prisma.llmApiKeys.create({
+      data: {
+        organizationId: foreignSetup.orgId,
+        provider: "openai",
+        adapter: LLMAdapter.OpenAI,
+        secretKey: encrypt("sk-foreign"),
+        displaySecretKey: "...eign",
+        baseURL: "https://example.com/gateway/v1",
+      },
+    });
+    const caller = createCaller(
+      memberSession({
+        orgId: ownSetup.orgId,
+        projectId: ownSetup.projectId,
+        orgRole: "OWNER",
+        projectRole: "ADMIN",
+      }),
+    );
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await expect(
+        caller.organizationLlmApiKey.discoveredModels({
+          orgId: ownSetup.orgId,
+          id: foreignConnection.id,
+        }),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+        message: "LLM connection not found",
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

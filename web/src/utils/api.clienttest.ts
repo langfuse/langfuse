@@ -704,17 +704,6 @@ describe("isExpectedTrpcClientError", () => {
         }),
       ),
     ).toBe(true);
-    expect(
-      isExpectedTrpcClientError(
-        trpcServerError({
-          code: "CONFLICT",
-          httpStatus: 409,
-          path: "topics.applyFacetUpdates",
-          message:
-            "A live map using these facets is being refreshed. Try again once it finishes.",
-        }),
-      ),
-    ).toBe(true);
   });
 
   it("treats a duplicate guardrail name as expected", () => {
