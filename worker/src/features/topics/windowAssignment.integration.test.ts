@@ -175,7 +175,7 @@ describe("Topics window assignment", () => {
     const progress: (string | undefined)[] = [];
     const job = { projectId, runId: run.id };
 
-    // A worker shutting down stops before writing and keeps the stored progress.
+    // A worker shutting down before a slice finishes stores no slice as done.
     shutdown.stopping = true;
     expect(
       await processTopicWindowAssignment(
@@ -183,7 +183,7 @@ describe("Topics window assignment", () => {
         async (payload) => void progress.push(payload.through),
       ),
     ).toBe("interrupted");
-    expect(progress).toEqual([]);
+    expect(progress).toEqual(["2026-09-02T00:00:00.000Z"]);
     expect(await assignments()).toEqual([
       [sampled.traceId, topicId, "initial", ""],
     ]);
@@ -200,9 +200,17 @@ describe("Topics window assignment", () => {
         [early.traceId, topicId, "online", "session"],
       ].sort(),
     );
-    expect(progress).toEqual(["2026-08-31T00:00:00.000Z"]);
+    expect(progress.splice(0)).toEqual([
+      "2026-09-02T00:00:00.000Z",
+      "2026-08-31T00:00:00.000Z",
+    ]);
 
-    await processTopicWindowAssignment(job, async () => {});
+    // Both slices fit one write, so progress is stored once.
+    await processTopicWindowAssignment(
+      job,
+      async (payload) => void progress.push(payload.through),
+    );
+    expect(progress).toEqual(["2026-08-31T00:00:00.000Z"]);
     expect(await assignments()).toEqual(
       [
         [sampled.traceId, topicId, "initial", ""],
