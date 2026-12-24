@@ -757,9 +757,6 @@ function TopicsWorkspaceContent({
     >
       {({ openSliceDialog }) => {
         const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
-        const storedFacet = facets.data?.find(
-          (facet) => facet.id === headerFacetId,
-        );
         const hasStrip =
           (!showOnboarding && selectedRule !== undefined) ||
           selectedAnalysis !== undefined;
@@ -819,17 +816,6 @@ function TopicsWorkspaceContent({
                   inactiveReason={
                     resultsView === "sankey"
                       ? "The Sankey shows all facets. Pick its columns under Facets."
-                      : undefined
-                  }
-                  onCustomize={
-                    canWrite && storedFacet
-                      ? () => {
-                          router
-                            .push(
-                              `${topicFacetHref(projectId, storedFacet.id)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`,
-                            )
-                            .catch(() => undefined);
-                        }
                       : undefined
                   }
                   onAddFacet={
