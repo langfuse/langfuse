@@ -128,11 +128,18 @@ function isSessionTranscriptJob(
   return "type" in event && event.type === "session-transcript";
 }
 
+type CodeEvalTargetType = Parameters<
+  typeof executeCodeBasedEvaluation
+>[0]["targetType"];
+
 const CODE_EVAL_TARGET_TYPES = {
   observation: "observation",
   "trace-transcript": "trace",
   "session-transcript": "session",
-} as const;
+} as const satisfies Record<
+  NonNullable<EvalJobExecutionInput["type"]>,
+  CodeEvalTargetType
+>;
 
 type ProcessEvalParams = {
   event: EvalJobExecutionInput;
