@@ -7,6 +7,7 @@ import {
   DEFAULT_DASHBOARD_AGGREGATION_SELECTION,
   TABLE_AGGREGATION_OPTIONS,
   TIME_RANGES,
+  dashboardDefaultDateRangeSchema,
   rangeToString,
   resolveTimeRange,
 } from "@/src/utils/date-range-utils";
@@ -33,6 +34,19 @@ describe("tracing time-range presets", () => {
         "last1Day",
       ),
     ).toEqual({ range: "last1Year" });
+  });
+});
+
+describe("dashboardDefaultDateRangeSchema", () => {
+  it.each([
+    ["90d", true],
+    ["1700000000000-1700000000001", true],
+    ["1700000000000-1700000000000", false],
+    ["5abc-9", false],
+  ])("validates %s as %s", (token, valid) => {
+    expect(dashboardDefaultDateRangeSchema.safeParse(token).success).toBe(
+      valid,
+    );
   });
 });
 

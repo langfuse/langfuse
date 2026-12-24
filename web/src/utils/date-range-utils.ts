@@ -14,6 +14,7 @@ export {
 } from "@langfuse/shared";
 import {
   TIME_RANGES,
+  rangeToString,
   TABLE_AGGREGATION_OPTIONS,
   type TableDateRangeAggregationOption,
   type TimeRange,
@@ -397,12 +398,20 @@ export function parseTimeRange<T extends string>(
   return null;
 }
 
-/** The range a dashboard opens on, as a `dateRange` URL token. */
+/**
+ * The range a dashboard opens on, as a `dateRange` URL token. Stricter than
+ * {@link parseTimeRange}: everyone opening the dashboard gets this range, so it
+ * must be canonical and not empty.
+ */
 export const dashboardDefaultDateRangeSchema = z
   .string()
   .max(64)
   .refine(
-    (token) => parseTimeRange(token, DASHBOARD_AGGREGATION_OPTIONS) !== null,
+    (token) => {
+      const range = parseTimeRange(token, DASHBOARD_AGGREGATION_OPTIONS);
+      if (!range || rangeToString(range) !== token) return false;
+      return "range" in range || range.from < range.to;
+    },
     `Use one of ${DASHBOARD_AGGREGATION_OPTIONS.map((option) => TIME_RANGES[option].abbreviation).join(", ")}, or "<fromMs>-<toMs>" in Unix milliseconds`,
   );
 
