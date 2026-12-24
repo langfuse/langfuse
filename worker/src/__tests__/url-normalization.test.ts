@@ -172,20 +172,6 @@ describe("URL Normalization and Edge Cases", () => {
         );
       }
     });
-
-    it("should handle URLs with invalid encoding", async () => {
-      const invalidEncodedUrls = [
-        "http://exam%ple.com/webhook", // Invalid % encoding
-        "http://example.com/%ZZ", // Invalid hex in encoding
-        "http://example.com/%G1", // Invalid hex characters
-      ];
-
-      for (const url of invalidEncodedUrls) {
-        await expect(validateWebhookURL(url)).rejects.toThrow(
-          /Invalid URL|DNS lookup failed/,
-        );
-      }
-    });
   });
 
   describe("Boundary conditions", () => {

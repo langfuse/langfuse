@@ -17,6 +17,8 @@ export function useVerticalBarChart({
   legendPosition,
   zeroBaseline = false,
   yScale = "linear",
+  onBarSelect,
+  onBarCanSelect,
 }: ChartProps & { yScale?: "linear" | "symlog" }) {
   const categoryBars = useMemo(
     () => (colorBarsByCategory ? prepareCategoryBars(data) : null),
@@ -51,6 +53,25 @@ export function useVerticalBarChart({
             })),
           }
         : undefined,
+    ...(onBarSelect
+      ? {
+          onSelect: (index: number) => {
+            const row = (categoryBars?.rows ?? data)[index];
+            if (!row) return;
+            onBarSelect({ dimension: row.dimension });
+          },
+          ...(onBarCanSelect
+            ? {
+                canSelect: (index: number) => {
+                  const row = (categoryBars?.rows ?? data)[index];
+                  return Boolean(
+                    row && onBarCanSelect({ dimension: row.dimension }),
+                  );
+                },
+              }
+            : {}),
+        }
+      : {}),
   } satisfies ComponentProps<typeof DesignSystemBarChart>;
   return { visualization: { type: "bar" as const, ...chart } };
 }

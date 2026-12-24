@@ -611,34 +611,17 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(({ input }) => updateTopicFacetOutputConfig(input)),
-  /** Pending built-in facet updates, the live maps they affect, and the latest backfill. */
+  /** Pending built-in facet updates and the latest backfill. */
   facetUpdates: topicsProcedure.query(async ({ input }) => {
-    const [updates, record, rules, processing] = await Promise.all([
+    const [updates, record] = await Promise.all([
       listTopicFacetUpdates(input.projectId),
       readTopicFacetBackfill(input.projectId),
-      listTopicRules(input.projectId, { activeOnly: true }),
-      getEnabledTopicsModels([input.projectId]),
     ]);
     const active = isTopicFacetBackfillActive(record);
-    const running = record && active ? record.ruleIds : [];
     // A record past its time limit was lost, whatever status it still holds.
     const lost = !!record && !active && record.status !== "done";
     return {
       updates,
-      // A backfill needs automatic processing on, as applyFacetUpdates checks.
-      canBackfill: processing.has(input.projectId),
-      rules: rules
-        .filter(
-          (rule) =>
-            running.includes(rule.id) ||
-            updates.some(({ facetId }) => rule.facetIds.includes(facetId)),
-        )
-        .map(({ id, name, filter, facetIds }) => ({
-          id,
-          name,
-          filter,
-          facetIds,
-        })),
       backfill: record && {
         status: lost ? ("failed" as const) : record.status,
         total: record.total,
@@ -653,18 +636,16 @@ export const topicsRouter = createTRPCRouter({
       },
     };
   }),
-  /** Updates built-in facets going forward, or also re-summarizes recent traces of their live maps. */
+  /** Updates built-in facets for new traces; existing summaries keep their version. */
   applyFacetUpdates: topicsWriteProcedure
     .input(
       projectInput.extend({
         facetIds: z.array(topicIdSchema).min(1),
-        mode: z.enum(["going_forward", "backfill"]),
-        backfillTraces: z
-          .union([z.literal(500), z.literal(1000), z.literal(2000)])
-          .optional(),
       }),
     )
-    .mutation(({ input }) => applyTopicFacetUpdates(input)),
+    .mutation(({ input }) =>
+      applyTopicFacetUpdates({ ...input, mode: "going_forward" }),
+    ),
   /** Adds a saved facet to live maps; optionally summarizes their recent traces with it. */
   addFacetToMaps: topicsWriteProcedure
     .input(

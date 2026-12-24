@@ -34,6 +34,8 @@ import {
   inAppAgentDlqRetryRunner,
   traceDispatcher,
   traceDispatchMetricsRunner,
+  sessionDispatcher,
+  sessionDispatchMetricsRunner,
   topicsNightlyRefitRunner,
 } from "../app";
 
@@ -73,7 +75,7 @@ const runDrainAndClose = async () => {
   logger.info("Server has been closed.");
 
   // Give in-flight dispatch up to five seconds before continuing shutdown.
-  await traceDispatcher?.drain();
+  await Promise.all([traceDispatcher?.drain(), sessionDispatcher?.drain()]);
 
   // Stop batch project cleaners
   for (const cleaner of batchProjectCleaners) {
@@ -115,6 +117,7 @@ const runDrainAndClose = async () => {
   // Stop queue metrics runner
   queueMetricsRunner?.stop();
   traceDispatchMetricsRunner?.stop();
+  sessionDispatchMetricsRunner?.stop();
 
   // Stop monitor runners
   for (const runner of monitorRunners) {

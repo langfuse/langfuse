@@ -53,7 +53,6 @@ import {
   EVENT_FILTER_OPTIONS_COLUMNS,
 } from "./eventsService";
 import { loadTraceTranscript } from "./loadTraceTranscript";
-import { loadSessionTranscript } from "./loadSessionTranscript";
 import { isTopicFilter } from "@langfuse/shared/topics";
 import {
   loadTopicTranscript,
@@ -71,6 +70,7 @@ import {
   applyCommentFilters,
   isCommentFilterColumn,
   getLatestSdkVersionInfoFromEvents,
+  loadSessionTranscript,
 } from "@langfuse/shared/src/server";
 
 import { type AgentGraphDataResponse } from "@/src/features/trace-graph-view/types";
