@@ -172,24 +172,6 @@ function ExpirationCell({ expiresAt }: { expiresAt: Date | null }) {
   );
 }
 
-/** CreatedByCell shows who created a key and when */
-function CreatedByCell({ apiKey }: { apiKey: ServiceAccountApiKeyRow }) {
-  const createdAt = format(apiKey.createdAt, dateFormat);
-  if (!apiKey.createdBy)
-    return <TwoLineCell primary="—" secondary={createdAt} />;
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <Avatar
-        displayName={apiKey.createdBy.name}
-        src={apiKey.createdBy.image}
-        size="sm"
-        shouldShowTooltip={false}
-      />
-      <TwoLineCell primary={apiKey.createdBy.name} secondary={createdAt} />
-    </div>
-  );
-}
-
 /** TwoLineCell stacks a value over a muted detail line */
 function TwoLineCell({
   primary,
@@ -207,6 +189,24 @@ function TwoLineCell({
         {secondary}
       </span>
     </span>
+  );
+}
+
+/** CreatedByCell shows who created a key and when */
+function CreatedByCell({ apiKey }: { apiKey: ServiceAccountApiKeyRow }) {
+  const createdAt = format(apiKey.createdAt, dateFormat);
+  if (!apiKey.createdBy)
+    return <TwoLineCell primary="—" secondary={createdAt} />;
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <Avatar
+        displayName={apiKey.createdBy.name}
+        src={apiKey.createdBy.image}
+        size="sm"
+        shouldShowTooltip={false}
+      />
+      <TwoLineCell primary={apiKey.createdBy.name} secondary={createdAt} />
+    </div>
   );
 }
 
@@ -278,14 +278,6 @@ function serviceAccountApiKeyColumns({
   ];
 }
 
-/** resourceTooltip explains what a key of the resource can reach */
-function resourceTooltip(resource: ApiKeyResource): string {
-  if (resource.type === "organization") {
-    return "Access to every project in the organization. Keeps working when members leave.";
-  }
-  return `Access to ${resource.name} only. Keeps working when members leave.`;
-}
-
 /** editNameAction offers renaming to a viewer who may change keys */
 function editNameAction(
   hasWriteAccess: boolean,
@@ -299,6 +291,14 @@ function editNameAction(
     onClick: ({ row }: { row: { original: ServiceAccountApiKeyRow } }) =>
       onEditName(row.original),
   };
+}
+
+/** resourceTooltip explains what a key of the resource can reach */
+function resourceTooltip(resource: ApiKeyResource): string {
+  if (resource.type === "organization") {
+    return "Access to every project in the organization. Keeps working when members leave.";
+  }
+  return `Access to ${resource.name} only. Keeps working when members leave.`;
 }
 
 /** deleteDisabledReason disables delete for a viewer who may not change the key */
