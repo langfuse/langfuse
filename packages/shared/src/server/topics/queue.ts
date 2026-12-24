@@ -102,6 +102,8 @@ export async function enqueueTopicWindowAssignment(
     },
     {
       jobId: id,
+      // A ClickHouse replica can lag behind the topic definitions just published.
+      delay: 30_000,
       attempts: 3,
       backoff: { type: "exponential", delay: 30_000 },
     },
