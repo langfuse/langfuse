@@ -49,10 +49,16 @@ async function catchCallback() {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
+  const redirectUri = `http://127.0.0.1:${port}/callback`;
   return {
     received,
-    redirectUri: `http://127.0.0.1:${port}/callback`,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    redirectUri,
+    /** finish waits until the browser has loaded the callback, so the page can navigate again, and stops listening. */
+    finish: async (page: Page) => {
+      await page.waitForURL((url) => url.href.startsWith(redirectUri));
+      expect(received).toHaveLength(1);
+      await new Promise((resolve) => server.close(resolve));
+    },
   };
 }
 
@@ -99,8 +105,7 @@ async function signInWithGateway(page: Page) {
   await page
     .getByRole("button", { name: "Authorize Langfuse AI gateway" })
     .click();
-  await expect.poll(() => app.received.length).toBe(1);
-  await app.close();
+  await app.finish(page);
   return redeem(page, {
     code: app.received[0].searchParams.get("code")!,
     verifier,
@@ -142,8 +147,7 @@ test("a signed-out user signs in, sees who is asking and sends the code back to 
   await page
     .getByRole("button", { name: "Authorize Langfuse AI gateway" })
     .dblclick();
-  await expect.poll(() => app.received.length).toBe(1);
-  await app.close();
+  await app.finish(page);
   expect(decisions).toHaveLength(1);
   const [callback] = app.received;
   expect(callback.searchParams.get("state")).toBe(state);
@@ -162,8 +166,7 @@ test("cancelling tells the app the user declined", async ({ page }) => {
   const { state } = await startSignIn(page, app.redirectUri);
   await expect(page).toHaveURL(CONSENT_URL);
   await page.getByRole("button", { name: "Cancel" }).click();
-  await expect.poll(() => app.received.length).toBe(1);
-  await app.close();
+  await app.finish(page);
   expect(app.received[0].searchParams.get("error")).toBe("access_denied");
   expect(app.received[0].searchParams.get("state")).toBe(state);
 });
