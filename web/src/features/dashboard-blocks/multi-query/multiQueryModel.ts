@@ -1,5 +1,5 @@
 import { InvalidRequestError, type FilterState } from "@langfuse/shared";
-import { homeCategoryQuery } from "./homeCategoryQuery";
+import { homeCategoryQuery, isHomeCategoryMeasure } from "./homeCategoryQuery";
 import { homeScoreAggregate } from "./homeScoreAggregate";
 import {
   multiQueryTabSaveSchema,
@@ -222,8 +222,15 @@ export function buildMultiQueryPlan(
   const warnings: string[] = [];
   const timeSeries = isTimeSeriesChart(config.display.chartType);
   const { timeBuckets } = config.display;
+  // The v3 endpoint behind Home category measures picks its own buckets. Every
+  // query of the chart follows, so that they share one time axis.
+  const automaticOnly =
+    context.readPath === "v3" &&
+    config.queries.some((source) =>
+      source.metrics.some(({ measure }) => isHomeCategoryMeasure(measure)),
+    );
   const fixedTimeBucket =
-    timeSeries && isFixedTimeBucket(timeBuckets)
+    timeSeries && !automaticOnly && isFixedTimeBucket(timeBuckets)
       ? applyTimeBucketLimit(timeBuckets, context.dateRange)
       : undefined;
   const granularity: NonNullable<QueryType["timeDimension"]>["granularity"] =
@@ -302,9 +309,7 @@ export function buildMultiQueryPlan(
       const needsBucketCount =
         (timeSeries &&
           dimensions.length > 0 &&
-          !metrics.some((metric) =>
-            ["usageByType", "costByType"].includes(metric.measure),
-          )) ||
+          !metrics.some((metric) => isHomeCategoryMeasure(metric.measure))) ||
         metrics.some(
           (metric) =>
             !["count", "sum", "uniq", "histogram"].includes(metric.aggregation),

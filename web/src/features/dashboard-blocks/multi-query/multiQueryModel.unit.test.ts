@@ -66,16 +66,25 @@ describe("multi-query ordinary query composition", () => {
         )!.definition;
         if (definition.kind !== "multiQuery")
           throw new Error("Expected a single-chart Home widget");
-        const plan = buildMultiQueryPlan(
-          { ...definition.config, id: "main", label: definition.config.title },
-          { ...context, readPath },
-        );
+        const tab = {
+          ...definition.config,
+          id: "main",
+          label: definition.config.title,
+        };
+        const plan = buildMultiQueryPlan(tab, { ...context, readPath });
         expect(plan.queries).toHaveLength(1);
         expect(plan.queries[0]!.homeCategory?.queryName).toBe(
           readPath === "v3" ? queryName : undefined,
         );
         expect(plan.queries[0]!.query.timeDimension?.granularity).toBe(
           readPath === "v3" ? "auto" : "hour",
+        );
+        const weekly = buildMultiQueryPlan(
+          { ...tab, display: { ...tab.display, timeBuckets: "week" } },
+          { ...context, readPath },
+        );
+        expect(weekly.queries[0]!.query.timeDimension?.granularity).toBe(
+          readPath === "v3" ? "auto" : "week",
         );
       }
     },

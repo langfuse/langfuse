@@ -7,10 +7,12 @@ import { type QueryType } from "@langfuse/shared/query";
 import { mapViewFilterToUiTableFilter } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type RouterInputs } from "@/src/utils/api";
 
+export const isHomeCategoryMeasure = (measure: string) =>
+  measure === "costByType" || measure === "usageByType";
+
 export function homeCategoryQuery(query: QueryType) {
-  const metric = query.metrics.find(
-    (metric) =>
-      metric.measure === "costByType" || metric.measure === "usageByType",
+  const metric = query.metrics.find(({ measure }) =>
+    isHomeCategoryMeasure(measure),
   );
   if (!metric) return;
   const isCost = metric.measure === "costByType";
