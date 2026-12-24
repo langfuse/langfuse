@@ -27,13 +27,7 @@ const columns = [
     size: 220,
     sensitive: true,
     accessorFn: (row) =>
-      [
-        row.clientName,
-        row.clientHost,
-        row.signIns > 1 ? `${row.signIns} sign-ins` : null,
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      [row.clientName, row.clientHost].filter(Boolean).join(" · "),
   }),
   createTextTableColumn<Connection>({
     id: "organization",
@@ -99,9 +93,7 @@ export function ConnectedApplicationsSettings() {
         title={(connection) =>
           `Revoke ${connection.clientName}'s access to ${connection.organization.name}?`
         }
-        text={(connection) =>
-          `${connection.signIns > 1 ? `All ${connection.signIns} sign-ins lose` : "It loses"} access now. To use it again, sign in from the application.`
-        }
+        text="It loses access now on every device where you signed in. To use it again, sign in from the application."
         confirmLabel="Revoke"
         variant="destructive"
         noCapture

@@ -530,7 +530,7 @@ describe("OAuth authorization server", () => {
         prisma,
       });
 
-    it("lists one connection per application and organization, with its sign-ins and what they may do", async () => {
+    it("lists one connection per application and organization, with what its sign-ins may do", async () => {
       const { orgId, projectId, user } = await newMember();
       const client = documentClient();
       // Signing in again, say from another machine, adds a sign-in, not a row.
@@ -555,7 +555,6 @@ describe("OAuth authorization server", () => {
             clientName: "Example CIMD client",
             clientHost: "client.example",
             organization: expect.objectContaining({ id: orgId }),
-            signIns: 2,
             permissions: [
               { label: "Traces and sessions", level: "read" },
               { label: "Prompts", level: "write" },
@@ -564,11 +563,45 @@ describe("OAuth authorization server", () => {
           expect.objectContaining({
             clientName: "Langfuse AI gateway",
             clientHost: null,
-            signIns: 1,
             permissions: [{ label: "AI gateway", level: "read" }],
           }),
         ]),
       );
+    });
+
+    it("lists only applications that can still use a token", async () => {
+      const { orgId, projectId, user } = await newMember();
+      const member = callerAs(user.id, { orgId, projectId, role: Role.MEMBER });
+      const connected = async () =>
+        (await member.oauthConnections.list()).connections.length;
+
+      // Approved, but the application never exchanged its code.
+      const consent = await openConsent(documentClient(), TRACES);
+      const approval = await decide(consent, {
+        approve: true,
+        organizationId: orgId,
+        scopes: ["traces:read"],
+      });
+      expect(approval.status).toBe(200);
+      expect(await connected()).toBe(0);
+
+      await connect(gatewayClient, GATEWAY, { organizationId: orgId });
+      expect(await connected()).toBe(1);
+
+      // Between uses only the refresh token is left.
+      const tokensOf = (type?: "ACCESS") => ({
+        type,
+        grant: { organizationMembership: { orgId } },
+      });
+      const expired = { expiresAt: new Date(Date.now() - 1000) };
+      await prisma.oAuthToken.updateMany({
+        where: tokensOf("ACCESS"),
+        data: expired,
+      });
+      expect(await connected()).toBe(1);
+
+      await prisma.oAuthToken.updateMany({ where: tokensOf(), data: expired });
+      expect(await connected()).toBe(0);
     });
 
     it("lets only the user disconnect a connection, which ends every sign-in to it", async () => {
