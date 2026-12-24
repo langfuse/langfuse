@@ -1,6 +1,7 @@
 import { Form } from "@/src/components/design-system/Form/Form";
 import { RadioCardGroup } from "@/src/components/design-system/RadioCardGroup/RadioCardGroup";
 import {
+  ACCESS_LABELS,
   applyPreset,
   type Levels,
   matchingPreset,
@@ -8,8 +9,8 @@ import {
 import { type PermissionGroup } from "@/src/features/oauth/scopes";
 
 const ACCESS_OPTIONS = [
-  { value: "read", label: "Read only" },
-  { value: "write", label: "Read and write" },
+  { value: "read", label: ACCESS_LABELS.read },
+  { value: "write", label: ACCESS_LABELS.write },
 ] as const;
 
 const ACCESS_DESCRIPTIONS = {

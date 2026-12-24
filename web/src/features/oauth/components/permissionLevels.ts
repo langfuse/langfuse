@@ -14,15 +14,22 @@ const LEVEL_LABELS: Record<PermissionLevel, string> = {
   write: "Write",
 };
 
+/** ACCESS_LABELS name the two ways to grant access to every resource at once. */
+export const ACCESS_LABELS = {
+  read: "Read only",
+  write: "Read and write",
+} as const;
+
 export const levelOf = (levels: Levels, group: PermissionGroup) =>
   levels[group.key] ?? "none";
 
+/** scopeLevels lists the levels a group has a scope for. */
+export const scopeLevels = (group: PermissionGroup) =>
+  (["read", "write"] as const).filter((level) => group.scopes[level]);
+
 /** rowOptions offers only the levels the resource has, so a read-only resource shows None and Read. */
 export function rowOptions(group: PermissionGroup) {
-  const granted = (["read", "write"] as const).filter(
-    (level) => group.scopes[level],
-  );
-  return (["none", ...granted] as const).map((value) => ({
+  return (["none", ...scopeLevels(group)] as const).map((value) => ({
     value,
     label: LEVEL_LABELS[value],
   }));
