@@ -260,7 +260,7 @@ export function MultiQueryEditor({
     <div className="ph-no-capture -m-4 flex min-h-80 min-w-0 flex-1 flex-col border-t">
       {/* Everything outside the preview pane is saved with the widget. */}
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b px-5 py-3">
-        <div className="min-w-0 flex-1 basis-48">
+        <div className="min-w-0 flex-1 basis-40">
           <ChartTypePicker
             field
             value={active.display.chartType}
