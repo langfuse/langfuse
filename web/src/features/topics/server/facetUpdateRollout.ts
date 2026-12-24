@@ -15,11 +15,14 @@ export async function rollOutTopicFacetUpdates({
   dryRun,
   limit,
   projectId,
+  facetName,
 }: {
   dryRun: boolean;
   limit: number;
   /** Only this project, e.g. to try the rollout on an own project first. */
   projectId?: string;
+  /** Only this built-in facet, in lower case. */
+  facetName?: string;
 }) {
   const facets = await prisma.evaluator.findMany({
     where: {
@@ -27,7 +30,9 @@ export async function rollOutTopicFacetUpdates({
       project: { deletedAt: null },
       type: "FACET",
       isBuiltIn: true,
-      OR: BUILT_IN_TOPIC_FACETS.map((facet) => ({
+      OR: BUILT_IN_TOPIC_FACETS.filter(
+        ({ name }) => !facetName || name.toLowerCase() === facetName,
+      ).map((facet) => ({
         name: facet.name,
         versions: {
           some: {},

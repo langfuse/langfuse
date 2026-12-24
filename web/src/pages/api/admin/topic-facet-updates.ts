@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 
 import { logger } from "@langfuse/shared/src/server";
+import { BUILT_IN_TOPIC_FACETS } from "@langfuse/shared/topics";
 import { AdminApiAuthService } from "@/src/ee/features/admin-api/server/adminApiAuth";
 import { env } from "@/src/env.mjs";
 import { rollOutTopicFacetUpdates } from "@/src/features/topics/server/facetUpdateRollout";
@@ -11,6 +12,13 @@ const RolloutBody = z.strictObject({
   /** Projects per call; they are updated one after another within the request. */
   limit: z.number().int().min(1).max(500).default(50),
   projectId: z.string().trim().min(1).optional(),
+  /** Case-insensitive; an unknown name is rejected instead of matching nothing. */
+  facetName: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.enum(BUILT_IN_TOPIC_FACETS.map(({ name }) => name.toLowerCase())))
+    .optional(),
 });
 
 /** Applies pending built-in Topics facet updates to this region's projects, without a backfill. */

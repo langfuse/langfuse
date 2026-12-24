@@ -73,7 +73,15 @@ describe("POST /api/admin/topic-facet-updates", () => {
     });
     expect(await version()).toBe(1);
 
-    expect((await post({ projectId, dryRun: false })).body).toMatchObject({
+    expect((await post({ projectId, facetName: "unknown" })).status).toBe(400);
+    expect(
+      (await post({ projectId, dryRun: false, facetName: "Outcome" })).body,
+    ).toMatchObject({ pendingProjects: 0, updatedProjects: 0 });
+    expect(await version()).toBe(1);
+
+    expect(
+      (await post({ projectId, dryRun: false, facetName: "sentiment" })).body,
+    ).toMatchObject({
       updatedProjects: 1,
       failedProjectIds: [],
     });
