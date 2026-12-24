@@ -59,12 +59,16 @@ function Header({
         <div className="bg-card flex size-11 items-center justify-center rounded-xl border shadow-sm">
           <LangfuseIcon size={32} alt="" />
         </div>
-        <span className="text-muted-foreground flex">
-          <Link size="sm" color="inherit" />
-        </span>
-        <div className="bg-muted text-foreground ph-no-capture flex size-11 items-center justify-center rounded-xl border text-base font-bold shadow-sm">
-          {clientName.charAt(0).toUpperCase()}
-        </div>
+        {trust === "langfuse" ? null : (
+          <>
+            <span className="text-muted-foreground flex">
+              <Link size="sm" color="inherit" />
+            </span>
+            <div className="bg-muted text-foreground ph-no-capture flex size-11 items-center justify-center rounded-xl border text-base font-bold shadow-sm">
+              {clientName.charAt(0).toUpperCase()}
+            </div>
+          </>
+        )}
       </div>
       <h1 className="text-primary ph-no-capture text-xl font-bold tracking-tight">
         Authorize {clientName}
@@ -105,6 +109,16 @@ function Panel({ children }: { children: ReactNode }) {
 
 function Body({ children }: { children: ReactNode }) {
   return <div className="flex shrink-0 flex-col gap-4 p-4">{children}</div>;
+}
+
+/** SinglePermission states the one thing a client asks for, when there are no levels to pick. */
+function SinglePermission({ description }: { description: string }) {
+  return (
+    <div className="flex shrink-0 flex-col gap-1 border-t px-4 py-3">
+      <h2 className="text-sm font-bold">Permission</h2>
+      <p className="text-muted-foreground text-sm">{description}</p>
+    </div>
+  );
 }
 
 function Footer({ children }: { children: ReactNode }) {
@@ -175,6 +189,7 @@ export const OAuthConsentCard = Object.assign(OAuthConsentCardRoot, {
   Header,
   Panel,
   Body,
+  SinglePermission,
   Footer,
   RedirectNotice,
   Actions,

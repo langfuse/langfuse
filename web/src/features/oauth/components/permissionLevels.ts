@@ -11,11 +11,10 @@ export type Levels = Record<string, PermissionLevel>;
 /** Preset is a "set all" choice over several resources. */
 type Preset = "none" | "read" | "write";
 
-const LEVEL_LABELS: Record<PermissionLevel, string> = {
+const LEVEL_LABELS: Record<Preset, string> = {
   none: "None",
   read: "Read",
   write: "Write",
-  allow: "Allow",
 };
 
 export const levelOf = (levels: Levels, group: PermissionGroup) =>
@@ -23,9 +22,9 @@ export const levelOf = (levels: Levels, group: PermissionGroup) =>
 
 /** rowOptions offers only the levels the resource has, so a read-only resource shows None and Read. */
 export function rowOptions(group: PermissionGroup) {
-  const granted: PermissionLevel[] = group.scopes.allow
-    ? ["allow"]
-    : (["read", "write"] as const).filter((level) => group.scopes[level]);
+  const granted = (["read", "write"] as const).filter(
+    (level) => group.scopes[level],
+  );
   return (["none", ...granted] as const).map((value) => ({
     value,
     label: LEVEL_LABELS[value],
@@ -75,9 +74,9 @@ export function tally(groups: PermissionGroup[], levels: Levels) {
       count.readOf++;
       if (level === "read" || level === "write") count.read++;
     }
-    if (group.scopes.write || group.scopes.allow) {
+    if (group.scopes.write) {
       count.writeOf++;
-      if (level === "write" || level === "allow") count.write++;
+      if (level === "write") count.write++;
     }
   }
   return count;
@@ -85,7 +84,7 @@ export function tally(groups: PermissionGroup[], levels: Levels) {
 
 /** scopeDetails lists what each level of a resource grants, one per line. */
 export function scopeDetails(group: PermissionGroup): string {
-  return (["read", "write", "allow"] as const)
+  return (["read", "write"] as const)
     .flatMap((level) => {
       const scope = group.scopes[level];
       return scope ? [`${LEVEL_LABELS[level]}: ${describeScope(scope)}`] : [];
