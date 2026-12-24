@@ -846,6 +846,7 @@ function TopicsWorkspaceContent({
                     ref={facetUpdates.offerRef}
                     facetNames={facetUpdates.offeredFacets}
                     updating={facetUpdates.updating}
+                    error={facetUpdates.updateError}
                     onUpdate={facetUpdates.update}
                   />
                 )}

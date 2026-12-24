@@ -4,12 +4,13 @@ import { TopicFacetUpdateButton } from "./TopicFacetUpdateButton";
 
 const meta = preview.meta({
   component: TopicFacetUpdateButton,
-  args: { updating: false, onUpdate: fn() },
+  args: { updating: false, error: null, onUpdate: fn() },
 });
 
 export const OneFacet = meta.story({ args: { facetNames: ["Sentiment"] } });
 
 export const TwoFacets = meta.story({
+  name: "(Test) Tooltip names the facets and a click updates them",
   args: { facetNames: ["Sentiment", "Outcome"] },
   play: async ({ canvas, userEvent, args }) => {
     const button = canvas.getByRole("button", { name: "Update available" });
@@ -24,4 +25,18 @@ export const TwoFacets = meta.story({
 
 export const Updating = meta.story({
   args: { facetNames: ["Sentiment", "Outcome"], updating: true },
+});
+
+export const Failed = meta.story({
+  args: {
+    facetNames: ["Sentiment"],
+    error: "Only built-in facets with an available update can be updated.",
+  },
+  decorators: [
+    (Story) => (
+      <span className="flex items-center gap-2.5 whitespace-nowrap">
+        <Story />
+      </span>
+    ),
+  ],
 });

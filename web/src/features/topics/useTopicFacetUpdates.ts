@@ -1,5 +1,6 @@
 import { useCallback, useRef } from "react";
-import { api } from "@/src/utils/api";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { FACET_UPDATE_TARGET_VERSION } from "./topicsAnalytics";
 import { useTopicsCapture } from "./useTopicsCapture";
 
@@ -34,6 +35,8 @@ export function useTopicFacetUpdates(projectId: string) {
       facetCount: offered.filter(({ facetId }) => facetIds.includes(facetId))
         .length,
     }),
+    // Shown next to the button instead of a toast.
+    onError: (error) => reportTrpcErrorWithoutToast(error, "topics"),
     onSuccess: (_result, _input, context) => {
       if (context && context.facetCount > 0) {
         capture("topics:facet_update_applied", {
@@ -76,6 +79,9 @@ export function useTopicFacetUpdates(projectId: string) {
     backfillStatus,
     offeredFacets: offeredUpdates.map(({ name }) => name),
     updating: apply.isPending,
+    updateError: apply.error
+      ? formatActionError(apply.error, "Could not update the facets.")
+      : null,
     update: () => {
       // A click can precede the first observer callback.
       recordView();
