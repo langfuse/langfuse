@@ -33,6 +33,7 @@ import {
   filteringClause,
   type FilteringClause,
 } from "./relations";
+import { rowScopePredicate, type RowScope } from "./rowScope";
 import { DEDUP_SPECS, REGISTRY_TABLES } from "./schema";
 import { SelectRewriteTransformer } from "./transformer";
 
@@ -74,12 +75,18 @@ type ScopedRelation =
  * text reaches the emitted SQL.
  */
 export class TenancyInjectionPlugin implements KyselyPlugin {
-  constructor(private readonly projectId: string) {
+  constructor(
+    private readonly projectId: string,
+    private readonly rowScope?: RowScope,
+  ) {
     requireProjectId(projectId);
   }
 
   transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
-    const transformer = new TenancyInjectionTransformer(this.projectId);
+    const transformer = new TenancyInjectionTransformer(
+      this.projectId,
+      this.rowScope,
+    );
     const injected = transformer.transformNode(args.node) as RootOperationNode;
     return stampTenancy(injected);
   }
@@ -94,14 +101,17 @@ export class TenancyInjectionPlugin implements KyselyPlugin {
  * scopes that select's own FROM and JOIN relations.
  */
 class TenancyInjectionTransformer extends SelectRewriteTransformer {
-  constructor(private readonly projectId: string) {
+  constructor(
+    private readonly projectId: string,
+    private readonly rowScope?: RowScope,
+  ) {
     super();
   }
 
   protected rewriteSelect(
     node: ClickHouseSelectQueryNode,
   ): ClickHouseSelectQueryNode {
-    return injectSelect(node, this.projectId);
+    return injectSelect(node, this.projectId, this.rowScope);
   }
 }
 
@@ -119,6 +129,7 @@ class TenancyInjectionTransformer extends SelectRewriteTransformer {
 function injectSelect(
   node: ClickHouseSelectQueryNode,
   projectId: string,
+  rowScope?: RowScope,
 ): ClickHouseSelectQueryNode {
   const fromRelations = (node.from?.froms ?? []).map(classifyRelation);
   const joinRelations = (node.joins ?? []).map((join) => ({
@@ -146,6 +157,7 @@ function injectSelect(
     node.where,
     tablesScopedIn(({ clause }) => clause === "where"),
     projectId,
+    rowScope,
   );
   const joins = joinRelations.map(({ join }, index) =>
     scopeInOn(
@@ -155,6 +167,7 @@ function injectSelect(
       ),
       where,
       projectId,
+      rowScope,
     ),
   );
 
@@ -222,9 +235,17 @@ function scopeInWhere(
   where: WhereNode | undefined,
   tables: Extract<ScopedRelation, { kind: "table" }>[],
   projectId: string,
+  rowScope?: RowScope,
 ): WhereNode | undefined {
   let scoped = where;
   for (const table of tables) {
+    // PROTOTYPE: the row scope is ANDed whether or not the caller already scoped project_id.
+    const policy = rowScope && policyPredicate(rowScope, table);
+    if (policy) {
+      scoped = scoped
+        ? WhereNode.create(AndNode.create(policy, bracketForAnd(scoped.where)))
+        : WhereNode.create(policy);
+    }
     if (!predicateCovers(scoped?.where, table, projectId)) {
       const predicate = projectIdPredicate(table, projectId);
       // Prepend: the tenancy scope is the leading WHERE predicate, so its bound
@@ -253,14 +274,21 @@ function scopeInOn(
   tables: Extract<ScopedRelation, { kind: "table" }>[],
   where: WhereNode | undefined,
   projectId: string,
+  rowScope?: RowScope,
 ): JoinNode {
-  const predicates = tables
-    .filter(
-      (table) =>
-        !predicateCovers(where?.where, table, projectId) &&
-        !predicateCovers(join.on?.on, table, projectId),
-    )
-    .map((table) => projectIdPredicate(table, projectId));
+  const predicates = [
+    ...tables
+      .filter(
+        (table) =>
+          !predicateCovers(where?.where, table, projectId) &&
+          !predicateCovers(join.on?.on, table, projectId),
+      )
+      .map((table) => projectIdPredicate(table, projectId)),
+    ...tables.flatMap((table) => {
+      const policy = rowScope && policyPredicate(rowScope, table);
+      return policy ? [policy] : [];
+    }),
+  ];
   if (predicates.length === 0) return join;
   // `on <caller on> and <alias>.project_id = {projectId} [and …]`
   const scope = predicates.reduce((left, right) => AndNode.create(left, right));
@@ -360,6 +388,18 @@ function projectIdColumn(
   return ReferenceNode.create(
     ColumnNode.create(PROJECT_ID_COLUMN),
     TableNode.create(table.alias ?? table.tableName),
+  );
+}
+
+/** policyPredicate is the row scope's predicate on one tenanted relation. */
+function policyPredicate(
+  rowScope: RowScope,
+  table: Extract<ScopedRelation, { kind: "table" }>,
+): OperationNode | undefined {
+  return rowScopePredicate(
+    rowScope,
+    table.tableName,
+    table.alias ?? table.tableName,
   );
 }
 

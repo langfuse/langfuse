@@ -34,6 +34,7 @@ import { FinalTableNode, type ClickHouseSelectQueryNode } from "./nodes";
 import { DuplicateOutputNamePlugin } from "./outputNames";
 import { selectRelations } from "./relations";
 import { SchemaReferencePlugin } from "./schemaReferences";
+import { type RowScope } from "./rowScope";
 import { NameShadowingPlugin } from "./shadowing";
 import {
   TenancyInjectionPlugin,
@@ -96,10 +97,10 @@ export function compileClickhouseQuery(
   query: ClickhouseCompilable,
   projectId: string,
   paramPrefix = "p",
-  options: ClickhouseCompileOptions = {},
+  options: ClickhouseCompileOptions & { rowScope?: RowScope } = {},
 ): CompiledClickhouseQuery {
   assertParamPrefix(paramPrefix);
-  const stamped = applyCompilerPasses(query, projectId);
+  const stamped = applyCompilerPasses(query, projectId, options.rowScope);
   const compiler = new ClickHouseQueryCompiler(paramPrefix, options);
   const compiled = compiler.compileQuery(stamped, createQueryId());
   return {
@@ -114,7 +115,10 @@ export function compileClickhouseQuery(
  * compiled queries and spliced conditions alike.
  * @internal
  */
-export function compilerPasses(projectId: string): KyselyPlugin[] {
+export function compilerPasses(
+  projectId: string,
+  rowScope?: RowScope,
+): KyselyPlugin[] {
   return [
     new SchemaReferencePlugin(),
     new DuplicateOutputNamePlugin(),
@@ -125,7 +129,7 @@ export function compilerPasses(projectId: string): KyselyPlugin[] {
     new DedupChoicePlugin(),
     // Before tenancy, which scopes the selects this pass generates.
     new DedupLoweringPlugin(),
-    new TenancyInjectionPlugin(requireProjectId(projectId)),
+    new TenancyInjectionPlugin(requireProjectId(projectId), rowScope),
   ];
 }
 
@@ -133,6 +137,7 @@ export function compilerPasses(projectId: string): KyselyPlugin[] {
 function applyCompilerPasses(
   query: ClickhouseCompilable,
   projectId: string,
+  rowScope?: RowScope,
 ): RootOperationNode {
   // Behind an `any` boundary a delete/update/insert root still gets here.
   if (!SelectQueryNode.is(query.toOperationNode())) {
@@ -140,7 +145,7 @@ function applyCompilerPasses(
       "Only select queries compile: the compiler passes scope the relations a select reads, not the rows a delete, update or insert writes.",
     );
   }
-  return compilerPasses(projectId)
+  return compilerPasses(projectId, rowScope)
     .reduce((plugged, pass) => plugged.withPlugin(pass), query)
     .toOperationNode();
 }
