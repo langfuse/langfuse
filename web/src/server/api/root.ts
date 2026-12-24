@@ -8,6 +8,7 @@ import { scoresRouter } from "./routers/scores";
 import { scoreAnalyticsRouter } from "@/src/features/score-analytics/server/scoreAnalyticsRouter";
 import { dashboardRouter } from "@/src/features/dashboard/server/dashboard-router";
 import { projectsRouter } from "@/src/features/projects/server/projectsRouter";
+import { projectApiKeysRouter } from "@/src/features/public-api/server/projectApiKeyRouter";
 import { apiKeysRouter } from "@/src/features/apiKeys/server/trpc";
 import { membersRouter } from "@/src/features/rbac/server/membersRouter";
 import { groupsRouter } from "@/src/features/groups/server/groupsRouter";
@@ -35,6 +36,7 @@ import { llmSchemaRouter } from "@/src/features/llm-schemas/server/router";
 import { llmToolRouter } from "@/src/features/llm-tools/server/router";
 import { organizationsRouter } from "@/src/features/organizations/server/organizationRouter";
 import { organizationUsageRouter } from "@/src/features/organization-usage/server/organizationUsageRouter";
+import { organizationApiKeysRouter } from "@/src/features/public-api/server/organizationApiKeyRouter";
 import { verifiedDomainRouter } from "@/src/ee/features/verified-domains/server/verifiedDomainRouter";
 import { ssoConfigRouter } from "@/src/ee/features/multi-tenant-sso/server/ssoConfigRouter";
 import { scoreConfigsRouter } from "@/src/server/api/routers/scoreConfigs";
@@ -101,11 +103,13 @@ export const appRouter = createTRPCRouter({
   organizations: organizationsRouter,
   organizationUsage: organizationUsageRouter,
   apiKeys: apiKeysRouter,
+  organizationApiKeys: organizationApiKeysRouter,
   verifiedDomain: verifiedDomainRouter,
   ssoConfig: ssoConfigRouter,
   projects: projectsRouter,
   users: userRouter,
   userAccount: userAccountRouter,
+  projectApiKeys: projectApiKeysRouter,
   members: membersRouter,
   groups: groupsRouter,
   datasets: datasetRouter,
