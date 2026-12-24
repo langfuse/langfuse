@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 
 import { ConnectedOAuthConsent } from "@/src/features/oauth/components/ConnectedOAuthConsent";
+import { describeScope, GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
 import { type ConsentRequest } from "@/src/features/oauth/server/consent";
 
 const { session, push } = vi.hoisted(() => ({
@@ -183,6 +184,32 @@ describe("OAuth consent page", () => {
         organizationId: "org-1",
         scopes: ["prompts:read", "prompts:write"],
       },
+    ]);
+  });
+
+  it("states the gateway's single permission instead of offering levels for it", async () => {
+    const decisions = answer({
+      details: {
+        status: 200,
+        body: {
+          ...REQUEST,
+          clientName: "Langfuse AI gateway",
+          trust: "langfuse",
+          clientHost: null,
+          scopes: [GATEWAY_SCOPE],
+        },
+      },
+    });
+    renderConsent();
+    const authorize = await authorizeButton();
+
+    expect(screen.getByText(describeScope(GATEWAY_SCOPE))).toBeVisible();
+    expect(screen.queryByRole("radio")).toBeNull();
+    fireEvent.click(authorize);
+
+    await waitFor(() => expect(decisions).toHaveLength(1));
+    expect(decisions).toEqual([
+      { approve: true, organizationId: "org-1", scopes: [GATEWAY_SCOPE] },
     ]);
   });
 

@@ -14,6 +14,7 @@ import { OrganizationPicker } from "@/src/features/oauth/components/Organization
 import { PermissionList } from "@/src/features/oauth/components/PermissionList";
 import { offersAccessChoice } from "@/src/features/oauth/components/permissionLevels";
 import {
+  describeScope,
   GATEWAY_SCOPE,
   groupScopes,
   presetLevel,
@@ -110,6 +111,8 @@ function ConsentForm({
   const router = useRouter();
   const [pickedOrganizationId, setOrganizationId] = useState("");
   const groups = groupScopes(request.scopes);
+  // The gateway's scope is never requested together with others.
+  const forGateway = request.scopes.includes(GATEWAY_SCOPE);
   // Read access by default: the user opts in to writes.
   const [levels, setLevels] = useState(() =>
     Object.fromEntries(groups.map((g) => [g.key, presetLevel(g, "read")])),
@@ -170,7 +173,7 @@ function ConsentForm({
             value={organizationId}
             onValueChange={setOrganizationId}
             description={
-              request.scopes.includes(GATEWAY_SCOPE)
+              forGateway
                 ? "Gateway requests use this organization's models and count towards your budget there."
                 : undefined
             }
@@ -183,12 +186,18 @@ function ConsentForm({
             />
           ) : null}
         </OAuthConsentCard.Body>
-        <PermissionList
-          groups={groups}
-          levels={levels}
-          onLevelsChange={setLevels}
-          disabled={pending !== null}
-        />
+        {forGateway ? (
+          <OAuthConsentCard.SinglePermission
+            description={describeScope(GATEWAY_SCOPE)}
+          />
+        ) : (
+          <PermissionList
+            groups={groups}
+            levels={levels}
+            onLevelsChange={setLevels}
+            disabled={pending !== null}
+          />
+        )}
         <OAuthConsentCard.Footer>
           <Form.Error message={error} announce />
           {request.trust === "verified" ? (

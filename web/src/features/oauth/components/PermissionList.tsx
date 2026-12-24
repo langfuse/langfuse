@@ -5,7 +5,6 @@ import {
   Info,
   LayoutDashboard,
   ListTree,
-  Sparkles,
   type IconComponent,
 } from "@langfuse/icons";
 import { useId, useState } from "react";
@@ -101,7 +100,6 @@ const SECTION_ICONS: Record<string, IconComponent> = {
   "Prompt management": FileText,
   Evaluation: Gauge,
   "Dashboards and alerts": LayoutDashboard,
-  "AI gateway": Sparkles,
 };
 
 /** Counts summarizes what a set of resources grants, e.g. "6 read · 1 write". */
