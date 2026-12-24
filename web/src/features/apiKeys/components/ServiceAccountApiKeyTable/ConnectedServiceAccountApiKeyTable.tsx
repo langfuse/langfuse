@@ -123,22 +123,6 @@ export function ConnectedServiceAccountApiKeyTable({
   );
 }
 
-/** serviceAccountApiKeysEmptyState is the placeholder for an empty or filtered-out list */
-function serviceAccountApiKeysEmptyState(isFiltered: boolean) {
-  if (isFiltered) {
-    return apiKeysEmptyState({
-      title: "No matching API keys",
-      description:
-        "No service account API keys match the current search or filters.",
-    });
-  }
-  return apiKeysEmptyState({
-    title: "No service account API keys",
-    description:
-      "Create one for services and integrations, scoped to the organization or a project.",
-  });
-}
-
 /** useTableData maps the list query onto the table's rows, marking those the viewer may change */
 function useTableData(apiKeys: ListQuery, orgId: string, orgName: string) {
   const ctx = useSessionAuthorizationContext();
@@ -154,11 +138,6 @@ function useTableData(apiKeys: ListQuery, orgId: string, orgName: string) {
       ),
     };
   }, [apiKeys.data, apiKeys.isError, ctx, orgId, orgName]);
-}
-
-/** isFiltered reports whether a search or filter narrows the list */
-function isFiltered(searchQuery: string | null, filter: FilterState) {
-  return Boolean(searchQuery?.trim()) || filter.length > 0;
 }
 
 /** toRow maps a listed key onto a table row */
@@ -229,6 +208,27 @@ function apiKeyTarget(
     return { scope: "PROJECT", projectId: apiKey.resource.id };
   }
   return { scope: "ORGANIZATION", orgId };
+}
+
+/** serviceAccountApiKeysEmptyState is the placeholder for an empty or filtered-out list */
+function serviceAccountApiKeysEmptyState(isFiltered: boolean) {
+  if (isFiltered) {
+    return apiKeysEmptyState({
+      title: "No matching API keys",
+      description:
+        "No service account API keys match the current search or filters.",
+    });
+  }
+  return apiKeysEmptyState({
+    title: "No service account API keys",
+    description:
+      "Create one for services and integrations, scoped to the organization or a project.",
+  });
+}
+
+/** isFiltered reports whether a search or filter narrows the list */
+function isFiltered(searchQuery: string | null, filter: FilterState) {
+  return Boolean(searchQuery?.trim()) || filter.length > 0;
 }
 
 type ListedApiKey = RouterOutput["apiKeys"]["list"]["apiKeys"][number];

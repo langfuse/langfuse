@@ -66,7 +66,7 @@ function StripStatus({ status, detail }: { status: string; detail?: string }) {
   );
 }
 
-/** The selected live map's controls and when its map was last fitted or refreshed. */
+/** The selected live map's controls, and its status while it is refreshing, paused or pending. */
 function TopicRuleStrip({
   rule,
   now,
@@ -81,9 +81,12 @@ function TopicRuleStrip({
   controls?: ReactNode;
   options?: ReactNode;
 }) {
+  // The map picker card shows when the clusters were last processed.
+  const processed =
+    rule.enabled !== false && rule.lastRefitAt && !rule.refresh.running;
   return (
     <Strip
-      status={topicRuleStatus(rule, now, mapShown)}
+      status={processed ? undefined : topicRuleStatus(rule, now, mapShown)}
       statusDetail={topicRuleFreshnessDetail(rule, now)}
       controls={controls}
       options={options}

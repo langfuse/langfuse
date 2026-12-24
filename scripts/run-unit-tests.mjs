@@ -35,15 +35,11 @@ function pnpm(args, env = process.env) {
   });
 }
 
-async function main([mode, ...args]) {
-  // Filename filters, --changed, coverage and reporters need the full Vitest suite.
-  if (mode !== "--unit" && args.length) return pnpm(["run", mode, ...args]);
-
-  const pkg = process.env.npm_package_name;
+async function runBunTests(pkg, mode, args) {
   const files = unitTestFiles(pkg, mode);
   if (!files.length) throw new Error("No Bun unit tests found");
 
-  const bun = pnpm([
+  const command = [
     "dlx",
     "bun@1.5.0",
     "test",
@@ -53,10 +49,32 @@ async function main([mode, ...args]) {
     `--parallel=${bunWorkers()}`,
     "--only-failures",
     ...(pkg === "web" ? ["--globals=vitest", "--timeout=30000"] : []),
+  ];
+  const status = await pnpm([
+    ...command,
     ...args,
     // Explicit paths prevent Bun's substring filters from matching dist copies.
     ...files.map((file) => `./${file}`),
   ]);
+  if (status || pkg !== "web" || mode !== "test-client:vitest") return status;
+
+  // Keep the worker cap and load the DOM setup only for client tests.
+  return pnpm([
+    ...command,
+    "--environment=jsdom",
+    "--preload",
+    "@testing-library/jest-dom/vitest",
+    "--preload",
+    "./src/__tests__/flush-focus-scope-timers.ts",
+    "--files-from=bun-jsdom-tests.txt",
+  ]);
+}
+
+async function main([mode, ...args]) {
+  // Filename filters, --changed, coverage and reporters need the full Vitest suite.
+  if (mode !== "--unit" && args.length) return pnpm(["run", mode, ...args]);
+
+  const bun = runBunTests(process.env.npm_package_name, mode, args);
   if (mode === "--unit") return bun;
 
   // CI overlaps the runners. Locally keep their output separate and fail fast.

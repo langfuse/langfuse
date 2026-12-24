@@ -189,14 +189,6 @@ function serviceAccountApiKeyColumns({
   ];
 }
 
-/** resourceTooltip explains what a key of the resource can reach */
-function resourceTooltip(resource: ApiKeyResource): string {
-  if (resource.type === "organization") {
-    return "Access to every project in the organization. Keeps working when members leave.";
-  }
-  return `Access to ${resource.name} only. Keeps working when members leave.`;
-}
-
 /** editNameAction offers renaming on the keys the viewer may change */
 function editNameAction(onEditName: (apiKey: ServiceAccountApiKeyRow) => void) {
   return {
@@ -208,6 +200,14 @@ function editNameAction(onEditName: (apiKey: ServiceAccountApiKeyRow) => void) {
     hidden: ({ row }: { row: { original: ServiceAccountApiKeyRow } }) =>
       !row.original.canWrite,
   };
+}
+
+/** resourceTooltip explains what a key of the resource can reach */
+function resourceTooltip(resource: ApiKeyResource): string {
+  if (resource.type === "organization") {
+    return "Access to every project in the organization. Keeps working when members leave.";
+  }
+  return `Access to ${resource.name} only. Keeps working when members leave.`;
 }
 
 /** deleteDisabledReason disables delete for a viewer who may not change the key */

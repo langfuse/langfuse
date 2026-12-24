@@ -56,6 +56,20 @@ export function CreateApiKeyButton({
   );
 }
 
+/** NewKeyButton is the trigger that opens the create dialog. */
+function NewKeyButton(props: React.ComponentProps<typeof Button>) {
+  return (
+    <Button variant="secondary" {...props}>
+      <PlusIcon
+        size="base"
+        __rawClassName="mr-1.5 -ml-0.5"
+        aria-hidden="true"
+      />
+      Create new API keys
+    </Button>
+  );
+}
+
 /** CreateApiKeyDialog owns the dialog's open state and the key it created. */
 function CreateApiKeyDialog({
   orgId,
@@ -116,20 +130,6 @@ function CreateApiKeyDialog({
         }
       />
     </Dialog>
-  );
-}
-
-/** NewKeyButton is the trigger that opens the create dialog. */
-function NewKeyButton(props: React.ComponentProps<typeof Button>) {
-  return (
-    <Button variant="secondary" {...props}>
-      <PlusIcon
-        size="base"
-        __rawClassName="mr-1.5 -ml-0.5"
-        aria-hidden="true"
-      />
-      Create new API keys
-    </Button>
   );
 }
 
@@ -238,15 +238,6 @@ function principalUserId(
   return ctx.principal.user.id;
 }
 
-/** userKeyOrgId offers user keys in the org when a user is signed in. */
-function userKeyOrgId(
-  orgId: string,
-  userId: string | undefined,
-): string | undefined {
-  if (!userId) return undefined;
-  return orgId;
-}
-
 /** keyForOrg returns the created key when it belongs to orgId. */
 function keyForOrg(
   createdKey: CreatedKey | null,
@@ -254,6 +245,15 @@ function keyForOrg(
 ): CreatedKey | null {
   if (createdKey?.orgId !== orgId) return null;
   return createdKey;
+}
+
+/** userKeyOrgId offers user keys in the org when a user is signed in. */
+function userKeyOrgId(
+  orgId: string,
+  userId: string | undefined,
+): string | undefined {
+  if (!userId) return undefined;
+  return orgId;
 }
 
 /** CreatedKey is a new key's secret, resource and role, kept with the org it was created in. */

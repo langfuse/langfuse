@@ -15,10 +15,11 @@ import { createCheckEnv } from "./check.mjs";
 import { bunWorkers, unitTestFiles } from "./run-unit-tests.mjs";
 
 const root = join(import.meta.dirname, "..");
-const files = execFileSync("git", ["ls-files", "-z", "*.test.*", "*.spec.*"], {
-  cwd: root,
-  encoding: "utf8",
-}).split("\0");
+const files = execFileSync(
+  "git",
+  ["ls-files", "-z", "*.test.*", "*.spec.*", "web/src/*.clienttest.*"],
+  { cwd: root, encoding: "utf8" },
+).split("\0");
 
 test("web tests use a suffix picked up by Bun or Vitest", () => {
   const webTest = /^web\/src\/(?!__e2e__\/).*\.(test|spec)\.tsx?$/;
@@ -32,10 +33,28 @@ test("web tests use a suffix picked up by Bun or Vitest", () => {
   );
 });
 
+test("the Bun jsdom list selects tracked client tests exactly once", () => {
+  const clients = new Set(
+    files.filter((file) => /\.clienttest\.tsx?$/.test(file)),
+  );
+  const selected = readFileSync(join(root, "web/bun-jsdom-tests.txt"), "utf8")
+    .trim()
+    .split(/\r?\n/);
+  for (const file of selected) {
+    // Vitest interprets exclusions as globs, Bun reads literal paths.
+    assert.match(file, /^src\/[\w./-]+\.clienttest\.tsx?$/);
+    assert.ok(
+      clients.delete(`web/${file}`),
+      `Missing or duplicate test: ${file}`,
+    );
+  }
+});
+
 test("unit tests keep Vitest imports for filtered and FIPS runs", () => {
   const bunImport =
     /(?:^\s*(?:import|export)\s+(?:[^;]*?\bfrom\s*)?|\b(?:import|require)\s*\(\s*)["']bun:test["']/m;
-  const unit = /^(web|worker|packages\/shared)\/.*\.unit\.test\.ts$/;
+  const unit =
+    /^(web|worker|packages\/shared)\/.*\.(unit\.test\.ts|clienttest\.tsx?)$/;
   const incompatible = files.filter((file) => {
     if (!unit.test(file)) return false;
     const source = readFileSync(join(root, file), "utf8");

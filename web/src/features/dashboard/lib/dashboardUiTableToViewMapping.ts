@@ -65,6 +65,24 @@ const defineField = (
   legacy,
 });
 
+const traceTagsField = defineField(
+  "tags",
+  sourceSpec("Trace Tags", { uiTableId: "traceTags", aliases: ["Tags"] }),
+);
+
+const userField = defineField(
+  "userId",
+  sourceSpec("User ID", { uiTableId: "userId", aliases: ["user", "User"] }),
+);
+
+const sessionField = defineField(
+  "sessionId",
+  sourceSpec("Session ID", {
+    uiTableId: "sessionId",
+    aliases: ["session", "Session"],
+  }),
+);
+
 const evaluatorFilterDefinitions = [
   defineField(
     "evaluatorId",
@@ -102,17 +120,9 @@ const viewFilterDefinitions: Record<
     // no scoreName dimension.
     // The legacy *Name->name fallback would silently rewrite this to traces.name.
     // Filter on the scores-numeric / scores-categorical views instead.
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    traceTagsField,
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField("release", sourceSpec("Release", { uiTableId: "release" })),
     defineField("version", sourceSpec("Version", { uiTableId: "version" })),
@@ -132,19 +142,11 @@ const viewFilterDefinitions: Record<
     ),
     // scoreName intentionally omitted: observations:scores is 1:n, and
     // observationsView has no scoreName dimension. See LFE-9773.
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField("type", sourceSpec("Type", { uiTableId: "type" })),
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
+    traceTagsField,
     defineField(
       "providedModelName",
       sourceSpec("Model", { uiTableId: "model" }),
@@ -231,23 +233,18 @@ const viewFilterDefinitions: Record<
     ),
     defineField(
       "dataType",
-      sourceSpec("Scores Data Type", { uiTableId: "scoreDataType" }),
+      sourceSpec("Score Data Type", {
+        uiTableId: "scoreDataType",
+        aliases: ["Scores Data Type"],
+      }),
     ),
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
+    traceTagsField,
     defineField(
       "environment",
       sourceSpec("Environment", { uiTableId: "environment" }),
     ),
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField(
       "traceName",
@@ -279,23 +276,18 @@ const viewFilterDefinitions: Record<
     ),
     defineField(
       "dataType",
-      sourceSpec("Scores Data Type", { uiTableId: "scoreDataType" }),
+      sourceSpec("Score Data Type", {
+        uiTableId: "scoreDataType",
+        aliases: ["Scores Data Type"],
+      }),
     ),
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
+    traceTagsField,
     defineField(
       "environment",
       sourceSpec("Environment", { uiTableId: "environment" }),
     ),
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField(
       "traceName",
@@ -327,23 +319,18 @@ const viewFilterDefinitions: Record<
     ),
     defineField(
       "dataType",
-      sourceSpec("Scores Data Type", { uiTableId: "scoreDataType" }),
+      sourceSpec("Score Data Type", {
+        uiTableId: "scoreDataType",
+        aliases: ["Scores Data Type"],
+      }),
     ),
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
+    traceTagsField,
     defineField(
       "environment",
       sourceSpec("Environment", { uiTableId: "environment" }),
     ),
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField(
       "traceName",
@@ -575,15 +562,20 @@ export const displayNameForFilterColumn = (column: string): string =>
       mapping.viewName === column || matchesFilterMapping(mapping, column),
   )?.uiTableName ?? column;
 
+/** displayNameForViewField is the filter name of a view field, if dashboards can filter by it. */
+export const displayNameForViewField = (
+  view: z.infer<typeof views>,
+  field: string,
+): string | undefined =>
+  currentWidgetFilterMappings[view].find(({ viewName }) => viewName === field)
+    ?.uiTableName;
+
 export const mapViewFilterToUiTableFilter = (
   view: z.infer<typeof views>,
   filters: z.infer<typeof FilterArray>,
 ): z.infer<typeof FilterArray> => {
   return filters.map((filter) => {
-    const definition = currentWidgetFilterMappings[view].find(
-      (mapping) => mapping.viewName === filter.column,
-    );
-
-    return definition ? { ...filter, column: definition.uiTableName } : filter;
+    const name = displayNameForViewField(view, filter.column);
+    return name ? { ...filter, column: name } : filter;
   });
 };

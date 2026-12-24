@@ -35,7 +35,7 @@ Subsetting to Google Fonts' published subsets instead (`latin`, `latin-ext`,
 `cyrillic`, `cyrillic-ext`, `vietnamese`) is also not enough: their union is 678
 codepoints and omits characters the full family has, such as U+2074 (⁴).
 
-`web/src/styles/fonts.clienttest.ts` asserts this contract against the shipped
+`web/src/styles/fonts.unit.test.ts` asserts this contract against the shipped
 binaries.
 
 IBM Plex Mono 2.3 has no Greek. Greek text falls back and there is no fix for
@@ -66,7 +66,7 @@ Keep the TrueType hinting tables (`cvt`, `fpgm`, `prep`, `gasp`) that this
 produces. `--no-hinting` saves about 12 KB per face and changes how the text
 renders on Windows.
 
-To take a newer upstream release, move `upstream` to the commit you want and update the `IBMPlexMono` entry in `FAMILIES` in `fonts.clienttest.ts` and the version above in the same commit. The test failing on an upgrade is the contract working.
+To take a newer upstream release, move `upstream` to the commit you want and update the `IBMPlexMono` entry in `FAMILIES` in `fonts.unit.test.ts` and the version above in the same commit. The test failing on an upgrade is the contract working.
 
 After regenerating, check against the files you replaced: codepoint coverage
 must be a superset, and `unitsPerEm`, ascender, descender, cap height, x-height
@@ -98,7 +98,7 @@ Digits are tabular by default (every digit has the same advance), so numbers lin
 
 ## Coverage contract
 
-Same rule as IBM Plex Mono: **ship every glyph the upstream family has — 891 codepoints — and do not subset by script.** `fonts.clienttest.ts` asserts it.
+Same rule as IBM Plex Mono: **ship every glyph the upstream family has — 891 codepoints — and do not subset by script.** `fonts.unit.test.ts` asserts it.
 
 That covers Latin, Latin Extended, Vietnamese, Cyrillic and Greek. The family has no CJK and no box drawing; those characters fall back to the system font.
 
@@ -119,4 +119,4 @@ pyftsubset 'IBMPlexSans[wdth,wght].ttf' \
   --output-file=IBMPlexSans-Variable.woff2
 ```
 
-To take a newer upstream release, move `upstream` and update the `IBMPlexSans` entry in `FAMILIES` in `fonts.clienttest.ts` and the version above in the same commit. Check the same things as for IBM Plex Mono, plus that the weight axis still spans the weight roles.
+To take a newer upstream release, move `upstream` and update the `IBMPlexSans` entry in `FAMILIES` in `fonts.unit.test.ts` and the version above in the same commit. Check the same things as for IBM Plex Mono, plus that the weight axis still spans the weight roles.

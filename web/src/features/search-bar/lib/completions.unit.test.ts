@@ -1265,7 +1265,7 @@ describe("planInputCompletions", () => {
       expect(sec?.options[0]).toMatchObject({
         kind: "pattern",
         insert: "toolNames:mcp",
-        detail: "Available tool names",
+        detail: "Tool Names (Available)",
         replaceSpan: { from: 0, to: 3 },
       });
       // Free-text stays the primary path: Enter is unarmed (commits the text)

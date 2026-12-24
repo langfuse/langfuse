@@ -426,15 +426,17 @@ web, worker, shared and sandbox unit tests. No running services are required.
 
 Name service-independent tests `*.unit.test.ts` and keep the `vitest` imports.
 In web, put server units in `src/__tests__/server/unit/` and client units next
-to their source. Keep tests that need a DOM, Vite transforms, Vitest module
-mocks, native addons or running services on Vitest with their existing suffix
+to their source. Keep tests that need Vite transforms, Vitest module mocks,
+native addons or running services on Vitest with their existing suffix
 (`*.clienttest.ts(x)`, `*.servertest.ts` or `*.test.ts`).
 
 Unfiltered `test` in shared, worker and web, web `test-client`, and worker
-`test:exclude-llm-connections` run unit files with four isolated Bun workers
-and the rest with Vitest. In CI both runners start together. Passing a filename
-or flags to these commands selects from the full suite with Vitest. FIPS
-runs always use Node.
+`test:exclude-llm-connections` run unit files with up to four isolated Bun
+workers. Web `test-client` then runs the files in [the jsdom list](web/bun-jsdom-tests.txt)
+with Bun and jsdom. These keep their `*.clienttest.ts(x)` suffix. Vitest runs
+the remaining files, starting alongside Bun in CI. Passing a filename or
+flags to these commands selects from the full suite with Vitest. FIPS runs
+always use Node.
 
 Integration tests **write and delete real data**. Set up a test database first.
 
@@ -536,8 +538,8 @@ We run two separate release/deployment processes:
    - To deploy current `main` to Langfuse Cloud, promote `main` to `production` via [`promote-main-to-production.yml`](.github/workflows/promote-main-to-production.yml) (instead of force pushing from a local machine).
 2. **Open-source release (less frequent):**
    - Cut a release via `pnpm run release` (or **Actions** -> **Cut Release** -> **Run workflow**). [Cut Release](.github/workflows/cut-release.yml) bumps the version, pushes the `vX.Y.Z` tag, and creates the GitHub release.
-   - For releases from `main`, [CI/CD](.github/workflows/pipeline.yml) runs the web and worker FIPS suites on the tagged commit. Both must pass before Docker images are built and published. [Cloud promotion](.github/workflows/release.yml) runs independently. The `v3` maintenance line uses Alpine and skips FIPS.
-   - [FIPS compatibility](.github/workflows/fips.yml) checks `main` hourly and runs both suites when the commit changes. A failed run alerts Slack. Use **Run workflow** to retry the same commit or test another branch.
+   - For releases from `main`, [CI/CD](.github/workflows/pipeline.yml) runs the web, worker and AI gateway FIPS suites on the tagged commit. All must pass before Docker images are built and published. [Cloud promotion](.github/workflows/release.yml) runs independently. The `v3` maintenance line uses Alpine and skips FIPS.
+   - [FIPS compatibility](.github/workflows/fips.yml) checks `main` hourly and runs all three suites when the commit changes. A failed run alerts Slack. Use **Run workflow** to retry the same commit or test another branch.
 
 You can trigger the Langfuse Cloud promotion in either way:
 
