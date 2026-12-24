@@ -76,9 +76,22 @@ describe("truncate", () => {
     );
   });
 
-  it("counts code points, not UTF-16 code units, for the limit", () => {
+  it("counts graphemes, not code points or UTF-16 code units, for the limit", () => {
     expect(truncate("🎉".repeat(9), 16)).toBe("🎉".repeat(9));
+    expect(truncate("🇩🇪🇩🇪🇩🇪", 2)).toBe("🇩🇪🇩🇪...");
   });
+
+  it.each([
+    ["🇩🇪", "🇩🇪🇩🇪"],
+    ["👨‍👩‍👧‍👦", "👨‍👩‍👧‍👦ab"],
+    ["1️⃣", "1️⃣2️⃣"],
+    ["e\u0301", "e\u0301e\u0301"],
+  ])(
+    "does not split the grapheme cluster %s when the cut lands inside it",
+    (grapheme, input) => {
+      expect(truncate(input, 1)).toBe(`${grapheme}...`);
+    },
+  );
 
   it("does not split surrogate pairs when the cut lands mid-pair", () => {
     const input = "a" + "🎉".repeat(20);

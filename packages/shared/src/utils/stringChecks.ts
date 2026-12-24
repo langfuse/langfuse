@@ -60,8 +60,8 @@ export function stringifyValue(value: unknown) {
 }
 
 export function truncate(str: string, n = 16) {
-  const codePoints = Array.from(str);
-  return codePoints.length > n ? codePoints.slice(0, n).join("") + "..." : str;
+  const graphemes = splitGraphemes(str);
+  return graphemes.length > n ? graphemes.slice(0, n).join("") + "..." : str;
 }
 
 const graphemeSegmenter = new Intl.Segmenter(undefined, {
