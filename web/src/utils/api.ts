@@ -186,10 +186,15 @@ export const EXPECTED_TRPC_ERROR_CODES = [
  * `inAppAgent.decideToolApproval`: the parent run is no longer
  * AWAITING_APPROVAL (already decided, expired, or cancelled). The UI tells
  * the user to reload.
+ * `topics.addFacetToMaps` / `topics.applyFacetUpdates`: the project already
+ * has a facet backfill, first-topics build, or live-map refresh in flight.
+ * The saved-facet and facet-update dialogs render that message inline.
  * @internal
  */
 export const EXPECTED_TRPC_CONFLICT_PATHS = [
   "inAppAgent.decideToolApproval",
+  "topics.addFacetToMaps",
+  "topics.applyFacetUpdates",
 ] as const;
 
 /**
