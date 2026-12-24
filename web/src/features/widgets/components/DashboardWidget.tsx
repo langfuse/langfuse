@@ -732,8 +732,8 @@ function ClassicDashboardWidget({
       <div
         className={
           queryResult.isPending && settledRowsRef.current !== undefined
-            ? "flex min-h-0 min-w-0 flex-1 flex-col opacity-60"
-            : "flex min-h-0 min-w-0 flex-1 flex-col"
+            ? "flex h-full min-h-0 min-w-0 flex-1 flex-col opacity-60"
+            : "flex h-full min-h-0 min-w-0 flex-1 flex-col"
         }
         aria-busy={
           queryResult.isPending && settledRowsRef.current !== undefined
