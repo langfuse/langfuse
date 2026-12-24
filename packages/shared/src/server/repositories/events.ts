@@ -639,19 +639,32 @@ export const MAX_OBSERVATIONS_PER_TRACE =
 export const MAX_OBSERVATIONS_PER_SESSION =
   env.LANGFUSE_MAX_OBSERVATIONS_PER_TRACE;
 
-/**
- * Event bytes above which a session's observations are not read with I/O.
- * Below MAX_SESSION_RESULT_BYTES: the result also carries columns
- * `event_bytes` leaves out, so a session near this cap would otherwise pass
- * the size check and still fail the read.
- */
+/** Limits of one session read with I/O. */
+export type SessionReadCaps = {
+  /**
+   * Event bytes above which the session's observations are not read with
+   * I/O. Below `maxResultBytes`: the result also carries columns
+   * `event_bytes` leaves out, so a session near this cap would otherwise pass
+   * the size check and still fail the read.
+   */
+  maxEventBytes: number;
+  /**
+   * Bounds what the size check cannot see: rows whose `event_bytes` is 0,
+   * columns `event_bytes` leaves out, and rows written after the check.
+   */
+  maxResultBytes: number;
+  /** Server limit of the read; the client waits 10 seconds longer. */
+  maxExecutionTimeS: number;
+};
+
+/** Web's session preview and evaluator test runs. */
 export const MAX_SESSION_EVENT_BYTES = 8 * 1024 * 1024;
 
-/**
- * Bounds what the size check cannot see: rows whose `event_bytes` is 0,
- * columns `event_bytes` leaves out, and rows written after the check.
- */
-const MAX_SESSION_RESULT_BYTES = 10 * 1024 * 1024;
+const DEFAULT_SESSION_READ_CAPS: SessionReadCaps = {
+  maxEventBytes: MAX_SESSION_EVENT_BYTES,
+  maxResultBytes: 10 * 1024 * 1024,
+  maxExecutionTimeS: 30,
+};
 
 /** How far before its timestamp a session's observations are read. */
 const SESSION_OBSERVATIONS_LOOKBACK_MS = 24 * 60 * 60 * 1000;
@@ -663,11 +676,12 @@ export const getObservationsForSessionFromEventsTable = async (params: {
   fromTimestamp?: Date;
   toTimestamp?: Date;
   /**
-   * Also read input, output and metadata, up to MAX_SESSION_RESULT_BYTES.
-   * Rows then come unsorted and may repeat an observation in several
-   * versions: sorting them would hold every payload in ClickHouse memory.
+   * Also read input, output and metadata, within `caps`. Rows then come
+   * unsorted and may repeat an observation in several versions: sorting them
+   * would hold every payload in ClickHouse memory.
    */
   selectIOAndMetadata?: boolean;
+  caps?: SessionReadCaps;
 }): Promise<{ observations: FullEventsObservations; totalCount: number }> => {
   const {
     projectId,
@@ -675,6 +689,7 @@ export const getObservationsForSessionFromEventsTable = async (params: {
     fromTimestamp,
     toTimestamp,
     selectIOAndMetadata = false,
+    caps = DEFAULT_SESSION_READ_CAPS,
   } = params;
   const filter: FilterState = [
     { column: "sessionId", type: "string", operator: "=", value: sessionId },
@@ -707,12 +722,15 @@ export const getObservationsForSessionFromEventsTable = async (params: {
       selectIOAndMetadata,
       select: "rows",
       dedupeBySpanId: !selectIOAndMetadata,
+      clickhouseConfigs: selectIOAndMetadata
+        ? { request_timeout: (caps.maxExecutionTimeS + 10) * 1000 }
+        : undefined,
       clickhouseSettings: selectIOAndMetadata
         ? {
             max_threads: 2,
-            max_execution_time: 30,
+            max_execution_time: caps.maxExecutionTimeS,
             timeout_overflow_mode: "throw",
-            max_result_bytes: String(MAX_SESSION_RESULT_BYTES),
+            max_result_bytes: String(caps.maxResultBytes),
             result_overflow_mode: "throw",
           }
         : undefined,
@@ -774,23 +792,25 @@ const getSessionSizeFromEvents = async (params: {
  * `timestamp` onwards, with input, output and metadata, unsorted and possibly
  * in several versions (`orderObservations` orders and de-duplicates them).
  * Checks the session's size first, so a session over
- * MAX_OBSERVATIONS_PER_SESSION or MAX_SESSION_EVENT_BYTES never has its I/O
- * read.
+ * MAX_OBSERVATIONS_PER_SESSION or `caps.maxEventBytes` never has its I/O read.
+ * Without `caps`, web's limits apply.
  */
 export const getObservationsWithIOForSessionFromEvents = async (params: {
   projectId: string;
   sessionId: string;
   timestamp: Date;
+  caps?: SessionReadCaps;
 }): Promise<
   | { observations: FullEventsObservations }
   | { unavailableReason: "too_many_observations" | "too_large" }
 > => {
+  const caps = params.caps ?? DEFAULT_SESSION_READ_CAPS;
   const size = await getSessionSizeFromEvents(params);
   if (!size) return { observations: [] };
   if (size.observationCount > MAX_OBSERVATIONS_PER_SESSION) {
     return { unavailableReason: "too_many_observations" };
   }
-  if (size.eventBytes > MAX_SESSION_EVENT_BYTES) {
+  if (size.eventBytes > caps.maxEventBytes) {
     return { unavailableReason: "too_large" };
   }
   try {
@@ -802,6 +822,7 @@ export const getObservationsWithIOForSessionFromEvents = async (params: {
         // start_time has microseconds; the parsed bound has milliseconds.
         toTimestamp: new Date(size.lastStartTime.getTime() + 1),
         selectIOAndMetadata: true,
+        caps,
       });
     // Rows written after the size check can pass the cap; the read cuts them.
     return totalCount > MAX_OBSERVATIONS_PER_SESSION
