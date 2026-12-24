@@ -2,7 +2,7 @@ import { format } from "date-fns";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { isApiKeyExpired } from "@/src/features/apiKeys/helpers/isApiKeyExpired";
+import { isApiKeyExpired } from "@/src/features/apiKeys/fns/isApiKeyExpired";
 import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
 
 type GatewayApiKeyExpirationCellProps = {

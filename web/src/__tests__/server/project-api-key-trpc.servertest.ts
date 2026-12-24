@@ -16,7 +16,7 @@ import { randomUUID } from "crypto";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { authenticator } from "@/src/features/apiKeys/authenticator";
 import { AuthenticatorCache } from "@/src/features/apiKeys/authenticatorCache";
-import { parseAuthorizationHeader } from "@/src/features/apiKeys/helpers/parseAuthorizationHeader";
+import { parseAuthorizationHeader } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
 
 describe("project API keys trpc", () => {
   // The session user is persisted as the API key creator, so it must exist

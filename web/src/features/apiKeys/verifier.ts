@@ -8,10 +8,10 @@ import {
 import { createShaHash, verifySecretKey } from "@langfuse/shared/src/server";
 
 import { env } from "@/src/env.mjs";
-import { type Credential } from "@/src/features/apiKeys/helpers/parseAuthorizationHeader";
+import { type Credential } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
 import { ApiKeyRepository } from "@/src/features/apiKeys/apiKeyRepository";
-import { isApiKeyExpired } from "@/src/features/apiKeys/helpers/isApiKeyExpired";
-import { matchesAdminApiKey } from "@/src/features/apiKeys/helpers/matchesAdminApiKey";
+import { isApiKeyExpired } from "@/src/features/apiKeys/fns/isApiKeyExpired";
+import { matchesAdminApiKey } from "@/src/features/apiKeys/fns/matchesAdminApiKey";
 import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import {
   unauthorizedError,

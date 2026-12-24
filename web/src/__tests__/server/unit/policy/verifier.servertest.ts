@@ -9,7 +9,7 @@ import {
   type FindApiKeyResult,
   type ApiKeyRepository,
 } from "@/src/features/apiKeys/apiKeyRepository";
-import { parseAuthorizationHeader } from "@/src/features/apiKeys/helpers/parseAuthorizationHeader";
+import { parseAuthorizationHeader } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
 
 vi.mock(import("@langfuse/shared/src/server"), async (importOriginal) => {
   const actual = await importOriginal();

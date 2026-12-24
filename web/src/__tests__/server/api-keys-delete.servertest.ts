@@ -14,7 +14,7 @@ import { cacheResolvedGatewayKey } from "@/src/__tests__/fixtures/gatewayResolve
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { authenticator } from "@/src/features/apiKeys/authenticator";
 import { AuthenticatorCache } from "@/src/features/apiKeys/authenticatorCache";
-import { parseAuthorizationHeader } from "@/src/features/apiKeys/helpers/parseAuthorizationHeader";
+import { parseAuthorizationHeader } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
 import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
