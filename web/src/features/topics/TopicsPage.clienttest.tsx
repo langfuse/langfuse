@@ -672,14 +672,14 @@ it.each([
   );
 });
 
-it("shows Customize facets only with topics:CUD", () => {
+it("shows Add facet only with topics:CUD", () => {
   withSummaries();
   state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
   const view = renderTopicsPage();
-  expect(screen.getByRole("button", { name: "Customize facets" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Add facet" })).toBeTruthy();
   state.canWrite = false;
   view.rerender(<TopicsPage />);
-  expect(screen.queryByRole("button", { name: "Customize facets" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add facet" })).toBeNull();
 });
 
 it("offers creating maps in the menu while onboarding hides the map picker", async () => {

@@ -822,15 +822,20 @@ function TopicsWorkspaceContent({
                       : undefined
                   }
                   onCustomize={
-                    canWrite
+                    canWrite && storedFacet
                       ? () => {
                           router
                             .push(
-                              storedFacet
-                                ? `${topicFacetHref(projectId, storedFacet.id)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`
-                                : newFacetHref,
+                              `${topicFacetHref(projectId, storedFacet.id)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`,
                             )
                             .catch(() => undefined);
+                        }
+                      : undefined
+                  }
+                  onAddFacet={
+                    canWrite
+                      ? () => {
+                          router.push(newFacetHref).catch(() => undefined);
                         }
                       : undefined
                   }
