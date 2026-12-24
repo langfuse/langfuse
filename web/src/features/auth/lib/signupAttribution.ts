@@ -1,6 +1,8 @@
+import { type IncomingHttpHeaders } from "http";
 import * as z from "zod";
 
 import { env } from "@/src/env.mjs";
+import { isBusinessPolicyRestricted } from "@/src/features/organizations/server/businessPolicyRestriction";
 
 // Ad-platform click ids appended to landing-page URLs by ad clicks. Keys use
 // the platforms' canonical URL-param names — the same names PostHog's CDP
@@ -39,11 +41,17 @@ type SignupSource = {
   signup_landing_path?: string;
 };
 
+/** What a sign-up request tells about where it came from. */
 export type SignupAttribution = {
   /** sign-up method: a NextAuth provider id, `sso`, `email` or `credentials` */
   provider?: string;
   adClickIds?: AdClickIds;
   signupSource?: SignupSource;
+  /**
+   * the request comes from a country where new Langfuse Cloud organizations
+   * may not be created, so the sign-up gets no starter organization
+   */
+  businessPolicyRestricted?: boolean;
 };
 
 const CLICK_ID_PARAMS = [
@@ -87,6 +95,7 @@ type FirstVisit = { landingUrl: URL; referrer?: string };
 
 type RequestWithCookies = {
   cookies: Partial<Record<string, string>>;
+  headers?: IncomingHttpHeaders;
 };
 
 function sanitizeClickId(value: string | null | undefined): string | undefined {
@@ -324,5 +333,6 @@ export function getSignupAttributionFromRequest(
     provider: providerId && getSignupProvider(providerId),
     adClickIds: getAdClickIdsFromRequest(req),
     signupSource: getSignupSourceFromRequest(req),
+    businessPolicyRestricted: isBusinessPolicyRestricted(req.headers ?? {}),
   };
 }

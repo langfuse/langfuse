@@ -378,6 +378,7 @@ describe("getSignupAttributionFromRequest", () => {
         signup_landing_host: "langfuse.com",
         signup_landing_path: "/pricing",
       },
+      businessPolicyRestricted: false,
     });
   });
 
