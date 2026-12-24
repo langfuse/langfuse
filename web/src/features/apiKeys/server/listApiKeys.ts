@@ -115,13 +115,15 @@ async function accessApiKeysWhere(
   for (const scope of new Set(scopes)) {
     switch (scope) {
       case "ORGANIZATION":
-        clauses.push(...organizationApiKeysWhere(ctx, orgId));
+        clauses.push(...accessOrgApiKeysWhere(ctx, orgId));
         break;
       case "PROJECT":
-        clauses.push(...(await projectApiKeysWhere(ctx, orgId, projectId)));
+        clauses.push(
+          ...(await accessProjectApiKeysWhere(ctx, orgId, projectId)),
+        );
         break;
       case "USER":
-        clauses.push(...userApiKeysWhere(ctx, orgId));
+        clauses.push(...accessUserApiKeysWhere(ctx, orgId));
         break;
       default: {
         const unknownScope: never = scope;
@@ -134,8 +136,8 @@ async function accessApiKeysWhere(
   return clauses;
 }
 
-/** organizationApiKeysWhere shows the org's own keys to holders of organization:CRUD_apiKeys */
-function organizationApiKeysWhere(
+/** accessOrgApiKeysWhere shows the org's own keys to holders of organization:CRUD_apiKeys */
+function accessOrgApiKeysWhere(
   ctx: ServerContext,
   orgId: string,
 ): Prisma.ApiKeyWhereInput[] {
@@ -145,8 +147,8 @@ function organizationApiKeysWhere(
   return [{ scope: "ORGANIZATION", orgId }];
 }
 
-/** projectApiKeysWhere shows the keys of each org project, narrowed to projectId, where the caller holds apiKeys:read */
-async function projectApiKeysWhere(
+/** accessProjectApiKeysWhere shows the keys of each org project, narrowed to projectId, where the caller holds apiKeys:read */
+async function accessProjectApiKeysWhere(
   ctx: ServerContext,
   orgId: string,
   projectId: string | undefined,
@@ -162,8 +164,8 @@ async function projectApiKeysWhere(
   return [{ scope: "PROJECT", projectId: { in: projectIds } }];
 }
 
-/** userApiKeysWhere shows every member's user keys to org key managers, and others only their own */
-function userApiKeysWhere(
+/** accessUserApiKeysWhere shows every member's user keys to org key managers, and others only their own */
+function accessUserApiKeysWhere(
   ctx: ServerContext,
   orgId: string,
 ): Prisma.ApiKeyWhereInput[] {
