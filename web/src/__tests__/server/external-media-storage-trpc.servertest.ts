@@ -122,6 +122,7 @@ describe("externalMediaStorage tRPC", () => {
   describe("update endpoint validation", () => {
     const original = {
       region: sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+      licenseKey: sharedEnv.LANGFUSE_EE_LICENSE_KEY,
       hosts:
         sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_HOST,
       ips: sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_IPS,
@@ -133,6 +134,7 @@ describe("externalMediaStorage tRPC", () => {
 
     beforeEach(() => {
       sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+      sharedEnv.LANGFUSE_EE_LICENSE_KEY = "langfuse_ee_test";
       sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_HOST = [];
       sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_IPS = [];
       sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_IP_SEGMENTS =
@@ -143,6 +145,7 @@ describe("externalMediaStorage tRPC", () => {
     afterEach(() => {
       vi.restoreAllMocks();
       sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = original.region;
+      sharedEnv.LANGFUSE_EE_LICENSE_KEY = original.licenseKey;
       sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_HOST =
         original.hosts;
       sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_IPS =
