@@ -6,13 +6,13 @@ import { LangfuseIcon } from "@/src/components/design-system/LangfuseIcon/Langfu
 import { type ClientTrust } from "@/src/features/oauth/server/consent";
 import { cn } from "@/src/utils/tailwind";
 
-/** OAuthConsentCard lays out the consent page and ends with where to disconnect later. */
+/** OAuthConsentCard lays out the consent page and ends with where to revoke access later. */
 function OAuthConsentCardRoot({ children }: { children: ReactNode }) {
   return (
     <div className="flex flex-col gap-4 wrap-anywhere">
       {children}
       <p className="text-muted-foreground text-center text-xs">
-        Disconnect any time in Account settings → Connected applications.
+        Revoke access any time in Account settings → Connected applications.
       </p>
     </div>
   );
