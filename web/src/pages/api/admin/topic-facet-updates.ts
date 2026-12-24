@@ -12,6 +12,7 @@ const RolloutBody = z.strictObject({
   /** Projects per call; they are updated one after another within the request. */
   limit: z.number().int().min(1).max(500).default(50),
   projectId: z.string().trim().min(1).optional(),
+  skipProjectIds: z.array(z.string().trim().min(1)).max(1000).default([]),
   /** Case-insensitive; an unknown name is rejected instead of matching nothing. */
   facetName: z
     .string()

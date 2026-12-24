@@ -15,18 +15,21 @@ export async function rollOutTopicFacetUpdates({
   dryRun,
   limit,
   projectId,
+  skipProjectIds,
   facetName,
 }: {
   dryRun: boolean;
   limit: number;
   /** Only this project, e.g. to try the rollout on an own project first. */
   projectId?: string;
+  /** Left out, so projects that keep failing do not use up every call's limit. */
+  skipProjectIds: string[];
   /** Only this built-in facet, in lower case. */
   facetName?: string;
 }) {
   const facets = await prisma.evaluator.findMany({
     where: {
-      projectId,
+      projectId: { equals: projectId, notIn: skipProjectIds },
       project: { deletedAt: null },
       type: "FACET",
       isBuiltIn: true,
@@ -55,7 +58,7 @@ export async function rollOutTopicFacetUpdates({
     ]),
   );
 
-  let updated = 0;
+  const updatedProjectIds: string[] = [];
   const failedProjectIds: string[] = [];
   for (const [id, rows] of dryRun ? [] : [...pending].slice(0, limit)) {
     try {
@@ -64,7 +67,12 @@ export async function rollOutTopicFacetUpdates({
         facetIds: rows.map((facet) => facet.id),
         mode: "going_forward",
       });
-      updated++;
+      // Logged one by one: an update cannot be undone, and the request may end early.
+      logger.info("[Topics] Rolled out facet updates to a project", {
+        projectId: id,
+        facets: rows.map((facet) => facet.name),
+      });
+      updatedProjectIds.push(id);
     } catch (error) {
       logger.error("[Topics] Facet update rollout failed for a project", {
         projectId: id,
@@ -79,7 +87,7 @@ export async function rollOutTopicFacetUpdates({
     /** Before this call. */
     pendingProjects: pending.size,
     pendingFacets,
-    updatedProjects: updated,
+    updatedProjectIds,
     failedProjectIds,
   };
 }
