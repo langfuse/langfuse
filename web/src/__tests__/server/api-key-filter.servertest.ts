@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
 
 import { type FilterState, InvalidRequestError } from "@langfuse/shared";
-import { Prisma, prisma } from "@langfuse/shared/src/db";
+import { prisma } from "@langfuse/shared/src/db";
 import {
   createApiKey,
   createOrgProjectAndApiKey,
@@ -13,10 +13,12 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 
-import { apiKeyFilterToSql } from "@/src/features/apiKeys/server/apiKeyFilterToSql";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { listApiKeys } from "@/src/features/apiKeys/server/listApiKeys";
+import { withAuthorizationContext } from "@/src/features/context/withAuthorizationContext";
 
-describe("apiKeyFilterToSql", () => {
-  let keys: Awaited<ReturnType<typeof createKeys>>;
+describe("listApiKeys search and filter", () => {
+  let keys: TestKeys;
 
   beforeAll(async () => {
     keys = await createKeys();
@@ -87,19 +89,17 @@ describe("apiKeyFilterToSql", () => {
     expect(await searchKeys(keys, "100%")).toEqual([]);
   });
 
-  it("rejects an unknown column and a filter type the column does not take", () => {
-    expect(() =>
-      apiKeyFilterToSql({
-        filter: [
-          { column: "secret", type: "string", operator: "=", value: "x" },
-        ],
-      }),
-    ).toThrow(InvalidRequestError);
-    expect(() =>
-      apiKeyFilterToSql({
-        filter: [{ column: "name", type: "number", operator: "=", value: 1 }],
-      }),
-    ).toThrow(InvalidRequestError);
+  it("rejects an unknown column and a filter type the column does not take", async () => {
+    await expect(
+      findKeys(keys, [
+        { column: "secret", type: "string", operator: "=", value: "x" },
+      ]),
+    ).rejects.toThrow(InvalidRequestError);
+    await expect(
+      findKeys(keys, [
+        { column: "name", type: "number", operator: "=", value: 1 },
+      ]),
+    ).rejects.toThrow(InvalidRequestError);
   });
 });
 
@@ -115,6 +115,9 @@ async function createKeys() {
     opts: Omit<Parameters<typeof createApiKey>[1], "tenant">,
   ) => (await createApiKey(prisma, { tenant, ...opts })).id;
   return {
+    orgId,
+    projectId,
+    ownerId: jane.id,
     orgAdmin: await create({
       scope: OrganizationId(orgId),
       role: SystemRoleId("ADMIN"),
@@ -141,32 +144,34 @@ async function createKeys() {
   };
 }
 
-/** findKeys lists, sorted, the ids of the given keys that match the filter */
-async function findKeys(
-  keys: Record<string, string>,
-  filter: FilterState,
-): Promise<string[]> {
-  return queryKeys(keys, apiKeyFilterToSql({ filter }));
+/** findKeys lists, sorted, the ids of the test keys an org owner sees with the filter */
+async function findKeys(keys: TestKeys, filter: FilterState) {
+  return listedTestKeys(keys, { filter });
 }
 
-/** searchKeys lists, sorted, the ids of the given keys that match the search text */
-async function searchKeys(
-  keys: Record<string, string>,
-  searchQuery: string,
-): Promise<string[]> {
-  return queryKeys(keys, apiKeyFilterToSql({ searchQuery }));
+/** searchKeys lists, sorted, the ids of the test keys an org owner sees with the search text */
+async function searchKeys(keys: TestKeys, searchQuery: string) {
+  return listedTestKeys(keys, { searchQuery });
 }
 
-async function queryKeys(
-  keys: Record<string, string>,
-  condition: Prisma.Sql,
+async function listedTestKeys(
+  { orgId, projectId, ownerId, ...ids }: TestKeys,
+  input: { filter?: FilterState; searchQuery?: string },
 ): Promise<string[]> {
-  const rows = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT ak.id FROM api_keys ak
-    WHERE ak.id IN (${Prisma.join(Object.values(keys))})
-    AND ${condition}
-    ORDER BY ak.id`;
-  return rows.map((row) => row.id);
+  const session = createSession({
+    user: { id: ownerId },
+    organizations: [
+      { id: orgId, role: "OWNER", projects: [{ id: projectId }] },
+    ],
+  });
+  const { apiKeys } = await listApiKeys({
+    ctx: withAuthorizationContext({ prisma }, session),
+    input: { orgId, scopes: ["ORGANIZATION", "PROJECT", "USER"], ...input },
+  });
+  const testIds = Object.values(ids);
+  return sorted(
+    apiKeys.map((key) => key.id).filter((id) => testIds.includes(id)),
+  );
 }
 
 function permission(
@@ -185,3 +190,5 @@ async function createUser(name: string) {
 function sorted(ids: string[]) {
   return [...ids].sort();
 }
+
+type TestKeys = Awaited<ReturnType<typeof createKeys>>;
