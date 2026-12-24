@@ -94,7 +94,7 @@ const menuItemVariants = cva(
   {
     variants: {
       noCapture: { true: "ph-no-capture" },
-      selected: { true: "bg-accent/50" },
+      selected: { true: "bg-accent" },
       height: { default: "h-8", auto: "h-auto" },
       radius: { default: "rounded-sm", tile: "rounded-md" },
       variant: {
