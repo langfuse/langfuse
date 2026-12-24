@@ -11,6 +11,7 @@ import {
 } from "@/src/utils/api";
 import { ErrorPage } from "@/src/components/ErrorPage";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import {
   formatDashboardActionError,
@@ -45,6 +46,7 @@ import {
   Loader2,
   MoreVertical,
   PencilIcon,
+  X,
 } from "@langfuse/icons";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
@@ -461,6 +463,7 @@ function DashboardDetailView({
           (current) => (current ? { ...current, defaultDateRange } : current),
         );
       },
+      // Shown next to the picker, which stays on screen when its popover closes.
       onError: (error) => reportTrpcErrorWithoutToast(error, "dashboards"),
     });
 
@@ -1818,6 +1821,23 @@ function DashboardDetailView({
                     }}
                   >
                     <PageHeaderControlsPortal>
+                      {updateDefaultDateRange.error && (
+                        <div className="flex max-w-80 items-center gap-1">
+                          <InlineErrorState
+                            message="Default range not updated"
+                            description={formatActionError(
+                              updateDefaultDateRange.error,
+                              "Try again.",
+                            )}
+                          />
+                          <IconButton
+                            icon={X}
+                            label="Dismiss"
+                            size="sm"
+                            onClick={() => updateDefaultDateRange.reset()}
+                          />
+                        </div>
+                      )}
                       {/* The saved default range is known once the dashboard loads. */}
                       {dashboard.isPending ? (
                         <div
@@ -1842,13 +1862,6 @@ function DashboardDetailView({
                                     }
                                     canEdit={hasCUDAccess}
                                     isSaving={updateDefaultDateRange.isPending}
-                                    error={
-                                      updateDefaultDateRange.error &&
-                                      formatActionError(
-                                        updateDefaultDateRange.error,
-                                        "Could not save the default time range. Try again.",
-                                      )
-                                    }
                                     onChange={saveDefaultDateRange}
                                   />
                                 )}
