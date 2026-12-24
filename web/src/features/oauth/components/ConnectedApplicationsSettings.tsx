@@ -1,33 +1,126 @@
-import { Trash } from "@langfuse/icons";
+import { SquareArrowOutUpRight, Trash } from "@langfuse/icons";
 
 import Header from "@/src/components/layouts/header";
 import { TableCard } from "@/src/components/TableCard/TableCard";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createButtonTableColumn } from "@/src/components/design-system/table/columns/createButtonTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
+import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
+import { groupScopes } from "@/src/features/oauth/scopes";
+import {
+  PermissionSections,
+  type PermissionSection,
+} from "@/src/features/rbac/components/RolePermissionList";
 import { api, type RouterOutputs } from "@/src/utils/api";
 
 type Connection =
   RouterOutputs["oauthConnections"]["list"]["connections"][number];
 
-const LEVEL_LABELS = { read: "read", write: "read and write" } as const;
+/** accessLabel names a connection's access as the consent page offers it. */
+const accessLabel = (scopes: string[]) =>
+  scopes.some((scope) => scope.endsWith(":write"))
+    ? "Read and write"
+    : "Read only";
 
-/** describePermissions reads e.g. "Prompts: read and write, Traces and sessions: read". */
-const describePermissions = (row: Connection) =>
-  row.permissions
-    .map(({ label, level }) => `${label}: ${LEVEL_LABELS[level]}`)
-    .join(", ");
+const countLabel = (scopes: string[]) =>
+  `${scopes.length} ${scopes.length === 1 ? "permission" : "permissions"}`;
+
+/** permissionSections lays granted scopes out in the consent page's sections, with the levels granted per resource. */
+function permissionSections(scopes: string[]): PermissionSection[] {
+  const sections = new Map<string, PermissionSection>();
+  for (const group of groupScopes(scopes)) {
+    const section = sections.get(group.section) ?? {
+      label: group.section,
+      rows: [],
+    };
+    section.rows.push({
+      title: group.label,
+      actions: (["read", "write"] as const).filter(
+        (level) => group.scopes[level],
+      ),
+    });
+    sections.set(group.section, section);
+  }
+  return [...sections.values()];
+}
+
+/** TwoLines shows a value with a muted detail under it, as the API keys table does. */
+function TwoLines({ value, detail }: { value: string; detail: string }) {
+  return (
+    <span className="flex min-w-0 flex-col items-start gap-0.5 leading-tight">
+      <span className="max-w-full truncate" title={value}>
+        {value}
+      </span>
+      <span
+        className="text-muted-foreground max-w-full truncate text-[0.625rem] leading-tight"
+        title={detail}
+      >
+        {detail}
+      </span>
+    </span>
+  );
+}
+
+/** PermissionsCell shows a connection's access and opens its permissions, as an API key's do. */
+function PermissionsCell({ connection }: { connection: Connection }) {
+  return (
+    <DialogController
+      renderDialog={() => (
+        <Dialog
+          title={connection.clientName}
+          description={`${connection.organization.name} · ${countLabel(connection.scopes)}`}
+          closeLabel="Close"
+          noCapture
+        >
+          <div className="min-h-0 overflow-y-auto">
+            <PermissionSections
+              sections={permissionSections(connection.scopes)}
+            />
+          </div>
+        </Dialog>
+      )}
+    >
+      {({ openDialog }) => (
+        <button
+          type="button"
+          onClick={() => openDialog()}
+          aria-label={`View ${connection.clientName}'s permissions`}
+          className="group/permissions focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2"
+        >
+          <TwoLines
+            value={accessLabel(connection.scopes)}
+            detail={countLabel(connection.scopes)}
+          />
+          <SquareArrowOutUpRight
+            size="sm"
+            color="muted"
+            __rawClassName="shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-visible/permissions:opacity-100"
+          />
+        </button>
+      )}
+    </DialogController>
+  );
+}
 
 const columns = [
-  createTextTableColumn<Connection>({
+  createTableColumn<Connection, string>({
     id: "application",
     header: "Application",
     size: 220,
     sensitive: true,
-    accessorFn: (row) =>
-      [row.clientName, row.clientHost].filter(Boolean).join(" · "),
+    accessorFn: (row) => row.clientName,
+    loadingCell: <SkeletonText length={16} />,
+    renderCell: (_, { row }) => (
+      <TwoLines
+        value={row.original.clientName}
+        detail={row.original.clientHost ?? "Langfuse app"}
+      />
+    ),
   }),
   createTextTableColumn<Connection>({
     id: "organization",
@@ -36,27 +129,32 @@ const columns = [
     sensitive: true,
     accessorFn: (row) => row.organization.name,
   }),
-  createTextTableColumn<Connection>({
+  createTableColumn<Connection, string>({
     id: "permissions",
     header: "Permissions",
-    size: 200,
-    accessorFn: describePermissions,
-    tooltip: ({ row }) =>
-      row.original.permissions.length > 1
-        ? describePermissions(row.original)
-        : undefined,
+    size: 160,
+    accessorFn: (row) => accessLabel(row.scopes),
+    loadingCell: <SkeletonText length={14} />,
+    renderCell: (_, { row }) => <PermissionsCell connection={row.original} />,
   }),
   createDateTableColumn<Connection>({
     accessorKey: "createdAt",
     header: "Connected",
     size: 140,
     mode: "relative",
+    headerTooltip: {
+      description: "When you first signed in with it in this organization.",
+    },
   }),
   createDateTableColumn<Connection>({
     accessorKey: "lastActiveAt",
     header: "Last active",
     size: 140,
     mode: "relative",
+    headerTooltip: {
+      description:
+        "When it last got a new access token. While in use, it gets one about every 15 minutes.",
+    },
   }),
 ];
 

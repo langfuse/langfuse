@@ -555,15 +555,12 @@ describe("OAuth authorization server", () => {
             clientName: "Example CIMD client",
             clientHost: "client.example",
             organization: expect.objectContaining({ id: orgId }),
-            permissions: [
-              { label: "Traces and sessions", level: "read" },
-              { label: "Prompts", level: "write" },
-            ],
+            scopes: ["prompts:read", "prompts:write", "traces:read"],
           }),
           expect.objectContaining({
             clientName: "Langfuse AI gateway",
             clientHost: null,
-            permissions: [{ label: "AI gateway", level: "read" }],
+            scopes: ["gateway:invoke"],
           }),
         ]),
       );
