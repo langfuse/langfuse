@@ -11,7 +11,11 @@ import {
   TOPIC_LABEL_COLORS,
   type TopicLabelColor,
 } from "@langfuse/shared/topics";
-import { groupColors } from "./topic-map-colors";
+import {
+  groupColors,
+  TREEMAP_COLORS,
+  treemapHueIndex,
+} from "./topic-map-colors";
 
 /** A group of leaf topics: a label of a categorical facet or a generated parent topic. */
 export type TopicGroup = {
@@ -42,6 +46,8 @@ export type TopicGroupDisplay = Omit<TopicGroup, "kind"> & {
 export function prepareTopicGroups(
   facet: Pick<Facet, "groups" | "topics">,
   topics: readonly TopicDisplay[],
+  /** Groups without a picked color cycle three hues on the treemap and all six on the scatter. */
+  view: "treemap" | "scatter" = "treemap",
 ): TopicGroupDisplay[] {
   if (facet.groups.length === 0) return [];
   const known = new Set(facet.groups.map((group) => group.id));
@@ -88,14 +94,23 @@ export function prepareTopicGroups(
         ]
       : ordered;
   // Automatic colors skip the picked ones while any other is left.
+  const palette: readonly TopicLabelColor[] =
+    view === "treemap" ? TREEMAP_COLORS : TOPIC_LABEL_COLORS;
   const picked = new Set(all.map((group) => group.labelColor));
-  const free = TOPIC_LABEL_COLORS.filter((color) => !picked.has(color));
-  const automatic = free.length > 0 ? free : TOPIC_LABEL_COLORS;
+  const unpicked = (colors: readonly TopicLabelColor[]) =>
+    colors.filter((color) => !picked.has(color));
+  const free = unpicked(palette);
+  // Under two free hues, every free label color joins so unpicked groups stay distinct.
+  const candidates = free.length >= 2 ? free : unpicked(TOPIC_LABEL_COLORS);
+  const automatic = candidates.length > 0 ? candidates : palette;
+  // Fewer than three hues alternate: a shifted run would start on the hue the last one ended on.
+  const shifted =
+    view === "treemap" && automatic.length === TREEMAP_COLORS.length;
+  const automaticColor = (index: number) =>
+    automatic[shifted ? treemapHueIndex(index) : index % automatic.length];
   let next = 0;
   return all.map(({ leaves, ...group }) => {
-    const colors = groupColors(
-      group.labelColor ?? automatic[next++ % automatic.length],
-    );
+    const colors = groupColors(group.labelColor ?? automaticColor(next++));
     return {
       ...group,
       color: colors.swatch,
@@ -127,8 +142,11 @@ export type TopicGroupLayout = "groups" | "topics";
 /** One user's view of a map's groups; it never changes the facet's shared defaults. */
 export type TopicGroupControls = {
   shownGroupIds: ReadonlySet<string>;
-  /** The group shown full size; null shows every shown group. */
-  openGroupId: string | null;
+  /**
+   * The group the scatter zooms into and the treemap selects. Null is none;
+   * undefined until the user opens or closes one in this view.
+   */
+  openGroupId: string | null | undefined;
   layout: TopicGroupLayout;
   /** False lists the topics flat, without their groups. */
   grouped: boolean;
@@ -167,12 +185,15 @@ export function useTopicGroupView({
   projectId,
   mapKey,
   facetId,
+  view,
   groups,
 }: {
   projectId: string;
   /** The map and facet the switches belong to. */
   mapKey: string;
   facetId: string;
+  /** The results view the open group belongs to; each view has its own. */
+  view: string;
   groups: readonly TopicGroupDisplay[];
 }): TopicGroupControls & {
   /** Hidden groups of any facet of the map, for views that show several. */
@@ -187,25 +208,43 @@ export function useTopicGroupView({
     "topicsTreemapGroupLayout",
     "groups",
   );
-  // Switching map or facet closes an open group.
-  const [open, setOpen] = useState<{ key: string; id: string } | null>(null);
+  // Each view keeps its own open group; switching map or facet forgets them all.
+  const [open, setOpen] = useState<{
+    key: string;
+    byView: Record<string, string | null>;
+  }>({ key: viewKey, byView: {} });
+  const openByView = open.key === viewKey ? open.byView : {};
   const overrides = stored[viewKey];
   const shownGroupIds = resolveShownGroups(groups, overrides);
   const grouped = overrides?.[GROUPED_KEY] ?? true;
+  const opened: string | null | undefined = openByView[view];
   const openGroupId =
-    open?.key === viewKey && groups.some((group) => group.id === open.id)
-      ? open.id
-      : null;
+    opened === null || groups.some((group) => group.id === opened)
+      ? opened
+      : undefined;
+  function openGroup(groupId: string | null) {
+    // Opening a collapsed group leaves it collapsed.
+    setOpen({ key: viewKey, byView: { ...openByView, [view]: groupId } });
+  }
+  function forgetOpenGroups() {
+    setOpen({ key: viewKey, byView: {} });
+  }
   function setGroupShown(groupId: string, shown: boolean) {
     setStored((current) => ({
       ...current,
       [viewKey]: { ...current[viewKey], [groupId]: shown },
     }));
-    if (!shown && openGroupId === groupId) setOpen(null);
-  }
-  function openGroup(groupId: string | null) {
-    // Opening a collapsed group leaves it collapsed.
-    setOpen(groupId ? { key: viewKey, id: groupId } : null);
+    // Hiding a group closes it in every view.
+    if (!shown && Object.values(openByView).includes(groupId))
+      setOpen({
+        key: viewKey,
+        byView: Object.fromEntries(
+          Object.entries(openByView).map(([openView, id]) => [
+            openView,
+            id === groupId ? null : id,
+          ]),
+        ),
+      });
   }
   function reset() {
     setStored((current) =>
@@ -213,7 +252,7 @@ export function useTopicGroupView({
         Object.entries(current).filter(([key]) => key !== viewKey),
       ),
     );
-    setOpen(null);
+    forgetOpenGroups();
   }
   function hiddenGroupIdsOf(facet: Pick<Facet, "facetId" | "groups">) {
     // During a rolling deploy an older server sends no groups.
@@ -238,7 +277,7 @@ export function useTopicGroupView({
     setLayout,
     setGrouped: (next) => {
       setGroupShown(GROUPED_KEY, next);
-      if (!next) setOpen(null);
+      if (!next) forgetOpenGroups();
     },
     setShowUnassigned: (shown) => setGroupShown(UNASSIGNED_TOPIC_ID, shown),
     reset,

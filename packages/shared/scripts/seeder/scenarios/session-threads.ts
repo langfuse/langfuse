@@ -1,10 +1,12 @@
 import { prisma } from "../../../src/db";
 import {
+  buildEvalExecutionData,
   createTrace,
   createObservation,
   createTracesCh,
   createObservationsCh,
   createEventsCh,
+  LangfuseInternalTraceEnvironment,
   type TraceRecordInsertType,
   type ObservationRecordInsertType,
 } from "../../../src/server";
@@ -18,7 +20,7 @@ import {
   type ScenarioDefinition,
   SeedError,
 } from "./types";
-import { countRows, sessionLink } from "./verify";
+import { countRows, sessionLink, traceLink } from "./verify";
 import { utcDayStartMs } from "./rng";
 
 const SUPPORT_PROMPT =
@@ -321,10 +323,75 @@ const buildReplaySession = (
   };
 };
 
+/**
+ * A session test run's judge trace. Judge traces never join the evaluated
+ * session; only `target_session_id` links this one to it.
+ */
+const buildSessionJudgeTrace = (
+  ctx: ScenarioContext,
+  sessionId: string,
+  timestamp: number,
+  writtenAt: number,
+) => {
+  const traceId = `${ctx.idPrefix}-session-judge`;
+  const environment = LangfuseInternalTraceEnvironment.LLMJudge;
+  const { executionMetadata } = buildEvalExecutionData({
+    type: "TEST",
+    targetTraceId: null,
+    targetObservationId: null,
+    targetSessionId: sessionId,
+  });
+  const input = [
+    {
+      role: "user",
+      content: "Rate how well the support agent resolved this session.",
+    },
+  ];
+  const output = {
+    score: 1,
+    reasoning: "The agent looked the order up and confirmed the redirect.",
+  };
+  const trace = createTrace({
+    id: traceId,
+    project_id: ctx.projectId,
+    environment,
+    session_id: null,
+    timestamp,
+    name: "Test evaluator",
+    user_id: null,
+    release: null,
+    version: null,
+    tags: [],
+    public: false,
+    bookmarked: false,
+    metadata: { scenario: "session-threads", ...executionMetadata },
+    input: JSON.stringify(input),
+    output: JSON.stringify(output),
+    created_at: writtenAt,
+    updated_at: writtenAt,
+    event_ts: writtenAt,
+  });
+  const observation: ObservationRecordInsertType = {
+    ...toObservationRecord(ctx, writtenAt, {
+      id: `${traceId}-generation`,
+      traceId,
+      parentId: null,
+      type: "GENERATION",
+      name: "Test evaluator",
+      startTime: timestamp,
+      endTime: timestamp + 2000,
+      input,
+      output,
+    }),
+    environment,
+  };
+  return { trace, observation };
+};
+
 export const sessionThreadsScenario: ScenarioDefinition = {
   name: "session-threads",
   description:
-    "Session header fixtures: single-thread traces, multi-thread traces, and both in one session. Plus three-trace replay sessions for session transcripts: full replay (tool steps resent) and final-only replay (tool steps left out). Verifies thread counts before writing.",
+    "Session header fixtures: single-thread traces, multi-thread traces, and both in one session. Plus three-trace replay sessions for session transcripts: full replay (tool steps resent) and final-only replay (tool steps left out), and a session test run's judge trace that links to the full-replay session. Verifies thread counts before writing.",
   supportsV4: true,
   flags: [
     {
@@ -482,9 +549,20 @@ export const sessionThreadsScenario: ScenarioDefinition = {
       }
     }
 
-    traces.push(...replaySessions.flatMap((session) => session.traces));
+    const judgeTimestamp = sessionStart + REPLAY_TURNS.length * 60_000;
+    const judge = buildSessionJudgeTrace(
+      ctx,
+      replaySessions[0]!.sessionId,
+      judgeTimestamp,
+      startedAt,
+    );
+    traces.push(
+      ...replaySessions.flatMap((session) => session.traces),
+      judge.trace,
+    );
     observations.push(
       ...replaySessions.flatMap((session) => session.observations),
+      judge.observation,
     );
 
     const events = [];
@@ -561,7 +639,10 @@ export const sessionThreadsScenario: ScenarioDefinition = {
         events: events.length,
       },
       verified,
-      links: sessionIds.map((id) => sessionLink(ctx, id)),
+      links: [
+        ...sessionIds.map((id) => sessionLink(ctx, id)),
+        traceLink(ctx, judge.trace.id, judgeTimestamp),
+      ],
       dryRun: ctx.dryRun,
       durationMs: Date.now() - startedAt,
     };

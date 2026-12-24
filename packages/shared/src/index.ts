@@ -101,6 +101,7 @@ export {
 export * from "./features/evals/observationForEval";
 export {
   MATCHING_SESSIONS_MAX_WINDOW_MS,
+  sessionTranscriptFilterDefinition,
   traceTranscriptFilterDefinition,
 } from "./features/evals/traceTranscriptFilters";
 export * from "./features/evals/traceTranscriptEval";
