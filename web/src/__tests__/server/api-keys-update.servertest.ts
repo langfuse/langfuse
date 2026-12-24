@@ -311,6 +311,50 @@ describe("apiKeys.update", () => {
     expect(JSON.parse(audit.after ?? "null")).toEqual({ note: "renamed" });
   });
 
+  describe("legacy updateName procedures", () => {
+    it("renames a project key through projectApiKeys.updateName", async () => {
+      const key = await createProjectKey(projectId);
+
+      await expect(
+        callerFor(owner, "OWNER").projectApiKeys.updateName({
+          projectId,
+          keyId: key.id,
+          name: "renamed",
+        }),
+      ).resolves.toBeUndefined();
+
+      await expect(nameOf(key.id)).resolves.toBe("renamed");
+    });
+
+    it("renames an org key through organizationApiKeys.updateName", async () => {
+      const key = await createOrgKey();
+
+      await expect(
+        callerFor(owner, "OWNER").organizationApiKeys.updateName({
+          orgId,
+          keyId: key.id,
+          name: "renamed",
+        }),
+      ).resolves.toBeUndefined();
+
+      await expect(nameOf(key.id)).resolves.toBe("renamed");
+    });
+
+    it("forbids renaming a member's user key through organizationApiKeys.updateName", async () => {
+      const key = await createUserKey(member);
+
+      await expect(
+        callerFor(owner, "OWNER").organizationApiKeys.updateName({
+          orgId,
+          keyId: key.id,
+          name: "renamed",
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+      await expect(nameOf(key.id)).resolves.toBe("original");
+    });
+  });
+
   function callerFor(userId: string, orgRole: Role, projectRole?: Role) {
     const session = createSession({
       user: { id: userId },
