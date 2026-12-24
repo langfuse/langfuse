@@ -1,5 +1,6 @@
 import type {
   FilePart,
+  JsonObject,
   NormalizedIO,
   NormalizedMessage,
   NormalizedMessagePart,
@@ -257,6 +258,50 @@ function toChatMessages(message: NormalizedMessage): ProjectedMessage {
 }
 
 /**
+ * A record without a role, such as `{ text, score }`, becomes a text message.
+ * Appends its other fields as data, which would otherwise not be shown.
+ */
+function withFieldsNextToText(
+  message: NormalizedMessage,
+  io: NormalizedIO,
+): NormalizedMessage {
+  const raw = io.span[message.source];
+  if (!isRecord(raw) || Array.isArray(raw)) return message;
+  // Roles and types mark provider messages, whose extra fields are envelope
+  // details rather than user data.
+  if ("role" in raw || "author" in raw || "type" in raw) return message;
+
+  const textKey = "content" in raw ? "content" : "text";
+  const text = raw[textKey];
+  if (typeof text !== "string") return message;
+
+  const isOnlyMessage =
+    io.messages.filter(({ source }) => source === message.source).length === 1;
+  // The message can also come from another field, such as `messages`.
+  const showsText = message.parts.every(
+    (part) =>
+      part.type === "file" ||
+      (part.type === "text" && text.includes(part.text)),
+  );
+  if (!isOnlyMessage || !showsText) return message;
+
+  // Tools and tool calls have their own place in the preview.
+  const shownKeys = [textKey, "tools", "tool_calls", "toolCalls"];
+  const fields = Object.entries(raw).filter(
+    ([key]) => !shownKeys.includes(key),
+  );
+  if (fields.length === 0) return message;
+
+  return {
+    ...message,
+    parts: [
+      ...message.parts,
+      { type: "data", value: Object.fromEntries(fields) as JsonObject },
+    ],
+  };
+}
+
+/**
  * Projects normalized I/O into the existing ChatML-shaped preview contract.
  * This is intentionally a web-only compatibility layer; the normalized parser
  * remains independent of React and the current rendering components.
@@ -264,7 +309,7 @@ function toChatMessages(message: NormalizedMessage): ProjectedMessage {
 export function toIOPreview(io: NormalizedIO): ChatMLParserResult {
   const projected = io.messages.map((message) => ({
     source: message.source,
-    ...toChatMessages(message),
+    ...toChatMessages(withFieldsNextToText(message, io)),
   }));
 
   // Pair tool results into their call entries by id (calls and results can
