@@ -24,7 +24,7 @@ const OFFICE_CONTENT_TYPES = [
 ] as const;
 
 describe("MediaTag", () => {
-  it("blocks the portaled preview from PostHog session recordings", () => {
+  it("blocks the portaled preview from PostHog session recordings", async () => {
     const description = "customer-provided media description";
 
     render(
@@ -37,12 +37,12 @@ describe("MediaTag", () => {
       />,
     );
 
-    expect(screen.getByText(description).parentElement).toHaveClass(
+    expect((await screen.findByText(description)).parentElement).toHaveClass(
       "ph-no-capture",
     );
   });
 
-  it("stops portaled preview actions from triggering parent clicks", () => {
+  it("stops portaled preview actions from triggering parent clicks", async () => {
     const onParentClick = vi.fn();
 
     render(
@@ -56,7 +56,9 @@ describe("MediaTag", () => {
       </div>,
     );
 
-    fireEvent.click(screen.getByRole("link", { name: "Open in new tab" }));
+    fireEvent.click(
+      await screen.findByRole("link", { name: "Open in new tab" }),
+    );
 
     expect(onParentClick).not.toHaveBeenCalled();
   });
@@ -104,10 +106,10 @@ describe("MediaTag", () => {
     expect(onOpenChange).toHaveBeenCalledTimes(1);
   });
 
-  it("empties the native title while the peek is open so no tooltip overlaps it", () => {
+  it("empties the native title while the peek is open so no tooltip overlaps it", async () => {
     render(<MediaTag contentType="image/png" status="ready" open />);
 
-    const chip = screen.getByRole("button", { name: "PNG media" });
+    const chip = await screen.findByRole("button", { name: "PNG media" });
     expect(chip.querySelector("span")?.getAttribute("title")).toBe("");
   });
 
@@ -136,12 +138,12 @@ describe("MediaTag", () => {
     expect(label).toHaveAttribute("title", contentType);
   });
 
-  it("caps the hover card MIME type at twenty characters", () => {
+  it("caps the hover card MIME type at twenty characters", async () => {
     const contentType =
       "application/vnd.example.intentionally-verbose-archive-format";
     render(<MediaTag contentType={contentType} open />);
 
-    expect(screen.getByTitle(contentType)).toHaveClass(
+    expect(await screen.findByTitle(contentType)).toHaveClass(
       "max-w-[20ch]",
       "truncate",
     );
@@ -165,7 +167,7 @@ describe("MediaTag", () => {
     expect(await screen.findByText("Failed to load media")).toBeInTheDocument();
   });
 
-  it("renders an attachment with an explicit open action", () => {
+  it("renders an attachment with an explicit open action", async () => {
     render(
       <MediaTag
         contentType="text/plain"
@@ -187,7 +189,9 @@ describe("MediaTag", () => {
         "This field was too large to process inline, so Langfuse saved the complete original value as an attachment at ingestion.",
       ),
     ).toBeInTheDocument();
-    const openOriginal = screen.getByRole("link", { name: "Open original" });
+    const openOriginal = await screen.findByRole("link", {
+      name: "Open original",
+    });
     expect(openOriginal).toHaveAttribute(
       "href",
       "https://example.com/oversized.txt",

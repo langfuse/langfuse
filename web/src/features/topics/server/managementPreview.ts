@@ -1,10 +1,12 @@
 import { type FilterState } from "@langfuse/shared";
-import { prisma } from "@langfuse/shared/src/db";
 import {
   type TopicFacetRef,
   type TopicTimeRange,
 } from "@langfuse/shared/topics";
-import { selectTopicTracePreview } from "@langfuse/shared/topics/server";
+import {
+  readTopicsModelSettings,
+  selectTopicTracePreview,
+} from "@langfuse/shared/topics/server";
 
 /** Read-only preview; the caller checks access and validates the pinned facets. */
 export async function previewTopicSelection(
@@ -19,17 +21,14 @@ export async function previewTopicSelection(
 ) {
   const config =
     (input.facets?.length ?? 0) > 0
-      ? await prisma.topicConfig.findUnique({
-          where: { projectId },
-          select: { embeddingModel: true, embeddingDimensions: true },
-        })
+      ? await readTopicsModelSettings(projectId)
       : null;
   return selectTopicTracePreview({
     ...input,
     projectId,
-    embeddingConfig: config?.embeddingModel
+    embeddingConfig: config?.embedding
       ? {
-          embeddingModel: config.embeddingModel,
+          embeddingModel: config.embedding.model,
           embeddingDimensions: config.embeddingDimensions,
         }
       : undefined,

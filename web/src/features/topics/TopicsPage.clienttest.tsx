@@ -131,6 +131,10 @@ vi.mock("@/src/components/ErrorPage", () => ({
 vi.mock("@/src/features/topics/topicsAccess", () => ({
   useCanViewTopics: () => state.canViewTopics,
 }));
+vi.mock(
+  "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled",
+  () => ({ useInternalFeaturesEnabled: () => false }),
+);
 vi.mock("./ConfigureTopicsDialogController", () => ({
   ConfigureTopicsDialogController: ({
     children,
@@ -668,6 +672,16 @@ it.each([
   );
 });
 
+it("shows Customize facets only with topics:CUD", () => {
+  withSummaries();
+  state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
+  const view = renderTopicsPage();
+  expect(screen.getByRole("button", { name: "Customize facets" })).toBeTruthy();
+  state.canWrite = false;
+  view.rerender(<TopicsPage />);
+  expect(screen.queryByRole("button", { name: "Customize facets" })).toBeNull();
+});
+
 it("offers creating maps in the menu while onboarding hides the map picker", async () => {
   withSummaries();
   // Configured but off, and no summaries stored yet.
@@ -741,6 +755,18 @@ it.each([
     expect(deleteItem.getAttribute("aria-disabled") === "true").toBe(!canWrite);
   },
 );
+
+it("allows first setup with organization models even when project connections are unavailable", () => {
+  state.hasStoredSummaries = false;
+  state.settings = {
+    ...state.settings,
+    enabled: null,
+    managedByOrganization: true,
+  };
+  state.configurationFailure = "connections";
+  renderTopicsPage();
+  expect(screen.getByRole("button", { name: "Set up topics" })).toBeEnabled();
+});
 
 it("shows the setup landing until the project's first stored summary exists", () => {
   state.hasStoredSummaries = false;

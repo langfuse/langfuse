@@ -1961,8 +1961,11 @@ export const getLastTraceTimestampsByProjects = async (
  * `[start, end)`. Ingestion-API traces carry a synthetic `t-<traceId>` root
  * row, which counts towards the trace but not as an observation. A trace with
  * rows created in several intervals counts once in each. The AI gateway writes
- * one generation per request, so `gatewayRequests` counts its rows; ingestion
- * keeps the gateway service name only on gateway-authenticated uploads.
+ * one row per recorded model or MCP call, so `gatewayRequests` counts its rows;
+ * ingestion keeps the gateway service name only on gateway-authenticated
+ * uploads. `gatewayMcpRequests` is the MCP subset: model calls are stored as
+ * GENERATION or EMBEDDING, MCP tool calls as TOOL, and MCP prompt and resource
+ * reads as SPAN. The type decides because callers can set metadata but not it.
  */
 export const getTracingCountsByProjectInCreationIntervalFromEventsTable =
   async ({
@@ -1981,7 +1984,8 @@ export const getTracingCountsByProjectInCreationIntervalFromEventsTable =
         project_id,
         uniq(trace_id) as traces,
         countIf(span_id != concat('t-', trace_id)) as observations,
-        countIf(service_name = {gatewayServiceName: String}) as gateway_requests
+        countIf(service_name = {gatewayServiceName: String}) as gateway_requests,
+        countIf(service_name = {gatewayServiceName: String} AND type IN ('TOOL', 'SPAN')) as gateway_mcp_requests
       FROM events_core
       WHERE created_at >= {start: DateTime64(3)}
       AND created_at < {end: DateTime64(3)}
@@ -1995,6 +1999,7 @@ export const getTracingCountsByProjectInCreationIntervalFromEventsTable =
       traces: string;
       observations: string;
       gateway_requests: string;
+      gateway_mcp_requests: string;
     }>({
       query,
       params: {
@@ -2014,6 +2019,7 @@ export const getTracingCountsByProjectInCreationIntervalFromEventsTable =
       traces: Number(row.traces),
       observations: Number(row.observations),
       gatewayRequests: Number(row.gateway_requests),
+      gatewayMcpRequests: Number(row.gateway_mcp_requests),
     }));
   };
 

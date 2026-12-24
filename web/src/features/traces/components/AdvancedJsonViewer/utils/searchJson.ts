@@ -6,37 +6,70 @@
  */
 
 import type { SearchMatch, SearchOptions } from "../types";
-import type { TreeState } from "./treeStructure";
+import type { TreeNode, TreeState } from "./treeStructure";
 
 /**
- * Find all matches of a search query in a string
+ * Hard cap on recorded hits inside one key or one value.
+ *
+ * A repeated character in a large string otherwise allocates one match object
+ * per occurrence. Further hits in that same string are omitted. Other strings,
+ * including later sections, are still searched.
+ */
+export const SEARCH_MATCH_LIMIT = 2_000;
+
+const loweredText = new WeakMap<TreeNode, { key?: string; value?: string }>();
+
+function cachedLower(
+  node: TreeNode,
+  kind: "key" | "value",
+  text: string,
+): string {
+  let entry = loweredText.get(node);
+  if (!entry) {
+    entry = {};
+    loweredText.set(node, entry);
+  }
+  const cached = entry[kind];
+  if (cached !== undefined) return cached;
+  const lower = text.toLowerCase();
+  entry[kind] = lower;
+  return lower;
+}
+
+/**
+ * Find matches of a search query in a string, stopping at `maxMatches`.
+ *
+ * `haystack` is the string `indexOf` runs on (already lowercased when the
+ * search is case-insensitive). `text` is the original, used for the matched
+ * slice. A shared global regex keeps `lastIndex` across calls, so each string
+ * starts from 0.
  */
 function findMatchesInString(
   text: string,
+  haystack: string,
   query: string,
   regex: RegExp | null,
-  caseSensitive: boolean,
+  maxMatches: number,
 ): Array<{ start: number; end: number; text: string }> {
   const matches: Array<{ start: number; end: number; text: string }> = [];
+  if (maxMatches <= 0 || query.length === 0) return matches;
 
   if (regex) {
-    // Regex search
+    regex.lastIndex = 0;
     let match: RegExpExecArray | null;
-    while ((match = regex.exec(text)) !== null) {
+    while (matches.length < maxMatches && (match = regex.exec(text)) !== null) {
       matches.push({
         start: match.index,
         end: match.index + match[0].length,
         text: match[0],
       });
+      // An empty pattern would otherwise loop on the same index.
+      if (match[0].length === 0) regex.lastIndex += 1;
     }
   } else {
-    // Simple string search
-    const searchText = caseSensitive ? text : text.toLowerCase();
-    const searchQuery = caseSensitive ? query : query.toLowerCase();
-
     let startIndex = 0;
-    while (true) {
-      const index = searchText.indexOf(searchQuery, startIndex);
+    while (matches.length < maxMatches) {
+      const index = haystack.indexOf(query, startIndex);
       if (index === -1) break;
 
       matches.push({
@@ -178,52 +211,127 @@ export function searchInTree(
     }
   }
 
-  // Search through all nodes (allNodes is a pre-order flat array)
-  tree.allNodes.forEach((node, index) => {
-    // Search in key
-    const keyStr = String(node.key);
-    const keyMatches = findMatchesInString(
-      keyStr,
-      searchQuery,
-      regex,
-      caseSensitive,
-    );
-
-    keyMatches.forEach((match) => {
+  const pushMatches = (
+    node: TreeNode,
+    index: number,
+    matchType: "key" | "value",
+    found: Array<{ start: number; end: number; text: string }>,
+  ) => {
+    for (const match of found) {
       matches.push({
         rowIndex: index, // Index in allNodes array (not visible index!)
         rowId: node.id,
-        matchType: "key",
+        matchType,
         highlightStart: match.start,
         highlightEnd: match.end,
         matchedText: match.text,
       });
-    });
+    }
+  };
+
+  // Search through all nodes (allNodes is a pre-order flat array).
+  // The cap is per string so one large value cannot hide later sections.
+  for (let index = 0; index < tree.allNodes.length; index++) {
+    const node = tree.allNodes[index]!;
+
+    const keyStr = String(node.key);
+    const keyHaystack = caseSensitive
+      ? keyStr
+      : cachedLower(node, "key", keyStr);
+    pushMatches(
+      node,
+      index,
+      "key",
+      findMatchesInString(
+        keyStr,
+        keyHaystack,
+        searchQuery,
+        regex,
+        SEARCH_MATCH_LIMIT,
+      ),
+    );
 
     // Search in value (only for primitive values)
     if (!node.isExpandable) {
       const valueStr = String(node.value);
-      const valueMatches = findMatchesInString(
-        valueStr,
-        searchQuery,
-        regex,
-        caseSensitive,
+      const valueHaystack = caseSensitive
+        ? valueStr
+        : cachedLower(node, "value", valueStr);
+      pushMatches(
+        node,
+        index,
+        "value",
+        findMatchesInString(
+          valueStr,
+          valueHaystack,
+          searchQuery,
+          regex,
+          SEARCH_MATCH_LIMIT,
+        ),
       );
-
-      valueMatches.forEach((match) => {
-        matches.push({
-          rowIndex: index,
-          rowId: node.id,
-          matchType: "value",
-          highlightStart: match.start,
-          highlightEnd: match.end,
-          matchedText: match.text,
-        });
-      });
     }
-  });
+  }
 
   return matches;
+}
+
+/**
+ * Keep hits from a shorter query that still match `nextQuery`.
+ *
+ * Used when the user appends characters. The whole next query is checked at
+ * each existing hit, so a long document is not scanned again. Callers must
+ * not use this when a string was truncated at SEARCH_MATCH_LIMIT — later hits
+ * in that string would be invisible.
+ */
+export function narrowSearchMatches(
+  tree: TreeState,
+  previousQuery: string,
+  matches: SearchMatch[],
+  nextQuery: string,
+): SearchMatch[] {
+  if (
+    previousQuery.length === 0 ||
+    !nextQuery.startsWith(previousQuery) ||
+    nextQuery.length <= previousQuery.length
+  ) {
+    return searchInTree(tree, nextQuery, { caseSensitive: false });
+  }
+
+  const foldedNext = nextQuery.toLowerCase();
+  const narrowed: SearchMatch[] = [];
+
+  for (const match of matches) {
+    const node = tree.nodeMap.get(match.rowId);
+    if (!node || match.highlightStart === undefined) continue;
+
+    const original =
+      match.matchType === "key" ? String(node.key) : String(node.value);
+    const haystack =
+      match.matchType === "key"
+        ? cachedLower(node, "key", original)
+        : cachedLower(node, "value", original);
+    // toLowerCase can grow a string (Turkish İ) or depend on the characters
+    // around it (Greek Σ versus final ς). Offsets from the shorter query then
+    // do not describe the longer one, so scan again.
+    if (
+      haystack.length !== original.length ||
+      foldedNext.length !== nextQuery.length
+    ) {
+      return searchInTree(tree, nextQuery, { caseSensitive: false });
+    }
+
+    if (!haystack.startsWith(foldedNext, match.highlightStart)) continue;
+    const end = match.highlightStart + foldedNext.length;
+    if (end > original.length) continue;
+
+    narrowed.push({
+      ...match,
+      highlightEnd: end,
+      matchedText: original.slice(match.highlightStart, end),
+    });
+  }
+
+  return narrowed;
 }
 
 /**
@@ -241,25 +349,23 @@ export function getMatchCountsPerNode(
   matches: SearchMatch[],
 ): Map<string, number> {
   const counts = new Map<string, number>();
+  if (matches.length === 0) return counts;
 
-  // Initialize all nodes with 0
-  tree.allNodes.forEach((node) => counts.set(node.id, 0));
-
-  // For each match, increment count for the matched node and all ancestors
-  matches.forEach((match) => {
+  // For each match, increment count for the matched node and all ancestors.
+  // Nodes with no matches are absent. The row badge treats a missing count
+  // the same as zero.
+  for (const match of matches) {
     const node = tree.nodeMap.get(match.rowId);
-    if (!node) return;
+    if (!node) continue;
 
-    // Increment count for this node
-    counts.set(node.id, (counts.get(node.id) || 0) + 1);
+    counts.set(node.id, (counts.get(node.id) ?? 0) + 1);
 
-    // Increment count for all ancestors
     let current = node.parentNode;
     while (current !== null) {
-      counts.set(current.id, (counts.get(current.id) || 0) + 1);
+      counts.set(current.id, (counts.get(current.id) ?? 0) + 1);
       current = current.parentNode;
     }
-  });
+  }
 
   return counts;
 }

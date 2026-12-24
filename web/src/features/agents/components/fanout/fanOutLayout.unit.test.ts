@@ -52,6 +52,18 @@ describe("layoutFanOut", () => {
     expect(closest).toBeGreaterThanOrEqual(37.9);
   });
 
+  it("tapers a band into a bar drawn smaller than its value", () => {
+    const layout = layoutFanOut({
+      nodes: [node("all", 0, 100), { ...node("rest", 1, 100), drawnValue: 25 }],
+      links: [link("all", "rest", 100)],
+      width: 1240,
+    });
+    const [band] = layout.bands;
+    expect(band.value).toBe(100);
+    expect(band.sourceY[1] - band.sourceY[0]).toBe(400);
+    expect(band.targetY[1] - band.targetY[0]).toBe(100);
+  });
+
   it("scales the column positions with the width", () => {
     const nodes = [0, 1, 2, 3, 4].map((column) =>
       node("n" + column, column, 1),

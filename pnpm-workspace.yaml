@@ -178,7 +178,9 @@ overrides:
   # validation, bodyLimit chunk exhaustion, serveStatic double decoding,
   # mount() prefix stripping, CSS injection, and hyperlink-auditing CSRF.
   # Hono 4.13.23 fixes TrieRouter prototype pollution (CVE-2026-150301).
-  hono: 4.13.24
+  # Hono 4.13.26 validates the Host header in the AWS Lambda adapters
+  # (CVE-2026-154431).
+  hono: 4.13.26
   # CVE-2026-126204: MemoryStore.resetClient lets in-flight requests extend
   # the next window's limit, fixed in 8.7.2. @modelcontextprotocol/sdk declares
   # ^8.2.1, which the vulnerable 8.6.1 already satisfies.

@@ -24,6 +24,14 @@ export type TopicTracesResult = {
   hasMore: boolean;
   loadMore: () => void;
 };
+/** The page's trace peek, for a view that shows something of its own in it. */
+export type TopicPeekHost = {
+  /** The slot above the peeked trace; null while the peek is closed. */
+  bannerSlot: HTMLElement | null;
+  /** Takes the element whose width the peek opens at; without one it keeps its default. */
+  widthTargetRef: (element: HTMLElement | null) => void;
+};
+
 /** Injected so views stay presentational; `useFacetTopicTraces` is the app implementation. */
 export type UseTopicTraces = (
   query: TopicTraceQuery | null,

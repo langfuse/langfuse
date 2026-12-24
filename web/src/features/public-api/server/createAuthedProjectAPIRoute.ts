@@ -229,10 +229,7 @@ export const createAuthedProjectAPIRoute = <
     > = null;
     if (routeConfig.allowGatewayIngestionToken) {
       try {
-        gatewayAuth = await verifyGatewayIngestionAuthorization(
-          req.headers.authorization,
-          req.headers["langfuse-gateway-authorization"],
-        );
+        gatewayAuth = await verifyGatewayIngestionAuthorization(req);
       } catch (error) {
         renderAuthError(
           error instanceof BaseError
