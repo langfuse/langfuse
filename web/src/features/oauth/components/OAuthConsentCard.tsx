@@ -111,16 +111,6 @@ function Body({ children }: { children: ReactNode }) {
   return <div className="flex shrink-0 flex-col gap-4 p-4">{children}</div>;
 }
 
-/** SinglePermission states the one thing a client asks for, when there are no levels to pick. */
-function SinglePermission({ description }: { description: string }) {
-  return (
-    <div className="flex shrink-0 flex-col gap-1 border-t px-4 py-3">
-      <h2 className="text-sm font-bold">Permission</h2>
-      <p className="text-muted-foreground text-sm">{description}</p>
-    </div>
-  );
-}
-
 function Footer({ children }: { children: ReactNode }) {
   return (
     <div className="flex shrink-0 flex-col gap-3 border-t px-4 py-3">
@@ -189,7 +179,6 @@ export const OAuthConsentCard = Object.assign(OAuthConsentCardRoot, {
   Header,
   Panel,
   Body,
-  SinglePermission,
   Footer,
   RedirectNotice,
   Actions,

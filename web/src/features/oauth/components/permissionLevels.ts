@@ -8,10 +8,7 @@ import {
 /** Levels is the level the user picked per resource, by group key. */
 export type Levels = Record<string, PermissionLevel>;
 
-/** Preset is a "set all" choice over several resources. */
-type Preset = "none" | "read" | "write";
-
-const LEVEL_LABELS: Record<Preset, string> = {
+const LEVEL_LABELS: Record<PermissionLevel, string> = {
   none: "None",
   read: "Read",
   write: "Write",
@@ -33,9 +30,9 @@ export function rowOptions(group: PermissionGroup) {
 
 /** presetOptions offers only the "set all" levels that change something for these groups. */
 export function presetOptions(groups: PermissionGroup[]) {
-  const differs = (a: Preset, b: Preset) =>
+  const differs = (a: PermissionLevel, b: PermissionLevel) =>
     groups.some((g) => presetLevel(g, a) !== presetLevel(g, b));
-  const presets: Preset[] = ["none"];
+  const presets: PermissionLevel[] = ["none"];
   if (differs("read", "none")) presets.push("read");
   if (differs("write", "read")) presets.push("write");
   return presets.map((value) => ({ value, label: LEVEL_LABELS[value] }));
@@ -52,7 +49,7 @@ export function matchingPreset(groups: PermissionGroup[], levels: Levels) {
 export function applyPreset(
   groups: PermissionGroup[],
   levels: Levels,
-  preset: Preset,
+  preset: PermissionLevel,
 ): Levels {
   return {
     ...levels,

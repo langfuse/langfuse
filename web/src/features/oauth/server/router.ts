@@ -7,20 +7,14 @@ import {
   createTRPCRouter,
 } from "@/src/server/api/trpc";
 
-import { groupScopes, type PermissionGroup } from "../scopes";
+import { groupScopes } from "../scopes";
 import { revokeGrant } from "./storage";
-
-function grantedLevel(group: PermissionGroup): "read" | "write" | "allow" {
-  if (group.scopes.write) return "write";
-  if (group.scopes.read) return "read";
-  return "allow";
-}
 
 /** permissionsOf describes granted scopes per resource, in the consent page's order. */
 function permissionsOf(scopes: string[]) {
   return groupScopes(scopes).map((group) => ({
     label: group.label,
-    level: grantedLevel(group),
+    level: group.scopes.write ? ("write" as const) : ("read" as const),
   }));
 }
 

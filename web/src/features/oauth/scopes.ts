@@ -210,8 +210,8 @@ export function describeScope(scope: string): string {
   return isApiScope(scope) ? API_SCOPES[scope].description : scope;
 }
 
-/** PermissionLevel is what the user picks for one group of scopes at consent. "allow" is for a scope without read and write variants, like the gateway's. */
-export type PermissionLevel = "none" | "read" | "write" | "allow";
+/** PermissionLevel is what the user picks for one group of scopes at consent. A scope without read and write variants, like the gateway's, counts as read. */
+export type PermissionLevel = "none" | "read" | "write";
 
 /** PermissionGroup is one resource the client asked for, with the levels the user can pick from. */
 export type PermissionGroup = {
@@ -254,7 +254,7 @@ export function groupScopes(scopes: string[]): PermissionGroup[] {
       ...(PERMISSION_GROUPS[key] ?? { label: key, section: "Other" }),
       scopes: {},
     };
-    const level = action === "read" || action === "write" ? action : "allow";
+    const level = action === "write" ? "write" : "read";
     group.scopes[level] = scope;
     groups.set(key, group);
   }
@@ -272,7 +272,6 @@ export function presetLevel(
   preset: "none" | "read" | "write",
 ): PermissionLevel {
   if (preset === "none") return "none";
-  if (group.scopes.allow) return "allow";
   if (preset === "write" && group.scopes.write) return "write";
   return group.scopes.read ? "read" : "none";
 }
