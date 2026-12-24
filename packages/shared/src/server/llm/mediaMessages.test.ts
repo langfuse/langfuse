@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { ServiceUnavailableError } from "../../errors/ServiceUnavailableError";
+import { classifyEvaluatorLlmError } from "../evals/classifyEvaluatorLlmError";
 import { OutboundUrlValidationError } from "../outbound-url/parse";
 
 const mediaStorageMocks = vi.hoisted(() => ({
@@ -103,6 +104,23 @@ describe("compileLangfuseMediaMessages", () => {
       { type: "text", text: prefix + uri + between },
       { type: "file", data: imageRef, mediaType: "image/jpeg" },
       { type: "text", text: suffix },
+    ]);
+  });
+
+  it("preserves a managed media reference immediately after an S3 URI", async () => {
+    const result = await compileLangfuseMediaMessages({
+      ...externalParams,
+      messages: [userMessage(uri + imageRef)],
+      resolveExternalMedia: async () => ({
+        url: signedUrl,
+        contentLength: 3,
+        downloadBytes: vi.fn(),
+      }),
+      resolveMedia,
+    });
+    expect(result.providerMessages[0].content).toEqual([
+      { type: "file", data: new URL(signedUrl), mediaType: "image/png" },
+      { type: "file", data: expect.any(URL), mediaType: "image/jpeg" },
     ]);
   });
 
@@ -222,17 +240,26 @@ describe("compileLangfuseMediaMessages", () => {
     });
   });
 
-  it("rethrows transient DNS failures so the job can be retried", async () => {
-    const error = new Error("Failed to read S3 object metadata", {
-      cause: new OutboundUrlValidationError("dns-lookup-failed", "dns"),
-    });
-    await expect(
-      compileLangfuseMediaMessages({
+  it.each([
+    new OutboundUrlValidationError(
+      "dns-lookup-failed",
+      "DNS lookup failed for storage.example",
+    ),
+    Object.assign(new Error("Storage request timed out"), {
+      name: "TimeoutError",
+    }),
+  ])(
+    "does not classify storage failures as LLM failures: $message",
+    async (cause) => {
+      const error = new Error("Failed to read S3 object metadata", { cause });
+      const result = compileLangfuseMediaMessages({
         ...externalParams,
         resolveExternalMedia: vi.fn().mockRejectedValue(error),
-      }),
-    ).rejects.toBe(error);
-  });
+      });
+      await expect(result).rejects.toBeInstanceOf(Error);
+      await expect(result.catch(classifyEvaluatorLlmError)).resolves.toBeNull();
+    },
+  );
 
   it("rethrows transient storage errors so the job can be retried", async () => {
     const error = new ServiceUnavailableError("dns blip");
@@ -313,7 +340,8 @@ describe("compileLangfuseMediaMessages", () => {
   });
 
   it("does not split s3:// inside a larger URL", async () => {
-    const input = "https://console.example/s3?uri=s3://media-bucket/prefix/cat.png";
+    const input =
+      "https://console.example/s3?uri=s3://media-bucket/prefix/cat.png";
     const resolveExternalMedia = vi.fn();
     const result = await compileLangfuseMediaMessages({
       ...externalParams,
@@ -463,6 +491,7 @@ describe("compileLangfuseMediaMessages", () => {
       messages: [userMessage(imageRef)],
       adapter: LLMAdapter.OpenAI,
       transport: "inline",
+      maxInlineMediaBytes: 1024,
     });
 
     expect(result.providerMessages).toEqual([
@@ -479,6 +508,7 @@ describe("compileLangfuseMediaMessages", () => {
     ]);
     expect(mediaStorageMocks.downloadBytes).toHaveBeenCalledWith(
       "project-1/image-1.jpeg",
+      1024,
     );
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();

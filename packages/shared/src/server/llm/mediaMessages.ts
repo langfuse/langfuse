@@ -15,6 +15,7 @@ import { isS3SlowDownError } from "../services/s3ThrottleError";
 import { mapChatMessagesToModelMessages } from "./ai-sdk/messages";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { ServiceUnavailableError } from "../../errors/ServiceUnavailableError";
 import { OutboundUrlValidationError } from "../outbound-url/parse";
 import { LLMValidationError } from "./errors";
 import type { ChatMessage } from "./types";
@@ -70,7 +71,7 @@ const EVALUATOR_MEDIA_TYPES = new Set(MEDIA_TYPE_BY_EXTENSION.values());
 // (e.g. `...?uri=s3://...`) are not split apart. The URI body is scanned with
 // balanced parentheses so `photo(1).png` stays intact while `(s3://a)(s3://b)`
 // stops at the outer `)`.
-const S3_URI_START_PATTERN = /(?<![^\s"'(\[{<`])s3:\/\//;
+const S3_URI_START_PATTERN = /(?<![^\s"'([{<`])s3:\/\//;
 const S3_URI_HARD_END = /[\s"'<>`\\\]}]/;
 const REFERENCE_PATTERN = new RegExp(
   [MEDIA_REFERENCE_PATTERN.source, S3_URI_START_PATTERN.source].join("|"),
@@ -336,7 +337,8 @@ export async function compileLangfuseMediaMessages(params: {
                 );
               }
             } catch (cause) {
-              if (match.mediaId === undefined) throw toExternalMediaError(cause);
+              if (match.mediaId === undefined)
+                throw toExternalMediaError(cause);
               throw new LLMValidationError({
                 code: "invalid-request",
                 message: `Media asset ${match.mediaId} could not be loaded for inline model input`,
@@ -425,9 +427,8 @@ function isRetryableStorageClientError(error: unknown): boolean {
 }
 
 /**
- * Maps permanent external media failures to terminal validation errors. Any
- * other failure (database, DNS, 5xx, throttling, STS) is returned unchanged so
- * the caller's retry policy still applies.
+ * Maps permanent external media failures to terminal validation errors.
+ * Transient failures must remain eligible for job retries.
  */
 function toExternalMediaError(error: unknown): unknown {
   if (error instanceof LLMValidationError) return error;
@@ -435,6 +436,18 @@ function toExternalMediaError(error: unknown): unknown {
   // Storage clients wrap the original failure in `cause`, so inspect the chain.
   let current: unknown = error;
   for (let depth = 0; depth < 5 && current; depth++) {
+    // The evaluator searches the entire cause chain for provider DNS errors
+    // and timeouts. A storage outage must not pause the model connection.
+    if (
+      (current instanceof OutboundUrlValidationError &&
+        current.code === "dns-lookup-failed") ||
+      (current instanceof Error &&
+        (current.name === "TimeoutError" || current.name === "AbortError"))
+    ) {
+      return new ServiceUnavailableError(
+        "External media storage is unreachable",
+      );
+    }
     if (isRetryableStorageClientError(current)) {
       return error;
     }
@@ -449,8 +462,7 @@ function toExternalMediaError(error: unknown): unknown {
       .$metadata?.httpStatusCode;
     const permanent =
       current instanceof InvalidRequestError ||
-      (current instanceof OutboundUrlValidationError &&
-        current.code !== "dns-lookup-failed") ||
+      current instanceof OutboundUrlValidationError ||
       (status !== undefined &&
         status >= 400 &&
         status < 500 &&
@@ -495,7 +507,7 @@ function buildContent<T>(
     parts.push(file);
     cursor = reference.index + reference.referenceString.length;
   }
-  if (!parts.length) return content;
+  if (parts.length === 0) return content;
   if (cursor < content.length) {
     parts.push({ type: "text", text: content.slice(cursor) });
   }
@@ -507,7 +519,11 @@ function scanBalancedS3Uri(content: string, startIndex: number): string {
   let openParens = 0;
   while (end < content.length) {
     const char = content.charAt(end);
-    if (S3_URI_HARD_END.test(char)) break;
+    if (
+      S3_URI_HARD_END.test(char) ||
+      content.startsWith("@@@langfuseMedia:", end)
+    )
+      break;
     if (char === "(") {
       openParens++;
     } else if (char === ")") {

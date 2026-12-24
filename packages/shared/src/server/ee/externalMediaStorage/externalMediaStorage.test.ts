@@ -27,7 +27,9 @@ vi.mock("../../../env", async (importOriginal) => {
 });
 
 vi.mock("../../../db", () => ({
-  prisma: { externalMediaStorageIntegration: { findUnique: mocks.findIntegration } },
+  prisma: {
+    externalMediaStorageIntegration: { findUnique: mocks.findIntegration },
+  },
 }));
 
 vi.mock("../../services/StorageService", async (importOriginal) => ({
@@ -76,11 +78,23 @@ describe("project external media resolver", () => {
       url: "https://signed.example/image",
       contentLength: 2,
     });
-    expect(mocks.getInstance).toHaveBeenCalledWith(expect.objectContaining({
-      credentials: { type: "keys", accessKeyId: "test-key", secretAccessKey: "test-secret" },
-      connectionValidation: expect.objectContaining({ whitelist: expect.any(Object) }),
-    }));
-    expect(storage.getSignedUrl).toHaveBeenCalledWith("allowed/image.png", 120, true);
+    expect(mocks.getInstance).toHaveBeenCalledWith(
+      expect.objectContaining({
+        credentials: {
+          type: "keys",
+          accessKeyId: "test-key",
+          secretAccessKey: "test-secret",
+        },
+        connectionValidation: expect.objectContaining({
+          whitelist: expect.any(Object),
+        }),
+      }),
+    );
+    expect(storage.getSignedUrl).toHaveBeenCalledWith(
+      "allowed/image.png",
+      120,
+      true,
+    );
     expect(storage.downloadBytes).not.toHaveBeenCalled();
     await expect(media?.downloadBytes(2)).resolves.toEqual(bytes);
     expect(storage.downloadBytes).toHaveBeenCalledWith("allowed/image.png", 2);
@@ -92,25 +106,39 @@ describe("project external media resolver", () => {
   it.each([
     ["another project", "another-project", uri],
     ["another bucket", projectId, "s3://other-bucket/allowed/image.png"],
-    ["a sibling prefix", projectId, "s3://media-bucket/allowed-other/image.png"],
+    [
+      "a sibling prefix",
+      projectId,
+      "s3://media-bucket/allowed-other/image.png",
+    ],
     ["a path traversal", projectId, "s3://media-bucket/allowed/../secret.png"],
-  ])("keeps references to %s unresolved", async (_reason, project, candidate) => {
-    const resolve = createExternalMediaObjectResolver(project);
-    await expect(resolve({ ...request, uri: candidate })).resolves.toBeNull();
-    expect(mocks.getInstance).not.toHaveBeenCalled();
-  });
+  ])(
+    "keeps references to %s unresolved",
+    async (_reason, project, candidate) => {
+      const resolve = createExternalMediaObjectResolver(project);
+      await expect(resolve({ ...request, uri: candidate })).resolves.toBeNull();
+      expect(mocks.getInstance).not.toHaveBeenCalled();
+    },
+  );
 
   it("ignores a Cloud allowlist entry on an unlicensed self-hosted deployment", async () => {
     mocks.cloudRegion = undefined;
     mocks.allowlist = [organization.id];
-    await expect(createExternalMediaObjectResolver(projectId)(request)).resolves.toBeNull();
+    await expect(
+      createExternalMediaObjectResolver(projectId)(request),
+    ).resolves.toBeNull();
     expect(mocks.getInstance).not.toHaveBeenCalled();
   });
 
   it("rejects a private endpoint before creating a client", async () => {
     const integration = await mocks.findIntegration({ where: { projectId } });
-    mocks.findIntegration.mockResolvedValue({ ...integration, endpoint: "https://127.0.0.1" });
-    await expect(createExternalMediaObjectResolver(projectId)(request)).rejects.toMatchObject({
+    mocks.findIntegration.mockResolvedValue({
+      ...integration,
+      endpoint: "https://127.0.0.1",
+    });
+    await expect(
+      createExternalMediaObjectResolver(projectId)(request),
+    ).rejects.toMatchObject({
       code: "blocked-ip",
     });
     expect(mocks.getInstance).not.toHaveBeenCalled();

@@ -134,7 +134,10 @@ export function createExternalMediaObjectResolver(projectId: string) {
   return async ({ uri, ttlSeconds }: { uri: string; ttlSeconds: number }) => {
     const parsed = parseS3Uri(uri);
     if (!parsed) return null;
-    const integration = await (integrationPromise ??= getIntegration());
+    if (!integrationPromise) {
+      integrationPromise = getIntegration();
+    }
+    const integration = await integrationPromise;
     if (
       !integration ||
       integration.bucketName !== parsed.bucket ||
