@@ -11,45 +11,40 @@ import { createButtonTableColumn } from "@/src/components/design-system/table/co
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
+import {
+  ACCESS_LABELS,
+  scopeLevels,
+} from "@/src/features/oauth/components/permissionLevels";
 import { groupScopes } from "@/src/features/oauth/scopes";
 import {
   PermissionSections,
   type PermissionSection,
-} from "@/src/features/rbac/components/RolePermissionList";
+} from "@/src/features/rbac/components/PermissionSections";
 import { api, type RouterOutputs } from "@/src/utils/api";
 
 type Connection =
   RouterOutputs["oauthConnections"]["list"]["connections"][number];
 
-/** accessLabel names a connection's access as the consent page offers it. */
 const accessLabel = (scopes: string[]) =>
-  scopes.some((scope) => scope.endsWith(":write"))
-    ? "Read and write"
-    : "Read only";
+  ACCESS_LABELS[
+    scopes.some((scope) => scope.endsWith(":write")) ? "write" : "read"
+  ];
 
 const countLabel = (scopes: string[]) =>
   `${scopes.length} ${scopes.length === 1 ? "permission" : "permissions"}`;
 
-/** permissionSections lays granted scopes out in the consent page's sections, with the levels granted per resource. */
-function permissionSections(scopes: string[]): PermissionSection[] {
-  const sections = new Map<string, PermissionSection>();
-  for (const group of groupScopes(scopes)) {
-    const section = sections.get(group.section) ?? {
-      label: group.section,
-      rows: [],
-    };
-    section.rows.push({
-      title: group.label,
-      actions: (["read", "write"] as const).filter(
-        (level) => group.scopes[level],
-      ),
-    });
-    sections.set(group.section, section);
-  }
-  return [...sections.values()];
+/** sectionsFromScopes lays granted scopes out in the consent page's sections, with the levels granted per resource. */
+function sectionsFromScopes(scopes: string[]): PermissionSection[] {
+  const groups = groupScopes(scopes);
+  return [...new Set(groups.map((g) => g.section))].map((section) => ({
+    label: section,
+    rows: groups
+      .filter((g) => g.section === section)
+      .map((g) => ({ title: g.label, actions: scopeLevels(g) })),
+  }));
 }
 
-/** TwoLines shows a value with a muted detail under it, as the API keys table does. */
+/** TwoLines shows a value with a muted detail under it. */
 function TwoLines({ value, detail }: { value: string; detail: string }) {
   return (
     <span className="flex min-w-0 flex-col items-start gap-0.5 leading-tight">
@@ -66,97 +61,131 @@ function TwoLines({ value, detail }: { value: string; detail: string }) {
   );
 }
 
-/** PermissionsCell shows a connection's access and opens its permissions, as an API key's do. */
-function PermissionsCell({ connection }: { connection: Connection }) {
+/** PermissionsButton shows a connection's access and opens its permissions. */
+function PermissionsButton({
+  connection,
+  onOpen,
+}: {
+  connection: Connection;
+  onOpen: (opener: HTMLElement) => void;
+}) {
   return (
-    <DialogController
-      renderDialog={() => (
-        <Dialog
-          title={connection.clientName}
-          description={`${connection.organization.name} · ${countLabel(connection.scopes)}`}
-          closeLabel="Close"
-          noCapture
-        >
-          <div className="min-h-0 overflow-y-auto">
-            <PermissionSections
-              sections={permissionSections(connection.scopes)}
-            />
-          </div>
-        </Dialog>
-      )}
+    <button
+      type="button"
+      onClick={(event) => onOpen(event.currentTarget)}
+      aria-haspopup="dialog"
+      className="group/permissions focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2"
     >
-      {({ openDialog }) => (
-        <button
-          type="button"
-          onClick={() => openDialog()}
-          aria-label={`View ${connection.clientName}'s permissions`}
-          className="group/permissions focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2"
-        >
-          <TwoLines
-            value={accessLabel(connection.scopes)}
-            detail={countLabel(connection.scopes)}
-          />
-          <SquareArrowOutUpRight
-            size="sm"
-            color="muted"
-            __rawClassName="shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-visible/permissions:opacity-100"
-          />
-        </button>
-      )}
-    </DialogController>
+      <TwoLines
+        value={accessLabel(connection.scopes)}
+        detail={countLabel(connection.scopes)}
+      />
+      <SquareArrowOutUpRight
+        size="sm"
+        color="muted"
+        __rawClassName="shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-visible/permissions:opacity-100"
+      />
+    </button>
   );
 }
 
-const columns = [
-  createTableColumn<Connection, string>({
-    id: "application",
-    header: "Application",
-    size: 220,
-    sensitive: true,
-    accessorFn: (row) => row.clientName,
-    loadingCell: <SkeletonText length={16} />,
-    renderCell: (_, { row }) => (
-      <TwoLines
-        value={row.original.clientName}
-        detail={row.original.clientHost ?? "Langfuse app"}
-      />
-    ),
-  }),
-  createTextTableColumn<Connection>({
-    id: "organization",
-    header: "Organization",
-    size: 130,
-    sensitive: true,
-    accessorFn: (row) => row.organization.name,
-  }),
-  createTableColumn<Connection, string>({
-    id: "permissions",
-    header: "Permissions",
-    size: 160,
-    accessorFn: (row) => accessLabel(row.scopes),
-    loadingCell: <SkeletonText length={14} />,
-    renderCell: (_, { row }) => <PermissionsCell connection={row.original} />,
-  }),
-  createDateTableColumn<Connection>({
-    accessorKey: "createdAt",
-    header: "Connected",
-    size: 140,
-    mode: "relative",
-    headerTooltip: {
-      description: "When you first signed in with it in this organization.",
-    },
-  }),
-  createDateTableColumn<Connection>({
-    accessorKey: "lastActiveAt",
-    header: "Last active",
-    size: 140,
-    mode: "relative",
-    headerTooltip: {
-      description:
-        "When it last got a new access token. While in use, it gets one about every 15 minutes.",
-    },
-  }),
-];
+/** PermissionsDialog lists what a connection may do, by section. */
+function PermissionsDialog({ connection }: { connection: Connection }) {
+  return (
+    <Dialog
+      title={connection.clientName}
+      description={`${connection.organization.name} · ${countLabel(connection.scopes)}`}
+      closeLabel="Close"
+      closeOnInteractionOutside
+      noCapture
+    >
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <PermissionSections sections={sectionsFromScopes(connection.scopes)} />
+      </div>
+    </Dialog>
+  );
+}
+
+/** connectionColumns are the table's columns; the cells open the permissions and revoke dialogs. */
+function connectionColumns({
+  openPermissions,
+  openRevoke,
+  revoking,
+}: {
+  openPermissions: (opener: HTMLElement, connection: Connection) => void;
+  openRevoke: (connection: Connection) => void;
+  revoking: boolean;
+}) {
+  return [
+    createTableColumn<Connection, string>({
+      id: "application",
+      header: "Application",
+      size: 220,
+      sensitive: true,
+      accessorFn: (row) => row.clientName,
+      loadingCell: <SkeletonText length={16} />,
+      renderCell: (_, { row }) => (
+        <TwoLines
+          value={row.original.clientName}
+          detail={row.original.clientHost ?? "Langfuse app"}
+        />
+      ),
+    }),
+    createTextTableColumn<Connection>({
+      id: "organization",
+      header: "Organization",
+      size: 130,
+      sensitive: true,
+      accessorFn: (row) => row.organization.name,
+    }),
+    createTableColumn<Connection, string>({
+      id: "permissions",
+      header: "Permissions",
+      size: 160,
+      accessorFn: (row) => accessLabel(row.scopes),
+      loadingCell: <SkeletonText length={14} />,
+      renderCell: (_, { row }) => (
+        <PermissionsButton
+          connection={row.original}
+          onOpen={(opener) => openPermissions(opener, row.original)}
+        />
+      ),
+    }),
+    createDateTableColumn<Connection>({
+      accessorKey: "createdAt",
+      header: "Connected",
+      size: 140,
+      mode: "relative",
+      headerTooltip: {
+        description: "When you first signed in with it in this organization.",
+      },
+    }),
+    createDateTableColumn<Connection>({
+      accessorKey: "lastActiveAt",
+      header: "Last active",
+      size: 140,
+      mode: "relative",
+      headerTooltip: {
+        description:
+          "When it last renewed its access, which it does every few minutes while in use.",
+      },
+    }),
+    createButtonTableColumn<Connection, string>({
+      id: "revoke",
+      header: "",
+      size: 110,
+      cellClassName: "text-right",
+      accessorFn: (row) => row.id,
+      getButton: ({ row }) => ({
+        text: "Revoke",
+        variant: "outline",
+        icon: Trash,
+        disabled: revoking,
+        onClick: () => openRevoke(row.original),
+      }),
+    }),
+  ];
+}
 
 function tableData(list: {
   data?: { connections: Connection[] };
@@ -187,47 +216,41 @@ export function ConnectedApplicationsSettings() {
         tools. Each one acts as you in one organization and never does more than
         your role allows.
       </p>
-      <ConfirmationDialogController<Connection>
-        title={(connection) =>
-          `Revoke ${connection.clientName}'s access to ${connection.organization.name}?`
-        }
-        text="It loses access now on every device where you signed in. To use it again, sign in from the application."
-        confirmLabel="Revoke"
-        variant="destructive"
-        noCapture
-        loading={revoke.isPending}
-        onConfirm={async (connection) => {
-          await revoke.mutateAsync({
-            applicationId: connection.applicationId,
-            organizationId: connection.organization.id,
-          });
-        }}
+      <DialogController<Connection>
+        renderDialog={({ state }) => <PermissionsDialog connection={state} />}
       >
-        {({ openDialog }) => (
-          <TableCard<Connection>
-            tableName="oauth-connected-applications"
-            columns={[
-              ...columns,
-              createButtonTableColumn<Connection, string>({
-                id: "revoke",
-                header: "",
-                size: 110,
-                cellClassName: "text-right",
-                accessorFn: (row) => row.id,
-                getButton: ({ row }) => ({
-                  text: "Revoke",
-                  variant: "outline",
-                  icon: Trash,
-                  disabled: revoke.isPending,
-                  onClick: () => openDialog(row.original),
-                }),
-              }),
-            ]}
-            data={tableData(list)}
-            noResultsMessage="No applications are connected"
-          />
+        {({ openDialogFrom: openPermissions }) => (
+          <ConfirmationDialogController<Connection>
+            title={(connection) =>
+              `Revoke ${connection.clientName}'s access to ${connection.organization.name}?`
+            }
+            text="It loses access now on every device where you signed in. To use it again, sign in from the application."
+            confirmLabel="Revoke"
+            variant="destructive"
+            noCapture
+            loading={revoke.isPending}
+            onConfirm={async (connection) => {
+              await revoke.mutateAsync({
+                applicationId: connection.applicationId,
+                organizationId: connection.organization.id,
+              });
+            }}
+          >
+            {({ openDialog: openRevoke }) => (
+              <TableCard<Connection>
+                tableName="oauth-connected-applications"
+                columns={connectionColumns({
+                  openPermissions,
+                  openRevoke,
+                  revoking: revoke.isPending,
+                })}
+                data={tableData(list)}
+                noResultsMessage="No applications are connected"
+              />
+            )}
+          </ConfirmationDialogController>
         )}
-      </ConfirmationDialogController>
+      </DialogController>
     </div>
   );
 }
