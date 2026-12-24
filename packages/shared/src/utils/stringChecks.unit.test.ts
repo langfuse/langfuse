@@ -76,22 +76,34 @@ describe("truncate", () => {
     );
   });
 
-  it("counts graphemes, not code points or UTF-16 code units, for the limit", () => {
+  it("counts code points, not UTF-16 code units, for the limit", () => {
     expect(truncate("🎉".repeat(9), 16)).toBe("🎉".repeat(9));
-    expect(truncate("🇩🇪🇩🇪🇩🇪", 2)).toBe("🇩🇪🇩🇪...");
+    expect(truncate("🇩🇪🇩🇪🇩🇪", 2)).toBe("🇩🇪...");
   });
 
   it.each([
-    ["🇩🇪", "🇩🇪🇩🇪"],
-    ["👨‍👩‍👧‍👦", "👨‍👩‍👧‍👦ab"],
-    ["1️⃣", "1️⃣2️⃣"],
-    ["e\u0301", "e\u0301e\u0301"],
+    ["flag", "ab🇩🇪cd", 3],
+    ["ZWJ family", "ab👨‍👩‍👧‍👦cd", 4],
+    ["keycap", "ab1️⃣cd", 4],
+    ["combining mark", "abe\u0301cd", 3],
   ])(
-    "does not split the grapheme cluster %s when the cut lands inside it",
-    (grapheme, input) => {
-      expect(truncate(input, 1)).toBe(`${grapheme}...`);
+    "does not split a %s grapheme cluster when the limit lands inside it",
+    (_name, input, limit) => {
+      expect(truncate(input, limit)).toBe("ab...");
     },
   );
+
+  it("keeps a whole grapheme cluster when it fits the remaining budget", () => {
+    expect(truncate("ab👨‍👩‍👧‍👦cd", 9)).toBe("ab👨‍👩‍👧‍👦...");
+  });
+
+  it("keeps a hard code-point bound for very long grapheme clusters", () => {
+    const input = "a" + "\u0301".repeat(100_000);
+    const out = truncate(input, 600);
+    expect(Array.from(out).length).toBeLessThanOrEqual(603);
+    expect(out).not.toBe(input);
+    expect(out.endsWith("...")).toBe(true);
+  });
 
   it("does not split surrogate pairs when the cut lands mid-pair", () => {
     const input = "a" + "🎉".repeat(20);

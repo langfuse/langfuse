@@ -59,11 +59,6 @@ export function stringifyValue(value: unknown) {
   }
 }
 
-export function truncate(str: string, n = 16) {
-  const graphemes = splitGraphemes(str);
-  return graphemes.length > n ? graphemes.slice(0, n).join("") + "..." : str;
-}
-
 const graphemeSegmenter = new Intl.Segmenter(undefined, {
   granularity: "grapheme",
 });
@@ -74,6 +69,31 @@ function splitGraphemes(str: string): string[] {
 
 export function countGraphemes(str: string): number {
   return splitGraphemes(str).length;
+}
+
+/**
+ * Truncates to at most `n` code points without splitting a grapheme cluster.
+ * Appends "..." when characters were removed.
+ */
+export function truncate(str: string, n = 16) {
+  // UTF-16 length is an upper bound on the code-point count.
+  if (str.length <= n) {
+    return str;
+  }
+
+  let kept = "";
+  let codePoints = 0;
+
+  for (const { segment } of graphemeSegmenter.segment(str)) {
+    const segmentCodePoints = Array.from(segment).length;
+    if (codePoints + segmentCodePoints > n) {
+      return `${kept}...`;
+    }
+    kept += segment;
+    codePoints += segmentCodePoints;
+  }
+
+  return str;
 }
 
 export function truncateWithSuffix(
