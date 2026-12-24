@@ -73,6 +73,7 @@ describe("evaluation rule fetching", () => {
     expect(await fetchEvalRules(projectId)).toEqual({
       observationRules: [],
       traceTranscriptRules: [],
+      sessionTranscriptRules: [],
     });
     expect(mocks.findMany).toHaveBeenCalledTimes(1);
     expect(mocks.hasNoRules.mock.calls).toEqual([
@@ -81,7 +82,7 @@ describe("evaluation rule fetching", () => {
     ]);
   });
 
-  it("fetches both targets once and keeps transcript rules and facet assignments out of observation scheduling", async () => {
+  it("fetches all targets once and keeps facet assignments to trace transcript rules", async () => {
     const transcript = rule("transcript", EvalTargetObject.TRACE_TRANSCRIPT, [
       EvalTemplateType.FACET,
       EvalTemplateType.CODE,
@@ -93,10 +94,15 @@ describe("evaluation rule fetching", () => {
       ]),
       rule("experiment", EvalTargetObject.EXPERIMENT),
       transcript,
+      rule("session", EvalTargetObject.SESSION_TRANSCRIPT, [
+        EvalTemplateType.FACET,
+        EvalTemplateType.DECISION_MODEL,
+      ]),
     ]);
 
     const result = await fetchEvalRules(projectId, {
       includeTraceTranscriptRules: true,
+      includeSessionTranscriptRules: true,
     });
 
     expect(mocks.findMany).toHaveBeenCalledTimes(1);
@@ -121,6 +127,12 @@ describe("evaluation rule fetching", () => {
     expect(result.traceTranscriptRules).toEqual([
       { ...transcript, ruleId: transcript.id },
     ]);
+    expect(result.sessionTranscriptRules).toMatchObject([
+      {
+        ruleId: "session",
+        assignments: [{ evaluator: { type: EvalTemplateType.DECISION_MODEL } }],
+      },
+    ]);
     expect(mocks.setNoRules).not.toHaveBeenCalled();
 
     const query = mocks.findMany.mock.calls[0][0];
@@ -129,6 +141,9 @@ describe("evaluation rule fetching", () => {
     );
     expect(query.where.OR[1].assignments.some.evaluator.type.in).toContain(
       EvalTemplateType.FACET,
+    );
+    expect(query.where.OR[2].assignments.some).toEqual(
+      query.where.OR[0].assignments.some,
     );
     expect(query.select.assignments.where.evaluator.type.in).toContain(
       EvalTemplateType.FACET,
@@ -187,16 +202,19 @@ describe("evaluation rule fetching", () => {
       emptyScopes.add(scope);
     });
 
-    expect(
-      await fetchEvalRules(projectId, { includeTraceTranscriptRules: true }),
-    ).toEqual({
+    const allTargets = {
+      includeTraceTranscriptRules: true,
+      includeSessionTranscriptRules: true,
+    };
+    expect(await fetchEvalRules(projectId, allTargets)).toEqual({
       observationRules: [],
       traceTranscriptRules: [],
+      sessionTranscriptRules: [],
     });
-    await fetchEvalRules(projectId, { includeTraceTranscriptRules: true });
+    await fetchEvalRules(projectId, allTargets);
     expect(mocks.findMany).toHaveBeenCalledTimes(1);
     expect(emptyScopes).toEqual(
-      new Set(["eventBased", "traceTranscriptBased"]),
+      new Set(["eventBased", "traceTranscriptBased", "sessionTranscriptBased"]),
     );
 
     // An older web instance clears the observation cache when a rule is activated.
@@ -204,13 +222,13 @@ describe("evaluation rule fetching", () => {
     mocks.findMany.mockResolvedValue([
       rule("activated", EvalTargetObject.EVENT),
     ]);
-    const result = await fetchEvalRules(projectId, {
-      includeTraceTranscriptRules: true,
-    });
+    const result = await fetchEvalRules(projectId, allTargets);
     expect(result.observationRules.map(({ id }) => id)).toEqual(["activated"]);
     expect(result.traceTranscriptRules).toEqual([]);
     expect(mocks.findMany).toHaveBeenCalledTimes(2);
-    expect(emptyScopes).toEqual(new Set(["traceTranscriptBased"]));
+    expect(emptyScopes).toEqual(
+      new Set(["traceTranscriptBased", "sessionTranscriptBased"]),
+    );
   });
 
   it("does not cache a failed combined query as an empty project", async () => {
