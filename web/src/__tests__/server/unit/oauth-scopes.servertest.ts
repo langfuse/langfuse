@@ -49,7 +49,7 @@ describe("OAuth scopes", () => {
     });
     expect(byKey.traces!.scopes).toEqual({ read: "traces:read" });
     expect(byKey.skills!.scopes).toEqual({ write: "skills:write" });
-    expect(byKey.gateway!.scopes).toEqual({ allow: "gateway:invoke" });
+    expect(byKey.gateway!.scopes).toEqual({ read: "gateway:invoke" });
     // "Read" for all never grants a write.
     expect(presetLevel(byKey.skills!, "read")).toBe("none");
     expect(presetLevel(byKey.traces!, "write")).toBe("read");

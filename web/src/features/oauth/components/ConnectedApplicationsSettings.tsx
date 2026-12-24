@@ -15,12 +15,10 @@ type Connection =
 
 const LEVEL_LABELS = { read: "read", write: "read and write" } as const;
 
-/** describePermissions reads e.g. "Prompts: read and write, AI gateway"; a resource without levels shows its name only. */
+/** describePermissions reads e.g. "Prompts: read and write, Traces and sessions: read". */
 const describePermissions = (row: Connection) =>
   row.permissions
-    .map(({ label, level }) =>
-      level === "allow" ? label : `${label}: ${LEVEL_LABELS[level]}`,
-    )
+    .map(({ label, level }) => `${label}: ${LEVEL_LABELS[level]}`)
     .join(", ");
 
 const columns = [

@@ -565,7 +565,7 @@ describe("OAuth authorization server", () => {
             clientName: "Langfuse AI gateway",
             clientHost: null,
             signIns: 1,
-            permissions: [{ label: "AI gateway", level: "allow" }],
+            permissions: [{ label: "AI gateway", level: "read" }],
           }),
         ]),
       );
