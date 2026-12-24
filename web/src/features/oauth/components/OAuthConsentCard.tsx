@@ -1,4 +1,3 @@
-import { Link } from "@langfuse/icons";
 import { type ReactNode } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -55,20 +54,11 @@ function Header({
   const badge = TRUST_BADGES[trust];
   return (
     <div className="flex flex-col items-center gap-1.5 text-center">
-      <div className="mb-1 flex items-center gap-2" aria-hidden>
-        <div className="bg-card flex size-11 items-center justify-center rounded-xl border shadow-sm">
-          <LangfuseIcon size={32} alt="" />
-        </div>
-        {trust === "langfuse" ? null : (
-          <>
-            <span className="text-muted-foreground flex">
-              <Link size="sm" color="inherit" />
-            </span>
-            <div className="bg-muted text-foreground ph-no-capture flex size-11 items-center justify-center rounded-xl border text-base font-bold shadow-sm">
-              {clientName.charAt(0).toUpperCase()}
-            </div>
-          </>
-        )}
+      <div
+        className="bg-card mb-1 flex size-11 items-center justify-center rounded-xl border shadow-sm"
+        aria-hidden
+      >
+        <LangfuseIcon size={32} alt="" />
       </div>
       <h1 className="text-primary ph-no-capture text-xl font-bold tracking-tight">
         Authorize {clientName}
