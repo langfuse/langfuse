@@ -537,7 +537,7 @@ describe("evaluator v2 repository", () => {
           projectId,
           page: 1,
           limit: 50,
-          includeTraceTranscriptAssignments: true,
+          ruleVisibility: { includeTraceTranscriptRules: true },
           filter: [
             {
               column: "status",

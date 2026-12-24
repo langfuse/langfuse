@@ -25,7 +25,13 @@ type StoryTopic = Omit<Facet["topics"][number], "groupId"> & {
 export function storyFacet(
   facet: Omit<
     Facet,
-    "counts" | "window" | "usableCount" | "awaitingCount" | "groups" | "topics"
+    | "counts"
+    | "window"
+    | "usableCount"
+    | "awaitingCount"
+    | "groups"
+    | "topics"
+    | "labelColors"
   > & { groups?: Facet["groups"]; topics: StoryTopic[] },
   rows: readonly StoryRow[],
 ): Facet {
@@ -34,6 +40,11 @@ export function storyFacet(
   return {
     ...facet,
     groups: facet.groups ?? [],
+    labelColors: Object.fromEntries(
+      (facet.groups ?? []).flatMap((group) =>
+        group.labelColor ? [[group.name, group.labelColor]] : [],
+      ),
+    ),
     topics: facet.topics.map((topic) => ({
       ...topic,
       groupId: topic.groupId ?? null,
@@ -501,15 +512,20 @@ export function resetTopicGroupView() {
 }
 
 /** The grouped facet's display groups and the real per-user view over them. */
-export function useStoryGroupView(facet: Facet) {
+export function useStoryGroupView(
+  facet: Facet,
+  view: "treemap" | "scatter" = "treemap",
+) {
   const flatTopics = prepareTopicDisplay(facet, "treemap").topics;
-  const groups = prepareTopicGroups(facet, flatTopics);
+  const groups = prepareTopicGroups(facet, flatTopics, view);
   const unassigned = flatTopics.find(
     (topic) => topic.id === UNASSIGNED_TOPIC_ID,
   );
   const controls = useTopicGroupView({
     projectId: "storybook-topics",
-    viewKey: facet.facetId,
+    mapKey: "story",
+    facetId: facet.facetId,
+    view: "story",
     groups,
   });
   return { groups, unassigned, controls };

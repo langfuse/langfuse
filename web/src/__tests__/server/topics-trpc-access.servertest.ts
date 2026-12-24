@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { LLMAdapter } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { createEvent, createEventsCh } from "@langfuse/shared/src/server";
 import {
   DEFAULT_TOPIC_FACETS,
   topicEmbeddingConfigSchema,
-  topicFacetLabels,
 } from "@langfuse/shared/topics";
 import {
   createTopicExecution,
@@ -179,13 +178,7 @@ describe("Topics tRPC access", () => {
   let a: Awaited<ReturnType<typeof topicsProject>>;
   let b: Awaited<ReturnType<typeof topicsProject>>;
 
-  // Custom facets and labels are on here; the gate itself has its own test below.
-  afterAll(() => {
-    topicFacetLabels.enabled = false;
-  });
-
   beforeAll(async () => {
-    topicFacetLabels.enabled = true;
     userId = (
       await prisma.user.create({
         data: { email: `topics-access-${randomUUID()}@example.com` },
@@ -343,6 +336,25 @@ describe("Topics tRPC access", () => {
           }),
         ).rejects.toMatchObject(notFound);
       },
+      facetFlows: async () => {
+        await expect(
+          admin.facetFlows({ projectId, facetIds: [b.facetId] }),
+        ).resolves.toEqual({ columns: [], links: [] });
+        await expect(
+          admin.facetFlows({
+            projectId,
+            facetIds: [a.facetId],
+            ruleId: b.ruleId,
+          }),
+        ).rejects.toMatchObject(ruleNotInProject);
+        await expect(
+          admin.facetFlows({
+            projectId,
+            facetIds: [a.facetId],
+            analysisId: b.executionId,
+          }),
+        ).rejects.toMatchObject(notFound);
+      },
       forTraces: async () =>
         expect(
           JSON.stringify(
@@ -365,10 +377,11 @@ describe("Topics tRPC access", () => {
         expect(admin.previewAnalysis({ projectId, ...bSlice })).rejects.toThrow(
           "Facet version not found in this project.",
         ),
+      // Topics is off in this fixture, so the snapshot is refused before facets are read.
       startAnalysis: () =>
         expect(
           admin.startAnalysis({ projectId, ...bSlice, label: "Foreign facet" }),
-        ).rejects.toThrow("Facet version not found in this project."),
+        ).rejects.toThrow("Turn on Topics in Settings to create snapshots."),
       saveFacet: () =>
         expect(
           admin.saveFacet({
@@ -546,7 +559,6 @@ describe("Topics tRPC access", () => {
       "filterOptions",
       "maps",
       "facets",
-      "customFacetsEnabled",
       "previewTraces",
       "modelSettings",
       "hasCurrentEmbeddings",
@@ -586,34 +598,6 @@ describe("Topics tRPC access", () => {
     expect(
       await prisma.batchAction.findUnique({ where: { id: b.executionId } }),
     ).not.toBeNull();
-  });
-
-  it("refuses to create a custom facet or add it to maps while custom facets are off", async () => {
-    const admin = caller(userId, [[a.orgId, a.projectId, "ADMIN"]]);
-    topicFacetLabels.enabled = false;
-    try {
-      await expect(
-        admin.saveFacet({
-          projectId: a.projectId,
-          name: `Gated ${randomUUID()}`,
-          prompt: "Summarize the trace.",
-        }),
-      ).rejects.toThrow(
-        "Custom facets and facet labels are not available yet.",
-      );
-      await expect(
-        admin.addFacetToMaps({
-          projectId: a.projectId,
-          facetId: a.facetId,
-          ruleIds: [a.ruleId],
-          backfillTraces: null,
-        }),
-      ).rejects.toThrow(
-        "Custom facets and facet labels are not available yet.",
-      );
-    } finally {
-      topicFacetLabels.enabled = true;
-    }
   });
 
   it("refuses a new facet whose name another facet already uses", async () => {

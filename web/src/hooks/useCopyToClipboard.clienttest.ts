@@ -16,7 +16,9 @@ describe("useCopyToClipboard", () => {
   });
 
   afterEach(() => {
-    vi.runOnlyPendingTimers();
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
     vi.useRealTimers();
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,

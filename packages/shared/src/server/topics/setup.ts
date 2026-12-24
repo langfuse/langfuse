@@ -21,9 +21,11 @@ import {
   ensureDefaultTopicFacets,
   getTopicRule,
   listTopicRules,
+  validateTopicRuleSampling,
   writeTopicRule,
   type TopicRuleInput,
 } from "./postgres";
+import { getProjectTopicsPolicy } from "./organization-settings";
 import {
   invalidateTopicsProcessingActive,
   topicRuleWhere,
@@ -132,13 +134,18 @@ async function writeModelsAndReadiness<T>(
   traceIdleMs: number,
   writeRule: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
-  const saved = await prisma.$transaction(async (tx) => {
+  const { saved, readiness } = await prisma.$transaction(async (tx) => {
     const saved = await writeRule(tx);
     await writeTopicsModelSettings(projectId, models, { userId, tx });
-    await writeTracingReadinessSettings(tx, projectId, { traceIdleMs }, userId);
-    return saved;
+    const readiness = await writeTracingReadinessSettings(
+      tx,
+      projectId,
+      { traceIdleMs },
+      userId,
+    );
+    return { saved, readiness };
   });
-  await cacheTracingReadinessSettings(projectId, { traceIdleMs });
+  await cacheTracingReadinessSettings(projectId, readiness);
   await invalidateProjectEvalConfigCaches(projectId);
   return saved;
 }
@@ -172,6 +179,12 @@ export async function setTopicsAutomaticProcessing(
   const rule = ruleId ? rules.find((item) => item.id === ruleId) : undefined;
   if (ruleId && !rule)
     throw new LangfuseNotFoundError("Topic rule not found in this project.");
+  if (rule && sampling !== undefined)
+    validateTopicRuleSampling(
+      await getProjectTopicsPolicy(projectId),
+      sampling,
+      rule.sampling,
+    );
   if (enabled) await checkStoredTopicsModels(config);
 
   await prisma.$transaction(async (tx) => {

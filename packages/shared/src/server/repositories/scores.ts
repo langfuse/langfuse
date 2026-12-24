@@ -1486,11 +1486,13 @@ const getScoresUiGeneric = async <T>(props: {
     props.select === "rows" ||
     scoresFilter.some((f) => f.clickhouseTable === "traces");
 
+  // Skip-dedup projects read both tables without FINAL.
+  const final = shouldSkipScoresDedup(projectId) ? "" : "FINAL";
   const query = `
       SELECT
           ${select}
-      FROM scores s ${shouldSkipScoresDedup(projectId) ? "" : "FINAL"}
-      ${performTracesJoin ? "LEFT JOIN traces t ON s.trace_id = t.id AND t.project_id = s.project_id" : ""}
+      FROM scores s ${final}
+      ${performTracesJoin ? `LEFT JOIN traces t ${final} ON s.trace_id = t.id AND t.project_id = s.project_id` : ""}
       WHERE s.project_id = {projectId: String}
       AND s.data_type IN ({dataTypes: Array(String)})
       ${scoresFilterRes?.query ? `AND ${scoresFilterRes.query}` : ""}

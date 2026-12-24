@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useCallback, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { ChevronLeft, ChevronRight } from "@langfuse/icons";
+
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 
 import styles from "./HomeBannerCarouselView.module.css";
 
@@ -22,6 +26,13 @@ const TEXT_COLUMN_CLASS_NAME =
 const ART_CLASS_NAME =
   "bg-card relative mr-6 hidden h-16 w-37.5 shrink-0 self-end rounded-t-lg border border-b-0 px-1 pt-1 min-[420px]:block";
 const TRAFFIC_LIGHT_CLASS_NAME = "size-1.5 rounded-full";
+// Beside the card while the pointer is over the banner or keyboard focus is in
+// it. Taps pass through: touch screens swipe instead, and `hover` never
+// matches there. Left out unless a `home` container around the banner has room
+// beside a card of the widest column. The box is as tall as the card and
+// touches it, so the pointer stays on the banner on its way to the button.
+const ARROW_CLASS_NAME =
+  "pointer-events-none absolute inset-y-0 hidden items-center opacity-0 transition-opacity group-hover/banner:pointer-events-auto group-hover/banner:opacity-100 group-has-focus-visible/banner:pointer-events-auto group-has-focus-visible/banner:opacity-100 @min-[60rem]/home:flex";
 
 /** One slide's card. All of it is the link. */
 function BannerLink({
@@ -41,7 +52,7 @@ function BannerLink({
       target={opensInNewTab ? "_blank" : undefined}
       rel={opensInNewTab ? "noopener" : undefined}
       onClick={onClick}
-      className="bg-surface-section text-foreground focus-visible:ring-foreground/20 flex h-20 w-full max-w-140 gap-4 overflow-hidden rounded-[14px] pl-5 focus-visible:ring-3 focus-visible:outline-hidden"
+      className="bg-surface-section text-foreground focus-visible:ring-foreground/20 flex h-20 w-full gap-4 overflow-hidden rounded-[14px] pl-5 focus-visible:ring-3 focus-visible:outline-hidden"
     >
       {children}
     </Link>
@@ -128,8 +139,182 @@ function TopicsSlide({ href, onClick }: { href: string; onClick: () => void }) {
 }
 
 /**
- * The banner under Home's Ask box: one slide at a time, switched by the
- * pager.
+ * Which slide the track shows, and the ways to move it. The track's scroll
+ * position owns the answer; the state follows it.
+ */
+function useSlideTrack(initialIndex: number, slideCount: number) {
+  const [scrolledIndex, setScrolledIndex] = useState(initialIndex);
+  const activeIndex = Math.min(scrolledIndex, slideCount - 1);
+
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const attachTrack = useCallback(
+    (track: HTMLDivElement | null) => {
+      trackRef.current = track;
+      track?.scrollTo({
+        left: initialIndex * track.clientWidth,
+        behavior: "instant",
+      });
+    },
+    [initialIndex],
+  );
+
+  const showSlide = (index: number) => {
+    const track = trackRef.current;
+    track?.scrollTo({ left: index * track.clientWidth });
+  };
+
+  const followTrack = (track: HTMLDivElement) => {
+    const index = Math.min(
+      Math.max(Math.round(track.scrollLeft / track.clientWidth), 0),
+      slideCount - 1,
+    );
+    if (index === activeIndex) return;
+    if (!track.contains(document.activeElement)) {
+      setScrolledIndex(index);
+      return;
+    }
+    // The slide holding focus turns inert, which would drop focus to the
+    // page. Commit first so the new slide can take it.
+    flushSync(() => {
+      setScrolledIndex(index);
+    });
+    track.children[index]
+      ?.querySelector<HTMLElement>("a[href]")
+      ?.focus({ preventScroll: true });
+  };
+
+  return {
+    activeIndex,
+    attachTrack,
+    followTrack,
+    showSlide,
+    showPreviousSlide: () => {
+      showSlide((activeIndex - 1 + slideCount) % slideCount);
+    },
+    showNextSlide: () => {
+      showSlide((activeIndex + 1) % slideCount);
+    },
+  };
+}
+
+/**
+ * The slides side by side, one scrollport wide each. The padding keeps the
+ * card's focus ring inside the scrollport; the negative margin keeps the card
+ * where it would be without it.
+ */
+function SlideTrack({
+  ref,
+  slides,
+  activeIndex,
+  topicsHref,
+  onScroll,
+  onBeforeSlideOpen,
+}: {
+  ref: Ref<HTMLDivElement>;
+  slides: HomeBannerSlide[];
+  activeIndex: number;
+  topicsHref?: string;
+  onScroll: (track: HTMLDivElement) => void;
+  onBeforeSlideOpen: (slide: HomeBannerSlide) => void;
+}) {
+  return (
+    <div
+      ref={ref}
+      onScroll={(event) => {
+        onScroll(event.currentTarget);
+      }}
+      className={`-m-1 flex snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain scroll-smooth motion-reduce:scroll-auto ${styles.track}`}
+    >
+      {slides.map((slide, index) => (
+        <div
+          key={slide}
+          inert={index !== activeIndex}
+          className="w-full shrink-0 snap-start snap-always p-1"
+        >
+          {slide === "topics" && topicsHref ? (
+            <TopicsSlide
+              href={topicsHref}
+              onClick={() => {
+                onBeforeSlideOpen("topics");
+              }}
+            />
+          ) : (
+            <CodingAgentsSlide
+              onClick={() => {
+                onBeforeSlideOpen("coding_agents");
+              }}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SlideArrows({
+  onPrevious,
+  onNext,
+}: {
+  onPrevious: () => void;
+  onNext: () => void;
+}) {
+  return (
+    <>
+      <span className={`${ARROW_CLASS_NAME} right-full pr-3`}>
+        <IconButton
+          icon={ChevronLeft}
+          label="Previous slide"
+          variant="ghost"
+          onClick={onPrevious}
+        />
+      </span>
+      <span className={`${ARROW_CLASS_NAME} left-full pl-3`}>
+        <IconButton
+          icon={ChevronRight}
+          label="Next slide"
+          variant="ghost"
+          onClick={onNext}
+        />
+      </span>
+    </>
+  );
+}
+
+function Pager({
+  slides,
+  activeIndex,
+  onSelect,
+}: {
+  slides: HomeBannerSlide[];
+  activeIndex: number;
+  onSelect: (index: number) => void;
+}) {
+  return (
+    <div className="flex gap-2">
+      {slides.map((slide, index) => (
+        <button
+          key={slide}
+          type="button"
+          aria-label={`Slide ${index + 1} of ${slides.length}`}
+          aria-current={index === activeIndex ? "true" : undefined}
+          onClick={() => {
+            onSelect(index);
+          }}
+          className={`focus-visible:ring-foreground/20 relative size-1.5 rounded-full after:absolute after:-inset-1 focus-visible:ring-3 focus-visible:outline-hidden ${
+            index === activeIndex
+              ? "bg-foreground-tertiary"
+              : "bg-border-contrast"
+          }`}
+        />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The banner under Home's Ask box: one slide at a time. The slides sit side
+ * by side in a track that scrolls sideways and snaps to a slide, so a swipe
+ * or a trackpad moves it; the arrows beside it and the pager scroll it too.
  */
 export function HomeBannerCarouselView({
   topicsHref,
@@ -144,47 +329,36 @@ export function HomeBannerCarouselView({
   const slides: HomeBannerSlide[] = topicsHref
     ? ["coding_agents", "topics"]
     : ["coding_agents"];
-  const [selectedSlide, setSelectedSlide] = useState(initialSlide);
-
-  const activeSlide = slides.includes(selectedSlide)
-    ? selectedSlide
-    : "coding_agents";
+  const track = useSlideTrack(
+    Math.max(slides.indexOf(initialSlide), 0),
+    slides.length,
+  );
+  const canSwitch = slides.length > 1;
 
   return (
-    <div className="flex flex-col items-center gap-4">
-      {activeSlide === "topics" && topicsHref ? (
-        <TopicsSlide
-          href={topicsHref}
-          onClick={() => {
-            onBeforeSlideOpen("topics");
-          }}
+    <div className="group/banner flex flex-col items-center gap-4">
+      <div className="relative w-full">
+        <SlideTrack
+          ref={track.attachTrack}
+          slides={slides}
+          activeIndex={track.activeIndex}
+          topicsHref={topicsHref}
+          onScroll={track.followTrack}
+          onBeforeSlideOpen={onBeforeSlideOpen}
         />
-      ) : (
-        <CodingAgentsSlide
-          onClick={() => {
-            onBeforeSlideOpen("coding_agents");
-          }}
+        {canSwitch ? (
+          <SlideArrows
+            onPrevious={track.showPreviousSlide}
+            onNext={track.showNextSlide}
+          />
+        ) : null}
+      </div>
+      {canSwitch ? (
+        <Pager
+          slides={slides}
+          activeIndex={track.activeIndex}
+          onSelect={track.showSlide}
         />
-      )}
-      {slides.length > 1 ? (
-        <div className="flex gap-2">
-          {slides.map((slide, index) => (
-            <button
-              key={slide}
-              type="button"
-              aria-label={`Slide ${index + 1} of ${slides.length}`}
-              aria-current={slide === activeSlide ? "true" : undefined}
-              onClick={() => {
-                setSelectedSlide(slide);
-              }}
-              className={`focus-visible:ring-foreground/20 relative size-1.5 rounded-full after:absolute after:-inset-1 focus-visible:ring-3 focus-visible:outline-hidden ${
-                slide === activeSlide
-                  ? "bg-foreground-tertiary"
-                  : "bg-border-contrast"
-              }`}
-            />
-          ))}
-        </div>
       ) : null}
     </div>
   );

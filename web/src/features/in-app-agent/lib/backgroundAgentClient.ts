@@ -22,6 +22,9 @@ export type InAppAgentRunStatusUpdate = Extract<
   { type: "status" }
 >;
 
+/** Where a streamed tool result carries its persisted `error` field. */
+export const IN_APP_AGENT_TOOL_ERROR_METADATA_KEY = "langfuse.toolError";
+
 const WATCH_RECONNECT_ATTEMPTS = 5;
 const WATCH_RECONNECT_BASE_DELAY_MS = 500;
 
@@ -356,7 +359,10 @@ export class InAppAgentBackgroundClient extends AbstractAgent {
           // namespaced metadata through its protocol enforcement boundary.
           event = {
             ...toolResult,
-            metadata: { ...metadata, "langfuse.toolError": error },
+            metadata: {
+              ...metadata,
+              [IN_APP_AGENT_TOOL_ERROR_METADATA_KEY]: error,
+            },
           };
         }
 
@@ -390,6 +396,32 @@ export class InAppAgentBackgroundClient extends AbstractAgent {
 
     return false;
   }
+}
+
+/**
+ * A streamed tool message keeps its error in metadata, which the transcript
+ * schema drops. Moving it back to `error` lets live tool messages read like
+ * hydrated ones, so a denied or failed call shows its error rather than the
+ * model-facing content.
+ */
+export function withToolErrorFromMetadata(message: unknown): unknown {
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    !("role" in message) ||
+    message.role !== "tool" ||
+    ("error" in message && message.error !== undefined) ||
+    !("metadata" in message) ||
+    typeof message.metadata !== "object" ||
+    message.metadata === null
+  ) {
+    return message;
+  }
+
+  const error: unknown = (message.metadata as Record<string, unknown>)[
+    IN_APP_AGENT_TOOL_ERROR_METADATA_KEY
+  ];
+  return typeof error === "string" ? { ...message, error } : message;
 }
 
 function toAgentMessages(messages: AgUiMessage[]): Message[] {

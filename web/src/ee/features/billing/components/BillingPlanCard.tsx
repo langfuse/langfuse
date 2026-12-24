@@ -46,7 +46,9 @@ function statusLine(billing: Billing): ReactNode {
     return (
       <>
         Moves to <Key>ClickHouse billing</Key> on{" "}
-        <Key>{formatBillingDate(billing.migration.startDate)}</Key>
+        <Key>
+          {formatBillingDate(billing.migration.startDate, { timeZone: "UTC" })}
+        </Key>
       </>
     );
   }

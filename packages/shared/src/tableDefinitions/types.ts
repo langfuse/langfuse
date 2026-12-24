@@ -16,6 +16,13 @@ export type UiColumnMapping = UiColumnMatchable &
     queryPrefix?: string;
     emptyEqualsNull?: boolean;
     /**
+     * '' matches `is null` / `is not null` only. String operators still treat
+     * '' as a value, so `does not contain` and `none of` keep matching it.
+     */
+    nullEmptyEqualsNull?: boolean;
+    /** An empty array matches `is null` / `is not null`. */
+    emptyArrayEqualsNull?: boolean;
+    /**
      * Field id of the events predicate whose lowering this column reads; its
      * null filter takes the field's emptiness rule.
      */

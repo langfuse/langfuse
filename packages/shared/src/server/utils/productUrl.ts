@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
+import { getEvaluatorBlockResolutionPath } from "../../features/evals/evalConfigBlocking";
 import { type APIScoreV3 } from "../../features/scores/interfaces/api/v3/schemas";
 import {
   buildDashboardPath,
@@ -6,6 +7,7 @@ import {
   buildDashboardsPath,
   buildExperimentPath,
   buildMonitorsPath,
+  buildProjectSettingsPath,
   buildSessionPath,
   buildTopicsPath,
   buildTracePath,
@@ -221,6 +223,29 @@ export const buildEvaluatorUrl = (params: {
 }) =>
   buildProductUrl(
     `/project/${encodeURIComponent(params.projectId)}/evals/v2/${encodeURIComponent(params.evaluatorId)}`,
+  );
+
+export const buildEvaluatorBlockResolutionUrl = (
+  params: Parameters<typeof getEvaluatorBlockResolutionPath>[0],
+) => buildProductUrl(getEvaluatorBlockResolutionPath(params));
+
+export const buildIntegrationSettingsUrl = (params: {
+  projectId: string;
+  integration: "blobstorage" | "posthog" | "mixpanel";
+}) =>
+  buildProductUrl(
+    buildProjectSettingsPath({
+      projectId: params.projectId,
+      page: `integrations/${params.integration}`,
+    }),
+  );
+
+export const buildOrganizationSettingsUrl = (params: {
+  orgId: string;
+  page: "audit-log-export";
+}) =>
+  buildProductUrl(
+    `/organization/${encodeURIComponent(params.orgId)}/settings/${params.page}`,
   );
 
 export const buildTopicMapUrl = (params: {

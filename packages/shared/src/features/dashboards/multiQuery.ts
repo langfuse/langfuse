@@ -77,14 +77,14 @@ const displaySchema = z.object({
     .max(129)
     .optional(),
   hideUnattributedRows: z.boolean().optional(),
-  /**
-   * Time-series bucket size. `auto` and `dashboard` derive it from the time
-   * range; `hour` to `month` fix it, so a weekly chart stays weekly whatever
-   * range the viewer picks.
-   */
   timeBuckets: z
     .enum(["auto", "dashboard", "hour", "day", "week", "month"])
-    .optional(),
+    .optional()
+    .describe(
+      "Time-series charts only: the size of one bucket. Omit or `auto` (default): follows the viewed time range. `hour`, `day`, `week`, `month`: fixed for every range, e.g. `week` for a weekly KPI. If a fixed size would draw more than 366 buckets over the viewed range, the chart shows the next coarser size that fits. `dashboard`: legacy automatic sizing, prefer `auto`.",
+    ),
+  /** Absent means a linear axis. Log is offered only for charts that can draw it. */
+  yScale: z.enum(["linear", "log"]).optional(),
   /** Number tiles compare the raw metric against these chart thresholds. */
   thresholds: chartThresholdListSchema.optional(),
 });

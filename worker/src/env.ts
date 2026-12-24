@@ -48,7 +48,7 @@ const EnvSchema = z.object({
   NEXT_PUBLIC_BASE_PATH: z.string().optional(),
 
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: z
-    .enum(["US", "EU", "STAGING", "DEV", "HIPAA", "JP"])
+    .enum(["US", "EU", "STAGING", "DEV", "HIPAA", "JP", "IN"])
     .optional(),
 
   STRIPE_SECRET_KEY: z.string().optional(),
@@ -153,13 +153,6 @@ const EnvSchema = z.object({
   LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: z.enum(["ts", "rust"]).default("ts"),
   // Projects that use Rust while the deployment default is TypeScript.
   LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: projectIdList,
-  // Share of TypeScript-processed OTEL batches that the Rust path also
-  // processes, into events_native_test, for comparison.
-  LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE: z.coerce
-    .number()
-    .min(0)
-    .max(1)
-    .default(0),
   LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
@@ -366,6 +359,10 @@ const EnvSchema = z.object({
     .default("true"),
   // Opt in to the AI-features project's production skills with this tag.
   LANGFUSE_IN_APP_AGENT_SKILLS_TAG: z.string().trim().min(1).optional(),
+  // Docs MCP server for the in-app agent.
+  LANGFUSE_IN_APP_AGENT_DOCS_MCP_URL: z
+    .url()
+    .default("https://langfuse.com/api/mcp"),
   LANGFUSE_IN_APP_AGENT_SANDBOX_PROVIDER: z
     .enum(["dangerous-docker", "lambda-microvm"])
     .optional(),
@@ -399,6 +396,10 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("true"),
   QUEUE_CONSUMER_TOPICS_UPDATE_QUEUE_IS_ENABLED: z
+    .enum(["true", "false"])
+    .default("true"),
+  // Window assignment; a refit only queues it where this is on.
+  QUEUE_CONSUMER_TOPIC_ASSIGNMENT_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
   QUEUE_CONSUMER_EVAL_EXECUTION_QUEUE_IS_ENABLED: z

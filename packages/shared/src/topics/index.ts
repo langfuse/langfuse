@@ -232,8 +232,14 @@ export const topicRuleSettingsSchema = topicRuleConfigSchema.extend({
 export const TOPICS_MAX_RULES = 5;
 /** Name of the map the first Topics setup creates. */
 export const DEFAULT_TOPIC_RULE_NAME = "Default";
-/** Largest random cohort a fit selects; larger fits cannot finish within the fit deadline yet. */
-export const TOPICS_SLICE_MAX_TRACES = 10_000;
+/** Largest cohort a fit selects; larger fits cannot finish within the fit deadline yet. */
+export const TOPICS_SLICE_MAX_TRACES = 20_000;
+/** Most summaries of a refit's window that window assignment places; a larger window is cut to a stable subset. */
+export const TOPICS_WINDOW_ASSIGNMENT_MAX_TRACES = 1_000_000;
+/** Maximum number of trace references returned alongside a map preview's counts. */
+export const TOPICS_PREVIEW_MAX_EXAMPLES = 10;
+/** Longest map preview window; each preview scans every observation in it. */
+export const TOPICS_PREVIEW_MAX_DAYS = 7;
 /** An analysis needs this many summarized traces before it can cluster. */
 export const TOPICS_ANALYSIS_MIN_TRACES = 100;
 /** Fewer than TOPICS_ANALYSIS_MIN_TRACES, down to this, cluster in small-sample mode. */
@@ -254,7 +260,19 @@ export function topicRuleFilterError(
   return issues[0]?.message ?? null;
 }
 
-/** Saved with a one-off clustering run; the cohort resolves from it at fit time. */
+export const organizationTopicsSettingsSchema = z.object({
+  models: topicsModelSettingsSchema
+    .refine(
+      (models) => TOPICS_MODEL_SLOTS.every((slot) => models[slot] !== null),
+      "Choose all three organization models.",
+    )
+    .nullable(),
+  maxSamplingRate: z.number().min(0.01).max(1).multipleOf(0.01).nullable(),
+});
+export type OrganizationTopicsSettings = z.infer<
+  typeof organizationTopicsSettingsSchema
+>;
+
 /** Most traces a snapshot summarizes before it groups. */
 export const TOPICS_SNAPSHOT_SUMMARIZE_MAX_TRACES = 1_000;
 export const topicSnapshotSummarizeSchema = z.object({
@@ -264,6 +282,7 @@ export const topicSnapshotSummarizeSchema = z.object({
 export type TopicSnapshotSummarize = z.infer<
   typeof topicSnapshotSummarizeSchema
 >;
+/** Saved with a one-off clustering run; the cohort resolves from it at fit time. */
 export const topicAnalysisConfigSchema = z.object({
   label: z.string().trim().min(1).max(100),
   filter: topicRuleConfigSchema.shape.filter,
@@ -683,7 +702,6 @@ export interface TopicExecution {
 }
 
 export * from "./cost-estimate";
-export * from "./facet-labels";
 
 /** A project's re-summarize of recent traces after built-in facet updates, as the update notice shows it. */
 export type TopicFacetBackfill = {

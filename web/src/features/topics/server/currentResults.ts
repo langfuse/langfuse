@@ -111,7 +111,7 @@ type FacetMap = {
   outcome?: string | null;
 };
 
-async function resolveFacetMaps(
+export async function resolveFacetMaps(
   projectId: string,
   scope: TopicMapScope,
   facets: TopicFacet[],
@@ -170,7 +170,14 @@ async function resolveFacetMaps(
 }
 
 /** Topic and status counts per facet map, aggregated in ClickHouse. */
-async function facetMapCounts(projectId: string, maps: FacetMap[]) {
+export async function facetMapCounts(
+  projectId: string,
+  maps: FacetMap[],
+  options?: {
+    /** Topic counts only: the summary counts read as 0. */
+    skipSummaryCounts?: boolean;
+  },
+) {
   // Facets whose maps share a cohort window share one count query.
   const groups = new Map<string, FacetMap[]>();
   for (const map of maps) {
@@ -188,6 +195,7 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
               facetId: facet.id,
               version: facet.versions[0]?.version ?? null,
               runId: run?.id ?? null,
+              skipSummaryCounts: options?.skipSummaryCounts,
             })),
           }),
         ),
@@ -254,6 +262,8 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
           },
       topics,
       groups: grouping.groups,
+      // Picked label colors, also for labels that have no group on this map.
+      labelColors: facet.outputConfig.display.labelColors ?? {},
       map: run
         ? {
             runId: run.id,
@@ -444,6 +454,7 @@ async function currentTopicRows(
         return {
           facetId: facet.id,
           name: facet.name,
+          display: facet.outputConfig.display,
           runId: map?.run.id ?? null,
           ruleName: map?.ruleId ? (ruleNames.get(map.ruleId) ?? null) : null,
           rows: summaries.map((summary) => {
@@ -500,6 +511,8 @@ export async function traceFacetResults(
           : null,
       summary: row?.summary ?? null,
       label: row?.label ?? null,
+      labelColor:
+        (row?.label && topicLabelColor(facet.display, row.label)) || null,
       outcome: row?.outcome ?? null,
       topicId: row?.topicId ?? null,
       topicName: row?.topicName ?? null,

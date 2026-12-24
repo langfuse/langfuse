@@ -199,7 +199,7 @@ export interface CategoricalUIFilter extends BaseUIFilter {
    * Raw stored exclusions of an active "none of" filter, INCLUDING carried
    * exclusions outside the current (time-scoped, top-N-capped) option list
    * that the checked=kept checkbox display cannot show (LFE-10717).
-   * Display-only — lets the facet header summary report the whole filter
+   * Display-only — lets the facet summary report the whole filter
    * instead of just its visible part.
    */
   excludedValues?: string[];
@@ -226,6 +226,8 @@ export interface CategoricalUIFilter extends BaseUIFilter {
   hasLoadError?: boolean;
   isRetrying?: boolean;
   onRetry?: () => void;
+  /** Keeps the facet's values out of session replay. */
+  noCapture?: boolean;
 }
 
 export interface NumericUIFilter extends BaseUIFilter {
@@ -599,6 +601,11 @@ type BaseUseSidebarFilterStateOptions = {
   /** Retry loading options for one errored column. */
   onRetryColumn?: (column: string) => void;
   /**
+   * Facet columns that hold a value outside the filter state. They open once,
+   * like a facet whose filter was just applied.
+   */
+  externallyActiveColumns?: readonly string[];
+  /**
    * Whether this sidebar is rendered on a v4 (fast-mode / events-table) surface.
    * Drives the `isV4` dimension on the `filters:*` analytics events so we can
    * split filtering behaviour by v3-legacy vs v4-fast-mode. Defaults to false;
@@ -863,9 +870,12 @@ export function useSidebarFilterStateCore(
     () => new Set(config.facets.map((facet) => facet.column)),
     [config.facets],
   );
-  const newlyActiveFacetColumns = explicitFilterState
-    .map((filter) => filter.column)
-    .filter((column) => facetColumnSet.has(column) && !seededSet.has(column));
+  const newlyActiveFacetColumns = [
+    ...explicitFilterState
+      .map((filter) => filter.column)
+      .filter((column) => facetColumnSet.has(column)),
+    ...(hookOptions.externallyActiveColumns ?? []),
+  ].filter((column) => !seededSet.has(column));
   if (newlyActiveFacetColumns.length > 0) {
     // setState-during-render (not an effect): React discards this render and
     // re-renders synchronously with the updated state before painting. The
@@ -2162,7 +2172,7 @@ export function useSidebarFilterPresentation(
           },
           onReset: resetCategoricalFilter,
           // The operator is exposed for every checkbox facet so the "none of"
-          // display logic (pinning excluded rows) works on stringOptions too;
+          // display logic (listing excluded rows) works on stringOptions too;
           // the SOME/ALL/NONE toggle itself is gated on onOperatorChange below.
           operator: currentOperator,
           excludedValues:

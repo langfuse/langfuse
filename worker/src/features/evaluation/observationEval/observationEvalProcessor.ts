@@ -3,8 +3,8 @@ import { z } from "zod";
 import {
   DEFAULT_TRACE_ENVIRONMENT,
   EvalJobExecutionEventSchema,
-  UnsupportedTraceTranscriptVersionError,
-  createTraceTranscriptStorage,
+  UnsupportedTranscriptVersionError,
+  createTranscriptStorage,
   extractObservationVariables,
   logger,
   recordIncrement,
@@ -18,7 +18,7 @@ import {
   getTraceCodeEvalVariableMapping,
   observationForEvalSchema,
   observationVariableMappingList,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  TRANSCRIPT_EVAL_COLUMN,
   type EvalTemplateWithType,
   canRunEvalRule,
 } from "@langfuse/shared";
@@ -115,6 +115,12 @@ function isTraceTranscriptJob(
   return "type" in event && event.type === "trace-transcript";
 }
 
+function isSessionTranscriptJob(
+  event: EvalJobExecutionInput,
+): event is Extract<EvalJobExecutionInput, { type: "session-transcript" }> {
+  return "type" in event && event.type === "session-transcript";
+}
+
 type ProcessEvalParams = {
   event: EvalJobExecutionInput;
   executionType: ObservationEvalExecutionType;
@@ -192,6 +198,12 @@ export async function processEval(
     jobExecutionId: event.jobExecutionId,
     projectId: event.projectId,
   };
+  if (isSessionTranscriptJob(event)) {
+    throw new UnrecoverableEvalFailureError(
+      "Session transcript evaluation is not supported.",
+      EvalFailureReason.InvalidObservationData,
+    );
+  }
   const prepared = isTraceTranscriptJob(event)
     ? await prepare(transcriptTarget(event.transcriptS3Path), prepareParams)
     : await prepare(
@@ -415,8 +427,7 @@ function observationTarget(params: {
         observationVariableMappingList.parse(variableMapping);
       const threadsVariables = parsedMapping
         .filter(
-          ({ selectedColumnId }) =>
-            selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN,
+          ({ selectedColumnId }) => selectedColumnId === TRANSCRIPT_EVAL_COLUMN,
         )
         .map(({ templateVariable }) => `"${templateVariable}"`);
       if (threadsVariables.length > 0) {
@@ -441,10 +452,9 @@ function transcriptTarget(
     async load(path = transcriptS3Path) {
       let stored;
       try {
-        stored = await createTraceTranscriptStorage().get(path);
+        stored = await createTranscriptStorage().get(path);
       } catch (error) {
-        if (error instanceof UnsupportedTraceTranscriptVersionError)
-          throw error;
+        if (error instanceof UnsupportedTranscriptVersionError) throw error;
         if (
           error instanceof SyntaxError ||
           error instanceof z.ZodError ||
@@ -495,7 +505,7 @@ function transcriptTarget(
 }
 
 type StoredTraceInputs = Awaited<
-  ReturnType<ReturnType<typeof createTraceTranscriptStorage>["get"]>
+  ReturnType<ReturnType<typeof createTranscriptStorage>["get"]>
 >;
 type StoredTranscript = StoredTraceInputs & {
   transcript: NonNullable<StoredTraceInputs["transcript"]>;

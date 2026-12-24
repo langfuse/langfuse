@@ -16,6 +16,7 @@ import { LoaderCircle, type IconComponent } from "@langfuse/icons";
 import { AsyncAutocompleteChip } from "@/src/components/AsyncAutocompleteInput/components/AsyncAutocompleteChip/AsyncAutocompleteChip";
 import { AsyncAutocompleteOptionItem } from "@/src/components/AsyncAutocompleteInput/components/AsyncAutocompleteOptionItem/AsyncAutocompleteOptionItem";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/types/asyncAutocompleteOption";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Command, CommandList } from "@/src/components/ui/command";
@@ -28,6 +29,12 @@ import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import { cn } from "@/src/utils/tailwind";
 
 export type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/types/asyncAutocompleteOption";
+
+export type AsyncAutocompleteNotice = {
+  variant: "neutral" | "info" | "success" | "warning" | "error";
+  title?: string;
+  description: string;
+};
 
 export type AsyncAutocompleteInputProps<V extends string = string> = {
   /** The selected options, kept with their labels while the list shows others. */
@@ -59,6 +66,8 @@ export type AsyncAutocompleteInputProps<V extends string = string> = {
     icon?: IconComponent;
     onRemove?: () => void;
   };
+  /** Optional notice banner rendered above options inside the dropdown popover. */
+  notice?: AsyncAutocompleteNotice;
   /** Enables clicking or pressing Enter on a chip to edit it inline. */
   onEditItem?: (item: AsyncAutocompleteOption<V>) => void;
   onBlur?: (query: string) => void;
@@ -84,6 +93,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
   "aria-describedby": ariaDescribedBy,
   loading,
   emptyTag,
+  notice,
   onEditItem,
   onBlur,
   inputRef,
@@ -282,7 +292,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
             data-async-autocomplete-input
             onMouseDown={handleContainerMouseDown}
             className={cn(
-              "ph-no-capture bg-background border-input flex min-h-8 w-full cursor-pointer items-center gap-1 rounded-md border py-1 pr-1 pl-1.5 text-sm focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
+              "ph-no-capture bg-background border-input flex min-h-8 w-full cursor-pointer items-center gap-1 rounded-sm border py-1 pr-1 pl-1.5 text-sm focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
               error &&
                 "border-destructive focus-within:border-destructive focus-within:ring-destructive/40",
             )}
@@ -354,6 +364,13 @@ export function AsyncAutocompleteInput<V extends string = string>({
             aria-busy={Boolean(loading)}
             className="ph-no-capture max-h-96 p-1.5"
           >
+            {notice ? (
+              <div className="mb-1.5">
+                <Banner variant={notice.variant} title={notice.title}>
+                  {notice.description}
+                </Banner>
+              </div>
+            ) : null}
             {options.map((option) => (
               <AsyncAutocompleteOptionItem
                 key={option.value}

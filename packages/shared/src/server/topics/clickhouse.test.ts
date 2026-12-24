@@ -20,6 +20,7 @@ import {
   getTopicDefinitions,
   writeTopicDefinitions,
   hasStoredTopicSummaries,
+  decodeTopicWindowRows,
 } from "./clickhouse";
 import { selectTopicTracePreview } from "../repositories/topic-trace-preview";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
@@ -39,10 +40,12 @@ vi.mock("../clickhouse/client", () => ({
   clickhouseClient: () => ({ insert: mocks.insert, exec: mocks.exec }),
   convertDateToClickhouseDateTime: (date: Date) => date.toISOString(),
 }));
-vi.mock("../clickhouse/queryTags", () => ({
+vi.mock("../clickhouse/queryTags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../clickhouse/queryTags")>()),
   buildClickHouseLogComment: () => "{}",
 }));
-vi.mock("../repositories/clickhouse", () => ({
+vi.mock("../repositories/clickhouse", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../repositories/clickhouse")>()),
   queryClickhouse: mocks.query,
   queryClickhouseStream: mocks.queryStream,
 }));
@@ -60,7 +63,7 @@ beforeEach(() => {
 describe("Topics execution estimates", () => {
   it("rejects an oversized coverage set instead of returning partial preview counts", async () => {
     mocks.query.mockImplementation(async ({ tags }) => {
-      if (tags.route === "topics-summary-counts") {
+      if (tags.route === "topics-summary-estimate") {
         throw Object.assign(new Error("Set size limit exceeded"), {
           type: "SET_SIZE_LIMIT_EXCEEDED",
         });
@@ -288,9 +291,11 @@ describe("Topics clustering capacity", () => {
       yield row;
       yield { ...row, traceId: "trace-b" };
     });
+    // A fit holds each vector as float32.
+    const embedding = Float32Array.from(summaryFixture.embedding);
     expect(await getTopicClusteringSummaries(...args, limits)).toEqual([
-      summaryFixture,
-      { ...summaryFixture, traceId: "trace-b" },
+      { ...summaryFixture, embedding },
+      { ...summaryFixture, traceId: "trace-b", embedding },
     ]);
     const { query, params, clickhouseSettings } =
       mocks.queryStream.mock.calls[0][0];
@@ -754,7 +759,13 @@ describe("Topics summary storage", () => {
           timeRange,
           { maxRows: 2, maxBytes: 100_000 },
         ),
-      ).toEqual([{ ...summary, traceName: inserted.trace_name }]);
+      ).toEqual([
+        {
+          ...summary,
+          traceName: inserted.trace_name,
+          embedding: Float32Array.from(summary.embedding),
+        },
+      ]);
     },
   );
 });
@@ -913,5 +924,74 @@ describe("Topics classifications", () => {
       expect(query.indexOf(filter)).toBeLessThan(query.indexOf("LIMIT 1 BY"));
     }
     expect(query).not.toContain("length(coordinates)");
+  });
+
+  it("decodes window rows that arrive split at any byte", () => {
+    // LEB128 length, so a 200-character trace ID takes two bytes.
+    const text = (value: string) =>
+      Buffer.concat([
+        Buffer.from(
+          value.length < 128
+            ? [value.length]
+            : [(value.length % 128) + 128, Math.floor(value.length / 128)],
+        ),
+        Buffer.from(value),
+      ]);
+    const row = (
+      traceId: string,
+      sessionId: string,
+      labels: string[],
+      embedding: number[],
+    ) => {
+      const times = Buffer.alloc(16);
+      times.writeBigInt64LE(1_788_000_000_000n, 0);
+      times.writeBigInt64LE(1_788_000_060_000n, 8);
+      return Buffer.concat([
+        text(traceId),
+        text(sessionId),
+        text("default"),
+        text("trace"),
+        times,
+        Buffer.from([labels.length]),
+        ...labels.map(text),
+        // 300 values need a two-byte length.
+        Buffer.from([
+          (embedding.length % 128) + 128,
+          Math.floor(embedding.length / 128),
+        ]),
+        Buffer.from(Float32Array.from(embedding).buffer),
+      ]);
+    };
+    const vector = Array.from({ length: 300 }, (_, index) => index / 8);
+    const longTraceId = "a".repeat(200);
+    const bytes = Buffer.concat([
+      row("a", "", [], vector),
+      row(longTraceId, "session", ["billing", "refund"], vector.toReversed()),
+    ]);
+    const whole = decodeTopicWindowRows(bytes);
+    expect(whole.consumed).toBe(bytes.length);
+    expect(whole.rows).toEqual([
+      {
+        traceId: "a",
+        sessionId: null,
+        environment: "default",
+        traceName: "trace",
+        unitStartTime: "2026-08-29T10:40:00.000Z",
+        createdAt: "2026-08-29T10:41:00.000Z",
+        labels: [],
+        embedding: Float32Array.from(vector),
+      },
+      expect.objectContaining({
+        traceId: longTraceId,
+        sessionId: "session",
+        labels: ["billing", "refund"],
+        embedding: Float32Array.from(vector.toReversed()),
+      }),
+    ]);
+    for (let split = 0; split < bytes.length; split++) {
+      const first = decodeTopicWindowRows(bytes.subarray(0, split));
+      const rest = decodeTopicWindowRows(bytes.subarray(first.consumed));
+      expect([...first.rows, ...rest.rows]).toEqual(whole.rows);
+    }
   });
 });

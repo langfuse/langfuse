@@ -1,31 +1,52 @@
+import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import useLocalStorage from "@/src/components/useLocalStorage";
+import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
 import { useTopicsCapture } from "./useTopicsCapture";
 
 const TOPICS_RESULTS_VIEWS = [
   { value: "scatter", label: "Scatter" },
   { value: "treemap", label: "Treemap" },
+  { value: "sankey", label: "Sankey", internal: true },
 ] as const;
 
 export type TopicsResultsView = (typeof TOPICS_RESULTS_VIEWS)[number]["value"];
+
+/** Internal views only show with Internal View on. */
+function useResultsViews() {
+  const internal = useInternalFeaturesEnabled();
+  return TOPICS_RESULTS_VIEWS.filter(
+    (option) => internal || !("internal" in option),
+  );
+}
 
 export function TopicsResultsViewSelect({
   value,
   onValueChange,
 }: TopicsResultsViewSelectProps) {
+  const views = useResultsViews();
   return (
     <Tabs
       value={value}
       onValueChange={(next) => onValueChange(next as TopicsResultsView)}
     >
       <Tabs.List variant="inset" size="sm" aria-label="Topics view">
-        {TOPICS_RESULTS_VIEWS.map((option) => (
-          <Tabs.Trigger
-            key={option.value}
-            value={option.value}
-            label={option.label}
-          />
-        ))}
+        {views.map((option) =>
+          "internal" in option ? (
+            <Tabs.Trigger key={option.value} value={option.value}>
+              <span className="inline-flex items-center gap-1.5">
+                {option.label}
+                <FeatureReleaseStatus status="internal" />
+              </span>
+            </Tabs.Trigger>
+          ) : (
+            <Tabs.Trigger
+              key={option.value}
+              value={option.value}
+              label={option.label}
+            />
+          ),
+        )}
       </Tabs.List>
     </Tabs>
   );
@@ -34,7 +55,7 @@ export function TopicsResultsViewSelect({
 export function useTopicsResultsView() {
   const { view, selectView } = usePersistedResultsView(
     "topicsResultsView",
-    TOPICS_RESULTS_VIEWS.map((option) => option.value),
+    useResultsViews().map((option) => option.value),
   );
   return [view, selectView] as const;
 }

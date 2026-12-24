@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { DEFAULT_TOPIC_FACETS } from "@langfuse/shared/topics";
+import {
+  BUILT_IN_TOPIC_FACETS,
+  latestReleasedBuiltInTopicFacetVersion,
+} from "@langfuse/shared/topics";
 import {
   embedTopicSummaries,
   nameTopicGroup,
@@ -25,17 +28,22 @@ import {
 
 const TIMEOUT_MS = 120_000;
 
-const facets = DEFAULT_TOPIC_FACETS.map(({ name, prompt }, index) => ({
-  key: `${name.toLowerCase()}_${index + 1}`,
-  facet: {
-    projectId: "topics-llm-provider-test",
-    facetId: `facet-${index + 1}`,
-    version: 1,
-    prompt,
-    createdAt: new Date(0).toISOString(),
-  },
-  builtIn: true,
-}));
+const facets = BUILT_IN_TOPIC_FACETS.map((builtIn, index) => {
+  const { version, prompt, outputDefinition } =
+    latestReleasedBuiltInTopicFacetVersion(builtIn);
+  return {
+    key: `${builtIn.name.toLowerCase()}_${index + 1}`,
+    facet: {
+      projectId: "topics-llm-provider-test",
+      facetId: `facet-${index + 1}`,
+      version,
+      prompt,
+      outputDefinition,
+      createdAt: new Date(0).toISOString(),
+    },
+    builtIn: true,
+  };
+});
 
 const transcript = `<run_facts>user messages: 2; assistant messages: 2; tool calls: 1; tool errors: 1</run_facts>
 <this_run>

@@ -14,9 +14,11 @@ import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorS
 import { useEvalOnboardingAnalytics } from "@/src/features/evals/v2/contexts/EvalOnboardingAnalyticsProvider";
 import type { ProjectDefaultModelConfig } from "@/src/features/evals/v2/types/ProjectDefaultModelConfig";
 import type { CodeEvalValidationResult } from "@/src/features/evals/utils/code-eval-template-validation";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 export function DefinitionStepContainer({
   projectId,
+  timeRange,
   isEditing,
   defaultModel,
   providerGroups,
@@ -29,6 +31,7 @@ export function DefinitionStepContainer({
   codeValidationResult,
 }: {
   projectId: string;
+  timeRange: AbsoluteTimeRange | null;
   isEditing: boolean;
   defaultModel: JudgeModel | null;
   providerGroups: Array<[string, string[]]>;
@@ -84,7 +87,9 @@ export function DefinitionStepContainer({
               onSetProjectDefault={onSetProjectDefault}
             />
           }
-          promptEditor={<PromptEditor projectId={projectId} />}
+          promptEditor={
+            <PromptEditor projectId={projectId} timeRange={timeRange} />
+          }
           scoreOutputEditor={<ScoreOutputEditor />}
         />
       );

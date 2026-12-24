@@ -13,9 +13,16 @@ const ownsExecution = (state: string) =>
   );
 type TopicsUpdateJob = TQueueJobTypes[QueueName.TopicsUpdate];
 type TopicsSetupJob = TQueueJobTypes[QueueName.TopicsSetup];
+type TopicsWindowAssignmentJob =
+  TQueueJobTypes[QueueName.TopicsWindowAssignment];
 
-function createTopicsQueue<Job extends TopicsUpdateJob | TopicsSetupJob>(
-  queueName: QueueName.TopicsUpdate | QueueName.TopicsSetup,
+function createTopicsQueue<
+  Job extends TopicsUpdateJob | TopicsSetupJob | TopicsWindowAssignmentJob,
+>(
+  queueName:
+    | QueueName.TopicsUpdate
+    | QueueName.TopicsSetup
+    | QueueName.TopicsWindowAssignment,
 ): Queue<Job> | null {
   const options = createBullMQQueueOptionsWithRedis(queueName);
   if (!options) return null;
@@ -47,6 +54,15 @@ export class TopicsSetupQueue {
     return this.instance;
   }
 }
+/** Its own queue, so only workers that opt in run it and it never holds up a fit. */
+export class TopicsWindowAssignmentQueue {
+  private static instance: Queue<TopicsWindowAssignmentJob> | null = null;
+  static getInstance(): Queue<TopicsWindowAssignmentJob> | null {
+    if (!this.instance)
+      this.instance = createTopicsQueue(QueueName.TopicsWindowAssignment);
+    return this.instance;
+  }
+}
 
 /** Idempotent per run: the job ID is the run ID. A priority runs after unprioritized jobs. */
 export async function enqueueTopicRuleRefit(
@@ -65,6 +81,32 @@ export async function enqueueTopicRuleRefit(
       payload: { projectId, runId },
     },
     { jobId: runId, priority },
+  );
+}
+
+/** Idempotent per run. A retry resumes from the progress on the job. */
+export async function enqueueTopicWindowAssignment(
+  projectId: string,
+  runId: string,
+): Promise<void> {
+  const queue = TopicsWindowAssignmentQueue.getInstance();
+  if (!queue) throw new Error("Topics window assignment requires Redis.");
+  const id = `${runId}-window-assignment`;
+  await queue.add(
+    QueueJobs.TopicsWindowAssignment,
+    {
+      id,
+      timestamp: new Date(),
+      name: QueueJobs.TopicsWindowAssignment,
+      payload: { projectId, runId },
+    },
+    {
+      jobId: id,
+      // A ClickHouse replica can lag behind the topic definitions just published.
+      delay: 30_000,
+      attempts: 3,
+      backoff: { type: "exponential", delay: 30_000 },
+    },
   );
 }
 
@@ -169,9 +211,9 @@ export async function getTopicExecutionQueueState(execution: TopicExecution) {
   const { projectId, id: executionId } = execution;
   // A snapshot summarizing first has only its setup job until the fit is enqueued.
   if (execution.phase === "summarizing") {
-    const job = await TopicsSetupQueue.getInstance()?.getJob(
-      snapshotSetupJobId(projectId, executionId),
-    );
+    const queue = TopicsSetupQueue.getInstance();
+    if (!queue) return "unknown" as const;
+    const job = await queue.getJob(snapshotSetupJobId(projectId, executionId));
     return job ? job.getState() : ("missing" as const);
   }
   const queue = TopicsUpdateQueue.getInstance();

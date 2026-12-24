@@ -1,6 +1,7 @@
 export const GATEWAY_MCP_TABS = {
   servers: "servers",
   virtualServers: "virtual-servers",
+  policies: "policies",
 } as const;
 
 export type GatewayMcpTab =

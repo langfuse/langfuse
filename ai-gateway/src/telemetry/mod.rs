@@ -35,7 +35,7 @@ use crate::{
 pub(crate) use batch::DEFAULT_BATCH_LINGER_MS;
 use batch::{BatchPolicy, Batches, Pending};
 use context::GenerationContext;
-pub(crate) use context::{agent_client_metadata, session_id_from_request};
+pub(crate) use context::{CODEX_TURN_METADATA_KEY, agent_client_metadata, session_id_from_request};
 pub(crate) use mcp_mapping::{McpCallFacts, McpObservationKind, McpObservationLevel};
 use otlp::Uploader;
 use retry::RetryPolicy;
@@ -93,7 +93,11 @@ impl DeliveryContext {
     }
 
     /// `None` when the request has nothing to deliver to, as in ingestion mode `none`.
-    pub(crate) fn from_mcp(context: &McpResolvedContext, headers: &HeaderMap) -> Option<Self> {
+    pub(crate) fn from_mcp(
+        context: &McpResolvedContext,
+        headers: &HeaderMap,
+        client_metadata: Option<&Map<String, Value>>,
+    ) -> Option<Self> {
         let (project_id, ingestion) = context.delivery_target()?;
         Some(Self {
             grant: Grant {
@@ -101,7 +105,7 @@ impl DeliveryContext {
                 access_token: ingestion.access_token().clone(),
                 expires_at: ingestion.expires_at(),
             },
-            generation: GenerationContext::from_request(headers, None),
+            generation: GenerationContext::from_request(headers, client_metadata),
         })
     }
 

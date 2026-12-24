@@ -1,8 +1,7 @@
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useId, useState, type ReactNode } from "react";
 import { useSession } from "next-auth/react";
 
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { Button } from "@/src/components/ui/button";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
@@ -15,8 +14,8 @@ import {
   type FeaturePreviewFlag,
 } from "@/src/features/feature-flags/available-flags";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { api } from "@/src/utils/api";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 
 // Organization administrators manage preferences independently of each user's read path.
 const visiblePreviewFlags = userFeaturePreviewFlags.filter((flag) =>
@@ -49,6 +48,7 @@ export function UserFeaturePreviewsControl({
   const [pendingFlags, setPendingFlags] = useState<Set<FeaturePreviewFlag>>(
     new Set(),
   );
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const capture = usePostHogClientCapture();
   const utils = api.useUtils();
   const organizationDefaults =
@@ -58,6 +58,7 @@ export function UserFeaturePreviewsControl({
     );
   const updatePreview = api.members.setUserFeaturePreviewEnabled.useMutation({
     onSuccess: async (_result, variables) => {
+      setUpdateError(null);
       capture("organization_settings:user_feature_flag_toggled", {
         feature: variables.flag,
         isEnabled: variables.enabled,
@@ -66,20 +67,15 @@ export function UserFeaturePreviewsControl({
       if (variables.userId === session.data?.user?.id) {
         await session.update();
       }
-      showSuccessToast({
-        operation: "user_feature_preview.update",
-        title: "Feature preview updated",
-        description: `${featurePreviewLabels[variables.flag]} was ${
-          variables.enabled ? "enabled" : "disabled"
-        } for this user.`,
-      });
     },
     onError: async (error) => {
+      reportTrpcErrorWithoutToast(error, "feature_flags");
       await utils.members.allFromOrg.invalidate();
-      showErrorToast(
-        "Failed to update feature preview",
-        "Your access may have changed. Refresh and try again.",
-        classifyTrpcToastError(error, "user_feature_preview.update"),
+      setUpdateError(
+        formatActionError(
+          error,
+          "Your access may have changed. Refresh and try again.",
+        ),
       );
     },
   });
@@ -175,6 +171,7 @@ export function UserFeaturePreviewsControl({
                     organizationDefaults.isError
                   }
                   onCheckedChange={(enabled) => {
+                    setUpdateError(null);
                     setPendingFlags((current) => new Set(current).add(flag));
                     updatePreview.mutate(
                       {
@@ -198,6 +195,7 @@ export function UserFeaturePreviewsControl({
               </div>
             );
           })}
+          <FormError message={updateError} announce />
         </div>
       </PopoverContent>
     ),

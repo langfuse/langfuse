@@ -68,6 +68,7 @@ import {
 import {
   AI_GATEWAY_GROUP_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+  AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../../ai-gateway/constants";
 import {
@@ -358,7 +359,7 @@ const skillVersionLabels = (skills: Expression<unknown[]>) =>
 /** @internal */
 export const EVENTS_OBSERVATIONS_DIMENSIONS = {
   id: stringDimension((eb) => eb.ref("e.span_id")),
-  evaluatorId: nullableStringDimension((eb) =>
+  evaluatorId: nullIfEmptyDimension((eb) =>
     eb.fn.coalesce(
       nullIfEmpty(eb.ref("e.evaluator_id")),
       eb.ref("e.evaluation_rule_id"),
@@ -441,6 +442,21 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
       valuePrefix: AI_GATEWAY_GROUP_METADATA_PREFIX,
       guard: viaAiGateway,
     },
+  ),
+  // Stamped by the gateway on every recorded MCP execution span; routing keeps
+  // short metadata matches on events_core.
+  aiGatewayMcpServerName: nullableStringDimension((eb) =>
+    ifElse(
+      viaAiGateway(eb),
+      nullIfEmpty(
+        firstMetadataValue(
+          eb.ref("e.metadata_names"),
+          eb.ref("e.metadata_values"),
+          literal(AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY),
+        ),
+      ),
+      literal(null),
+    ),
   ),
   tags: arrayDimension((eb) => eb.ref("e.tags")),
   release: nullIfEmptyDimension((eb) => eb.ref("e.release")),

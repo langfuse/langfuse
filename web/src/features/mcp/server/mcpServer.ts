@@ -31,6 +31,7 @@ import type { AuthorizedServerContext, ServerContext } from "../types";
 import type { ToolDefinition } from "../core/define-tool";
 import {
   canCallTool,
+  getEnabledTaskKinds,
   getEnabledTool,
   getEnabledTools,
   projectIdArgument,
@@ -49,6 +50,7 @@ import {
 import { context as otelContext } from "@opentelemetry/api";
 import { langfuseSkills } from "@/src/features/mcp/server/skills/resources";
 import { registerWidgetAppResource } from "@/src/features/mcp/server/apps/resources";
+import { createMcpTasksExtension, isTaskResult } from "../core/tasks";
 
 const MCP_SERVER_NAME = "langfuse";
 
@@ -94,7 +96,7 @@ const recordToolsList = (tools: unknown[]) => {
  *
  * Tools come from the feature modules listed in `tools.ts`.
  *
- * @param context - Server context from authenticated request (captured in closures)
+ * @param requestContext - Server context from authenticated request (captured in closures)
  * @param clientCapabilities - Capabilities the request declared, if any;
  *   decides whether MCP App tools and their resources are offered
  * @returns Configured MCP Server instance
@@ -107,9 +109,18 @@ const recordToolsList = (tools: unknown[]) => {
  * // Server discarded after request
  */
 export async function createMcpServer(
-  context: ServerContext,
+  requestContext: ServerContext,
   clientCapabilities?: ClientCapabilities,
 ): Promise<McpServer> {
+  const tasksExtension = createMcpTasksExtension(
+    requestContext,
+    await getEnabledTaskKinds(requestContext),
+  );
+  const context: ServerContext = {
+    ...requestContext,
+    tasksExtension,
+  };
+  const skillCatalog = await langfuseSkills;
   const server = new McpServer(
     {
       name: MCP_SERVER_NAME,
@@ -130,11 +141,12 @@ export async function createMcpServer(
       // are only declared in `initialize`), so there is nothing to check a
       // server-to-client prompt against; tools never ask for input there.
       inputRequired: { legacyShim: false },
+      extensions: tasksExtension
+        ? [skillCatalog, tasksExtension]
+        : [skillCatalog],
     },
   );
 
-  const skillCatalog = await langfuseSkills;
-  skillCatalog.attach(server);
   if (clientMayRenderApps(clientCapabilities)) {
     registerWidgetAppResource(server);
   }
@@ -198,6 +210,7 @@ export async function createMcpServer(
       registeredTool.definition.action,
       context,
       args,
+      registeredTool.definition.additionalActions,
     );
     if (context.inAppAgent?.permissions === "automation") {
       await context.inAppAgent.assertToolAccess(name);
@@ -224,6 +237,8 @@ export async function createMcpServer(
       );
 
       if (isInputRequiredResult(result)) return result;
+      // A task handle of the tasks extension, read later with tasks/get.
+      if (isTaskResult(result)) return result;
 
       if (isAppToolResult(result)) {
         return {
@@ -271,16 +286,19 @@ function withFormattedErrors<TArgs extends unknown[], TResult>(
   };
 }
 
-/** assertToolAuthorized authorizes action in the call's project and returns the context the tool runs in. */
+/** Authorize every required action in the project the call names. */
 function assertToolAuthorized(
   action: ToolDefinition["action"],
   context: ServerContext,
   args: Record<string, unknown> | undefined,
+  additionalActions: ToolDefinition["additionalActions"] = [],
 ): ServerContext | AuthorizedServerContext {
   if (action === __dangerouslySkipAuthz) return context;
   const projectId = requireProjectId(context, args);
-  const decision = authorizeProject(context.auth, action, projectId);
-  if (!decision.success) throw decision.error;
+  for (const required of [action, ...additionalActions]) {
+    const decision = authorizeProject(context.auth, required, projectId);
+    if (!decision.success) throw decision.error;
+  }
   return { ...context, projectId };
 }
 

@@ -25,6 +25,7 @@ const providerMocks = vi.hoisted(() => {
   const startRun = vi.fn();
   const cancelRun = vi.fn();
   const decideToolApproval = vi.fn();
+  const queueMessage = vi.fn();
   const activityQuery = {
     data: undefined as undefined,
     refetch: vi.fn(() => Promise.resolve({ data: undefined })),
@@ -36,13 +37,17 @@ const providerMocks = vi.hoisted(() => {
     ) => activityQuery,
   );
 
+  const routerPush = vi.fn(() => Promise.resolve(true));
   return {
+    routerPush,
     capture: vi.fn(),
     startRun,
     cancelRun,
     decideToolApproval,
+    queueMessage,
     mutations: {
       startRun: { mutateAsync: startRun },
+      queueMessage: { mutateAsync: queueMessage },
       cancelRun: { isPending: false, mutateAsync: cancelRun },
       decideToolApproval: { mutateAsync: decideToolApproval },
     },
@@ -111,7 +116,7 @@ vi.mock("next/router", () => ({
     asPath: "/project/project-1/traces",
     pathname: "/project/[projectId]/traces",
     query: { projectId: "project-1" },
-    push: () => Promise.resolve(true),
+    push: providerMocks.routerPush,
     replace: () => Promise.resolve(true),
     back: () => undefined,
   }),
@@ -134,6 +139,7 @@ vi.mock("next-auth/react", () => ({
 }));
 
 vi.mock("@/src/features/entitlements/hooks", () => ({
+  useEntitlements: () => ["in-app-agent"],
   useHasEntitlement: () => true,
 }));
 
@@ -153,6 +159,10 @@ vi.mock("@/src/features/projects/hooks", () => ({
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => providerMocks.capture,
+}));
+
+vi.mock("@/src/features/in-app-agent/lib/useHomeSearchResults", () => ({
+  useHomeSearchResults: () => [],
 }));
 
 vi.mock("@/src/utils/api", () => ({
@@ -187,6 +197,12 @@ vi.mock("@/src/utils/api", () => ({
       },
       decideToolApproval: {
         useMutation: () => providerMocks.mutations.decideToolApproval,
+      },
+      queueMessage: {
+        useMutation: () => providerMocks.mutations.queueMessage,
+      },
+      removeQueuedMessage: {
+        useMutation: () => ({ mutateAsync: vi.fn() }),
       },
       setApprovalMode: {
         useMutation: () => ({ mutate: vi.fn(), isPending: false }),
@@ -1099,6 +1115,60 @@ describe("in-app agent execution", () => {
       expect(providerMocks.startRun).toHaveBeenCalledTimes(2);
     });
   });
+
+  it("queues a follow-up on the server instead of starting a run", async () => {
+    providerMocks.conversationQuery.data = {
+      conversation: { id: "conversation-1" },
+      messages: [],
+      eventCursor: -1,
+      latestRun: null,
+      pendingToolApprovals: [],
+    };
+    providerMocks.startRun.mockResolvedValueOnce({
+      conversationId: "conversation-1",
+      runId: "run-1",
+    });
+    providerMocks.queueMessage.mockResolvedValueOnce({ queued: true });
+    vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              controller.close();
+            },
+            { once: true },
+          );
+        },
+      });
+
+      return Promise.resolve(new Response(stream));
+    });
+
+    window.sessionStorage.setItem(
+      "langfuse:in-app-ai-agent-selected-conversation:project-1",
+      JSON.stringify("conversation-1"),
+    );
+    renderExecutionUi();
+
+    const textbox = screen.getByRole("textbox", { name: "Message Halo" });
+    fireEvent.change(textbox, { target: { value: "Investigate this" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask Halo (↵)" }));
+    await screen.findByRole("button", { name: "Stop" });
+
+    fireEvent.change(textbox, { target: { value: "Then check token usage" } });
+    fireEvent.keyDown(textbox, { key: "Enter", ctrlKey: true });
+
+    await waitFor(() => {
+      expect(providerMocks.queueMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversationId: "conversation-1",
+          message: "Then check token usage",
+        }),
+      );
+    });
+    expect(providerMocks.startRun).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("in-app agent concurrent conversations", () => {
@@ -1215,7 +1285,7 @@ describe("in-app agent concurrent conversations", () => {
     );
 
     fireEvent.change(
-      screen.getByRole("textbox", { name: "Question for Langfuse" }),
+      screen.getByRole("combobox", { name: "Question for Langfuse" }),
       { target: { value: "New question" } },
     );
     fireEvent.click(screen.getByRole("button", { name: /Ask Halo/ }));
@@ -1223,6 +1293,7 @@ describe("in-app agent concurrent conversations", () => {
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalled();
     });
+    expect(providerMocks.routerPush).not.toHaveBeenCalled();
     await act(async () => undefined);
     expect(screen.getByTestId("messages")).toHaveTextContent(
       JSON.stringify(["New question"]),

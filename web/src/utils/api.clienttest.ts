@@ -1,10 +1,17 @@
 // @vitest-environment node
 
+import {
+  InfiniteQueryObserver,
+  keepPreviousData,
+  QueryClient,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { TRPCClientError } from "@trpc/client";
 import { observable } from "@trpc/server/observable";
 import { vi } from "vitest";
 import type { AppRouter } from "@/src/server/api/root";
 import {
+  createAppQueryClientConfig,
   EXPECTED_TRPC_CONFLICT_PATHS,
   EXPECTED_TRPC_ERROR_CODES,
   buildIdLink,
@@ -19,6 +26,7 @@ import {
   isTrpcResponseParseError,
   MAX_TRPC_GET_URL_BYTES,
   reportNonTrpcError,
+  reportTrpcError,
   reportTrpcErrorWithoutToast,
   shouldRetryQuery,
   shouldRetryResourceQuery,
@@ -684,6 +692,31 @@ describe("isExpectedTrpcClientError", () => {
     expect(isExpectedTrpcClientError(error)).toBe(true);
   });
 
+  it("treats a topic backfill already running as expected", () => {
+    expect(
+      isExpectedTrpcClientError(
+        trpcServerError({
+          code: "CONFLICT",
+          httpStatus: 409,
+          path: "topics.addFacetToMaps",
+          message:
+            "A backfill is already running for this project. Try again once it finishes.",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isExpectedTrpcClientError(
+        trpcServerError({
+          code: "CONFLICT",
+          httpStatus: 409,
+          path: "topics.applyFacetUpdates",
+          message:
+            "A live map using these facets is being refreshed. Try again once it finishes.",
+        }),
+      ),
+    ).toBe(true);
+  });
+
   it("does not treat CONFLICT on other procedures as expected", () => {
     // Negative fixture: duplicate-name / unique-constraint CONFLICTs must
     // still reach Sentry. Widening the allowlist would hide those.
@@ -1067,6 +1100,26 @@ describe("reportTrpcErrorWithoutToast", () => {
     });
   });
 
+  it("suppresses a topic backfill already running (breadcrumb, no capture)", () => {
+    reportTrpcErrorWithoutToast(
+      trpcServerError({
+        code: "CONFLICT",
+        httpStatus: 409,
+        path: "topics.addFacetToMaps",
+        message:
+          "A backfill is already running for this project. Try again once it finishes.",
+      }),
+      "topics",
+    );
+
+    expect(captureExceptionMock).not.toHaveBeenCalled();
+    expect(addBreadcrumbMock).toHaveBeenCalledTimes(1);
+    expect(addBreadcrumbMock.mock.calls[0]![0].data).toMatchObject({
+      code: "CONFLICT",
+      path: "topics.addFacetToMaps",
+    });
+  });
+
   it("suppresses organization deletion while projects are still purging", () => {
     const error = trpcServerError({
       code: "PRECONDITION_FAILED",
@@ -1237,6 +1290,27 @@ describe("reportTrpcErrorWithoutToast", () => {
     });
   });
 
+  it("still captures a 5xx on an allowlisted topic backfill path", () => {
+    // Negative fixture: the CONFLICT allowlist must not swallow a real
+    // server failure on the same procedure.
+    reportTrpcErrorWithoutToast(
+      trpcServerError({
+        code: "INTERNAL_SERVER_ERROR",
+        httpStatus: 500,
+        path: "topics.addFacetToMaps",
+      }),
+      "topics",
+    );
+
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    const [, options] = captureExceptionMock.mock.calls[0]!;
+    expect(options.tags).toMatchObject({
+      area: "trpc",
+      "trpc.code": "INTERNAL_SERVER_ERROR",
+      "trpc.path": "topics.addFacetToMaps",
+    });
+  });
+
   it("captures non-tRPC errors with the caller's area (not the seam's `trpc`)", () => {
     reportTrpcErrorWithoutToast(new Error("post-success work failed"), "evals");
 
@@ -1257,6 +1331,21 @@ describe("reportTrpcErrorWithoutToast", () => {
     reportTrpcErrorWithoutToast(new Error("boom"), "projects");
 
     expect(trpcErrorToastMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the fallback error toast when reportTrpcError is called with showToast: true", () => {
+    const trpcErr = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "automations.deleteAutomation",
+    });
+    reportTrpcError(trpcErr, "automations", { showToast: true });
+
+    expect(trpcErrorToastMock).toHaveBeenCalledTimes(1);
+    expect(trpcErrorToastMock).toHaveBeenCalledWith(
+      trpcErr,
+      "mutation.execute",
+    );
   });
 });
 
@@ -1357,5 +1446,201 @@ describe("400/404 tRPC errors must not be remapped to a version-update toast", (
     expect(showVersionUpdateToastMock).not.toHaveBeenCalled();
     expect(captureExceptionMock).not.toHaveBeenCalled();
     expect(addBreadcrumbMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("QueryCache quiet background refetches", () => {
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    captureExceptionMock.mockClear();
+    addBreadcrumbMock.mockClear();
+    trpcErrorToastMock.mockClear();
+    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warnSpy.mockRestore();
+  });
+
+  it("toasts on a first-load query error and captures to Sentry", async () => {
+    const queryClient = new QueryClient(createAppQueryClientConfig());
+    const error = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "traces.firstLoadTest",
+      message: "Database unavailable",
+    });
+
+    await expect(
+      queryClient.fetchQuery({
+        queryKey: ["traces.firstLoadTest", { page: 0 }],
+        queryFn: async () => {
+          throw error;
+        },
+        retry: false,
+      }),
+    ).rejects.toBe(error);
+
+    expect(trpcErrorToastMock).toHaveBeenCalledTimes(1);
+    expect(trpcErrorToastMock).toHaveBeenCalledWith(error, "query.execute");
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("silences background refetch errors when cached data is already present while still capturing to Sentry", async () => {
+    const queryClient = new QueryClient(createAppQueryClientConfig());
+    const queryKey = ["traces.backgroundRefetchTest", { page: 0 }] as const;
+    const cachedRows = [{ id: "trace-1" }];
+    const trpcRefetchError = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "traces.backgroundRefetchTest",
+      message: "Transient timeout",
+    });
+
+    let attempt = 0;
+    const queryFn = async () => {
+      attempt += 1;
+      if (attempt === 1) return cachedRows;
+      if (attempt === 2) throw trpcRefetchError;
+      throw new Error("Non-tRPC refetch failure");
+    };
+
+    const initial = await queryClient.fetchQuery({
+      queryKey,
+      queryFn,
+      retry: false,
+    });
+    expect(initial).toEqual(cachedRows);
+
+    await expect(
+      queryClient.fetchQuery({ queryKey, queryFn, retry: false }),
+    ).rejects.toBe(trpcRefetchError);
+    expect(trpcErrorToastMock).not.toHaveBeenCalled();
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(queryKey)).toEqual(cachedRows);
+
+    await expect(
+      queryClient.fetchQuery({ queryKey, queryFn, retry: false }),
+    ).rejects.toThrow("Non-tRPC refetch failure");
+    expect(trpcErrorToastMock).not.toHaveBeenCalled();
+    expect(captureExceptionMock).toHaveBeenCalledTimes(2);
+    expect(queryClient.getQueryData(queryKey)).toEqual(cachedRows);
+  });
+
+  it("keeps user-initiated infinite pagination errors visible while silencing background refetches of loaded pages", async () => {
+    const queryClient = new QueryClient(createAppQueryClientConfig());
+    const queryKey = ["events.infiniteRefetchTest"] as const;
+    const loadMoreError = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "events.infiniteLoadMoreTest",
+      message: "Could not load next page",
+    });
+    const refetchError = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "events.infiniteBackgroundRefetchTest",
+      message: "Background refresh failed",
+    });
+
+    let shouldFailFirstPage = false;
+    const observer = new InfiniteQueryObserver(queryClient, {
+      queryKey,
+      initialPageParam: 0,
+      retry: false,
+      queryFn: async ({ pageParam }) => {
+        if (pageParam === 0) {
+          if (shouldFailFirstPage) throw refetchError;
+          return { items: ["page-0"], nextCursor: 1 as number | undefined };
+        }
+        throw loadMoreError;
+      },
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+
+    try {
+      const firstPage = await observer.refetch();
+      expect(firstPage.data?.pages).toHaveLength(1);
+      expect(trpcErrorToastMock).not.toHaveBeenCalled();
+
+      // User-initiated "Load more" failure must still toast.
+      await observer.fetchNextPage();
+      expect(trpcErrorToastMock).toHaveBeenCalledTimes(1);
+      expect(trpcErrorToastMock).toHaveBeenCalledWith(
+        loadMoreError,
+        "query.execute",
+      );
+      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+
+      // Background refetch of the already-loaded infinite query stays quiet.
+      shouldFailFirstPage = true;
+      await observer.refetch();
+      expect(trpcErrorToastMock).toHaveBeenCalledTimes(1);
+      expect(captureExceptionMock).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("silences initialData refetches but still toasts when placeholderData/keepPreviousData drops on error", async () => {
+    const queryClient = new QueryClient(createAppQueryClientConfig());
+    const initialDataError = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "projects.initialDataRefetchTest",
+    });
+    const placeholderError = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "traces.keepPreviousDataTest",
+    });
+
+    // Query seeded with initialData already has query.state.data !== undefined.
+    const initialDataObserver = new QueryObserver(queryClient, {
+      queryKey: ["projects.initialDataRefetchTest"],
+      initialData: [{ id: "project-1" }],
+      retry: false,
+      queryFn: async () => {
+        throw initialDataError;
+      },
+    });
+    const unsubscribeInitialData = initialDataObserver.subscribe(() => {});
+
+    try {
+      await initialDataObserver.refetch();
+      expect(trpcErrorToastMock).not.toHaveBeenCalled();
+      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribeInitialData();
+    }
+
+    // Query with keepPreviousData has query.state.data === undefined for a new
+    // page key; when the fetch fails the placeholder disappears, so it toasts.
+    queryClient.setQueryData(["traces.keepPreviousDataTest", { page: 0 }], {
+      items: ["page-0"],
+    });
+    const pagedObserver = new QueryObserver(queryClient, {
+      queryKey: ["traces.keepPreviousDataTest", { page: 1 }],
+      placeholderData: keepPreviousData,
+      retry: false,
+      queryFn: async () => {
+        throw placeholderError;
+      },
+    });
+    const unsubscribePaged = pagedObserver.subscribe(() => {});
+
+    try {
+      await pagedObserver.refetch();
+      expect(trpcErrorToastMock).toHaveBeenCalledTimes(1);
+      expect(trpcErrorToastMock).toHaveBeenCalledWith(
+        placeholderError,
+        "query.execute",
+      );
+      expect(captureExceptionMock).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribePaged();
+    }
   });
 });

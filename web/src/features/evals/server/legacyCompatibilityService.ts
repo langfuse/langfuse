@@ -14,6 +14,7 @@ import {
   type JobTimeScope,
   type OrderByState,
   type EvalTemplateSourceCodeLanguage,
+  TRANSCRIPT_TARGET_OBJECTS,
 } from "@langfuse/shared";
 import type {
   Evaluator,
@@ -64,14 +65,9 @@ const LEGACY_TARGET_OBJECTS = [
   EvalTargetObject.EXPERIMENT,
 ];
 
-const TRANSCRIPT_TARGET_OBJECTS = [
-  EvalTargetObject.TRACE_TRANSCRIPT,
-  EvalTargetObject.SESSION_TRANSCRIPT,
-];
-
 const visibleRuleWhere = {
   assignments: { none: { evaluator: { type: EvalTemplateType.FACET } } },
-  targetObject: { notIn: TRANSCRIPT_TARGET_OBJECTS },
+  targetObject: { notIn: [...TRANSCRIPT_TARGET_OBJECTS] },
 } satisfies Prisma.EvaluationRuleWhereInput;
 
 async function assertNoBlockedBuiltInEvaluators(

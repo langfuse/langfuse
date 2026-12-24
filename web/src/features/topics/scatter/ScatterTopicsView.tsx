@@ -27,7 +27,7 @@ import {
 } from "../prepare-topic-display";
 import { TopicTraceList } from "../TopicTraceList";
 import { TopicsSplit } from "../TopicsSplit";
-import { labelColorsFromGroups } from "../topic-status-badges";
+import { facetLabelColors } from "../topic-status-badges";
 import {
   scatterSwatchColor,
   UNASSIGNED_SWATCH_COLOR,
@@ -84,7 +84,9 @@ export function ScatterTopicsView({
     return {
       flatTopics: display.topics,
       total: display.total,
-      groups: grouped ? prepareTopicGroups(facet, display.topics) : [],
+      groups: grouped
+        ? prepareTopicGroups(facet, display.topics, "scatter")
+        : [],
     };
   }, [facet, grouped]);
   const unassignedTopic = flatTopics.find(
@@ -217,8 +219,6 @@ export function ScatterTopicsView({
   }
   function openMapTrace(traceId: string | null) {
     if (!traceId) return clearPickedTopic();
-    if (document.fullscreenElement)
-      document.exitFullscreen().catch(() => undefined);
     onOpenTrace(traceId);
   }
   // Map resets (Fit, Escape, an empty click) drop a picked topic but keep a typed search.
@@ -525,7 +525,7 @@ export function ScatterTopicsView({
               ]),
             )
           }
-          labelColors={labelColorsFromGroups(groups)}
+          labelColors={facetLabelColors(facet, groups)}
           search={{
             projectId,
             facetName: facet.name,
@@ -582,10 +582,7 @@ function MapAndRowsSplit({ map, rows }: { map: ReactNode; rows: ReactNode }) {
       <ResizablePanel id="map" minSize="30%" className="flex flex-col">
         {map}
       </ResizablePanel>
-      <ResizableHandle
-        withHandle="hover"
-        aria-label="Resize topic map and topics"
-      />
+      <ResizableHandle aria-label="Resize topic map and topics" />
       {/* Five rows and the top of the sixth, so the list reads as scrollable. */}
       <ResizablePanel
         id="rows"

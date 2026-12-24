@@ -146,6 +146,7 @@ function ConnectedDeleteEvalTemplateDialogContent({
             } finally {
               onDeletingChange(false);
             }
+            // oxlint-disable-next-line typescript/no-deprecated -- Legacy evaluator delete confirmation toast.
             showSuccessToast({
               operation: "evaluator.delete",
               title: "Evaluator deleted",

@@ -297,7 +297,15 @@ export const ExperimentGridView = ({
     () => [
       // Include select column if provided
       ...(selectActionColumn
-        ? [{ ...selectActionColumn, headerClassName: "align-top pt-3" }]
+        ? [
+            {
+              ...selectActionColumn,
+              headerClassName: cn(
+                selectActionColumn.headerClassName,
+                "align-top pt-3",
+              ),
+            },
+          ]
         : []),
       {
         accessorKey: "input",

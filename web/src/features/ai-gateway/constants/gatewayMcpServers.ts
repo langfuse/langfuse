@@ -4,6 +4,22 @@ export const GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION = 100;
 
 export const GATEWAY_MCP_USER_CREDENTIAL_REVOKE_BATCH_SIZE = 100;
 
+export const GATEWAY_MCP_SERVER_TYPES = ["REMOTE", "VIRTUAL"] as const;
+
+export const GATEWAY_MCP_VIRTUAL_INSTRUCTIONS_MAX_LENGTH = 8_000;
+
+export const GATEWAY_MCP_VIRTUAL_MAX_SOURCES = 10;
+
+export const GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE = 200;
+
+export const GATEWAY_MCP_VIRTUAL_TOOL_NAME_MAX_LENGTH = 256;
+
+export const GATEWAY_MCP_VIRTUAL_MAX_SERIALIZED_SOURCES_BYTES = 128 * 1024;
+
+export const GATEWAY_MCP_VIRTUAL_TOOL_SEPARATOR = "__";
+
+export const GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD = 5;
+
 export const GATEWAY_MCP_CAPABILITIES = [
   "TOOLS",
   "PROMPTS",
@@ -61,10 +77,12 @@ export const GATEWAY_MCP_OAUTH_CLIENT_SECRET_MAX_LENGTH = 4096;
 export const GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH = 2048;
 
 export const GATEWAY_MCP_SERVER_NAME_ERRORS = {
-  duplicate: "An MCP server with this name already exists.",
+  duplicate:
+    "An MCP server with this name already exists. Names that differ only in upper and lower case count as the same.",
   required: "Enter an MCP server name.",
   tooLong: `MCP server names can be at most ${GATEWAY_MCP_SERVER_NAME_MAX_LENGTH} characters.`,
   invalidCharacters:
     "Use only letters, numbers, hyphens, and underscores, starting with a letter or number.",
   reservedSeparator: "MCP server names cannot contain double underscores (__).",
+  trailingUnderscore: "MCP server names cannot end with an underscore (_).",
 } as const;

@@ -3,9 +3,16 @@ use serde_json::{Map, Value, json, value::RawValue};
 
 use super::{
     context::GenerationContext,
-    mapping::{USER_ID_ATTRIBUTE, attribute, reserved_metadata},
+    mapping::{
+        IS_APP_ROOT_ATTRIBUTE, USER_ID_ATTRIBUTE, attribute, guardrail_match_message,
+        guardrail_metadata_from_values, reserved_metadata,
+    },
 };
-use crate::resolution::{GatewayAttribution, IngestionMode, MetadataValue};
+use crate::{
+    guardrails::Finding,
+    observability::ErrorOrigin,
+    resolution::{GatewayAttribution, IngestionMode, MetadataValue},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum McpObservationKind {
@@ -42,6 +49,7 @@ impl McpObservationLevel {
 pub(crate) struct McpCallFacts {
     pub(crate) server_id: String,
     pub(crate) server_name: String,
+    pub(crate) is_virtual: bool,
     pub(crate) method: String,
     pub(crate) target_name: Option<String>,
     pub(crate) observation_kind: McpObservationKind,
@@ -55,6 +63,8 @@ pub(crate) struct McpCallFacts {
     pub(crate) error_message: Option<String>,
     pub(crate) input: Option<Box<RawValue>>,
     pub(crate) output: Option<Value>,
+    pub(crate) guardrails: Vec<Finding>,
+    pub(crate) guardrail_error: Option<(ErrorOrigin, &'static str)>,
 }
 
 fn mcp_user_id_source<'a>(
@@ -80,9 +90,23 @@ fn mcp_user_id_source<'a>(
 
 pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Value {
     let full = facts.ingestion_mode == IngestionMode::Full;
-    let level = facts.level.as_str();
-    let is_error = facts.level == McpObservationLevel::Error;
-    let metadata = mcp_metadata(&facts, context);
+    let guardrail_values: Vec<_> = facts
+        .guardrails
+        .iter()
+        .filter_map(|finding| serde_json::to_value(finding).ok())
+        .collect();
+    let (effective_level, status_message) =
+        if facts.level == McpObservationLevel::Default && !guardrail_values.is_empty() {
+            (
+                McpObservationLevel::Warning,
+                Some(guardrail_match_message(&guardrail_values).to_owned()),
+            )
+        } else {
+            (facts.level, facts.error_message.clone())
+        };
+    let level = effective_level.as_str();
+    let is_error = effective_level == McpObservationLevel::Error;
+    let metadata = mcp_metadata(&facts, context, &guardrail_values);
 
     let mut attributes = vec![attribute(
         "langfuse.observation.type",
@@ -118,8 +142,12 @@ pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Valu
             attributes.push(attribute("langfuse.observation.output", output.to_string()));
         }
     }
+    let turn_parent_id = context.turn_parent_id.as_ref();
+    if turn_parent_id.is_some() {
+        attributes.push(attribute(IS_APP_ROOT_ATTRIBUTE, "true"));
+    }
     attributes.push(attribute("langfuse.observation.level", level));
-    if let Some(message) = facts.error_message {
+    if let Some(message) = status_message {
         attributes.push(attribute("langfuse.observation.status_message", message));
     }
     attributes.push(attribute(
@@ -143,7 +171,7 @@ pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Valu
         "status": { "code": if is_error { 2 } else { 0 } },
     });
     if let Some(span) = span.as_object_mut() {
-        if let Some(parent) = &context.parent_span_id {
+        if let Some(parent) = context.parent_span_id.as_ref().or(turn_parent_id) {
             span.insert("parentSpanId".into(), json!(parent));
         }
         if !context.trace_state.is_empty() {
@@ -170,7 +198,11 @@ fn format_mcp_input(method: &str, raw: &RawValue) -> Option<String> {
     Some(parsed.to_string())
 }
 
-fn mcp_metadata(facts: &McpCallFacts, context: &GenerationContext) -> Map<String, Value> {
+fn mcp_metadata(
+    facts: &McpCallFacts,
+    context: &GenerationContext,
+    guardrail_values: &[Value],
+) -> Map<String, Value> {
     let mut metadata: Map<String, Value> = context
         .metadata
         .iter()
@@ -240,6 +272,9 @@ fn mcp_metadata(facts: &McpCallFacts, context: &GenerationContext) -> Map<String
         "langfuse.gateway.mcp.server.name".into(),
         json!(facts.server_name),
     );
+    if facts.is_virtual {
+        metadata.insert("langfuse.gateway.mcp.server.virtual".into(), json!("true"));
+    }
     metadata.insert("langfuse.gateway.mcp.method".into(), json!(facts.method));
     if let Some(target_name) = &facts.target_name {
         metadata.insert("langfuse.gateway.mcp.target".into(), json!(target_name));
@@ -259,5 +294,24 @@ fn mcp_metadata(facts: &McpCallFacts, context: &GenerationContext) -> Map<String
     if let Some((source, _)) = mcp_user_id_source(attribution, context) {
         metadata.insert("langfuse.gateway.user_id_source".into(), json!(source));
     }
+    append_mcp_guardrail_metadata(&mut metadata, facts, guardrail_values);
     metadata
+}
+
+fn append_mcp_guardrail_metadata(
+    metadata: &mut Map<String, Value>,
+    facts: &McpCallFacts,
+    guardrail_values: &[Value],
+) {
+    metadata.extend(guardrail_metadata_from_values(
+        guardrail_values,
+        facts.guardrail_error.is_some(),
+    ));
+    if let Some((origin, kind)) = facts.guardrail_error {
+        metadata.insert(
+            "langfuse.gateway.error.origin".into(),
+            json!(origin.as_str()),
+        );
+        metadata.insert("langfuse.gateway.error.type".into(), json!(kind));
+    }
 }

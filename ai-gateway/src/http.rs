@@ -470,6 +470,9 @@ impl<'de> serde::de::Visitor<'de> for MembersSeed {
                 "model" => members.model.record(value),
                 "stream" => members.stream.record(value),
                 "stream_options" => members.stream_options.record(value),
+                other if other.eq_ignore_ascii_case("stream_options") => {
+                    members.stream_options = Seen::Duplicated;
+                }
                 _ => {}
             }
             if let Some(seen) = self
@@ -512,13 +515,11 @@ fn parse_request_body(
         .stream
         .unique()?
         .is_some_and(|stream| stream.get() == "true");
-    // A duplicate is forwarded as sent, without opting into usage.
-    let stream_options = match members.stream_options {
-        Seen::Absent => StreamOptions::Absent,
-        Seen::Once(raw) => {
-            StreamOptions::At(value_range(&bytes, raw).ok_or(InferenceHttpError::InvalidBody)?)
-        }
-        Seen::Duplicated => StreamOptions::Duplicated,
+    let stream_options = if api_format == ApiFormat::OpenAiChatCompletions && streaming {
+        let raw = members.stream_options.unique()?;
+        StreamOptions::plan(&bytes, raw).ok_or(InferenceHttpError::InvalidBody)?
+    } else {
+        StreamOptions::Unchanged
     };
     let mut scanned = ScannedMembers::new(seed.scanned);
     for (name, seen) in seed.scanned.iter().zip(members.scanned) {
@@ -544,7 +545,7 @@ fn parse_request_body(
 }
 
 /// The byte range of a value borrowed from `body`.
-fn value_range(body: &[u8], value: &RawValue) -> Option<Range<usize>> {
+pub(crate) fn value_range(body: &[u8], value: &RawValue) -> Option<Range<usize>> {
     let start = value
         .get()
         .as_ptr()
@@ -731,7 +732,17 @@ struct AnthropicErrorDetail<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
     message: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    details: Option<AnthropicErrorDetails>,
 }
+#[derive(Serialize)]
+struct AnthropicErrorDetails {
+    error_code: &'static str,
+}
+
+/// Tells Claude Code that a guardrail rejection is final. It resends a 400 it does not recognize
+/// in several variants, also on older models. Anthropic does not document this value.
+const ANTHROPIC_FINAL_REJECTION_ERROR_CODE: &str = "dlp_request_denied";
 
 impl InferenceHttpError {
     fn category(&self) -> (&'static str, &'static str) {
@@ -756,7 +767,7 @@ impl InferenceHttpError {
                     R::ReasoningLevelNotAllowed => "reasoning_level_not_allowed",
                     R::FastModeNotAllowed => "fast_mode_not_allowed",
                     R::NoRoute => "no_route",
-                    R::McpNotEnabled => "mcp_not_enabled",
+                    R::McpServerNotAllowed => "mcp_server_not_allowed",
                     R::McpServerNotFound => "mcp_server_not_found",
                     R::RateLimited(limit) => rate_limited_reason(limit.kind()),
                     R::GatewayRateLimited(_) => "gateway_rate_limited",
@@ -911,6 +922,14 @@ impl InferenceHttpError {
         }
     }
 
+    fn is_final_guardrail_rejection(&self) -> bool {
+        matches!(
+            self,
+            Self::Resolution(ResolutionError::GuardrailBlocked(rejection))
+                if rejection.is_final()
+        )
+    }
+
     fn into_native_response(
         self,
         api_format: ApiFormat,
@@ -960,6 +979,11 @@ impl InferenceHttpError {
                     error: AnthropicErrorDetail {
                         kind: anthropic_error_type(status),
                         message,
+                        details: self.is_final_guardrail_rejection().then_some(
+                            AnthropicErrorDetails {
+                                error_code: ANTHROPIC_FINAL_REJECTION_ERROR_CODE,
+                            },
+                        ),
                     },
                     request_id,
                 }),
@@ -1070,6 +1094,20 @@ pub(crate) fn resolution_rejection(error: &ResolutionError) -> GatewayRejection 
 /// Status, message, error type and error code of a rejection.
 type Classification = (StatusCode, &'static str, &'static str, &'static str);
 
+const MCP_SERVER_NOT_ALLOWED: Classification = (
+    StatusCode::FORBIDDEN,
+    "MCP server is not allowed by your access policy",
+    "permission_error",
+    "mcp_server_not_allowed",
+);
+
+const MCP_SERVER_NOT_FOUND: Classification = (
+    StatusCode::NOT_FOUND,
+    "MCP server not found",
+    "invalid_request_error",
+    "mcp_server_not_found",
+);
+
 fn classify_resolution(error: &ResolutionError) -> Classification {
     use ResolutionError as R;
     match error {
@@ -1117,18 +1155,8 @@ fn classify_resolution(error: &ResolutionError) -> Classification {
             "invalid_request_error",
             "no_route",
         ),
-        R::McpNotEnabled => (
-            StatusCode::FORBIDDEN,
-            "MCP gateway is not enabled in this environment",
-            "permission_error",
-            "mcp_not_enabled",
-        ),
-        R::McpServerNotFound => (
-            StatusCode::NOT_FOUND,
-            "MCP server not found",
-            "invalid_request_error",
-            "mcp_server_not_found",
-        ),
+        R::McpServerNotAllowed => MCP_SERVER_NOT_ALLOWED,
+        R::McpServerNotFound => MCP_SERVER_NOT_FOUND,
         R::SpendLimitUnpricedModel => SPEND_LIMIT_UNPRICED_MODEL,
         R::GuardrailBlocked(rejection) => (
             rejection.http_status(),

@@ -20,7 +20,7 @@ import {
 import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { USAGE_BREAKDOWN_MAX_RANGE_MS } from "@/src/features/organization-usage/constants/usageBreakdown";
 import { api } from "@/src/utils/api";
-import { formatLocalIsoDate } from "@/src/utils/dates";
+import { formatLocalIsoDate } from "@/src/fns/formatting/formatLocalIsoDate.pure";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import {
   toAbsoluteTimeRange,
@@ -180,6 +180,7 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
     legendPosition: "below",
     legendSummary: "sum",
     legendInteraction: "toggle",
+    utcLabels: true,
   });
   const content: Visualization = (() => {
     if (breakdown.isError)
