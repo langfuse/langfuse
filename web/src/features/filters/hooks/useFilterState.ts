@@ -299,17 +299,37 @@ const tableCols = {
   widgets: [
     { id: "environment", name: "Environment" },
     { id: "traceName", name: "Trace Name" },
-    { id: "tags", name: "Tags" },
+    {
+      id: "tags",
+      name: "Trace Tags",
+      aliases: ["Tags"],
+    },
     { id: "release", name: "Release" },
-    { id: "user", name: "User" },
-    { id: "session", name: "Session" },
+    {
+      id: "user",
+      name: "User ID",
+      aliases: ["User"],
+    },
+    {
+      id: "session",
+      name: "Session ID",
+      aliases: ["Session"],
+    },
     { id: "version", name: "Version" },
   ],
   dashboard: [
     { id: "traceName", name: "Trace Name" },
-    { id: "tags", name: "Tags" },
+    {
+      id: "tags",
+      name: "Trace Tags",
+      aliases: ["Tags"],
+    },
     { id: "release", name: "Release" },
-    { id: "user", name: "User" },
+    {
+      id: "user",
+      name: "User ID",
+      aliases: ["User"],
+    },
     { id: "version", name: "Version" },
   ],
 };
@@ -317,8 +337,10 @@ const tableCols = {
 function getColumnId(table: TableName, name: string): string | undefined {
   // TODO: make this more robust, will change with new filters
   // to give more leeway to LLMs, we check against name or id
-  return tableCols[table]?.find((col) => col.name === name || col.id === name)
-    ?.id;
+  return tableCols[table]?.find((col) => {
+    if (col.name === name || col.id === name) return true;
+    return "aliases" in col && col.aliases?.includes(name) === true;
+  })?.id;
 }
 
 function getColumnName(table: TableName, id: string): string | undefined {

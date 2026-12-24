@@ -33,8 +33,9 @@ const mocks = vi.hoisted(() => {
       output: null,
     })),
     loadTopicTranscript: vi.fn(),
-    getObservationsWithIOForSessionFromEvents: vi.fn(async () => ({
-      observations: [],
+    loadSessionTranscript: vi.fn(async () => ({
+      transcript: null,
+      unavailableReason: "no_messages" as const,
     })),
   };
 });
@@ -44,8 +45,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   getObservationsForTraceFromEventsTable:
     mocks.getObservationsForTraceFromEventsTable,
   getTraceByIdFromEventsTable: mocks.getTraceByIdFromEventsTable,
-  getObservationsWithIOForSessionFromEvents:
-    mocks.getObservationsWithIOForSessionFromEvents,
+  loadSessionTranscript: mocks.loadSessionTranscript,
 }));
 
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
@@ -119,7 +119,7 @@ describe("events transcript access", () => {
     mocks.getObservationsForTraceFromEventsTable.mockClear();
     mocks.getTraceByIdFromEventsTable.mockClear();
     mocks.loadTopicTranscript.mockReset();
-    mocks.getObservationsWithIOForSessionFromEvents.mockClear();
+    mocks.loadSessionTranscript.mockClear();
     Object.assign(env, {
       LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false",
       LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
@@ -332,18 +332,16 @@ describe("events transcript access", () => {
       }).events.transcriptBySessionId(input);
       if (!allowed) {
         await expect(result).rejects.toMatchObject({ code: "FORBIDDEN" });
-        expect(
-          mocks.getObservationsWithIOForSessionFromEvents,
-        ).not.toHaveBeenCalled();
+        expect(mocks.loadSessionTranscript).not.toHaveBeenCalled();
         return;
       }
       await expect(result).resolves.toEqual({
         transcript: null,
         unavailableReason: "no_messages",
       });
-      expect(
-        mocks.getObservationsWithIOForSessionFromEvents,
-      ).toHaveBeenCalledExactlyOnceWith(input);
+      expect(mocks.loadSessionTranscript).toHaveBeenCalledExactlyOnceWith(
+        input,
+      );
     },
   );
 
