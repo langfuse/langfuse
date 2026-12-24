@@ -8486,7 +8486,9 @@ paths:
                 $ref: '#/components/schemas/unstablePublicApiError'
       security: *ref_0
     patch:
-      description: Update a dashboard's name, description, definition, or filters.
+      description: >-
+        Update a dashboard's name, description, definition, filters, or default
+        time range.
       operationId: unstable_dashboards_update
       tags:
         - UnstableDashboards
@@ -19212,6 +19214,12 @@ components:
           items:
             $ref: '#/components/schemas/unstableDashboardWidgetFilter'
           description: Dashboard-level filters applied to all widgets on the dashboard.
+        defaultDateRange:
+          type: string
+          nullable: true
+          description: >-
+            The time range the dashboard opens on when its URL has no
+            `dateRange`. `null` when the dashboard has no saved range.
       required:
         - id
         - createdAt
@@ -19220,6 +19228,7 @@ components:
         - description
         - definition
         - filters
+        - defaultDateRange
     unstableDashboardList:
       title: unstableDashboardList
       type: object
@@ -19250,6 +19259,14 @@ components:
           items:
             $ref: '#/components/schemas/unstableDashboardWidgetFilter'
           nullable: true
+        defaultDateRange:
+          type: string
+          nullable: true
+          description: >-
+            The time range the dashboard opens on when its URL has no
+            `dateRange`: a rolling preset (`5m`, `30m`, `1h`, `3h`, `1d`, `7d`,
+            `30d`, `90d`, `1y`) or a fixed `<fromMs>-<toMs>` in Unix
+            milliseconds.
       required:
         - name
     unstableUpdateDashboardRequest:
@@ -19270,6 +19287,14 @@ components:
           items:
             $ref: '#/components/schemas/unstableDashboardWidgetFilter'
           nullable: true
+        defaultDateRange:
+          type: string
+          nullable: true
+          description: >-
+            The time range the dashboard opens on when its URL has no
+            `dateRange`: a rolling preset (`5m`, `30m`, `1h`, `3h`, `1d`, `7d`,
+            `30d`, `90d`, `1y`) or a fixed `<fromMs>-<toMs>` in Unix
+            milliseconds. Omit to keep the saved range; `null` removes it.
     unstableDeleteDashboardResponse:
       title: unstableDeleteDashboardResponse
       type: object

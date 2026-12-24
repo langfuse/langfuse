@@ -51,10 +51,7 @@ import {
   hasProjectAccess,
   throwIfNoProjectAccess,
 } from "@/src/features/rbac/utils/checkProjectAccess";
-import {
-  DASHBOARD_AGGREGATION_OPTIONS,
-  parseTimeRange,
-} from "@/src/utils/date-range-utils";
+import { dashboardDefaultDateRangeSchema } from "@/src/utils/date-range-utils";
 
 // Define the dashboard list input schema
 const ListDashboardsInput = z.object({
@@ -122,15 +119,7 @@ const UpdateDashboardFiltersInput = z.object({
 });
 
 const UpdateDashboardDefaultDateRangeInput = GetDashboardInput.extend({
-  // A `dateRange` URL token: a dashboard preset ("7d") or a custom range.
-  defaultDateRange: z
-    .string()
-    .max(64)
-    .refine(
-      (token) => parseTimeRange(token, DASHBOARD_AGGREGATION_OPTIONS) !== null,
-      "Choose a valid dashboard time range",
-    )
-    .nullable(),
+  defaultDateRange: dashboardDefaultDateRangeSchema.nullable(),
 });
 
 /**

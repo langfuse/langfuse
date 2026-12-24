@@ -223,6 +223,7 @@ export class DashboardService {
       widgets: [],
     },
     filters?: z.infer<typeof singleFilter>[],
+    defaultDateRange?: string | null,
   ): Promise<DashboardDomain> {
     const newDashboard = await prisma.dashboard.create({
       data: {
@@ -233,6 +234,7 @@ export class DashboardService {
         updatedBy: userId,
         definition: DashboardDefinitionSchema.parse(initialDefinition),
         ...(filters !== undefined && { filters }),
+        defaultDateRange,
       },
     });
 

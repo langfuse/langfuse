@@ -61,7 +61,7 @@ service:
         - errors.TooManyRequestsError
         - errors.InternalServerError
     update:
-      docs: Update a dashboard's name, description, definition, or filters.
+      docs: Update a dashboard's name, description, definition, filters, or default time range.
       method: PATCH
       path: /dashboards/{dashboardId}
       path-parameters:
@@ -260,6 +260,11 @@ types:
       filters:
         type: list<dashboardWidgets.DashboardWidgetFilter>
         docs: Dashboard-level filters applied to all widgets on the dashboard.
+      defaultDateRange:
+        type: nullable<string>
+        docs: >-
+          The time range the dashboard opens on when its URL has no `dateRange`.
+          `null` when the dashboard has no saved range.
   DashboardList:
     properties:
       data: list<Dashboard>
@@ -270,12 +275,25 @@ types:
       description: optional<string>
       definition: optional<DashboardDefinition>
       filters: optional<list<dashboardWidgets.DashboardWidgetFilter>>
+      defaultDateRange:
+        type: optional<nullable<string>>
+        docs: >-
+          The time range the dashboard opens on when its URL has no `dateRange`:
+          a rolling preset (`5m`, `30m`, `1h`, `3h`, `1d`, `7d`, `30d`, `90d`,
+          `1y`) or a fixed `<fromMs>-<toMs>` in Unix milliseconds.
   UpdateDashboardRequest:
     properties:
       name: optional<string>
       description: optional<string>
       definition: optional<DashboardDefinition>
       filters: optional<list<dashboardWidgets.DashboardWidgetFilter>>
+      defaultDateRange:
+        type: optional<nullable<string>>
+        docs: >-
+          The time range the dashboard opens on when its URL has no `dateRange`:
+          a rolling preset (`5m`, `30m`, `1h`, `3h`, `1d`, `7d`, `30d`, `90d`,
+          `1y`) or a fixed `<fromMs>-<toMs>` in Unix milliseconds. Omit to keep
+          the saved range; `null` removes it.
   DeleteDashboardResponse:
     properties:
       message: string

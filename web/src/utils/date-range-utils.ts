@@ -397,6 +397,15 @@ export function parseTimeRange<T extends string>(
   return null;
 }
 
+/** The range a dashboard opens on, as a `dateRange` URL token. */
+export const dashboardDefaultDateRangeSchema = z
+  .string()
+  .max(64)
+  .refine(
+    (token) => parseTimeRange(token, DASHBOARD_AGGREGATION_OPTIONS) !== null,
+    `Use one of ${DASHBOARD_AGGREGATION_OPTIONS.map((option) => TIME_RANGES[option].abbreviation).join(", ")}, or "<fromMs>-<toMs>" in Unix milliseconds`,
+  );
+
 /**
  * Resolves the active time range from its possible sources using the
  * presence-XOR rule (no merging):
