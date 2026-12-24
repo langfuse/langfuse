@@ -4,8 +4,8 @@ import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { MAX_FILE_SIZE_BYTES } from "@/src/features/datasets/components/UploadDatasetCsv";
 import { type BulkDatasetItemValidationError } from "@langfuse/shared";
-import chunk from "lodash/chunk";
 import {
+  batchDatasetItems,
   parseCsvClient,
   parseColumns,
   buildSchemaObject,
@@ -15,37 +15,7 @@ import type {
   FieldMapping,
 } from "@/src/features/datasets/lib/csv/types";
 
-const MIN_CHUNK_SIZE = 1;
-const CHUNK_START_SIZE = 50;
 const DELAY_BETWEEN_CHUNKS = 100; // milliseconds
-const MAX_PAYLOAD_SIZE = 500 * 1024; // 500KB in bytes
-
-function getOptimalChunkSize(items: any[], startSize: number): number {
-  const getPayloadSize = (size: number) =>
-    new TextEncoder().encode(
-      JSON.stringify({
-        projectId: "test",
-        datasetId: "test",
-        items: items.slice(0, size),
-      }),
-    ).length;
-
-  let low = MIN_CHUNK_SIZE;
-  let high = startSize;
-  let best = MIN_CHUNK_SIZE;
-
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2);
-    if (getPayloadSize(mid) <= MAX_PAYLOAD_SIZE) {
-      best = mid;
-      low = mid + 1;
-    } else {
-      high = mid - 1;
-    }
-  }
-
-  return best;
-}
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -204,8 +174,7 @@ export function useCsvImport(options: UseCsvImportOptions) {
         },
       });
 
-      const optimalChunkSize = getOptimalChunkSize(items, CHUNK_START_SIZE);
-      const chunks = chunk(items, optimalChunkSize);
+      const chunks = batchDatasetItems(projectId, items);
 
       for (const [index, chunkItems] of chunks.entries()) {
         hasStartedUpload = true;
