@@ -8,6 +8,7 @@ export const EvalExecutionMetadataKey = {
   JOB_CONFIGURATION_ID: "job_configuration_id",
   TARGET_TRACE_ID: "target_trace_id",
   TARGET_OBSERVATION_ID: "target_observation_id",
+  TARGET_SESSION_ID: "target_session_id",
   TARGET_DATASET_ITEM_ID: "target_dataset_item_id",
   BATCH_ACTION_ID: "batch_action_id",
 } as const;

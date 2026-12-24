@@ -10,6 +10,9 @@ use crate::{
 };
 
 pub(super) const USER_ID_ATTRIBUTE: &str = "user.id";
+/// Keeps a span with a turn parent ID visible in root filters, because the turn's main
+/// generations may not go through the gateway.
+pub(super) const IS_APP_ROOT_ATTRIBUTE: &str = "langfuse.internal.is_app_root";
 const GATEWAY_COST_SOURCE_METADATA_KEY: &str = "langfuse.gateway.cost.source";
 const GATEWAY_COST_SOURCE_CALCULATED: &str = "calculated";
 const GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY: &str = "langfuse.gateway.spend.uncharged_reason";
@@ -76,6 +79,9 @@ pub(super) fn span(facts: InferenceFacts, context: &GenerationContext) -> Value 
             completion_start.to_rfc3339_opts(SecondsFormat::Millis, true),
         ));
     }
+    if context.is_subagent && context.turn_parent_id.is_some() {
+        attributes.push(attribute(IS_APP_ROOT_ATTRIBUTE, "true"));
+    }
     attributes.push(attribute("langfuse.observation.level", level));
     if let Some(message) = message {
         attributes.push(attribute("langfuse.observation.status_message", message));
@@ -97,7 +103,7 @@ pub(super) fn span(facts: InferenceFacts, context: &GenerationContext) -> Value 
         "status": { "code": if level == "ERROR" { 2 } else { 0 } },
     });
     if let Some(span) = span.as_object_mut() {
-        if let Some(parent) = &context.parent_span_id {
+        if let Some(parent) = context.generation_parent_id() {
             span.insert("parentSpanId".into(), json!(parent));
         }
         if !context.trace_state.is_empty() {
@@ -1061,6 +1067,33 @@ mod tests {
                 .get("langfuse.gateway.user_id_source")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn subagents_join_the_turn_trace_without_setting_its_input_and_output() {
+        let request = |headers: &[(&'static str, &'static str)]| {
+            let mut map = axum::http::HeaderMap::new();
+            for (name, value) in headers {
+                map.insert(*name, value.parse().unwrap());
+            }
+            let mut facts = facts();
+            facts.metadata["key_name"] = json!("checkout-agent");
+            span(facts, &GenerationContext::from_headers(&map))
+        };
+        let session = ("x-claude-code-session-id", "session");
+        let prompt = ("x-claude-code-prompt-id", "prompt");
+        let agent = ("x-claude-code-agent-id", "subagent");
+
+        let main = request(&[session, prompt]);
+        let subagent = request(&[session, prompt, agent]);
+        assert_eq!(subagent["traceId"], main["traceId"]);
+        assert!(main.get("parentSpanId").is_none());
+        assert!(subagent["parentSpanId"].is_string());
+        assert_eq!(attributes(&subagent)[IS_APP_ROOT_ATTRIBUTE], "true");
+        assert_eq!(attributes(&subagent)["user.id"], "checkout-agent");
+
+        // Without a prompt ID the subagent request is alone in its trace.
+        assert!(request(&[session, agent]).get("parentSpanId").is_none());
     }
 
     #[test]

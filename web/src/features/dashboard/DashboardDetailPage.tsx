@@ -28,6 +28,7 @@ import { TimeRangePicker } from "@/src/components/date-picker";
 import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { EnvironmentSelect } from "@/src/features/dashboard/EnvironmentSelect";
 import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
+import { normalizeFilterColumnNames } from "@/src/features/filters/lib/filter-transform";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
@@ -468,17 +469,6 @@ function DashboardDetailView({
     },
     [applyDraft, saveDashboardChanges, projectId, dashboardId],
   );
-
-  // Function to save current filters
-  const handleSaveFilters = () => {
-    if (!hasCUDAccess) return;
-
-    updateDashboardFilters.mutate({
-      projectId,
-      dashboardId,
-      filters: currentFilters,
-    });
-  };
 
   // Helper function to add a widget placement to the dashboard. Defaults to a
   // 6x6 tile below all existing widgets; callers can pass an explicit position
@@ -1306,25 +1296,28 @@ function DashboardDetailView({
       internal: "internalValue",
     },
     {
-      name: "Tags",
+      name: "Trace Tags",
       id: "tags",
       type: "arrayOptions",
       options: tagsOptions,
       internal: "internalValue",
+      aliases: ["Tags"],
     },
     {
-      name: "User",
+      name: "User ID",
       id: "user",
       type: "string",
       internal: "internalValue",
       nullable: true,
+      aliases: ["User"],
     },
     {
-      name: "Session",
+      name: "Session ID",
       id: "session",
       type: "string",
       internal: "internalValue",
       nullable: true,
+      aliases: ["Session"],
     },
     {
       name: "Metadata",
@@ -1347,6 +1340,21 @@ function DashboardDetailView({
       nullable: true,
     },
   ];
+
+  // Function to save current filters
+  const handleSaveFilters = () => {
+    if (!hasCUDAccess) return;
+
+    updateDashboardFilters.mutate({
+      projectId,
+      dashboardId,
+      // Renamed columns are stored by id, which every release can read.
+      filters: normalizeFilterColumnNames(
+        currentFilters,
+        filterColumns.filter((column) => column.aliases),
+      ),
+    });
+  };
 
   // Fetch widget data if addWidgetId is present
   const widgetToAdd = api.dashboardWidgets.get.useQuery(

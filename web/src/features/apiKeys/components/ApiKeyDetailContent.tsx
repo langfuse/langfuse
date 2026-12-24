@@ -224,6 +224,20 @@ function McpClientPanel({ client }: { client: McpHarnessCommand }) {
   );
 }
 
+/** DocsLink opens a Langfuse docs page in a new tab. */
+function DocsLink(props: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={props.href}
+      target="_blank"
+      rel="noreferrer"
+      className="text-foreground underline"
+    >
+      {props.children}
+    </a>
+  );
+}
+
 /** McpClientSetup shows a client's one-click install, or its terminal command. */
 function McpClientSetup({ client }: { client: McpHarnessCommand }) {
   if (client.install) {
@@ -258,18 +272,10 @@ function McpInstallButton({
   );
 }
 
-/** DocsLink opens a Langfuse docs page in a new tab. */
-function DocsLink(props: { href: string; children: ReactNode }) {
-  return (
-    <a
-      href={props.href}
-      target="_blank"
-      rel="noreferrer"
-      className="text-foreground underline"
-    >
-      {props.children}
-    </a>
-  );
+/** exampleProjectId is the project id the examples use: the key's own project, or a placeholder for an organization key. */
+function exampleProjectId(props: ApiKeyDetailContentProps): string {
+  if (props.scope === "project") return props.projectId;
+  return projectIdPlaceholder;
 }
 
 /** buildMcpHarnessCommands lists the MCP setup command for each supported agent harness, authenticating with the secret key as a bearer token. */
@@ -359,12 +365,6 @@ function buildMcpHarnessCommands(mcpUrl: string): McpHarnessCommand[] {
 /** shellCommand joins a command's arguments into one bash command, one argument per line. */
 function shellCommand(...lines: string[]): string {
   return lines.join(" \\\n\t");
-}
-
-/** exampleProjectId is the project id the examples use: the key's own project, or a placeholder for an organization key. */
-function exampleProjectId(props: ApiKeyDetailContentProps): string {
-  if (props.scope === "project") return props.projectId;
-  return projectIdPlaceholder;
 }
 
 /** ApiKeyDetailContentProps name the project a project key's examples use as the public key. */

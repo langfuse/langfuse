@@ -339,6 +339,133 @@ describe("evalsV2 tRPC", () => {
     });
   });
 
+  it("reads and evaluates session transcripts only from the caller's project", async () => {
+    const timestamp = new Date();
+    const sharedSessionId = randomUUID();
+    const foreignSessionId = randomUUID();
+    const sessionEvent = (params: {
+      targetProjectId: string;
+      sessionId: string;
+      prompt: string;
+      reply: string;
+    }) =>
+      createEvent({
+        project_id: params.targetProjectId,
+        trace_id: randomUUID(),
+        session_id: params.sessionId,
+        type: "GENERATION",
+        start_time: timestamp,
+        end_time: timestamp,
+        input: JSON.stringify([{ role: "user", content: params.prompt }]),
+        output: JSON.stringify({ role: "assistant", content: params.reply }),
+      });
+
+    await createEventsCh([
+      sessionEvent({
+        targetProjectId: projectId,
+        sessionId: sharedSessionId,
+        prompt: "Own project session prompt",
+        reply: "Own project session reply",
+      }),
+      sessionEvent({
+        targetProjectId: otherProjectId,
+        sessionId: sharedSessionId,
+        prompt: "Foreign shared session prompt",
+        reply: "Foreign shared session reply",
+      }),
+      sessionEvent({
+        targetProjectId: otherProjectId,
+        sessionId: foreignSessionId,
+        prompt: "Foreign only session prompt",
+        reply: "Foreign only session reply",
+      }),
+    ]);
+
+    const sessionEvalsCaller = createCallerWithProjectRole("MEMBER", {
+      sessionEvals: true,
+    });
+    const sessionDefinition = {
+      ...definition,
+      variableMapping: [
+        { templateVariable: "output", selectedColumnId: "threads" },
+      ],
+    };
+
+    const sharedTranscript =
+      await sessionEvalsCaller.events.transcriptBySessionId({
+        projectId,
+        sessionId: sharedSessionId,
+        timestamp,
+      });
+    expect(sharedTranscript.unavailableReason).toBeNull();
+    expect(sharedTranscript.transcript).not.toBeNull();
+    const sharedTranscriptJson = JSON.stringify(sharedTranscript.transcript);
+    expect(sharedTranscriptJson).toContain("Own project session prompt");
+    expect(sharedTranscriptJson).toContain("Own project session reply");
+    expect(sharedTranscriptJson).not.toContain("Foreign shared session");
+
+    await expect(
+      sessionEvalsCaller.events.transcriptBySessionId({
+        projectId,
+        sessionId: foreignSessionId,
+        timestamp,
+      }),
+    ).resolves.toEqual({
+      transcript: null,
+      unavailableReason: "no_messages",
+    });
+    await expect(
+      sessionEvalsCaller.events.transcriptBySessionId({
+        projectId: otherProjectId,
+        sessionId: foreignSessionId,
+        timestamp,
+      }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+    // The project has no default model, so a resolved session reaches variable
+    // extraction and fails on missing model config rather than no_messages.
+    const sharedEvalTest = await sessionEvalsCaller.evalsV2.test({
+      projectId,
+      evaluatorId: randomUUID(),
+      definition: sessionDefinition,
+      sessionId: sharedSessionId,
+      startTime: timestamp,
+    });
+    expect(sharedEvalTest.success).toBe(false);
+    if (!sharedEvalTest.success) {
+      expect(sharedEvalTest.error).not.toBe(
+        "This session has no messages to evaluate.",
+      );
+    }
+    const sharedEvalVariablesJson = JSON.stringify(sharedEvalTest.variables);
+    expect(sharedEvalVariablesJson).toContain("Own project session prompt");
+    expect(sharedEvalVariablesJson).toContain("Own project session reply");
+    expect(sharedEvalVariablesJson).not.toContain("Foreign shared session");
+
+    await expect(
+      sessionEvalsCaller.evalsV2.test({
+        projectId,
+        evaluatorId: randomUUID(),
+        definition: sessionDefinition,
+        sessionId: foreignSessionId,
+        startTime: timestamp,
+      }),
+    ).resolves.toMatchObject({
+      success: false,
+      error: "This session has no messages to evaluate.",
+      variables: [],
+    });
+    await expect(
+      sessionEvalsCaller.evalsV2.test({
+        projectId: otherProjectId,
+        evaluatorId: randomUUID(),
+        definition: sessionDefinition,
+        sessionId: foreignSessionId,
+        startTime: timestamp,
+      }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+
   it("supports the evaluator management flow", async () => {
     const created = await caller.evalsV2.create({
       projectId,

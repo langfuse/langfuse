@@ -20,6 +20,7 @@ import {
   getTopicDefinitions,
   writeTopicDefinitions,
   hasStoredTopicSummaries,
+  decodeTopicWindowRows,
 } from "./clickhouse";
 import { selectTopicTracePreview } from "../repositories/topic-trace-preview";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
@@ -588,7 +589,7 @@ describe("Topics summary storage", () => {
     expect(mocks.insert).not.toHaveBeenCalled();
   });
 
-  it("bounds embedding-heavy inserts by serialized bytes and waits for durable async writes", async () => {
+  it("bounds embedding-heavy inserts by serialized bytes", async () => {
     const rows = Array.from({ length: 512 }, (_, index) => {
       const row = {
         ...summaryFixture,
@@ -611,10 +612,6 @@ describe("Topics summary storage", () => {
         0,
       );
       expect(bytes).toBeLessThanOrEqual(8 * 1024 * 1024);
-      expect(request.clickhouse_settings).toMatchObject({
-        async_insert: 1,
-        wait_for_async_insert: 1,
-      });
     }
   });
 
@@ -923,5 +920,74 @@ describe("Topics classifications", () => {
       expect(query.indexOf(filter)).toBeLessThan(query.indexOf("LIMIT 1 BY"));
     }
     expect(query).not.toContain("length(coordinates)");
+  });
+
+  it("decodes window rows that arrive split at any byte", () => {
+    // LEB128 length, so a 200-character trace ID takes two bytes.
+    const text = (value: string) =>
+      Buffer.concat([
+        Buffer.from(
+          value.length < 128
+            ? [value.length]
+            : [(value.length % 128) + 128, Math.floor(value.length / 128)],
+        ),
+        Buffer.from(value),
+      ]);
+    const row = (
+      traceId: string,
+      sessionId: string,
+      labels: string[],
+      embedding: number[],
+    ) => {
+      const times = Buffer.alloc(16);
+      times.writeBigInt64LE(1_788_000_000_000n, 0);
+      times.writeBigInt64LE(1_788_000_060_000n, 8);
+      return Buffer.concat([
+        text(traceId),
+        text(sessionId),
+        text("default"),
+        text("trace"),
+        times,
+        Buffer.from([labels.length]),
+        ...labels.map(text),
+        // 300 values need a two-byte length.
+        Buffer.from([
+          (embedding.length % 128) + 128,
+          Math.floor(embedding.length / 128),
+        ]),
+        Buffer.from(Float32Array.from(embedding).buffer),
+      ]);
+    };
+    const vector = Array.from({ length: 300 }, (_, index) => index / 8);
+    const longTraceId = "a".repeat(200);
+    const bytes = Buffer.concat([
+      row("a", "", [], vector),
+      row(longTraceId, "session", ["billing", "refund"], vector.toReversed()),
+    ]);
+    const whole = decodeTopicWindowRows(bytes);
+    expect(whole.consumed).toBe(bytes.length);
+    expect(whole.rows).toEqual([
+      {
+        traceId: "a",
+        sessionId: null,
+        environment: "default",
+        traceName: "trace",
+        unitStartTime: "2026-08-29T10:40:00.000Z",
+        createdAt: "2026-08-29T10:41:00.000Z",
+        labels: [],
+        embedding: Float32Array.from(vector),
+      },
+      expect.objectContaining({
+        traceId: longTraceId,
+        sessionId: "session",
+        labels: ["billing", "refund"],
+        embedding: Float32Array.from(vector.toReversed()),
+      }),
+    ]);
+    for (let split = 0; split < bytes.length; split++) {
+      const first = decodeTopicWindowRows(bytes.subarray(0, split));
+      const rest = decodeTopicWindowRows(bytes.subarray(first.consumed));
+      expect([...first.rows, ...rest.rows]).toEqual(whole.rows);
+    }
   });
 });

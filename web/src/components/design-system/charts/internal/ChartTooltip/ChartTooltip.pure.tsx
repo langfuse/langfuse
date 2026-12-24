@@ -37,6 +37,8 @@ type TooltipData = {
   heading?: string;
   hint?: string;
   copyLabel?: string;
+  /** Replaces "click to copy" when the bar opens another view. */
+  onActivate?: () => void;
   anchor:
     | { type: "element" }
     | { type: "point"; x: number; y: number }
@@ -90,9 +92,11 @@ export function ChartTooltip({
       onPointerLeave: () => void;
       onFocus: (event: FocusEvent<SVGElement | HTMLElement>) => void;
       onBlur: () => void;
-      onClick: (() => Promise<void>) | undefined;
+      onClick: (() => void | Promise<void>) | undefined;
       onKeyDown:
-        | ((event: KeyboardEvent<SVGElement | HTMLElement>) => Promise<void>)
+        | ((
+            event: KeyboardEvent<SVGElement | HTMLElement>,
+          ) => void | Promise<void>)
         | undefined;
     };
   }) => ReactNode;
@@ -381,18 +385,30 @@ export function ChartTooltip({
       },
       onBlur: () => setActiveTooltip(undefined),
       onClick:
-        labelToCopy === undefined
-          ? undefined
-          : async () => copyLabel(data.index, labelToCopy),
+        data.onActivate || labelToCopy !== undefined
+          ? async () => {
+              if (data.onActivate) {
+                data.onActivate();
+                return;
+              }
+              if (labelToCopy !== undefined)
+                await copyLabel(data.index, labelToCopy);
+            }
+          : undefined,
       onKeyDown:
-        labelToCopy === undefined
-          ? undefined
-          : async (event: KeyboardEvent<SVGElement | HTMLElement>) => {
+        data.onActivate || labelToCopy !== undefined
+          ? async (event: KeyboardEvent<SVGElement | HTMLElement>) => {
               if (event.currentTarget instanceof HTMLElement) return;
               if (event.key !== "Enter" && event.key !== " ") return;
               event.preventDefault();
-              await copyLabel(data.index, labelToCopy);
-            },
+              if (data.onActivate) {
+                data.onActivate();
+                return;
+              }
+              if (labelToCopy !== undefined)
+                await copyLabel(data.index, labelToCopy);
+            }
+          : undefined,
     };
   };
 

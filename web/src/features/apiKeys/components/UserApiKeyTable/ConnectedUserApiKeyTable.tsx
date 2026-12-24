@@ -118,21 +118,6 @@ export function ConnectedUserApiKeyTable({
   );
 }
 
-/** userApiKeysEmptyState is the placeholder for an empty or filtered-out list */
-function userApiKeysEmptyState(isFiltered: boolean) {
-  if (isFiltered) {
-    return apiKeysEmptyState({
-      title: "No matching API keys",
-      description: "No user API keys match the current search or filters.",
-    });
-  }
-  return apiKeysEmptyState({
-    title: "No user API keys",
-    description:
-      "Create one to call the API with your own permissions. It stops working if you leave the organization.",
-  });
-}
-
 /** useTableData maps the list query onto the table's rows */
 function useTableData(apiKeys: ListQuery, userId: string | undefined) {
   return useMemo<AsyncTableData<UserApiKeyRow[]>>(() => {
@@ -145,11 +130,6 @@ function useTableData(apiKeys: ListQuery, userId: string | undefined) {
       data: apiKeys.data.apiKeys.map((apiKey) => toRow(apiKey, userId)),
     };
   }, [apiKeys.data, apiKeys.isError, userId]);
-}
-
-/** isFiltered reports whether a search or filter narrows the list */
-function isFiltered(searchQuery: string | null, filter: FilterState) {
-  return Boolean(searchQuery?.trim()) || filter.length > 0;
 }
 
 /** toRow maps a listed key onto a table row */
@@ -206,6 +186,26 @@ function limitLabel(isOwn: boolean, ownerName: string | null | undefined) {
 function userKeyTarget(apiKey: UserApiKeyRow, orgId: string): ApiKeyTarget {
   if (!apiKey.ownerId) throw new Error("User API key has no owner");
   return { scope: "USER", orgId, userId: apiKey.ownerId };
+}
+
+/** userApiKeysEmptyState is the placeholder for an empty or filtered-out list */
+function userApiKeysEmptyState(isFiltered: boolean) {
+  if (isFiltered) {
+    return apiKeysEmptyState({
+      title: "No matching API keys",
+      description: "No user API keys match the current search or filters.",
+    });
+  }
+  return apiKeysEmptyState({
+    title: "No user API keys",
+    description:
+      "Create one to call the API with your own permissions. It stops working if you leave the organization.",
+  });
+}
+
+/** isFiltered reports whether a search or filter narrows the list */
+function isFiltered(searchQuery: string | null, filter: FilterState) {
+  return Boolean(searchQuery?.trim()) || filter.length > 0;
 }
 
 type ListedApiKey = RouterOutput["apiKeys"]["list"]["apiKeys"][number];
