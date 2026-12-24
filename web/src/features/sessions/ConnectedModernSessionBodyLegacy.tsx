@@ -5,7 +5,7 @@ import { type FilterState } from "@langfuse/shared";
 import { LazySessionTraceEventsRow } from "@/src/features/sessions/LazySessionTraceEventsRow";
 import { SessionVirtualizedRow } from "@/src/features/sessions/SessionVirtualizedRow";
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { useSessionSidebarData } from "@/src/features/sessions/hooks/useSessionSidebarData";
 import { useSessionObservationNavigation } from "@/src/features/sessions/hooks/useSessionObservationNavigation";
 import { useVirtualizedScrollSpy } from "@/src/hooks/useVirtualizedScrollSpy";

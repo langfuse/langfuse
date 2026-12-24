@@ -23,6 +23,7 @@ import { default as noUnnecessaryCn } from "./rules/no-unnecessary-cn.js";
 import { default as storybookPlayRequiresTestName } from "./rules/storybook-play-requires-test-name.js";
 import { default as preferStoriesOverClientTests } from "./rules/prefer-stories-over-client-tests.js";
 import { default as storybookPlayNoImplementationDetailAssertions } from "./rules/storybook-play-no-implementation-detail-assertions.js";
+import { default as storybookPlayWaitForOverlayVisibility } from "./rules/storybook-play-wait-for-overlay-visibility.js";
 
 import noInternalBarrelFiles from "./rules/no-internal-barrel-files.js";
 import exportRules from "./rules/export-rules.js";
@@ -61,6 +62,8 @@ const plugin = {
     "prefer-stories-over-client-tests": preferStoriesOverClientTests,
     "require-title-with-truncate": requireTitleWithTruncate,
     "storybook-play-requires-test-name": storybookPlayRequiresTestName,
+    "storybook-play-wait-for-overlay-visibility":
+      storybookPlayWaitForOverlayVisibility,
   },
 };
 

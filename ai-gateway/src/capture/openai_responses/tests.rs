@@ -1,8 +1,8 @@
 use super::*;
 use crate::capture::{
-    ExecutionCapture, InferenceFacts, InputOmission, InputOmissionReason, MAX_INPUT_CAPTURE_BYTES,
-    MAX_RESPONSE_PARSE_BYTES, ProtocolCapture, RawRequest, RelayOutcome, RequestInput,
-    sse::SseDecoder,
+    ExecutionCapture, InferenceFacts, InputOmission, InputOmissionReason, MAX_FACT_STRING,
+    MAX_INPUT_CAPTURE_BYTES, MAX_RESPONSE_PARSE_BYTES, ProtocolCapture, RawRequest, RelayOutcome,
+    RequestInput, sse::SseDecoder,
 };
 use crate::config::ExecutionLimits;
 use crate::resolution::ApiFormat;
@@ -1065,7 +1065,7 @@ async fn codex_body_metadata_reaches_the_generation_without_agent_headers() {
             .find(|attribute| attribute["key"] == key)
             .map(|attribute| attribute["value"]["stringValue"].clone())
     };
-    assert_eq!(attribute("session.id").unwrap(), "codex:thread-1");
+    assert_eq!(attribute("session.id").unwrap(), "codex:routing-session");
     assert_eq!(attribute("langfuse.trace.name").unwrap(), "codex");
     assert!(attribute("user.id").is_none());
     let metadata = uploaded_attribute(&upload, "langfuse.observation.metadata");

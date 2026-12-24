@@ -1,6 +1,5 @@
-import { Sha256 } from "@aws-crypto/sha256-js";
 import { SignatureV4 } from "@smithy/signature-v4";
-import { createHmac, hkdfSync } from "crypto";
+import { createHash, createHmac, hkdfSync, type Hash, type Hmac } from "crypto";
 import { prisma } from "../../../db";
 import { getArnPartition } from "../../../domain/storage-role-auth";
 import { decrypt } from "../../../encryption";
@@ -160,6 +159,39 @@ export function createGatewayBedrockRoleCredentialProvider(params: {
   };
 }
 
+type SigV4SourceData = string | ArrayBuffer | ArrayBufferView;
+
+function toCryptoBytes(data: SigV4SourceData) {
+  if (typeof data === "string") return Buffer.from(data, "utf8");
+  if (ArrayBuffer.isView(data)) {
+    return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  }
+  return Buffer.from(data);
+}
+
+/**
+ * Node `crypto` SHA-256 / HMAC-SHA256 adapter for `@smithy/signature-v4`, so
+ * SigV4 hashing runs inside OpenSSL (including the FIPS provider when active).
+ */
+class NodeSha256 {
+  private readonly hash: Hash | Hmac;
+
+  constructor(secret?: SigV4SourceData) {
+    this.hash =
+      secret !== undefined
+        ? createHmac("sha256", toCryptoBytes(secret))
+        : createHash("sha256");
+  }
+
+  update(data: SigV4SourceData) {
+    this.hash.update(toCryptoBytes(data));
+  }
+
+  async digest() {
+    return new Uint8Array(this.hash.digest());
+  }
+}
+
 /** Signs a Bedrock HTTP request with AWS SigV4 using temporary STS credentials. */
 export async function signGatewayBedrockRequest(params: {
   method: "GET" | "POST";
@@ -188,7 +220,7 @@ export async function signGatewayBedrockRequest(params: {
     credentials: params.credentials,
     region: params.region,
     service: "bedrock",
-    sha256: Sha256,
+    sha256: NodeSha256,
   }).sign({
     method: params.method,
     protocol: params.url.protocol,

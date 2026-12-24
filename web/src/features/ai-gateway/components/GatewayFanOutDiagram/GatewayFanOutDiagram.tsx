@@ -1,4 +1,5 @@
 import { useId } from "react";
+import type { IconComponent } from "@langfuse/icons";
 
 import { providerColorIcons } from "@/src/features/ai-gateway/constants/providerColorIcons";
 import { providerShortLabels } from "@/src/features/ai-gateway/constants/providerShortLabels";
@@ -8,11 +9,25 @@ import { cn } from "@/src/utils/tailwind";
 
 import styles from "./gatewayFanOutDiagram.module.css";
 
+export type GatewayFanOutTargetPill = {
+  id: string;
+  label: string;
+  icon: IconComponent;
+  iconClassName?: string;
+};
+
+export type GatewayFanOutTargets = {
+  pills: readonly GatewayFanOutTargetPill[];
+  footerLabel: string;
+};
+
 export type GatewayFanOutDiagramProps = {
   /** Client names drawn as chips on the left. With none, bare lines fan in from the left edge. */
   sources: ReadonlyArray<string>;
   /** Shorter height for inline banners, collapsing extra providers into the bottom row. */
   density?: "default" | "compact";
+  /** Custom right-hand target pills and trailing label. Defaults to AI Gateway model providers. */
+  targets?: GatewayFanOutTargets;
 };
 
 const SOURCE_CHIP = { x: 120, width: 136, height: 32, spacing: 64 };
@@ -223,7 +238,8 @@ function IncomingFan({ fanInX, layout }: { fanInX: number; layout: Layout }) {
   );
 }
 
-function SourceChips({
+/** Client chips on the left with the faint backdrop lines, curving into `fanInX` at the default hub height (160). */
+function GatewayFanOutSourceChips({
   sources,
   fanInX,
 }: {
@@ -391,9 +407,85 @@ function ProviderPills({ layout }: { layout: Layout }) {
   );
 }
 
-export function GatewayFanOutDiagram({
+function CustomTargetPills({
+  layout,
+  targets,
+}: {
+  layout: Layout;
+  targets: GatewayFanOutTargets;
+}) {
+  const { pill } = layout;
+  const rowCount = targets.pills.length + 1;
+  const spacing = rowCount <= 5 ? 56 : pill.spacing;
+  const footerY = rowY(targets.pills.length, rowCount, spacing, layout.hubY);
+  const line = (y: number, endX: number) =>
+    `M${layout.hubX + layout.hubGap} ${layout.hubY}C${layout.bend[0]} ${layout.hubY} ${layout.bend[1]} ${y} ${endX} ${y}`;
+
+  return (
+    <>
+      {targets.pills.map((target, index) => {
+        const y = rowY(index, rowCount, spacing, layout.hubY);
+        const Logo = target.icon;
+        return (
+          <g key={target.id}>
+            <path
+              d={line(y, layout.pillX)}
+              strokeWidth={layout.lineStrokeWidth}
+              strokeDasharray="3 4"
+              className="stroke-foreground-tertiary opacity-70"
+            />
+            <rect
+              x={layout.pillX}
+              y={y - pill.height / 2}
+              width={pill.width}
+              height={pill.height}
+              rx={pill.rx}
+              className={cn("fill-popover", styles.chip)}
+            />
+            <g className={target.iconClassName}>
+              <Logo
+                size={pill.iconSize}
+                x={layout.pillX + pill.paddingX}
+                y={y - pill.iconPx / 2}
+              />
+            </g>
+            <text
+              x={layout.pillX + pill.paddingX + pill.iconPx + pill.iconGap}
+              y={y}
+              dominantBaseline="central"
+              fontSize={pill.fontSize}
+              className="fill-foreground-secondary font-mono"
+            >
+              {target.label}
+            </text>
+          </g>
+        );
+      })}
+      <g className="text-foreground-secondary">
+        <path
+          d={line(footerY, layout.moreX)}
+          strokeWidth={layout.lineStrokeWidth}
+          strokeDasharray="3 4"
+          className="stroke-foreground-tertiary opacity-40"
+        />
+        <text
+          x={layout.pillX}
+          y={footerY}
+          dominantBaseline="central"
+          fontSize={layout.more.fontSize}
+          className="fill-foreground-secondary font-mono"
+        >
+          {targets.footerLabel}
+        </text>
+      </g>
+    </>
+  );
+}
+
+function GatewayFanOutDiagramRoot({
   sources,
   density = "default",
+  targets,
 }: GatewayFanOutDiagramProps) {
   const showSources = density === "default" && sources.length > 0;
   const layout = selectLayout(density, showSources);
@@ -407,11 +499,15 @@ export function GatewayFanOutDiagram({
       className="text-foreground block h-auto w-full overflow-visible"
     >
       {showSources ? (
-        <SourceChips sources={sources} fanInX={fanInX} />
+        <GatewayFanOutSourceChips sources={sources} fanInX={fanInX} />
       ) : (
         <IncomingFan fanInX={fanInX} layout={layout} />
       )}
-      <ProviderPills layout={layout} />
+      {targets ? (
+        <CustomTargetPills layout={layout} targets={targets} />
+      ) : (
+        <ProviderPills layout={layout} />
+      )}
       <image
         href={iconSrc}
         x={layout.hubX - layout.hubSize / 2}
@@ -422,3 +518,8 @@ export function GatewayFanOutDiagram({
     </svg>
   );
 }
+
+/** `SourceChips` draws just the left-hand client chips, for diagrams that put their own hub in the middle. */
+export const GatewayFanOutDiagram = Object.assign(GatewayFanOutDiagramRoot, {
+  SourceChips: GatewayFanOutSourceChips,
+});

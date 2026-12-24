@@ -2,6 +2,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { LangfuseSession } from "./halo/runHalo.ts";
 import { fetchWithRetry, sleep } from "./http.ts";
 import { paths, REPO_ROOT } from "./paths.ts";
 import { PublicApi } from "./seed/public-api.ts";
@@ -61,6 +62,57 @@ const DOCKER_CLI_ENV = [
   "DOCKER_TLS_VERIFY",
 ];
 
+/** Default model of Halo on the stack; matches the Claude Code job's model. */
+const HALO_MODEL = "claude-sonnet-5-5";
+
+const haloModel = () => process.env.MCP_BENCH_HALO_MODEL || HALO_MODEL;
+
+/**
+ * Halo's model credentials, read like Claude Code reads them:
+ * ANTHROPIC_AUTH_TOKEN (sent as a bearer token) or ANTHROPIC_API_KEY, and
+ * ANTHROPIC_BASE_URL for a custom endpoint.
+ */
+function haloModelEnv(): NodeJS.ProcessEnv {
+  const { ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL } =
+    process.env;
+  const key = ANTHROPIC_AUTH_TOKEN || ANTHROPIC_API_KEY;
+  if (!key) return {};
+  return {
+    LANGFUSE_AI_PROVIDER: "anthropic",
+    LANGFUSE_AI_MODEL: haloModel(),
+    LANGFUSE_AI_API_KEY: key,
+    ...(ANTHROPIC_AUTH_TOKEN
+      ? {
+          LANGFUSE_AI_EXTRA_HEADERS: JSON.stringify({
+            Authorization: `Bearer ${ANTHROPIC_AUTH_TOKEN}`,
+          }),
+        }
+      : {}),
+    ...(ANTHROPIC_BASE_URL ? { LANGFUSE_AI_BASE_URL: ANTHROPIC_BASE_URL } : {}),
+  };
+}
+
+/**
+ * Halo in the stack's web and worker. The worker calls the MCP endpoint by
+ * its internal host; LANGFUSE_MCP_ALLOWED_HOSTS already lets it in. Halo's
+ * code sandbox stays off, as no other agent has one.
+ */
+function haloEnv(): NodeJS.ProcessEnv {
+  return {
+    LANGFUSE_IN_APP_AGENT_ENABLED: "true",
+    LANGFUSE_MCP_BASE_URL: INTERNAL_HOST,
+    // Halo's own traces go to the telemetry project, never a seeded one.
+    MCP_BENCH_HALO_TRACES_PROJECT_ID: LOCAL.telemetry.id,
+    // Every trial runs Halo as the demo user; the defaults (5 per user, 20
+    // per org) would refuse runs above that many concurrent trials.
+    LANGFUSE_IN_APP_AGENT_MAX_ACTIVE_RUNS_PER_USER: "50",
+    LANGFUSE_IN_APP_AGENT_MAX_ACTIVE_RUNS_PER_ORG: "50",
+    // The worker runs 5 at once by default; queued runs time out after 5 minutes.
+    LANGFUSE_IN_APP_AGENT_RUN_QUEUE_PROCESSING_CONCURRENCY: "50",
+    ...haloModelEnv(),
+  };
+}
+
 function stackEnv(port: number, imageTag?: string): NodeJS.ProcessEnv {
   const cli = Object.fromEntries(
     DOCKER_CLI_ENV.flatMap((name) =>
@@ -69,6 +121,7 @@ function stackEnv(port: number, imageTag?: string): NodeJS.ProcessEnv {
   );
   return {
     ...cli,
+    ...haloEnv(),
     MCP_BENCH_REPO_ROOT: REPO_ROOT,
     MCP_BENCH_WEB_PORT: String(port),
     ...(imageTag ? { LANGFUSE_IMAGE_TAG: imageTag } : {}),
@@ -92,7 +145,11 @@ function stackEnv(port: number, imageTag?: string): NodeJS.ProcessEnv {
 
 function compose(
   args: string[],
-  opts: { build?: boolean; port?: number; imageTag?: string } = {},
+  opts: {
+    build?: boolean;
+    port?: number;
+    imageTag?: string;
+  } = {},
 ): Promise<void> {
   const files = [
     join(REPO_ROOT, "docker-compose.yml"),
@@ -165,6 +222,36 @@ async function createOrgKey(host: string): Promise<ProjectKeys> {
 }
 
 /**
+ * Halo needs AI features on for the organization. Headless init has no
+ * setting for it, so the demo user turns them on as in organization settings.
+ */
+async function enableAiFeatures(host: string): Promise<void> {
+  const session = new LangfuseSession(host);
+  await session.signIn(LOCAL.user.email, LOCAL.user.password);
+  await session.trpc(
+    "organizations.update",
+    { orgId: LOCAL.org.id, aiFeaturesEnabled: true },
+    "mutation",
+  );
+}
+
+/**
+ * What the halo job's agent needs to run Halo on a seeded project of the
+ * local stack: the stack as trial containers reach it, and the demo user.
+ */
+export function haloTrialEnv(projectId: string): Record<string, string> {
+  return {
+    HALO_HOST: INTERNAL_HOST,
+    HALO_EMAIL: LOCAL.user.email,
+    HALO_PASSWORD: LOCAL.user.password,
+    HALO_PROJECT_ID: projectId,
+    // Read access to Halo's traces, for each run's tokens and cost.
+    HALO_TRACES_PUBLIC_KEY: LOCAL.telemetry.keys.publicKey,
+    HALO_TRACES_SECRET_KEY: LOCAL.telemetry.keys.secretKey,
+  };
+}
+
+/**
  * Start the local stack and write `.mcp-bench/targets/local.env`. Web starts
  * once; headless init (LANGFUSE_INIT_*) creates the login, the org and the
  * telemetry project. The organization API key that creates every other
@@ -229,6 +316,15 @@ export async function up(opts: {
     target,
     "Written by `up`: local-only credentials of the mcp-bench stack.",
   );
+  await enableAiFeatures(host);
+  if (haloModelEnv().LANGFUSE_AI_MODEL) {
+    const baseUrl = process.env.ANTHROPIC_BASE_URL;
+    log(`Halo is on with ${haloModel()}${baseUrl ? ` at ${baseUrl}` : ""}.`);
+  } else {
+    log(
+      "Halo has no model: set ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY and run `up` again to use the halo job.",
+    );
+  }
   log(
     `Langfuse is up at ${host}: log in as ${LOCAL.user.email} / ${LOCAL.user.password}.`,
   );

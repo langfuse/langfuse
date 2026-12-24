@@ -1,10 +1,10 @@
 import { CODING_AGENTS } from "../constants/codingAgents";
 import type { TracingSetupState } from "../types";
 
-/** setupHeading is the page's headline and subline for where the setup stands. */
+/** setupHeading is the page's headline and optional subline for where the setup stands. */
 export function setupHeading(state: TracingSetupState): {
   title: string;
-  line: string;
+  line?: string;
 } {
   if (state.step === "choice") {
     return {
@@ -20,6 +20,5 @@ export function setupHeading(state: TracingSetupState): {
   }
   return {
     title: "Add tracing to your app",
-    line: "One prompt and your keys, then every LLM call shows up here.",
   };
 }

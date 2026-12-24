@@ -1,8 +1,4 @@
-import {
-  EvalTargetObject,
-  TopicsTargetObject,
-  type ToolCallForEval,
-} from "@langfuse/shared";
+import { EvalTargetObject, type ToolCallForEval } from "@langfuse/shared";
 
 // Compact contract metadata drives editor completions and type-checks hover-doc
 // coverage. Keep the executable declarations below readable for users.
@@ -135,7 +131,7 @@ export type PythonCodeEvalCompletionName =
 export const CODE_EVAL_TRACE_COMPLETION_PATHS = {
   TYPESCRIPT: {
     ctx: [{ label: "trace", detail: 'TraceEvaluationContext["trace"]' }],
-    "ctx.trace": [{ label: "threads", detail: "TraceThread[]" }],
+    "ctx.trace": [{ label: "threads", detail: "Thread[]" }],
   },
   PYTHON: {
     ctx: [{ label: "trace", detail: "TraceContext | None" }],
@@ -152,6 +148,18 @@ export type TypeScriptTraceCodeEvalCompletionName = Labels<
 export type PythonTraceCodeEvalCompletionName = Labels<
   TraceCompletionPaths["PYTHON"][keyof TraceCompletionPaths["PYTHON"]]
 >;
+
+// Merged on top of the trace paths only when session evals are available.
+export const CODE_EVAL_SESSION_COMPLETION_PATHS = {
+  TYPESCRIPT: {
+    ctx: [{ label: "session", detail: 'SessionEvaluationContext["session"]' }],
+    "ctx.session": [{ label: "threads", detail: "Thread[]" }],
+  },
+  PYTHON: {
+    ctx: [{ label: "session", detail: "SessionContext | None" }],
+    "ctx.session": [{ label: "threads", detail: "list[dict[str, Any]]" }],
+  },
+} as const;
 
 type MutuallyExtends<A, B> = [A] extends [B]
   ? [B] extends [A]
@@ -222,8 +230,459 @@ type EvaluationContext = {
 
 ${TYPESCRIPT_RESULT_CONTRACT}`;
 
+/**
+ * Transcript types shared by the trace and session contracts. `TraceThread`
+ * and `TraceMessage` stay aliases of `Thread` and `Message` so evaluators that
+ * annotate them keep validating; starters and completions only name `Thread`
+ * and `Message`.
+ */
+const TYPESCRIPT_THREAD_CONTRACT = `type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+type TextPart = { type: "text"; text: string; refusal?: true };
+
+type ReasoningPart = {
+  type: "reasoning";
+  content:
+    | { kind: "text"; text: string; signature?: string }
+    | { kind: "redacted"; data: string }
+    | { kind: "encrypted"; data: string }
+    | { kind: "data"; value: JsonValue };
+};
+
+type FilePart = {
+  type: "file";
+  mediaType?: string;
+  filename?: string;
+  reasoning?: true;
+  content:
+    | { kind: "url"; url: string }
+    | { kind: "base64"; data: string }
+    | { kind: "reference"; id: string };
+};
+
+type DataPart = { type: "data"; name?: string; value: JsonValue };
+
+type CustomPart = { type: "custom"; kind: string; value: JsonValue };
+
+type ToolCallPart = {
+  type: "tool-call";
+  toolCallId: string | null;
+  toolName: string;
+  input: JsonValue;
+  toolType?: string;
+  providerExecuted?: boolean;
+  invalid?: true;
+};
+
+type ToolResultPart = {
+  type: "tool-result";
+  toolCallId: string | null;
+  toolName?: string;
+  isError?: boolean;
+  output:
+    | { type: "text"; value: string }
+    | { type: "json"; value: JsonValue }
+    | {
+        type: "content";
+        value: (TextPart | ReasoningPart | FilePart | DataPart | CustomPart)[];
+      };
+};
+
+type MessagePart =
+  | TextPart
+  | ReasoningPart
+  | ToolCallPart
+  | ToolResultPart
+  | FilePart
+  | DataPart
+  | CustomPart;
+
+type Message = {
+  role: "system" | "user" | "assistant" | "tool";
+  parts: MessagePart[];
+};
+
+type Thread = { messages: Message[] };
+
+type TraceMessage = Message;
+
+type TraceThread = Thread;`;
+
 /** The contract when trace evals are available: EvaluationContext also covers trace targets. */
 export const TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT = `${TYPESCRIPT_TOOL_CALL_CONTRACT}
+
+${TYPESCRIPT_THREAD_CONTRACT}
+
+type ObservationEvaluationContext = {
+  targetType: "observation";
+  observation: {
+    input: any;
+    output: any;
+    metadata: any;
+    toolCalls: ToolCall[];
+  };
+  experiment:
+    | {
+        itemExpectedOutput: any;
+        itemMetadata: any;
+      }
+    | undefined;
+};
+
+type TraceEvaluationContext = {
+  targetType: "trace";
+  trace: {
+    threads: Thread[];
+  };
+};
+
+type EvaluationContext<T extends "observation" | "trace" = "observation"> =
+  Extract<
+    ObservationEvaluationContext | TraceEvaluationContext,
+    { targetType: T }
+  >;
+
+${TYPESCRIPT_RESULT_CONTRACT}`;
+
+/** The contract when session evals are available: EvaluationContext also covers session targets. */
+export const SESSION_TYPESCRIPT_CODE_EVAL_CONTRACT = `${TYPESCRIPT_TOOL_CALL_CONTRACT}
+
+${TYPESCRIPT_THREAD_CONTRACT}
+
+type ObservationEvaluationContext = {
+  targetType: "observation";
+  observation: {
+    input: any;
+    output: any;
+    metadata: any;
+    toolCalls: ToolCall[];
+  };
+  experiment:
+    | {
+        itemExpectedOutput: any;
+        itemMetadata: any;
+      }
+    | undefined;
+};
+
+type TraceEvaluationContext = {
+  targetType: "trace";
+  trace: {
+    threads: Thread[];
+  };
+};
+
+type SessionEvaluationContext = {
+  targetType: "session";
+  session: {
+    threads: Thread[];
+  };
+};
+
+type EvaluationContext<
+  T extends "observation" | "trace" | "session" = "observation",
+> = Extract<
+  | ObservationEvaluationContext
+  | TraceEvaluationContext
+  | SessionEvaluationContext,
+  { targetType: T }
+>;
+
+${TYPESCRIPT_RESULT_CONTRACT}`;
+
+// Keep in sync with the Prettier output so the Format button is a no-op on
+// the untouched starter code.
+/** @internal */
+export const DEFAULT_TYPESCRIPT_CODE_EVAL_SOURCE = `function evaluate(ctx: EvaluationContext): EvaluationResult {
+  const input = ctx.observation.input;
+  const matchesOutput = input !== undefined && ctx.observation.output === input;
+
+  return {
+    scores: [
+      {
+        name: "Exact match",
+        value: matchesOutput,
+        dataType: "BOOLEAN",
+        comment: matchesOutput
+          ? "Output exactly matches the input."
+          : "Output does not match the input.",
+      },
+    ],
+  };
+}`;
+
+export const PYTHON_CODE_EVAL_CONTRACT = `from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class ToolCall:
+    id: str = ""
+    name: str = ""
+    arguments: Any = None
+    type: str = ""
+    index: int = 0
+
+
+@dataclass
+class ObservationContext:
+    input: Any = None
+    output: Any = None
+    metadata: Any = None
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+
+@dataclass
+class ExperimentContext:
+    item_expected_output: Any = None
+    item_metadata: Any = None
+
+
+@dataclass
+class EvaluationContext:
+    observation: ObservationContext
+    experiment: ExperimentContext | None = None
+
+
+@dataclass
+class Score:
+    value: int | float | str | bool
+    name: str
+    data_type: str | None = None
+    comment: str | None = None
+    config_id: str | None = None
+    metadata: dict[str, Any] | None = None
+
+
+@dataclass
+class EvaluationResult:
+    scores: list[Score]
+`;
+
+/** @internal */
+export const DEFAULT_PYTHON_CODE_EVAL_SOURCE = `def evaluate(ctx: EvaluationContext) -> EvaluationResult:
+  """Evaluates one observation and returns one or more Langfuse scores."""
+  input = ctx.observation.input
+  matches_output = input is not None and ctx.observation.output == input
+
+  return EvaluationResult(
+    scores=[
+      Score(
+        name="Exact match",
+        value=matches_output,
+        data_type="BOOLEAN",
+        comment=(
+          "Output exactly matches the input."
+          if matches_output
+          else "Output does not match the input."
+        ),
+      )
+    ]
+  )`;
+
+export const TRACE_PYTHON_CODE_EVAL_CONTRACT = `from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class ToolCall:
+    id: str = ""
+    name: str = ""
+    arguments: Any = None
+    type: str = ""
+    index: int = 0
+
+
+@dataclass
+class ObservationContext:
+    input: Any = None
+    output: Any = None
+    metadata: Any = None
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+
+@dataclass
+class ExperimentContext:
+    item_expected_output: Any = None
+    item_metadata: Any = None
+
+
+@dataclass
+class TraceContext:
+    threads: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class EvaluationContext:
+    observation: ObservationContext | None = None
+    experiment: ExperimentContext | None = None
+    trace: TraceContext | None = None
+    target_type: str = "observation"
+
+
+@dataclass
+class Score:
+    value: int | float | str | bool
+    name: str
+    data_type: str | None = None
+    comment: str | None = None
+    config_id: str | None = None
+    metadata: dict[str, Any] | None = None
+
+
+@dataclass
+class EvaluationResult:
+    scores: list[Score]
+`;
+
+export const SESSION_PYTHON_CODE_EVAL_CONTRACT = `from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class ToolCall:
+    id: str = ""
+    name: str = ""
+    arguments: Any = None
+    type: str = ""
+    index: int = 0
+
+
+@dataclass
+class ObservationContext:
+    input: Any = None
+    output: Any = None
+    metadata: Any = None
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+
+@dataclass
+class ExperimentContext:
+    item_expected_output: Any = None
+    item_metadata: Any = None
+
+
+@dataclass
+class TraceContext:
+    threads: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class SessionContext:
+    threads: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class EvaluationContext:
+    observation: ObservationContext | None = None
+    experiment: ExperimentContext | None = None
+    trace: TraceContext | None = None
+    target_type: str = "observation"
+    session: SessionContext | None = None
+
+
+@dataclass
+class Score:
+    value: int | float | str | bool
+    name: str
+    data_type: str | None = None
+    comment: str | None = None
+    config_id: str | None = None
+    metadata: dict[str, Any] | None = None
+
+
+@dataclass
+class EvaluationResult:
+    scores: list[Score]
+`;
+
+const TRACE_TYPESCRIPT_CODE_EVAL_SOURCE = `function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
+  const messageCount = ctx.trace.threads.reduce(
+    (count, thread) => count + thread.messages.length,
+    0,
+  );
+
+  return {
+    scores: [
+      {
+        name: "Message count",
+        value: messageCount,
+        dataType: "NUMERIC",
+        comment: "Messages across all threads of the trace transcript.",
+      },
+    ],
+  };
+}`;
+
+const TRACE_PYTHON_CODE_EVAL_SOURCE = `def evaluate(ctx: EvaluationContext) -> EvaluationResult:
+  """Evaluates one trace transcript and returns one or more Langfuse scores."""
+  message_count = sum(len(thread["messages"]) for thread in ctx.trace.threads)
+
+  return EvaluationResult(
+    scores=[
+      Score(
+        name="Message count",
+        value=message_count,
+        data_type="NUMERIC",
+        comment="Messages across all threads of the trace transcript.",
+      )
+    ]
+  )`;
+
+const SESSION_TYPESCRIPT_CODE_EVAL_SOURCE = `function evaluate(ctx: EvaluationContext<"session">): EvaluationResult {
+  const messageCount = ctx.session.threads.reduce(
+    (count, thread) => count + thread.messages.length,
+    0,
+  );
+
+  return {
+    scores: [
+      {
+        name: "Message count",
+        value: messageCount,
+        dataType: "NUMERIC",
+        comment: "Messages across all threads of the session transcript.",
+      },
+    ],
+  };
+}`;
+
+const SESSION_PYTHON_CODE_EVAL_SOURCE = `def evaluate(ctx: EvaluationContext) -> EvaluationResult:
+  """Evaluates one session transcript and returns one or more Langfuse scores."""
+  message_count = sum(len(thread["messages"]) for thread in ctx.session.threads)
+
+  return EvaluationResult(
+    scores=[
+      Score(
+        name="Message count",
+        value=message_count,
+        data_type="NUMERIC",
+        comment="Messages across all threads of the session transcript.",
+      )
+    ]
+  )`;
+
+// Contract versions previously shipped and possibly embedded verbatim in
+// stored template sources (the public API stores sourceCode as-is, and full
+// docs examples get pasted into the editor). When changing a contract above,
+// append the outgoing text here so sources saved under it keep stripping
+// cleanly in the editor.
+/** @internal */
+export const PREVIOUS_TYPESCRIPT_CODE_EVAL_CONTRACTS: string[] = [
+  // trace contract that named the thread types TraceThread and TraceMessage
+  `type ToolCall = {
+  id: string;
+  name: string;
+  arguments: unknown;
+  type: string;
+  index: number;
+};
 
 type JsonValue =
   | string
@@ -328,159 +787,24 @@ type EvaluationContext<T extends "observation" | "trace" = "observation"> =
     { targetType: T }
   >;
 
-${TYPESCRIPT_RESULT_CONTRACT}`;
+type ScoreBase = {
+  name: string;
+  comment?: string;
+  configId?: string | null;
+  metadata?: Record<string, unknown>;
+};
 
-// Keep in sync with the Prettier output so the Format button is a no-op on
-// the untouched starter code.
-/** @internal */
-export const DEFAULT_TYPESCRIPT_CODE_EVAL_SOURCE = `function evaluate(ctx: EvaluationContext): EvaluationResult {
-  const input = ctx.observation.input;
-  const matchesOutput = input !== undefined && ctx.observation.output === input;
+type NumericScore = ScoreBase & { dataType: "NUMERIC"; value: number };
+type BooleanScore = ScoreBase & { dataType: "BOOLEAN"; value: boolean };
+type CategoricalScore = ScoreBase & { dataType: "CATEGORICAL"; value: string };
+type TextScore = ScoreBase & { dataType: "TEXT"; value: string };
 
-  return {
-    scores: [
-      {
-        name: "Exact match",
-        value: matchesOutput,
-        dataType: "BOOLEAN",
-        comment: matchesOutput
-          ? "Output exactly matches the input."
-          : "Output does not match the input.",
-      },
-    ],
-  };
-}`;
+type Score = NumericScore | BooleanScore | CategoricalScore | TextScore;
 
-export const PYTHON_CODE_EVAL_CONTRACT = `from dataclasses import dataclass, field
-from typing import Any
-
-
-@dataclass
-class ToolCall:
-    id: str = ""
-    name: str = ""
-    arguments: Any = None
-    type: str = ""
-    index: int = 0
-
-
-@dataclass
-class ObservationContext:
-    input: Any = None
-    output: Any = None
-    metadata: Any = None
-    tool_calls: list[ToolCall] = field(default_factory=list)
-
-
-@dataclass
-class ExperimentContext:
-    item_expected_output: Any = None
-    item_metadata: Any = None
-
-
-@dataclass
-class EvaluationContext:
-    observation: ObservationContext
-    experiment: ExperimentContext | None = None
-
-
-@dataclass
-class Score:
-    value: int | float | str | bool
-    name: str
-    data_type: str | None = None
-    comment: str | None = None
-    config_id: str | None = None
-    metadata: dict[str, Any] | None = None
-
-
-@dataclass
-class EvaluationResult:
-    scores: list[Score]
-`;
-
-/** @internal */
-export const DEFAULT_PYTHON_CODE_EVAL_SOURCE = `def evaluate(ctx: EvaluationContext) -> EvaluationResult:
-  """Evaluates one observation and returns one or more Langfuse scores."""
-  input = ctx.observation.input
-  matches_output = input is not None and ctx.observation.output == input
-
-  return EvaluationResult(
-    scores=[
-      Score(
-        name="Exact match",
-        value=matches_output,
-        data_type="BOOLEAN",
-        comment=(
-          "Output exactly matches the input."
-          if matches_output
-          else "Output does not match the input."
-        ),
-      )
-    ]
-  )`;
-
-export const TRACE_PYTHON_CODE_EVAL_CONTRACT =
-  PYTHON_CODE_EVAL_CONTRACT.replace(
-    `@dataclass
-class EvaluationContext:
-    observation: ObservationContext
-    experiment: ExperimentContext | None = None
+type EvaluationResult = {
+  scores: Score[];
+};
 `,
-    `@dataclass
-class TraceContext:
-    threads: list[dict[str, Any]] = field(default_factory=list)
-
-
-@dataclass
-class EvaluationContext:
-    observation: ObservationContext | None = None
-    experiment: ExperimentContext | None = None
-    trace: TraceContext | None = None
-    target_type: str = "observation"
-`,
-  );
-
-const TRACE_TYPESCRIPT_CODE_EVAL_SOURCE = `function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
-  const messageCount = ctx.trace.threads.reduce(
-    (count, thread) => count + thread.messages.length,
-    0,
-  );
-
-  return {
-    scores: [
-      {
-        name: "Message count",
-        value: messageCount,
-        dataType: "NUMERIC",
-        comment: "Messages across all threads of the trace transcript.",
-      },
-    ],
-  };
-}`;
-
-const TRACE_PYTHON_CODE_EVAL_SOURCE = `def evaluate(ctx: EvaluationContext) -> EvaluationResult:
-  """Evaluates one trace transcript and returns one or more Langfuse scores."""
-  message_count = sum(len(thread["messages"]) for thread in ctx.trace.threads)
-
-  return EvaluationResult(
-    scores=[
-      Score(
-        name="Message count",
-        value=message_count,
-        data_type="NUMERIC",
-        comment="Messages across all threads of the trace transcript.",
-      )
-    ]
-  )`;
-
-// Contract versions previously shipped and possibly embedded verbatim in
-// stored template sources (the public API stores sourceCode as-is, and full
-// docs examples get pasted into the editor). When changing a contract above,
-// append the outgoing text here so sources saved under it keep stripping
-// cleanly in the editor.
-/** @internal */
-export const PREVIOUS_TYPESCRIPT_CODE_EVAL_CONTRACTS: string[] = [
   // pre-ToolCall (before tool calls were passed to code evaluators)
   `type EvaluationContext = {
   observation: {
@@ -679,14 +1003,17 @@ export type CodeEvalSourceCodeLanguage = "PYTHON" | "TYPESCRIPT";
 
 export function getDefaultCodeEvalSource(
   sourceCodeLanguage: CodeEvalSourceCodeLanguage,
-  targetObject:
-    | EvalTargetObject
-    | typeof TopicsTargetObject = EvalTargetObject.EVENT,
+  targetObject: EvalTargetObject = EvalTargetObject.EVENT,
 ) {
-  if (targetObject === TopicsTargetObject) {
+  if (targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
     return sourceCodeLanguage === "PYTHON"
       ? TRACE_PYTHON_CODE_EVAL_SOURCE
       : TRACE_TYPESCRIPT_CODE_EVAL_SOURCE;
+  }
+  if (targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+    return sourceCodeLanguage === "PYTHON"
+      ? SESSION_PYTHON_CODE_EVAL_SOURCE
+      : SESSION_TYPESCRIPT_CODE_EVAL_SOURCE;
   }
   return sourceCodeLanguage === "PYTHON"
     ? DEFAULT_PYTHON_CODE_EVAL_SOURCE

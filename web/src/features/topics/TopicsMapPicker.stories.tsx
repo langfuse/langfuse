@@ -277,18 +277,16 @@ export const TestExplainsNewEntries = meta.story({
   play: async ({ canvasElement }) => {
     const picker = await openPicker(canvasElement);
     await userEvent.hover(picker.getByRole("button", { name: "New live map" }));
-    await expect(
-      picker.getByText(/keeps sorting new traces into them/),
-    ).toBeVisible();
+    await expect(picker.getByText(/keeps sorting new ones in/)).toBeVisible();
     await userEvent.hover(picker.getByRole("button", { name: "New snapshot" }));
     await expect(
-      picker.getByText(/A snapshot doesn’t change afterwards/),
+      picker.getByText(/Runs once, then never changes/),
     ).toBeVisible();
     await userEvent.hover(
       picker.getByRole("button", { name: /Support agent/ }),
     );
     await expect(
-      picker.queryByText(/A snapshot doesn’t change afterwards/),
+      picker.queryByText(/Runs once, then never changes/),
     ).not.toBeInTheDocument();
   },
 });
@@ -325,7 +323,7 @@ export const TestKeepsHeightWhilePreviewing = meta.story({
         picker.getByRole("button", { name: "New snapshot" }),
       );
       await expect(
-        picker.getByText(/A snapshot doesn’t change afterwards/),
+        picker.getByText(/Runs once, then never changes/),
       ).toBeVisible();
       await expect(dialog.getBoundingClientRect().height).toBe(height);
     } finally {
@@ -391,8 +389,7 @@ export const TestRefreshPreviewedMap = meta.story({
   },
 });
 
-export const TestPhoneShowsSelectedMapCost = meta.story({
-  name: "(Test) Phone footer keeps the selected map’s cost while browsing",
+const phoneViewport = {
   globals: { viewport: { value: "phone", isRotated: false } },
   parameters: {
     viewport: {
@@ -401,6 +398,11 @@ export const TestPhoneShowsSelectedMapCost = meta.story({
       },
     },
   },
+};
+
+export const TestPhoneShowsSelectedMapCost = meta.story({
+  name: "(Test) Phone footer keeps the selected map’s cost while browsing",
+  ...phoneViewport,
   play: async ({ canvasElement }) => {
     const picker = await openPicker(canvasElement);
     await userEvent.hover(
@@ -408,6 +410,33 @@ export const TestPhoneShowsSelectedMapCost = meta.story({
     );
     await expect(picker.getByText("~$0.32")).toBeVisible();
     await expect(picker.queryByText("~$0.14")).not.toBeInTheDocument();
+  },
+});
+
+export const TestPhoneRowActions = meta.story({
+  name: "(Test) Phone rows carry each map’s actions",
+  ...phoneViewport,
+  args: { onRefresh: fn() },
+  play: async ({ args, canvasElement }) => {
+    const picker = await openPicker(canvasElement);
+    await userEvent.click(
+      picker.getByRole("button", { name: "Actions for Support agent" }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    const refreshItem = await body.findByRole("menuitem", {
+      name: /^Refresh/,
+    });
+    await waitFor(() => expect(refreshItem).toBeVisible());
+    await expect(
+      body.getByRole("menuitem", { name: /^Delete live map/ }),
+    ).toBeVisible();
+    await userEvent.click(refreshItem);
+    await expect(args.onRefresh).toHaveBeenCalledWith("rule-support");
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: "Topic map: All traces",
+      }),
+    ).toBeVisible();
   },
 });
 

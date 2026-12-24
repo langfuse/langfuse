@@ -1,43 +1,39 @@
 import { useId, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
-import { z } from "zod";
+import { z } from "zod/v4";
 
-import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/ExpandToggle";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
+import { GatewayAppliesToField } from "@/src/features/ai-gateway/components/GatewayAppliesToField/GatewayAppliesToField";
 import { PolicyToggleRow } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/components/GatewayModelAccessPolicyFormDialog/components/PolicyToggleRow/PolicyToggleRow";
-import {
-  GatewayTargetsInput,
-  type GatewayEveryoneOptionOverride,
-  type GatewayTargetPicker,
+import type {
+  GatewayEveryoneOptionOverride,
+  GatewayTargetPicker,
 } from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
 import { ModelPatternsInput } from "@/src/features/ai-gateway/components/ModelPatternsInput/ModelPatternsInput";
 import {
-  GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_NAME_LENGTH,
-  GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS,
-  GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
-  GATEWAY_MODEL_ACCESS_POLICY_PATTERN_MAX_LENGTH,
   GATEWAY_REASONING_LEVEL_DEFAULT_CAP,
   GATEWAY_REASONING_LEVEL_LABELS,
   GATEWAY_REASONING_LEVELS,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
+import {
+  GATEWAY_DEFAULT_EVERYONE_LABEL,
+  GATEWAY_TARGET_MAX_ASSIGNMENTS,
+} from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { GATEWAY_MODEL_PATTERN_HELP } from "@/src/features/ai-gateway/constants/gatewayModelPatternHelp";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
-import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
-import {
-  GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE,
-  type GatewayReasoningLevel,
-} from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+import type { GatewayReasoningLevel } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
+import { GatewayModelPatternsRequiredIncludeFormSchema } from "@/src/features/ai-gateway/types/gatewayModelPatternsSchema";
+import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 
 const formSchema = z.object({
   name: z
@@ -45,34 +41,14 @@ const formSchema = z.object({
     .trim()
     .min(1, "Policies need a name")
     .max(GATEWAY_MODEL_ACCESS_POLICY_MAX_NAME_LENGTH),
-  allowedModels: z
-    .array(
-      z
-        .string()
-        .trim()
-        .min(1)
-        .max(GATEWAY_MODEL_ACCESS_POLICY_PATTERN_MAX_LENGTH),
-    )
-    .min(1, "Add at least one model pattern")
-    .max(
-      GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS,
-      `Add at most ${GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS} model patterns`,
-    )
-    .refine(
-      (patterns) =>
-        patterns.some((pattern) => !isGatewayModelExcludePattern(pattern)),
-      GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE,
-    ),
+  allowedModels: GatewayModelPatternsRequiredIncludeFormSchema,
   onlyPricedModels: z.boolean(),
   allowFastMode: z.boolean(),
   maxReasoningLevel: z.enum(GATEWAY_REASONING_LEVELS).nullable(),
-  targets: z
-    .array(z.custom<AsyncAutocompleteOption>())
-    .min(1, "Select who this policy applies to")
-    .max(
-      GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
-      `Select at most ${GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS} targets`,
-    ),
+  targets: createGatewayTargetsFormSchema({
+    emptyMessage: "Select who this policy applies to",
+    maxTargets: GATEWAY_TARGET_MAX_ASSIGNMENTS,
+  }),
 });
 
 export type GatewayModelAccessPolicyFormValues = z.infer<typeof formSchema>;
@@ -96,7 +72,7 @@ export function GatewayModelAccessPolicyFormDialog({
   enabledModels,
   pricedModels,
   targetPicker,
-  everyoneOption = { label: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL },
+  everyoneOption = { label: GATEWAY_DEFAULT_EVERYONE_LABEL },
   isSubmitting,
   errorMessage,
   onSubmit,
@@ -212,23 +188,16 @@ export function GatewayModelAccessPolicyFormDialog({
         >
           <p className="text-muted-foreground text-sm">
             Policies targeting a group, user, or API key replace the{" "}
-            {GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL} policy. If a caller
-            matches multiple policies, their allowed models are combined.
+            {GATEWAY_DEFAULT_EVERYONE_LABEL} policy. If a caller matches
+            multiple policies, their allowed models are combined.
           </p>
 
-          <FormField control={form.control} name="name" label="Name">
-            {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
-              <Input
-                id={id}
-                aria-describedby={inputDescribedById}
-                placeholder="e.g. Frontier models"
-                value={value}
-                onChange={onChange}
-                onBlur={onBlur}
-                error={Boolean(error)}
-              />
-            )}
-          </FormField>
+          <Form.InputField
+            control={form.control}
+            name="name"
+            label="Name"
+            placeholder="e.g. Frontier models"
+          />
 
           <div className="flex flex-col gap-2">
             <FormField
@@ -290,19 +259,12 @@ export function GatewayModelAccessPolicyFormDialog({
             onMaxReasoningLevelChange={handleMaxReasoningLevelChange}
           />
 
-          <FormField control={form.control} name="targets" label="Applies to">
-            {({ id, inputDescribedById, error, value, onChange }) => (
-              <GatewayTargetsInput
-                id={id}
-                describedById={inputDescribedById}
-                value={value}
-                onChange={onChange}
-                picker={targetPicker}
-                everyoneOption={everyoneOption}
-                error={Boolean(error)}
-              />
-            )}
-          </FormField>
+          <GatewayAppliesToField
+            control={form.control}
+            name="targets"
+            picker={targetPicker}
+            everyoneOption={everyoneOption}
+          />
 
           {errorMessage !== null ? (
             <Banner variant="error" title="Policy could not be saved">

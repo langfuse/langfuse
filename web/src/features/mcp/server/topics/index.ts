@@ -1,5 +1,7 @@
 import type { McpFeatureModule } from "@/src/features/mcp/server/tools";
+import { topicSnapshotTaskKind } from "./snapshotTasks";
 
+import { topicManagementTools } from "./management";
 import {
   handleListTopicAssignments,
   handleListTopicFacets,
@@ -15,9 +17,11 @@ import {
 
 export const topicsFeature = {
   name: "topics",
+  toolset: "topics",
   description:
-    "Read topic maps (live maps and snapshots), facets, topics, and per-trace summaries and assignments in the current Langfuse project",
+    "Manage topic facets, live maps and snapshots, preview traces, test facets and read Topics results in the current Langfuse project",
   tools: [
+    ...topicManagementTools,
     { definition: listTopicMapsTool, handler: handleListTopicMaps },
     { definition: listTopicFacetsTool, handler: handleListTopicFacets },
     { definition: listTopicsTool, handler: handleListTopics },
@@ -27,4 +31,5 @@ export const topicsFeature = {
       handler: handleListTopicAssignments,
     },
   ],
+  taskKinds: [topicSnapshotTaskKind],
 } as const satisfies McpFeatureModule;

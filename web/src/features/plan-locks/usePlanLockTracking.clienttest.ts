@@ -55,16 +55,49 @@ describe("usePlanLockTracking", () => {
 
   it("sends nothing for a role lock", () => {
     const { result } = render({ kind: "role" });
-    result.current("upgrade");
+    result.current.onActionClick("upgrade");
+    result.current.onAfterRead();
     expect(capture).not.toHaveBeenCalled();
   });
 
   it("reports a click with the lock it was on", () => {
     const { result } = render(locked);
-    result.current("docs");
+    result.current.onActionClick("docs");
     expect(capture).toHaveBeenLastCalledWith("plan_lock:action_clicked", {
       ...shown,
       action: "docs",
     });
+  });
+
+  it("reports the message being read with the lock it was on", () => {
+    const { result } = render(locked);
+    result.current.onAfterRead();
+    expect(capture).toHaveBeenLastCalledWith("plan_lock:opened", shown);
+  });
+
+  it("says whether a measured lock was on screen when it was counted", () => {
+    const onScreen = document.createElement("span");
+    onScreen.getBoundingClientRect = () => new DOMRect(10, 10, 80, 20);
+    const below = document.createElement("span");
+    below.getBoundingClientRect = () =>
+      new DOMRect(10, window.innerHeight + 400, 80, 20);
+    for (const [node, isVisible] of [
+      [onScreen, true],
+      [below, false],
+    ] as const) {
+      capture.mockClear();
+      renderHook(() =>
+        usePlanLockTracking({
+          lockId: "sso",
+          surface: "banner",
+          state: locked,
+          plan: "cloud:hobby",
+          element: { current: node },
+        }),
+      );
+      expect(capture.mock.calls).toEqual([
+        ["plan_lock:shown", { ...shown, isVisible }],
+      ]);
+    }
   });
 });

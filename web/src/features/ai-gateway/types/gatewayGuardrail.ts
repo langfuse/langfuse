@@ -21,13 +21,13 @@ import {
   GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH,
   GATEWAY_GUARDRAIL_MAX_REDACTION_LABEL_LENGTH,
   GATEWAY_GUARDRAIL_MAX_SECRET_PREFIXES,
-  GATEWAY_GUARDRAIL_SCOPES,
   GATEWAY_GUARDRAIL_SECRET_BODY_MIN_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MAX_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
+  GATEWAY_GUARDRAIL_TARGETS,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
-import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatting/formatDecisionModelPredicateInstructions";
 
 export type GatewayGuardrailPresetGroup =
   | "pii"
@@ -171,6 +171,34 @@ export const GATEWAY_GUARDRAIL_PRESETS = {
       // Anchored to a German tax-ID keyword so bare 11-digit numbers never match;
       // named capture group `__lf_match` isolates the 11-digit ID for redaction.
       String.raw`\b(?:${escapeAsciiCaseInsensitive("steuer")}(?:[ -]?${escapeAsciiCaseInsensitive("id")}(?:${escapeAsciiCaseInsensitive("nr")}\.?)?|[ -]?${escapeAsciiCaseInsensitive("identifikationsnummer")})|${escapeAsciiCaseInsensitive("id")}[ ._-]?${escapeAsciiCaseInsensitive("nr")}\.?)(?:[ \t]*[:=#-][ \t]*|[ \t]+(?:${escapeAsciiCaseInsensitive("is")}[Tt]?[ \t]+)?)(?<__lf_match>[1-9]\d{10}|[1-9]\d \d{3} \d{3} \d{3}|[1-9]\d-\d{3}-\d{3}-\d{3})\b`,
+    ],
+  },
+  india_pan: {
+    group: "pii",
+    patterns: [
+      // Income Tax PAN: 5 letters, 4 digits, 1 letter; the 4th letter is the
+      // holder status (A AOP, B BOI, C company, F firm/LLP, G Government,
+      // H HUF, J artificial juridical person, L local authority,
+      // P individual, T trust).
+      String.raw`\b[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]\b`,
+    ],
+  },
+  india_aadhaar: {
+    group: "pii",
+    patterns: [
+      // UIDAI Aadhaar number (12 digits) in the printed 4-4-4 form. The 2-9
+      // leading digit is a false-positive filter, not a validated rule; use
+      // [0-9] instead to match any leading digit. Neighbouring digit groups are
+      // rejected so 16-digit card numbers and longer digit runs do not match.
+      // The check digit is not validated: the engine has no lookaround or
+      // arithmetic. ASCII digits only, so non-ASCII (e.g. Devanagari) digits
+      // are not detected.
+      String.raw`(?:^|[^0-9A-Za-z_ .+-]|(?:^|[^0-9.+-]) )(?<__lf_match>[2-9]\d{3} \d{4} \d{4}|[2-9]\d{3}-\d{4}-\d{4})(?:$|\.(?:$|[^0-9A-Za-z_])|[^0-9A-Za-z_ .-]|[ -](?:$|[^0-9]))`,
+      // After an Aadhaar keyword (also as a quoted JSON key or value): bare
+      // 12 digits, so order IDs and timestamps never match unanchored, and the
+      // 4-4-4 forms after prefixes the first pattern rejects ("No. ", "- ").
+      // `__lf_match` isolates the number for redaction.
+      String.raw`\b(?:${escapeAsciiCaseInsensitive("aadhaar")}|${escapeAsciiCaseInsensitive("aadhar")})(?:[ _-]?(?:${escapeAsciiCaseInsensitive("number")}|${escapeAsciiCaseInsensitive("no")}\.?))?(?:["']?[ \t]*[:=#-][ \t]*["']?|[ \t]+(?:${escapeAsciiCaseInsensitive("is")}[ \t]+)?)(?<__lf_match>[2-9]\d{11}|[2-9]\d{3} \d{4} \d{4}|[2-9]\d{3}-\d{4}-\d{4})(?:$|\.(?:$|[^0-9A-Za-z_])|[^0-9A-Za-z_ .-]|[ -](?:$|[^0-9]))`,
     ],
   },
   phone_number: {
@@ -787,45 +815,86 @@ export function resolveSupportedGuardrailAction<T extends GatewayGuardrailType>(
     : capability.defaultAction;
 }
 
-export const GatewayGuardrailScopeSchema = z.enum(GATEWAY_GUARDRAIL_SCOPES);
+const GatewayGuardrailTargetSchema = z.enum(GATEWAY_GUARDRAIL_TARGETS);
 
-/** Evaluation scopes permitted per guardrail action. Blocking only evaluates the last turn on input. */
-export const GATEWAY_GUARDRAIL_ACTION_SCOPES = {
-  BLOCK: ["LAST_TURN", "OUTPUT", "LAST_TURN_AND_OUTPUT"],
-  LOG: GATEWAY_GUARDRAIL_SCOPES,
-  REDACT: GATEWAY_GUARDRAIL_SCOPES,
-  ENFORCE: GATEWAY_GUARDRAIL_SCOPES,
-} as const satisfies Record<
-  GatewayGuardrailAction,
-  readonly [GatewayGuardrailScope, ...GatewayGuardrailScope[]]
+export type GatewayGuardrailTarget = z.infer<
+  typeof GatewayGuardrailTargetSchema
 >;
+
+export function normalizeGuardrailTargets(
+  targets: readonly GatewayGuardrailTarget[],
+): GatewayGuardrailTarget[] {
+  const present = new Set(targets);
+  return GATEWAY_GUARDRAIL_TARGETS.filter((target) => present.has(target));
+}
+
+export const GatewayGuardrailTargetsSchema = z
+  .array(GatewayGuardrailTargetSchema)
+  .min(1, "Select at least one target")
+  .refine(
+    (targets) =>
+      !(targets.includes("LAST_TURN") && targets.includes("ENTIRE_INPUT")),
+    "Select either Last turn or Entire input, not both",
+  )
+  .transform(normalizeGuardrailTargets);
 
 export function supportsEntireInputScope(
   action: GatewayGuardrailAction,
 ): boolean {
-  return (
-    GATEWAY_GUARDRAIL_ACTION_SCOPES[action] as readonly GatewayGuardrailScope[]
-  ).includes("ENTIRE_INPUT");
+  return action !== "BLOCK";
 }
 
-export function guardrailScopeChecksOutput(
-  scope: GatewayGuardrailScope,
-): boolean {
-  return (
-    scope === "OUTPUT" ||
-    scope === "LAST_TURN_AND_OUTPUT" ||
-    scope === "ENTIRE_INPUT_AND_OUTPUT"
-  );
-}
+const GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS = {
+  LAST_TURN: ["LAST_TURN"],
+  ENTIRE_INPUT: ["ENTIRE_INPUT"],
+  OUTPUT: ["OUTPUT"],
+  LAST_TURN_AND_OUTPUT: ["LAST_TURN", "OUTPUT"],
+  ENTIRE_INPUT_AND_OUTPUT: ["ENTIRE_INPUT", "OUTPUT"],
+} as const satisfies Record<
+  GatewayGuardrailScope,
+  readonly GatewayGuardrailTarget[]
+>;
 
-export function resolveSupportedGuardrailScope(
-  action: GatewayGuardrailAction,
-  scope: GatewayGuardrailScope,
+/** `LAST_TURN` when no target has a legacy equivalent, since the column is required. */
+export function guardrailTargetsToLegacyScope(
+  targets: readonly GatewayGuardrailTarget[],
 ): GatewayGuardrailScope {
-  if (supportsEntireInputScope(action)) return scope;
-  if (scope === "ENTIRE_INPUT") return "LAST_TURN";
-  if (scope === "ENTIRE_INPUT_AND_OUTPUT") return "LAST_TURN_AND_OUTPUT";
-  return scope;
+  const hasOutput = targets.includes("OUTPUT");
+  if (targets.includes("ENTIRE_INPUT")) {
+    return hasOutput ? "ENTIRE_INPUT_AND_OUTPUT" : "ENTIRE_INPUT";
+  }
+  if (targets.includes("LAST_TURN")) {
+    return hasOutput ? "LAST_TURN_AND_OUTPUT" : "LAST_TURN";
+  }
+  return hasOutput ? "OUTPUT" : "LAST_TURN";
+}
+
+export function resolveGuardrailTargets(record: {
+  targets: readonly GatewayGuardrailTarget[];
+  scope: GatewayGuardrailScope;
+}): GatewayGuardrailTarget[] {
+  return record.targets.length > 0
+    ? normalizeGuardrailTargets(record.targets)
+    : [...GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS[record.scope]];
+}
+
+export function areGuardrailTargetsSupportedByAction(
+  action: GatewayGuardrailAction,
+  targets: readonly GatewayGuardrailTarget[],
+): boolean {
+  return supportsEntireInputScope(action) || !targets.includes("ENTIRE_INPUT");
+}
+
+export function resolveSupportedGuardrailTargets(
+  action: GatewayGuardrailAction,
+  targets: readonly GatewayGuardrailTarget[],
+): GatewayGuardrailTarget[] {
+  if (supportsEntireInputScope(action)) {
+    return normalizeGuardrailTargets(targets);
+  }
+  return normalizeGuardrailTargets(
+    targets.map((target) => (target === "ENTIRE_INPUT" ? "LAST_TURN" : target)),
+  );
 }
 
 export const GatewayGuardrailRedactionLabelSchema = z

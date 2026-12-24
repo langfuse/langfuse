@@ -587,6 +587,38 @@ describe("membersRouter.create - several emails", () => {
     ).toBe(1);
   });
 
+  it("replaces a stale pending invitation for an existing user without double-counting the seat", async () => {
+    const { org, caller } = await prepare("cloud:hobby");
+    // The owner holds one of the two Hobby seats; the stale invitation holds the second.
+    const existingUser = await createTestUser();
+    const email = existingUser.email!.toLowerCase();
+    await prisma.membershipInvitation.create({
+      data: {
+        orgId: org.id,
+        email,
+        orgRole: Role.MEMBER,
+      },
+    });
+
+    const result = await caller.members.create({
+      orgId: org.id,
+      emails: [email],
+      orgRole: Role.MEMBER,
+    });
+
+    expect(result).toEqual({
+      invited: [],
+      added: [email],
+      addedToProject: [],
+      failed: [],
+    });
+    expect(
+      await prisma.membershipInvitation.count({
+        where: { orgId: org.id, email },
+      }),
+    ).toBe(0);
+  });
+
   it("rejects more addresses than the cap, or a malformed one, as BAD_REQUEST and writes nothing", async () => {
     const { org, caller } = await prepare("cloud:team");
 

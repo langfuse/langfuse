@@ -1,6 +1,14 @@
 import {
+  expressionBuilder,
+  type Expression,
+  type ExpressionBuilder,
+  type SelectQueryBuilder,
+  type SqlBool,
+} from "kysely";
+import {
   TOPIC_SUMMARY_STATES,
   type TopicSummaryState,
+  topicTimeRangeSchema,
   type TopicTimeRange,
 } from "../../topics";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
@@ -9,12 +17,38 @@ import {
   PUBLIC_INTERNAL_EVAL_ENVIRONMENTS,
 } from "../llm/isInternalEvalEnvironment";
 import {
+  excludeInternalEvalEnvironments,
   latestSummaryFilterSql,
   summarySourceKeySql,
   timeRangeParams,
   unitTimeFilterSql,
 } from "../topics/clickhouse";
 import { getPublishedTopicRunIds } from "../topics/postgres";
+import { getClickhouseKysely } from "../query-ast/dialect";
+import { queryClickhouseAst } from "../query-ast/exec";
+import {
+  aliasRef,
+  argMaxIf,
+  array,
+  arrayElement,
+  arrayJoin,
+  count,
+  grouping,
+  groupingSets,
+  has,
+  indexOf,
+  literal,
+  tuple,
+  typedValue,
+  uniqCombined,
+  uniqCombinedIf,
+  withoutDedup,
+} from "../query-ast/extensions";
+import {
+  type ClickHouseDatabase,
+  type TopicAssignmentsRow,
+  type TopicFacetSummariesRow,
+} from "../query-ast/schema";
 import {
   parseClickhouseUTCDateTimeFormat,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -84,6 +118,7 @@ export type TopicSummaryRow = {
   timestamp: Date;
   state: TopicSummaryState;
   summary: string;
+  labels: string[];
   summaryTruncated: boolean;
   createdAt: Date;
 };
@@ -118,7 +153,7 @@ const inSql = (
   `${expression} ${match.operator === "none of" ? "NOT IN" : "IN"} ${params.add("Array(String)", match.values)}`;
 
 const dateSql = (expression: string, match: DateMatch, params: SqlParams) =>
-  `${expression} ${match.operator} ${params.add("DateTime64(3)", convertDateToClickhouseDateTime(match.value))}`;
+  `${expression} ${match.operator} ${params.add("DateTime64(3, 'UTC')", convertDateToClickhouseDateTime(match.value))}`;
 
 /** Conditions on the summary row; they filter inside `summaries`. */
 function summaryConditionSql(
@@ -202,7 +237,7 @@ function currentResultsSql(
   return `
   summaries AS (
     SELECT trace_id, facet_id, facet_version, unit_start_time, created_at AS summary_created_at,
-      processing_state, summary, trace_name, environment
+      processing_state, summary, labels, trace_name, environment
     FROM topic_facet_summaries
     WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND ${summaryScopeSql}
       AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
@@ -228,7 +263,7 @@ function currentResultsSql(
   ),
   current AS (
     SELECT trace_id, facet_id, facet_version, unit_start_time, summary_created_at,
-      processing_state, summary, trace_name, environment,
+      processing_state, summary, labels, trace_name, environment,
       processing_state = 'complete' AND a_trace_id != ''
         AND a_facet_version = facet_version AND a_unit_start_time = unit_start_time
         AND a_summary_processed_at = summary_created_at AS matched,
@@ -502,7 +537,7 @@ function candidateQuery(
   const perRun = input.kind === "assignments";
   if (cursor)
     conditions.push(
-      `(unit_start_time, trace_id, facet_id${perRun && cursor.runId !== undefined ? ", clustering_run_id" : ""}) ${descending ? "<" : ">"} (${params.add("DateTime64(3)", convertDateToClickhouseDateTime(cursor.timestamp))}, ${params.add("String", cursor.traceId)}, ${params.add("String", cursor.facetId)}${perRun && cursor.runId !== undefined ? `, ${params.add("String", cursor.runId)}` : ""})`,
+      `(unit_start_time, trace_id, facet_id${perRun && cursor.runId !== undefined ? ", clustering_run_id" : ""}) ${descending ? "<" : ">"} (${params.add("DateTime64(3, 'UTC')", convertDateToClickhouseDateTime(cursor.timestamp))}, ${params.add("String", cursor.traceId)}, ${params.add("String", cursor.facetId)}${perRun && cursor.runId !== undefined ? `, ${params.add("String", cursor.runId)}` : ""})`,
     );
   const direction = descending ? "DESC" : "ASC";
   return {
@@ -618,7 +653,7 @@ async function listCurrentRows<T extends CandidateRow>(
       "Array(String)",
       found.map((row) => row.trace_id),
     )}, ${params.add(
-      "Array(DateTime64(3))",
+      "Array(DateTime64(3, 'UTC'))",
       found.map((row) => row.unit_start_time),
     )}${
       perRun
@@ -694,6 +729,7 @@ export async function listCurrentTopicSummaries(
     environment: string;
     state: TopicSummaryState;
     summary_text: string;
+    labels?: string[];
     summary_truncated: number;
     summary_created_at: string;
     topic_status?: string;
@@ -707,6 +743,7 @@ export async function listCurrentTopicSummaries(
       toString(processing_state) AS state,
       {truncate:Bool} AND lengthUTF8(summary) > {previewLength:UInt32} AS summary_truncated,
       if({truncate:Bool}, leftUTF8(summary, {previewLength:UInt32}), summary) AS summary_text,
+      labels,
       summary_created_at${assignmentSelect}`,
     extraParams: {
       truncate: input.truncateSummaries,
@@ -723,6 +760,7 @@ export async function listCurrentTopicSummaries(
       timestamp: parseClickhouseUTCDateTimeFormat(row.unit_start_time),
       state: row.state,
       summary: row.summary_text,
+      labels: row.labels ?? [],
       summaryTruncated: Boolean(Number(row.summary_truncated)),
       createdAt: parseClickhouseUTCDateTimeFormat(row.summary_created_at),
       ...(input.includeAssignment
@@ -796,6 +834,262 @@ export type TopicResultCounts = {
 };
 
 /**
+ * The columns of one count relation that {@link countScope} filters on;
+ * `isTrace` is that relation's trace-level predicate.
+ */
+type CountScopeColumns = {
+  unitStartTime: Expression<Date>;
+  isTrace: Expression<SqlBool>;
+  facetId: Expression<string>;
+  environment: Expression<string>;
+};
+
+/**
+ * The project's trace-level rows of `facetIds` in the window, outside
+ * internal eval environments, as a `$call` step over `topic_facet_summaries`
+ * or `topic_assignments`:
+ *
+ *     WHERE unit_start_time >= {from} AND unit_start_time < {to}
+ *       AND <isTrace> AND facet_id IN {facetIds}
+ *       AND NOT startsWith(environment, 'langfuse')
+ *       AND environment NOT IN ('llm-as-a-judge', 'topics-internal')
+ */
+function countScope<DB, TB extends keyof DB>(
+  columns: (eb: ExpressionBuilder<DB, TB>) => CountScopeColumns,
+  window: TopicTimeRange,
+  facetIds: string[],
+) {
+  return <O>(
+    qb: SelectQueryBuilder<DB, TB, O>,
+  ): SelectQueryBuilder<DB, TB, O> => {
+    const eb = expressionBuilder(qb);
+    const column = columns(eb);
+    return qb
+      .where(eb(column.unitStartTime, ">=", window.from))
+      .where(eb(column.unitStartTime, "<", window.to))
+      .where(column.isTrace)
+      .where(eb(column.facetId, "in", facetIds))
+      .$call(excludeInternalEvalEnvironments(() => column.environment));
+  };
+}
+
+/** {@link countScope} columns of `topic_assignments`; trace-level rows carry a `trace_id`. */
+function assignmentScopeColumns(
+  eb: ExpressionBuilder<{ a: TopicAssignmentsRow }, "a">,
+): CountScopeColumns {
+  return {
+    unitStartTime: eb.ref("a.unit_start_time"),
+    isTrace: eb("a.trace_id", "!=", literal("")),
+    facetId: eb.ref("a.facet_id"),
+    environment: eb.ref("a.environment"),
+  };
+}
+
+/**
+ * The summary belongs to the ARRAY JOIN's `rule_id`: listed in `rule_ids`,
+ * or assigned to it by one of `runIds`. Fit samples and snapshot
+ * re-summaries can lack the rule in `rule_ids`; assigned to its run, they
+ * count as `assignedAny` does.
+ *
+ *     has(s.rule_ids, rule_id) OR (s.facet_id, s.unit_hash, rule_id) IN
+ *       (SELECT a.facet_id, a.unit_hash, a.rule_id FROM topic_assignments AS a
+ *         WHERE … AND a.clustering_run_id IN {runIds})
+ */
+function inScopedRule(
+  eb: ExpressionBuilder<
+    ClickHouseDatabase & { s: TopicFacetSummariesRow },
+    "s"
+  >,
+  window: TopicTimeRange,
+  facetIds: string[],
+  runIds: string[],
+): Expression<SqlBool> {
+  return eb.or([
+    has(eb.ref("s.rule_ids"), aliasRef<string>("rule_id")),
+    eb(
+      eb.refTuple("s.facet_id", "s.unit_hash", aliasRef<string>("rule_id")),
+      "in",
+      eb
+        .selectFrom("topic_assignments as a")
+        .$call(
+          withoutDedup(
+            ["topic_assignments"],
+            "IN membership: any stored version of the assignment answers it",
+          ),
+        )
+        .select(["a.facet_id", "a.unit_hash", "a.rule_id"])
+        .$call(countScope(assignmentScopeColumns, window, facetIds))
+        .where("a.clustering_run_id", "in", runIds)
+        .$asTuple("facet_id", "unit_hash", "rule_id"),
+    ),
+  ]);
+}
+
+/**
+ * The current version of the row's facet, looked up in `versionByFacet`.
+ * ClickHouse gets the map as two parallel arrays, facet ids and their
+ * versions: `indexOf` finds the facet's position in the ids, the subscript
+ * reads the version at that position.
+ *
+ *     {versions:Array(UInt32)}[indexOf({facetIds:Array(String)}, s.facet_id)]
+ *
+ * A facet missing from the map gets index 0 and so version 0; no row reaches
+ * that, as {@link summaryCountsQuery} keeps only `facet_id IN {facetIds}`.
+ */
+function currentFacetVersion(
+  versionByFacet: Map<string, number>,
+  facetId: Expression<string>,
+): Expression<number> {
+  return arrayElement(
+    typedValue<number[]>([...versionByFacet.values()], "Array(UInt32)"),
+    indexOf(
+      typedValue<string[]>([...versionByFacet.keys()], "Array(String)"),
+      facetId,
+    ),
+  );
+}
+
+/**
+ * Distinct traces per facet of `versionByFacet` and summary state; `usable`
+ * counts complete summaries of the facet's version there. With `scope`, one
+ * row per facet and rule:
+ *
+ *     SELECT facet_id, rule_id, uniqCombined(unit_hash) AS total, …
+ *     FROM topic_facet_summaries ARRAY JOIN {ruleIds} AS rule_id
+ *     WHERE … AND (has(rule_ids, rule_id)
+ *       OR (facet_id, unit_hash, rule_id) IN (SELECT … FROM topic_assignments
+ *         WHERE … AND clustering_run_id IN {runIds}))
+ *     GROUP BY facet_id, rule_id
+ */
+function summaryCountsQuery(args: {
+  window: TopicTimeRange;
+  versionByFacet: Map<string, number>;
+  scope?: { ruleIds: string[]; runIds: string[] };
+}) {
+  const { window, versionByFacet, scope } = args;
+  const facetIds = [...versionByFacet.keys()];
+  const state = (
+    eb: ExpressionBuilder<{ s: TopicFacetSummariesRow }, "s">,
+    value: TopicSummaryState,
+  ) => eb("s.processing_state", "=", literal(value));
+  return getClickhouseKysely()
+    .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "approximate distinct-unit counts that do not resolve a re-summarized unit to its current version",
+      ),
+    )
+    .$if(scope !== undefined, (qb) =>
+      qb.$call(
+        arrayJoin(() => ({
+          rule_id: typedValue<string[]>(scope!.ruleIds, "Array(String)"),
+        })),
+      ),
+    )
+    .select("s.facet_id as facet_id")
+    .$if(scope !== undefined, (qb) =>
+      qb.select(aliasRef<string>("rule_id").as("rule_id")),
+    )
+    .select((eb) => [
+      uniqCombined(eb.ref("s.unit_hash")).as("total"),
+      uniqCombinedIf(eb.ref("s.unit_hash"), state(eb, "complete")).as(
+        "complete",
+      ),
+      uniqCombinedIf(
+        eb.ref("s.unit_hash"),
+        eb.and([
+          state(eb, "complete"),
+          eb(
+            "s.facet_version",
+            "=",
+            currentFacetVersion(versionByFacet, eb.ref("s.facet_id")),
+          ),
+        ]),
+      ).as("usable"),
+      uniqCombinedIf(eb.ref("s.unit_hash"), state(eb, "not_applicable")).as(
+        "not_applicable",
+      ),
+      uniqCombinedIf(eb.ref("s.unit_hash"), state(eb, "insufficient_input")).as(
+        "insufficient_input",
+      ),
+      uniqCombinedIf(eb.ref("s.unit_hash"), state(eb, "empty_input")).as(
+        "empty_input",
+      ),
+      uniqCombinedIf(eb.ref("s.unit_hash"), state(eb, "input_too_large")).as(
+        "input_too_large",
+      ),
+    ])
+    .$call(
+      countScope(
+        (eb) => ({
+          unitStartTime: eb.ref("s.unit_start_time"),
+          isTrace: eb("s.unit_type", "=", literal("trace")),
+          facetId: eb.ref("s.facet_id"),
+          environment: eb.ref("s.environment"),
+        }),
+        window,
+        facetIds,
+      ),
+    )
+    .$if(scope !== undefined, (qb) =>
+      qb.where((eb) => inScopedRule(eb, window, facetIds, scope!.runIds)),
+    )
+    .groupBy("s.facet_id")
+    .$if(scope !== undefined, (qb) => qb.groupBy(aliasRef("rule_id")));
+}
+
+/**
+ * Distinct traces per facet, run and topic (`is_facet_total = 0`, `''` for
+ * outliers) and per facet and run (`is_facet_total = 1`, `assigned` = with
+ * a topic):
+ *
+ *     GROUP BY GROUPING SETS ((facet_id, clustering_run_id, topic_stable_id),
+ *       (facet_id, clustering_run_id))
+ */
+function assignmentCountsQuery(args: {
+  window: TopicTimeRange;
+  facetIds: string[];
+  runIds: string[];
+}) {
+  return (
+    getClickhouseKysely()
+      .selectFrom("topic_assignments as a")
+      .$call(
+        withoutDedup(
+          ["topic_assignments"],
+          "approximate distinct-unit counts that do not resolve a re-summarized unit to its current version",
+        ),
+      )
+      .select((eb) => [
+        "a.facet_id as facet_id",
+        "a.clustering_run_id as clustering_run_id",
+        "a.topic_stable_id as topic_stable_id",
+        grouping(eb.ref("a.topic_stable_id")).as("is_facet_total"),
+        uniqCombined(eb.ref("a.unit_hash")).as("count"),
+        uniqCombinedIf(
+          eb.ref("a.unit_hash"),
+          eb("a.topic_stable_id", "!=", literal("")),
+        ).as("assigned"),
+      ])
+      .$call(countScope(assignmentScopeColumns, args.window, args.facetIds))
+      // Redundant beside the `IN` below, which never holds `''`.
+      .where("a.clustering_run_id", "!=", literal(""))
+      .where("a.clustering_run_id", "in", args.runIds)
+      .groupBy((eb) => [
+        groupingSets([
+          [
+            eb.ref("a.facet_id"),
+            eb.ref("a.clustering_run_id"),
+            eb.ref("a.topic_stable_id"),
+          ],
+          [eb.ref("a.facet_id"), eb.ref("a.clustering_run_id")],
+        ]),
+      ])
+  );
+}
+
+/**
  * Distinct trace counts per facet and topic in the window, approximated with
  * uniqCombined over `unit_hash` (not the wider `trace_id`) so memory stays flat
  * for any project size. Assignments count
@@ -817,20 +1111,12 @@ export async function getTopicResultCounts(input: {
 }): Promise<TopicResultCounts[]> {
   if (input.facets.length === 0) return [];
   const allFacetIds = [...new Set(input.facets.map(({ facetId }) => facetId))];
-  const baseParams = {
+  const window = topicTimeRangeSchema.parse(input.window);
+  const readOptions = {
+    ...READ_OPTIONS,
     projectId: input.projectId,
-    internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-    publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
-    ...timeRangeParams(input.window),
+    tags: { route: "topics-counts" },
   };
-  const scope = (
-    levelSql: string,
-    facetParam: string,
-  ) => `project_id = {projectId:String} AND ${unitTimeFilterSql}
-    AND ${levelSql} AND facet_id IN {${facetParam}:Array(String)}
-    AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
-    AND environment NOT IN {publicInternalEnvironments:Array(String)}`;
-  const tags = { route: "topics-counts", projectId: input.projectId };
 
   const unscopedByFacet = new Map<string, number>();
   const scopedByFacet = new Map<string, number>();
@@ -850,105 +1136,38 @@ export async function getTopicResultCounts(input: {
     }
   }
 
-  type SummaryCountRow = {
-    facet_id: string;
-    rule_id?: string;
-    total: string;
-    complete: string;
-    usable: string;
-    not_applicable: string;
-    insufficient_input: string;
-    empty_input: string;
-    input_too_large: string;
-  };
-
-  const unscopedFacetIds = [...unscopedByFacet.keys()];
-  const scopedFacetIds = [...scopedByFacet.keys()];
   const nonEmptyRunIds = [...runIds];
 
   const [unscopedSummaries, scopedSummaries, assignments] = await Promise.all([
-    unscopedFacetIds.length > 0
-      ? queryClickhouse<SummaryCountRow>({
-          ...READ_OPTIONS,
-          query: `SELECT facet_id, uniqCombined(unit_hash) AS total,
-              uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
-              uniqCombinedIf(unit_hash, processing_state = 'complete'
-                AND facet_version = {versions:Array(UInt32)}[indexOf({facetIds:Array(String)}, facet_id)]) AS usable,
-              uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
-              uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
-              uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
-              uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
-            FROM topic_facet_summaries WHERE ${scope("unit_type = 'trace'", "facetIds")}
-            GROUP BY facet_id`,
-          params: {
-            ...baseParams,
-            facetIds: unscopedFacetIds,
-            versions: unscopedFacetIds.map(
-              (id) => unscopedByFacet.get(id) ?? 0,
-            ),
-          },
-          tags,
-        })
-      : Promise.resolve<SummaryCountRow[]>([]),
-    scopedFacetIds.length > 0 && scopedRuleIds.size > 0
-      ? queryClickhouse<SummaryCountRow>({
-          ...READ_OPTIONS,
-          // Fit samples and snapshot re-summaries can lack the rule in `rule_ids`; assigned to its run, they count as `assignedAny` does.
-          query: `SELECT facet_id, rule_id, uniqCombined(unit_hash) AS total,
-              uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
-              uniqCombinedIf(unit_hash, processing_state = 'complete'
-                AND facet_version = {versions:Array(UInt32)}[indexOf({facetIds:Array(String)}, facet_id)]) AS usable,
-              uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
-              uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
-              uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
-              uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
-            FROM topic_facet_summaries
-            ARRAY JOIN {scopedRuleIds:Array(String)} AS rule_id
-            WHERE ${scope("unit_type = 'trace'", "facetIds")}
-              AND (has(rule_ids, rule_id) OR (facet_id, unit_hash, rule_id) IN (
-                SELECT facet_id, unit_hash, rule_id FROM topic_assignments
-                WHERE ${scope("trace_id != ''", "facetIds")}
-                  AND clustering_run_id IN {scopedRunIds:Array(String)}))
-            GROUP BY facet_id, rule_id`,
-          params: {
-            ...baseParams,
-            facetIds: scopedFacetIds,
-            versions: scopedFacetIds.map((id) => scopedByFacet.get(id) ?? 0),
-            scopedRuleIds: [...scopedRuleIds],
-            scopedRunIds: [...scopedRunIds],
-          },
-          tags,
-        })
-      : Promise.resolve<SummaryCountRow[]>([]),
+    unscopedByFacet.size > 0
+      ? queryClickhouseAst(
+          summaryCountsQuery({ window, versionByFacet: unscopedByFacet }),
+          readOptions,
+        )
+      : [],
+    scopedByFacet.size > 0 && scopedRuleIds.size > 0
+      ? queryClickhouseAst(
+          summaryCountsQuery({
+            window,
+            versionByFacet: scopedByFacet,
+            scope: { ruleIds: [...scopedRuleIds], runIds: [...scopedRunIds] },
+          }),
+          readOptions,
+        )
+      : [],
     nonEmptyRunIds.length > 0
-      ? queryClickhouse<{
-          facet_id: string;
-          clustering_run_id: string;
-          topic_stable_id: string;
-          is_facet_total: number;
-          count: string;
-          assigned: string;
-        }>({
-          ...READ_OPTIONS,
-          query: `SELECT facet_id, clustering_run_id, topic_stable_id,
-              grouping(topic_stable_id) AS is_facet_total,
-              uniqCombined(unit_hash) AS count,
-              uniqCombinedIf(unit_hash, topic_stable_id != '') AS assigned
-            FROM topic_assignments
-            WHERE ${scope("trace_id != ''", "facetIds")} AND clustering_run_id != ''
-              AND clustering_run_id IN {runIds:Array(String)}
-            GROUP BY GROUPING SETS ((facet_id, clustering_run_id, topic_stable_id), (facet_id, clustering_run_id))`,
-          params: {
-            ...baseParams,
+      ? queryClickhouseAst(
+          assignmentCountsQuery({
+            window,
             facetIds: allFacetIds,
             runIds: nonEmptyRunIds,
-          },
-          tags,
-        })
-      : Promise.resolve([]),
+          }),
+          readOptions,
+        )
+      : [],
   ]);
   return input.facets.map(({ facetId, runId, ruleId, skipSummaryCounts }) => {
-    let summary: SummaryCountRow | undefined;
+    let summary: (typeof unscopedSummaries)[number] | undefined;
     if (!skipSummaryCounts) {
       summary = ruleId
         ? scopedSummaries.find(
@@ -989,6 +1208,178 @@ export async function getTopicResultCounts(input: {
   });
 }
 
+type TopicFacetFlowCounts = {
+  /** Traces per facet and bucket; every facet's buckets sum to the same total. */
+  buckets: { facetId: string; bucket: string; count: number }[];
+  /** Traces per pair of buckets of neighbouring facets. */
+  pairs: {
+    sourceFacetId: string;
+    sourceBucket: string;
+    targetFacetId: string;
+    targetBucket: string;
+    count: number;
+  }[];
+};
+
+/**
+ * Exact trace counts per bucket of each facet and per bucket pair of
+ * neighbouring facets, both from one per-trace read, so they add up. The
+ * traces are those with an assignment in any facet's run and window; each
+ * counts once per facet, by its newest assignment there.
+ */
+export async function getTopicFacetFlowCounts(input: {
+  projectId: string;
+  /** In column order, each facet once. */
+  facets: {
+    facetId: string;
+    runId: string;
+    window: TopicTimeRange;
+    /** Bucket per topic id. */
+    buckets: ReadonlyMap<string, string>;
+  }[];
+  /** Bucket of a topic without one. */
+  otherBucket: string;
+  /** Bucket of the outlier topic and of a trace without a row in the facet's run. */
+  unassignedBucket: string;
+}): Promise<TopicFacetFlowCounts> {
+  const { facets } = input;
+  if (facets.length === 0) return { buckets: [], pairs: [] };
+
+  const perTrace = getClickhouseKysely()
+    .selectFrom("topic_assignments as a")
+    .$call(
+      withoutDedup(
+        ["topic_assignments"],
+        "argMax per trace and facet reads the newest assignment, so older versions change nothing",
+      ),
+    )
+    .select((eb) =>
+      array(
+        ...facets.map((facet) => {
+          const topics = [...facet.buckets].filter(
+            ([topicId]) => topicId !== "",
+          );
+          // `indexOf` is 0 for a topic without a bucket and 1 for the outlier topic,
+          // which is also what a trace without a row in the facet reads.
+          return eb.fn<string>("arrayElement", [
+            typedValue<string[]>(
+              [
+                input.otherBucket,
+                input.unassignedBucket,
+                ...topics.map(([, bucket]) => bucket),
+              ],
+              "Array(String)",
+            ),
+            eb(
+              eb.fn<number>("indexOf", [
+                typedValue<string[]>(
+                  ["", ...topics.map(([topicId]) => topicId)],
+                  "Array(String)",
+                ),
+                argMaxIf(
+                  eb.ref("a.topic_stable_id"),
+                  tuple(
+                    eb.ref("a.facet_version"),
+                    eb.ref("a.created_at"),
+                    eb.ref("a.origin"),
+                  ),
+                  eb("a.facet_id", "=", facet.facetId),
+                ),
+              ]),
+              "+",
+              literal(1),
+            ),
+          ]);
+        }),
+      ).as("buckets"),
+    )
+    .where("a.trace_id", "!=", literal(""))
+    .where((eb) =>
+      eb.or(
+        facets.map((facet) => {
+          const { from, to } = topicTimeRangeSchema.parse(facet.window);
+          return eb.and([
+            eb("a.facet_id", "=", facet.facetId),
+            eb("a.clustering_run_id", "=", facet.runId),
+            eb("a.unit_start_time", ">=", from),
+            eb("a.unit_start_time", "<", to),
+          ]);
+        }),
+      ),
+    )
+    .$call(excludeInternalEvalEnvironments((eb) => eb.ref("a.environment")))
+    .groupBy("a.trace_id");
+
+  // Pair n joins facets n and n + 1. A single facet keeps pair 1, whose target reads ''.
+  const pairNumbers = facets.slice(1).map((_, index) => index + 1);
+  const query = getClickhouseKysely()
+    .selectFrom(perTrace.as("t"))
+    .$call(
+      arrayJoin(() => ({
+        pair: typedValue<number[]>(
+          pairNumbers.length > 0 ? pairNumbers : [1],
+          "Array(UInt8)",
+        ),
+      })),
+    )
+    .select((eb) => [
+      aliasRef<number>("pair").as("pair"),
+      eb
+        .fn<string>("arrayElement", [eb.ref("t.buckets"), aliasRef("pair")])
+        .as("source"),
+      eb
+        .fn<string>("arrayElement", [
+          eb.ref("t.buckets"),
+          eb(aliasRef<number>("pair"), "+", literal(1)),
+        ])
+        .as("target"),
+      count().as("count"),
+    ])
+    .groupBy([aliasRef("pair"), aliasRef("source"), aliasRef("target")]);
+
+  const rows = await queryClickhouseAst(query, {
+    ...READ_OPTIONS,
+    projectId: input.projectId,
+    tags: { route: "topics-facet-flows" },
+  });
+
+  const bucketCounts = new Map<string, Map<string, number>>();
+  const addToBucket = (facetId: string, bucket: string, traces: number) => {
+    const counts = bucketCounts.get(facetId) ?? new Map<string, number>();
+    counts.set(bucket, (counts.get(bucket) ?? 0) + traces);
+    bucketCounts.set(facetId, counts);
+  };
+  const pairs: TopicFacetFlowCounts["pairs"] = [];
+  for (const row of rows) {
+    const source = facets[row.pair - 1];
+    const target = facets[row.pair];
+    if (!source) continue;
+    const traces = Number(row.count);
+    addToBucket(source.facetId, row.source, traces);
+    if (!target) continue;
+    // The last facet starts no pair; its buckets are the targets of the pair before it.
+    if (row.pair === facets.length - 1)
+      addToBucket(target.facetId, row.target, traces);
+    pairs.push({
+      sourceFacetId: source.facetId,
+      sourceBucket: row.source,
+      targetFacetId: target.facetId,
+      targetBucket: row.target,
+      count: traces,
+    });
+  }
+  return {
+    buckets: [...bucketCounts].flatMap(([facetId, counts]) =>
+      [...counts].map(([bucket, traces]) => ({
+        facetId,
+        bucket,
+        count: traces,
+      })),
+    ),
+    pairs,
+  };
+}
+
 /**
  * Facet summaries written in `[start, end)`, by `created_at`, except those
  * written without a model call, as billing counts them. Rows
@@ -1007,8 +1398,8 @@ export async function getTopicFacetSummaryCountsByProjectInCreationInterval({
     query: `
       SELECT project_id, count() AS count
       FROM topic_facet_summaries
-      WHERE created_at >= {start: DateTime64(3)}
-        AND created_at < {end: DateTime64(3)}
+      WHERE created_at >= {start: DateTime64(3, 'UTC')}
+        AND created_at < {end: DateTime64(3, 'UTC')}
         AND processing_state NOT IN ('empty_input', 'input_too_large')
       GROUP BY project_id
     `,

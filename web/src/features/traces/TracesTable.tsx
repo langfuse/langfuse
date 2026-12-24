@@ -20,17 +20,15 @@ import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { api } from "@/src/utils/api";
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { type RouterOutput } from "@/src/utils/types";
 import { type RowSelectionState } from "@tanstack/react-table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import type Decimal from "decimal.js";
-import {
-  compactNumberFormatter,
-  numberFormatter,
-  usdFormatter,
-} from "@/src/utils/numbers";
+
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
   formatAsLabel,
   LevelSymbols,
@@ -657,6 +655,7 @@ function TracesTableInternal({
           ...(variables.isBatchAction ? {} : { itemCount: data.createdCount }),
         });
       }
+      // oxlint-disable-next-line typescript/no-deprecated -- Queued off-screen annotation queue job with destination link.
       showSuccessToast({
         operation: "trace.add_to_annotation_queue",
         title: "Traces added to queue",
@@ -734,9 +733,13 @@ function TracesTableInternal({
       return "...";
     }
     if (selectAll) {
-      return compactNumberFormatter(totalCountQuery.data?.totalCount);
+      return formatNumber(totalCountQuery.data?.totalCount, {
+        notation: "compact",
+      });
     }
-    return compactNumberFormatter(Object.keys(selectedRows).length);
+    return formatNumber(Object.keys(selectedRows).length, {
+      notation: "compact",
+    });
   })();
 
   // Select-all deletes persist the raw filterState into the batch action, but
@@ -928,7 +931,7 @@ function TracesTableInternal({
           <BreakdownTooltip details={row.original.costDetails ?? []} isCost>
             <div className="flex items-center gap-1">
               {cost ? (
-                <span>{usdFormatter(cost.toNumber())}</span>
+                <span>{formatUsd(cost.toNumber())}</span>
               ) : (
                 <EmptyValue />
               )}
@@ -1094,7 +1097,11 @@ function TracesTableInternal({
       },
       enableHiding: true,
       defaultHidden: true,
-      formatter: (value) => numberFormatter(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value, { row }) =>
         isMetricPending(row.original.id) ? { type: "loading" } : (value ?? 0n),
     }),
@@ -1194,7 +1201,7 @@ function TracesTableInternal({
           id: "inputCost",
           header: "Input Cost",
           size: 100,
-          formatter: (value) => usdFormatter(value),
+          formatter: (value) => formatUsd(value),
           getValue: (value, { row }) => {
             if (isMetricPending(row.original.id)) return { type: "loading" };
             return value ?? undefined;
@@ -1208,7 +1215,7 @@ function TracesTableInternal({
           id: "outputCost",
           header: "Output Cost",
           size: 100,
-          formatter: (value) => usdFormatter(value),
+          formatter: (value) => formatUsd(value),
           getValue: (value, { row }) => {
             if (isMetricPending(row.original.id)) return { type: "loading" };
             return value ?? undefined;
@@ -1236,7 +1243,11 @@ function TracesTableInternal({
           id: "inputTokens",
           header: "Input Tokens",
           size: 110,
-          formatter: (value) => numberFormatter(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
           getValue: (value, { row }) =>
             isMetricPending(row.original.id)
               ? { type: "loading" }
@@ -1250,7 +1261,11 @@ function TracesTableInternal({
           id: "outputTokens",
           header: "Output Tokens",
           size: 110,
-          formatter: (value) => numberFormatter(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
           getValue: (value, { row }) =>
             isMetricPending(row.original.id)
               ? { type: "loading" }
@@ -1264,7 +1279,11 @@ function TracesTableInternal({
           id: "totalTokens",
           header: "Total Tokens",
           size: 110,
-          formatter: (value) => numberFormatter(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
           getValue: (value, { row }) =>
             isMetricPending(row.original.id)
               ? { type: "loading" }

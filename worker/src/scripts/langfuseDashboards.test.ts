@@ -11,6 +11,11 @@ import {
   projectedWidget,
   validatedWidgetProjection,
 } from "../../../packages/shared/src/server/services/DashboardService/widget-definition-storage";
+import {
+  getCuratedWidget,
+  resolveCuratedDashboard,
+} from "../../../packages/shared/src/server/services/DashboardService/curated-dashboard";
+import { DashboardDomainSchema } from "../../../packages/shared/src/server/services/DashboardService/types";
 
 describe("langfuse template dashboards", () => {
   it("selects valid managed charts on both read paths and preserves project copies", () => {
@@ -77,6 +82,131 @@ describe("langfuse template dashboards", () => {
     }
   });
 
+  it("fills all twelve columns of every managed dashboard row", () => {
+    for (const dashboard of [
+      ...langfuseDashboards.dashboards,
+      { ...LANGFUSE_HOME_DASHBOARD, owner: "LANGFUSE" },
+    ]) {
+      for (const isV4 of [false, true]) {
+        const rowWidths = new Map<number, number>();
+        for (const { y, x_size } of selectCuratedDashboard(dashboard, isV4)
+          .definition.widgets) {
+          rowWidths.set(y, (rowWidths.get(y) ?? 0) + x_size);
+        }
+        expect(
+          [...rowWidths].filter(([, width]) => width !== 12),
+          `${dashboard.name} ${isV4 ? "v4" : "v3"}`,
+        ).toEqual([]);
+      }
+    }
+  });
+
+  it.each([
+    { isV4: false, titles: ["Observations", "Traces"], width: 6 },
+    {
+      isV4: true,
+      titles: ["Observations", "Traces", "Users", "Sessions"],
+      width: 3,
+    },
+  ])(
+    "lays out the Home Traffic number tiles (v4: $isV4)",
+    ({ isV4, titles, width }) => {
+      const home = selectCuratedDashboard(
+        { ...LANGFUSE_HOME_DASHBOARD, owner: "LANGFUSE" },
+        isV4,
+      );
+      const tiles = home.definition.widgets.flatMap((placement) => {
+        if (placement.type !== "widget") return [];
+        const definition = getCuratedWidget(placement.widgetId)?.definition;
+        return definition?.kind === "multiQuery" &&
+          definition.config.display.chartType === "NUMBER"
+          ? [
+              {
+                title: definition.config.title,
+                x: placement.x,
+                y: placement.y,
+                width: placement.x_size,
+              },
+            ]
+          : [];
+      });
+      expect(tiles).toEqual(
+        titles.map((title, index) => ({
+          title,
+          x: index * width,
+          y: 2,
+          width,
+        })),
+      );
+    },
+  );
+
+  it("includes Usage Management billable-units cards in a 4+8 row on v4 only", () => {
+    const rawUsage = langfuseDashboards.dashboards.find((dashboard) =>
+      dashboard.name.includes("Usage"),
+    )!;
+    const usageDashboard = DashboardDomainSchema.parse({
+      ...rawUsage,
+      createdAt: new Date(rawUsage.createdAt),
+      updatedAt: new Date(rawUsage.updatedAt),
+    });
+
+    const v3 = resolveCuratedDashboard(usageDashboard, false);
+    const v3Widgets = v3.definition.widgets.map((placement) => {
+      if (placement.type !== "widget") throw new Error("Expected widget");
+      return getCuratedWidget(placement.widgetId);
+    });
+    expect(v3Widgets.every((widget) => widget !== null)).toBe(true);
+    expect(v3Widgets.some((widget) => widget?.view === "BILLABLE_UNITS")).toBe(
+      false,
+    );
+
+    const v4 = resolveCuratedDashboard(usageDashboard, true);
+    const v4Entries = v4.definition.widgets.map((placement) => {
+      if (placement.type !== "widget") throw new Error("Expected widget");
+      return { placement, widget: getCuratedWidget(placement.widgetId) };
+    });
+    expect(v4Entries.every(({ widget }) => widget !== null)).toBe(true);
+    const billableEntries = v4Entries.filter(
+      ({ widget }) => widget?.view === "BILLABLE_UNITS",
+    );
+    expect(billableEntries).toHaveLength(2);
+    expect(
+      billableEntries.map(({ placement, widget }) => ({
+        name: widget?.name,
+        x: placement.x,
+        x_size: placement.x_size,
+        y_size: placement.y_size,
+        dimensions: widget?.dimensions,
+      })),
+    ).toEqual([
+      {
+        name: "Total billable units",
+        x: 0,
+        x_size: 4,
+        y_size: 4,
+        dimensions: [],
+      },
+      {
+        name: "Billable units by type",
+        x: 4,
+        x_size: 8,
+        y_size: 4,
+        dimensions: [{ field: "unitType" }],
+      },
+    ]);
+    const v4Ids = new Set(
+      v4.definition.widgets.map((placement) =>
+        placement.type === "widget" ? placement.widgetId : placement.id,
+      ),
+    );
+    for (const placement of v3.definition.widgets) {
+      if (placement.type === "widget") {
+        expect(v4Ids.has(placement.widgetId)).toBe(true);
+      }
+    }
+  });
+
   it("projects curated definitions independently of the deployment write mode", () => {
     const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
     env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "legacy";
@@ -109,6 +239,15 @@ describe("langfuse template dashboards", () => {
         minVersion: 2,
         chartConfig: { type: "HORIZONTAL_BAR", show_value_labels: true },
       });
+      expect(
+        projectedWidget({
+          ...definition,
+          config: {
+            ...definition.config,
+            display: { chartType: "LINE_TIME_SERIES", yScale: "log" },
+          },
+        }).chartConfig,
+      ).toMatchObject({ type: "LINE_TIME_SERIES", yScale: "log" });
       expect(
         projectedWidget(
           widgetDefinitionSaveSchema.parse({

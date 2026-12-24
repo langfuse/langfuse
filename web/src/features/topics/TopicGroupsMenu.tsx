@@ -40,10 +40,14 @@ export function TopicGroupsMenu({
   const value = (count: number) => topicValue(count, total).primary;
   const noun = groupNoun(groups);
   const title = noun === "labels" ? "Labels" : "Groups";
+  const { grouped } = controls;
+  const hasLayout = showLayout && grouped;
   const shownCount = groups.filter((group) =>
     controls.shownGroupIds.has(group.id),
   ).length;
-  const openGroup = groups.find((group) => group.id === controls.openGroupId);
+  const openGroup = grouped
+    ? groups.find((group) => group.id === controls.openGroupId)
+    : undefined;
   return (
     <span className="ph-no-capture flex shrink-0 items-center gap-1">
       <FloatingController
@@ -58,33 +62,45 @@ export function TopicGroupsMenu({
             aria-label={`${title} shown in the map`}
             className="ph-no-capture bg-popover text-popover-foreground z-50 flex max-h-[min(32rem,var(--available-height,32rem))] w-90 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto rounded-lg border p-3 text-sm shadow-md"
           >
-            {showLayout && (
-              <div className="flex items-center justify-between gap-3 border-b pb-3">
-                <span>Treemap layout</span>
+            <div className="flex flex-col gap-2 border-b pb-3">
+              <div className="flex items-center justify-between gap-3">
+                <span>Topics</span>
                 <Tabs
-                  value={controls.layout}
+                  value={grouped ? "grouped" : "flat"}
                   onValueChange={(value) =>
-                    controls.setLayout(value as TopicGroupLayout)
+                    controls.setGrouped(value === "grouped")
                   }
                 >
                   <Tabs.List
                     variant="inset"
                     size="sm"
-                    aria-label="Treemap layout"
+                    aria-label="Topic grouping"
                   >
-                    <Tabs.Trigger value="groups" label={`${title} first`} />
-                    <Tabs.Trigger value="topics" label="All topics" />
+                    <Tabs.Trigger value="grouped" label="Grouped" />
+                    <Tabs.Trigger value="flat" label="Flat" />
                   </Tabs.List>
                 </Tabs>
               </div>
-            )}
-            <div
-              className={cn(
-                "text-muted-foreground pb-1 text-xs",
-                showLayout && "pt-3",
+              {hasLayout && (
+                <div className="flex items-center justify-between gap-3">
+                  <span>Treemap shows</span>
+                  <Tabs
+                    value={controls.layout}
+                    onValueChange={(value) =>
+                      controls.setLayout(value as TopicGroupLayout)
+                    }
+                  >
+                    <Tabs.List
+                      variant="inset"
+                      size="sm"
+                      aria-label="Treemap layout"
+                    >
+                      <Tabs.Trigger value="groups" label={title} />
+                      <Tabs.Trigger value="topics" label="Topics" />
+                    </Tabs.List>
+                  </Tabs>
+                </div>
               )}
-            >
-              <span>{title} · click a name to open it</span>
             </div>
             {openGroup && (
               <button
@@ -99,29 +115,33 @@ export function TopicGroupsMenu({
                 All {noun}
               </button>
             )}
-            <ul className="flex flex-col">
-              {groups.map((group) => {
-                const shown = controls.shownGroupIds.has(group.id);
-                return (
-                  <MenuRow
-                    key={group.id}
-                    name={group.name}
-                    color={group.color}
-                    value={value(group.count)}
-                    shown={shown}
-                    onOpen={() => {
-                      controls.openGroup(group.id);
-                      setOpen(false);
-                    }}
-                    onShownChange={(next) =>
-                      controls.setGroupShown(group.id, next)
-                    }
-                  />
-                );
-              })}
-            </ul>
+            {grouped && (
+              <ul className="flex flex-col pt-2">
+                {groups.map((group) => {
+                  const shown = controls.shownGroupIds.has(group.id);
+                  return (
+                    <MenuRow
+                      key={group.id}
+                      name={group.name}
+                      color={group.color}
+                      value={value(group.count)}
+                      shown={shown}
+                      onOpen={() => {
+                        controls.openGroup(group.id);
+                        setOpen(false);
+                      }}
+                      onShownChange={(next) =>
+                        controls.setGroupShown(group.id, next)
+                      }
+                    />
+                  );
+                })}
+              </ul>
+            )}
             {unassigned && (
-              <ul className="mt-1 flex flex-col border-t pt-1">
+              <ul
+                className={cn("flex flex-col pt-1", grouped && "mt-1 border-t")}
+              >
                 <MenuRow
                   name={unassigned.name}
                   color={unassigned.color}
@@ -151,23 +171,11 @@ export function TopicGroupsMenu({
           <button
             {...getTriggerProps()}
             type="button"
-            className="text-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs font-bold whitespace-nowrap focus-visible:ring-2 focus-visible:outline-hidden"
+            className="text-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-6 items-center gap-1.5 rounded-sm px-2 text-sm whitespace-nowrap focus-visible:ring-2 focus-visible:outline-hidden"
           >
-            {title}:{" "}
-            {openGroup ? (
-              <span className="flex max-w-48 min-w-0 items-center gap-1.5">
-                <span
-                  aria-hidden
-                  className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: openGroup.color }}
-                />
-                <span className="truncate" title={openGroup.name}>
-                  {openGroup.name}
-                </span>
-              </span>
-            ) : (
-              `${shownCount} of ${groups.length} shown`
-            )}
+            {grouped
+              ? `Show ${shownCount + (unassigned && controls.showUnassigned ? 1 : 0)}/${groups.length + (unassigned ? 1 : 0)} ${noun}`
+              : `${title}: off`}
             <DropdownIndicator />
           </button>
         )}

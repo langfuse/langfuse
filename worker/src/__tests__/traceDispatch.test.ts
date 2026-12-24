@@ -42,10 +42,8 @@ import {
   recordTraceActivity,
   seedTraceDispatch,
 } from "../features/traceDispatch/traceRuleRecording";
-import {
-  isTraceDispatchSampled,
-  resolveTraceDispatchSamplingRate,
-} from "../features/traceDispatch/traceDispatchSampling";
+import { isDispatchSampled } from "../features/evaluation/deterministicSampling";
+import { resolveTraceDispatchSamplingRate } from "../features/traceDispatch/traceDispatchSampling";
 import {
   prepareLocalityPartials,
   selectDispatchBatches,
@@ -121,6 +119,7 @@ vi.mock("../features/evaluation/fetchEvalRules", () => ({
   fetchEvalRules: vi.fn().mockResolvedValue({
     observationRules: [],
     traceTranscriptRules: [],
+    sessionTranscriptRules: [],
   }),
 }));
 
@@ -1751,6 +1750,7 @@ describe("trace micro-batch scheduling with Redis", () => {
       await recordActivity(projectId, [matched("uncached")]);
       expect(JSON.parse((await connection.get(cacheKey))!)).toEqual({
         traceIdleMs: null,
+        sessionIdleMs: null,
       });
       const ttl = await connection.ttl(cacheKey);
       expect(ttl).toBeGreaterThan(0);
@@ -1760,6 +1760,7 @@ describe("trace micro-batch scheduling with Redis", () => {
       });
       expect(JSON.parse((await connection.get(cacheKey))!)).toEqual({
         traceIdleMs: 300_000,
+        sessionIdleMs: null,
       });
       await recordActivity(projectId, [matched("saved")]);
       const offset =
@@ -1825,6 +1826,7 @@ describe("trace micro-batch scheduling with Redis", () => {
 
       expect(await shared.getTracingReadinessSettings(projectId)).toEqual({
         traceIdleMs: 300_000,
+        sessionIdleMs: null,
       });
     } finally {
       await prisma.organization.delete({ where: { id: orgId } });
@@ -1849,9 +1851,11 @@ describe("trace micro-batch scheduling with Redis", () => {
 
       expect(await shared.getTracingReadinessSettings(projectId)).toEqual({
         traceIdleMs: null,
+        sessionIdleMs: null,
       });
       expect(JSON.parse((await connection.get(cacheKey))!)).toEqual({
         traceIdleMs: null,
+        sessionIdleMs: null,
       });
     } finally {
       await prisma.organization.delete({ where: { id: orgId } });
@@ -1906,7 +1910,7 @@ describe("trace micro-batch scheduling with Redis", () => {
       const samplingRate = await resolveTraceDispatchSamplingRate("project");
       expect(samplingRate).toBe(rate);
       const selected = traceIds.filter((traceId) =>
-        isTraceDispatchSampled(traceId, samplingRate),
+        isDispatchSampled(traceId, samplingRate),
       );
       expect(selected).toHaveLength(expectedCount);
       expect(selected).toEqual(expect.arrayContaining(previous));

@@ -42,7 +42,7 @@ export function RulesPage() {
             disabled={!hasWriteAccess}
             onClick={() => setCreateOpen(true)}
           >
-            <Plus size="base" color="default" __rawClassName="mr-2" /> New rule
+            <Plus size="base" color="inherit" __rawClassName="mr-2" /> New rule
           </Button>
         ),
         tabsProps: {
@@ -57,7 +57,6 @@ export function RulesPage() {
           projectId={projectId}
           open
           onOpenChange={setCreateOpen}
-          successNotification="toast"
         />
       ) : null}
     </Page>

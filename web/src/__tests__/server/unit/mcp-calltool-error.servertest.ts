@@ -25,6 +25,7 @@ import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 
 vi.mock("@/src/features/mcp/server/tools", () => ({
   getEnabledTool: vi.fn(),
+  getEnabledTaskKinds: async () => [],
   canCallTool: () => true,
   projectIdArgument: "projectId",
 }));

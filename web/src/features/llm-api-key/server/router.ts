@@ -65,6 +65,25 @@ export const llmApiKeyRouter = createTRPCRouter({
       });
       return { success: true };
     }),
+  // Calls the provider with the stored key, like `testUpdate`, so it needs edit access.
+  discoveredModels: protectedProjectProcedure
+    .input(z.object({ projectId: z.string(), id: z.string() }))
+    .query(async ({ input, ctx }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "llmApiKeys:update",
+      });
+      return new LlmConnectionService().discoverModels({
+        owner: {
+          type: "project",
+          projectId: input.projectId,
+          organizationId: ctx.session.orgId,
+        },
+        id: input.id,
+      });
+    }),
+
   all: protectedProjectProcedure
     .input(
       z.object({

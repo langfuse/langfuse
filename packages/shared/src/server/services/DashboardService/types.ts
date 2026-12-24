@@ -5,6 +5,7 @@ import {
   widgetDefinitionSchema,
   DashboardDefinitionSchema,
 } from "../../../features/dashboards";
+import { chartThresholdListSchema } from "../../../features/dashboards/chartThreshold";
 import {
   persistedWidgetViewToQueryView,
   type views,
@@ -44,14 +45,18 @@ export const BaseTotalValueChartConfig = z.object({
   row_limit: z.number().int().positive().lte(1000).optional(),
 });
 
+const chartYScale = z.enum(["linear", "log"]).optional();
+
 export const LineChartTimeSeriesConfig = BaseTimeSeriesChartConfig.extend({
   type: z.literal("LINE_TIME_SERIES"),
+  yScale: chartYScale,
 });
 export const BarChartTimeSeriesConfig = BaseTimeSeriesChartConfig.extend({
   type: z.literal("BAR_TIME_SERIES"),
 });
 export const AreaChartTimeSeriesConfig = BaseTimeSeriesChartConfig.extend({
   type: z.literal("AREA_TIME_SERIES"),
+  yScale: chartYScale,
 });
 
 export const HorizontalBarChartConfig = BaseTotalValueChartConfig.extend({
@@ -60,6 +65,7 @@ export const HorizontalBarChartConfig = BaseTotalValueChartConfig.extend({
 });
 export const VerticalBarChartConfig = BaseTotalValueChartConfig.extend({
   type: z.literal("VERTICAL_BAR"),
+  yScale: chartYScale,
 });
 export const PieChartConfig = BaseTotalValueChartConfig.extend({
   type: z.literal("PIE"),
@@ -67,6 +73,7 @@ export const PieChartConfig = BaseTotalValueChartConfig.extend({
 
 export const BigNumberChartConfig = BaseTotalValueChartConfig.extend({
   type: z.literal("NUMBER"),
+  thresholds: chartThresholdListSchema.optional(),
 });
 
 export const HistogramChartConfig = BaseTotalValueChartConfig.extend({

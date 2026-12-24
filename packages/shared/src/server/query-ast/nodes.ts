@@ -198,6 +198,41 @@ export const WithFillNode = {
   },
 };
 
+/**
+ * One table's dedup statement on a select:
+ * - `none` — `withoutDedup(...)`: read every row version, for `reason`;
+ * - `final` — `dedup(..., "final")`: `dedup.ts` wraps each item of the
+ *   table in a {@link FinalTableNode};
+ * - `latest` — `dedup(..., "latest")`: `dedup.ts` wraps each item of the
+ *   table in a subquery that keeps the latest version per key.
+ */
+export type DedupEntry =
+  | { readonly table: string; readonly mode: "none"; readonly reason: string }
+  | { readonly table: string; readonly mode: "final" | "latest" };
+
+/**
+ * The dedup statements of one select, in call order:
+ * `[{ table: "scores", mode: "none", reason: "distinct values" }]`. An extra
+ * field of {@link ClickHouseSelectQueryNode}; `dedupChoice.ts` checks it,
+ * `dedup.ts` lowers and removes its `final` and `latest` entries, and the compiler emits
+ * nothing for it.
+ */
+export type DedupNode = {
+  readonly kind: "DedupNode";
+  readonly entries: ReadonlyArray<DedupEntry>;
+};
+
+export const DedupNode = {
+  create(entries: ReadonlyArray<DedupEntry>): DedupNode {
+    return Object.freeze({
+      kind: "DedupNode",
+      entries: Object.freeze(
+        entries.map((entry) => Object.freeze({ ...entry })),
+      ),
+    });
+  },
+};
+
 /** A name ClickHouse reads without quotes, which the compiler writes as is. */
 export const PLAIN_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -335,6 +370,8 @@ export type ClickHouseSelectQueryNode = SelectQueryNode & {
   readonly limitBy?: LimitByNode;
   /** Set by `withFill(...)`: the fill of the last ORDER BY item. */
   readonly withFill?: WithFillNode;
+  /** Set by `withoutDedup(...)` and `dedup(...)`. */
+  readonly dedup?: DedupNode;
 };
 
 /** @internal */

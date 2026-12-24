@@ -8,10 +8,10 @@ import {
   QueueJobs,
   recordIncrement,
   redis,
-  TRACE_TRANSCRIPT_MAX_CHARACTERS,
+  TRANSCRIPT_MAX_CHARACTERS,
   type QueueName,
   type TQueueJobTypes,
-  type TraceTranscriptStorage,
+  type TranscriptStorage,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
 import { env } from "../../env";
@@ -24,8 +24,8 @@ import {
 import { eventsDispatchQueueProcessor } from "../eventsDispatchQueue";
 
 const inputStorage = vi.hoisted(() => ({
-  put: vi.fn<TraceTranscriptStorage["put"]>(),
-  get: vi.fn<TraceTranscriptStorage["get"]>(),
+  put: vi.fn<TranscriptStorage["put"]>(),
+  get: vi.fn<TranscriptStorage["get"]>(),
 }));
 const topicsTraceAdd = vi.hoisted(() => vi.fn());
 const judgeAdd = vi.hoisted(() => vi.fn());
@@ -41,7 +41,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
     getEventsDispatchEventStream: vi.fn(),
     recordIncrement: vi.fn(),
     recordDistribution: vi.fn(),
-    createTraceTranscriptStorage: () => inputStorage,
+    createTranscriptStorage: () => inputStorage,
     TopicsTraceQueue: { getInstance: () => ({ add: topicsTraceAdd }) },
     LLMAsJudgeExecutionQueue: { getInstance: () => ({ add: judgeAdd }) },
   };
@@ -200,8 +200,9 @@ describe("events dispatch consumer", () => {
   it("enqueues stored traces with their recorded rules and returns a failed upload to Redis with backoff", async () => {
     const revisions = await recordAndAcknowledge(["stored", "failed"]);
     streamRows(["failed", "stored"]);
-    inputStorage.put.mockImplementation(async ({ traceId }) => {
-      if (traceId === "failed") throw new Error("SlowDown");
+    inputStorage.put.mockImplementation(async (reference) => {
+      if ("traceId" in reference && reference.traceId === "failed")
+        throw new Error("SlowDown");
       return { outcome: "stored", jsonLength: 10, key: "stored.json" };
     });
     const startedAt = Date.now();
@@ -325,7 +326,7 @@ describe("events dispatch consumer", () => {
     streamRows(["large"]);
     inputStorage.put.mockResolvedValue({
       outcome: "too_large",
-      jsonLength: TRACE_TRANSCRIPT_MAX_CHARACTERS + 1,
+      jsonLength: TRANSCRIPT_MAX_CHARACTERS + 1,
     });
 
     const result = await eventsDispatchQueueProcessor(
@@ -371,9 +372,9 @@ describe("events dispatch consumer", () => {
     );
 
     expect(result).toEqual({ enqueued: 2, skipped: 1 });
-    expect(inputStorage.put.mock.calls.map(([{ traceId }]) => traceId)).toEqual(
-      ["full", "empty"],
-    );
+    expect(
+      inputStorage.put.mock.calls.map(([reference]) => reference),
+    ).toMatchObject([{ traceId: "full" }, { traceId: "empty" }]);
     expect(inputStorage.put.mock.calls[1][1].transcript).toBeNull();
     expect(
       topicsTraceAdd.mock.calls.map(([, { payload }]) => payload.traceId),

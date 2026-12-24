@@ -2,10 +2,6 @@ vi.hoisted(() => {
   process.env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "dual";
 });
 
-process.env.LANGFUSE_DATASET_SERVICE_READ_FROM_VERSIONED_IMPLEMENTATION =
-  "true";
-process.env.LANGFUSE_DATASET_SERVICE_WRITE_TO_VERSIONED_IMPLEMENTATION = "true";
-
 vi.mock("@langfuse/shared/src/server", async () => {
   const actual = await vi.importActual("@langfuse/shared/src/server");
   const queue = {
@@ -152,7 +148,7 @@ describe("MCP public API tools", () => {
         "createAnnotationQueue",
         "createComment",
         "listEvaluators",
-        "listManagedEvaluatorTemplates",
+        "listEvaluatorTemplates",
         "getEvaluator",
         "createEvaluator",
         "updateEvaluator",
@@ -284,7 +280,7 @@ describe("MCP public API tools", () => {
     expect(destructiveToolNames).toEqual(
       [
         "addDashboardPlacement",
-        "attachEvaluatorToEvaluationRule",
+        "attachEvaluatorToRule",
         "batchCreateScores",
         "batchUpsertDatasetItems",
         "convertDashboardPlacement",
@@ -297,7 +293,10 @@ describe("MCP public API tools", () => {
         "createScoreConfig",
         "createSkillVersion",
         "createTextPrompt",
-        "deleteAnnotationQueueAssignment",
+        "createTopicFacet",
+        "createLiveTopicMap",
+        "createTopicSnapshot",
+        "deleteQueueAssignment",
         "deleteAnnotationQueueItem",
         "deleteDashboard",
         "deleteDashboardPlacement",
@@ -309,7 +308,9 @@ describe("MCP public API tools", () => {
         "deleteEvaluator",
         "deleteModel",
         "deleteScoreConfig",
-        "detachEvaluatorFromEvaluationRule",
+        "deleteTopicMap",
+        "detachEvaluatorFromRule",
+        "refreshTopicMap",
         "saveDashboardWidget",
         "setDefaultEvaluationModel",
         "updateAnnotationQueueItem",
@@ -322,6 +323,8 @@ describe("MCP public API tools", () => {
         "updateScoreConfig",
         "updateSkillLabels",
         "updateSkillTags",
+        "updateTopicFacet",
+        "updateTopicMap",
         "upsertDataset",
         "upsertDatasetItem",
       ].sort(),

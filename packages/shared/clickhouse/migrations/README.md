@@ -13,9 +13,18 @@ runtime. Source checkouts contain only `canonical/`, so the migration scripts
 render a temporary directory for every mode during local development.
 
 The compatibility test pins the rendered SQL for migrations 0001–0047.
-The only differences from the originally shipped SQL are `alter_sync = 2`
-settings on metadata ALTERs in both modes. A later statement can reach a
-replica before it has applied the preceding ALTER, even with `ON CLUSTER`.
+The differences from the originally shipped SQL are:
+
+- `alter_sync = 2` settings on metadata ALTERs in both modes. A later
+  statement can reach a replica before it has applied the preceding ALTER,
+  even with `ON CLUSTER`.
+- `enable_block_number_column = 1, enable_block_offset_column = 1` in the
+  `CREATE TABLE` of `scores` (0003) and `dataset_run_items_rmt` (0024).
+  ClickHouse accepts these settings only at table creation, so migration 0048
+  is a no-op.
+
+A no-op migration contains only `--` comment lines and `SELECT 1;`. It is the
+one kind of migration that needs no `{CLICKHOUSE_CLUSTER_CLAUSE}`.
 
 Use these explicit placeholders:
 
@@ -27,6 +36,14 @@ Use these explicit placeholders:
   mode. Some tables intentionally remain non-replicated in both modes.
 - `{CLICKHOUSE_CLUSTERED_ONLY:...}` for SQL specific to clustered mode.
   Use a literal setting when the migration needs it in both modes.
+- `{CLICKHOUSE_REPLICA_SYNC}` as the value of `alter_sync` and `mutations_sync`. It renders as
+  `2` (wait for all replicas) by default. Set
+  `CLICKHOUSE_MIGRATION_REPLICA_SYNC=3` when rendering or running migrations to
+  wait for active replicas only. ClickHouse Cloud needs this when a warehouse
+  has an idle service, which otherwise fails the statement with `UNFINISHED`.
+  Do not use `3` on ReplicatedMergeTree before ClickHouse 26.9: it skips the
+  wait entirely. From migration 0064 on, the renderer rejects a literal `2` or
+  `3` for these settings.
 - `{CLICKHOUSE_UNCLUSTERED_ONLY:...}` only for an intentional mode-specific
   difference. Existing uses preserve historical migration behavior.
 - `{CLICKHOUSE_HISTORICAL_FINAL_NEWLINES:...}` only in already-shipped

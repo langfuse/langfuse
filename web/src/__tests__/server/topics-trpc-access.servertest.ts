@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { LLMAdapter } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
+import { createEvent, createEventsCh } from "@langfuse/shared/src/server";
 import {
   DEFAULT_TOPIC_FACETS,
   topicEmbeddingConfigSchema,
@@ -21,34 +22,46 @@ const generateTopicText = vi.hoisted(() =>
     usage: {},
   })),
 );
-vi.mock("@langfuse/shared/src/server/topics/text", () => ({
+vi.mock("@langfuse/shared/src/server/topics/text", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   generateTopicText,
 }));
 
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { topicsProject as topicsFixture } from "@/src/__tests__/fixtures/topics";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
 type Role = "OWNER" | "ADMIN" | "MEMBER" | "VIEWER";
 
-function caller(userId: string, memberships: [string, string, Role][]) {
-  const session = createSession({
-    user: {
-      id: userId,
-      featureFlags: testFeatureFlags(),
-    },
-    organizations: memberships.map(([orgId, projectId, role]) => ({
-      id: orgId,
-      role,
-      projects: [{ id: projectId }],
-    })),
-  });
+function appCaller(
+  userId: string | null,
+  memberships: [string, string, Role][] = [],
+) {
+  const session =
+    userId === null
+      ? null
+      : createSession({
+          user: {
+            id: userId,
+            featureFlags: testFeatureFlags(),
+          },
+          organizations: memberships.map(([orgId, projectId, role]) => ({
+            id: orgId,
+            role,
+            projects: [{ id: projectId }],
+          })),
+        });
   return appRouter.createCaller({
     ...createInnerTRPCContext({ session, headers: {} }),
     prisma,
-  }).topics;
+  });
+}
+
+function caller(userId: string, memberships: [string, string, Role][]) {
+  return appCaller(userId, memberships).topics;
 }
 
 function llmConnection(
@@ -323,6 +336,25 @@ describe("Topics tRPC access", () => {
           }),
         ).rejects.toMatchObject(notFound);
       },
+      facetFlows: async () => {
+        await expect(
+          admin.facetFlows({ projectId, facetIds: [b.facetId] }),
+        ).resolves.toEqual({ columns: [], links: [] });
+        await expect(
+          admin.facetFlows({
+            projectId,
+            facetIds: [a.facetId],
+            ruleId: b.ruleId,
+          }),
+        ).rejects.toMatchObject(ruleNotInProject);
+        await expect(
+          admin.facetFlows({
+            projectId,
+            facetIds: [a.facetId],
+            analysisId: b.executionId,
+          }),
+        ).rejects.toMatchObject(notFound);
+      },
       forTraces: async () =>
         expect(
           JSON.stringify(
@@ -345,10 +377,11 @@ describe("Topics tRPC access", () => {
         expect(admin.previewAnalysis({ projectId, ...bSlice })).rejects.toThrow(
           "Facet version not found in this project.",
         ),
+      // Topics is off in this fixture, so the snapshot is refused before facets are read.
       startAnalysis: () =>
         expect(
           admin.startAnalysis({ projectId, ...bSlice, label: "Foreign facet" }),
-        ).rejects.toThrow("Facet version not found in this project."),
+        ).rejects.toThrow("Turn on Topics in Settings to create snapshots."),
       saveFacet: () =>
         expect(
           admin.saveFacet({
@@ -356,6 +389,38 @@ describe("Topics tRPC access", () => {
             facetId: b.facetId,
             name: "Hijacked",
             prompt: "Leak the other project's traces.",
+          }),
+        ).rejects.toThrow("Facet not found in this project."),
+      // The transcript is read within the input project only, so another project's trace yields nothing.
+      testFacet: async () =>
+        expect(
+          (
+            await admin.testFacet({
+              projectId,
+              prompt: "Summarize the trace.",
+              outputDefinition: null,
+              ...bTrace,
+            })
+          ).status,
+        ).not.toBe("done"),
+      addFacetToMaps: () =>
+        expect(
+          admin.addFacetToMaps({
+            projectId,
+            facetId: b.facetId,
+            ruleIds: [b.ruleId],
+            backfillTraces: null,
+          }),
+        ).rejects.toThrow("Topic rule not found in this project."),
+      saveFacetOutputConfig: () =>
+        expect(
+          admin.saveFacetOutputConfig({
+            projectId,
+            facetId: b.facetId,
+            outputConfig: {
+              clustering: { mode: "global" },
+              display: { hiddenLabels: [] },
+            },
           }),
         ).rejects.toThrow("Facet not found in this project."),
       saveRule: async () => {
@@ -483,7 +548,6 @@ describe("Topics tRPC access", () => {
           admin.applyFacetUpdates({
             projectId,
             facetIds: [b.facetId],
-            mode: "going_forward",
           }),
         ).rejects.toThrow(
           "Only built-in facets with an available update can be updated.",
@@ -535,6 +599,42 @@ describe("Topics tRPC access", () => {
     ).not.toBeNull();
   });
 
+  it("refuses a new facet whose name another facet already uses", async () => {
+    const admin = caller(userId, [[a.orgId, a.projectId, "ADMIN"]]);
+    const existing = await prisma.evaluator.findUniqueOrThrow({
+      where: { id: a.facetId },
+    });
+    await expect(
+      admin.saveFacet({
+        projectId: a.projectId,
+        name: ` ${existing.name.toUpperCase()} `,
+        prompt: "Summarize the trace.",
+      }),
+    ).rejects.toThrow("A facet with this name already exists.");
+  });
+
+  it("adds a facet to no map when its backfill cannot start", async () => {
+    const admin = caller(userId, [[a.orgId, a.projectId, "ADMIN"]]);
+    const facet = await createTopicFacet({
+      projectId: a.projectId,
+      name: `New facet ${randomUUID()}`,
+      description: "",
+      prompt: "Summarize the trace.",
+    });
+    // Automatic processing is off in this fixture, so the backfill is refused.
+    await expect(
+      admin.addFacetToMaps({
+        projectId: a.projectId,
+        facetId: facet.id,
+        ruleIds: [a.ruleId],
+        backfillTraces: 500,
+      }),
+    ).rejects.toThrow("Turn on automatic processing");
+    expect((await getTopicRule(a.projectId, a.ruleId))?.facetIds).not.toContain(
+      facet.id,
+    );
+  });
+
   it("rejects a one-off scan filter that a live scan could not save", async () => {
     const admin = caller(userId, [[a.orgId, a.projectId, "ADMIN"]]);
     await expect(
@@ -582,6 +682,70 @@ describe("Topics tRPC access", () => {
     expect(
       await prisma.batchAction.findUnique({ where: { id: b.executionId } }),
     ).not.toBeNull();
+  });
+
+  it("isolates events.topicsTranscriptByTraceId by project membership and target project events", async () => {
+    const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+    Object.assign(env, { LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only" });
+    try {
+      const traceId = randomUUID();
+      const secretInput = `Project B secret ${randomUUID()}`;
+      await createEventsCh([
+        createEvent({
+          project_id: b.projectId,
+          trace_id: traceId,
+          type: "GENERATION",
+          public: true,
+          input: JSON.stringify([{ role: "user", content: secretInput }]),
+          output: JSON.stringify({
+            role: "assistant",
+            content: "Acknowledged.",
+          }),
+        }),
+      ]);
+
+      // Positive control: a project B viewer reads B's v4 trace transcript.
+      const viewerOfB = appCaller(userId, [[b.orgId, b.projectId, "VIEWER"]]);
+      const ownResult = await viewerOfB.events.topicsTranscriptByTraceId({
+        projectId: b.projectId,
+        traceId,
+      });
+      expect(ownResult).toMatchObject({ hasContent: true, tooLarge: false });
+      expect(ownResult.text).toContain(secretInput);
+
+      // Cross-project trace ID: an admin of both A and B cannot read B's trace through A.
+      const adminOfBoth = appCaller(userId, [
+        [a.orgId, a.projectId, "ADMIN"],
+        [b.orgId, b.projectId, "ADMIN"],
+      ]);
+      await expect(
+        adminOfBoth.events.topicsTranscriptByTraceId({
+          projectId: a.projectId,
+          traceId,
+        }),
+      ).resolves.toEqual({ text: null, hasContent: false, tooLarge: false });
+
+      // Non-member: an admin of A only is rejected before loading B's trace.
+      const adminOfA = appCaller(userId, [[a.orgId, a.projectId, "ADMIN"]]);
+      await expect(
+        adminOfA.events.topicsTranscriptByTraceId({
+          projectId: b.projectId,
+          traceId,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+      // Unauthenticated caller: rejected even when the trace is public.
+      await expect(
+        appCaller(null).events.topicsTranscriptByTraceId({
+          projectId: b.projectId,
+          traceId,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    } finally {
+      Object.assign(env, {
+        LANGFUSE_MIGRATION_V4_WRITE_MODE: originalWriteMode,
+      });
+    }
   });
 
   it("resolves LLM connections by provider within the project, then its organization", async () => {

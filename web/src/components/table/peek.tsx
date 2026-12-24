@@ -5,10 +5,11 @@ import { Sheet, SheetPortal } from "@/src/components/ui/sheet";
 import { Drawer, DrawerContent, DrawerTitle } from "@/src/components/ui/drawer";
 import { Separator } from "@/src/components/ui/separator";
 import { type LayerName } from "@/src/context/LayerContext/layers";
-import { type LangfuseItemType } from "@/src/components/ItemBadge";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import type { ListEntry } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { cn } from "@/src/utils/tailwind";
 import { memo, useCallback, useEffect, useState } from "react";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { useRouter } from "next/router";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { getPathnameWithoutBasePath } from "@/src/utils/api";
@@ -16,6 +17,7 @@ import { urlSearchParamsToQuery } from "@/src/utils/navigation";
 import { PeekTableStateProvider } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
 import { PeekHeader } from "@/src/components/table/peek/PeekHeader";
 import { usePeekPanelState } from "@/src/components/table/peek/usePeekPanelState";
+import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
 import { shouldIgnoreOutsideInteraction } from "@/src/utils/outside-interaction";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
@@ -115,6 +117,8 @@ type TablePeekViewProps = Pick<
    * Useful for navigation controls or contextual actions.
    */
   footer?: React.ReactNode;
+  /** Optional strip above the header, e.g. naming the list the item belongs to. */
+  banner?: React.ReactNode;
 };
 
 // Shared DataTable selection controls live outside the peek but must never
@@ -250,6 +254,7 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
     ),
   });
   const ignoredSelectors = props.peekEventOptions?.ignoredSelectors ?? [];
+  const pageArea = usePageArea();
 
   // Gate the first render on mount so we never paint the desktop sheet before
   // `useIsHandheld` resolves (which would flash the wrong shell on a mobile
@@ -279,6 +284,8 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
     // Open is driven by row clicks / detail-page navigation; we only react to
     // close requests (Escape, swipe-down, click-outside, the close button).
     if (open) return;
+    // Hidden with the page, there is nothing on screen to dismiss.
+    if (pageArea.isHidden) return;
     // A stale URL parameter alone must not block dismissal.
     if (
       typeof router.query.sessionPeek === "string" &&
@@ -372,6 +379,7 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
               <div className="flex w-full shrink-0 items-center justify-center pt-2 pb-1">
                 <div className="bg-muted h-1.5 w-12 rounded-full" />
               </div>
+              {props.banner}
               {header}
               {content}
             </DrawerContent>
@@ -401,7 +409,7 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
                 // No overflow-hidden here: the resize handle straddles the left
                 // edge (overhangs onto the table) so it's grabbable from either
                 // side. The body clips its own content instead.
-                "bg-modal top-banner-offset h-screen-with-banner fixed right-0 bottom-0 flex max-h-full min-h-0 max-w-none flex-col gap-0 border-l",
+                "bg-modal top-banner-offset h-screen-with-banner fixed right-0 bottom-0 border-section flex max-h-full min-h-0 max-w-none flex-col gap-0 border-l",
                 // Soft shadow cast leftward (toward the table) to lift the peek
                 // off the content behind it. Token-backed so it stays a DARK
                 // cast in both modes: foreground is near-black in light mode,
@@ -410,34 +418,27 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
                 "shadow-[-12px_0_32px_-16px_hsl(var(--foreground)/0.3)] dark:shadow-[-12px_0_32px_-16px_hsl(var(--background)/0.3)]",
                 "data-[state=open]:animate-in data-[state=open]:slide-in-from-right data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=closed]:duration-100 data-[state=open]:duration-100",
                 "has-[[data-peek-layout=review-navigation]]:min-w-[min(1120px,var(--peek-max-width))] has-[[data-peek-layout=review]]:min-w-[min(800px,var(--peek-max-width))]",
+                // The panel portals out of the page, so it hides with it
+                // explicitly.
+                pageArea.isHidden && "hidden",
                 panel.isResizing && "select-none",
               )}
             >
               <SheetPrimitive.Title className="sr-only">
                 {resolvedTitle}
               </SheetPrimitive.Title>
+              {props.banner}
               {header}
               {content}
               {/* Rendered last so it is not the dialog's initial focus target.
-                  It STRADDLES the left edge (−4px onto the table … +8px inside)
+                  It STRADDLES the left edge (6px onto the table, 6px inside)
                   so it's an easy, grabbable target from either side; absolutely
                   positioned, so DOM order doesn't affect its placement. */}
               <div
                 {...panel.resizeHandleProps}
-                className="group/resize absolute inset-y-0 -left-1 z-20 flex w-3 cursor-ew-resize touch-none justify-center focus-visible:outline-hidden"
+                className="group/resize absolute inset-y-0 -left-1.5 z-20 flex w-3 cursor-ew-resize touch-none justify-center focus-visible:outline-hidden"
               >
-                <div
-                  aria-hidden="true"
-                  className={cn(
-                    // Sits on the panel's left edge; subtle at rest, clearer on
-                    // hover/drag (neutral, no brand accent — cursor signals it).
-                    "h-full w-1 rounded-full transition-colors",
-                    "group-hover/resize:bg-muted-foreground/40 group-focus-visible/resize:bg-muted-foreground/50",
-                    panel.isResizing
-                      ? "bg-muted-foreground/60"
-                      : "bg-transparent",
-                  )}
-                />
+                <ResizeEdgeBar isResizing={panel.isResizing} />
               </div>
             </SheetPrimitive.Content>
           </SheetPortal>

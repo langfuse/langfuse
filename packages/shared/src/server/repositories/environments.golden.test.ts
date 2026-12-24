@@ -1,13 +1,12 @@
 // Golden SQL for getEnvironmentsForProject across v4 write modes.
 
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
 
 import { env } from "../../env";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
 } from "./__tests__/goldenHarness";
 
 // Record the exec seam instead of hitting ClickHouse. The factory is hoisted
@@ -25,22 +24,8 @@ const FIXED_PROJECT_ID = "golden-project";
 // Fixed so the captured params are deterministic across runs.
 const FIXED_FROM_TIMESTAMP = new Date("2026-01-01T00:00:00.000Z");
 
-// clickhouse format is the normalizer; without it a comparison would be
-// unnormalized and could pass on cosmetic-only differences. Skip loudly.
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
-}
-
-describeWithClickhouse("golden: environments.getEnvironmentsForProject", () => {
+describeGolden("golden: environments.getEnvironmentsForProject", () => {
   const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
-
-  beforeEach(() => resetCaptures());
   afterAll(() => {
     env.LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
   });

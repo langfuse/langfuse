@@ -32,6 +32,7 @@ export async function completeEvalExecution({
   result,
   traceId,
   observationId,
+  sessionId,
   environment,
   executionType,
   deps,
@@ -42,6 +43,7 @@ export async function completeEvalExecution({
   result: EvalExecutionResult;
   traceId: string | null;
   observationId: string | null;
+  sessionId?: string;
   environment: string;
   executionType: ObservationEvalExecutionType;
   deps: EvalExecutionDeps;
@@ -52,6 +54,7 @@ export async function completeEvalExecution({
     scoreTimestamp,
     traceId,
     observationId,
+    sessionId,
     environment,
     executionTraceId: result.executionTraceId,
     executionMetadata: result.metadata,

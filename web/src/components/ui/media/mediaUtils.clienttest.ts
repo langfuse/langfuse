@@ -53,15 +53,14 @@ describe("classifyMediaValue", () => {
   });
 
   it("classifies genuine data URIs with header variants", () => {
-    // Percent-encoded (non-base64) SVG image.
-    expect(
-      classifyMediaValue("data:image/svg+xml,%3Csvg%3E%3C/svg%3E")?.contentType,
-    ).toBe("image/svg+xml");
+    // Percent-encoded (non-base64) image.
+    expect(classifyMediaValue("data:image/png,%89PNG%0D%0A")?.contentType).toBe(
+      "image/png",
+    );
     // A parameter (charset) before the mandatory comma.
     expect(
-      classifyMediaValue("data:image/svg+xml;charset=utf-8,<svg></svg>")
-        ?.contentType,
-    ).toBe("image/svg+xml");
+      classifyMediaValue("data:image/png;charset=utf-8,AAAA")?.contentType,
+    ).toBe("image/png");
     // Audio + video top-level types are previewable too.
     expect(classifyMediaValue("data:audio/mpeg;base64,AAAA")?.contentType).toBe(
       "audio/mpeg",
@@ -102,6 +101,12 @@ describe("classifyMediaValue", () => {
   it("ignores non-previewable data URIs", () => {
     expect(classifyMediaValue("data:text/plain,hello")).toBeNull();
     expect(classifyMediaValue("data:application/json,{}")).toBeNull();
+    expect(
+      classifyMediaValue("data:image/svg+xml,%3Csvg%3E%3C/svg%3E"),
+    ).toBeNull();
+    expect(
+      classifyMediaValue("data:image/SVG+XML;base64,PHN2Zz48L3N2Zz4="),
+    ).toBeNull();
   });
 
   it("does not mistake prose or malformed 'data:' strings for media", () => {

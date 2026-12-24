@@ -60,6 +60,15 @@ Widget reads adapt classic records without writing them and retain invalid widge
 
 Managed dashboard examples are read-only definitions from the code catalog. Copy their widget definitions into project-owned widgets before creating an editable dashboard. Existing legacy Home cards remain in place until explicitly converted with `convertDashboardPlacement`. Supply the expected placement from `getDashboard` and its explicit legacy `queryVersion` (`v1` or `v2`) for external calls, plus any required model or score selections. The API key does not identify which legacy read path the user sees; Halo infers it from its actual user. The tool replaces the card atomically with separate charts. New preset placements cannot be created through MCP. The curated catalog follows the deployment’s supported data version. On deployments without metrics tools, the guide explains that analytics results cannot be verified through MCP.
 
+## Task tools
+
+The SDK's `TasksExtension` serves the tasks protocol; `core/tasks.ts` gives it a store. A feature lists its `McpTaskKind`s in `taskKinds`, and the tool that starts the work answers with `await createTaskResult({ context, request, kind, ref })` when that returns a handle, else with its usual result. A task id encodes the kind, the project and the feature's own reference, so the work's durable record is the task's only store; every task request is authorized against the request's API key.
+
+| Task kind       | Tool                  | Reference             |
+| --------------- | --------------------- | --------------------- |
+| `batcheval`     | `runBatchEvaluation`  | The batch action      |
+| `topicsnapshot` | `createTopicSnapshot` | The snapshot's map id |
+
 ## Architecture
 
 MCP requests are limited to 4.5 MB and 50,000 object members/array elements combined.
@@ -115,9 +124,19 @@ Resources are served by the SDK: the bundled Langfuse skills through its Skills 
 }
 ```
 
+### Tool visibility
+
+`tools/list` offers only the tools the key's role may run: each tool's `action` is checked with `authorizeProject`, the check `tools/call` runs. A read-only key lists no write tools. A key bound to no project lists a tool when its role allows the tool in at least one of its projects. Calling a tool the list hid still returns the 403 that names the missing permission.
+
+Each `tools/list` response records two Datadog distributions: `langfuse.mcp.tools_list.tool_count` (tools listed) and `langfuse.mcp.tools_list.response_bytes` (serialized response size, a proxy for the context a client spends loading every definition).
+
 ### Multi-project access
 
 Keys bound to no project, such as organization keys, pass a required `projectId` on every project tool call; `listProjects` lists the projects they can access. Each call is authorized on the project it names.
+
+### Tool Names
+
+Tool names are at most 28 characters. Clients prefix each name with the server name (Claude Code sends `mcp__<server>__<tool>`), and some model APIs reject tool names over 64 characters.
 
 ### Tool Annotations
 

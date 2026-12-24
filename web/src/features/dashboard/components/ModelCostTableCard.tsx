@@ -1,13 +1,16 @@
+import { useState } from "react";
 import {
   DataCard,
   type DataCardActions,
 } from "@/src/components/design-system/DataCard/DataCard";
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
-import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 import DocPopup from "@/src/components/layouts/doc-popup";
 
 export const ModelCostTableCard = ({
@@ -54,6 +57,8 @@ export const ModelCostTableCard = ({
     chartConfig: { type: "table", row_limit: 20 },
   });
 
+  const [retryCount, setRetryCount] = useState(0);
+
   const metrics = useScheduledDashboardExecuteQuery(
     {
       projectId,
@@ -66,6 +71,8 @@ export const ModelCostTableCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:model-costs"}:metrics`,
       enabled: !isLoading,
     },
@@ -92,13 +99,15 @@ export const ModelCostTableCard = ({
             {
               columnId: "tokens",
               value: item.sum_totalTokens
-                ? compactNumberFormatter(item.sum_totalTokens as number)
+                ? formatNumber(item.sum_totalTokens as number, {
+                    notation: "compact",
+                  })
                 : "0",
             },
             {
               columnId: "cost",
               value: item.sum_totalCost
-                ? costFormatter(item.sum_totalCost as number)
+                ? formatUsd(item.sum_totalCost as number, { style: "adaptive" })
                 : "$0",
             },
           ],
@@ -129,6 +138,15 @@ export const ModelCostTableCard = ({
                   collapse: { collapsed: 5, expanded: 20 },
                   progress: { type: "spinner" },
                 };
+              if (metrics.isError && !metrics.data)
+                return {
+                  type: "error",
+                  title: "Couldn't load model costs",
+                  message: formatDashboardQueryError(
+                    metrics.errorCause ?? metrics.error,
+                  ),
+                  onRetry: () => setRetryCount((c) => c + 1),
+                };
               if (metricsData.length === 0) return { type: "empty" };
               return {
                 type: "table",
@@ -138,7 +156,7 @@ export const ModelCostTableCard = ({
               };
             })()}
             metric={{
-              value: costFormatter(totalTokenCost),
+              value: formatUsd(totalTokenCost, { style: "adaptive" }),
               description: "Total cost",
               documentation: getTriggerProps(),
             }}

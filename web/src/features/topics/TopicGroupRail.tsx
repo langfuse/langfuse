@@ -1,7 +1,8 @@
+import { EyeOff } from "@langfuse/icons";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { cn } from "@/src/utils/tailwind";
 import { shareLabel, topicValue } from "./topic-value-display";
 import { type TopicDisplay } from "./prepare-topic-display";
@@ -17,7 +18,6 @@ export type RailItem = {
   count: number;
   /** Trace count and share, shown on hover. */
   counts: string;
-  color?: string;
   selected?: boolean;
   onClick: () => void;
 };
@@ -27,7 +27,7 @@ export function groupNoun(groups: readonly TopicGroupDisplay[]) {
   return groups.every((group) => group.kind === "label") ? "labels" : "groups";
 }
 
-/** Collapsed groups and Unassigned beside the map; none while a group is open. */
+/** Collapsed groups and Unassigned beside the map. */
 export function railItems({
   groups,
   total,
@@ -44,7 +44,6 @@ export function railItems({
   selectedTopicId?: string | null;
   onSelectTopic?: (topicId: string) => void;
 }): RailItem[] {
-  if (controls.openGroupId) return [];
   const items: RailItem[] = [];
   const value = (count: number) => topicValue(count, total).primary;
   const counts = (count: number) =>
@@ -57,7 +56,7 @@ export function railItems({
       detail: value(group.count),
       count: group.count,
       counts: counts(group.count),
-      color: group.color,
+      selected: controls.openGroupId === group.id,
       onClick: () => controls.openGroup(group.id),
     });
   }
@@ -68,7 +67,6 @@ export function railItems({
       detail: value(unassigned.count),
       count: unassigned.count,
       counts: counts(unassigned.count),
-      color: unassigned.color,
       selected: selectedTopicId === unassigned.id,
       onClick: () => onSelectTopic(unassigned.id),
     });
@@ -81,16 +79,6 @@ export function topicCountLabel(count: number) {
 
 const RAIL_BUTTON =
   "bg-muted hover:bg-accent text-muted-foreground hover:text-foreground flex min-h-0 w-full overflow-hidden rounded-md p-2 text-left";
-
-function Swatch({ color }: { color: string }) {
-  return (
-    <span
-      aria-hidden
-      className="size-2 shrink-0 rounded-full"
-      style={{ backgroundColor: color }}
-    />
-  );
-}
 
 /** Rail items are at least 56px tall with 8px between them, inside 16px of vertical padding. */
 const RAIL_ITEM = 56;
@@ -149,7 +137,7 @@ export function TopicGroupRail({ items }: { items: RailItem[] }) {
                 )}
               >
                 <span className="flex w-full min-w-0 items-center gap-1.5 text-xs font-bold">
-                  {item.color && <Swatch color={item.color} />}
+                  <EyeOff size="sm" aria-hidden />
                   <span className="truncate" title={item.name}>
                     {item.name}
                   </span>

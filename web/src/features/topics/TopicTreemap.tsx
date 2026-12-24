@@ -1,7 +1,7 @@
 import { useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { ZoomOut } from "@langfuse/icons";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { usePanZoomGestures } from "@/src/hooks/usePanZoomGestures";
 import { type PanZoomAnchor } from "@/src/utils/panZoomGestures";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -21,7 +21,6 @@ type TopicTreemapProps = {
   selectedTopicId: string | null;
   onSelectTopic: (topicId: string) => void;
   previewOnSelect?: boolean;
-  inset?: keyof typeof INSETS;
 };
 
 type TileTier = "large" | "medium" | "small" | "tiny";
@@ -43,6 +42,7 @@ type TopicTileProps = {
 type TopicTileButtonProps = TopicTileProps & {
   primaryValue: string;
   caption: string;
+  labels: ReturnType<typeof tileLabelLayout>;
   triggerProps?: Record<string, unknown>;
 };
 
@@ -51,22 +51,13 @@ export const TILE_GAP = 8;
 export const BIG_TILE_AREA = 30_000;
 /** Zoom multiplies the layout height at a fixed width, so every tile stays reachable by scrolling down. */
 const MAX_ZOOM = 8;
-/** The panel width less 1rem a side, whether or not the gutter holds a scrollbar. */
-/** "page" insets the tiles 1rem from the panel; "frame" sits them close inside a group's frame. */
+/** The tiles sit 1rem from the panel, whether or not the gutter holds a scrollbar. */
 const INSETS = {
-  page: {
-    scroll: "py-4 pl-4",
-    viewport: "top-4 bottom-4 left-4 w-[min(100%_-_1rem,100cqw_-_2rem)]",
-    tiles: "w-[min(100%,100cqw_-_2rem)]",
-    sticky: "top-4",
-  },
-  frame: {
-    scroll: "py-1 pl-1",
-    viewport: "top-1 bottom-1 left-1 w-[min(100%_-_0.25rem,100cqw_-_0.5rem)]",
-    tiles: "w-[min(100%,100cqw_-_0.5rem)]",
-    sticky: "top-1",
-  },
-} as const;
+  scroll: "py-4 pl-4",
+  viewport: "top-4 bottom-4 left-4 w-[min(100%_-_1rem,100cqw_-_2rem)]",
+  tiles: "w-[min(100%,100cqw_-_2rem)]",
+  sticky: "top-4",
+};
 
 const TILE_PADDING: Record<TileTier, string> = {
   large: "p-3",
@@ -80,10 +71,12 @@ const PADDING_PX = { large: 24, medium: 24, small: 16, tiny: 0 };
 const NAME_LINE_PX = { large: 28, medium: 20, small: 16, tiny: 16 };
 const NAME_CHAR_PX = { large: 10, medium: 7.6, small: 6.8, tiny: 6.8 };
 const COUNT_PX = { large: 36, medium: 28, small: 20, tiny: 0 };
-/** Share caption: text-xs line height, approximate character width and the gap above it. */
-const SHARE_LINE_PX = 16;
-const SHARE_CHAR_PX = 6;
-const SHARE_GAP_PX = 2;
+/** Caption line height, approximate character width and the gap above the caption (px). */
+const CAPTION_LINE_PX = 18;
+const CAPTION_CHAR_PX = 6.4;
+const CAPTION_GAP_PX = 2;
+/** Medium tiles narrower than this show the share without the trace count. */
+const MEDIUM_CAPTION_MIN_WIDTH = 176;
 const NAME_CLAMP = [
   "line-clamp-1",
   "line-clamp-2",
@@ -93,14 +86,14 @@ const NAME_CLAMP = [
   "line-clamp-6",
 ];
 
-const NAME_SIZE: Record<TileTier, string> = {
+export const NAME_SIZE: Record<TileTier, string> = {
   large: "text-lg",
   medium: "text-sm",
   small: "text-xs",
   tiny: "",
 };
 
-const COUNT_SIZE: Record<TileTier, string> = {
+export const COUNT_SIZE: Record<TileTier, string> = {
   large: "text-3xl",
   medium: "text-xl",
   small: "text-sm",
@@ -114,12 +107,12 @@ export function tileTier(width: number, height: number): TileTier {
   return "tiny";
 }
 
-/** The name comes first: the count (and share caption) shows only when the full name still fits above it. */
+/** The name comes first: the share shows only when the full name still fits above it, the caption only when it fits above both. */
 function tileLabelLayout(
   name: string,
+  caption: string | null,
   rect: { width: number; height: number },
   tier: TileTier,
-  caption: string | null,
 ) {
   const contentWidth = rect.width - PADDING_PX[tier];
   const lines = (reserved: number) =>
@@ -128,19 +121,23 @@ function tileLabelLayout(
     );
   const perLine = Math.max(1, Math.floor(contentWidth / NAME_CHAR_PX[tier]));
   const needed = Math.ceil(name.length / perLine);
-  const shareLines = caption
-    ? Math.ceil(
-        caption.length / Math.max(1, Math.floor(contentWidth / SHARE_CHAR_PX)),
-      )
-    : 0;
-  const footer =
-    COUNT_PX[tier] +
-    (shareLines > 0 ? SHARE_GAP_PX + shareLines * SHARE_LINE_PX : 0);
-  const withCount = lines(footer);
+  const withCount = lines(COUNT_PX[tier]);
   const countFits = tier !== "tiny" && needed <= withCount;
   const available = countFits ? withCount : lines(0);
+  const captionPerLine = Math.max(
+    1,
+    Math.floor(contentWidth / CAPTION_CHAR_PX),
+  );
+  const captionLines = Math.min(
+    2,
+    Math.ceil((caption?.length ?? 0) / captionPerLine),
+  );
+  const withCaption = lines(
+    COUNT_PX[tier] + CAPTION_GAP_PX + captionLines * CAPTION_LINE_PX,
+  );
   return {
     showCount: countFits,
+    showCaption: countFits && captionLines > 0 && needed <= withCaption,
     nameLines: Math.min(
       NAME_CLAMP.length,
       Math.max(1, Math.min(needed, available)),
@@ -153,13 +150,20 @@ function layoutWeights(topics: TopicDisplay[]) {
   const assigned = topics
     .filter((topic) => topic.id !== UNASSIGNED_TOPIC_ID)
     .reduce((sum, topic) => sum + topic.count, 0);
-  return topics.map((topic) => ({
-    topic,
-    count:
-      topic.id === UNASSIGNED_TOPIC_ID
-        ? Math.min(topic.count, Math.max(1, assigned / 9))
-        : topic.count,
-  }));
+  // Largest first, Unassigned last: the squarified layout places tiles in this order.
+  return topics
+    .toSorted(
+      (a, b) =>
+        Number(a.id === UNASSIGNED_TOPIC_ID) -
+          Number(b.id === UNASSIGNED_TOPIC_ID) || b.count - a.count,
+    )
+    .map((topic) => ({
+      topic,
+      count:
+        topic.id === UNASSIGNED_TOPIC_ID
+          ? Math.min(topic.count, Math.max(1, assigned / 9))
+          : topic.count,
+    }));
 }
 
 function TopicTileButton({
@@ -171,19 +175,12 @@ function TopicTileButton({
   tier,
   primaryValue,
   caption,
+  labels: { showCount, showCaption, nameLines },
   triggerProps,
 }: TopicTileButtonProps) {
   function selectTopic() {
     onSelect(topic.id);
   }
-  const showShare =
-    tier === "large" || (tier === "medium" && topic.id === UNASSIGNED_TOPIC_ID);
-  const { showCount, nameLines } = tileLabelLayout(
-    topic.name,
-    rect,
-    tier,
-    showShare ? caption : null,
-  );
   return (
     <button
       {...triggerProps}
@@ -219,11 +216,13 @@ function TopicTileButton({
         </span>
       )}
       {showCount && (
-        <span className="flex flex-col gap-0.5">
+        <span className="flex shrink-0 flex-col gap-0.5">
           <span className={cn("font-bold tabular-nums", COUNT_SIZE[tier])}>
             {primaryValue}
           </span>
-          {showShare && <span className="text-xs opacity-80">{caption}</span>}
+          {showCaption && (
+            <span className="line-clamp-2 text-xs opacity-80">{caption}</span>
+          )}
         </span>
       )}
     </button>
@@ -231,24 +230,38 @@ function TopicTileButton({
 }
 
 function TopicTile(props: TopicTileProps) {
-  const { topic, total, tier, previewOnSelect, capped } = props;
+  const { topic, total, tier, rect, previewOnSelect, capped } = props;
   const value = topicValue(topic.count, total);
   const caption = capped
     ? `${value.secondary} · shown smaller`
     : value.secondary;
-  // Tap-to-preview tiles skip the tooltip; on desktop a capped tile keeps it to explain its size.
-  if (previewOnSelect || ((tier === "large" || tier === "medium") && !capped)) {
+  const showShare =
+    tier === "large" ||
+    (tier === "medium" &&
+      (topic.id === UNASSIGNED_TOPIC_ID ||
+        rect.width >= MEDIUM_CAPTION_MIN_WIDTH));
+  const labels = tileLabelLayout(
+    topic.name,
+    showShare ? caption : null,
+    rect,
+    tier,
+  );
+  // Tap-to-preview tiles skip the tooltip.
+  if (previewOnSelect) {
     return (
       <TopicTileButton
         {...props}
         primaryValue={value.primary}
         caption={caption}
+        labels={labels}
       />
     );
   }
   return (
     <CustomTooltip
       placement="top"
+      // Covers a hidden caption and explains a capped tile's size.
+      enabled={!labels.showCaption || capped}
       content={
         <span className="ph-no-capture flex flex-col gap-0.5">
           <span className="font-bold">{topic.name}</span>
@@ -269,6 +282,7 @@ function TopicTile(props: TopicTileProps) {
           {...props}
           primaryValue={value.primary}
           caption={caption}
+          labels={labels}
           triggerProps={getTriggerProps()}
         />
       )}
@@ -296,9 +310,7 @@ function TopicTreemapRoot({
   selectedTopicId,
   onSelectTopic,
   previewOnSelect = false,
-  inset = "page",
 }: TopicTreemapProps) {
-  const insets = INSETS[inset];
   /** The visible span of the tiles when the tile was tapped, in px from the top of the tiles. */
   const [preview, setPreview] = useState<{
     id: string;
@@ -402,7 +414,7 @@ function TopicTreemapRoot({
           // A stable gutter keeps the tile width the same when zoom adds a scrollbar.
           // It sits in the right padding, so the tiles line up with the controls above.
           "relative min-h-0 min-w-0 flex-1 touch-pan-y overflow-x-hidden [scrollbar-gutter:stable]",
-          insets.scroll,
+          INSETS.scroll,
           zoom > 1 ? "overflow-y-auto" : "overflow-y-hidden",
         )}
       >
@@ -412,15 +424,15 @@ function TopicTreemapRoot({
           aria-hidden
           className={cn(
             "pointer-events-none invisible absolute",
-            insets.viewport,
+            INSETS.viewport,
           )}
         />
         {zoom > 1 && (
           <div
             className={cn(
               "sticky z-1 flex h-0 items-start justify-end",
-              insets.sticky,
-              insets.tiles,
+              INSETS.sticky,
+              INSETS.tiles,
             )}
           >
             <div className="p-2">
@@ -437,7 +449,7 @@ function TopicTreemapRoot({
         <section
           aria-label="Topics"
           ref={contentRef}
-          className={cn("relative", insets.tiles)}
+          className={cn("relative", INSETS.tiles)}
           style={{ height: layoutHeight }}
           onClick={dismissPreview}
         >

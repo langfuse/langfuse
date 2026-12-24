@@ -11,6 +11,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use axum::{
@@ -19,27 +20,35 @@ use axum::{
 };
 use reqwest_middleware::ClientWithMiddleware;
 use reqwest_tracing::DisableOtelPropagation;
+use secrecy::ExposeSecret;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tokio::time::Instant;
 
 use super::{
     DestinationClients, ForwardError, ForwardRequest, InFlight, ProviderError, ProviderTransport,
-    RequestBody, Route, StreamOptions, apply_connection_auth, chat_completions,
-    extra_connection_headers, finish_forward_response, routing_policy, spawn_detached,
+    RequestBody, Route, StreamOptions, apply_connection_auth, extra_connection_headers,
+    finish_forward_response, request_params, routing_policy, spawn_detached,
 };
 use crate::{
-    capture::RelayOutcome,
+    capture::{self, RelayOutcome},
     correlation::{GenerationIds, RequestCorrelation, UpstreamTarget},
     cpu::{CpuClass, CpuJob},
     observability::{RequestObservation, Wait},
-    resolution::{ModelPricing, ProviderConnection, ResolvedRequestContext},
+    resolution::{
+        ModelPricing, Provider, ProviderConnection, ResolvedRequestContext, TargetRequestConfig,
+    },
     transport,
 };
 
 /// Same per-member parse budget `capture` uses so adversarial JSON in
 /// `client_metadata` cannot allocate unbounded `Value` trees outside admission.
 const MAX_CLIENT_METADATA_BYTES: usize = 64 * 1024;
+/// Base backoff for the first same-target retry (`250ms`, `500ms`, `1000ms`).
+const RETRY_BASE_DELAY_MS: u64 = 250;
+/// Short cap for both exponential backoff and `Retry-After` waits so retries do
+/// not stall failover indefinitely.
+const MAX_RETRY_DELAY_MS: u64 = 5_000;
 
 #[derive(Clone, Copy)]
 enum CandidateTarget {
@@ -56,7 +65,16 @@ struct AttemptMeta {
 }
 
 type SendResult =
-    Result<((reqwest::Response, InFlight), AttemptMeta), (ProviderError, Box<AttemptMeta>)>;
+    Result<(reqwest::Response, InFlight, AttemptMeta), (ForwardError, Box<AttemptMeta>)>;
+
+/// Zero-copy `(prefix, suffix, base)` views over the prepared caller body so
+/// targets without parameter edits stream `[prefix, model, suffix]` directly and
+/// targets with edits borrow top-level slices from `base`.
+pub(super) struct PreparedBody {
+    pub(super) prefix: Bytes,
+    pub(super) suffix: Bytes,
+    base: Bytes,
+}
 
 pub(super) async fn forward(
     transport: &ProviderTransport,
@@ -82,19 +100,7 @@ pub(super) async fn forward(
     let api_format = route.api_format();
     // For single-target direct calls, validate destination and extra headers once
     // before recording a generation and reuse the resolved values on send.
-    let pre_resolved_direct = if context.routing_plan().is_none() {
-        let (client, url) = transport
-            .destinations
-            .resolve(route, context.connection())?;
-        let extra_headers = extra_connection_headers(context.connection())?;
-        Some(PreparedDestination {
-            client: client.clone(),
-            url,
-            extra_headers,
-        })
-    } else {
-        None
-    };
+    let pre_resolved_direct = pre_resolve_direct(transport, route, &context)?;
     let redactions = std::mem::take(&mut permit.redactions);
     let (mut capture, reservation) = transport
         .start_capture(
@@ -118,9 +124,9 @@ pub(super) async fn forward(
         &capture,
         correlation.id(),
     )
-    .await?;
+    .await;
     // Capture the caller's body shape, then slice around `model` once for upstream delivery.
-    let (body_prefix, body_suffix) = split_upstream_body(
+    let body = split_upstream_body(
         route,
         body,
         model_range,
@@ -133,12 +139,12 @@ pub(super) async fn forward(
 
     let attempts = ForwardAttempts {
         destinations: transport.destinations.clone(),
+        cpu: transport.cpu().clone(),
         route,
         base_headers: transport::request_headers(headers, api_format),
-        body_prefix,
-        body_suffix,
+        next_hop: crate::http::next_gateway_hop_header(headers, &transport.hop_token),
+        body,
         streaming,
-        candidates,
         pre_resolved_direct,
     };
     let started = Instant::now();
@@ -151,94 +157,76 @@ pub(super) async fn forward(
         api_format,
         stall_timeout: transport.stall_timeout(),
     };
-    let (response, execution) =
-        dispatch_attempts(execution, attempts, &observation, started, correlation).await?;
+    let (response, execution) = dispatch_attempts(
+        execution,
+        attempts,
+        candidates,
+        &observation,
+        started,
+        correlation,
+    )
+    .await?;
     finish_forward_response(
         response,
         execution,
         api_format,
         route,
+        headers,
         guardrails,
         &observation,
     )
     .await
 }
 
+fn pre_resolve_direct(
+    transport: &ProviderTransport,
+    route: Route,
+    context: &ResolvedRequestContext,
+) -> Result<Option<PreparedDestination>, ProviderError> {
+    if context.routing_plan().is_some() {
+        return Ok(None);
+    }
+    let (client, url) = transport
+        .destinations
+        .resolve(route, context.connection())?;
+    let extra_headers = extra_connection_headers(context.connection())?;
+    Ok(Some(PreparedDestination {
+        client: client.clone(),
+        url,
+        extra_headers,
+    }))
+}
+
 async fn dispatch_attempts(
     execution: InFlight,
     attempts: ForwardAttempts,
+    candidates: Vec<CandidateTarget>,
     observation: &RequestObservation,
     started: Instant,
     correlation: &mut RequestCorrelation,
 ) -> Result<(reqwest::Response, InFlight), ForwardError> {
-    let sent = if attempts.streaming
-        || !attempts.route.captures_generation()
-        || !execution.capture.records_on_finish()
-    {
-        send_attempts(execution, attempts, observation, started, None).await
+    let sent = if !attempts.is_non_streamed_generation() || !execution.capture.records_on_finish() {
+        AttemptRunner::new(execution, attempts, None)
+            .run(candidates, observation, started)
+            .await
     } else {
-        send_attempts_detached(execution, attempts, observation.clone(), started).await
+        send_attempts_detached(
+            execution,
+            attempts,
+            candidates,
+            observation.clone(),
+            started,
+        )
+        .await
     };
     match sent {
-        Ok((result, meta)) => {
+        Ok((response, execution, meta)) => {
             record_attempt_meta(meta, correlation);
-            Ok(result)
+            Ok((response, execution))
         }
         Err((error, meta)) => {
             record_attempt_meta(*meta, correlation);
-            Err(error.into())
-        }
-    }
-}
-
-/// Lazy per-step candidate cursor: picks one target per step when execution
-/// enters that step, and on failure advances directly to the next fallback step.
-enum CandidateCursor {
-    Direct {
-        done: bool,
-    },
-    Routed {
-        routing_key: String,
-        next_step_index: usize,
-    },
-}
-
-impl CandidateCursor {
-    fn next_candidate(
-        &mut self,
-        context: &ResolvedRequestContext,
-    ) -> Option<(CandidateTarget, bool)> {
-        match self {
-            Self::Direct { done } => {
-                if *done {
-                    return None;
-                }
-                *done = true;
-                Some((CandidateTarget::Direct, true))
-            }
-            Self::Routed {
-                routing_key,
-                next_step_index,
-            } => {
-                let plan = context.routing_plan()?;
-                while *next_step_index < plan.step_count() {
-                    let step_index = *next_step_index;
-                    *next_step_index += 1;
-                    if let Some(target_index) =
-                        routing_policy::pick_step_target(plan, step_index, routing_key)
-                    {
-                        let has_more = plan.has_non_empty_step_from(*next_step_index);
-                        return Some((
-                            CandidateTarget::Routed {
-                                step_index,
-                                target_index,
-                            },
-                            !has_more,
-                        ));
-                    }
-                }
-                None
-            }
+            Err(error)
         }
     }
 }
@@ -249,61 +237,100 @@ async fn prepare_candidates(
     route: Route,
     headers: &HeaderMap,
     body: &Bytes,
-    capture: &crate::capture::ExecutionCapture,
+    capture: &capture::ExecutionCapture,
     correlation_id: &str,
-) -> Result<CandidateCursor, ProviderError> {
+) -> Vec<CandidateTarget> {
     let Some(plan) = context.routing_plan() else {
-        return Ok(CandidateCursor::Direct { done: false });
+        return vec![CandidateTarget::Direct];
     };
-    let needs_weighted_key = plan.has_weighted_step();
-    let routing_key = if needs_weighted_key {
-        if let Some(session_id) = capture.session_id() {
-            session_id.to_owned()
-        } else if capture.body_was_parsed() {
-            // Capture already parsed the body and ran session extraction via delivery;
-            // if delivery was inactive (e.g. IngestionMode::None), check headers/captured metadata once.
-            routing_policy::routing_key(headers, capture.client_metadata(), correlation_id)
-        } else if let Some(session_id) = crate::telemetry::session_id_from_request(headers, None) {
-            session_id
-        } else if matches!(route, Route::OpenAiResponses) {
-            // Capture skipped body parsing (e.g. IngestionMode::None or >5 MiB) and
-            // headers carried no session ID; inspect Codex's `client_metadata` once.
-            let body_for_parse = body.clone();
-            let extracted = transport
-                .cpu()
-                .run(
-                    CpuJob::ParseRequest,
-                    CpuClass::for_context(context),
-                    body.len(),
-                    move || extract_client_metadata(&body_for_parse),
-                )
-                .await
-                .flatten();
-            routing_policy::routing_key(headers, extracted.as_ref(), correlation_id)
-        } else {
-            correlation_id.to_owned()
-        }
+    let routing_key = if plan.has_weighted_step() {
+        resolve_routing_key(
+            transport,
+            context,
+            route,
+            headers,
+            body,
+            capture,
+            correlation_id,
+        )
+        .await
     } else {
         String::new()
     };
-    Ok(CandidateCursor::Routed {
-        routing_key,
-        next_step_index: 0,
-    })
+
+    (0..plan.step_count())
+        .filter_map(|step_index| {
+            routing_policy::pick_step_target(plan, step_index, &routing_key).map(|target_index| {
+                CandidateTarget::Routed {
+                    step_index,
+                    target_index,
+                }
+            })
+        })
+        .collect()
+}
+
+async fn resolve_routing_key(
+    transport: &ProviderTransport,
+    context: &ResolvedRequestContext,
+    route: Route,
+    headers: &HeaderMap,
+    body: &Bytes,
+    capture: &capture::ExecutionCapture,
+    correlation_id: &str,
+) -> String {
+    if let Some(session_id) = capture.session_id() {
+        return session_id.to_owned();
+    }
+    if capture.body_was_parsed() {
+        // Capture already parsed the body and ran session extraction via delivery;
+        // if delivery was inactive (e.g. IngestionMode::None), check headers/captured metadata once.
+        return routing_policy::routing_key(headers, capture.client_metadata(), correlation_id);
+    }
+    if let Some(session_id) = crate::telemetry::session_id_from_request(headers, None) {
+        return session_id;
+    }
+    if matches!(route, Route::OpenAiResponses) {
+        // Capture skipped body parsing (e.g. IngestionMode::None or >5 MiB) and
+        // headers carried no session ID; inspect Codex's `client_metadata` once.
+        let body_for_parse = body.clone();
+        let extracted = transport
+            .cpu()
+            .run(
+                CpuJob::ParseRequest,
+                CpuClass::for_context(context),
+                body.len(),
+                move || extract_client_metadata(&body_for_parse),
+            )
+            .await
+            .flatten();
+        return routing_policy::routing_key(headers, extracted.as_ref(), correlation_id);
+    }
+    correlation_id.to_owned()
 }
 
 fn resolve_candidate(
     context: &ResolvedRequestContext,
     candidate: CandidateTarget,
-) -> Option<(&ProviderConnection, Option<&ModelPricing>)> {
+) -> Option<(
+    &ProviderConnection,
+    Option<&ModelPricing>,
+    Option<&TargetRequestConfig>,
+)> {
     match candidate {
-        CandidateTarget::Direct => Some((context.connection(), context.pricing())),
+        CandidateTarget::Direct => Some((context.connection(), context.pricing(), None)),
         CandidateTarget::Routed {
             step_index,
             target_index,
         } => context
             .routing_target(step_index, target_index)
-            .map(|target| (&target.connection, target.pricing.as_ref())),
+            .map(|target| {
+                (
+                    &target.connection,
+                    target.pricing.as_ref(),
+                    target.request_config.as_ref(),
+                )
+            }),
     }
 }
 
@@ -341,25 +368,70 @@ struct PreparedDestination {
     extra_headers: Vec<(HeaderName, HeaderValue)>,
 }
 
-/// Holds the zero-copy `(body_prefix, body_suffix)` slices around the `model`
-/// JSON member so every attempt streams `[prefix, model, suffix]` without
-/// copying the body and signs `SigV4` payloads right before each send.
 struct ForwardAttempts {
     destinations: DestinationClients,
+    cpu: crate::cpu::CpuWork,
     route: Route,
     base_headers: HeaderMap,
-    body_prefix: Bytes,
-    body_suffix: Bytes,
+    next_hop: HeaderValue,
+    body: PreparedBody,
     streaming: bool,
-    candidates: CandidateCursor,
     pre_resolved_direct: Option<PreparedDestination>,
 }
 
 impl ForwardAttempts {
+    fn is_non_streamed_generation(&self) -> bool {
+        !self.streaming && self.route.captures_generation()
+    }
+
+    /// Computes zero-copy chunked parameter edits once per candidate on the CPU
+    /// pool when `request_config` has parameter edits, so large bodies stay off
+    /// async workers, untouched members (`messages`, `input`) stay zero-copy
+    /// (~1x memory), and same-target retries reuse the result.
+    async fn prepare_edited_body(
+        &self,
+        context: &ResolvedRequestContext,
+        connection: &ProviderConnection,
+        request_config: Option<&TargetRequestConfig>,
+    ) -> Result<Option<request_params::EditedBody>, ProviderError> {
+        if !self.route.supports_param_edits() {
+            return Ok(None);
+        }
+        // Claude Code sends JSON in `metadata.user_id`, which Bedrock's Anthropic
+        // Messages endpoint rejects with a 400.
+        let drop_metadata = matches!(self.route, Route::AnthropicMessages)
+            && connection.provider() == Provider::Bedrock;
+        if !drop_metadata && !request_config.is_some_and(TargetRequestConfig::has_param_edits) {
+            return Ok(None);
+        }
+        let base_body = self.body.base.clone();
+        let body_len = base_body.len();
+        let provider_model = connection.provider_model().to_owned();
+        let mut edits = request_config
+            .map(request_params::ParamEdits::from_config)
+            .unwrap_or_default();
+        if drop_metadata {
+            edits.drop_params.push("metadata".to_owned());
+        }
+        let edited = self
+            .cpu
+            .run(
+                CpuJob::ParseRequest,
+                CpuClass::for_context(context),
+                body_len,
+                move || request_params::apply_param_edits(&base_body, &provider_model, &edits),
+            )
+            .await
+            .ok_or(ProviderError::Configuration)??;
+        Ok(Some(edited))
+    }
+
     fn build_request(
         &mut self,
         connection: &ProviderConnection,
-        is_last: bool,
+        request_config: Option<&TargetRequestConfig>,
+        edited_body: Option<&request_params::EditedBody>,
+        consume_base_headers: bool,
     ) -> Result<reqwest_middleware::RequestBuilder, ProviderError> {
         let (client, url, extra_headers) = if let Some(prepared) = self.pre_resolved_direct.take() {
             (prepared.client, prepared.url, prepared.extra_headers)
@@ -368,170 +440,427 @@ impl ForwardAttempts {
             let extra_headers = extra_connection_headers(connection)?;
             (client.clone(), url, extra_headers)
         };
+
+        let mut upstream_headers = if consume_base_headers {
+            std::mem::take(&mut self.base_headers)
+        } else {
+            self.base_headers.clone()
+        };
+        for (name, value) in extra_headers {
+            upstream_headers.insert(name, value);
+        }
+        if let Some(header_config) = request_config.and_then(|config| config.headers.as_ref()) {
+            apply_target_header_overrides(&mut upstream_headers, header_config)?;
+        }
+        upstream_headers.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("identity"),
+        );
+        if connection.has_custom_base_url() {
+            upstream_headers.insert(
+                HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+                self.next_hop.clone(),
+            );
+        }
+
+        if let Some(mutated) = edited_body {
+            return build_chunked_post(
+                &client,
+                url,
+                upstream_headers,
+                connection,
+                mutated.chunks.clone(),
+                mutated.content_length,
+            );
+        }
+
         let model_bytes = Bytes::from(
             serde_json::to_vec(connection.provider_model())
                 .map_err(|_| ProviderError::Configuration)?,
         );
         let content_length = self
-            .body_prefix
+            .body
+            .prefix
             .len()
             .checked_add(model_bytes.len())
-            .and_then(|len| len.checked_add(self.body_suffix.len()))
+            .and_then(|len| len.checked_add(self.body.suffix.len()))
             .ok_or(ProviderError::Configuration)?;
-
-        let mut upstream_headers = if is_last {
-            std::mem::take(&mut self.base_headers)
-        } else {
-            self.base_headers.clone()
-        };
-        upstream_headers.insert(
-            header::ACCEPT_ENCODING,
-            HeaderValue::from_static("identity"),
-        );
-        upstream_headers.insert(header::CONTENT_LENGTH, HeaderValue::from(content_length));
-        for (name, value) in extra_headers {
-            upstream_headers.insert(name, value);
-        }
-        apply_connection_auth(
-            &mut upstream_headers,
-            &url,
-            &[
-                self.body_prefix.as_ref(),
-                model_bytes.as_ref(),
-                self.body_suffix.as_ref(),
-            ],
+        build_chunked_post(
+            &client,
+            url,
+            upstream_headers,
             connection,
-        )?;
-        let stream = futures_util::stream::iter([
-            Ok::<Bytes, std::io::Error>(self.body_prefix.clone()),
-            Ok(model_bytes),
-            Ok(self.body_suffix.clone()),
-        ]);
-        Ok(client
-            .post(url)
-            .with_extension(DisableOtelPropagation)
-            .headers(upstream_headers)
-            .body(reqwest::Body::wrap_stream(stream)))
+            [
+                self.body.prefix.clone(),
+                model_bytes,
+                self.body.suffix.clone(),
+            ],
+            content_length,
+        )
     }
 }
 
-async fn send_attempts(
-    mut execution: InFlight,
-    mut attempts: ForwardAttempts,
-    observation: &RequestObservation,
-    started: Instant,
-    disconnected: Option<Arc<AtomicBool>>,
-) -> SendResult {
-    let mut last_prepare_error: Option<ProviderError> = None;
-    let mut last_upstream: Option<UpstreamTarget> = None;
-    let mut attempt_index = 0usize;
-    while let Some((candidate, is_last)) = attempts.candidates.next_candidate(&execution.context) {
-        let index = attempt_index;
-        attempt_index += 1;
-        // Never start a fresh fallback call after the caller hung up; an attempt
-        // already in flight still finishes via `Handoff` for spend billing.
-        if index > 0
-            && disconnected
-                .as_ref()
-                .is_some_and(|flag| flag.load(Ordering::Acquire))
-        {
-            execution.capture.record_client_disconnect();
-            let meta = current_attempt_meta(last_upstream, &execution);
-            execution.capture.finish(RelayOutcome::Cancelled);
-            return Err((ProviderError::Transport, Box::new(meta)));
-        }
+fn build_chunked_post<C>(
+    client: &ClientWithMiddleware,
+    url: reqwest::Url,
+    mut headers: HeaderMap,
+    connection: &ProviderConnection,
+    chunks: C,
+    content_length: usize,
+) -> Result<reqwest_middleware::RequestBuilder, ProviderError>
+where
+    C: AsRef<[Bytes]> + IntoIterator<Item = Bytes>,
+    C::IntoIter: Send + 'static,
+{
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(content_length));
+    apply_connection_auth(&mut headers, &url, chunks.as_ref(), connection)?;
+    let stream = futures_util::stream::iter(chunks.into_iter().map(Ok::<Bytes, std::io::Error>));
+    Ok(client
+        .post(url)
+        .with_extension(DisableOtelPropagation)
+        .headers(headers)
+        .body(reqwest::Body::wrap_stream(stream)))
+}
 
-        let Some((connection, pricing)) = resolve_candidate(&execution.context, candidate) else {
-            continue;
+fn apply_target_header_overrides(
+    headers: &mut HeaderMap,
+    config: &crate::resolution::TargetHeaderConfig,
+) -> Result<(), ProviderError> {
+    for name in &config.remove {
+        let parsed =
+            HeaderName::from_bytes(name.as_bytes()).map_err(|_| ProviderError::Configuration)?;
+        headers.remove(&parsed);
+    }
+    for (name, value) in &config.set {
+        let parsed_name =
+            HeaderName::from_bytes(name.as_bytes()).map_err(|_| ProviderError::Configuration)?;
+        let mut parsed_value = HeaderValue::from_str(value.expose_secret())
+            .map_err(|_| ProviderError::Configuration)?;
+        parsed_value.set_sensitive(true);
+        headers.insert(parsed_name, parsed_value);
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct AttemptStep {
+    attempt_index: usize,
+    retry_index: usize,
+    has_next_retry: bool,
+    is_last_candidate: bool,
+}
+
+enum AttemptOutcome {
+    Done(reqwest::Response),
+    RetrySameTarget {
+        delay: Duration,
+    },
+    NextCandidate,
+    Fatal {
+        error: ProviderError,
+        outcome: Option<RelayOutcome>,
+    },
+}
+
+struct AttemptRunner {
+    execution: InFlight,
+    attempts: ForwardAttempts,
+    disconnected: Option<Arc<AtomicBool>>,
+    last_prepare_error: Option<ProviderError>,
+    last_upstream: Option<UpstreamTarget>,
+}
+
+impl AttemptRunner {
+    fn new(
+        execution: InFlight,
+        attempts: ForwardAttempts,
+        disconnected: Option<Arc<AtomicBool>>,
+    ) -> Self {
+        Self {
+            execution,
+            attempts,
+            disconnected,
+            last_prepare_error: None,
+            last_upstream: None,
+        }
+    }
+
+    fn current_meta(&self) -> AttemptMeta {
+        AttemptMeta {
+            upstream: self.last_upstream.clone(),
+            generation_ids: self.execution.capture.generation_ids(),
+        }
+    }
+
+    fn is_disconnected(&self) -> bool {
+        self.disconnected
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+    }
+
+    /// Computes the per-attempt headers deadline: streams and non-generation
+    /// routes stall after `stall_timeout`, non-streamed generations use
+    /// `permit.deadline`, and `timeout_ms` can only tighten that ceiling.
+    fn headers_deadline(
+        &self,
+        request_config: Option<&TargetRequestConfig>,
+        attempt_started: Instant,
+    ) -> Instant {
+        let default_deadline = if self.attempts.is_non_streamed_generation() {
+            self.execution.permit.deadline
+        } else {
+            self.execution
+                .permit
+                .deadline
+                .min(attempt_started + self.execution.stall_timeout)
         };
-        let upstream = match attempts.build_request(connection, is_last) {
-            Ok(upstream) => upstream,
-            Err(error) => {
-                last_prepare_error = Some(error);
-                if !is_last {
+        request_config
+            .and_then(|config| config.timeout_ms)
+            .map_or(default_deadline, |timeout_ms| {
+                default_deadline.min(attempt_started + Duration::from_millis(timeout_ms))
+            })
+    }
+
+    async fn run(
+        mut self,
+        candidates: Vec<CandidateTarget>,
+        observation: &RequestObservation,
+        started: Instant,
+    ) -> SendResult {
+        let candidate_count = candidates.len();
+        let mut attempt_index = 0usize;
+
+        for (candidate_index, candidate) in candidates.into_iter().enumerate() {
+            let is_last_candidate = candidate_index + 1 == candidate_count;
+            let Some((connection, _, request_config)) =
+                resolve_candidate(&self.execution.context, candidate)
+            else {
+                continue;
+            };
+            let max_retries = usize::from(request_config.and_then(|c| c.retries).unwrap_or(0));
+            let edited_body = match self
+                .attempts
+                .prepare_edited_body(&self.execution.context, connection, request_config)
+                .await
+            {
+                Ok(body) => body,
+                Err(error) => {
+                    self.last_prepare_error = Some(error);
                     continue;
                 }
-                return Err((
-                    error,
-                    Box::new(current_attempt_meta(last_upstream, &execution)),
-                ));
+            };
+
+            for retry_index in 0..=max_retries {
+                let step = AttemptStep {
+                    attempt_index,
+                    retry_index,
+                    has_next_retry: retry_index < max_retries,
+                    is_last_candidate,
+                };
+                attempt_index += 1;
+
+                // Never start a fresh retry/fallback call after the caller hung up;
+                // an attempt already in flight still finishes via `Handoff` for spend billing.
+                if step.attempt_index > 0 && self.is_disconnected() {
+                    self.execution.capture.record_client_disconnect();
+                    let meta = self.current_meta();
+                    self.execution.capture.finish(RelayOutcome::Cancelled);
+                    return Err((
+                        ForwardError::Provider(ProviderError::Transport),
+                        Box::new(meta),
+                    ));
+                }
+
+                match self
+                    .execute_single_attempt(candidate, edited_body.as_ref(), step)
+                    .await
+                {
+                    AttemptOutcome::Done(response) => {
+                        observation.record_wait(Wait::ProviderHeaders, started.elapsed());
+                        let meta = self.current_meta();
+                        return Ok((response, self.execution, meta));
+                    }
+                    AttemptOutcome::RetrySameTarget { delay } => {
+                        if !delay.is_zero() {
+                            tokio::time::sleep(delay).await;
+                        }
+                    }
+                    AttemptOutcome::NextCandidate => break,
+                    AttemptOutcome::Fatal { error, outcome } => {
+                        observation.record_wait(Wait::ProviderHeaders, started.elapsed());
+                        // Read `generation_ids` before `finish` consumes `delivery`
+                        // so the final rotated `observation_id` is preserved.
+                        let meta = self.current_meta();
+                        if let Some(outcome) = outcome {
+                            self.execution.capture.finish(outcome);
+                        }
+                        return Err((ForwardError::Provider(error), Box::new(meta)));
+                    }
+                }
+            }
+        }
+
+        let meta = Box::new(self.current_meta());
+        Err((
+            ForwardError::Provider(
+                self.last_prepare_error
+                    .unwrap_or(ProviderError::Configuration),
+            ),
+            meta,
+        ))
+    }
+
+    async fn execute_single_attempt(
+        &mut self,
+        candidate: CandidateTarget,
+        edited_body: Option<&request_params::EditedBody>,
+        step: AttemptStep,
+    ) -> AttemptOutcome {
+        let Some((connection, pricing, request_config)) =
+            resolve_candidate(&self.execution.context, candidate)
+        else {
+            return AttemptOutcome::NextCandidate;
+        };
+        let has_next_attempt = !step.is_last_candidate || step.has_next_retry;
+        let upstream = match self.attempts.build_request(
+            connection,
+            request_config,
+            edited_body,
+            !has_next_attempt,
+        ) {
+            Ok(upstream) => upstream,
+            Err(error) => {
+                self.last_prepare_error = Some(error);
+                return if step.is_last_candidate {
+                    AttemptOutcome::Fatal {
+                        error,
+                        outcome: None,
+                    }
+                } else {
+                    AttemptOutcome::NextCandidate
+                };
             }
         };
         match candidate {
             CandidateTarget::Direct => {
-                execution
+                self.execution
                     .capture
                     .set_provider_model(connection.provider_model());
             }
             CandidateTarget::Routed { .. } => {
-                execution.capture.begin_attempt(connection, index + 1);
-                execution
+                self.execution
                     .capture
-                    .update_spend_target(connection.provider(), pricing);
+                    .begin_attempt(connection, step.attempt_index + 1);
+                if step.retry_index == 0 {
+                    self.execution
+                        .capture
+                        .update_spend_target(connection.provider(), pricing);
+                    self.execution.capture.apply_target_params(
+                        self.attempts
+                            .route
+                            .supports_param_edits()
+                            .then_some(request_config)
+                            .flatten(),
+                    );
+                }
             }
         }
-        last_upstream = Some(UpstreamTarget::for_connection(
+        self.last_upstream = Some(UpstreamTarget::for_connection(
             connection,
             Some(connection.provider_model().to_owned()),
         ));
 
-        let attempt_deadline = attempt_headers_deadline(&attempts, &execution);
-        match send_one_attempt(upstream, attempt_deadline).await {
-            Ok(response) => {
-                if !is_last && routing_policy::should_fallback_status(response.status()) {
-                    execution.capture.emit_failed_attempt(
-                        RelayOutcome::Eof,
-                        Some(response.status().as_u16()),
-                        Some(response.headers()),
-                    );
-                    continue;
-                }
-                observation.record_wait(Wait::ProviderHeaders, started.elapsed());
-                let meta = current_attempt_meta(last_upstream, &execution);
-                return Ok(((response, execution), meta));
-            }
+        let headers_deadline = self.headers_deadline(request_config, Instant::now());
+        match send_one_attempt(upstream, headers_deadline).await {
+            Ok(response) => self.handle_attempt_response(response, step),
             Err(error) => {
                 let outcome = if matches!(error, ProviderError::Timeout) {
                     RelayOutcome::Timeout
                 } else {
                     RelayOutcome::TransportError
                 };
-                if !is_last && Instant::now() < execution.permit.deadline {
-                    execution.capture.emit_failed_attempt(outcome, None, None);
-                    continue;
+                // For non-streamed generations, `timeout_ms` caps the entire
+                // generation and the provider bills timed-out calls; skip same-target
+                // retries so a slow generation is not sent up to 4 times uncharged.
+                let can_retry_same_target = step.has_next_retry
+                    && !(matches!(error, ProviderError::Timeout)
+                        && self.attempts.is_non_streamed_generation());
+                if let Some(next) = self.next_after_failure(step, can_retry_same_target, None) {
+                    self.execution
+                        .capture
+                        .emit_failed_attempt(outcome, None, None);
+                    return next;
                 }
-                observation.record_wait(Wait::ProviderHeaders, started.elapsed());
-                let meta = current_attempt_meta(last_upstream, &execution);
-                execution.capture.finish(outcome);
-                return Err((error, Box::new(meta)));
+                AttemptOutcome::Fatal {
+                    error,
+                    outcome: Some(outcome),
+                }
             }
         }
     }
-    Err((
-        last_prepare_error.unwrap_or(ProviderError::Configuration),
-        Box::new(current_attempt_meta(last_upstream, &execution)),
-    ))
-}
 
-fn current_attempt_meta(upstream: Option<UpstreamTarget>, execution: &InFlight) -> AttemptMeta {
-    AttemptMeta {
-        upstream,
-        generation_ids: execution.capture.generation_ids(),
+    fn handle_attempt_response(
+        &mut self,
+        response: reqwest::Response,
+        step: AttemptStep,
+    ) -> AttemptOutcome {
+        if routing_policy::should_fallback_status(response.status()) {
+            let can_retry_same_target = step.has_next_retry
+                && routing_policy::should_retry_same_target_status(response.status());
+            let retry_after_ms = can_retry_same_target
+                .then(|| capture::retry_after_ms(response.headers()))
+                .flatten();
+            if let Some(next) = self.next_after_failure(step, can_retry_same_target, retry_after_ms)
+            {
+                self.execution.capture.emit_failed_attempt(
+                    RelayOutcome::Eof,
+                    Some(response.status().as_u16()),
+                    Some(response.headers()),
+                );
+                return next;
+            }
+        }
+        AttemptOutcome::Done(response)
+    }
+
+    /// Decides whether another retry or fallback step can actually run before
+    /// dropping the current response or error. Returning `None` keeps the final
+    /// upstream response (or finishes capture with the real transport/timeout
+    /// error) instead of falling through to `ProviderError::Configuration`.
+    fn next_after_failure(
+        &self,
+        step: AttemptStep,
+        can_retry_same_target: bool,
+        retry_after_ms: Option<u64>,
+    ) -> Option<AttemptOutcome> {
+        if self.is_disconnected() {
+            return None;
+        }
+        let now = Instant::now();
+        let deadline = self.execution.permit.deadline;
+        if can_retry_same_target
+            && let Some(delay) = compute_retry_delay(step.retry_index, retry_after_ms)
+            && now.checked_add(delay).is_some_and(|wake| wake < deadline)
+        {
+            return Some(AttemptOutcome::RetrySameTarget { delay });
+        }
+        if !step.is_last_candidate && now < deadline {
+            return Some(AttemptOutcome::NextCandidate);
+        }
+        None
     }
 }
 
-/// A stream, or a call that does not generate, that goes quiet before its
-/// headers is stalled. A non-streamed generation sends nothing until the whole
-/// response is generated, so it uses the remaining `permit.deadline`.
-fn attempt_headers_deadline(attempts: &ForwardAttempts, execution: &InFlight) -> Instant {
-    if attempts.streaming || !attempts.route.captures_generation() {
-        execution
-            .permit
-            .deadline
-            .min(Instant::now() + execution.stall_timeout)
-    } else {
-        execution.permit.deadline
+fn compute_retry_delay(retry_index: usize, retry_after_ms: Option<u64>) -> Option<Duration> {
+    if let Some(retry_after_ms) = retry_after_ms {
+        return (retry_after_ms <= MAX_RETRY_DELAY_MS)
+            .then(|| Duration::from_millis(retry_after_ms));
     }
+    let shift = u32::try_from(retry_index).unwrap_or(u32::MAX).min(10);
+    let backoff_ms = RETRY_BASE_DELAY_MS
+        .saturating_mul(1u64 << shift)
+        .min(MAX_RETRY_DELAY_MS);
+    Some(Duration::from_millis(backoff_ms))
 }
 
 async fn send_one_attempt(
@@ -559,24 +888,19 @@ async fn send_one_attempt(
 async fn send_attempts_detached(
     execution: InFlight,
     attempts: ForwardAttempts,
+    candidates: Vec<CandidateTarget>,
     observation: RequestObservation,
     started: Instant,
 ) -> SendResult {
-    let (response, execution, meta) = spawn_detached(
+    spawn_detached(
         |disconnected| async move {
-            let ((response, execution), meta) = send_attempts(
-                execution,
-                attempts,
-                &observation,
-                started,
-                Some(disconnected),
-            )
-            .await?;
-            Ok((response, execution, meta))
+            AttemptRunner::new(execution, attempts, Some(disconnected))
+                .run(candidates, &observation, started)
+                .await
         },
         || {
             (
-                ProviderError::Transport,
+                ForwardError::Provider(ProviderError::Transport),
                 Box::new(AttemptMeta {
                     upstream: None,
                     generation_ids: None,
@@ -584,13 +908,12 @@ async fn send_attempts_detached(
             )
         },
     )
-    .await?;
-    Ok(((response, execution), meta))
+    .await
 }
 
 /// Applies `stream_options` and guardrail `redactions` once and returns zero-copy
-/// `(prefix, suffix)` slices bracketing the `model` JSON member. When no edits
-/// apply, slices directly into `body` with zero allocation.
+/// `(prefix, suffix, base)` slices sharing the same `Bytes` allocation. When no
+/// edits apply, slices directly into `body` with zero allocation.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "ownership releases the caller body when edits produce a single spliced buffer"
@@ -602,24 +925,29 @@ pub(super) fn split_upstream_body(
     streaming: bool,
     stream_options: &StreamOptions,
     redactions: Vec<crate::guardrails::redact::BodyEdit>,
-) -> Result<(Bytes, Bytes), ProviderError> {
+) -> Result<PreparedBody, ProviderError> {
     if model_range.start > model_range.end || model_range.end > body.len() {
         return Err(ProviderError::Configuration);
     }
-    let extra = (matches!(route, Route::OpenAiChatCompletions) && streaming)
-        .then(|| chat_completions::stream_usage_edit(&body, stream_options))
-        .flatten();
+    let extra = if matches!(route, Route::OpenAiChatCompletions) && streaming {
+        stream_options.edit(&body)?
+    } else {
+        None
+    };
     if extra.is_none() && redactions.is_empty() {
         let prefix = body.slice(..model_range.start);
         let suffix = body.slice(model_range.end..);
-        return Ok((prefix, suffix));
+        return Ok(PreparedBody {
+            prefix,
+            suffix,
+            base: body,
+        });
     }
 
     let mut edits: Vec<(Range<usize>, &[u8])> =
-        Vec::with_capacity(1 + usize::from(extra.is_some()) + redactions.len());
-    edits.push((model_range.clone(), &[]));
-    if let Some((range, replacement)) = &extra {
-        edits.push((range.clone(), replacement.as_slice()));
+        Vec::with_capacity(usize::from(extra.is_some()) + redactions.len());
+    if let Some((range, replacement)) = extra {
+        edits.push((range, replacement));
     }
     edits.extend(
         redactions
@@ -627,24 +955,34 @@ pub(super) fn split_upstream_body(
             .map(|edit| (edit.range.clone(), edit.replacement.as_slice())),
     );
 
-    let mut split_offset = model_range.start;
+    let mut model_start = model_range.start;
     for (range, replacement) in &edits {
-        if range.end <= model_range.start && *range != model_range {
-            split_offset = split_offset
+        if range.end <= model_range.start {
+            model_start = model_start
                 .checked_add(replacement.len())
                 .and_then(|value| value.checked_sub(range.len()))
                 .ok_or(ProviderError::Configuration)?;
+        } else if range.start < model_range.end {
+            // An edit overlapping the `model` value itself is invalid.
+            return Err(ProviderError::Configuration);
         }
     }
+    let model_end = model_start
+        .checked_add(model_range.len())
+        .ok_or(ProviderError::Configuration)?;
 
     let spliced = Bytes::from(
         crate::guardrails::redact::splice_bytes(&body, &mut edits)
             .ok_or(ProviderError::Configuration)?,
     );
-    if split_offset > spliced.len() {
+    if model_end > spliced.len() {
         return Err(ProviderError::Configuration);
     }
-    Ok((spliced.slice(..split_offset), spliced.slice(split_offset..)))
+    Ok(PreparedBody {
+        prefix: spliced.slice(..model_start),
+        suffix: spliced.slice(model_end..),
+        base: spliced,
+    })
 }
 
 #[cfg(test)]
@@ -655,7 +993,7 @@ mod tests {
     fn split_upstream_body_slices_zero_copy_when_no_edits_apply() {
         let raw = Bytes::from_static(br#"{"model":"route:coding","input":"hi"}"#);
         let range = super::super::model_range(&raw).unwrap();
-        let (prefix, suffix) = split_upstream_body(
+        let prepared = split_upstream_body(
             Route::OpenAiResponses,
             raw,
             range,
@@ -664,8 +1002,12 @@ mod tests {
             Vec::new(),
         )
         .unwrap();
-        assert_eq!(prefix.as_ref(), br#"{"model":"#);
-        assert_eq!(suffix.as_ref(), br#","input":"hi"}"#);
+        assert_eq!(prepared.prefix.as_ref(), br#"{"model":"#);
+        assert_eq!(prepared.suffix.as_ref(), br#","input":"hi"}"#);
+        assert_eq!(
+            prepared.base.as_ref(),
+            br#"{"model":"route:coding","input":"hi"}"#
+        );
     }
 
     #[test]
@@ -685,7 +1027,7 @@ mod tests {
                 replacement: br#""X""#.to_vec(),
             },
         ];
-        let (prefix, suffix) = split_upstream_body(
+        let prepared = split_upstream_body(
             Route::OpenAiResponses,
             raw,
             range,
@@ -694,10 +1036,19 @@ mod tests {
             redactions,
         )
         .unwrap();
-        let reassembled = [prefix.as_ref(), br#""gpt-5""#, suffix.as_ref()].concat();
+        let reassembled = [
+            prepared.prefix.as_ref(),
+            br#""gpt-5""#,
+            prepared.suffix.as_ref(),
+        ]
+        .concat();
         assert_eq!(
             reassembled,
             br#"{"before":"[REDACTED]","model":"gpt-5","after":"X"}"#
+        );
+        assert_eq!(
+            prepared.base.as_ref(),
+            br#"{"before":"[REDACTED]","model":"route:coding","after":"X"}"#
         );
     }
 

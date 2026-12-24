@@ -1,27 +1,22 @@
-import { ArrowLeft, EyeOff } from "@langfuse/icons";
+import { EyeOff } from "@langfuse/icons";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { cn } from "@/src/utils/tailwind";
-import { topicValue } from "./topic-value-display";
+import { shareLabel, topicValue } from "./topic-value-display";
 import { type TopicDisplay } from "./prepare-topic-display";
 import { layoutTreemap } from "./topic-treemap-layout";
 import {
   BIG_TILE_AREA,
+  COUNT_SIZE,
   layoutTiles,
+  NAME_SIZE,
   TILE_GAP,
   tileTier,
   TopicTreemap,
 } from "./TopicTreemap";
 import { useEscapeToShowAll } from "./TopicGroupZoomOut";
-import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
-import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import {
-  groupNoun,
-  TopicGroupRail,
-  railItems,
-  topicCountLabel,
-} from "./TopicGroupRail";
+import { TopicGroupRail, railItems, topicCountLabel } from "./TopicGroupRail";
 import {
   type TopicGroupControls,
   type TopicGroupDisplay,
@@ -36,10 +31,17 @@ const FRAME_PADDING = 4;
 /** Subtopic names on a group tile need about this much room. */
 const SUBTOPICS_MIN = { width: 200 };
 
-/** Whole subtopic lines (20px) that fit under a two-line name, topic count and value lines; at most 4. */
+/** Height (px) kept free of subtopic lines: padding, a two-line name, the share and the topic count. */
+const SUBTOPICS_RESERVED = 170;
+/** A group tile stacks the topic count under its share from this height (px); shorter tiles keep both in one row. */
+const STACKED_VALUE_MIN_HEIGHT = 120;
+
+/** Whole subtopic lines (22px) that fit on a group tile of this height; at most 4. */
 function subtopicLineCount(height: number) {
-  const reserved = 24 + 40 + 20 + 32 + 18 + 24;
-  return Math.max(0, Math.min(4, Math.floor((height - reserved) / 20)));
+  return Math.max(
+    0,
+    Math.min(4, Math.floor((height - SUBTOPICS_RESERVED) / 22)),
+  );
 }
 
 type TopicGroupTreemapProps = {
@@ -52,9 +54,10 @@ type TopicGroupTreemapProps = {
 };
 
 /**
- * Groups first (one tile per shown group), one open group at full size, or
- * every group as a frame around its topics. Collapsed groups and Unassigned
- * sit in the rail on the right.
+ * Groups first (one tile per shown group) or every group as a frame around
+ * its topics. A click selects a group; a click on the selected group, or
+ * Escape, clears the selection. Collapsed groups and Unassigned sit in the
+ * rail on the right.
  */
 export function TopicGroupTreemap({
   total,
@@ -64,7 +67,14 @@ export function TopicGroupTreemap({
   selectedTopicId,
   onSelectTopic,
 }: TopicGroupTreemapProps) {
-  const openGroup = groups.find((group) => group.id === controls.openGroupId);
+  const selectedGroupId = controls.openGroupId ?? null;
+  // A clicked tile still shows its tooltip, which must not hold back the first Escape.
+  useEscapeToShowAll(
+    () => {
+      if (selectedGroupId) controls.openGroup(null);
+    },
+    { beforeTooltips: true },
+  );
   // The map lays out largest first; the menu and rail keep the label order.
   const shown = groups
     .filter((group) => controls.shownGroupIds.has(group.id))
@@ -79,17 +89,6 @@ export function TopicGroupTreemap({
     onSelectTopic,
   });
   function content() {
-    if (openGroup)
-      return (
-        <OpenGroupFrame
-          groups={groups}
-          open={openGroup}
-          total={total}
-          controls={controls}
-          selectedTopicId={selectedTopicId}
-          onSelectTopic={onSelectTopic}
-        />
-      );
     if (shown.length === 0 && !mapUnassigned)
       return (
         <TopicsCenteredState
@@ -116,7 +115,8 @@ export function TopicGroupTreemap({
               total={total}
               selectedTopicId={selectedTopicId}
               onSelectTopic={onSelectTopic}
-              onOpenGroup={controls.openGroup}
+              selectedGroupId={selectedGroupId}
+              onSelectGroup={controls.openGroup}
             />
           ) : (
             <GroupTiles
@@ -126,7 +126,8 @@ export function TopicGroupTreemap({
               total={total}
               selectedTopicId={selectedTopicId}
               onSelectTopic={onSelectTopic}
-              onOpenGroup={controls.openGroup}
+              selectedGroupId={selectedGroupId}
+              onSelectGroup={controls.openGroup}
             />
           )
         }
@@ -138,83 +139,6 @@ export function TopicGroupTreemap({
     <div className="@container flex min-h-0 min-w-0 flex-1 gap-2">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{content()}</div>
       {items.length > 0 && <TopicGroupRail items={items} />}
-    </div>
-  );
-}
-
-/**
- * An open group as one frame around its topics. Its header switches to
- * another group; the back button and Escape go back to all groups.
- */
-function OpenGroupFrame({
-  groups,
-  open,
-  total,
-  controls,
-  selectedTopicId,
-  onSelectTopic,
-}: {
-  groups: TopicGroupDisplay[];
-  open: TopicGroupDisplay;
-  total: number;
-  controls: TopicGroupControls;
-  selectedTopicId: string | null;
-  onSelectTopic: (topicId: string) => void;
-}) {
-  const showAll = () => controls.openGroup(null);
-  useEscapeToShowAll(showAll);
-  const noun = groupNoun(groups);
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col p-4">
-      <div
-        className={cn(
-          "flex min-h-0 min-w-0 flex-1 flex-col rounded-md border",
-          open.frame,
-        )}
-      >
-        <div className="flex shrink-0 items-center gap-0.5 px-1 pt-1">
-          <IconButton
-            label={`Back to all ${noun}`}
-            icon={ArrowLeft}
-            size="xs"
-            onClick={showAll}
-          />
-          <DropdownMenu
-            noCapture
-            ariaLabel={`Switch ${noun.slice(0, -1)}`}
-            items={groups.map((group) => ({
-              id: group.id,
-              type: "item" as const,
-              title: group.name,
-              badge: topicValue(group.count, total).primary,
-              onClick: () => controls.openGroup(group.id),
-            }))}
-          >
-            {({ getTriggerProps }) => (
-              <button
-                {...getTriggerProps()}
-                type="button"
-                className="hover:bg-accent flex min-w-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-bold"
-              >
-                <span className="truncate" title={open.name}>
-                  {open.name}
-                </span>
-                <span className="text-muted-foreground shrink-0 font-normal">
-                  · {topicValue(open.count, total).primary}
-                </span>
-                <DropdownIndicator />
-              </button>
-            )}
-          </DropdownMenu>
-        </div>
-        <TopicTreemap
-          total={total}
-          topics={open.topics}
-          selectedTopicId={selectedTopicId}
-          onSelectTopic={onSelectTopic}
-          inset="frame"
-        />
-      </div>
     </div>
   );
 }
@@ -237,7 +161,8 @@ function GroupArea({
   const [ref, size] = useElementSize<HTMLDivElement>();
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden py-4 pl-4">
+      {/* The clip reaches 6px past the tiles on the right, so a selected edge tile keeps its outline. */}
+      <div className="relative -mr-1.5 min-h-0 min-w-0 flex-1 overflow-hidden py-4 pr-1.5 pl-4">
         <section
           ref={ref}
           aria-label="Topic groups"
@@ -312,7 +237,8 @@ function GroupTiles({
   total,
   selectedTopicId,
   onSelectTopic,
-  onOpenGroup,
+  selectedGroupId,
+  onSelectGroup,
 }: {
   groups: TopicGroupDisplay[];
   unassigned?: TopicDisplay;
@@ -320,7 +246,8 @@ function GroupTiles({
   total: number;
   selectedTopicId: string | null;
   onSelectTopic: (topicId: string) => void;
-  onOpenGroup: (groupId: string) => void;
+  selectedGroupId: string | null;
+  onSelectGroup: (groupId: string) => void;
 }) {
   return layoutGroups(groups, unassigned, size).map(
     ({ item: { entry }, x, y, width, height }) => {
@@ -342,35 +269,45 @@ function GroupTiles({
       const value = topicValue(group.count, total);
       const subtopicLines =
         width >= SUBTOPICS_MIN.width ? subtopicLineCount(height) : 0;
-      return (
+      // A wide tile under the medium height still has room for its share.
+      const showValue =
+        tier === "large" || tier === "medium" || (width >= 112 && height >= 64);
+      const tile = (triggerProps: Record<string, unknown>) => (
         <button
-          key={group.id}
+          {...triggerProps}
           type="button"
-          onClick={() => onOpenGroup(group.id)}
+          onClick={() => onSelectGroup(group.id)}
+          aria-pressed={group.id === selectedGroupId}
           aria-label={`${group.name}, ${topicCountLabel(group.topics.length)}, ${group.count} traces`}
           style={{ left: x, top: y, width, height }}
           className={cn(
-            "text-muted-foreground hover:text-foreground absolute flex flex-col justify-between gap-2 overflow-hidden rounded-md text-left",
+            "absolute flex flex-col justify-between gap-2 overflow-hidden rounded-md text-left",
             GROUP_TILE_PADDING[tier],
-            colors.tile,
-            colors.hover,
+            group.id === selectedGroupId
+              ? cn(
+                  colors.active,
+                  "text-foreground outline-foreground outline-2 outline-offset-2",
+                )
+              : cn(
+                  colors.tile,
+                  colors.hover,
+                  "text-muted-foreground hover:text-foreground",
+                ),
           )}
         >
           {tier !== "tiny" && (
             <span className="flex min-h-0 flex-col gap-1">
               <span
-                className="text-foreground line-clamp-2 shrink-0 text-sm font-bold"
-                title={group.name}
+                className={cn(
+                  "text-foreground shrink-0 font-bold",
+                  NAME_SIZE[tier],
+                  showValue && height < 92 ? "line-clamp-1" : "line-clamp-2",
+                )}
               >
                 {group.name}
               </span>
-              {tier !== "small" && (
-                <span className="shrink-0 text-xs">
-                  {topicCountLabel(group.topics.length)}
-                </span>
-              )}
               {subtopicLines > 0 && (
-                <span className="mt-1 flex flex-col text-xs leading-5">
+                <span className="mt-1 flex flex-col text-base leading-5.5">
                   {group.topics.slice(0, subtopicLines).map((topic) => (
                     <span
                       key={topic.id}
@@ -384,22 +321,49 @@ function GroupTiles({
               )}
             </span>
           )}
-          {(tier === "large" || tier === "medium") && (
-            <span className="flex shrink-0 flex-col gap-0.5">
+          {showValue && (
+            <span
+              className={cn(
+                "flex shrink-0",
+                height >= STACKED_VALUE_MIN_HEIGHT
+                  ? "flex-col gap-0.5"
+                  : "items-baseline justify-between gap-2",
+              )}
+            >
               <span
                 className={cn(
-                  "text-foreground font-bold tabular-nums",
-                  tier === "large" ? "text-2xl" : "text-lg",
+                  "text-foreground shrink-0 font-bold tabular-nums",
+                  COUNT_SIZE[tier],
                 )}
               >
                 {value.primary}
               </span>
-              {(tier === "large" || height >= 120) && (
-                <span className="text-xs">{value.secondary}</span>
-              )}
+              <span className="min-w-0 overflow-hidden text-xs whitespace-nowrap">
+                {topicCountLabel(group.topics.length)}
+              </span>
             </span>
           )}
         </button>
+      );
+      return (
+        <CustomTooltip
+          key={group.id}
+          placement="top"
+          // Small tiles clip or drop the name and value, so hover shows them.
+          enabled={tier === "small" || tier === "tiny"}
+          content={
+            <span className="ph-no-capture flex flex-col gap-0.5">
+              <span className="font-bold">{group.name}</span>
+              <span className="text-muted-foreground text-xs">
+                {topicCountLabel(group.topics.length)} ·{" "}
+                {group.count.toLocaleString()} traces ·{" "}
+                {shareLabel(group.count, total)} of traces
+              </span>
+            </span>
+          }
+        >
+          {({ getTriggerProps }) => tile(getTriggerProps())}
+        </CustomTooltip>
       );
     },
   );
@@ -412,7 +376,8 @@ function NestedGroups({
   total,
   selectedTopicId,
   onSelectTopic,
-  onOpenGroup,
+  selectedGroupId,
+  onSelectGroup,
 }: {
   groups: TopicGroupDisplay[];
   unassigned?: TopicDisplay;
@@ -420,7 +385,8 @@ function NestedGroups({
   total: number;
   selectedTopicId: string | null;
   onSelectTopic: (topicId: string) => void;
-  onOpenGroup: (groupId: string) => void;
+  selectedGroupId: string | null;
+  onSelectGroup: (groupId: string) => void;
 }) {
   return layoutGroups(groups, unassigned, size).map(
     ({ item: { entry }, x, y, width, height }) => {
@@ -453,8 +419,12 @@ function NestedGroups({
         >
           <button
             type="button"
-            onClick={() => onOpenGroup(group.id)}
-            className="hover:bg-accent flex shrink-0 items-center gap-1 overflow-hidden px-2 text-left text-xs font-bold"
+            onClick={() => onSelectGroup(group.id)}
+            aria-pressed={group.id === selectedGroupId}
+            className={cn(
+              "hover:bg-accent flex shrink-0 items-center gap-1 overflow-hidden px-2 text-left text-xs font-bold",
+              group.id === selectedGroupId && "bg-accent",
+            )}
             style={{ height: FRAME_HEADER }}
           >
             <span className="truncate" title={group.name}>
@@ -465,6 +435,7 @@ function NestedGroups({
             </span>
           </button>
           <div
+            data-topic-peek-source
             className="relative"
             style={{
               marginLeft: FRAME_PADDING,

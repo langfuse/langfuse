@@ -22,11 +22,11 @@ export function buildCodexInstructions(
       : "Codex needs an OpenAI provider connection, and none is enabled yet.",
     steps: [
       {
-        title: "Export the gateway key",
+        title: "Save the gateway key",
         description:
-          "Codex reads the key from this variable on every start. Add the line to your shell profile, for example ~/.zshrc, so new terminals have it too.",
-        language: "sh",
-        code: ` export LANGFUSE_GATEWAY_KEY="${GATEWAY_KEY_PLACEHOLDER}"`,
+          "Add this to ~/.codex/.env ($CODEX_HOME/.env if you set CODEX_HOME). Create the file if it doesn't exist. Codex loads it on startup.",
+        language: "text",
+        code: `LANGFUSE_GATEWAY_KEY="${GATEWAY_KEY_PLACEHOLDER}"`,
       },
       {
         title: "Add the gateway provider",
@@ -42,6 +42,13 @@ export function buildCodexInstructions(
           'env_key = "LANGFUSE_GATEWAY_KEY"',
           'wire_api = "responses"',
         ].join("\n"),
+      },
+      {
+        title: "Restart the Codex daemon",
+        description:
+          "If Codex was already running, restart its daemon so it picks up the new key.",
+        language: "sh",
+        code: "codex app-server daemon restart",
       },
       {
         title: "Start Codex",

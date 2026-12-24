@@ -12,10 +12,11 @@ import {
   GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS,
   GATEWAY_GUARDRAIL_ACTION_LABELS,
   GATEWAY_GUARDRAIL_FLAGGED_DATE_RANGE,
-  GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS,
-  GATEWAY_GUARDRAIL_SCOPE_LABELS,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import { createGatewayAppliesToColumn } from "@/src/features/ai-gateway/fns/createGatewayAppliesToColumn";
+import { createGatewayTableRowClickHandler } from "@/src/features/ai-gateway/fns/createGatewayTableRowClickHandler";
+import { formatGuardrailTargetsDescription } from "@/src/features/ai-gateway/fns/formatGuardrailTargetsDescription";
+import { formatGuardrailTargetsLabel } from "@/src/features/ai-gateway/fns/formatGuardrailTargetsLabel";
 import {
   buildGatewayTracesHref,
   type GatewayTracesTarget,
@@ -25,11 +26,11 @@ import {
   resolveGuardrailTemplate,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
-import { numberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 export type GatewayGuardrailsTableProps = Pick<
   TableProps<GatewayGuardrailRow>,
-  "data" | "onRowClick"
+  "data"
 > & {
   canManage: boolean;
   /** Configured ingestion project the user can open; renders plain counts when absent. */
@@ -77,12 +78,12 @@ const guardrailColumn = createTableColumn<
 });
 
 const runsOnColumn = createTextTableColumn<GatewayGuardrailRow>({
-  accessorFn: (row) => GATEWAY_GUARDRAIL_SCOPE_LABELS[row.scope],
+  accessorFn: (row) => formatGuardrailTargetsLabel(row.targets),
   id: "runsOn",
   header: "Runs on",
   tooltip: (context) =>
-    GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS[context.row.original.scope],
-  size: 150,
+    formatGuardrailTargetsDescription(context.row.original.targets),
+  size: 180,
   hideBelowMd: true,
   enableResizing: false,
 });
@@ -113,7 +114,6 @@ export function GatewayGuardrailsTable({
   ingestionProjectId,
   tracesTarget,
   data,
-  onRowClick,
   pagination,
   search,
   selectColumn,
@@ -122,6 +122,9 @@ export function GatewayGuardrailsTable({
   onDeleteGuardrail,
 }: GatewayGuardrailsTableProps) {
   const isFiltered = search.value.trim().length > 0;
+  const handleRowClick = canManage
+    ? createGatewayTableRowClickHandler(onEditGuardrail)
+    : undefined;
 
   return (
     <TableCard
@@ -133,7 +136,7 @@ export function GatewayGuardrailsTable({
         createFlaggedColumn({ ingestionProjectId, tracesTarget }),
       ]}
       data={data}
-      onRowClick={onRowClick}
+      onRowClick={handleRowClick}
       actions={
         canManage
           ? (row) => [
@@ -185,7 +188,10 @@ function createFlaggedColumn({
     enableResizing: false,
     getCell: (count, { row }) => {
       if (count === null || count === undefined) return { type: "empty" };
-      const formatted = numberFormatter(count, 0);
+      const formatted = formatNumber(count, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      });
       if (count <= 0 || !ingestionProjectId) {
         return { type: "text", value: formatted };
       }

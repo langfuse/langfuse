@@ -12,10 +12,13 @@ use std::{
 use futures_util::future::{BoxFuture, FutureExt, Shared};
 
 use super::{
-    store::{Counter, RedisCounters, Unavailable},
+    store::{Counter, RedisCounters},
     window::TOTAL_IDLE_EXPIRY_SECONDS,
 };
-use crate::resolution::{ApiFormat, ControlPlaneClient, SpendLimit};
+use crate::{
+    redis_store::Unavailable,
+    resolution::{ApiFormat, ControlPlaneClient, SpendLimit},
+};
 
 /// Who asks Web for a limit's recorded spend: the request's gateway key, so Web
 /// answers only for limits that apply to it.

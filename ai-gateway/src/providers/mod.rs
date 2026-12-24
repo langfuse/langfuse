@@ -3,6 +3,7 @@ pub(crate) use chat_completions::StreamOptions;
 mod forward;
 pub(crate) mod model_list;
 mod outbound;
+pub(crate) mod request_params;
 mod routing_policy;
 pub(crate) mod usage;
 
@@ -31,7 +32,7 @@ use crate::{
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuWork},
     guardrails::{
-        BlockReason, Guardrail, GuardrailRejection, Guardrails, response::ResponseFormat,
+        BlockReason, GuardrailLocation, GuardrailRejection, Guardrails, response::ResponseFormat,
     },
     inference::MemoryReservation,
     observability::{ErrorOrigin, RequestObservation, provider_status_reason},
@@ -130,6 +131,20 @@ impl Route {
             Self::OpenAiResponses | Self::OpenAiChatCompletions | Self::AnthropicMessages
         )
     }
+
+    // Narrow-schema utility endpoints (`count_tokens`, `responses/compact`)
+    // reject extra generation parameters, so target body edits only apply on
+    // generation/embedding/decision routes.
+    pub(crate) fn supports_param_edits(self) -> bool {
+        match self {
+            Self::OpenAiResponses
+            | Self::OpenAiChatCompletions
+            | Self::OpenAiDecisions
+            | Self::OpenAiEmbeddings
+            | Self::AnthropicMessages => true,
+            Self::OpenAiResponsesCompact | Self::AnthropicCountTokens => false,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -181,6 +196,7 @@ pub struct ProviderTransport {
     limits: ProviderLimits,
     telemetry: Option<crate::telemetry::Telemetry>,
     cpu: CpuWork,
+    pub(super) hop_token: Arc<str>,
 }
 
 impl ProviderTransport {
@@ -212,6 +228,7 @@ impl ProviderTransport {
             limits,
             telemetry: None,
             cpu: CpuWork::new(),
+            hop_token: Arc::from("0000000000000000"),
         })
     }
 
@@ -223,6 +240,23 @@ impl ProviderTransport {
     pub(crate) fn with_cpu(mut self, cpu: CpuWork) -> Self {
         self.cpu = cpu;
         self
+    }
+
+    pub(crate) fn with_hop_token(mut self, hop_token: &str) -> Self {
+        self.hop_token = Arc::from(hop_token);
+        self
+    }
+
+    pub(crate) fn mcp_client(&self) -> &ClientWithMiddleware {
+        &self.destinations.custom_base_url_client
+    }
+
+    pub(crate) fn outbound_policy(&self) -> &OutboundPolicy {
+        &self.destinations.policy
+    }
+
+    pub(crate) fn execution_limits(&self) -> ExecutionLimits {
+        self.limits.execution
     }
 
     /// Start the execution deadline. The execution's cost counts toward `spend_limits`
@@ -383,6 +417,7 @@ async fn finish_forward_response(
     execution: InFlight,
     api_format: ApiFormat,
     route: Route,
+    incoming_headers: &HeaderMap,
     guardrails: Option<&Guardrails>,
     observation: &RequestObservation,
 ) -> Result<Response<Body>, ForwardError> {
@@ -395,7 +430,7 @@ async fn finish_forward_response(
         .filter(|_| has_active_response_guardrails(run.status, route, &run.execution.context))
     {
         observation.record_guardrails_evaluated();
-        return Box::pin(run.execute(response, guardrails)).await;
+        return Box::pin(run.execute(response, guardrails, incoming_headers)).await;
     }
     Ok(run.relay_passthrough(response))
 }
@@ -408,9 +443,9 @@ fn has_active_response_guardrails(
     status.is_success()
         && route.evaluates_response_guardrails()
         && context
-            .response_guardrails()
+            .guardrails()
             .iter()
-            .any(Guardrail::is_active)
+            .any(|guardrail| guardrail.is_active_on(GuardrailLocation::Response))
 }
 
 fn build_downstream_response(status: StatusCode, headers: HeaderMap, body: Body) -> Response<Body> {
@@ -484,7 +519,7 @@ impl DestinationClients {
 pub(super) fn apply_connection_auth(
     headers: &mut HeaderMap,
     url: &reqwest::Url,
-    body_parts: &[&[u8]],
+    body_parts: &[impl AsRef<[u8]>],
     connection: &ProviderConnection,
 ) -> Result<(), ProviderError> {
     match connection.credential() {
@@ -535,9 +570,9 @@ impl InFlight {
         // Response guardrails never ran on this output, so it is not recorded.
         if self
             .context
-            .response_guardrails()
+            .guardrails()
             .iter()
-            .any(Guardrail::is_active)
+            .any(|guardrail| guardrail.is_active_on(GuardrailLocation::Response))
         {
             self.capture.suppress_output();
         }
@@ -642,6 +677,7 @@ impl ResponseGuardrailRun {
         mut self,
         response: reqwest::Response,
         guardrails: &Guardrails,
+        incoming_headers: &HeaderMap,
     ) -> Result<Response<Body>, ForwardError> {
         let Some(format) = ResponseFormat::from_headers(response.headers()) else {
             return self.fail_closed_or_relay(
@@ -696,6 +732,7 @@ impl ResponseGuardrailRun {
                 format,
                 &self.execution.context,
                 raw_bytes.clone(),
+                incoming_headers,
             ),
         )
         .await
@@ -786,7 +823,7 @@ impl ResponseGuardrailRun {
         reason: BlockReason,
     ) -> Result<Response<Body>, ForwardError> {
         let outcome = crate::guardrails::fail_closed_response_outcome(
-            self.execution.context.response_guardrails(),
+            self.execution.context.guardrails(),
             reason,
         );
         if let Some(rejection) = outcome.rejection() {
@@ -985,7 +1022,7 @@ async fn read_bounded_response(
 
 /// Provider error statuses are relayed unchanged, so the handler's rejection log
 /// and error classification never see them.
-fn record_provider_status(observation: &RequestObservation, status: StatusCode) {
+pub(crate) fn record_provider_status(observation: &RequestObservation, status: StatusCode) {
     if !(status.is_client_error() || status.is_server_error()) {
         return;
     }

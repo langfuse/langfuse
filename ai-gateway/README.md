@@ -96,9 +96,10 @@ do not load dotenv files:
 | `LANGFUSE_AI_GATEWAY_STALL_TIMEOUT_SECONDS`              | `120`                                                            | Integer from 1 to the execution ceiling; longest wait without progress                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `LANGFUSE_AI_GATEWAY_EXTERNAL_GUARDRAIL_TIMEOUT_SECONDS` | `3`                                                              | Integer from 1 to 60; per-call timeout for external guardrail providers (such as AWS Bedrock); TCP/TLS connect timeout is clamped to `min(timeout, 2s)`                                                                                                                                                                                                                                                                                                                                                                                  |
 | `LANGFUSE_AI_GATEWAY_GUARDRAIL_MAX_SCAN_BYTES`           | `1048576` (1 MiB)                                                | Integer from 1024 to 67108864 (64 MiB); maximum extracted text bytes scanned by local regex guardrails per scope (`last_turn` or `entire_input`) before failing closed (blocking non-`log` guardrails). External providers (such as AWS Bedrock) are not capped here and fail closed on provider errors/limits |
-| `LANGFUSE_AI_GATEWAY_REDIS_URL`                          | unset                                                            | `redis://` or `rediss://` URL, or comma-separated cluster node URLs, of the Redis that counts keys' spend; see [Budgets](#budgets). Without it, requests on a key with a budget return 503                                                                                                                                                                                                                                                                                                                                               |
+| `LANGFUSE_AI_GATEWAY_REDIS_URL`                          | unset                                                            | `redis://` or `rediss://` URL, or comma-separated cluster node URLs, of the Redis that counts keys' spend and rate limits; see [Budgets](#budgets) and [Rate limits](#rate-limits). Without it, requests on a key with a budget return 503 and configured rate limit rules do not enforce |
 | `LANGFUSE_AI_GATEWAY_REDIS_CLUSTER_ENABLED`              | `false`                                                          | `true`, `false`; connect to `LANGFUSE_AI_GATEWAY_REDIS_URL` as a Redis Cluster                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `LANGFUSE_AI_GATEWAY_REDIS_AUTH`                         | unset                                                            | Password of the Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, such as an ElastiCache auth token. A password in the URL takes precedence                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `LANGFUSE_REQUIRE_FIPS`                                  | `false`                                                          | `true`, `false` (empty/whitespace treated as unset); `true` restricts outbound TLS to FIPS-approved AES-GCM cipher suites and NIST P-256/P-384 key-exchange groups (with Extended Master Secret required), requires `https://` for `LANGFUSE_AI_GATEWAY_WEB_URL` (rejecting `LANGFUSE_AI_GATEWAY_ALLOW_HTTP_WEB_URL=true`) and outbound providers/MCP/guardrails, logs the AWS-LC-FIPS module identity, and fails closed at startup unless AWS-LC FIPS mode and a FIPS-approved rustls provider are active. Release Docker images build with `--features fips` (local FIPS builds need CMake, Go, and Perl); default local builds omit `fips` and fail closed when set to `true` |
 
 The gateway shares `LANGFUSE_LOG_LEVEL` with Web and worker. Values are lowercase;
 `fatal` maps to Rust's `error` level and therefore includes ordinary error logs.
@@ -251,8 +252,9 @@ reason (as `error.type`); it has an error status only for 5xx.
 Gateway-specific metrics:
 
 - `gateway.overhead.duration` (`http.route`, `gateway.provider`): time to response
-  headers minus the caller's upload and the provider's wait; recorded only for
-  requests that reached the provider.
+  headers minus the caller's upload, the provider's wait, and, for MCP, Web's wait on
+  the customer's login provider for an OAuth token; recorded only for requests that
+  reached the provider.
 - `http.server.request.body.size` (`http.route`, `gateway.provider`) and
   `http.server.response.body.size` (`gateway.provider`), in bytes: the buffered
   request body, and the bytes relayed from the provider, including truncated or
@@ -332,19 +334,7 @@ print(completion.choices[0].message.content)
 
 ### Chat Completions streaming usage
 
-OpenAI reports usage for a streamed Chat Completions request only when the request
-sets `stream_options.include_usage`. When a request has `"stream":true` and does not
-set it to `true`, the gateway adds `"include_usage":true` to the upstream copy so the
-generation still gets token usage and cost; other `stream_options` fields and every
-other top-level member keep their original bytes and order. The recorded input and
-model parameters are the caller's own request. The response stream is relayed byte
-for byte, so a client that did not request usage still receives OpenAI's final usage
-chunk: an extra event with an empty `choices` array and a `usage` object, just before
-`data: [DONE]`. The other chunks of such a stream also carry `"usage":null`. Clients
-must tolerate a chunk without choices, as they already must when they request usage
-themselves. Requests that already ask for usage, content-encoded bodies, ambiguous
-bodies (duplicate `stream` or `stream_options` members) and non-streamed requests are
-forwarded unchanged.
+OpenAI reports usage for a streamed Chat Completions request only when the request sets `stream_options.include_usage`. When a request has `"stream":true` and does not set it to `true`, the gateway adds `"include_usage":true` to the upstream copy so the generation still gets token usage and cost; other `stream_options` fields and every other top-level member keep their original bytes and order. The recorded input and model parameters are the caller's own request. The response stream is relayed byte for byte, so a client that did not request usage still receives OpenAI's final usage chunk: an extra event with an empty `choices` array and a `usage` object, just before `data: [DONE]`. The other chunks of such a stream also carry `"usage":null`. Clients must tolerate a chunk without choices, as they already must when they request usage themselves. Requests that already ask for usage and non-streamed requests are forwarded unchanged. Duplicate `stream` keys are rejected with `400` on every route, and streamed Chat Completions requests with duplicate or case-variant `stream_options` / `include_usage` keys or non-object `stream_options` are rejected with `400`.
 
 ### Anthropic Messages and Claude Code
 
@@ -406,8 +396,10 @@ unchanged. Inference routes drop request query strings: the Anthropic SDK's
 their status and body. Gateway errors use the namespace's native envelope:
 `{"error":{"message":"...","type":"...","param":null,"code":"..."},"request_id":"..."}`
 for OpenAI and `{"type":"error","error":{"type":"...","message":"..."},"request_id":"..."}`
-for Anthropic, where `request_id` is the gateway request ID and the
-error type follows the status (`authentication_error`, `permission_error`,
+for Anthropic, where a guardrail's 400 also carries
+`"details":{"error_code":"dlp_request_denied"}`, which stops Claude Code from resending the
+request. `request_id` is the gateway request ID and the error type follows the
+status (`authentication_error`, `permission_error`,
 `not_found_error`, `request_too_large`, `invalid_request_error`, `overloaded_error`,
 `api_error`).
 
@@ -469,11 +461,38 @@ Web sends the budgets of the key, of its user and of its organization. A budget'
 
 A budget counts spend from when it is set; earlier spend does not count. Daily, weekly and monthly budgets start over at 00:00 UTC each day, each Monday and on the 1st of each month; `total` budgets never do.
 
-Budgets are soft. Spend is added only once a response completes, so requests already in flight when a budget is reached still complete and can carry spend past the budget. A response that ends before its usage is reported, such as a stream the client disconnects from, adds nothing. A successful response that adds nothing counts in `gateway.spend.uncharged` with `reason=zero_cost` (usage priced at $0) or `reason=no_usage` (no usage reported), and logs a warning; `reason=backlog` counts costs dropped because too many counter writes were pending.
+Budgets are soft. Spend is added only once a response completes, so requests already in flight when a budget is reached still complete and can carry spend past the budget. A response that adds nothing counts in `gateway.spend.uncharged` and logs a warning: `reason=unpriced_cancelled` (caller cancelled a stream on an unpriced provider-billed-cost model before the final cost arrived, so estimated tokens priced at $0), `reason=zero_cost` (usage priced at $0), `reason=cancelled` (caller disconnected without usage), `reason=provider_failed` (in-stream provider failure without usage), or `reason=no_usage` (2xx response with no usage reported); `reason=attempt_timeout` and `reason=attempt_transport_error` count intermediate routing attempts abandoned before response headers, and `reason=backlog` counts costs dropped because too many counter writes were pending.
 
 Counters live in the Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, under keys prefixed `gateway-spend:`. Its password goes in `LANGFUSE_AI_GATEWAY_REDIS_AUTH` or in the URL; the URL's wins. Run a dedicated Redis 7 or later with `maxmemory-policy noeviction`: an evicted counter resets its budget's spend. Daily, weekly and monthly counters expire 10 minutes after their window ends. A `total` budget's counter, and its alert flags, expire 30 days after a request last read or added to the counter. When a request finds that counter missing and the budget started counting more than 30 days ago (for a default budget, also more than 30 days after the key or user it applies to was created), the gateway asks Web for the spend Langfuse recorded against the budget since then (`POST /api/internal/ai-gateway/v1/spend-limit-usage`, signed like resolve), restores the counter to it and checks against it; concurrent requests share one call. If Web cannot answer, the request fails with 503. Counters written before this expiry existed have no TTL; to let them expire too, run once against that Redis: `redis-cli --scan --pattern 'gateway-spend:*' | while read -r key; do redis-cli EXPIRE "$key" 2592000 NX; done` (`NX` keeps the expiry of windowed counters).
 
 The gateway connects to Redis at startup. Each Redis call times out after 500 ms. After three failed calls in a row, calls fail at once for one second, so keys with budgets get their 503 without waiting; after that, one failed call fails them again for a second and one successful call ends it.
+
+## Rate limits
+
+Customer-configured requests-per-minute (RPM) rules are returned by Web `/resolve` (including in `none` ingestion mode) and enforced in the gateway right after policy checks, before spend checks and guardrails. Every rule matching the caller and model must pass: if any counter is exhausted, no counter is decremented and the gateway returns a protocol-native `429` (`rate_limit_exceeded` on OpenAI routes, `rate_limit_error` on Anthropic routes) with `Retry-After` from the latest-resetting breached rule and `x-ratelimit-{limit,remaining,reset}-requests` headers.
+
+Counters live in the same dedicated Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, under Cluster-safe keys prefixed `gateway-rl:{<organizationId>}:...`. Each counter stores a single GCRA theoretical arrival time and expires dynamically via `PX` once its bucket refills (at most 60 seconds) on the `noeviction` Redis. Rejected requests increment `gateway.rate_limit.exceeded`. If `LANGFUSE_AI_GATEWAY_REDIS_URL` is not configured, rate limit rules are not enforced (a warning is logged); transient Redis outages fail open and increment `gateway.rate_limit.unavailable`.
+
+## Virtual MCP servers
+
+For 2026-07-28 clients, the gateway caches the last confirmed upstream protocol version for up to 24 hours in `LANGFUSE_AI_GATEWAY_REDIS_URL`. It uses one `gateway-mcp-protocol:` key per organization, upstream server, configuration revision and, for user credentials, user. The value is just the protocol version, never credentials, sessions or tool results.
+
+On a cache miss or when Redis is unavailable, the gateway negotiates before calling a tool. It never retries a tool call to detect the protocol. A 2025-11-25 upstream still gets a fresh session handshake on each request.
+
+## MCP guardrails
+
+Guardrails check the fields listed in `GUARDED_METHODS` in [`src/mcp/guardrails.rs`](src/mcp/guardrails.rs):
+
+| Message | Checked |
+| --- | --- |
+| `tools/call` request | Every string value in `params.arguments`. `Mcp-Param-*` headers follow the redacted arguments. |
+| `tools/call` response | `content[].text`, `content[].resource.text`, `structuredContent` and `error.message`. A match in an object key or number of `structuredContent` blocks, because it cannot be redacted. |
+
+Everything else passes unchecked: tool names, `_meta`, keys and numbers in arguments, images, resource links, questions from the server, and the user's answers to them. A new MCP field is unchecked until it is added to the list.
+
+Task results are not checked. Unless all response guardrails only log, the gateway refuses `tasks/get`, `tasks/result` and `tools/call` requests that ask for a task (`params.task`). A server can still start a task on its own, but the client cannot fetch its result.
+
+A response that cannot be read, for example because it is compressed, larger than 16 MiB or nested more than 32 levels deep, is blocked unless all response guardrails only log.
 
 ## Langfuse uploads
 
@@ -682,8 +701,8 @@ The gateway also recognizes correlation headers emitted by coding agents:
 
 | Agent       | Session source                                                                                          | Turn source                          |
 | ----------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| Claude Code | `x-claude-code-session-id`                                                                              | Not available                        |
-| Codex       | `thread_id` in the Codex turn snapshot                                                                  | `turn_id` in the Codex turn snapshot |
+| Claude Code | `x-claude-code-session-id`                                                                              | `x-claude-code-prompt-id`            |
+| Codex       | `session_id` in the Codex turn snapshot, falling back to `thread_id`                                    | `root_turn_id`, or else `turn_id`    |
 | OpenCode    | `x-opencode-session`, falling back to `x-session-id` or `x-session-affinity` for an OpenCode user agent | `x-opencode-request`                 |
 | Pi          | `x-session-id`, `session_id`, `x-session-affinity`, or `x-client-request-id` for a Pi user agent        | Not available                        |
 
@@ -693,12 +712,25 @@ execution into one trace. A valid `traceparent` always wins trace identity; expl
 Langfuse session and trace-name headers or baggage always win their respective
 attributes. Agent headers never infer a user ID.
 
+Claude Code sends `x-claude-code-prompt-id` to a custom base URL only when
+`CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is set. Without it and without a `traceparent`,
+each Claude Code request starts its own trace.
+
+A subagent's generations join the turn's trace with a `parentSpanId` that matches no span.
+They show up at the top level of the trace, but only the main agent's requests set the
+trace's input and output. `langfuse.internal.is_app_root` keeps them visible in root filters.
+
 Original identifiers remain searchable in generation metadata under `agent.*`.
 This includes `agent.name`, `agent.project_id`, `agent.session_id`,
 `agent.thread_id`, `agent.turn_id`, `agent.id`, `agent.parent_id`, and
-`agent.parent_session_id` when the source agent provides them. Codex's
-routing-oriented `session_id` is retained as metadata, while its
-conversation-oriented `thread_id` supplies the Langfuse session.
+`agent.parent_session_id` when the source agent provides them. A Codex
+subagent has its own `thread_id` and `turn_id` but shares the main agent's `session_id`
+and `root_turn_id`, so its generations join the main turn's trace and session.
+
+Codex also sends the snapshot in `params._meta["x-codex-turn-metadata"]` of MCP requests,
+so its tool calls join the trace of the turn that made them. That copy has no
+`root_turn_id`: a subagent's tool calls join the session but keep a separate trace.
+MCP calls get the same `parentSpanId` and `is_app_root` as subagent generations.
 
 Codex sends its turn snapshot canonically in the request body as
 `client_metadata["x-codex-turn-metadata"]`; the `x-codex-turn-metadata` header and the
@@ -953,8 +985,8 @@ async fn example(web_base_url: &str, service_key: &str, gateway_key: &str)
 
 After extracting the model, inference sends
 `POST <base path>/api/internal/ai-gateway/v1/resolve` with
-`Authorization: Bearer <gateway key>`, the Web v1 HMAC header, and exactly
-`{"apiFormat":"<format>","model":"<model>"}`, where the format is the one the public route serves
+`Authorization: Bearer <gateway key>`, the Web v2 HMAC header (binding timestamp, method, app-relative path/query, credential hash, and body hash), and exactly
+`{"apiFormat":"<format>","model":"<model>","requestBytes":<bytes>}`, where the format is the one the public route serves
 (`openai.chat-completions` for `/openai/v1/chat/completions`, `openai.decisions` for `/openai/v1/decisions`, `openai.embeddings` for `/openai/v1/embeddings`, `openai.responses` for the other `/openai/v1` routes). The client neither receives nor
 parses an inference request body. Reuse the resolver across requests: its connection
 pool is shared, while credentials and execution contexts stay request-local.
@@ -1032,7 +1064,7 @@ cargo test --locked
 - `transport/mod.rs`: per-format header policies, bounded byte relay and response lifetime.
 - `resolution/mod.rs`: trusted base URL configuration and bounded Web HTTP client.
 - `resolution/contracts.rs`: strict Web response validation and immutable execution context.
-- `resolution/signing.rs`: Web v1 HMAC; a literal shared fixture pins byte compatibility.
+- `resolution/signing.rs`: Web v2 HMAC; a literal shared fixture pins byte compatibility.
 - `tests/support`: local ephemeral-port HTTP servers with injected Axum routers.
   `fake_dependency_records_requests_and_returns_scripted_response` demonstrates
   configurable status/body/headers and request recording. Specialized provider

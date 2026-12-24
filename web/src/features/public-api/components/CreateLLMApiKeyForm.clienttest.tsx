@@ -1,3 +1,5 @@
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { type ReactNode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
@@ -32,6 +34,7 @@ vi.mock("@/src/utils/api", () => {
         },
         testUpdate: mutation,
         bedrockIamRoleAuth: { useQuery: () => ({ data: undefined }) },
+        discoveredModels: { useQuery: () => ({ data: undefined }) },
       },
       organizationLlmApiKey: {
         all: { useQuery: () => ({ data: { data: [] } }) },
@@ -40,6 +43,7 @@ vi.mock("@/src/utils/api", () => {
         test: mutation,
         testUpdate: mutation,
         bedrockIamRoleAuth: { useQuery: () => ({ data: undefined }) },
+        discoveredModels: { useQuery: () => ({ data: undefined }) },
       },
       useUtils: () => ({
         llmApiKey: { invalidate: vi.fn() },
@@ -89,7 +93,7 @@ describe("CreateLLMApiKeyForm", () => {
         mode="update"
         existingKey={existingKey}
       />,
-      { wrapper: LayerProvider },
+      { wrapper: OpenDialog },
     );
 
     fireEvent.click(screen.getByRole("radio", { name: "OpenRouter" }));
@@ -115,7 +119,7 @@ describe("CreateLLMApiKeyForm", () => {
         onSuccess={vi.fn()}
         customization={null}
       />,
-      { wrapper: LayerProvider },
+      { wrapper: OpenDialog },
     );
 
     fireEvent.change(screen.getByRole("textbox", { name: "Provider name" }), {
@@ -134,3 +138,11 @@ describe("CreateLLMApiKeyForm", () => {
     expect(mocks.reportNonTrpcError).not.toHaveBeenCalled();
   });
 });
+
+function OpenDialog({ children }: { children: ReactNode }) {
+  return (
+    <LayerProvider>
+      <DialogPrimitive.Root open>{children}</DialogPrimitive.Root>
+    </LayerProvider>
+  );
+}

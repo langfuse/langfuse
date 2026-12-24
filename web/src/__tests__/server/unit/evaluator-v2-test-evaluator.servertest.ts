@@ -6,11 +6,15 @@ import {
   DefaultEvalModelService,
   findModel,
   generateLlmEvaluatorOutput,
+  loadSessionTranscript,
   resolveConfiguredCodeEvalDispatcher,
   runCodeBasedEvaluationDispatch,
 } from "@langfuse/shared/src/server";
 import { getObservationForEvalById } from "@/src/features/evals/server/getObservationForEvalById";
-import { testEvaluator } from "@/src/features/evals/v2/server/evaluators/testEvaluator";
+import {
+  testEvaluator,
+  testEvaluatorOnSession,
+} from "@/src/features/evals/v2/server/evaluators/testEvaluator";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/src/features/evals/server/getObservationForEvalById", () => ({
@@ -24,6 +28,7 @@ vi.mock("@langfuse/shared/src/server", async () => ({
   },
   generateLlmEvaluatorOutput: vi.fn(),
   findModel: vi.fn(),
+  loadSessionTranscript: vi.fn(),
   resolveConfiguredCodeEvalDispatcher: vi.fn(),
   runCodeBasedEvaluationDispatch: vi.fn(),
 }));
@@ -32,6 +37,33 @@ type ValidModelConfig = Extract<
   Awaited<ReturnType<typeof DefaultEvalModelService.fetchValidModelConfig>>,
   { valid: true }
 >["config"];
+
+/** A one-message session transcript, as the shared loader returns it. */
+const sessionTranscript = (timestamp: Date) => ({
+  transcript: {
+    threads: [
+      {
+        conversationHistory: [],
+        currentTurn: {
+          nestingLevel: 0,
+          observations: [{ id: "generation-1", traceId: "trace-1" }],
+          messages: [
+            {
+              role: "user" as const,
+              source: "input" as const,
+              parts: [{ type: "text" as const, text: "Where is my order?" }],
+              observationId: "generation-1",
+              traceId: "trace-1",
+              startTime: timestamp,
+              endTime: timestamp,
+            },
+          ],
+        },
+      },
+    ],
+  },
+  unavailableReason: null,
+});
 
 describe("testEvaluator", () => {
   beforeEach(() => {
@@ -284,6 +316,98 @@ describe("testEvaluator", () => {
           target_observation_id: "observation-1",
         }),
       }),
+    );
+  });
+
+  it("judges the session's assembled threads with an LLM evaluator", async () => {
+    const timestamp = new Date("2026-08-11T12:00:00.000Z");
+    vi.mocked(loadSessionTranscript).mockResolvedValue(
+      sessionTranscript(timestamp),
+    );
+
+    await expect(
+      testEvaluatorOnSession({
+        orgId: "org-1",
+        projectId: "project-1",
+        evaluatorId: "evaluator-1",
+        sessionId: "session-1",
+        timestamp,
+        definition: {
+          type: "LLM_AS_JUDGE",
+          promptMessages: [{ role: "user", content: "Judge {{session}}" }],
+          provider: null,
+          model: null,
+          modelParams: null,
+          vars: ["session"],
+          variableMapping: [
+            { templateVariable: "session", selectedColumnId: "threads" },
+          ],
+          outputDefinition: createNumericEvalOutputDefinition({
+            scoreDescription: "Helpfulness",
+            reasoningDescription: "Why the session was helpful",
+          }),
+        },
+      }),
+    ).resolves.toMatchObject({
+      success: true,
+      result: { dataType: "NUMERIC", score: 1, reasoning: "Correct" },
+      variables: [{ var: "session", value: expect.any(Array) }],
+    });
+
+    expect(loadSessionTranscript).toHaveBeenCalledWith({
+      projectId: "project-1",
+      sessionId: "session-1",
+      timestamp,
+    });
+    const call = vi.mocked(generateLlmEvaluatorOutput).mock.calls[0]![0];
+    expect(JSON.stringify(call.messages)).toContain("Where is my order?");
+    expect(call.trace.metadata).toEqual({
+      evaluator_id: "evaluator-1",
+      evaluator_test: "true",
+      target_session_id: "session-1",
+    });
+  });
+
+  it("dispatches a code evaluator on the session's assembled threads", async () => {
+    const timestamp = new Date("2026-08-11T12:00:00.000Z");
+    vi.mocked(loadSessionTranscript).mockResolvedValue(
+      sessionTranscript(timestamp),
+    );
+    vi.mocked(resolveConfiguredCodeEvalDispatcher).mockReturnValue({
+      name: "test-dispatcher",
+    } as never);
+    vi.mocked(runCodeBasedEvaluationDispatch).mockResolvedValue({
+      success: true,
+      scores: [{ name: "resolved", value: 1 }],
+      executionTraceId: "execution-trace-1",
+      executionTraceFromTimestamp: timestamp,
+    } as never);
+
+    await expect(
+      testEvaluatorOnSession({
+        orgId: "org-1",
+        projectId: "project-1",
+        evaluatorId: "evaluator-1",
+        sessionId: "session-1",
+        timestamp,
+        definition: {
+          type: "CODE",
+          sourceCode: "return { scores: [] };",
+          sourceCodeLanguage: "TYPESCRIPT",
+        },
+      }),
+    ).resolves.toMatchObject({
+      success: true,
+      scores: [{ name: "resolved", value: 1 }],
+    });
+
+    const call = vi.mocked(runCodeBasedEvaluationDispatch).mock.calls[0]![0];
+    expect(call.targetType).toBe("session");
+    expect(call.extractedVariables).toEqual([
+      { var: "threads", value: expect.any(Array) },
+    ]);
+    expect(JSON.stringify(call.extractedVariables)).toContain(
+      "Where is my order?",
     );
   });
 });

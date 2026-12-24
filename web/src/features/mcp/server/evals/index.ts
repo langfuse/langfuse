@@ -1,5 +1,6 @@
 import { env } from "@/src/env.mjs";
 import type { McpFeatureModule } from "../tools";
+import { batchEvaluationTaskKind } from "./batchEvaluationTasks";
 import {
   listEvaluatorsTool,
   handleListEvaluators,
@@ -63,6 +64,7 @@ import {
 
 export const evalsFeature = {
   name: "evals",
+  toolset: "evaluators",
   description:
     "Manage evaluators, evaluation rules, and the default evaluation model in the current Langfuse project",
   tools: [
@@ -133,6 +135,7 @@ export const evalsFeature = {
 
 export const batchEvaluationsFeature = {
   name: "batchEvaluations",
+  toolset: "evaluators",
   description:
     "Run evaluators over existing observations in the current Langfuse project",
   tools: [
@@ -143,4 +146,5 @@ export const batchEvaluationsFeature = {
   ],
   isEnabled: async () =>
     env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true",
+  taskKinds: [batchEvaluationTaskKind],
 } as const satisfies McpFeatureModule;

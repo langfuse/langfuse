@@ -2,10 +2,10 @@ import {
   EvalTemplateType,
   EvalTargetObject,
   JobConfigState,
-  TopicsTargetObject,
   coerceLegacyEmptyMetadataFilters,
   normalizeEvaluationRuleTarget,
   type FilterState,
+  type ObservationEvalTargetObject,
 } from "@langfuse/shared";
 import { prisma, type Prisma } from "@langfuse/shared/src/db";
 import {
@@ -15,15 +15,17 @@ import {
 } from "@langfuse/shared/src/server";
 import type {
   ObservationEvalRule,
+  SessionTranscriptEvalRule,
   TraceTranscriptEvalRule,
 } from "./observationEval/types";
 
 export type EvalRules = {
   observationRules: ObservationEvalRule[];
   traceTranscriptRules: TraceTranscriptEvalRule[];
+  sessionTranscriptRules: SessionTranscriptEvalRule[];
 };
 
-const observationEvaluatorTypes: EvalTemplateType[] = [
+const evaluatorTypes: EvalTemplateType[] = [
   EvalTemplateType.LLM_AS_JUDGE,
   EvalTemplateType.CODE,
   EvalTemplateType.DECISION_MODEL,
@@ -34,39 +36,58 @@ export async function fetchEvalRules(
   projectId: string,
   {
     includeTraceTranscriptRules = false,
-  }: { includeTraceTranscriptRules?: boolean } = {},
+    includeSessionTranscriptRules = false,
+  }: {
+    includeTraceTranscriptRules?: boolean;
+    includeSessionTranscriptRules?: boolean;
+  } = {},
 ): Promise<EvalRules> {
-  const rules: EvalRules = { observationRules: [], traceTranscriptRules: [] };
+  const rules: EvalRules = {
+    observationRules: [],
+    traceTranscriptRules: [],
+    sessionTranscriptRules: [],
+  };
   // Keep the observation cache key so older deployments still invalidate it.
   // Transcript absence is cached separately and cannot suppress observation evals.
-  const [hasNoObservationRules, hasNoTranscriptRules] = await Promise.all([
-    hasNoEvalConfigsCache(projectId, "eventBased"),
-    includeTraceTranscriptRules
-      ? hasNoEvalConfigsCache(projectId, "traceTranscriptBased")
-      : false,
-  ]);
+  const [hasNoObservationRules, hasNoTranscriptRules, hasNoSessionRules] =
+    await Promise.all([
+      hasNoEvalConfigsCache(projectId, "eventBased"),
+      includeTraceTranscriptRules
+        ? hasNoEvalConfigsCache(projectId, "traceTranscriptBased")
+        : false,
+      includeSessionTranscriptRules
+        ? hasNoEvalConfigsCache(projectId, "sessionTranscriptBased")
+        : false,
+    ]);
   const shouldFetchTranscriptRules =
     includeTraceTranscriptRules && !hasNoTranscriptRules;
-  if (hasNoObservationRules && !shouldFetchTranscriptRules) {
+  const shouldFetchSessionRules =
+    includeSessionTranscriptRules && !hasNoSessionRules;
+  if (
+    hasNoObservationRules &&
+    !shouldFetchTranscriptRules &&
+    !shouldFetchSessionRules
+  ) {
     logger.debug(
       `Skipping eval rule fetch - no rules cached for project ${projectId}`,
     );
     return rules;
   }
 
-  const observationAssignments = {
+  const evaluatorAssignments = {
     projectId,
     evaluator: {
       projectId,
       blockedAt: null,
-      type: { in: observationEvaluatorTypes },
+      type: { in: evaluatorTypes },
     },
   };
-  const transcriptAssignments = {
-    ...observationAssignments,
+  // Facet-only trace transcript rules are Topics rules; no other target runs facets.
+  const evaluatorAssignmentsWithFacets = {
+    ...evaluatorAssignments,
     evaluator: {
-      ...observationAssignments.evaluator,
-      type: { in: [...observationEvaluatorTypes, EvalTemplateType.FACET] },
+      ...evaluatorAssignments.evaluator,
+      type: { in: [...evaluatorTypes, EvalTemplateType.FACET] },
     },
   };
 
@@ -76,13 +97,19 @@ export async function fetchEvalRules(
       targetObject: {
         in: [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT],
       },
-      assignments: { some: observationAssignments },
+      assignments: { some: evaluatorAssignments },
     });
   }
   if (shouldFetchTranscriptRules) {
     targets.push({
-      targetObject: TopicsTargetObject,
-      assignments: { some: transcriptAssignments },
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+      assignments: { some: evaluatorAssignmentsWithFacets },
+    });
+  }
+  if (shouldFetchSessionRules) {
+    targets.push({
+      targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      assignments: { some: evaluatorAssignments },
     });
   }
 
@@ -102,8 +129,8 @@ export async function fetchEvalRules(
       targetObject: true,
       assignments: {
         where: shouldFetchTranscriptRules
-          ? transcriptAssignments
-          : observationAssignments,
+          ? evaluatorAssignmentsWithFacets
+          : evaluatorAssignments,
         select: {
           id: true,
           evaluatorId: true,
@@ -114,14 +141,27 @@ export async function fetchEvalRules(
     },
   });
 
+  // The select returns facet assignments when trace transcript rules are fetched.
+  const withoutFacets = (assignments: (typeof rows)[number]["assignments"]) =>
+    assignments.filter((assignment) =>
+      evaluatorTypes.includes(assignment.evaluator.type),
+    );
   for (const rule of rows) {
     const filter = coerceLegacyEmptyMetadataFilters(rule.filter) as FilterState;
-    if (rule.targetObject === TopicsTargetObject) {
+    if (rule.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
       rules.traceTranscriptRules.push({
         ...rule,
         ruleId: rule.id,
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         filter,
+      });
+    } else if (rule.targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+      rules.sessionTranscriptRules.push({
+        ...rule,
+        ruleId: rule.id,
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        filter,
+        assignments: withoutFacets(rule.assignments),
       });
     } else {
       rules.observationRules.push({
@@ -129,14 +169,10 @@ export async function fetchEvalRules(
         ruleId: rule.id,
         // Experiment rules schedule their root observation through the same filter path.
         ...normalizeEvaluationRuleTarget({
-          targetObject: rule.targetObject as
-            | typeof EvalTargetObject.EVENT
-            | typeof EvalTargetObject.EXPERIMENT,
+          targetObject: rule.targetObject as ObservationEvalTargetObject,
           filter,
         }),
-        assignments: rule.assignments.filter((assignment) =>
-          observationEvaluatorTypes.includes(assignment.evaluator.type),
-        ),
+        assignments: withoutFacets(rule.assignments),
       });
     }
   }
@@ -152,6 +188,12 @@ export async function fetchEvalRules(
       `No transcript eval rules found for project ${projectId}, caching`,
     );
     await setNoEvalConfigsCache(projectId, "traceTranscriptBased");
+  }
+  if (shouldFetchSessionRules && rules.sessionTranscriptRules.length === 0) {
+    logger.debug(
+      `No session eval rules found for project ${projectId}, caching`,
+    );
+    await setNoEvalConfigsCache(projectId, "sessionTranscriptBased");
   }
 
   logger.debug(`Found ${rows.length} eval rules for project ${projectId}`);

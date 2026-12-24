@@ -28,6 +28,7 @@ import {
   redis,
   SkillCacheService,
   traceException,
+  uploadMediaForTrace,
   type EventRecordInsertType,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
@@ -35,16 +36,19 @@ import { resolveSkillReferences } from "../../services/IngestionService/skillRef
 import { env, v4WritesToLegacyTables } from "../../env";
 import { fetchEvalRules, type EvalRules } from "../evaluation/fetchEvalRules";
 import { encodeOtelLookups, type OtelLookupResult } from "./encodeOtelLookups";
-import type { RustOtelWrites } from "./otelWrites";
+import { ClickhouseWriter, TableName } from "../../services/ClickhouseWriter";
 import {
   createEvalSchedulerDeps,
   scheduleEvals,
 } from "../evaluation/scheduleEvals";
-import {
-  isTraceDispatchSampled,
-  resolveTraceDispatchSamplingRate,
-} from "../traceDispatch/traceDispatchSampling";
+import { isDispatchSampled } from "../evaluation/deterministicSampling";
+import { resolveTraceDispatchSamplingRate } from "../traceDispatch/traceDispatchSampling";
 import { isEventsDispatchEnabled } from "../eventsDispatch/config";
+import {
+  isSessionDispatchSampled,
+  resolveSessionDispatchSamplingRate,
+  sessionDispatchActivity,
+} from "../sessionDispatch/sessionDispatchSampling";
 import type { OtelMediaPresence } from "../otel-media/processOtelMedia";
 import {
   recordExtractedMediaUpload,
@@ -54,105 +58,94 @@ import {
 type EvalRuleResolution = {
   traceDispatchSamplingRate: number;
   sampledTraceIds: string[];
+  sessionDispatchSamplingRate: number;
+  sampledSessionIds: string[];
   evalConfigs: EvalRules;
 };
 
 type FinalizedEvent = FinalizedOtelBatch["events"][number];
-/**
- * Processes a native OTEL batch through service lookups, native completion,
- * evaluation scheduling, and the event write. Code in this file reaches
- * storage, queues and the events table only through `writes`.
- */
+
 export async function processRustOtelEvents(params: {
   batch: EarlyOtelBatch;
   context: OtelProcessingContext;
-  writes: RustOtelWrites;
 }): Promise<OtelMediaPresence> {
-  const { batch, context, writes } = params;
+  const { batch, context } = params;
   const { projectId } = context;
   const samplingRate = isEventsDispatchEnabled()
     ? resolveTraceDispatchSamplingRate(projectId)
     : Promise.resolve(0);
-  const finishProcess = startShadowStage(context.shadowTimings, "process");
+  const sessionSamplingRate = isEventsDispatchEnabled()
+    ? resolveSessionDispatchSamplingRate(projectId)
+    : Promise.resolve(0);
   const prepared = await batch.process(context);
-  finishProcess?.();
   const processing = prepared.batch;
   try {
-    const finishServices = startShadowStage(context.shadowTimings, "services");
     const [mediaResults, lookups, rules] = await waitForServiceWork([
-      uploadRequestedMedia(
-        batch,
-        processing,
-        prepared.mediaRequests,
-        context,
-        writes,
-      ),
+      uploadRequestedMedia(batch, processing, prepared.mediaRequests, context),
       resolveLookups(prepared.lookupRequests, context),
-      fetchSampledEvalRules(projectId, prepared.traceIds, samplingRate),
+      fetchSampledEvalRules(
+        projectId,
+        prepared.traceIds,
+        prepared.sessionIds,
+        samplingRate,
+        sessionSamplingRate,
+      ),
     ] as const);
-    finishServices?.();
     const finalized = await completeOrFinalizeBatch(
       processing,
       mediaResults,
       lookups,
       rules,
       projectId,
-      writes,
-      context.shadowTimings,
     );
-    await writeRecordsAndScheduleEvals(
-      processing,
-      finalized,
-      rules,
-      context,
-      writes,
-    );
+    await writeRecordsAndScheduleEvals(processing, finalized, rules, context);
     return prepared.mediaRequests.length > 0 ? "present" : "absent";
   } finally {
     await processing.dispose();
   }
 }
 
-function startShadowStage(
-  enabled: boolean | undefined,
-  stage: "process" | "services" | "lookups" | "complete",
-) {
-  if (!enabled) return;
-  const start = performance.now();
-  return () =>
-    recordDistribution(
-      "langfuse.ingestion.otel.stage_duration_ms",
-      performance.now() - start,
-      {
-        stage,
-        scope: "worker",
-      },
-    );
-}
-
 function fetchSampledEvalRules(
   projectId: string,
   traceIds: string[],
+  sessionIds: string[],
   traceDispatchSamplingRatePromise: Promise<number>,
+  sessionDispatchSamplingRatePromise: Promise<number>,
 ): Promise<EvalRuleResolution> {
   return traceDispatchSamplingRatePromise.then(
     async (traceDispatchSamplingRate) => {
-      // Select transcript rules using `process`'s trace IDs. Pass selected IDs to
-      // `complete`/`finalize` to measure rows after oversized fields are replaced.
+      // Select transcript rules using `process`'s trace and session IDs. Pass selected
+      // IDs to `complete`/`finalize` to measure rows after oversized fields are replaced.
       const sampledTraceIds = traceIds.filter((traceId) =>
-        isTraceDispatchSampled(traceId, traceDispatchSamplingRate),
+        isDispatchSampled(traceId, traceDispatchSamplingRate),
+      );
+      const sessionDispatchSamplingRate =
+        await sessionDispatchSamplingRatePromise;
+      const sampledSessionIds = sessionIds.filter((sessionId) =>
+        isSessionDispatchSampled(sessionId, sessionDispatchSamplingRate),
       );
       const evalConfigs = await fetchEvalRules(projectId, {
         includeTraceTranscriptRules: sampledTraceIds.length > 0,
+        includeSessionTranscriptRules: sampledSessionIds.length > 0,
       }).catch((error) => {
         traceException(error);
         logger.warn(
           `Failed to fetch eval rules for project ${projectId}`,
           error,
         );
-        return { observationRules: [], traceTranscriptRules: [] };
+        return {
+          observationRules: [],
+          traceTranscriptRules: [],
+          sessionTranscriptRules: [],
+        };
       });
-      return { traceDispatchSamplingRate, sampledTraceIds, evalConfigs };
+      return {
+        traceDispatchSamplingRate,
+        sampledTraceIds,
+        sessionDispatchSamplingRate,
+        sampledSessionIds,
+        evalConfigs,
+      };
     },
   );
 }
@@ -173,33 +166,36 @@ async function completeOrFinalizeBatch(
   processing: RustOtelBatch,
   mediaResults: OtelMediaResolution[],
   lookups: OtelLookupResult[],
-  { evalConfigs, sampledTraceIds }: EvalRuleResolution,
+  { evalConfigs, sampledTraceIds, sampledSessionIds }: EvalRuleResolution,
   projectId: string,
-  writes: RustOtelWrites,
-  shadowTimings?: boolean,
 ): Promise<FinalizedOtelBatch> {
   const overflowLimitBytes =
     env.LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED === "true"
       ? env.LANGFUSE_OBSERVATION_FIELD_SIZE_LIMIT_BYTES
       : undefined;
-  // With rules, Rust returns these columns of every row for matching.
+  // With rules, Rust returns these columns of every row for matching. Session
+  // admission reads each row's session ID from them, also without session rules.
+  // Batches without a sampled session skip them, so their over-length session IDs
+  // are not counted as skipped spans.
   const evaluationFilterColumns =
     evalConfigs.observationRules.length > 0 ||
-    evalConfigs.traceTranscriptRules.length > 0
+    evalConfigs.traceTranscriptRules.length > 0 ||
+    sampledSessionIds.length > 0
       ? observationEvalFilterRecordColumns
       : undefined;
   const traceActivityIds =
     sampledTraceIds.length > 0 ? sampledTraceIds : undefined;
+  const sessionActivityIds =
+    sampledSessionIds.length > 0 ? sampledSessionIds : undefined;
   const encodedLookups = encodeOtelLookups(lookups);
-  const finishComplete = startShadowStage(shadowTimings, "complete");
   const completion = await processing.complete(
     mediaResults,
     encodedLookups,
     overflowLimitBytes,
     evaluationFilterColumns,
     traceActivityIds,
+    sessionActivityIds,
   );
-  finishComplete?.();
   if (completion.finalized) {
     return completion.finalized;
   }
@@ -208,12 +204,12 @@ async function completeOrFinalizeBatch(
     processing,
     completion.overflowRequests,
     projectId,
-    writes,
   );
   return processing.finalize(
     overflowResults,
     evaluationFilterColumns,
     traceActivityIds,
+    sessionActivityIds,
   );
 }
 
@@ -221,7 +217,6 @@ async function uploadOverflowFields(
   processing: RustOtelBatch,
   requests: OtelOverflowRequest[],
   projectId: string,
-  writes: RustOtelWrites,
 ): Promise<OtelMediaResolution[]> {
   const overflowResults = new Array<OtelMediaResolution>(requests.length);
   // Fields from several observations can upload concurrently. Time each
@@ -245,7 +240,7 @@ async function uploadOverflowFields(
       const sha256Hash = request.sha256Hash;
       if (!sha256Hash) throw new Error("missing overflow media digest");
       const result = await otelMediaUploads.run(request.byteLength, async () =>
-        writes.uploadMedia({
+        uploadMediaForTrace({
           projectId,
           traceId: request.traceId,
           observationId: request.observationId,
@@ -317,7 +312,8 @@ function recordIngestionCounts(records: FinalizedEvent[]): void {
 
 type EvaluationFilterRow = Parameters<
   typeof convertEventRecordToObservationEvalFilterFields
->[0];
+>[0] &
+  Pick<EventRecordInsertType, "session_id">;
 
 /**
  * Parse the columns that evaluation rule filters read, one row per event. They
@@ -356,15 +352,18 @@ async function writeRecordsAndScheduleEvals(
   {
     traceDispatchSamplingRate,
     sampledTraceIds,
+    sessionDispatchSamplingRate,
+    sampledSessionIds,
     evalConfigs,
   }: EvalRuleResolution,
   { projectId, fileKey }: OtelProcessingContext,
-  writes: RustOtelWrites,
 ): Promise<void> {
   const needsScheduler =
-    evalConfigs.observationRules.length > 0 || sampledTraceIds.length > 0;
+    evalConfigs.observationRules.length > 0 ||
+    sampledTraceIds.length > 0 ||
+    sampledSessionIds.length > 0;
   const schedulerDeps = needsScheduler
-    ? createEvalSchedulerDeps(projectId, evalConfigs, writes.evalWrites())
+    ? createEvalSchedulerDeps(projectId, evalConfigs)
     : null;
   const filterRows = schedulerDeps
     ? parseEvaluationFilterRows(evaluationFilterRows)
@@ -372,7 +371,7 @@ async function writeRecordsAndScheduleEvals(
   recordIngestionCounts(records);
   await Promise.all(
     records.map(async (record, index) => {
-      const traceActivity = isTraceDispatchSampled(
+      const traceActivity = isDispatchSampled(
         record.traceId,
         traceDispatchSamplingRate,
       )
@@ -381,12 +380,18 @@ async function writeRecordsAndScheduleEvals(
             spanStartTimeISO: record.startTimeIso,
           }
         : undefined;
-      const matchedRuleIds = schedulerDeps
+      const sessionActivity = sessionDispatchActivity({
+        sessionId: filterRows[index]?.session_id,
+        spanStartTimeISO: record.startTimeIso,
+        samplingRate: sessionDispatchSamplingRate,
+      });
+      const scheduled = schedulerDeps
         ? await scheduleEvals({
             parseObservation: () =>
               observationForScheduling(processing, filterRows[index], index),
             environment: record.environment,
             traceActivity,
+            sessionActivity,
             rules: evalConfigs,
             schedulerDeps,
             buildFailureContext: () => ({
@@ -398,17 +403,32 @@ async function writeRecordsAndScheduleEvals(
         : undefined;
 
       try {
-        writes.writeEvent(record);
+        ClickhouseWriter.getNativeInstance().addToQueue(
+          TableName.EventsFull,
+          record.event,
+        );
         if (
           traceActivity &&
-          matchedRuleIds !== undefined &&
+          scheduled?.traceRuleIds !== undefined &&
           schedulerDeps &&
           record.serializedEventBytes !== undefined
         ) {
           schedulerDeps.collectTraceActivity({
             ...traceActivity,
-            ruleIds: matchedRuleIds,
+            ruleIds: scheduled.traceRuleIds,
             serializedEventBytes: record.serializedEventBytes,
+          });
+        }
+        if (
+          sessionActivity &&
+          scheduled?.sessionRuleIds !== undefined &&
+          schedulerDeps
+        ) {
+          schedulerDeps.collectSessionActivity({
+            ...sessionActivity,
+            ruleIds: scheduled.sessionRuleIds,
+            // Native measures every row whose session is in `sessionActivityIds`.
+            serializedEventBytes: record.serializedEventBytes ?? 0,
           });
         }
       } catch (error) {
@@ -424,6 +444,7 @@ async function writeRecordsAndScheduleEvals(
     }),
   );
   await schedulerDeps?.flushTraceActivity();
+  await schedulerDeps?.flushSessionActivity();
 }
 
 async function uploadRequestedMedia(
@@ -431,7 +452,6 @@ async function uploadRequestedMedia(
   processing: RustOtelBatch,
   mediaRequests: OtelMediaRequest[],
   { projectId, fileKey }: OtelProcessingContext,
-  writes: RustOtelWrites,
 ): Promise<OtelMediaResolution[]> {
   const mediaResults = new Array<OtelMediaResolution>(mediaRequests.length);
   const mediaStartedAt = Date.now();
@@ -464,7 +484,6 @@ async function uploadRequestedMedia(
         observationId: request.observationId,
         field,
         loadBody: () => processing.mediaBody(request.mediaIndex),
-        writes,
       });
       mediaBytesProcessed += result.byteLength;
       reference = request.reference.replace(
@@ -508,9 +527,8 @@ async function uploadRequestedMedia(
 
 async function resolveLookups(
   lookupRequests: OtelLookupRequest[],
-  { projectId, fileKey, shadowTimings }: OtelProcessingContext,
+  { projectId, fileKey }: OtelProcessingContext,
 ): Promise<OtelLookupResult[]> {
-  const finishLookups = startShadowStage(shadowTimings, "lookups");
   const prompts = new PromptService(prisma, redis);
   const skills = new SkillCacheService(prisma, redis);
   const lookups: OtelLookupResult[] = [];
@@ -570,6 +588,5 @@ async function resolveLookups(
       )),
     );
   }
-  finishLookups?.();
   return lookups;
 }

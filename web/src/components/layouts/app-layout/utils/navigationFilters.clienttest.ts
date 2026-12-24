@@ -1,9 +1,9 @@
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
-import { env } from "@/src/env.mjs";
 import type { Session } from "next-auth";
 import type { Role } from "@langfuse/shared";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { ROUTES, type Route } from "@/src/components/layouts/routes";
+import { getHaloSectionAccess } from "@/src/features/in-app-agent/fns/getHaloSectionAccess";
 import { applyNavigationFilters } from "./navigationFilters";
 import type { NavigationFilterContext } from "./navigationFilters.types";
 
@@ -29,7 +29,6 @@ it.each([
       uiCustomization: null,
       isLangfuseCloud: true,
       hasActiveCloudIncident: false,
-      forceV3Experience: false,
     };
     expect(applyNavigationFilters([route], context, undefined)).toEqual([]);
     context.session!.user!.featureFlags[flag] = true;
@@ -39,43 +38,34 @@ it.each([
   },
 );
 
-it.each([
-  { forceV3Experience: true, visible: false },
-  { forceV3Experience: false, visible: true },
-])(
-  "recovery visibility is $visible when forceV3Experience is $forceV3Experience",
-  ({ forceV3Experience, visible }) => {
-    const route = ROUTES.find(
-      (route) => route.featureFlag === "v4BetaToggleVisible",
-    )!;
-    const context: NavigationFilterContext = {
-      routerProjectId: "project-1",
-      routerOrganizationId: undefined,
-      session: createSession({
-        user: {
-          canToggleV4: false,
-          v4BetaEnabled: false,
-          v4UpgradeUiAvailable: true,
-        },
-        environment: { v4WriteMode: "dual" },
-      }),
-      enableExperimentalFeatures: false,
-      internalFeaturesEnabled: false,
-      entitlements: [],
-      uiCustomization: null,
-      isLangfuseCloud: true,
-      hasActiveCloudIncident: false,
-      forceV3Experience,
-    };
+it("shows v4 recovery for a cloud project stuck on v3 during dual write", () => {
+  const route = ROUTES.find(
+    (route) => route.featureFlag === "v4BetaToggleVisible",
+  )!;
+  const context: NavigationFilterContext = {
+    routerProjectId: "project-1",
+    routerOrganizationId: undefined,
+    session: createSession({
+      user: {
+        canToggleV4: false,
+        v4BetaEnabled: false,
+        v4UpgradeUiAvailable: true,
+      },
+      environment: { v4WriteMode: "dual" },
+    }),
+    enableExperimentalFeatures: false,
+    internalFeaturesEnabled: false,
+    entitlements: [],
+    uiCustomization: null,
+    isLangfuseCloud: true,
+    hasActiveCloudIncident: false,
+  };
 
-    expect(applyNavigationFilters([route], context, undefined)).toEqual(
-      visible ? [route] : [],
-    );
+  expect(applyNavigationFilters([route], context, undefined)).toEqual([route]);
 
-    context.routerProjectId = undefined;
-    expect(applyNavigationFilters([route], context, undefined)).toEqual([]);
-  },
-);
+  context.routerProjectId = undefined;
+  expect(applyNavigationFilters([route], context, undefined)).toEqual([]);
+});
 
 it.each([
   { projectId: "project-1", visible: true },
@@ -105,7 +95,6 @@ it.each([
       uiCustomization: null,
       isLangfuseCloud: true,
       hasActiveCloudIncident: false,
-      forceV3Experience: false,
     };
 
     expect(applyNavigationFilters([route], context, organization)).toEqual(
@@ -126,7 +115,6 @@ it("hides Book a call only when the booking link is NONE", () => {
     uiCustomization: { visibleModules: [], bookACallHref: "NONE" },
     isLangfuseCloud: false,
     hasActiveCloudIncident: false,
-    forceV3Experience: false,
   };
 
   expect(applyNavigationFilters([route], context, undefined)).toEqual([]);
@@ -172,7 +160,6 @@ it.each<{
       uiCustomization: null,
       isLangfuseCloud: false,
       hasActiveCloudIncident: false,
-      forceV3Experience: false,
     };
 
     expect(applyNavigationFilters([route], context, organization)).toEqual(
@@ -182,11 +169,6 @@ it.each<{
 );
 
 it("shows the AI Gateway pages among the organization routes", () => {
-  const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
-  Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "DEV" });
-  onTestFinished(() => {
-    Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalRegion });
-  });
   const session = createSession({
     user: { featureFlags: testFeatureFlags({}) },
     organizations: [
@@ -209,7 +191,6 @@ it("shows the AI Gateway pages among the organization routes", () => {
     uiCustomization: null,
     isLangfuseCloud: false,
     hasActiveCloudIncident: false,
-    forceV3Experience: false,
   };
 
   expect(
@@ -225,6 +206,7 @@ it("shows the AI Gateway pages among the organization routes", () => {
     "Overview",
     "Gateway keys",
     "Connections & Models",
+    "MCP Gateway",
     "Budgets",
     "Guardrails",
     "Tracing",
@@ -264,7 +246,6 @@ it.each([
       uiCustomization: null,
       isLangfuseCloud: true,
       hasActiveCloudIncident: false,
-      forceV3Experience: false,
     };
 
     expect(applyNavigationFilters([route], context, organization)).toEqual(
@@ -272,3 +253,171 @@ it.each([
     );
   },
 );
+
+it.each([
+  {
+    label: "chat access only",
+    inAppAgentEnabled: true,
+    entitlements: ["in-app-agent"] as const,
+    internalFeaturesEnabled: false,
+    reportsFlag: false,
+    haloAutomationsFlag: false,
+    role: "VIEWER" as Role,
+    visible: false,
+    expectedDefaultPathname: "/project/[projectId]/halo",
+  },
+  {
+    label: "reports access only (without chat entitlement)",
+    inAppAgentEnabled: true,
+    entitlements: [] as const,
+    internalFeaturesEnabled: true,
+    reportsFlag: true,
+    haloAutomationsFlag: false,
+    role: "VIEWER" as Role,
+    visible: true,
+    expectedDefaultPathname: "/project/[projectId]/reports",
+  },
+  {
+    label: "reports flag and scope when in-app agent is disabled",
+    inAppAgentEnabled: false,
+    entitlements: [] as const,
+    internalFeaturesEnabled: true,
+    reportsFlag: true,
+    haloAutomationsFlag: false,
+    role: "VIEWER" as Role,
+    visible: false,
+    expectedDefaultPathname: null,
+  },
+  {
+    label: "automations access only",
+    inAppAgentEnabled: true,
+    entitlements: [] as const,
+    internalFeaturesEnabled: true,
+    reportsFlag: false,
+    haloAutomationsFlag: true,
+    role: "MEMBER" as Role,
+    visible: true,
+    expectedDefaultPathname: "/project/[projectId]/halo/automations",
+  },
+  {
+    label: "internal enabled without reports or haloAutomations preview opt-in",
+    inAppAgentEnabled: true,
+    entitlements: [] as const,
+    internalFeaturesEnabled: true,
+    reportsFlag: false,
+    haloAutomationsFlag: false,
+    role: "MEMBER" as Role,
+    visible: false,
+    expectedDefaultPathname: null,
+  },
+  {
+    label: "no Halo sub-section access",
+    inAppAgentEnabled: false,
+    entitlements: [] as const,
+    internalFeaturesEnabled: false,
+    reportsFlag: false,
+    haloAutomationsFlag: false,
+    role: "VIEWER" as Role,
+    visible: false,
+    expectedDefaultPathname: null,
+  },
+  {
+    label: "internal enabled with NONE role lacking RBAC read scopes",
+    inAppAgentEnabled: true,
+    entitlements: [] as const,
+    internalFeaturesEnabled: true,
+    reportsFlag: true,
+    haloAutomationsFlag: true,
+    role: "NONE" as Role,
+    visible: false,
+    expectedDefaultPathname: null,
+  },
+])(
+  "shows the top-level Halo sidebar entry for $label: $visible",
+  ({
+    inAppAgentEnabled,
+    entitlements,
+    internalFeaturesEnabled,
+    reportsFlag,
+    haloAutomationsFlag,
+    role,
+    visible,
+    expectedDefaultPathname,
+  }) => {
+    const haloRoute = ROUTES.find((route) => route.title === "Halo")!;
+
+    const session = createSession({
+      user: {
+        featureFlags: testFeatureFlags({
+          reports: reportsFlag,
+          haloAutomations: haloAutomationsFlag,
+        }),
+      },
+      organizations: [
+        {
+          id: "org-1",
+          role,
+          projects: [{ id: "project-1" }],
+        },
+      ],
+      environment: { inAppAgentEnabled },
+    });
+    const organization = session.user.organizations[0]!;
+    const context: NavigationFilterContext = {
+      routerProjectId: "project-1",
+      routerOrganizationId: undefined,
+      session,
+      enableExperimentalFeatures: false,
+      internalFeaturesEnabled,
+      entitlements: [...entitlements],
+      uiCustomization: null,
+      isLangfuseCloud: true,
+      hasActiveCloudIncident: false,
+    };
+
+    expect(applyNavigationFilters([haloRoute], context, organization)).toEqual(
+      visible ? [haloRoute] : [],
+    );
+    expect(
+      getHaloSectionAccess({
+        session,
+        projectId: "project-1",
+        hasOrganization: true,
+        entitlements,
+        internalFeaturesEnabled,
+      }).defaultPathname,
+    ).toBe(expectedDefaultPathname);
+  },
+);
+
+it("matches Halo active state across chat, reports, and automations routes", () => {
+  const haloRoute = ROUTES.find((route) => route.title === "Halo")!;
+
+  expect(
+    haloRoute.isActive?.("/project/[projectId]/halo", "/project/p1/halo"),
+  ).toBe(true);
+  expect(
+    haloRoute.isActive?.(
+      "/project/[projectId]/halo/chats/[conversationId]",
+      "/project/p1/halo/chats/c1",
+    ),
+  ).toBe(true);
+  expect(
+    haloRoute.isActive?.(
+      "/project/[projectId]/halo/automations",
+      "/project/p1/halo/automations",
+    ),
+  ).toBe(true);
+  expect(
+    haloRoute.isActive?.("/project/[projectId]/reports", "/project/p1/reports"),
+  ).toBe(true);
+  expect(
+    haloRoute.isActive?.(
+      "/project/[projectId]/reports/[reportId]/[[...documentPath]]",
+      "/project/p1/reports/r1",
+    ),
+  ).toBe(true);
+  expect(
+    haloRoute.isActive?.("/project/[projectId]/traces", "/project/p1/traces"),
+  ).toBe(false);
+});

@@ -1,18 +1,23 @@
 import { type InferResult } from "kysely";
 
+import { type TimeWindow } from "../../query-ast/timeWindow";
 import { type TopicAssignment, type TopicSummaryState } from "../../topics";
 
 import { getClickhouseKysely } from "./dialect";
 import { queryClickhouseAst } from "./exec";
 import {
   arrayJoin,
+  column,
   count,
   groupArray,
   limitBy,
+  literal,
   mapKeys,
   mapValues,
   uniq,
-  useFinal,
+  dedup,
+  within,
+  withoutDedup,
 } from "./extensions";
 import { defineView, fromView } from "./views";
 import { type WireRow } from "./wireRow";
@@ -65,6 +70,12 @@ export function schemaTypeAssertions(): void {
   db.selectFrom("events_core");
   // @ts-expect-error physical events tables are reached through `events` / `events_truncated`
   db.selectFrom("events_full as e");
+
+  withoutDedup(["scores", "traces"], "reads every row version");
+  // @ts-expect-error only a perRead table's reads choose their dedup
+  withoutDedup(["events"], "events is immutable");
+  // @ts-expect-error billable_events is declared none
+  withoutDedup(["billable_events"], "plain MergeTree");
 
   const view = defineView("environments_view")<{ environment: string }>(() =>
     db.selectFrom("events").select("environment").distinct(),
@@ -161,7 +172,7 @@ export function topicsColumnTypeAssertions(): void {
 /**
  * Compile-time assertions that the `$call` extension helpers infer correctly:
  * `arrayJoin` widens the output row type with each declared alias, and `limitBy`
- * / `useFinal` preserve it. `tsc` is the test.
+ * / `dedup` preserve it. `tsc` is the test.
  */
 export function extensionTypeAssertions(): void {
   const db = getClickhouseKysely();
@@ -210,15 +221,24 @@ export function extensionTypeAssertions(): void {
     mapKeys(eb.ref("environment")).as("k"),
   );
 
-  // useFinal preserves the row type: it declares no new columns.
+  // dedup preserves the row type: it declares no new columns.
   const _final = db
     .selectFrom("scores as s")
     .select("s.id")
-    .$call(useFinal(["scores"]));
+    .$call(dedup(["scores"], "final"));
   type FinalRow = InferResult<typeof _final>[number];
   type _Id = FinalRow["id"];
-  // @ts-expect-error useFinal adds no columns
+  // @ts-expect-error dedup adds no columns
   type _NoFinalExtra = FinalRow["cost_key"];
+
+  // "latest" takes only tables that declare a latest key in `schema.ts`.
+  db.selectFrom("scores").$call(dedup(["scores"], "latest"));
+  db.selectFrom("topic_assignments").$call(
+    // @ts-expect-error topic_assignments declares no latest key
+    dedup(["topic_assignments"], "latest"),
+  );
+  // @ts-expect-error events is not a perRead table
+  db.selectFrom("events").$call(dedup(["events"], "final"));
 }
 
 /**
@@ -271,4 +291,55 @@ export async function queryClickhouseAstTypeAssertions(): Promise<void> {
     .select(["e.span_id as id", "e.start_time"]);
   const rows = await queryClickhouseAst(builder, { projectId: "p" });
   const _rows: Equal<typeof rows, { id: string; start_time: string }[]> = true;
+}
+
+/**
+ * `literal` inlines its value into the SQL text, so it takes only literal
+ * types; a value typed `string`, `number` or `boolean` could be request data.
+ */
+export function literalTypeAssertions(
+  input: string,
+  amount: number,
+  flag: boolean,
+): void {
+  const LEVELS = ["ERROR", "WARNING"] as const;
+  const unit = "day" as "day" | "hour";
+  literal("ERROR");
+  literal(25);
+  literal(true);
+  literal(null);
+  literal(unit);
+  LEVELS.map((level) => literal(level));
+  // @ts-expect-error a `string` could be request data
+  literal(input);
+  // @ts-expect-error a `number` could be request data
+  literal(amount);
+  // @ts-expect-error a `boolean` is no literal type
+  literal(flag);
+  // @ts-expect-error a template string widens to `string`
+  literal(`${input}`);
+  // @ts-expect-error a template literal type holds many values
+  literal(`x${input}` as const);
+  // @ts-expect-error a branded string holds many values
+  literal(input as string & { __brand: "Id" });
+  // @ts-expect-error an intrinsic string type holds many values
+  literal(input.toUpperCase() as Uppercase<string>);
+  // @ts-expect-error one open member makes the whole union open
+  literal(input as "a" | `x${string}`);
+}
+
+/**
+ * `within` takes only a `TimeWindow` from `timeWindowSchema`, and its column
+ * only a date column of the calling query.
+ */
+export function timeRangeTypeAssertions(window: TimeWindow, from: Date): void {
+  const events = () =>
+    getClickhouseKysely().selectFrom("events as e").select("e.span_id");
+  const validRange = { from, to: new Date(from.getTime() + 1) };
+  // @ts-expect-error a raw { from, to } has no TimeWindow brand
+  events().$call(within(column("e.start_time"), validRange));
+  // @ts-expect-error column resolves against this select's tables
+  events().$call(within(column("e.start_timex"), window));
+  // @ts-expect-error a String column is no date column
+  events().$call(within(column("e.name"), window));
 }

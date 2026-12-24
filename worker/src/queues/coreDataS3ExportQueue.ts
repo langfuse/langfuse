@@ -22,6 +22,7 @@ import {
   type StorageService,
 } from "@langfuse/shared/src/server";
 import { metricAggregations, viewDeclarations } from "@langfuse/shared/query";
+import { IN_APP_AGENT_AUTO_MODE_GRANT } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import {
   prisma,
   Prisma,
@@ -436,7 +437,10 @@ const mapInAppAgentConversationToCoreDataRow = ({
   ...conversation
 }: InAppAgentConversationCoreDataInput) => ({
   ...conversation,
-  alwaysAllowedToolCount: alwaysAllowedTools.length,
+  // The auto mode grant is not a tool, so it is not counted.
+  alwaysAllowedToolCount: alwaysAllowedTools.filter(
+    (grant) => grant !== IN_APP_AGENT_AUTO_MODE_GRANT,
+  ).length,
 });
 
 type InAppAgentRunCoreDataInput = {
@@ -918,15 +922,16 @@ export const coreDataTableExports: Array<
     uploadTableCoreDataJsonl({
       ...args,
       tableName: "blobStorageIntegrations",
-      fetchPage: ({ lastRow, take }: TablePageArgs<{ projectId: string }>) =>
+      fetchPage: ({ lastRow, take }: TablePageArgs<{ id: string }>) =>
         prisma.blobStorageIntegration.findMany({
           take,
-          ...(lastRow
-            ? { cursor: { projectId: lastRow.projectId }, skip: 1 }
-            : {}),
-          orderBy: { projectId: "asc" },
+          ...(lastRow ? { cursor: { id: lastRow.id }, skip: 1 } : {}),
+          orderBy: { id: "asc" },
           select: {
+            id: true,
+            scope: true,
             projectId: true,
+            orgId: true,
             type: true,
             bucketName: true,
             prefix: true,
@@ -1489,6 +1494,7 @@ export const coreDataTableExports: Array<
       /** Omits the LLM connection ids and the block message, and allowlists the model names. */
       fetchPage: ({ lastRow, take }: TablePageArgs<{ id: string }>) =>
         prisma.topicConfig.findMany({
+          where: { projectId: { not: null } },
           take,
           ...(lastRow ? { cursor: { id: lastRow.id }, skip: 1 } : {}),
           orderBy: { id: "asc" },

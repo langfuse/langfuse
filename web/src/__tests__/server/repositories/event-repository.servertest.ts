@@ -4,8 +4,10 @@ import {
   createEventsCh,
   getEventsDispatchEventStream,
   getObservationsForTraceFromEventsTable,
+  getObservationsWithIOForSessionFromEvents,
   getObservationsWithModelDataFromEventsTable,
   getObservationsCountFromEventsTable,
+  MAX_SESSION_EVENT_BYTES,
   getObservationsCountsFromEventsTable,
   getObservationByIdFromEventsTable,
   getObservationIdentityByIdFromEventsTable,
@@ -30,6 +32,7 @@ import {
   getUsersFromEventsTable,
   getUsersCountFromEventsTable,
   getTracingCountsByProjectInCreationIntervalFromEventsTable,
+  queryClickhouse,
 } from "@langfuse/shared/src/server";
 import { type EventFilterOptionColumn } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import {
@@ -43,6 +46,8 @@ import { eventsRouter } from "@/src/features/events/server/eventsRouter";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { randomUUID } from "crypto";
+import { readFileSync } from "fs";
+import path from "path";
 import { env } from "@/src/env.mjs";
 import {
   AI_GATEWAY_SERVICE_NAME,
@@ -4912,6 +4917,89 @@ describe("Clickhouse Events Repository Test", () => {
     });
   });
 
+  maybe("getObservationsWithIOForSessionFromEvents", () => {
+    it("should read every observation of the session with its I/O", async () => {
+      const sessionId = randomUUID();
+      const traceId = randomUUID();
+      const spanId = randomUUID();
+      const generationId = randomUUID();
+      const start = new Date();
+
+      await createEventsCh([
+        createEvent({
+          id: spanId,
+          span_id: spanId,
+          project_id: projectId,
+          trace_id: traceId,
+          session_id: sessionId,
+          type: "SPAN",
+          input: "span input",
+          output: "span output",
+          start_time: start,
+        }),
+        createEvent({
+          id: generationId,
+          span_id: generationId,
+          project_id: projectId,
+          trace_id: traceId,
+          session_id: sessionId,
+          parent_span_id: spanId,
+          type: "GENERATION",
+          input: "generation input",
+          output: "generation output",
+          // The latest start, with microseconds past its last millisecond.
+          start_time: new Date(start.getTime() + 1000)
+            .toISOString()
+            .replace("T", " ")
+            .replace("Z", "456"),
+        }),
+        createEvent({
+          project_id: projectId,
+          trace_id: traceId,
+          session_id: randomUUID(),
+          type: "GENERATION",
+          start_time: start,
+        }),
+      ]);
+
+      const result = await getObservationsWithIOForSessionFromEvents({
+        projectId,
+        sessionId,
+        timestamp: start,
+      });
+
+      const observations = "observations" in result ? result.observations : [];
+      expect(
+        Object.fromEntries(
+          observations.map(({ id, input, output }) => [id, [input, output]]),
+        ),
+      ).toEqual({
+        [spanId]: ["span input", "span output"],
+        [generationId]: ["generation input", "generation output"],
+      });
+    });
+
+    it("should report a session past the event byte cap as too large", async () => {
+      const sessionId = randomUUID();
+      await createEventsCh([
+        createEvent({
+          project_id: projectId,
+          trace_id: randomUUID(),
+          session_id: sessionId,
+          event_bytes: MAX_SESSION_EVENT_BYTES + 1,
+        }),
+      ]);
+
+      await expect(
+        getObservationsWithIOForSessionFromEvents({
+          projectId,
+          sessionId,
+          timestamp: new Date(),
+        }),
+      ).resolves.toEqual({ unavailableReason: "too_large" });
+    });
+  });
+
   maybe("Trace tags", () => {
     it("should return the tags of all observations, not only the latest", async () => {
       const traceId = randomUUID();
@@ -6215,17 +6303,17 @@ describe("tracing counts by project on the events table", () => {
       }),
       event({ project_id: projectA, trace_id: randomUUID(), created_at: end }),
       event({ project_id: projectB, trace_id: randomUUID() }),
-      // AI gateway generations carry the gateway service; outside the window they don't count.
-      event({
-        project_id: projectB,
-        trace_id: randomUUID(),
-        service_name: AI_GATEWAY_SERVICE_NAME,
-      }),
-      event({
-        project_id: projectB,
-        trace_id: randomUUID(),
-        service_name: AI_GATEWAY_SERVICE_NAME,
-      }),
+      // AI gateway rows carry the gateway service; outside the window they don't count.
+      ...["GENERATION", "EMBEDDING", "TOOL", "TOOL", "SPAN"].map((type) =>
+        event({
+          project_id: projectB,
+          trace_id: randomUUID(),
+          type,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+        }),
+      ),
+      // A tool call from any other service is not a gateway call.
+      event({ project_id: projectB, trace_id: randomUUID(), type: "TOOL" }),
       event({
         project_id: projectB,
         trace_id: randomUUID(),
@@ -6245,10 +6333,76 @@ describe("tracing counts by project on the events table", () => {
       counts.sort((a, b) => a.projectId.localeCompare(b.projectId)),
     ).toEqual(
       [
-        { projectId: projectA, traces: 3, observations: 5, gatewayRequests: 0 },
-        { projectId: projectB, traces: 3, observations: 3, gatewayRequests: 2 },
+        {
+          projectId: projectA,
+          traces: 3,
+          observations: 5,
+          gatewayRequests: 0,
+          gatewayMcpRequests: 0,
+        },
+        {
+          projectId: projectB,
+          traces: 7,
+          observations: 7,
+          gatewayRequests: 5,
+          gatewayMcpRequests: 3,
+        },
       ].sort((a, b) => a.projectId.localeCompare(b.projectId)),
     );
+  });
+});
+
+describe("analytics_events_core view", () => {
+  it("counts AI gateway rows by type and ignores other services", async () => {
+    // Runs the view's own query because not every test environment creates the view.
+    const devTablesScript = readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../../packages/shared/clickhouse/scripts/dev-tables.sh",
+      ),
+      "utf8",
+    );
+    const viewQuery = devTablesScript.match(
+      /CREATE VIEW analytics_events_core AS\n([^;]+);/,
+    )?.[1];
+    expect(viewQuery).toBeDefined();
+
+    const projectId = randomUUID();
+    const startTime = new Date("2026-01-10T06:00:00.000Z");
+    const event = (type: string, serviceName: string) =>
+      createEvent({
+        project_id: projectId,
+        trace_id: randomUUID(),
+        start_time: startTime,
+        type,
+        service_name: serviceName,
+      });
+    await createEventsCh([
+      event("GENERATION", AI_GATEWAY_SERVICE_NAME),
+      event("GENERATION", AI_GATEWAY_SERVICE_NAME),
+      event("EMBEDDING", AI_GATEWAY_SERVICE_NAME),
+      event("TOOL", AI_GATEWAY_SERVICE_NAME),
+      event("SPAN", AI_GATEWAY_SERVICE_NAME),
+      event("GENERATION", "my-app"),
+      event("TOOL", "my-app"),
+    ]);
+
+    const rows = await queryClickhouse<{
+      count_gateway_types: Record<string, string>;
+    }>({
+      query: `SELECT count_gateway_types FROM (${viewQuery}) WHERE project_id = {projectId: String}`,
+      params: { projectId },
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(
+      Object.fromEntries(
+        Object.entries(rows[0].count_gateway_types).map(([type, count]) => [
+          type,
+          Number(count),
+        ]),
+      ),
+    ).toEqual({ GENERATION: 2, EMBEDDING: 1, TOOL: 1, SPAN: 1 });
   });
 });
 

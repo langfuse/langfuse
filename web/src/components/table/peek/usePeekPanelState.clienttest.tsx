@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { usePeekPanelState } from "@/src/components/table/peek/usePeekPanelState";
+import { PageAreaContext } from "@/src/context/PageAreaContext/PageAreaContext";
 import { PEEK_DEFAULT_WIDTH_FRACTION } from "@/src/components/table/peek/store/peekPanelStore";
 
 const STORAGE_KEY = "peekViewWidthFraction";
@@ -12,12 +13,19 @@ const widthFraction = (style: React.CSSProperties) => {
   return match ? parseFloat(match[1]) / 100 : NaN;
 };
 
-function setup(isExpanded = false) {
+function setup(isExpanded = false, rightInsetPx = 0) {
   const onExpandedChange = vi.fn();
   const { result, rerender } = renderHook(
     ({ isExpanded }) =>
       usePeekPanelState({ isOpen: true, isExpanded, onExpandedChange }),
-    { initialProps: { isExpanded } },
+    {
+      initialProps: { isExpanded },
+      wrapper: ({ children }: React.PropsWithChildren) => (
+        <PageAreaContext.Provider value={{ rightInsetPx, isHidden: false }}>
+          {children}
+        </PageAreaContext.Provider>
+      ),
+    },
   );
   return { result, rerender, onExpandedChange };
 }
@@ -59,6 +67,30 @@ describe("usePeekPanelState", () => {
     expect(result.current.isExpanded).toBe(true);
     // No sidebar element in jsdom → offset 0 → full viewport calc.
     expect(String(result.current.panelStyle.width)).toContain("calc(100vw");
+  });
+
+  it("measures a drag from the page area's right edge", () => {
+    const { result } = setup(false, 400);
+
+    act(() => {
+      result.current.resizeHandleProps.onPointerDown({
+        button: 0,
+        preventDefault: () => {},
+      } as unknown as React.PointerEvent);
+    });
+    // Half a viewport left of the page area's right edge.
+    act(() => {
+      window.dispatchEvent(
+        new MouseEvent("pointermove", {
+          clientX: window.innerWidth * 0.5 - 400,
+        }),
+      );
+    });
+    expect(widthFraction(result.current.panelStyle)).toBeCloseTo(0.5);
+
+    act(() => {
+      window.dispatchEvent(new Event("pointercancel"));
+    });
   });
 
   it("measures a late layout target, follows its resize, and preserves a user resize", () => {

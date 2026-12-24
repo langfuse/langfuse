@@ -7,6 +7,7 @@ import {
   PROTOCOL_VERSION_META_KEY,
   ProtocolErrorCode,
 } from "@modelcontextprotocol/server";
+import { ActionId, BatchActionStatus } from "@langfuse/shared";
 import { env } from "@/src/env.mjs";
 import {
   createApiKey,
@@ -17,8 +18,10 @@ import {
   OrganizationId,
   ProjectId,
   SystemRoleId,
+  systemRoleAccessRights,
   UserId,
 } from "@langfuse/shared/rbac";
+import { createTopicFacet } from "@langfuse/shared/topics/server";
 import { prisma, type SystemRole } from "@langfuse/shared/src/db";
 
 import mcpHandler from "@/src/pages/api/public/mcp";
@@ -26,12 +29,17 @@ import { authenticator } from "@/src/features/apiKey/authenticator";
 import { handleListProjects } from "@/src/features/mcp/server/projects/tools/listProjects";
 import { getEnabledTools } from "@/src/features/mcp/server/tools";
 import type { AuthorizedServerContext } from "@/src/features/mcp/types";
+import { topicsSnapshot } from "@/src/__tests__/fixtures/topics";
 import { mockKeyContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 import { createPromptInDb } from "./mcp-helpers";
 
 type KeyPair = { publicKey: string; secretKey: string };
 type McpToolResponse = {
-  result?: { content: { type: string; text: string }[]; isError?: boolean };
+  result?: {
+    content: { type: string; text: string }[];
+    isError?: boolean;
+    tools?: { name: string }[];
+  };
   error?: { code: number; message: string };
 };
 
@@ -77,23 +85,25 @@ async function callMcp(authorization: Record<string, string>): Promise<number> {
   return res._getStatusCode();
 }
 
-/** callMcpTool invokes tools/call on the real MCP route with a secret key. */
-async function callMcpTool(
+/** callMcpMethod invokes a JSON-RPC method on the real MCP route with a secret key, optional URL query and declared client capabilities. */
+async function callMcpMethod(
   key: KeyPair,
-  name: string,
-  args: Record<string, unknown>,
+  method: string,
+  params: Record<string, unknown>,
+  query: Record<string, string> = {},
+  capabilities: Record<string, unknown> = {},
 ) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
     method: "POST",
+    query,
     body: {
       jsonrpc: "2.0",
-      method: "tools/call",
+      method,
       params: {
-        name,
-        arguments: args,
+        ...params,
         _meta: {
           [PROTOCOL_VERSION_META_KEY]: modernProtocolVersion,
-          [CLIENT_CAPABILITIES_META_KEY]: {},
+          [CLIENT_CAPABILITIES_META_KEY]: capabilities,
         },
       },
       id: 1,
@@ -101,8 +111,11 @@ async function callMcpTool(
     headers: {
       ...baseHeaders,
       "mcp-protocol-version": modernProtocolVersion,
-      "mcp-method": "tools/call",
-      "mcp-name": name,
+      "mcp-method": method,
+      // Names the tool or task, as 2026-07-28 requires of tools/call and tasks/*.
+      ...(typeof (params.name ?? params.taskId) === "string"
+        ? { "mcp-name": String(params.name ?? params.taskId) }
+        : {}),
       authorization: `Bearer ${key.secretKey}`,
     },
   });
@@ -111,6 +124,15 @@ async function callMcpTool(
     status: res._getStatusCode(),
     body: JSON.parse(res._getData()) as McpToolResponse,
   };
+}
+
+/** callMcpTool invokes tools/call on the real MCP route with a secret key. */
+function callMcpTool(
+  key: KeyPair,
+  name: string,
+  args: Record<string, unknown>,
+) {
+  return callMcpMethod(key, "tools/call", { name, arguments: args });
 }
 
 /** parseToolJson parses the JSON text returned by a successful MCP tool call. */
@@ -269,6 +291,33 @@ describe("MCP route auth", () => {
     await expect(toolNames(projectKey)).resolves.not.toContain("listProjects");
   });
 
+  it("lists only the toolsets the connection URL selects", async () => {
+    const listed = await callMcpMethod(
+      projectKey,
+      "tools/list",
+      {},
+      {
+        toolsets: "prompts,unknown",
+      },
+    );
+    expect(listed.body.result?.tools?.map((tool) => tool.name).sort()).toEqual([
+      "createChatPrompt",
+      "createTextPrompt",
+      "getPrompt",
+      "getPromptUnresolved",
+      "listPrompts",
+      "updatePromptLabels",
+    ]);
+  });
+
+  it("lists only the tools a viewer key can call", async () => {
+    const viewerKey = await createKey({ orgId, projectId, role: "VIEWER" });
+    const listed = await callMcpMethod(viewerKey, "tools/list", {});
+    const names = listed.body.result?.tools?.map((tool) => tool.name);
+    expect(names).toContain("listPrompts");
+    expect(names).not.toContain("createTextPrompt");
+  });
+
   it("leaves deleted projects out", async () => {
     const deleted = await prisma.project.create({
       data: { name: `deleted-${randomUUID()}`, orgId },
@@ -282,6 +331,163 @@ describe("MCP route auth", () => {
       projects: { id: string }[];
     };
     expect(result.projects.map((p) => p.id)).not.toContain(deleted.id);
+  });
+
+  describe("tasks", () => {
+    const tasksCapabilities = {
+      extensions: { "io.modelcontextprotocol/tasks": {} },
+    };
+    /** callTaskMethod sends tasks/get or tasks/cancel as a client that declares the tasks extension. */
+    const callTaskMethod = (
+      key: KeyPair,
+      method: "tasks/get" | "tasks/cancel",
+      taskId: string,
+    ) => callMcpMethod(key, method, { taskId }, {}, tasksCapabilities);
+    /** A task's id: `<kind>_<base64url(JSON [projectId, ref])>`. */
+    const taskIdFor = (kind: string, projectId: string, ref: string) =>
+      `${kind}_${Buffer.from(JSON.stringify([projectId, ref])).toString("base64url")}`;
+    /** createBatchEvaluation stores a finished batch evaluation in a project. */
+    const createBatchEvaluation = async (projectId: string) =>
+      (
+        await prisma.batchAction.create({
+          data: {
+            projectId,
+            userId: "user-1",
+            actionType: ActionId.ObservationBatchEvaluation,
+            tableName: "observations",
+            status: BatchActionStatus.Completed,
+            query: {},
+            totalCount: 2,
+            processedCount: 2,
+            failedCount: 0,
+          },
+        })
+      ).id;
+    /** createTopicsSnapshot stores a finished Topics snapshot in a project. */
+    const createTopicsSnapshot = async (projectId: string) => {
+      const facet = await createTopicFacet({
+        projectId,
+        name: `Facet ${randomUUID()}`,
+        description: "Private facet",
+        prompt: "Summarize the trace.",
+      });
+      return (await topicsSnapshot({ projectId, facetId: facet.id })).mapId;
+    };
+    const batchEvaluations = {
+      kind: "batcheval",
+      action: "evaluationRule:read",
+      createRef: createBatchEvaluation,
+      cannotStop: "A batch evaluation cannot be stopped.",
+    } as const;
+    const topicsSnapshots = {
+      kind: "topicsnapshot",
+      action: "topics:read",
+      createRef: createTopicsSnapshot,
+      cannotStop: "A Topics snapshot cannot be stopped.",
+    } as const;
+    const taskKinds = [batchEvaluations, topicsSnapshots];
+    const createTask = async (
+      { kind, createRef }: (typeof taskKinds)[number],
+      projectId: string,
+    ) => taskIdFor(kind, projectId, await createRef(projectId));
+    const unknownTask = {
+      code: ProtocolErrorCode.InvalidParams,
+      message: "Task not found",
+    };
+
+    it.each(taskKinds)(
+      "reads and cancels a project key's $kind task in the key's project",
+      async (taskKind) => {
+        const taskId = await createTask(taskKind, projectId);
+
+        const read = await callTaskMethod(projectKey, "tasks/get", taskId);
+        expect(read.body).toMatchObject({
+          result: { taskId, status: "completed" },
+        });
+        const cancelled = await callTaskMethod(
+          projectKey,
+          "tasks/cancel",
+          taskId,
+        );
+        expect(cancelled.body.error?.message).toContain(taskKind.cannotStop);
+      },
+    );
+
+    it.each(taskKinds)(
+      "reads and cancels an organization key's $kind task in the project its task id names",
+      async (taskKind) => {
+        const taskId = await createTask(taskKind, secondProjectId);
+
+        const read = await callTaskMethod(orgKey, "tasks/get", taskId);
+        expect(read.body).toMatchObject({
+          result: { taskId, status: "completed" },
+        });
+        const cancelled = await callTaskMethod(orgKey, "tasks/cancel", taskId);
+        expect(cancelled.body.error?.message).toContain(taskKind.cannotStop);
+      },
+    );
+
+    it.each(taskKinds)(
+      "answers a $kind task outside the key's projects as unknown",
+      async (taskKind) => {
+        // A project key reads no other project's task, even in its organization.
+        const secondProjectTaskId = await createTask(taskKind, secondProjectId);
+        // An organization key reads no project of another organization.
+        const otherOrg = await createOrgProjectAndApiKey();
+        const otherOrgTaskId = await createTask(taskKind, otherOrg.projectId);
+
+        for (const [key, taskId] of [
+          [projectKey, secondProjectTaskId],
+          [orgKey, otherOrgTaskId],
+        ] as const) {
+          for (const method of ["tasks/get", "tasks/cancel"] as const) {
+            const response = await callTaskMethod(key, method, taskId);
+            expect(response.body.error).toEqual(unknownTask);
+          }
+        }
+      },
+    );
+
+    it.each([
+      { ...batchEvaluations, readableKind: topicsSnapshots },
+      { ...topicsSnapshots, readableKind: batchEvaluations },
+    ])(
+      "answers a $kind task as unknown to an organization key missing only $action",
+      async ({ readableKind, ...deniedKind }) => {
+        // No built-in role lacks only this action. Narrow a role for a fresh
+        // key, which still resolves its persisted assignment through the route.
+        const role = systemRoleAccessRights.VIEWER;
+        const original = role.policies;
+        try {
+          role.policies = original.map((policy) =>
+            policy.resourceKind === "project"
+              ? {
+                  ...policy,
+                  actions: policy.actions.filter(
+                    (action) => action !== deniedKind.action,
+                  ),
+                }
+              : policy,
+          );
+          const key = await createKey({ orgId, role: "VIEWER" });
+
+          // The key reads the project's tasks of the other kind.
+          const readableTaskId = await createTask(readableKind, projectId);
+          const read = await callTaskMethod(key, "tasks/get", readableTaskId);
+          expect(read.body).toMatchObject({
+            result: { taskId: readableTaskId, status: "completed" },
+          });
+
+          const deniedTaskId = await createTask(deniedKind, projectId);
+          for (const method of ["tasks/get", "tasks/cancel"] as const) {
+            const response = await callTaskMethod(key, method, deniedTaskId);
+            expect(response.body.error).toEqual(unknownTask);
+          }
+        } finally {
+          role.policies = original;
+        }
+      },
+    );
   });
 
   describe("limited-role organization keys", () => {

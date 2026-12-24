@@ -63,9 +63,19 @@ pub fn schedule_edges(graph: &FuzzyGraph, n_epochs: usize) -> EdgeSchedule {
     }
 }
 
+/// Positions that rows are pulled back toward during SGD, as in umap-learn's
+/// AlignedUMAP: each attractive update of an endpoint with a position also
+/// moves it by `strength × (position − current)`, clipped and scaled by alpha.
+pub struct Anchor<'a> {
+    /// Row-major `n_vertices × dim`; NaN for rows without a position.
+    pub positions: &'a [f32],
+    pub strength: f64,
+}
+
 /// Run the seeded SGD over `n_epochs`, mutating `embedding` (row-major
 /// `n_vertices × dim`) in place. `gamma`, `negative_sample_rate` and
-/// `initial_alpha` are the reference defaults (1.0, 5.0, 1.0).
+/// `initial_alpha` are the reference defaults (1.0, 5.0, 1.0). Without an
+/// anchor the result is the reference's.
 #[allow(clippy::too_many_arguments)] // mirrors the reference signature
 pub fn optimize_embedding(
     embedding: &mut [f32],
@@ -76,6 +86,7 @@ pub fn optimize_embedding(
     a: f64,
     b: f64,
     rng: &mut SeededRng,
+    anchor: Option<&Anchor>,
 ) {
     const GAMMA: f64 = 1.0; // repulsion strength
     const NEGATIVE_SAMPLE_RATE: f64 = 5.0;
@@ -117,6 +128,18 @@ pub fn optimize_embedding(
                 let grad = clip(grad_coeff * f64::from(cur - oth)) * alpha;
                 embedding[j * dim + d] = cur + grad as f32;
                 embedding[k * dim + d] = oth - grad as f32;
+            }
+            if let Some(anchor) = anchor {
+                for row in [j, k] {
+                    for d in 0..dim {
+                        let target = anchor.positions[row * dim + d];
+                        if target.is_finite() {
+                            let cur = embedding[row * dim + d];
+                            let pull = clip(anchor.strength * f64::from(target - cur)) * alpha;
+                            embedding[row * dim + d] = cur + pull as f32;
+                        }
+                    }
+                }
             }
             epoch_of_next_sample[i] += eps[i];
 
@@ -208,7 +231,7 @@ mod tests {
         let s = schedule_edges(&g, 100);
         let mut emb = vec![0.0_f32, 0.0, 8.0, 0.0];
         let mut rng = SeededRng::new(42);
-        optimize_embedding(&mut emb, 2, 2, &s, 100, 1.577, 0.895, &mut rng);
+        optimize_embedding(&mut emb, 2, 2, &s, 100, 1.577, 0.895, &mut rng, None);
         let d = ((emb[0] - emb[2]).powi(2) + (emb[1] - emb[3]).powi(2)).sqrt();
         assert!(d < 4.0, "pair did not contract: d = {d}");
         assert!(emb.iter().all(|x| x.is_finite()));
@@ -227,7 +250,7 @@ mod tests {
         let run = |seed: u64| {
             let mut emb = init.clone();
             let mut rng = SeededRng::new(seed);
-            optimize_embedding(&mut emb, 2, 3, &s, 50, 1.577, 0.895, &mut rng);
+            optimize_embedding(&mut emb, 2, 3, &s, 50, 1.577, 0.895, &mut rng, None);
             emb
         };
         assert_eq!(run(7), run(7));

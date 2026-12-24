@@ -1,7 +1,7 @@
 import { Check, Copy } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 
 type CopyButtonProps = {
   text: string;

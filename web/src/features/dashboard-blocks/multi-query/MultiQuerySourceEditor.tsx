@@ -15,7 +15,11 @@ import { EditorFieldRow } from "./EditorFieldRow";
 import { InlineNameField } from "./InlineNameField";
 import { seriesColor } from "@/src/features/widgets/chart-library/seriesColors";
 import { type MultiQueryWidgetContext } from "./useMultiQueryWidget";
-import { readableMultiQueryField } from "./multiQueryModel";
+import {
+  multiQueryDimensionLabel,
+  readableMultiQueryField,
+  readableMultiQueryMeasure,
+} from "./multiQueryModel";
 import { MAX_PIVOT_TABLE_DIMENSIONS } from "@/src/features/widgets/utils/pivot-table-utils";
 
 import {
@@ -319,7 +323,7 @@ export function MultiQuerySourceEditor({
                   : availableMeasures
                 ).map((measure) => ({
                   value: measure,
-                  label: readableMultiQueryField(measure),
+                  label: readableMultiQueryMeasure(measure),
                 }))}
                 onValueChange={(measure) =>
                   updateMetrics(
@@ -374,14 +378,16 @@ export function MultiQuerySourceEditor({
                           disabledReason:
                             "Choose one field to replace the saved breakdowns",
                           label: source.dimensions
-                            .map(({ field }) => readableMultiQueryField(field))
+                            .map(({ field }) =>
+                              multiQueryDimensionLabel(source.view, field),
+                            )
                             .join(" + "),
                         },
                       ]
                     : []),
                   ...groupingFields.map((field) => ({
                     value: field,
-                    label: readableMultiQueryField(field),
+                    label: multiQueryDimensionLabel(source.view, field),
                   })),
                 ]}
                 placeholder="None"

@@ -135,7 +135,7 @@ We built a monorepo using [pnpm](https://pnpm.io/motivation) and [turbo](https:/
 Requirements
 
 - Node.js 26 as specified in the [.nvmrc](.nvmrc)
-- The pnpm version pinned in `package.json` under `devEngines.packageManager`. From the repository root, `source scripts/agents/enable-pnpm.sh` activates it in Bash. With system-managed Node, include `~/.local/bin` on your shell's `PATH`. CI reads the same pin through `pnpm/setup`.
+- The pnpm version pinned in `package.json` under `devEngines.packageManager`. From the repository root, `source scripts/agents/enable-pnpm.sh` activates it in Bash. With system-managed Node, include `~/.local/bin` on your shell's `PATH`. CI reads the same pin through `pnpm/setup`. The web, shared and worker type checks and selected unit tests use `pnpm dlx` to download and cache Bun 1.5.0 on first use. On x64, Bun requires [SSE4.2](https://bun.com/docs/installation#cpu-requirements).
 - [Rust via rustup](https://rust-lang.org/tools/install/) and a native compiler/linker, for the AI gateway (which starts with `pnpm dev`, see [gateway setup](ai-gateway/README.md#run-locally)) and for the worker's native addon (compiled during the worker build, see [packages/native/README.md](packages/native/README.md)). Each crate pins its own toolchain in `rust-toolchain.toml`; rustup installs it on first use.
 - Docker to run the database locally
 - Clickhouse client
@@ -414,7 +414,31 @@ On the main branch, we adhere to the best practices of [conventional commits](ht
 ## Running Unit Tests
 
 All tests run in the CI and must pass before merging.
-All tests run against a running langfuse instance and **write/delete real data from the database**.
+Run the service-independent unit tests with Bun after installing dependencies.
+
+```bash
+pnpm run test:unit
+pnpm --filter @langfuse/shared run test:unit -t "provider convention registry"
+```
+
+The root command generates the Prisma client, builds shared, and runs the
+web, worker, shared and sandbox unit tests. No running services are required.
+
+Name service-independent tests `*.unit.test.ts` and keep the `vitest` imports.
+In web, put server units in `src/__tests__/server/unit/` and client units next
+to their source. Keep tests that need Vite transforms, Vitest module mocks,
+native addons or running services on Vitest with their existing suffix
+(`*.clienttest.ts(x)`, `*.servertest.ts` or `*.test.ts`).
+
+Unfiltered `test` in shared, worker and web, web `test-client`, and worker
+`test:exclude-llm-connections` run unit files with up to four isolated Bun
+workers. Web `test-client` then runs the files in [the jsdom list](web/bun-jsdom-tests.txt)
+with Bun and jsdom. These keep their `*.clienttest.ts(x)` suffix. Vitest runs
+the remaining files, starting alongside Bun in CI. Passing a filename or
+flags to these commands selects from the full suite with Vitest. FIPS runs
+always use Node.
+
+Integration tests **write and delete real data**. Set up a test database first.
 
 ### Test Database Setup
 
@@ -436,7 +460,7 @@ Tests automatically create the PostgreSQL test database if it doesn't exist and 
 
 ### Tests in the `web` package (public API)
 
-We're using Vitest in the `web` package. There are two types of unit tests:
+The `web` package has two main test commands.
 
 - `test` (server tests)
 - `test-client`
@@ -462,7 +486,7 @@ pnpm run test:watch
 
 ### Tests in the `worker` package
 
-For the `worker` package, we're also using Vitest to run unit tests.
+Run a specific worker test with Vitest.
 
 ```sh
 pnpm --filter worker run test FILE_YOU_WANT_TO_TEST.ts -t "test name"
@@ -513,7 +537,9 @@ We run two separate release/deployment processes:
    - Every commit on the `production` branch triggers an ECS deployment to Langfuse Cloud.
    - To deploy current `main` to Langfuse Cloud, promote `main` to `production` via [`promote-main-to-production.yml`](.github/workflows/promote-main-to-production.yml) (instead of force pushing from a local machine).
 2. **Open-source release (less frequent):**
-   - Cut a release via `pnpm run release` (or **Actions** -> **Cut Release** -> **Run workflow**), which dispatches [`cut-release.yml`](.github/workflows/cut-release.yml) to bump versions, push the `vX.Y.Z` tag, and create the GitHub Release; that tag triggers Docker image builds in [`pipeline.yml`](.github/workflows/pipeline.yml) and Cloud promotion in [`release.yml`](.github/workflows/release.yml) for `main` releases.
+   - Cut a release via `pnpm run release` (or **Actions** -> **Cut Release** -> **Run workflow**). [Cut Release](.github/workflows/cut-release.yml) bumps the version, pushes the `vX.Y.Z` tag, and creates the GitHub release.
+   - For releases from `main`, [CI/CD](.github/workflows/pipeline.yml) runs the web, worker and AI gateway FIPS suites on the tagged commit. All must pass before Docker images are built and published. [Cloud promotion](.github/workflows/release.yml) runs independently. The `v3` maintenance line uses Alpine and skips FIPS.
+   - [FIPS compatibility](.github/workflows/fips.yml) checks `main` hourly and runs all three suites when the commit changes. A failed run alerts Slack. Use **Run workflow** to retry the same commit or test another branch.
 
 You can trigger the Langfuse Cloud promotion in either way:
 
@@ -593,7 +619,7 @@ The background color of the following component will be `hsl(var(--primary))` an
 | --surface-section                | Grey box behind every I/O section body in the trace preview        | IOSection, IOPreview, CodeView   |
 | --line-dotted                    | Dotted connector lines; dimmed in dark                             | dotted-line-y, prompt timeline   |
 | --surface                        | Sticky table chrome fill; follows --surface-context                | Table headers, footers           |
-| --observation-<type>-line        | Observation type colour for stroked icons and borders              | ItemTypeIcon, graph nodes        |
+| --observation-<type>-line        | Observation type colour for stroked icons and borders              | LangfuseEntityTypeIcon, graph nodes |
 | --observation-<type>-fill        | Observation type colour for fills under white icons                | ItemTypeTile, timeline bars      |
 | --primary-accent-fill            | Accent fill under white icons; darker than --primary-accent in dark | ItemTypeTile                     |
 
