@@ -10,6 +10,12 @@ import {
 import { env } from "@/src/env.mjs";
 import { getItemMediaUploadHeaders } from "@/src/features/datasets/server/dataset-router";
 import {
+  createMediaUploadUrl,
+  createMediaUploadUrlsBatch,
+  updateMediaUploadStatus,
+} from "@/src/features/media/server/mediaService";
+import {
+  GetMediaUploadUrlQuerySchema,
   GetMediaUploadUrlsBatchResponseSchema,
   MAX_MEDIA_BATCH_SIZE,
 } from "@/src/features/media/validation";
@@ -35,6 +41,28 @@ function postBatch(items: unknown[], auth: string) {
 }
 
 describe("Batch media upload URLs", () => {
+  it("retries a changed storage target signed through the single upload API", async () => {
+    const { projectId } = await createOrgProjectAndApiKey();
+    const body = GetMediaUploadUrlQuerySchema.parse(trace);
+    const { mediaId } = await createMediaUploadUrl({ projectId, body });
+    await updateMediaUploadStatus({
+      projectId,
+      mediaId,
+      body: { uploadedAt: new Date(), uploadHttpStatus: 200 },
+    });
+
+    const changed = GetMediaUploadUrlQuerySchema.parse({
+      ...trace,
+      contentType: "image/jpeg",
+    });
+    await createMediaUploadUrl({ projectId, body: changed });
+    const { results } = await createMediaUploadUrlsBatch({
+      projectId,
+      items: [changed],
+    });
+    expect(results).toEqual([{ mediaId, uploadUrl: expect.any(String) }]);
+  });
+
   it("signs once per asset, preserves every association on retries, and isolates projects", async () => {
     const { projectId, auth } = await createOrgProjectAndApiKey();
     const otherProject = await createOrgProjectAndApiKey();

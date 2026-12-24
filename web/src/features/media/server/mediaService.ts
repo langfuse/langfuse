@@ -46,7 +46,6 @@ export async function createMediaUploadUrl(params: {
   const { projectId, body } = params;
   const {
     contentType,
-    contentLength,
     sha256Hash,
     traceId,
     observationId,
@@ -113,31 +112,12 @@ export async function createMediaUploadUrl(params: {
       );
     }
 
-    const bucketPath = getMediaBucketPath({
+    const uploadUrl = await signMediaUpload(
       projectId,
       mediaId,
-      contentType,
-      prefix: env.LANGFUSE_S3_MEDIA_UPLOAD_PREFIX ?? "",
-    });
-    const uploadUrl = await getMediaStorageServiceClient(
       uploadBucket,
-    ).getSignedUploadUrl({
-      path: bucketPath,
-      ttlSeconds: 60 * 60,
-      sha256Hash,
-      contentType,
-      contentLength,
-    });
-
-    await upsertMediaRecord({
-      mediaId,
-      projectId,
-      sha256Hash,
-      bucketPath,
-      uploadBucket,
-      contentType,
-      contentLength,
-    });
+      body,
+    );
 
     await linkUploadedMedia(mediaId);
 
@@ -189,7 +169,7 @@ function assertBatchMediaIdAvailable(
   }
 }
 
-async function signBatchMedia(
+async function signMediaUpload(
   projectId: string,
   mediaId: string,
   uploadBucket: string,
@@ -297,7 +277,7 @@ async function prepareMediaUploadUrlsBatch({
       await Promise.all(
         group.map(async ({ item, firstIndex }) => {
           const result = results[firstIndex];
-          result.uploadUrl = await signBatchMedia(
+          result.uploadUrl = await signMediaUpload(
             projectId,
             result.mediaId,
             uploadBucket,
