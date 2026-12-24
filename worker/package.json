@@ -1,6 +1,6 @@
 {
   "name": "worker",
-  "version": "4.94.0",
+  "version": "4.105.0",
   "description": "",
   "license": "MIT",
   "private": true,
@@ -9,18 +9,21 @@
     "entrypoint.sh"
   ],
   "engines": {
-    "node": "24"
+    "node": "26"
   },
   "scripts": {
-    "test": "vitest run",
-    "test:exclude-llm-connections": "vitest run --exclude '**/llmConnections.test.ts' --exclude '**/topicsLlmProviders.test.ts'",
+    "test": "node ../scripts/run-unit-tests.mjs test:vitest",
+    "test:unit": "node ../scripts/run-unit-tests.mjs --unit",
+    "test:vitest": "vitest run",
+    "test:exclude-llm-connections": "node ../scripts/run-unit-tests.mjs test:exclude-llm-connections:vitest",
+    "test:exclude-llm-connections:vitest": "vitest run --exclude '**/llmConnections.test.ts' --exclude '**/topicsLlmProviders.test.ts'",
     "test:llm-connections-only": "vitest run llmConnections.test.ts",
     "test:topics-llm-providers": "vitest run topicsLlmProviders.test.ts",
     "coverage": "vitest run --coverage",
     "start": "dotenv -e ../.env -- node dist/index.js",
     "build": "tsc",
     "build:test": "tsc",
-    "typecheck": "dotenv -e ../.env -- tsc --noEmit --skipLibCheck --incremental --tsBuildInfoFile .tsbuildinfo",
+    "typecheck": "dotenv -e ../.env -- pnpm dlx bun@1.5.0 --no-env-file check --no-script -p tsconfig.json",
     "dev": "dotenv -e ../.env -- tsx watch --clear-screen=false --include '../packages/shared/dist/*'  src/index.ts",
     "lint": "oxlint --max-warnings 0",
     "lint:fix": "oxlint --fix .",
@@ -93,7 +96,7 @@
     "@types/dockerode": "^4.0.1",
     "@types/express": "^5.0.6",
     "@types/lodash": "^4.17.24",
-    "@types/node": "^24.3.0",
+    "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^4.1.12",
     "csv-parse": "^7.0.2",
     "fast-check": "3.23.2",

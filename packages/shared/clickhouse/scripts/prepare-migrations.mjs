@@ -23,7 +23,23 @@ const anyHistoricalFinalNewlinesPattern =
 const clusteredOnlyPattern = /\{CLICKHOUSE_CLUSTERED_ONLY:([^{}]*)\}/g;
 const unclusteredOnlyPattern = /\{CLICKHOUSE_UNCLUSTERED_ONLY:([^{}]*)\}/g;
 const anyPlaceholderPattern = /\{CLICKHOUSE_[A-Z_]+(?::[^{}]*)?\}/;
+// A migration that runs no DDL: only `--` comment lines and `SELECT 1;`.
+const noOpMigrationPattern = /^(?:--[^\n]*\n)*SELECT 1;\n$/;
 const historicalByteCompatibilityVersion = 47;
+// Replica wait level for alter_sync / mutations_sync. Defaults to 2 (all
+// replicas). 3 (active replicas only) lets a ClickHouse Cloud warehouse with an
+// idle service migrate without UNFINISHED, but on ReplicatedMergeTree before
+// ClickHouse 26.9 it does not wait at all, so it is opt-in via
+// CLICKHOUSE_MIGRATION_REPLICA_SYNC.
+const replicaSyncPlaceholder = "{CLICKHOUSE_REPLICA_SYNC}";
+const replicaSyncEnvVar = "CLICKHOUSE_MIGRATION_REPLICA_SYNC";
+const defaultReplicaSync = "2";
+const supportedReplicaSyncs = ["2", "3"];
+// Migrations from this version on must use the placeholder instead of a
+// literal replica wait level. Earlier migrations are shipped and stay as is.
+const firstReplicaSyncPlaceholderVersion = 64;
+const literalReplicaSyncPattern =
+  /\b(?:alter_sync|mutations_sync|replication_alter_partitions_sync)\s*=\s*'?[23]\b/i;
 const deliveredModes = ["clustered", "unclustered"];
 
 function countOccurrences(value, search) {
@@ -47,13 +63,21 @@ function renderMigration(
   source,
   mode,
   clusterName,
+  replicaSync,
   preserveHistoricalUnclusteredWhitespace,
+  requireReplicaSyncPlaceholder,
 ) {
   const placeholderCount = countOccurrences(source, clusterClausePlaceholder);
   const historicalFinalNewlines = source.match(historicalFinalNewlinesPattern);
 
-  if (placeholderCount === 0) {
+  if (placeholderCount === 0 && !noOpMigrationPattern.test(source)) {
     throw new Error(`migration does not contain ${clusterClausePlaceholder}`);
+  }
+
+  if (requireReplicaSyncPlaceholder && literalReplicaSyncPattern.test(source)) {
+    throw new Error(
+      `migration sets a literal replica wait level; use alter_sync = ${replicaSyncPlaceholder} / mutations_sync = ${replicaSyncPlaceholder} instead of 2 or 3`,
+    );
   }
 
   if (/\bON\s+CLUSTER\b/i.test(source)) {
@@ -103,6 +127,7 @@ function renderMigration(
       mode === "clustered" ? ` ${clusterClause}` : "",
     )
     .replaceAll(replicationPrefixPlaceholder, replicationPrefix)
+    .replaceAll(replicaSyncPlaceholder, replicaSync)
     .replace(clusteredOnlyPattern, mode === "clustered" ? "$1" : "");
 
   if (mode === "unclustered" && preserveHistoricalUnclusteredWhitespace) {
@@ -191,10 +216,24 @@ export function encodeClusterName(clusterName) {
   return encodeURIComponent(clusterExpression).replaceAll("'", "%27");
 }
 
-export function prepareMigrations(sourceDirectory, mode, clusterName) {
+function validateReplicaSync(replicaSync) {
+  if (!supportedReplicaSyncs.includes(replicaSync)) {
+    throw new Error(
+      `${replicaSyncEnvVar} must be one of ${supportedReplicaSyncs.join(", ")}, got: ${replicaSync}`,
+    );
+  }
+}
+
+export function prepareMigrations(
+  sourceDirectory,
+  mode,
+  clusterName,
+  replicaSync = defaultReplicaSync,
+) {
   if (mode !== "clustered" && mode !== "unclustered") {
     throw new Error(`unsupported ClickHouse migration mode: ${mode}`);
   }
+  validateReplicaSync(replicaSync);
   if (mode === "clustered" && clusterName.length === 0) {
     throw new Error("ClickHouse cluster name must not be empty");
   }
@@ -224,7 +263,9 @@ export function prepareMigrations(sourceDirectory, mode, clusterName) {
         source,
         mode,
         clusterName,
+        replicaSync,
         migrationVersion <= historicalByteCompatibilityVersion,
+        migrationVersion >= firstReplicaSyncPlaceholderVersion,
       );
       writeFileSync(join(targetDirectory, basename(migrationFile)), rendered);
     }
@@ -249,7 +290,10 @@ function requireCanonicalMigrationDirectory(migrationsDirectory) {
   return { canonicalPath, migrationsPath };
 }
 
-export function materializeMigrations(migrationsDirectory) {
+export function materializeMigrations(
+  migrationsDirectory,
+  replicaSync = defaultReplicaSync,
+) {
   const { canonicalPath, migrationsPath } =
     requireCanonicalMigrationDirectory(migrationsDirectory);
   const renderedDirectories = [];
@@ -258,7 +302,7 @@ export function materializeMigrations(migrationsDirectory) {
     for (const mode of deliveredModes) {
       renderedDirectories.push({
         mode,
-        path: prepareMigrations(canonicalPath, mode, "default"),
+        path: prepareMigrations(canonicalPath, mode, "default", replicaSync),
       });
     }
 
@@ -294,11 +338,12 @@ function printUsage() {
 
 function main() {
   const [command, ...args] = process.argv.slice(2);
+  const replicaSync = process.env[replicaSyncEnvVar] || defaultReplicaSync;
 
   if (command === "render" && args.length === 3) {
     const [sourceDirectory, mode, clusterName] = args;
     process.stdout.write(
-      `${prepareMigrations(sourceDirectory, mode, clusterName)}\n`,
+      `${prepareMigrations(sourceDirectory, mode, clusterName, replicaSync)}\n`,
     );
     return;
   }
@@ -309,7 +354,7 @@ function main() {
   }
 
   if (command === "materialize" && args.length === 1) {
-    for (const directory of materializeMigrations(args[0])) {
+    for (const directory of materializeMigrations(args[0], replicaSync)) {
       process.stdout.write(`${directory}\n`);
     }
     return;

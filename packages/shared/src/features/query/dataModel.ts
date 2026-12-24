@@ -1,3 +1,4 @@
+import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 import { z } from "zod";
 import {
   type ViewVersion,
@@ -17,7 +18,9 @@ import {
 import { LISTABLE_SCORE_TYPES } from "../../domain/scores";
 import { EvalExecutionMetadataKey } from "../evals/evalExecutionMetadata";
 import {
+  AI_GATEWAY_GROUP_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+  AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../ai-gateway/constants";
 
@@ -51,36 +54,43 @@ export const traceView = {
       type: "string",
       description:
         "Name assigned to the trace (often the endpoint or operation).",
+      // traces.name is a non-nullable String, so a missing name is ''.
+      emptyEqualsNull: true,
     },
     tags: {
       sql: "traces.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     userId: {
       sql: "traces.user_id",
       alias: "userId",
       type: "string",
       description: "Identifier of the user triggering the trace.",
+      emptyEqualsNull: true,
     },
     sessionId: {
       sql: "traces.session_id",
       alias: "sessionId",
       type: "string",
       description: "Identifier of the session triggering the trace.",
+      emptyEqualsNull: true,
     },
     release: {
       sql: "traces.release",
       alias: "release",
       type: "string",
       description: "Release version of the trace.",
+      emptyEqualsNull: true,
     },
     version: {
       sql: "traces.version",
       alias: "version",
       type: "string",
       description: "Version of the trace.",
+      emptyEqualsNull: true,
     },
     environment: {
       sql: "traces.environment",
@@ -219,7 +229,8 @@ export const eventsTracesView = {
       sql: "events_traces.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the full tag combination (union of all observations' tags), not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
       aggregationFunction:
         "arrayDistinct(flatten(groupArray(events_traces.tags)))",
     },
@@ -388,7 +399,8 @@ export const eventsTracesView = {
 
 const createEvaluatorDimensions = (tableAlias: string) => ({
   evaluatorId: {
-    sql: `coalesce(nullIf(${tableAlias}.evaluator_id, ''), ${tableAlias}.evaluation_rule_id)`,
+    // evaluation_rule_id is a non-nullable String, so a missing id is ''.
+    sql: `nullIf(coalesce(nullIf(${tableAlias}.evaluator_id, ''), ${tableAlias}.evaluation_rule_id), '')`,
     alias: "evaluatorId",
     type: "string",
     description:
@@ -428,6 +440,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Name of the parent trace.",
+      emptyEqualsNull: true,
     },
     environment: {
       sql: "observations.environment",
@@ -454,6 +467,8 @@ export const observationsView = {
       alias: "name",
       type: "string",
       description: "Name of the observation.",
+      // observations.name is a non-nullable String, so a missing name is ''.
+      emptyEqualsNull: true,
     },
     level: {
       sql: "observations.level",
@@ -466,19 +481,22 @@ export const observationsView = {
       alias: "version",
       type: "string",
       description: "Version of the observation.",
+      emptyEqualsNull: true,
     },
     tags: {
       sql: "traces.tags",
       alias: "tags",
       type: "string[]",
       relationTable: "traces",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the parent trace's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     providedModelName: {
       sql: "observations.provided_model_name",
       alias: "providedModelName",
       type: "string",
       description: "Name of the model used for the observation.",
+      emptyEqualsNull: true,
     },
     promptName: {
       sql: "observations.prompt_name",
@@ -498,6 +516,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Identifier of the user triggering the observation.",
+      emptyEqualsNull: true,
     },
     sessionId: {
       sql: "traces.session_id",
@@ -505,6 +524,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Identifier of the session triggering the observation.",
+      emptyEqualsNull: true,
     },
     traceRelease: {
       sql: "traces.release",
@@ -512,6 +532,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Release version of the parent trace.",
+      emptyEqualsNull: true,
     },
     traceVersion: {
       sql: "traces.version",
@@ -519,6 +540,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Version of the parent trace.",
+      emptyEqualsNull: true,
     },
     startTimeMonth: {
       sql: "formatDateTime(observations.start_time, '%Y-%m')",
@@ -572,7 +594,7 @@ export const observationsView = {
       defaultAggregation: "avg",
     },
     inputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputTokens",
       type: "integer",
@@ -581,7 +603,7 @@ export const observationsView = {
       defaultAggregation: "sum",
     },
     outputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputTokens",
       type: "integer",
@@ -598,11 +620,21 @@ export const observationsView = {
       unit: "tokens",
       defaultAggregation: "sum",
     },
+    // Tokens-per-second durations are milliseconds converted to seconds;
+    // date_diff('second') counts crossed second boundaries and would drop or
+    // distort sub-second generations. A zero or negative duration is NULL.
+    inputTokensPerSecond: {
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(observations.start_time), @@AGG1@@(observations.end_time)), 0), 0) / 1000)`,
+      aggs: { agg1: "any" },
+      alias: "inputTokensPerSecond",
+      type: "decimal",
+      description:
+        "Input tokens per second between observation start time and end time.",
+      unit: "tokens/s",
+      defaultAggregation: "avg",
+    },
     outputTokensPerSecond: {
-      // Calculate average output tokens per second. Denominator uses seconds to align
-      // with the `tokens/s` unit; NULL values avoided by guarding against a 0-second
-      // duration.
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details)))) / nullIf(date_diff('second', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0)",
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0), 0) / 1000)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -612,17 +644,17 @@ export const observationsView = {
       defaultAggregation: "avg",
     },
     tokensPerSecond: {
-      sql: "@@AGG1@@(usage_details)['total'] / nullIf(date_diff('second', @@AGG2@@(observations.start_time), @@AGG2@@(observations.end_time)), 0)",
+      sql: "@@AGG1@@(usage_details)['total'] / (nullIf(greatest(date_diff('millisecond', @@AGG2@@(observations.start_time), @@AGG2@@(observations.end_time)), 0), 0) / 1000)",
       aggs: { agg1: "sumMap", agg2: "any" },
       alias: "tokensPerSecond",
       type: "decimal",
       description:
-        "Average number of tokens consumed per second by the observation.",
+        "Total tokens (input + output) per second between observation start time and end time.",
       unit: "tokens/s",
       defaultAggregation: "avg",
     },
     inputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputCost",
       type: "decimal",
@@ -631,7 +663,7 @@ export const observationsView = {
       defaultAggregation: "sum",
     },
     outputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputCost",
       type: "decimal",
@@ -724,13 +756,15 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Name of the parent trace.",
+    emptyEqualsNull: true,
   },
   tags: {
     sql: "traces.tags",
     alias: "tags",
     type: "string[]",
     relationTable: "traces",
-    description: "User-defined tags associated with the trace.",
+    description:
+      "Tags as a set. Grouping by this keys on the parent trace's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
   },
   userId: {
     sql: "traces.user_id",
@@ -738,6 +772,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Identifier of the user triggering the trace.",
+    emptyEqualsNull: true,
   },
   sessionId: {
     sql: "traces.session_id",
@@ -745,6 +780,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Identifier of the session triggering the trace.",
+    emptyEqualsNull: true,
   },
   traceRelease: {
     sql: "traces.release",
@@ -752,6 +788,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Release version of the parent trace.",
+    emptyEqualsNull: true,
   },
   traceVersion: {
     sql: "traces.version",
@@ -759,6 +796,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Version of the parent trace.",
+    emptyEqualsNull: true,
   },
   observationName: {
     sql: "observations.name",
@@ -766,6 +804,8 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "observations",
     description: "Name of the observation associated with the score.",
+    // Same column as observations.name: a missing name is ''.
+    emptyEqualsNull: true,
   },
   observationModelName: {
     sql: "observations.provided_model_name",
@@ -830,7 +870,8 @@ const scoresV2BaseDimensions = {
     alias: "tags",
     type: "string[]",
     relationTable: SCORE_V2_RELATIONS.traces,
-    description: "User-defined tags.",
+    description:
+      "Tags as a set. Grouping by this keys on the parent trace's full tag combination (union of that trace's observation tags), not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
   },
   traceRelease: {
     sql: "nullIf(events_traces.release, '')",
@@ -932,6 +973,8 @@ const createScoreSpecificDimensions = (tableAlias: string, isV2 = false) => ({
     description: "Identifier of the evaluator that produced the score.",
     highCardinality: true,
     uiHidden: true,
+    // scores.evaluator_id is a non-nullable String, so a missing id is ''.
+    emptyEqualsNull: true,
   },
   ruleId: {
     sql: `${tableAlias}.evaluation_rule_id`,
@@ -1113,6 +1156,7 @@ function scoresCategoricalViewBase<Ver extends ViewVersion>(version: Ver) {
         alias: "stringValue",
         type: "string",
         description: "Value of the score.",
+        emptyEqualsNull: true,
       },
     },
     measures: {
@@ -1431,11 +1475,34 @@ export const eventsObservationsView = {
       highCardinality: true,
       uiHidden: true,
     },
+    aiGatewayGroupId: {
+      // Group membership is stamped on gateway spans as
+      // `langfuse.gateway.groups.<groupId> = "<name>"`.
+      sql: `arrayMap(name -> substring(name, ${AI_GATEWAY_GROUP_METADATA_PREFIX.length + 1}), arrayFilter(name -> (events_observations.service_name = '${AI_GATEWAY_SERVICE_NAME}') AND startsWith(name, '${AI_GATEWAY_GROUP_METADATA_PREFIX}'), events_observations.metadata_names))`,
+      alias: "aiGatewayGroupId",
+      type: "arrayString",
+      explodeArray: true,
+      description:
+        "Identifiers of the organization groups the AI Gateway key owner belonged to at request time.",
+      highCardinality: true,
+      uiHidden: true,
+    },
+    aiGatewayMcpServerName: {
+      // Stamped by the gateway on every recorded MCP execution span.
+      sql: `if(events_observations.service_name = '${AI_GATEWAY_SERVICE_NAME}', nullIf(events_observations.metadata_values[indexOf(events_observations.metadata_names, '${AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY}')], ''), NULL)`,
+      alias: "aiGatewayMcpServerName",
+      type: "string",
+      description:
+        "Name of the AI Gateway MCP server that handled the observation. Empty for non-MCP traffic.",
+      highCardinality: true,
+      uiHidden: true,
+    },
     tags: {
       sql: "events_observations.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the observation's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     release: {
       sql: "nullIf(events_observations.release, '')",
@@ -1657,7 +1724,7 @@ export const eventsObservationsView = {
       defaultAggregation: "avg",
     },
     inputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputTokens",
       type: "integer",
@@ -1666,7 +1733,7 @@ export const eventsObservationsView = {
       defaultAggregation: "sum",
     },
     outputTokens: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputTokens",
       type: "integer",
@@ -1683,8 +1750,18 @@ export const eventsObservationsView = {
       unit: "tokens",
       defaultAggregation: "sum",
     },
+    inputTokensPerSecond: {
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(events_observations.start_time), @@AGG1@@(events_observations.end_time)), 0), 0) / 1000)`,
+      aggs: { agg1: "any" },
+      alias: "inputTokensPerSecond",
+      type: "decimal",
+      description:
+        "Input tokens per second between observation start time and end time.",
+      unit: "tokens/s",
+      defaultAggregation: "avg",
+    },
     outputTokensPerSecond: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(usage_details)))) / nullIf(date_diff('second', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0)",
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0), 0) / 1000)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -1694,17 +1771,17 @@ export const eventsObservationsView = {
       defaultAggregation: "avg",
     },
     tokensPerSecond: {
-      sql: "@@AGG1@@(usage_details)['total'] / nullIf(date_diff('second', @@AGG2@@(events_observations.start_time), @@AGG2@@(events_observations.end_time)), 0)",
+      sql: "@@AGG1@@(usage_details)['total'] / (nullIf(greatest(date_diff('millisecond', @@AGG2@@(events_observations.start_time), @@AGG2@@(events_observations.end_time)), 0), 0) / 1000)",
       aggs: { agg1: "sumMap", agg2: "any" },
       alias: "tokensPerSecond",
       type: "decimal",
       description:
-        "Average number of tokens consumed per second by the observation.",
+        "Total tokens (input + output) per second between observation start time and end time.",
       unit: "tokens/s",
       defaultAggregation: "avg",
     },
     inputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "input"),
       aggs: { agg1: "any" },
       alias: "inputCost",
       type: "decimal",
@@ -1713,7 +1790,7 @@ export const eventsObservationsView = {
       defaultAggregation: "sum",
     },
     outputCost: {
-      sql: "arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, @@AGG1@@(cost_details))))",
+      sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(cost_details)", "output"),
       aggs: { agg1: "any" },
       alias: "outputCost",
       type: "decimal",

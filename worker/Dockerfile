@@ -1,5 +1,5 @@
-# FIPS 140-3 base: UBI 9 with the nodejs:24 module-stream RPM
-# instead of node:24-alpine. The RPM Node dynamically links the system
+# FIPS 140-3 base: UBI 9 with the nodejs:26 module-stream RPM.
+# The RPM Node dynamically links the system
 # libcrypto.so.3, so node:crypto routes through RHEL's CMVP-validated OpenSSL
 # FIPS provider (/usr/lib64/ossl-modules/fips.so). Upstream node images
 # statically bundle their own non-validated OpenSSL and bypass the platform
@@ -13,24 +13,32 @@
 #   --build-arg MICRO_BASE_IMAGE=registry1.dso.mil/ironbank/redhat/ubi/ubi9-micro:9.9
 ARG BASE_IMAGE=registry.access.redhat.com/ubi9/ubi:9.9
 ARG MICRO_BASE_IMAGE=registry.access.redhat.com/ubi9/ubi-micro:9.9
+# Red Hat's nodejs:26 RPMs rebuilt with backported Node security fixes
+# (scripts/docker/nodejs-rpm/README.md). install-nodejs.sh uses them only while
+# they are newer than the repos' nodejs, and test-node-security-fixes.js fails
+# the build if the installed Node lacks any of the fixes.
+ARG NODEJS_RPM_IMAGE=ghcr.io/langfuse/langfuse-nodejs-rpm:26.15.0-1.lf1-c7d0430196b4@sha256:958b8332e8691bbc145ceba86fc50424f911ee4490743581f7e898fb370fe947
+FROM ${NODEJS_RPM_IMAGE} AS nodejs-rpm
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS base
 
-# nodejs:24 and openssl (incl. the FIPS provider) come from the freely
+# nodejs:26 and openssl (incl. the FIPS provider) come from the freely
 # redistributable UBI repos, so no RHEL entitlement is required.
 # nodejs-full-i18n is required: the RPM Node is a small-ICU build and V8
 # segfaults in Intl.Segmenter (used e.g. by the prisma CLI's output
 # formatting) without the full ICU data.
-RUN dnf -y upgrade && \
-    dnf -y module enable nodejs:24 && \
-    dnf -y install --setopt=install_weak_deps=0 nodejs npm nodejs-full-i18n && \
-    dnf clean all
+COPY scripts/docker/nodejs-rpm/install-nodejs.sh scripts/docker/nodejs-rpm/test-node-security-fixes.js /opt/nodejs-rpm/
+RUN --mount=type=bind,from=nodejs-rpm,source=/rpms,target=/tmp/nodejs-rpms \
+    dnf -y upgrade && \
+    bash /opt/nodejs-rpm/install-nodejs.sh /tmp/nodejs-rpms \
+    nodejs nodejs-libs npm nodejs-full-i18n openssl-fips-provider openssl-fips-provider-so && \
+    dnf clean all && \
+    node /opt/nodejs-rpm/test-node-security-fixes.js
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} base AS build-base
 # Pin turbo to avoid nondeterministic prune output from future patch releases.
-# pnpm is installed pinned via npm instead of corepack: the corepack shim would
-# fetch pnpm from an unpinned CDN on first use.
-RUN npm install -g turbo@2.11.9 pnpm@12.23.0
+# Node 26 does not bundle Corepack; install pinned build tools with npm.
+RUN npm install -g turbo@2.11.14 pnpm@12.23.0
 # Pass --build-arg NODE_USE_ENV_PROXY=1 when building behind a proxy.
 ARG NODE_USE_ENV_PROXY
 
@@ -49,34 +57,64 @@ ARG GID=1001
 # wget keeps exec-style container health checks working (e.g. `wget --spider
 # http://127.0.0.1:<port>/...` in ECS task definitions); it links GnuTLS,
 # which follows the host's FIPS mode like OpenSSL does.
-RUN dnf -y --installroot /mnt/rootfs --releasever 9 --setopt=install_weak_deps=0 \
-    --disableexcludes=all \
-    module enable nodejs:24 && \
-    dnf -y --installroot /mnt/rootfs --releasever 9 \
-    --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
-    --disableexcludes=all \
-    install nodejs nodejs-full-i18n bash coreutils-single sed \
+RUN --mount=type=bind,from=nodejs-rpm,source=/rpms,target=/tmp/nodejs-rpms \
+    NODEJS_INSTALLROOT=/mnt/rootfs bash /opt/nodejs-rpm/install-nodejs.sh /tmp/nodejs-rpms \
+    nodejs nodejs-libs npm nodejs-full-i18n openssl-fips-provider openssl-fips-provider-so \
+    bash coreutils-single sed \
     tzdata ca-certificates crypto-policies wget && \
+    test "$(rpm --root /mnt/rootfs -q nodejs nodejs-full-i18n)" = "$(rpm -q nodejs nodejs-full-i18n)" && \
     dnf --installroot /mnt/rootfs clean all && \
     rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf*
 
-# The nodejs RPM drags npm in as a dependency; the runtime image must carry
-# no package manager, so remove it from the rootfs (rpmdb stays consistent).
+# Keep the runtime rootfs free of npm if a Node RPM pulls it in.
 RUN if rpm --root /mnt/rootfs -q npm >/dev/null 2>&1; then \
     rpm --root /mnt/rootfs -e --nodeps npm; \
     fi
 
-# The FIPS crypto policy for OpenSSL ships as an opt-in config instead of
-# being activated system-wide, so installs without FIPS mode keep the default
-# TLS policy. entrypoint.sh points OPENSSL_CONF at it when
+# Post-quantum TLS key exchange. RHEL's DEFAULT and FIPS crypto policies leave
+# out the hybrid ML-KEM groups, so Node and Prisma (both on the system OpenSSL)
+# would only offer classical key exchange. The PQ subpolicy lists
+# X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 first and keeps the
+# classical groups as fallback. Clients send key shares for X25519MLKEM768 and
+# X25519 (P-256 under FIPS), so servers without ML-KEM need no extra round
+# trip. The runtime image has no python, so update-crypto-policies from this
+# stage writes the rootfs policy through base_dir; the version check keeps the
+# generated configs in step with the rootfs crypto-policies package.
+#
+# The FIPS:PQ policy for OpenSSL ships as an opt-in config instead of being
+# activated system-wide, so installs without FIPS mode keep the default TLS
+# policy. entrypoint.sh points OPENSSL_CONF at it when
 # LANGFUSE_REQUIRE_FIPS=true; deployments that override the entrypoint set
 # OPENSSL_CONF=/etc/pki/tls/openssl-fips.cnf themselves. The FIPS provider
 # itself loads only when the host kernel runs in FIPS mode; with
 # LANGFUSE_REQUIRE_FIPS=true, startup fails unless it is active and an
 # enterprise license is configured.
-RUN sed 's#/etc/crypto-policies/back-ends/opensslcnf.config#/usr/share/crypto-policies/FIPS/opensslcnf.txt#' \
+#
+# openssl-classic.cnf and openssl-fips-classic.cnf apply the stock DEFAULT and
+# FIPS policies without the PQ groups. They are the opt-out for networks whose
+# TLS-inspecting middleboxes reject a ClientHello split across packets: set
+# OPENSSL_CONF to one of them.
+# Keep in sync with web/Dockerfile.
+RUN test "$(rpm --root /mnt/rootfs -q crypto-policies)" = "$(rpm -q crypto-policies)" && \
+    cp -a /mnt/rootfs/etc/crypto-policies /tmp/fips-pq && \
+    base_dir=/tmp/fips-pq update-crypto-policies --no-reload --set FIPS:PQ && \
+    install -D -m 0644 /tmp/fips-pq/back-ends/opensslcnf.config \
+    /mnt/rootfs/etc/crypto-policies/fips-pq/opensslcnf.config && \
+    rm -rf /tmp/fips-pq && \
+    base_dir=/mnt/rootfs/etc/crypto-policies update-crypto-policies --no-reload --set DEFAULT:PQ && \
+    grep -q '^Groups = .*X25519MLKEM768' /mnt/rootfs/etc/crypto-policies/back-ends/opensslcnf.config && \
+    grep -q '^Groups = .*SecP256r1MLKEM768' /mnt/rootfs/etc/crypto-policies/fips-pq/opensslcnf.config && \
+    sed 's#/etc/crypto-policies/back-ends/opensslcnf.config#/etc/crypto-policies/fips-pq/opensslcnf.config#' \
     /mnt/rootfs/etc/pki/tls/openssl.cnf > /mnt/rootfs/etc/pki/tls/openssl-fips.cnf && \
-    grep -q '/usr/share/crypto-policies/FIPS/opensslcnf.txt' /mnt/rootfs/etc/pki/tls/openssl-fips.cnf
+    sed 's#/etc/crypto-policies/back-ends/opensslcnf.config#/usr/share/crypto-policies/DEFAULT/opensslcnf.txt#' \
+    /mnt/rootfs/etc/pki/tls/openssl.cnf > /mnt/rootfs/etc/pki/tls/openssl-classic.cnf && \
+    sed 's#/etc/crypto-policies/back-ends/opensslcnf.config#/usr/share/crypto-policies/FIPS/opensslcnf.txt#' \
+    /mnt/rootfs/etc/pki/tls/openssl.cnf > /mnt/rootfs/etc/pki/tls/openssl-fips-classic.cnf && \
+    grep -q '/etc/crypto-policies/fips-pq/opensslcnf.config' /mnt/rootfs/etc/pki/tls/openssl-fips.cnf && \
+    grep -q '/usr/share/crypto-policies/DEFAULT/opensslcnf.txt' /mnt/rootfs/etc/pki/tls/openssl-classic.cnf && \
+    grep -q '/usr/share/crypto-policies/FIPS/opensslcnf.txt' /mnt/rootfs/etc/pki/tls/openssl-fips-classic.cnf && \
+    test -f /mnt/rootfs/usr/share/crypto-policies/DEFAULT/opensslcnf.txt && \
+    test -f /mnt/rootfs/usr/share/crypto-policies/FIPS/opensslcnf.txt
 
 # Both images ship the same pinned upstream dumb-init binaries as PID 1.
 RUN --mount=type=bind,source=scripts/docker/dumb-init,target=/tmp/dumb-init \
@@ -99,6 +137,12 @@ RUN echo "expressjs:x:${GID}:" >> /mnt/rootfs/etc/group && \
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} ${MICRO_BASE_IMAGE} AS runtime-base
 COPY --from=rpm-installer /mnt/rootfs /
+# Verify provider activation with the packaged FIPS policy.
+RUN OPENSSL_FORCE_FIPS_MODE=1 OPENSSL_CONF=/etc/pki/tls/openssl-fips.cnf node -e ' \
+    const assert = require("node:assert/strict"); \
+    const crypto = require("node:crypto"); \
+    assert.equal(crypto.getFips(), 1, "FIPS provider not active"); \
+    assert.throws(() => crypto.createHash("md5"), { code: "ERR_OSSL_EVP_UNSUPPORTED" });'
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} build-base AS pruner
 

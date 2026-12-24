@@ -1,57 +1,80 @@
-import {
-  InvalidRequestError,
-  LangfuseConflictError,
-  LangfuseNotFoundError,
-} from "@langfuse/shared";
-import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
+import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
+import { logger } from "@langfuse/shared/src/server";
 
 import {
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
+  GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
-import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
-import { normalizeAndValidateGatewayTargetAssignments } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
-import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
-import type {
-  GatewayEffectiveModelAccessPolicy,
-  GatewayModelAccessPolicyAssignment,
-  GatewayModelAccessPolicyAssignmentInput,
-  GatewayModelAccessPolicyRow,
-} from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
-import type { OrgAuthedContext } from "@/src/server/api/trpc";
-import { assertUnreachable } from "@/src/utils/types";
+import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import {
-  type GatewayModelAccessPolicyRecord,
-  GatewayModelAccessPolicyRepository,
-} from "./gatewayModelAccessPolicyRepository";
+  type GatewayAssignedPolicyRecord,
+  type GatewayPolicyBulkTarget,
+  type GatewayPolicyRow,
+  GatewayPolicyService,
+  type GatewayPolicyTypeSpec,
+  parseAssignedAccessPolicies,
+} from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
+import {
+  type GatewayEffectiveModelAccessPolicy,
+  type GatewayModelAccessConfig,
+  GatewayModelAccessConfigSchema,
+  type GatewayModelAccessPolicyRow,
+  type GatewayReasoningLevel,
+} from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+import type { GatewayTargetAssignmentInput } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
+import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
-const DUPLICATE_NAME_MESSAGE =
-  "A model access policy with this name already exists";
-const DUPLICATE_DEFAULT_POLICY_MESSAGE =
-  "Another policy already applies to Everyone (default). Edit or delete it first.";
-const BULK_DEFAULT_POLICY_MESSAGE =
-  "Only one policy can apply to Everyone (default)";
+const MODEL_ACCESS_POLICY_SPEC: GatewayPolicyTypeSpec<GatewayModelAccessConfig> =
+  {
+    type: "MODEL_ACCESS",
+    resourceType: "gatewayModelAccessPolicy",
+    everyoneLabel: GATEWAY_DEFAULT_EVERYONE_LABEL,
+    maxPerOrganization: GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION,
+    maxBulkCount: GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
+    singleDefaultPolicy: true,
+    messages: {
+      plural: "model access policies",
+      emptyAssignments: "Select who this policy applies to",
+      duplicateName: "A model access policy with this name already exists",
+      duplicateDefaultPolicy:
+        "Another policy already applies to Everyone (default). Edit or delete it first.",
+      bulkDefaultPolicy: "Only one policy can apply to Everyone (default)",
+      notFound: "Model access policy not found",
+      concurrentEdit:
+        "This policy changed while the dialog was open. Reload and try again.",
+    },
+    parseConfig: (raw) => GatewayModelAccessConfigSchema.parse(raw),
+  };
 
-export type GatewayModelAccessPolicyBulkTarget =
-  | { type: "ids"; ids: string[] }
-  | { type: "matching"; searchQuery?: string };
+/**
+ * Extracts effective `MODEL_ACCESS` policies from a unified assigned-policy
+ * query result. Policies assigned to a caller's GROUP, USER, or API_KEY replace
+ * any ORGANIZATION ("Everyone") policy (unioned when multiple match).
+ */
+export function parseAssignedModelAccessPolicies(
+  assigned: readonly GatewayAssignedPolicyRecord[],
+): GatewayEffectiveModelAccessPolicy[] {
+  return parseAssignedAccessPolicies(
+    assigned,
+    "MODEL_ACCESS",
+    GatewayModelAccessConfigSchema,
+  ).map(toEffectiveModelAccessPolicy);
+}
 
 export class GatewayModelAccessPolicyService {
-  private readonly repository: GatewayModelAccessPolicyRepository;
+  private readonly policies: GatewayPolicyService;
 
-  constructor(private readonly prisma: PrismaClient) {
-    this.repository = new GatewayModelAccessPolicyRepository(prisma);
+  constructor(prisma: PrismaClient) {
+    this.policies = new GatewayPolicyService(prisma);
   }
 
   /**
    * Pattern lists governing a gateway key (or user), in the resolve cache's
-   * shape. Policies assigned to a caller's GROUP, USER, or API_KEY replace any
-   * ORGANIZATION ("Everyone") policy (unioned when multiple match). If no
-   * policy matches at all (e.g. Everyone policy was deleted), returns `[]`
-   * (no models allowed).
+   * shape. If no policy matches at all (e.g. Everyone policy was deleted),
+   * returns `[]` (no models allowed).
    */
   async resolveForKey(params: {
     organizationId: string;
@@ -59,18 +82,11 @@ export class GatewayModelAccessPolicyService {
     userId: string | null;
     includeGroups?: boolean;
   }): Promise<GatewayEffectiveModelAccessPolicy[]> {
-    const policies = await this.repository.findAssigned(params);
-    const specificPolicies = policies.filter(
-      (policy) => !isOrgWidePolicy(policy),
-    );
-    const active =
-      specificPolicies.length > 0
-        ? specificPolicies
-        : policies.filter((policy) => isOrgWidePolicy(policy));
-    return active.map((policy) => ({
-      allowedModels: toStoredPatterns(policy.allowedModels),
-      onlyPricedModels: policy.onlyPricedModels,
-    }));
+    const assigned = await this.policies.resolveAssignedForKey({
+      ...params,
+      types: ["MODEL_ACCESS"],
+    });
+    return parseAssignedModelAccessPolicies(assigned);
   }
 
   /**
@@ -81,14 +97,16 @@ export class GatewayModelAccessPolicyService {
   async resolveOrgEffective(
     organizationId: string,
   ): Promise<GatewayEffectiveModelAccessPolicy[]> {
-    const policies =
-      await this.repository.findAllWithAssignmentsCount(organizationId);
-    return policies
-      .filter((policy) => policy._count.assignments > 0)
-      .map((policy) => ({
-        allowedModels: toStoredPatterns(policy.allowedModels),
-        onlyPricedModels: policy.onlyPricedModels,
-      }));
+    const rows = await this.policies.findAllWithAssignments(
+      MODEL_ACCESS_POLICY_SPEC,
+      organizationId,
+    );
+    const result: GatewayEffectiveModelAccessPolicy[] = [];
+    for (const row of rows) {
+      const parsed = parseEffectivePolicyConfig(row.id, row.config);
+      if (parsed) result.push(parsed);
+    }
+    return result;
   }
 
   /**
@@ -105,19 +123,16 @@ export class GatewayModelAccessPolicyService {
       userId: string;
     },
   ) {
-    if (params.existingConnectionCount > 0) return;
-    const repo = new GatewayModelAccessPolicyRepository(tx);
-    await repo.lockOrganizationForPolicySeed(params.organizationId);
-    const existingCount = await repo.countByOrganization(params.organizationId);
-    if (existingCount > 0) return;
-
-    await repo.create({
+    await this.policies.ensureDefaultPolicy(tx, MODEL_ACCESS_POLICY_SPEC, {
       organizationId: params.organizationId,
+      existingResourceCount: params.existingConnectionCount,
       name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
-      allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
-      onlyPricedModels: true,
-      assignments: [{ scope: "ORGANIZATION" }],
-      createdBy: params.userId,
+      config: {
+        modelPatterns: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
+        onlyPricedModels: true,
+        ...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
+      },
+      userId: params.userId,
     });
   }
 
@@ -128,17 +143,15 @@ export class GatewayModelAccessPolicyService {
     limit: number;
     viewer: { canManageGateway: boolean; userId: string };
   }) {
-    const page = await this.repository.listPage(params);
+    const page = await this.policies.list(MODEL_ACCESS_POLICY_SPEC, params);
     return {
-      policies: page.rows.map((row) => toPolicyDto(row, params.viewer)),
-      totalCount: page.totalCount,
-      organizationCount: page.organizationCount,
-      defaultPolicyId: page.defaultPolicyId,
+      ...page,
+      policies: page.policies.map(toModelAccessPolicyRow),
     };
   }
 
   listMatching(params: { organizationId: string; searchQuery?: string }) {
-    return this.repository.listMatching(params);
+    return this.policies.listMatching(MODEL_ACCESS_POLICY_SPEC, params);
   }
 
   async create(params: {
@@ -146,57 +159,24 @@ export class GatewayModelAccessPolicyService {
     name: string;
     allowedModels: string[];
     onlyPricedModels: boolean;
-    assignments: GatewayModelAccessPolicyAssignmentInput[];
+    allowFastMode: boolean;
+    maxReasoningLevel: GatewayReasoningLevel | null;
+    assignments: GatewayTargetAssignmentInput[];
     session: OrgAuthedContext["session"];
   }) {
-    const assignments = await this.normalizeAndValidateAssignments(
-      params.organizationId,
-      params.assignments,
-    );
-
-    const created = await this.writePolicy(async (tx) => {
-      const repo = new GatewayModelAccessPolicyRepository(tx);
-      await repo.lockOrganizationForPolicySeed(params.organizationId);
-      const existingCount = await repo.countByOrganization(
-        params.organizationId,
-      );
-      if (existingCount >= GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION) {
-        throw new InvalidRequestError(
-          `Organizations can have at most ${GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION} model access policies`,
-        );
-      }
-      await this.assertSingleDefaultPolicy(
-        repo,
-        params.organizationId,
-        assignments,
-      );
-
-      return repo.create({
-        organizationId: params.organizationId,
-        name: params.name,
-        allowedModels: params.allowedModels,
+    const created = await this.policies.create(MODEL_ACCESS_POLICY_SPEC, {
+      organizationId: params.organizationId,
+      name: params.name,
+      config: {
+        modelPatterns: params.allowedModels,
         onlyPricedModels: params.onlyPricedModels,
-        assignments,
-        createdBy: params.session.user.id,
-      });
-    });
-
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    await auditLog(
-      {
-        session: params.session,
-        resourceType: "gatewayModelAccessPolicy",
-        resourceId: created.id,
-        action: "create",
-        after: toAuditSnapshot(created),
+        allowFastMode: params.allowFastMode,
+        maxReasoningLevel: params.maxReasoningLevel,
       },
-      this.prisma,
-    );
-
-    return toPolicyDto(created, {
-      canManageGateway: true,
-      userId: params.session.user.id,
+      assignments: params.assignments,
+      session: params.session,
     });
+    return toModelAccessPolicyRow(created);
   }
 
   async update(params: {
@@ -205,362 +185,90 @@ export class GatewayModelAccessPolicyService {
     name: string;
     allowedModels: string[];
     onlyPricedModels: boolean;
+    allowFastMode?: boolean;
+    maxReasoningLevel?: GatewayReasoningLevel | null;
     expectedUpdatedAt?: Date;
-    assignments: GatewayModelAccessPolicyAssignmentInput[];
+    assignments: GatewayTargetAssignmentInput[];
     session: OrgAuthedContext["session"];
   }) {
-    const existing = await this.repository.findById({
+    const updated = await this.policies.update(MODEL_ACCESS_POLICY_SPEC, {
       organizationId: params.organizationId,
       id: params.id,
-    });
-    if (!existing) {
-      throw new LangfuseNotFoundError("Model access policy not found");
-    }
-
-    const existingApiKeyIds = new Set(
-      existing.assignments.flatMap((a) => (a.apiKeyId ? [a.apiKeyId] : [])),
-    );
-    const existingUserIds = new Set(
-      existing.assignments.flatMap((a) => (a.userId ? [a.userId] : [])),
-    );
-    const existingGroupIds = new Set(
-      existing.assignments.flatMap((a) => (a.groupId ? [a.groupId] : [])),
-    );
-
-    const assignments = await this.normalizeAndValidateAssignments(
-      params.organizationId,
-      params.assignments,
-      { existingApiKeyIds, existingUserIds, existingGroupIds },
-    );
-
-    const updated = await this.writePolicy(async (tx) => {
-      const repo = new GatewayModelAccessPolicyRepository(tx);
-      await this.assertSingleDefaultPolicy(
-        repo,
-        params.organizationId,
-        assignments,
-        params.id,
-      );
-      const saved = await repo.update({
-        organizationId: params.organizationId,
-        id: params.id,
-        name: params.name,
-        allowedModels: params.allowedModels,
+      name: params.name,
+      config: (existing) => ({
+        modelPatterns: params.allowedModels,
         onlyPricedModels: params.onlyPricedModels,
-        expectedUpdatedAt: params.expectedUpdatedAt,
-        assignments,
-      });
-      if (!saved) {
-        throw new LangfuseConflictError(
-          "This policy changed while the dialog was open. Reload and try again.",
-        );
-      }
-      return saved;
+        allowFastMode: params.allowFastMode ?? existing.allowFastMode,
+        maxReasoningLevel:
+          params.maxReasoningLevel !== undefined
+            ? params.maxReasoningLevel
+            : existing.maxReasoningLevel,
+      }),
+      expectedUpdatedAt: params.expectedUpdatedAt,
+      assignments: params.assignments,
+      session: params.session,
     });
-
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    await auditLog(
-      {
-        session: params.session,
-        resourceType: "gatewayModelAccessPolicy",
-        resourceId: updated.id,
-        action: "update",
-        before: toAuditSnapshot(existing),
-        after: toAuditSnapshot(updated),
-      },
-      this.prisma,
-    );
-
-    return toPolicyDto(updated, {
-      canManageGateway: true,
-      userId: params.session.user.id,
-    });
+    return toModelAccessPolicyRow(updated);
   }
 
-  async setAssignmentsForMany(params: {
+  setAssignmentsForMany(params: {
     organizationId: string;
-    target: GatewayModelAccessPolicyBulkTarget;
-    assignments: GatewayModelAccessPolicyAssignmentInput[];
+    target: GatewayPolicyBulkTarget;
+    assignments: GatewayTargetAssignmentInput[];
     session: OrgAuthedContext["session"];
   }) {
-    const assignments = await this.normalizeAndValidateAssignments(
-      params.organizationId,
-      params.assignments,
+    return this.policies.setAssignmentsForMany(
+      MODEL_ACCESS_POLICY_SPEC,
+      params,
     );
-    const { before, after } = await this.writePolicy(async (tx) => {
-      const repo = new GatewayModelAccessPolicyRepository(tx);
-      const ids = await this.resolveBulkTargetIds(
-        repo,
-        params.organizationId,
-        params.target,
-        "updated",
-      );
-      const existing = await repo.findByIds({
-        organizationId: params.organizationId,
-        ids,
-      });
-      if (existing.length === 0) {
-        return {
-          before: existing,
-          after: [] as GatewayModelAccessPolicyRecord[],
-        };
-      }
-      if (assignments.some((a) => a.scope === "ORGANIZATION")) {
-        if (existing.length > 1) {
-          throw new InvalidRequestError(BULK_DEFAULT_POLICY_MESSAGE);
-        }
-        await this.assertSingleDefaultPolicy(
-          repo,
-          params.organizationId,
-          assignments,
-          existing[0]!.id,
-        );
-      }
-      const updated = await repo.replaceAssignmentsForIds({
-        organizationId: params.organizationId,
-        ids: existing.map(({ id }) => id),
-        assignments,
-      });
-      return { before: existing, after: updated };
-    });
-
-    if (after.length === 0) return { updatedCount: 0 };
-
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    const beforeById = new Map(before.map((row) => [row.id, row]));
-    await Promise.all(
-      after.map((row) =>
-        auditLog(
-          {
-            session: params.session,
-            resourceType: "gatewayModelAccessPolicy",
-            resourceId: row.id,
-            action: "update",
-            before: beforeById.get(row.id)
-              ? toAuditSnapshot(beforeById.get(row.id)!)
-              : undefined,
-            after: toAuditSnapshot(row),
-          },
-          this.prisma,
-        ),
-      ),
-    );
-    return { updatedCount: after.length };
   }
 
-  async deleteMany(params: {
+  deleteMany(params: {
     organizationId: string;
-    target: GatewayModelAccessPolicyBulkTarget;
+    target: GatewayPolicyBulkTarget;
     session: OrgAuthedContext["session"];
   }) {
-    const deleted = await this.prisma.$transaction(async (tx) => {
-      const repo = new GatewayModelAccessPolicyRepository(tx);
-      const ids = await this.resolveBulkTargetIds(
-        repo,
-        params.organizationId,
-        params.target,
-        "deleted",
-      );
-      const existing = await repo.findByIds({
-        organizationId: params.organizationId,
-        ids,
-      });
-      if (existing.length === 0) return [];
-      await repo.deleteMany({
-        organizationId: params.organizationId,
-        ids: existing.map(({ id }) => id),
-      });
-      return existing;
+    return this.policies.deleteMany(MODEL_ACCESS_POLICY_SPEC, params);
+  }
+}
+
+function parseEffectivePolicyConfig(
+  policyId: string,
+  rawConfig: unknown,
+): GatewayEffectiveModelAccessPolicy | null {
+  const parsed = GatewayModelAccessConfigSchema.safeParse(rawConfig);
+  if (!parsed.success) {
+    logger.warn("Skipping gateway model access policy with invalid config", {
+      policyId,
+      error: parsed.error.message,
     });
-
-    if (deleted.length === 0) return { deletedCount: 0 };
-
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    await Promise.all(
-      deleted.map((row) =>
-        auditLog(
-          {
-            session: params.session,
-            resourceType: "gatewayModelAccessPolicy",
-            resourceId: row.id,
-            action: "delete",
-            before: toAuditSnapshot(row),
-          },
-          this.prisma,
-        ),
-      ),
-    );
-    return { deletedCount: deleted.length };
+    return null;
   }
-
-  private async resolveBulkTargetIds(
-    repo: GatewayModelAccessPolicyRepository,
-    organizationId: string,
-    target: GatewayModelAccessPolicyBulkTarget,
-    actionVerb: "updated" | "deleted",
-  ) {
-    const ids =
-      target.type === "ids"
-        ? [...new Set(target.ids)]
-        : (
-            await repo.listMatching({
-              organizationId,
-              searchQuery: target.searchQuery,
-            })
-          ).map(({ id }) => id);
-
-    if (ids.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE) {
-      throw new InvalidRequestError(
-        `At most ${GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE} model access policies can be ${actionVerb} at once. Narrow the search filter.`,
-      );
-    }
-    return ids;
-  }
-
-  private normalizeAndValidateAssignments(
-    organizationId: string,
-    assignments: GatewayModelAccessPolicyAssignmentInput[],
-    existing?: {
-      existingApiKeyIds: ReadonlySet<string>;
-      existingUserIds: ReadonlySet<string>;
-      existingGroupIds: ReadonlySet<string>;
-    },
-  ): Promise<GatewayModelAccessPolicyAssignmentInput[]> {
-    return normalizeAndValidateGatewayTargetAssignments(this.prisma, {
-      organizationId,
-      assignments,
-      emptyMessage: "Select who this policy applies to",
-      existing,
-    });
-  }
-
-  private async assertSingleDefaultPolicy(
-    repo: GatewayModelAccessPolicyRepository,
-    organizationId: string,
-    assignments: readonly GatewayModelAccessPolicyAssignmentInput[],
-    excludePolicyId?: string,
-  ) {
-    if (
-      !assignments.some((assignment) => assignment.scope === "ORGANIZATION")
-    ) {
-      return;
-    }
-    const existingDefaultId = await repo.findDefaultPolicyId(organizationId);
-    if (existingDefaultId !== null && existingDefaultId !== excludePolicyId) {
-      throw new LangfuseConflictError(DUPLICATE_DEFAULT_POLICY_MESSAGE);
-    }
-  }
-
-  private async writePolicy<T>(
-    run: (tx: Prisma.TransactionClient) => Promise<T>,
-  ): Promise<T> {
-    try {
-      return await this.prisma.$transaction(run);
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
-        const target = String(error.meta?.target ?? "");
-        if (target.includes("organization_key")) {
-          throw new LangfuseConflictError(DUPLICATE_DEFAULT_POLICY_MESSAGE);
-        }
-        throw new LangfuseConflictError(DUPLICATE_NAME_MESSAGE);
-      }
-      throw error;
-    }
-  }
+  return toEffectiveModelAccessPolicy(parsed.data);
 }
 
-function isOrgWidePolicy(policy: {
-  assignments: readonly { scope: string }[];
-}) {
-  return policy.assignments.some(
-    (assignment) => assignment.scope === "ORGANIZATION",
-  );
+function toEffectiveModelAccessPolicy(
+  config: GatewayModelAccessConfig,
+): GatewayEffectiveModelAccessPolicy {
+  return {
+    allowedModels: config.modelPatterns,
+    onlyPricedModels: config.onlyPricedModels,
+    allowFastMode: config.allowFastMode,
+    maxReasoningLevel: config.maxReasoningLevel,
+  };
 }
 
-function toStoredPatterns(value: unknown): string[] {
-  return parseGatewayAllowedModels(value) ?? [];
-}
-
-function toPolicyDto(
-  row: GatewayModelAccessPolicyRecord,
-  viewer: { canManageGateway: boolean; userId: string },
+function toModelAccessPolicyRow(
+  row: GatewayPolicyRow<GatewayModelAccessConfig>,
 ): GatewayModelAccessPolicyRow {
   return {
     id: row.id,
     name: row.name,
-    allowedModels: toStoredPatterns(row.allowedModels),
-    onlyPricedModels: row.onlyPricedModels,
+    allowedModels: row.config.modelPatterns,
+    onlyPricedModels: row.config.onlyPricedModels,
+    allowFastMode: row.config.allowFastMode,
+    maxReasoningLevel: row.config.maxReasoningLevel,
     updatedAt: row.updatedAt,
-    assignments: row.assignments.map(
-      (assignment): GatewayModelAccessPolicyAssignment => {
-        switch (assignment.scope) {
-          case "ORGANIZATION":
-            return {
-              id: assignment.id,
-              scope: "ORGANIZATION",
-              label: "Everyone (default)",
-            };
-          case "GROUP":
-            return {
-              id: assignment.id,
-              scope: "GROUP",
-              groupId: viewer.canManageGateway ? assignment.groupId : null,
-              label: viewer.canManageGateway
-                ? (assignment.group?.displayName ?? "Group")
-                : null,
-            };
-          case "USER": {
-            const canSeeUser =
-              viewer.canManageGateway || assignment.userId === viewer.userId;
-            return {
-              id: assignment.id,
-              scope: "USER",
-              userId: canSeeUser ? assignment.userId : null,
-              label: canSeeUser
-                ? (assignment.user?.name ??
-                  assignment.user?.email ??
-                  assignment.userId)
-                : null,
-              email: canSeeUser ? (assignment.user?.email ?? null) : null,
-            };
-          }
-          case "API_KEY": {
-            const canSeeKey =
-              viewer.canManageGateway ||
-              assignment.apiKey?.userId === viewer.userId;
-            return {
-              id: assignment.id,
-              scope: "API_KEY",
-              apiKeyId: canSeeKey ? assignment.apiKeyId : null,
-              label: canSeeKey
-                ? (assignment.apiKey?.note ??
-                  assignment.apiKey?.displaySecretKey ??
-                  assignment.apiKeyId)
-                : null,
-            };
-          }
-          default:
-            return assertUnreachable(assignment.scope);
-        }
-      },
-    ),
-  };
-}
-
-function toAuditSnapshot(row: GatewayModelAccessPolicyRecord) {
-  return {
-    id: row.id,
-    name: row.name,
-    allowedModels: toStoredPatterns(row.allowedModels),
-    onlyPricedModels: row.onlyPricedModels,
-    assignments: row.assignments.map((a) => ({
-      scope: a.scope,
-      apiKeyId: a.apiKeyId,
-      userId: a.userId,
-      groupId: a.groupId,
-    })),
+    assignments: row.assignments,
   };
 }

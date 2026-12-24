@@ -1,7 +1,7 @@
 import { Lock } from "@langfuse/icons";
 import { type Role } from "@langfuse/shared";
 
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import Link from "next/link";
 import { GroupAvatar } from "@/src/features/groups/components/GroupAvatar";
 import { GroupMemberName } from "@/src/features/groups/components/GroupMemberName";
 import {
@@ -82,7 +82,16 @@ export function GroupSummaryCard({
         ) : (
           <span>{GROUP_SOURCE_DISPLAY.MANUAL.label}</span>
         )}
-        {groupHref && <TextLink path={groupHref} value="Open group" />}
+        {groupHref && (
+          <Link
+            className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+            href={groupHref}
+            title="Open group"
+            prefetch={false}
+          >
+            Open group
+          </Link>
+        )}
       </div>
     </div>
   );

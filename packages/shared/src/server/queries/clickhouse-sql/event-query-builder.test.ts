@@ -10,21 +10,6 @@ import {
 
 describe("EventsQueryBuilder public API v2 field groups", () => {
   it.each([
-    ["basic", true],
-    ["core", false],
-  ] as const)(
-    "projects semantic root status for %s: %s",
-    (fieldSet, selected) => {
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
-      const query = new EventsQueryBuilder({ projectId: "test-project" })
-        .selectFieldSet(fieldSet)
-        .buildWithParams().query;
-
-      expect(query.includes('"is_root_observation"')).toBe(selected);
-    },
-  );
-
-  it.each([
     {
       name: "usage vs metadata",
       orderA: ["core", "basic", "usage", "metadata"] as const,

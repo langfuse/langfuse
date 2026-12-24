@@ -1,7 +1,7 @@
 /* eslint-disable @repo/storybook-play-no-implementation-detail-assertions, no-nested-ternary */
 import preview from "../../../.storybook/preview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { expect, fireEvent, fn } from "storybook/test";
+import { expect, fireEvent, fn, waitFor } from "storybook/test";
 import {
   type OnChangeFn,
   type PaginationState,
@@ -33,12 +33,10 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { createDropdownTableColumn } from "@/src/components/design-system/table/columns/createDropdownTableColumn";
 import { createTokenUsageTableColumn } from "@/src/components/design-system/table/columns/createTokenUsageTableColumn";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { IdTableCell } from "@/src/components/design-system/table/components/IdTableCell/IdTableCell";
-import {
-  buildLocalIsoDatePresentation,
-  formatIntervalSeconds,
-} from "@/src/utils/dates";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { IOTableCell } from "@/src/components/design-system/table/components/IOTableCell/IOTableCell";
 import { MediaTag } from "@/src/components/MediaTag/MediaTag";
 import { type MediaDescriptor } from "@/src/components/ui/media/mediaUtils";
@@ -52,8 +50,8 @@ import {
 } from "@/src/components/ObservationLevelTag";
 import { default as TagList } from "@/src/features/tag/components/TagList";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
-import { DropdownMenuItem } from "@/src/components/ui/dropdown-menu";
-import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
   Copy,
   Folder,
@@ -395,7 +393,7 @@ function buildTraceColumns(
           <BreakdownTooltip details={row.original.costDetails} isCost>
             <div className="flex items-center gap-1">
               {cost ? (
-                <span>{usdFormatter(cost.toNumber())}</span>
+                <span>{formatUsd(cost.toNumber())}</span>
               ) : (
                 <span>-</span>
               )}
@@ -455,12 +453,16 @@ function buildTraceColumns(
       header: "Action",
       size: 70,
       isFixedPosition: true,
-      renderMenu: () => (
-        <DropdownMenuItem className="text-destructive">
-          <Trash size="base" __rawClassName="mr-2" />
-          Delete trace
-        </DropdownMenuItem>
-      ),
+      getMenuItems: () => [
+        {
+          type: "item",
+          id: "delete",
+          title: "Delete trace",
+          icon: Trash,
+          variant: "destructive",
+          onClick: () => {},
+        },
+      ],
     }),
   ];
 }
@@ -508,8 +510,8 @@ const plainColumns: LangfuseColumnDef<TraceRow>[] = [
   },
 ];
 
-// Same plain columns, but the ID column is pinned-left. Pinned cells force an
-// opaque background, so the selected-row tint stops at the pin seam.
+// Same plain columns, but the ID column is pinned-left. Pinned cells keep an
+// opaque surface that follows row hover and selection states.
 const pinnedColumns: LangfuseColumnDef<TraceRow>[] = plainColumns.map((col) =>
   col.id === "id" ? { ...col, isPinnedLeft: true } : col,
 );
@@ -676,23 +678,68 @@ export const Empty = meta.story({
   },
 });
 
-// KNOWN GAP (research inventory G1): data.isError is never rendered by DataTable.
-// On a query error, data.data is undefined, so the body falls into the
-// `!data.data` branch and renders skeleton rows FOREVER — the error message is
-// discarded and the user sees an infinite loading state. This story exposes that
-// bug; the fix is to add a real error UI branch to TableBodyComponent.
+function ErrorStateStory(props: DataTableDemoProps) {
+  const [isRetrying, setIsRetrying] = useState(Boolean(props.isFetching));
+  const handleRetry = useCallback(() => {
+    setIsRetrying(true);
+    props.onRetry?.();
+  }, [props]);
+
+  return (
+    <DataTableDemo {...props} isFetching={isRetrying} onRetry={handleRetry} />
+  );
+}
+
 export const Error = meta.story({
   args: {
     data: {
       isLoading: false,
       isError: true,
-      error: "Failed to load traces: upstream query timed out (504).",
+    },
+    errorMessage: "Couldn't load traces",
+    onRetry: fn(),
+    pagination: {
+      totalCount: null,
+      onChange: fn(),
+      state: { pageIndex: 0, pageSize: 10 },
+    },
+  },
+});
+
+export const ErrorRetryTest = meta.story({
+  name: "(Test) Error State Retry",
+  args: {
+    data: {
+      isLoading: false,
+      isError: true,
+    },
+    errorMessage: "Couldn't load traces",
+    errorDescription: "Please narrow your request.",
+    onRetry: fn(),
+    peekView: {
+      itemType: "TRACE",
+      closePeek: fn(),
+      tableName: "story-error-state",
+      isV4: true,
     },
     pagination: {
       totalCount: null,
       onChange: fn(),
       state: { pageIndex: 0, pageSize: 10 },
     },
+  },
+  render: (args) => <ErrorStateStory {...args} />,
+  play: async ({ args, canvas, canvasElement }) => {
+    const status = canvas.getByRole("status");
+    expect(status).toHaveTextContent("Couldn't load traces");
+    expect(status).toHaveTextContent("Please narrow your request.");
+    expect(canvasElement.querySelectorAll(".bg-skeleton")).toHaveLength(0);
+
+    const retryButton = canvas.getByRole("button", { name: "Retry" });
+    expect(retryButton).toBeEnabled();
+    await fireEvent.click(retryButton);
+    expect(args.onRetry).toHaveBeenCalledOnce();
+    expect(canvas.getByRole("button", { name: "Retry" })).toBeDisabled();
   },
 });
 
@@ -742,6 +789,7 @@ const selectionColumns: LangfuseColumnDef<TraceRow>[] = [
     size: 40,
     enableSorting: false,
     isFixedPosition: true,
+    isPinnedLeft: true,
     cell: ({ row }) => (
       <Checkbox
         checked={row.getIsSelected()}
@@ -1027,7 +1075,11 @@ function buildGroupedColumns(
         accessorKey: "observationCount",
         header: "Observations",
         size: 110,
-        formatter: (value) => numberFormatter(value, 0, 0),
+        formatter: (value) =>
+          formatNumber(value, {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0,
+          }),
       }),
       {
         accessorKey: "latency",
@@ -1048,14 +1100,18 @@ function buildGroupedColumns(
         accessorFn: (row) => row.totalCost.toNumber(),
         header: "Cost (USD)",
         size: 110,
-        formatter: (value) => usdFormatter(value),
+        formatter: (value) => formatUsd(value),
       }),
       createNumberTableColumn<TraceRow>({
         id: "totalTokensGrouped",
         accessorFn: (row) => row.usage.totalUsage,
         header: "Tokens",
         size: 100,
-        formatter: (value) => numberFormatter(value, 0, 0),
+        formatter: (value) =>
+          formatNumber(value, {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0,
+          }),
       }),
     ] satisfies LangfuseColumnDef<TraceRow>[],
   };
@@ -1241,28 +1297,19 @@ const promptColumns: LangfuseColumnDef<PromptRow>[] = [
       ) : null;
     },
   },
-  {
+  createLinkTableColumn<PromptRow, number>({
     accessorKey: "numberOfObservations",
     header: "Number of Observations (7d)",
-    id: "numberOfObservations",
     size: 170,
-    cell: ({ row }) => {
-      if (row.original.type === "folder") return null;
-      const n = row.original.numberOfObservations;
-      // Real cell shows a Skeleton h-3 w-1/2 while metrics load; here metrics
-      // are "loaded", so it always renders the TextLink (0 still links).
-      if (n === undefined) {
-        return <div className="bg-skeleton h-3 w-1/2 rounded-md" />;
-      }
-      return (
-        <TextLink
-          path="/observations"
-          value={n.toLocaleString()}
-          title={n.toLocaleString()}
-        />
-      );
+    getCell: (count, { row }) => {
+      if (row.original.type === "folder") return undefined;
+      if (count == null) return { type: "loading" };
+      return {
+        type: "link",
+        props: { path: "/observations", value: count.toLocaleString() },
+      };
     },
-  },
+  }),
   {
     accessorKey: "tags",
     header: "Tags",
@@ -1416,20 +1463,27 @@ const iconCellColumns: LangfuseColumnDef<IconCellRow>[] = [
           );
         case "link":
           return (
-            <TextLink path="#" value={name} icon={ListTree} title={name} />
+            <a
+              className="text-link hover:text-link-hover inline-flex max-w-full items-center gap-1 align-middle text-xs leading-normal font-bold"
+              href="#"
+              title={name}
+            >
+              <ListTree size="base" />
+              <span className="truncate">{name}</span>
+            </a>
           );
         case "folder":
           return (
-            <TextLink
-              path=""
-              value={name}
-              icon={Folder}
-              onClick={() => undefined}
+            <button
+              type="button"
+              className="text-link hover:text-link-hover inline-flex max-w-full items-center gap-1 align-middle text-xs leading-normal font-bold"
               title={name}
-            />
+            >
+              <Folder size="base" />
+              <span className="truncate">{name}</span>
+            </button>
           );
         case "plain":
-        default:
           return (
             <span className="inline-flex max-w-full min-w-0 items-center">
               <IdTableCell value={name} />
@@ -1985,6 +2039,55 @@ export const RemovedKeyboardHandleCancelsResize = meta.story({
     await pointAtResizeHandle(replacement, "pointerup", 48, 2);
     expect(args.onCustomRowHeightChange).toHaveBeenCalledTimes(1);
     expect(args.onCustomRowHeightChange).toHaveBeenCalledWith(128);
+  },
+});
+
+export const PinnedCellMatchesRowHighlight = meta.story({
+  name: "(Test) Pinned Cell Matches Row Highlight",
+  args: {
+    tableName: "story-pinned-cell-row-highlight",
+    columns: rightPinnedColumns,
+    rowSelection: { [TRACE_ROWS[0]!.id]: true },
+  },
+  play: async ({ canvasElement }) => {
+    const pinnedHeader = canvasElement.querySelector<HTMLTableCellElement>(
+      "thead tr:last-child th:last-child",
+    );
+    const selectedRow = canvasElement.querySelector<HTMLTableRowElement>(
+      'tbody tr[data-row-index="0"]',
+    );
+    const idleRow = canvasElement.querySelector<HTMLTableRowElement>(
+      'tbody tr[data-row-index="1"]',
+    );
+    if (!pinnedHeader || !selectedRow || !idleRow) {
+      throw new globalThis.Error("Expected table header and body rows");
+    }
+
+    const selectedPinnedCell = selectedRow.cells[selectedRow.cells.length - 1];
+    const idlePinnedCell = idleRow.cells[idleRow.cells.length - 1];
+    const surfaceBg = getComputedStyle(pinnedHeader).backgroundColor;
+    const selectedRowBg = getComputedStyle(selectedRow).backgroundColor;
+
+    expect(surfaceBg).not.toBe("rgba(0, 0, 0, 0)");
+    expect(selectedRowBg).not.toBe(surfaceBg);
+    expect(getComputedStyle(idlePinnedCell).position).toBe("sticky");
+    expect(getComputedStyle(idlePinnedCell).backgroundColor).toBe(surfaceBg);
+    expect(getComputedStyle(selectedPinnedCell).backgroundColor).toBe(
+      selectedRowBg,
+    );
+
+    if ("__vitest_browser__" in globalThis) {
+      const { userEvent: browserUserEvent } = await import("vitest/browser");
+      await browserUserEvent.hover(idlePinnedCell);
+      await waitFor(() => {
+        const hoveredRowBg = getComputedStyle(idleRow).backgroundColor;
+        expect(hoveredRowBg).toBe(selectedRowBg);
+        expect(getComputedStyle(idlePinnedCell).backgroundColor).toBe(
+          hoveredRowBg,
+        );
+      });
+      await browserUserEvent.unhover(idlePinnedCell);
+    }
   },
 });
 

@@ -57,6 +57,7 @@ import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "../repositories/clickhouse";
+import { EVENTS_LATENCY_MS_SQL } from "./events-selects";
 import { experimentItemsTableNativeUiColumnDefinitions } from "../tableMappings/mapExperimentItemsTable";
 import {
   experimentPreAggCols,
@@ -1445,7 +1446,7 @@ export const getExperimentItemsFromEvents = async (
       "e.level as level",
       "e.start_time as start_time",
       "sum(e.total_cost) OVER (PARTITION BY e.experiment_item_id, e.experiment_id, e.trace_id) as total_cost",
-      "if(isNull(e.end_time), NULL, date_diff('millisecond', e.start_time, e.end_time)) as latency_ms",
+      EVENTS_LATENCY_MS_SQL,
       "e.span_id as observation_id",
       "e.trace_id as trace_id",
     )

@@ -60,6 +60,7 @@ const CELL_LOCATION: Record<
   EU: { cloudProvider: "aws", region: "eu-west-1" },
   HIPAA: { cloudProvider: "aws", region: "us-west-2" },
   JP: { cloudProvider: "aws", region: "ap-northeast-1" },
+  IN: { cloudProvider: "aws", region: "ap-south-1" },
   STAGING: { cloudProvider: "aws", region: "eu-west-1" },
   DEV: null,
 };
@@ -110,6 +111,7 @@ const buildChbProjectEventPayload = (params: {
   type: ChbProjectEventType;
   chbOrganizationId: string;
   projectId: string;
+  effectiveAt?: Date;
 }) => {
   const timestamp = new Date();
 
@@ -117,7 +119,7 @@ const buildChbProjectEventPayload = (params: {
     id: randomUUID(),
     source: CHB_EVENT_SOURCE,
     timestamp: timestamp.getTime(),
-    payload: buildChbProjectEventBody(params, timestamp),
+    payload: buildChbProjectEventBody(params, params.effectiveAt ?? timestamp),
   };
 };
 
@@ -235,6 +237,9 @@ export async function sendChbProjectEvent(params: {
   type: ChbProjectEventType;
   chbOrganizationId: string;
   projectId: string;
+  // When the create or delete takes effect for CHB metering, i.e. the body's
+  // createdAt or deletedAt. Now by default.
+  effectiveAt?: Date;
 }): Promise<void> {
   const eventBusArn = requireEventBusArn();
 
@@ -252,16 +257,28 @@ export async function sendChbProjectEvent(params: {
   );
 }
 
-/**
- * The CHB organization id to attribute events to, or null when the org has not
- * checked out yet. Every outbound project event goes through this gate: an org
- * without `cloudConfig.clickhouse.organizationId` is not a CHB customer, so
- * there is nothing for CHB to route a project event to.
- */
-async function resolveChbOrganizationId(orgId: string): Promise<string | null> {
+type ChbLinkError = "not_found" | "not_linked";
+
+/** Read the billing link and any conflicting billing state in one snapshot. */
+async function resolveChbOrganizationId(
+  orgId: string,
+): Promise<
+  | { chbOrganizationId: string; hasBillingConflict: boolean }
+  | { error: ChbLinkError }
+> {
   const org = await prisma.organization.findUnique({ where: { id: orgId } });
-  if (!org) return null;
-  return parseDbOrg(org).cloudConfig?.clickhouse?.organizationId ?? null;
+  if (!org) return { error: "not_found" };
+
+  const { cloudConfig } = parseDbOrg(org);
+  const chbOrganizationId = cloudConfig?.clickhouse?.organizationId;
+  if (!chbOrganizationId) return { error: "not_linked" };
+
+  return {
+    chbOrganizationId,
+    hasBillingConflict:
+      Boolean(cloudConfig?.stripe?.activeSubscriptionId) ||
+      cloudConfig?.migration?.status === "scheduled",
+  };
 }
 
 /**
@@ -275,12 +292,12 @@ export function emitChbProjectEvent(params: {
   projectId: string;
 }): void {
   (async () => {
-    const chbOrganizationId = await resolveChbOrganizationId(params.orgId);
-    if (!chbOrganizationId) return;
+    const link = await resolveChbOrganizationId(params.orgId);
+    if ("error" in link) return;
 
     await sendChbProjectEvent({
       type: params.type,
-      chbOrganizationId,
+      chbOrganizationId: link.chbOrganizationId,
       projectId: params.projectId,
     });
   })().catch((error) => {
@@ -308,7 +325,9 @@ export function emitChbProjectEvent(params: {
  * were deliberately never synced, so without this backfill CHB would only ever
  * meter projects created after checkout.
  *
- * Best-effort and never throws: a failed backfill must not fail checkout. One
+ * Best-effort and never throws: a failed backfill must not fail checkout.
+ * The admin endpoint awaits the result and needs to distinguish setup errors
+ * from a successful backfill of an organization with no active projects. One
  * batch's delivery failure is isolated so the remaining batches still land, and
  * each lost event increments `langfuse.billing_events.emit_failed`
  * (`source:backfill`) so a systematically broken backfill is alertable —
@@ -325,13 +344,19 @@ export function emitChbProjectEvent(params: {
  */
 export async function backfillChbProjectEvents(params: {
   orgId: string;
-}): Promise<{ sent: number; failed: number }> {
+}): Promise<
+  | { sent: number; failed: number }
+  | { error: ChbLinkError | "billing_conflict" | "backfill_failed" }
+> {
   let sent = 0;
   let failed = 0;
 
   try {
-    const chbOrganizationId = await resolveChbOrganizationId(params.orgId);
-    if (!chbOrganizationId) return { sent, failed };
+    const link = await resolveChbOrganizationId(params.orgId);
+    if ("error" in link) return link;
+    // A manually set link must not start metering before a Stripe cutover.
+    if (link.hasBillingConflict) return { error: "billing_conflict" };
+    const { chbOrganizationId } = link;
 
     const eventBusArn = requireEventBusArn();
     const region = eventBusArn.split(":")[3];
@@ -408,6 +433,7 @@ export async function backfillChbProjectEvents(params: {
       `[CHB Project Events] Failed to backfill projects for org ${params.orgId}`,
       error,
     );
+    return { error: "backfill_failed" };
   }
 
   return { sent, failed };

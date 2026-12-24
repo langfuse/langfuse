@@ -1,8 +1,9 @@
 import { cn } from "@/src/utils/tailwind";
 import { ArrowUpRight } from "@langfuse/icons";
 import Link from "next/link";
-import { type ReactNode } from "react";
+import { type ComponentProps, type ReactNode } from "react";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import {
   Select,
   SelectContent,
@@ -17,12 +18,17 @@ import { useRouter } from "next/router";
 type SettingsPage = {
   title: string;
   slug: string;
+  releaseStatus?: ComponentProps<typeof FeatureReleaseStatus>["status"];
   section?: string;
   show?: boolean | (() => boolean);
   /** Lists the page but blocks opening it; shown as the entry's tooltip */
   disabledReason?: string;
   /** Marks the entry with a dot when something there needs the user */
   indicator?: boolean;
+  /** Keeps the page reachable by its slug but leaves it out of the nav */
+  hideInNav?: boolean;
+  /** Nav entry in the same section that stays highlighted while this hidden page is open */
+  parentSlug?: string;
 } & (
   | { content: ReactNode }
   | {
@@ -35,11 +41,8 @@ type SettingsPage = {
 type SettingsProps = {
   pages: Array<SettingsPage>;
   activeSlug?: string;
-  fullHeight?: boolean;
   /** Replaces a section's label; rendered even when the section has no pages */
   sectionHeaders?: Record<string, ReactNode>;
-  /** Shown next to a section's default label, e.g. a Beta badge */
-  sectionBadges?: Record<string, ReactNode>;
 };
 
 const pageKey = (page: SettingsPage) => `${page.section ?? ""}:${page.slug}`;
@@ -47,16 +50,15 @@ const pageKey = (page: SettingsPage) => `${page.section ?? ""}:${page.slug}`;
 export const PagedSettingsContainer = ({
   pages,
   activeSlug,
-  fullHeight = false,
   sectionHeaders = {},
-  sectionBadges = {},
 }: SettingsProps) => {
   const router = useRouter();
   const availablePages = pages.filter(isSettingsPageShown);
 
   const contentPages = availablePages.filter((page) => "content" in page);
+  // Pages a request falls back to; hidden pages open only by their slug.
   const enabledContentPages = contentPages.filter(
-    (page) => !page.disabledReason,
+    (page) => !page.disabledReason && !page.hideInNav,
   );
   const requestedPage = contentPages.find((page) => page.slug === activeSlug);
   const currentPage = requestedPage?.disabledReason
@@ -76,25 +78,24 @@ export const PagedSettingsContainer = ({
     else onChange(page.slug);
   };
 
-  const groups = groupPagesBySection(availablePages);
+  const navPages = availablePages.filter((page) => !page.hideInNav);
+  // The nav entry that stands for the open page.
+  const currentNavPage = currentPage?.hideInNav
+    ? navPages.find(
+        (page) =>
+          page.section === currentPage.section &&
+          page.slug === currentPage.parentSlug,
+      )
+    : currentPage;
+
+  const groups = groupPagesBySection(navPages);
   const headerOnlySections = Object.keys(sectionHeaders).filter(
     (section) => !groups.some((group) => group.section === section),
   );
 
   return (
-    <main
-      className={cn(
-        "flex flex-1 flex-col gap-4 py-4 md:gap-8",
-        fullHeight && "min-h-0 overflow-hidden",
-      )}
-    >
-      <div
-        className={cn(
-          "grid w-full items-start gap-4 md:grid-cols-[150px_1fr] lg:grid-cols-[220px_1fr]",
-          fullHeight &&
-            "min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] md:grid-rows-1",
-        )}
-      >
+    <main className="flex flex-1 flex-col gap-4 py-4 md:gap-8">
+      <div className="grid w-full items-start gap-4 md:grid-cols-[150px_1fr] lg:grid-cols-[220px_1fr]">
         <nav className="flex flex-col gap-2 md:hidden">
           {Object.entries(sectionHeaders).map(([section, header]) => (
             <div key={section}>{header}</div>
@@ -107,12 +108,18 @@ export const PagedSettingsContainer = ({
               <SelectValue placeholder="Select a page" />
             </SelectTrigger>
             <SelectContent>
+              {currentPage?.hideInNav && (
+                // Names the open hidden page in the trigger, so picking its
+                // parent entry still counts as a change.
+                <SelectItem value={pageKey(currentPage)} className="hidden">
+                  {currentPage.title}
+                </SelectItem>
+              )}
               {groups.map((group) => (
                 <SelectGroup key={group.section ?? "default"}>
                   {group.section ? (
                     <SelectLabel className="flex items-center gap-2">
                       {group.section}
-                      {sectionBadges[group.section]}
                     </SelectLabel>
                   ) : null}
                   {group.pages.map((page) => (
@@ -136,10 +143,7 @@ export const PagedSettingsContainer = ({
           </Select>
         </nav>
         <nav
-          className={cn(
-            "text-muted-foreground hidden text-sm md:sticky md:top-5 md:grid md:gap-y-1",
-            fullHeight && "md:top-0",
-          )}
+          className="text-muted-foreground hidden text-sm md:sticky md:top-5 md:grid md:gap-y-1"
           x-chunk="dashboard-04-chunk-0"
         >
           {[
@@ -154,7 +158,6 @@ export const PagedSettingsContainer = ({
                 ? (sectionHeaders[group.section] ?? (
                     <span className="text-foreground flex h-8 items-center gap-2 px-2 text-xs font-bold">
                       {group.section}
-                      {sectionBadges[group.section]}
                     </span>
                   ))
                 : null}
@@ -169,7 +172,7 @@ export const PagedSettingsContainer = ({
                   <NavEntry
                     key={pageKey(page)}
                     page={page}
-                    isActive={page === currentPage}
+                    isActive={page === currentNavPage}
                     contentHref={settingsPath(router.asPath, page.slug)}
                   />
                 ),
@@ -177,12 +180,7 @@ export const PagedSettingsContainer = ({
             </div>
           ))}
         </nav>
-        <div
-          className={cn(
-            "w-full overflow-hidden p-1",
-            fullHeight && "h-full min-h-0",
-          )}
-        >
+        <div className="w-full overflow-hidden p-1">
           {currentPage && "content" in currentPage ? currentPage.content : null}
         </div>
       </div>
@@ -207,6 +205,9 @@ function NavEntry({
       <Link href={page.href} className={navEntryClassName}>
         {page.title}
         {page.indicator && <NavIndicator />}
+        {page.releaseStatus && (
+          <FeatureReleaseStatus status={page.releaseStatus} />
+        )}
         {!page.internal && <ArrowUpRight size="base" __rawClassName="inline" />}
       </Link>
     );
@@ -223,6 +224,9 @@ function NavEntry({
     >
       {page.title}
       {page.indicator && <NavIndicator />}
+      {page.releaseStatus && (
+        <FeatureReleaseStatus status={page.releaseStatus} />
+      )}
     </Link>
   );
 }

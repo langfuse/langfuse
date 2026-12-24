@@ -7,10 +7,8 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { GatewaySpendBudgetField } from "@/src/features/ai-gateway/components/GatewaySpendBudgetField/GatewaySpendBudgetField";
-import {
-  toGatewaySpendBudgetFormValue,
-  toGatewaySpendLimit,
-} from "@/src/features/ai-gateway/fns/gatewaySpendBudgetFormValue";
+import { toGatewaySpendBudgetFormValue } from "@/src/features/ai-gateway/fns/toGatewaySpendBudgetFormValue";
+import { toGatewaySpendLimit } from "@/src/features/ai-gateway/fns/toGatewaySpendLimit";
 import { requiredGatewaySpendBudgetFormSchema } from "@/src/features/ai-gateway/types/gatewaySpendBudgetFormSchema";
 import type { GatewaySpendLimit } from "@/src/features/ai-gateway/types/gatewaySpendLimit";
 

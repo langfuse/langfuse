@@ -1,4 +1,3 @@
-import { canAuthorDashboardBlocks } from "@/src/features/feature-flags/utils";
 import { z } from "zod";
 import {
   createTRPCRouter,
@@ -73,12 +72,6 @@ export const dashboardWidgetRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "dashboards:CUD",
       });
-      if (!canAuthorDashboardBlocks(ctx.session, input.projectId))
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message:
-            "Enable the New dashboards feature preview to edit this widget.",
-        });
       return convertWidgetToCharts(input.projectId, input, ctx.session.user.id);
     }),
   saveDefinition: protectedProjectProcedure
@@ -89,12 +82,6 @@ export const dashboardWidgetRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "dashboards:CUD",
       });
-      if (!canAuthorDashboardBlocks(ctx.session, input.projectId))
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message:
-            "Enable the New dashboards feature preview to edit this widget.",
-        });
       return DashboardService.saveWidgetDefinition(
         input.projectId,
         input,
@@ -223,10 +210,6 @@ export const dashboardWidgetRouter = createTRPCRouter({
         projectId: input.projectId,
         dashboardId: input.dashboardId,
         placementId: input.placementId,
-        canAuthorDashboardBlocks: canAuthorDashboardBlocks(
-          ctx.session,
-          input.projectId,
-        ),
         userId: ctx.session.user?.id,
       });
 

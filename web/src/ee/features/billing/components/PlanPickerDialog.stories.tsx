@@ -8,6 +8,7 @@ const meta = preview.meta({
   parameters: { layout: "fullscreen" },
   args: {
     currentPlan: "cloud:pro" as const,
+    linkedPlan: null,
     subscription: {
       hasSubscription: true,
       isLegacy: false,

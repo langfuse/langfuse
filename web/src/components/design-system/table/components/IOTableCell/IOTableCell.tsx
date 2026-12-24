@@ -1,14 +1,15 @@
-/* eslint-disable boundaries/dependencies */
 import { clsx } from "clsx";
 import {
   JsonSkeleton,
   stringifyJsonNode,
   IO_TABLE_CHAR_LIMIT,
   JSONView,
+  // eslint-disable-next-line boundaries/dependencies -- Existing IO preview renderer.
 } from "@/src/components/ui/CodeJsonViewer";
 import {
   splitStringByMediaReferences,
   type MediaDescriptor,
+  // eslint-disable-next-line boundaries/dependencies -- Existing IO media reference parser.
 } from "@/src/components/ui/media/mediaUtils";
 import {
   Fragment,

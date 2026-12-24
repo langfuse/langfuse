@@ -20,10 +20,12 @@ import {
   literal,
   tupleIn,
   typedValue,
-  useFinal,
+  dedup,
+  withoutDedup,
 } from "./extensions";
 import { TypedParam } from "./nodes";
 import { DATETIME_MAX_SECONDS } from "./schema";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 const projectId = "proj-1";
 const START = new Date("2026-01-01T00:00:00.000Z");
@@ -37,6 +39,7 @@ describe("typedValue", () => {
     const { sql, params } = compile(
       getClickhouseKysely()
         .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("id")
         .where((eb) =>
           eb("value", ">", typedValue<number>("1.5", "Decimal64(12)")),
@@ -50,6 +53,7 @@ describe("typedValue", () => {
     const { sql, params } = compile(
       getClickhouseKysely()
         .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("id")
         .where((eb) =>
           eb.and([
@@ -77,6 +81,7 @@ describe("typedValue", () => {
     const { sql, params } = compile(
       getClickhouseKysely()
         .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("id")
         .where((eb) =>
           eb.or([
@@ -98,6 +103,7 @@ describe("typedValue", () => {
     const { sql } = compile(
       getClickhouseKysely()
         .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("id")
         .where((eb) =>
           eb.or([
@@ -173,6 +179,7 @@ describe("typedValue", () => {
       compile(
         getClickhouseKysely()
           .selectFrom("scores")
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
           .select("id")
           .where(
             "metadata",
@@ -188,10 +195,64 @@ describe("typedValue", () => {
 });
 
 describe("typed params from the column registry", () => {
+  // Enums bind their value name as a String; Nullable(Float32) binds the inner type.
+  it.each([
+    [
+      "an enum compared to a name",
+      getClickhouseKysely()
+        .selectFrom("topic_facet_summaries as s")
+        .$call(withoutDedup(["topic_facet_summaries"], TEST_FIXTURE_REASON))
+        .select("s.trace_id")
+        .where("s.processing_state", "=", "complete"),
+      /s\.processing_state = \{p\d+:String\}/,
+    ],
+    [
+      "an enum IN a list of names",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments as a")
+        .$call(withoutDedup(["topic_assignments"], TEST_FIXTURE_REASON))
+        .select("a.trace_id")
+        .where("a.origin", "in", ["initial", "online"]),
+      /a\.origin in \(\{p\d+:Array\(String\)\}\)/,
+    ],
+    [
+      "an enum on the by-trace assignments copy",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments_by_trace as a")
+        .$call(
+          withoutDedup(["topic_assignments_by_trace"], TEST_FIXTURE_REASON),
+        )
+        .select("a.topic_id")
+        .where("a.origin", "=", "online"),
+      /a\.project_id = \{p\d+:String\}.*a\.origin = \{p\d+:String\}/,
+    ],
+    [
+      "a Nullable(Float32) compared to a number",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments as a")
+        .$call(withoutDedup(["topic_assignments"], TEST_FIXTURE_REASON))
+        .select("a.trace_id")
+        .where("a.distance", "<", 0.5),
+      /a\.distance < \{p\d+:Float32\}/,
+    ],
+    [
+      "a UInt64 compared to a number",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments as a")
+        .$call(withoutDedup(["topic_assignments"], TEST_FIXTURE_REASON))
+        .select("a.trace_id")
+        .where("a.unit_hash", "<", 10),
+      /a\.unit_hash < \{p\d+:UInt64\}/,
+    ],
+  ])("binds %s with the registry type", (_, builder, expected) => {
+    expect(compile(builder).sql).toMatch(expected);
+  });
+
   it("binds an integer compared to a Float column as Float64, not Int64", () => {
     const { sql, params } = compile(
       getClickhouseKysely()
         .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("id")
         .where("value", ">", 1),
     );
@@ -204,10 +265,22 @@ describe("typed params from the column registry", () => {
     const { sql } = compile(
       getClickhouseKysely()
         .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("id")
         .where("value", "in", [1, 2]),
     );
     expect(sql).toMatch(/value in \(\{p\d+:Array\(Float64\)\}\)/);
+  });
+
+  it("binds a numeric IN list against a function result as Array(Float64) when any value is a decimal", () => {
+    const { sql, params } = compile(
+      getClickhouseKysely()
+        .selectFrom("events")
+        .select("span_id")
+        .where((eb) => eb(eb.fn("length", ["name"]), "in", [4, 4.5])),
+    );
+    expect(sql).toMatch(/length\(name\) in \(\{p\d+:Array\(Float64\)\}\)/);
+    expect(Object.values(params)).toContainEqual([4, 4.5]);
   });
 
   it("binds a number compared to total_cost as Decimal(18, 12)", () => {
@@ -285,6 +358,7 @@ describe("typed params from the column registry", () => {
     const { sql: dateSql } = compile(
       getClickhouseKysely()
         .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select("id")
         .where((eb) =>
           eb(
@@ -354,6 +428,7 @@ describe("typed params from the column registry", () => {
         .where("e.trace_id", "in", (qb) =>
           qb
             .selectFrom("observations")
+            .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
             .select("trace_id")
             .where("start_time", ">=", START),
         ),
@@ -370,7 +445,7 @@ describe("typed params from the column registry", () => {
         .selectFrom("scores as s")
         .select("s.id")
         .where("s.event_ts", ">=", START)
-        .$call(useFinal(["scores"])),
+        .$call(dedup(["scores"], "final")),
     );
     expect(sql).toMatch(/s\.event_ts >= \{p\d+:DateTime64\(3\)\}/);
   });
@@ -384,6 +459,7 @@ describe("typed params from the column registry", () => {
           eb.exists(
             eb
               .selectFrom("observations as o")
+              .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
               .select("o.trace_id")
               .where("e.start_time", ">=", START),
           ),
@@ -551,6 +627,7 @@ describe("typed params from the column registry", () => {
     const { sql } = compile(
       db
         .selectFrom("observations as o")
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
         .innerJoin(sub, "sub.trace_id", "o.trace_id")
         .select("o.trace_id")
         .where("sub.start_time", ">=", START),
@@ -563,6 +640,7 @@ describe("typed params from the column registry", () => {
     const { sql } = compile(
       getClickhouseKysely()
         .selectFrom("events as e")
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
         .innerJoin("observations as o", "o.trace_id", "e.trace_id")
         .select((eb) => eb.fn.max("e.start_time").as("start_time"))
         .groupBy("e.trace_id")
@@ -575,6 +653,7 @@ describe("typed params from the column registry", () => {
     const { sql } = compile(
       getClickhouseKysely()
         .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select((eb) => eb.fn.countAll().as("value"))
         .groupBy("trace_id")
         .having("value", ">", 1),
@@ -598,6 +677,7 @@ describe("typed params from the column registry", () => {
     const { sql } = compile(
       getClickhouseKysely()
         .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select((eb) => [
           eb.fn.countAll().as("value"),
           sql_.ref("value").as("v2"),
@@ -641,10 +721,12 @@ describe("typed params from the column registry", () => {
         .where((eb) =>
           arrayExists(
             () => eb(sql_.ref("x.1"), "=", "a"),
-            eb.fn<[string, string][]>("arrayZip", [
-              "e.metadata_names",
-              "e.metadata_values",
-            ]),
+            [
+              eb.fn<[string, string][]>("arrayZip", [
+                "e.metadata_names",
+                "e.metadata_values",
+              ]),
+            ],
           ),
         ),
     );
@@ -664,10 +746,12 @@ describe("typed params from the column registry", () => {
             eb.fn<number>("if", [
               arrayExists(
                 () => eb(sql_.ref("x.1"), "=", "a"),
-                eb.fn<[string, string][]>("arrayZip", [
-                  "e.metadata_names",
-                  "e.metadata_values",
-                ]),
+                [
+                  eb.fn<[string, string][]>("arrayZip", [
+                    "e.metadata_names",
+                    "e.metadata_values",
+                  ]),
+                ],
               ),
               eb.lit(1),
               eb.lit(0),
@@ -717,6 +801,7 @@ describe("typed params from the column registry", () => {
       const { sql } = compile(
         db
           .selectFrom("traces")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select("id")
           .where(db.dynamic.ref("total_cost"), ">", 1),
       );
@@ -729,6 +814,7 @@ describe("typed params from the column registry", () => {
       const { sql } = compile(
         db
           .selectFrom("scores as s")
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
           .select("s.id")
           .where(db.dynamic.ref("s.constructor"), ">", 1),
       );
@@ -740,7 +826,12 @@ describe("typed params from the column registry", () => {
       // `constructor` column either.
       const { sql } = compile(
         db
-          .with("c", (qb) => qb.selectFrom("traces").select("id"))
+          .with("c", (qb) =>
+            qb
+              .selectFrom("traces")
+              .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+              .select("id"),
+          )
           .selectFrom("c")
           .select("c.id")
           .where(db.dynamic.ref("c.constructor"), ">", 1),
@@ -752,7 +843,12 @@ describe("typed params from the column registry", () => {
       // The `*` expands to the columns of `traces`, which has no `constructor`.
       const { sql } = compile(
         db
-          .with("c", (qb) => qb.selectFrom("traces").selectAll())
+          .with("c", (qb) =>
+            qb
+              .selectFrom("traces")
+              .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+              .selectAll(),
+          )
           .selectFrom("c")
           .select("c.id")
           .where(db.dynamic.ref("c.constructor"), ">", 1),
@@ -795,6 +891,7 @@ describe("typed params from the column registry", () => {
         () =>
           db
             .selectFrom("scores")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
             .select("id")
             .where(db.dynamic.ref("metadata.a"), "=", "v"),
       ],
@@ -804,6 +901,7 @@ describe("typed params from the column registry", () => {
         () =>
           db
             .selectFrom("scores")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
             .select("id")
             .where(sql_.ref("metadata.a"), "=", "v"),
       ],
@@ -813,6 +911,7 @@ describe("typed params from the column registry", () => {
         () =>
           db
             .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
             .select("s.id")
             .where((eb) =>
               tupleIn(eb.refTuple(db.dynamic.ref("metadata.a"), "s.id"), [
@@ -826,6 +925,7 @@ describe("typed params from the column registry", () => {
         () =>
           db
             .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
             .select("s.id")
             .where((eb) =>
               eb(eb.refTuple(db.dynamic.ref("metadata.a"), "s.id"), "in", [
@@ -839,6 +939,7 @@ describe("typed params from the column registry", () => {
         () =>
           db
             .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
             .select("s.id")
             .where((eb) =>
               tupleIn(eb.refTuple(db.dynamic.ref("metadata.a"), "s.id"), []),
@@ -850,6 +951,7 @@ describe("typed params from the column registry", () => {
         () =>
           db
             .selectFrom("scores")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
             .select("id")
             .where(db.dynamic.ref("metadata.a"), "in", ["v", "w"]),
       ],
@@ -900,7 +1002,11 @@ describe("typed params from the column registry", () => {
         .where(
           "trace_id",
           "in",
-          getClickhouseKysely().selectFrom("traces").select("id").limit(3),
+          getClickhouseKysely()
+            .selectFrom("traces")
+            .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+            .select("id")
+            .limit(3),
         ),
     );
     expect(sql).toMatch(/limit \{p\d+:Int64\}/);
@@ -930,6 +1036,7 @@ describe("typed params from the column registry", () => {
     const { sql } = compile(
       getClickhouseKysely()
         .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("s.id")
         .where((eb) =>
           tupleIn(eb.refTuple("s.trace_id", "s.value"), [
@@ -946,6 +1053,7 @@ describe("typed params from the column registry", () => {
     const { sql } = compile(
       getClickhouseKysely()
         .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("s.id")
         .where((eb) => tupleIn(eb.refTuple("s.trace_id", "s.value"), [])),
     );
@@ -958,6 +1066,7 @@ describe("typed params from the column registry", () => {
     const { sql } = compile(
       getClickhouseKysely()
         .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("s.id")
         .where((eb) =>
           eb(eb.refTuple("s.trace_id", "s.value"), "in", [eb.tuple("t1", 1)]),
@@ -990,6 +1099,7 @@ describe("typed params from the column registry", () => {
         .with("t", (qb) =>
           qb
             .selectFrom("events_truncated as e")
+            .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
             .innerJoin("observations as o", "o.trace_id", "e.trace_id")
             .selectAll(),
         )
@@ -1004,6 +1114,7 @@ describe("typed params from the column registry", () => {
     const { sql } = compile(
       getClickhouseKysely()
         .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("id")
         .where(sql_.ref("value"), ">", 1),
     );
@@ -1033,11 +1144,13 @@ describe("typed params from the column registry", () => {
     const { sql, params } = compile(
       getClickhouseKysely()
         .selectFrom("traces")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select("environment")
         .where("id", "=", "same")
         .unionAll(
           getClickhouseKysely()
             .selectFrom("observations")
+            .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
             .select("environment")
             .where("trace_id", "=", "same"),
         ),

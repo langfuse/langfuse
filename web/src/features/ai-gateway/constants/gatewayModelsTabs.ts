@@ -2,7 +2,9 @@
 export const GATEWAY_MODELS_TABS = {
   providers: "providers",
   models: "models",
+  virtualModels: "virtual-models",
   policies: "policies",
+  rateLimits: "rate-limits",
 } as const;
 
 export type GatewayModelsTab =

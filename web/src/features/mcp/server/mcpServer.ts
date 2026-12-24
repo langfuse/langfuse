@@ -16,25 +16,41 @@ import {
   ProtocolError,
   ProtocolErrorCode,
   isInputRequiredResult,
+  type CallToolRequest,
+  type CallToolResult,
+  type InputRequiredResult,
   type ClientCapabilities,
+  type ServerContext as McpRequestContext,
 } from "@modelcontextprotocol/server";
 import { isProductFeedbackAvailable } from "@/src/features/feedback/server/FeedbackService";
+import { InvalidRequestError } from "@langfuse/shared";
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
-import { checkAccess } from "@/src/features/rbac/utils/checkAccess";
+import { authorizeProject } from "@/src/features/rbac/authorize";
 import { formatErrorForUser } from "../core/error-formatting";
-import type { ServerContext } from "../types";
+import type { AuthorizedServerContext, ServerContext } from "../types";
 import type { ToolDefinition } from "../core/define-tool";
-import { canCallTool, getEnabledTool, getEnabledTools } from "./tools";
+import {
+  canCallTool,
+  getEnabledTaskKinds,
+  getEnabledTool,
+  getEnabledTools,
+  projectIdArgument,
+} from "./tools";
 import {
   clientMayRenderApps,
   isAppTool,
   isAppToolResult,
   MCP_APPS_EXTENSION,
 } from "../core/mcp-app";
-import { contextWithLangfuseProps, logger } from "@langfuse/shared/src/server";
+import {
+  contextWithLangfuseProps,
+  logger,
+  recordDistribution,
+} from "@langfuse/shared/src/server";
 import { context as otelContext } from "@opentelemetry/api";
 import { langfuseSkills } from "@/src/features/mcp/server/skills/resources";
 import { registerWidgetAppResource } from "@/src/features/mcp/server/apps/resources";
+import { createMcpTasksExtension, isTaskResult } from "../core/tasks";
 
 const MCP_SERVER_NAME = "langfuse";
 
@@ -59,6 +75,20 @@ export const getMcpServerInstructions = (): string =>
     : MCP_SERVER_INSTRUCTIONS.join("\n");
 
 /**
+ * Records what a `tools/list` response costs the client: the number of tools
+ * as `langfuse.mcp.tools_list.tool_count` and the serialized size as
+ * `langfuse.mcp.tools_list.response_bytes`, a proxy for the context the
+ * definitions take when a client loads them all up front.
+ */
+const recordToolsList = (tools: unknown[]) => {
+  recordDistribution("langfuse.mcp.tools_list.tool_count", tools.length);
+  recordDistribution(
+    "langfuse.mcp.tools_list.response_bytes",
+    Buffer.byteLength(JSON.stringify({ tools })),
+  );
+};
+
+/**
  * Create and configure the MCP server instance.
  *
  * Creates a fresh MCP server for each request with context captured in closures.
@@ -66,7 +96,7 @@ export const getMcpServerInstructions = (): string =>
  *
  * Tools come from the feature modules listed in `tools.ts`.
  *
- * @param context - Server context from authenticated request (captured in closures)
+ * @param requestContext - Server context from authenticated request (captured in closures)
  * @param clientCapabilities - Capabilities the request declared, if any;
  *   decides whether MCP App tools and their resources are offered
  * @returns Configured MCP Server instance
@@ -79,9 +109,18 @@ export const getMcpServerInstructions = (): string =>
  * // Server discarded after request
  */
 export async function createMcpServer(
-  context: ServerContext,
+  requestContext: ServerContext,
   clientCapabilities?: ClientCapabilities,
 ): Promise<McpServer> {
+  const tasksExtension = createMcpTasksExtension(
+    requestContext,
+    await getEnabledTaskKinds(requestContext),
+  );
+  const context: ServerContext = {
+    ...requestContext,
+    tasksExtension,
+  };
+  const skillCatalog = await langfuseSkills;
   const server = new McpServer(
     {
       name: MCP_SERVER_NAME,
@@ -102,11 +141,12 @@ export async function createMcpServer(
       // are only declared in `initialize`), so there is nothing to check a
       // server-to-client prompt against; tools never ask for input there.
       inputRequired: { legacyShim: false },
+      extensions: tasksExtension
+        ? [skillCatalog, tasksExtension]
+        : [skillCatalog],
     },
   );
 
-  const skillCatalog = await langfuseSkills;
-  skillCatalog.attach(server);
   if (clientMayRenderApps(clientCapabilities)) {
     registerWidgetAppResource(server);
   }
@@ -138,11 +178,16 @@ export async function createMcpServer(
       toolNames: tools.map((t) => t.name),
     });
 
+    recordToolsList(tools);
+
     return { tools };
   });
 
   // CallTool handler - route to registered tool handlers
-  server.server.setRequestHandler("tools/call", async (request, ctx) => {
+  const callTool = async (
+    request: CallToolRequest,
+    ctx: McpRequestContext,
+  ): Promise<CallToolResult | InputRequiredResult> => {
     const { name, arguments: args } = request.params;
 
     logger.debug("MCP CallTool", {
@@ -161,12 +206,20 @@ export async function createMcpServer(
       );
     }
 
-    assertToolAuthorized(registeredTool.definition, context);
+    const callContext = assertToolAuthorized(
+      registeredTool.definition.action,
+      context,
+      args,
+      registeredTool.definition.additionalActions,
+    );
+    if (context.inAppAgent?.permissions === "automation") {
+      await context.inAppAgent.assertToolAccess(name);
+    }
 
     // Execute handler with context
     // Handler validates input; errors are formatted only at this boundary.
     const clickHouseCtx = contextWithLangfuseProps({
-      projectId: context.projectId,
+      projectId: callContext.projectId,
       apiKeyId: context.apiKeyId,
       clickhouse: {
         surface: "mcp",
@@ -175,10 +228,17 @@ export async function createMcpServer(
     });
     try {
       const result = await otelContext.with(clickHouseCtx, () =>
-        registeredTool.handler(args, context, ctx),
+        registeredTool.handler(
+          withoutProjectId(args),
+          // Tools that skip authz declare a plain ServerContext.
+          callContext as AuthorizedServerContext,
+          ctx,
+        ),
       );
 
       if (isInputRequiredResult(result)) return result;
+      // A task handle of the tasks extension, read later with tasks/get.
+      if (isTaskResult(result)) return result;
 
       if (isAppToolResult(result)) {
         return {
@@ -205,26 +265,71 @@ export async function createMcpServer(
         isError: true,
       };
     }
-  });
+  };
+  server.server.setRequestHandler("tools/call", withFormattedErrors(callTool));
 
   return server;
 }
 
-/** assertToolAuthorized reports policy denials as MCP errors. */
+/** withFormattedErrors reports what a request handler throws as an MCP protocol error, formatted for the user. */
+function withFormattedErrors<TArgs extends unknown[], TResult>(
+  handler: (...args: TArgs) => Promise<TResult>,
+): (...args: TArgs) => Promise<TResult> {
+  return async (...args) => {
+    try {
+      return await handler(...args);
+    } catch (error) {
+      if (error instanceof ProtocolError) throw error;
+      const { code, message } = formatErrorForUser(error);
+      throw new ProtocolError(code, message);
+    }
+  };
+}
+
+/** Authorize every required action in the project the call names. */
 function assertToolAuthorized(
-  definition: ToolDefinition,
+  action: ToolDefinition["action"],
   context: ServerContext,
-): void {
-  if (definition.action === __dangerouslySkipAuthz) return;
-  const decision = checkAccess({
-    ctx: context.auth,
-    action: definition.action,
-    projectId: context.projectId,
-  });
-  if (!decision.success) {
-    const { code, message } = formatErrorForUser(decision.error);
-    throw new ProtocolError(code, message);
+  args: Record<string, unknown> | undefined,
+  additionalActions: ToolDefinition["additionalActions"] = [],
+): ServerContext | AuthorizedServerContext {
+  if (action === __dangerouslySkipAuthz) return context;
+  const projectId = requireProjectId(context, args);
+  for (const required of [action, ...additionalActions]) {
+    const decision = authorizeProject(context.auth, required, projectId);
+    if (!decision.success) throw decision.error;
   }
+  return { ...context, projectId };
+}
+
+/** requireProjectId returns the projectId a call names, else the key's own project. */
+function requireProjectId(
+  context: ServerContext,
+  args: Record<string, unknown> | undefined,
+): string {
+  const requested = args?.[projectIdArgument];
+  if (!isValidProjectIdArg(requested)) {
+    throw new InvalidRequestError("`projectId` must be a non-empty string.");
+  }
+  const projectId = requested ?? context.projectId;
+  if (projectId) return projectId;
+  throw new InvalidRequestError(
+    "This API key is not bound to a project. Pass `projectId`, or call `listProjects` to find one.",
+  );
+}
+
+/** isValidProjectIdArg reports whether a projectId argument is absent or a non-empty string. */
+function isValidProjectIdArg(pid: unknown): pid is string | undefined {
+  return pid === undefined || (typeof pid === "string" && pid.length > 0);
+}
+
+/** withoutProjectId removes the projectId argument before the tool validates its own input. */
+function withoutProjectId(
+  args: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!args || !(projectIdArgument in args)) return args;
+  const { [projectIdArgument]: _projectId, ...input } = args;
+  return input;
 }
 
 /** @internal */

@@ -12,6 +12,7 @@ import {
 import {
   useSidebarFilterState,
   type CategoricalUIFilter,
+  type TextFilterEntry,
   type UIFilter,
 } from "@/src/features/filters/hooks/useSidebarFilterState";
 import type { FilterConfig } from "@/src/features/filters/lib/filter-config";
@@ -72,8 +73,8 @@ function MobileDraftSearchInput() {
   );
 }
 
-function TestFilterSidebar({ layout }: { layout?: "panel" | "inline" }) {
-  return <div data-layout={layout}>Facet controls</div>;
+function TestFilterSidebar() {
+  return <div>Facet controls</div>;
 }
 
 describe("delayed sidebar edits and search-bar commits", () => {
@@ -400,6 +401,41 @@ describe("CategoricalFacet", () => {
     expect(screen.queryByText("No options found")).not.toBeInTheDocument();
   });
 
+  it("hides the Select/Text tabs on an empty facet, but keeps them for an applied text filter", () => {
+    const emptyFacet = (textFilters: TextFilterEntry[]) => (
+      <AccordionPrimitive.Root type="multiple" value={["name"]}>
+        <CategoricalFacet
+          label="Name"
+          filterKey="name"
+          expanded
+          loading={false}
+          options={[]}
+          counts={new Map()}
+          value={[]}
+          onChange={() => {}}
+          isActive={textFilters.length > 0}
+          isDisabled={false}
+          onReset={() => {}}
+          textFilters={textFilters}
+          onTextFilterAdd={() => {}}
+          onTextFilterRemove={() => {}}
+        />
+      </AccordionPrimitive.Root>
+    );
+    const { rerender } = render(emptyFacet([]), { wrapper: LayerProvider });
+
+    expect(screen.getByText("No options found")).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Text" })).not.toBeInTheDocument();
+
+    rerender(emptyFacet([{ operator: "contains", value: "chat" }]));
+    expect(screen.getByRole("tab", { name: "Text" })).toBeInTheDocument();
+
+    // Back on Select the text filter is still applied, so the way back stays.
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Select" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Select" }));
+    expect(screen.getByRole("tab", { name: "Text" })).toBeInTheDocument();
+  });
+
   it("shows Clear for active selected values even when the backend returns no options", () => {
     render(
       <AccordionPrimitive.Root type="multiple" value={["type"]}>
@@ -425,9 +461,8 @@ describe("CategoricalFacet", () => {
     expect(screen.getByLabelText("Clear Type filter")).toBeInTheDocument();
   });
 
-  it("pins a selected option to the top of a long list so it is visible without 'Show more'", () => {
-    // 20 options, one selected near the bottom. Without pinning the selected
-    // value sits below the 12-item cap and is hidden behind "Show more".
+  it("keeps a selected option below the cap listed after it, without reordering", () => {
+    // 20 options, one selected near the bottom, below the 12-item cap.
     const options = Array.from({ length: 20 }, (_, i) => `opt-${i}`);
     render(
       <AccordionPrimitive.Root type="multiple" value={["c"]}>
@@ -455,16 +490,20 @@ describe("CategoricalFacet", () => {
       screen.getByRole("button", { name: "Show more values" }),
     ).toBeInTheDocument();
 
-    // ...yet the selected value is shown despite sitting at position 19,
-    // and it precedes the first unselected option in DOM order (pinned to top).
+    // ...yet the selected value is shown despite sitting at position 19. It
+    // follows the last row above the cap, and the rows between stay hidden.
     const selected = screen.getByText("opt-18");
-    const firstUnselected = screen.getByText("opt-0");
-    expect(selected).toBeInTheDocument();
+    const lastAboveCap = screen.getByText("opt-11");
     expect(
       // eslint-disable-next-line @repo/no-exotic-operators
-      selected.compareDocumentPosition(firstUnselected) &
+      lastAboveCap.compareDocumentPosition(selected) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(screen.queryByText("opt-12")).not.toBeInTheDocument();
+
+    // Focusing a row freezes the list as shown, the row below the cap included.
+    fireEvent.focus(screen.getByRole("checkbox", { name: "opt-0" }));
+    expect(screen.getByText("opt-18")).toBeInTheDocument();
   });
 
   it("reveals values in portions — 'more' means more, not all — and collapses back", () => {
@@ -514,7 +553,7 @@ describe("CategoricalFacet", () => {
   it("keeps the 'Show more' cap when every option is reported selected (no-filter default)", () => {
     // useSidebarFilterState returns value === options when no filter is applied
     // (computeSelectedValues). That all-selected default must NOT be treated as
-    // a pinned selection — doing so would render the entire list with no cap.
+    // an applied selection — doing so would list values below the cap.
     const options = Array.from({ length: 20 }, (_, i) => `opt-${i}`);
     render(
       <AccordionPrimitive.Root type="multiple" value={["c"]}>
@@ -544,11 +583,11 @@ describe("CategoricalFacet", () => {
     expect(screen.queryByText("opt-19")).not.toBeInTheDocument();
   });
 
-  it("never bypasses the cap, even for a large selection", () => {
-    // A large selection (e.g. a "none of" include-set) must still respect the
-    // visible-count cap rather than dumping every value into the DOM.
-    const options = Array.from({ length: 20 }, (_, i) => `opt-${i}`);
-    const selected = options.slice(0, 18); // 18 of 20 selected
+  it("bounds the rows listed for a large selection", () => {
+    // A large selection must not dump every value into the DOM: the cap, plus
+    // at most as many applied values from below it.
+    const options = Array.from({ length: 60 }, (_, i) => `opt-${i}`);
+    const selected = options.slice(0, 58); // 58 of 60 selected
     render(
       <AccordionPrimitive.Root type="multiple" value={["c"]}>
         <CategoricalFacet
@@ -573,15 +612,14 @@ describe("CategoricalFacet", () => {
     expect(
       screen.getByRole("button", { name: "Show more values" }),
     ).toBeInTheDocument();
-    // Only the capped number of rows render, not all 18 selected.
-    expect(screen.getAllByRole("checkbox").length).toBeLessThanOrEqual(12);
+    // 12 above the cap + 12 applied below it, not all 58 selected.
+    expect(screen.getAllByRole("checkbox")).toHaveLength(24);
   });
 
-  it("pins the excluded (unchecked) options to the top for none-of filters (LFE-10717)", () => {
+  it("keeps the excluded (unchecked) option below the cap listed for none-of filters", () => {
     // Under the checked=kept model a `none of [opt-18]` exclusion reports
-    // every option EXCEPT opt-18 as selected. The applied filter — the thing
-    // LFE-10494 pinning exists to surface — is the excluded value, so it must
-    // be pinned above the kept options instead of sinking below the cap.
+    // every option EXCEPT opt-18 as selected. The applied filter is the
+    // excluded value, so that is the one to keep listed below the cap.
     const options = Array.from({ length: 20 }, (_, i) => `opt-${i}`);
     const value = options.filter((option) => option !== "opt-18");
     render(
@@ -612,16 +650,16 @@ describe("CategoricalFacet", () => {
       screen.getByRole("button", { name: "Show more values" }),
     ).toBeInTheDocument();
 
-    // ...yet the excluded value is visible despite sitting at position 19,
-    // and it precedes the first kept option in DOM order (pinned to top).
+    // ...yet the excluded value is visible despite sitting at position 19. It
+    // follows the last row above the cap, and the kept rows between stay hidden.
     const excluded = screen.getByText("opt-18");
-    const firstKept = screen.getByText("opt-0");
-    expect(excluded).toBeInTheDocument();
+    const lastAboveCap = screen.getByText("opt-11");
     expect(
       // eslint-disable-next-line @repo/no-exotic-operators
-      excluded.compareDocumentPosition(firstKept) &
+      lastAboveCap.compareDocumentPosition(excluded) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(screen.queryByText("opt-12")).not.toBeInTheDocument();
   });
 
   it("disables 'None of' with an explanation while it would be a no-op", () => {
@@ -1032,7 +1070,7 @@ describe("DataTableControls facet ordering", () => {
       </LayerProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Alpha All" }));
+    fireEvent.click(screen.getByRole("button", { name: "Alpha" }));
     const toggled = captureSpy.mock.calls.filter(
       ([event]) => event === "filters:facet_toggled",
     );
@@ -1152,27 +1190,6 @@ describe("DataTableControls facet ordering", () => {
       </LayerProvider>,
     );
     expect(labelOrder("Beta", "Alpha")).toBe(true);
-  });
-
-  it("shows the 'what is selected' summary in the facet header", () => {
-    render(
-      <LayerProvider>
-        <DataTableControls
-          queryFilter={queryFilter([
-            {
-              ...categoricalFilter("alpha", "Alpha", true),
-              value: ["x", "y"],
-              options: ["x", "y", "z"],
-            },
-            categoricalFilter("beta", "Beta", false),
-          ])}
-        />
-      </LayerProvider>,
-    );
-
-    expect(screen.getByText("2 selected")).toBeInTheDocument();
-    // Inactive checkbox facet reads "All" — all-checked means no filter.
-    expect(screen.getByText("All")).toBeInTheDocument();
   });
 });
 
@@ -1447,12 +1464,10 @@ describe("DataTableControls facet-name search", () => {
     expect(screen.getByText("User ID")).toBeVisible();
     expect(screen.getByText("Trace Name")).not.toBeVisible();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Clear filter search" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getByText("Environment")).toBeVisible();
-    // The selection was never touched — its header summary still reads it.
-    expect(screen.getByText("x")).toBeInTheDocument();
+    // The selection was never touched — its header still offers Clear.
+    expect(screen.getByLabelText("Clear User ID filter")).toBeInTheDocument();
   });
 
   it("reaches the no-match state with a filter active, without touching it", () => {
@@ -1484,12 +1499,10 @@ describe("DataTableControls facet-name search", () => {
     expect(screen.getByText('No filters match "zzz"')).toBeInTheDocument();
     expect(mutations).toEqual([]);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Clear filter search" }),
-    );
-    // Back in full, selection intact — its header summary still reads it.
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    // Back in full, selection intact — its header still offers Clear.
     expect(screen.getByText("User ID")).toBeVisible();
-    expect(screen.getByText("x")).toBeInTheDocument();
+    expect(screen.getByLabelText("Clear User ID filter")).toBeInTheDocument();
     expect(mutations).toEqual([]);
   });
 
@@ -1517,9 +1530,7 @@ describe("DataTableControls facet-name search", () => {
     expect(screen.getByPlaceholderText("Enter value...")).toBe(draft);
     expect(draft).toHaveValue("half-typed");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Clear filter search" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getByText("Environment")).toBeVisible();
     expect(draft).toHaveValue("half-typed");
   });

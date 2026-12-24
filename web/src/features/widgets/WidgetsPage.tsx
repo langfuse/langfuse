@@ -1,4 +1,3 @@
-import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
 import { useRouter } from "next/router";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import Page from "@/src/components/layouts/Page";
@@ -13,7 +12,6 @@ import {
 export default function WidgetsPage() {
   const router = useRouter();
   const { projectId } = router.query as { projectId: string };
-  const authoring = useCanAuthorDashboardWidgets(projectId);
   const hasCUDAccess = useHasProjectAccess({
     projectId,
     scope: "dashboards:CUD",
@@ -33,28 +31,24 @@ export default function WidgetsPage() {
         },
         actionButtonsRight: (
           <>
-            {authoring && (
-              <ActionButton
-                icon={
-                  <PlusIcon size="base" color="default" aria-hidden="true" />
-                }
-                hasAccess={hasCUDAccess}
-                href={`/project/${projectId}/widgets/new?kind=markdown`}
-                trackingEventName="dashboard:new_widget_form_open"
-                trackingProps={{ kind: "markdown" }}
-                variant="outline"
-              >
-                New text
-              </ActionButton>
-            )}
             <ActionButton
               icon={<PlusIcon size="base" color="default" aria-hidden="true" />}
+              hasAccess={hasCUDAccess}
+              href={`/project/${projectId}/widgets/new?kind=markdown`}
+              trackingEventName="dashboard:new_widget_form_open"
+              trackingProps={{ kind: "markdown" }}
+              variant="outline"
+            >
+              New text
+            </ActionButton>
+            <ActionButton
+              icon={<PlusIcon size="base" color="inherit" aria-hidden="true" />}
               hasAccess={hasCUDAccess}
               href={`/project/${projectId}/widgets/new`}
               trackingEventName="dashboard:new_widget_form_open"
               variant="default"
             >
-              {authoring ? "New chart" : "New widget"}
+              New chart
             </ActionButton>
           </>
         ),

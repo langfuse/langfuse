@@ -1,8 +1,9 @@
-/* eslint-disable boundaries/dependencies */
 import { clsx } from "clsx";
 import { type RowData } from "@tanstack/react-table";
 
+// eslint-disable-next-line boundaries/dependencies -- Respect the app table's compact row setting.
 import { useCompactRows } from "@/src/components/table/data-table-row-height-switch";
+// eslint-disable-next-line boundaries/dependencies -- Existing tag cell renderer.
 import { default as TagList } from "@/src/features/tag/components/TagList";
 import {
   createTableColumn,

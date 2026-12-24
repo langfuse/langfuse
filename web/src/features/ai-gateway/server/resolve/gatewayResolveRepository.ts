@@ -1,6 +1,7 @@
 import type { GatewayProvider, PrismaClient } from "@langfuse/shared/src/db";
 import { orgBoundApiKeyScopes } from "@langfuse/shared/src/server/auth/apiKeys";
 
+import { GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES } from "@/src/features/ai-gateway/server/spendLimits/gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "@/src/features/ai-gateway/server/spendLimits/gatewayOrganizationSpendLimitScope";
 
@@ -116,6 +117,37 @@ export class GatewayResolveRepository {
             },
           },
         },
+      },
+    });
+  }
+
+  findVirtualModelsForOrganization(organizationId: string) {
+    return this.prisma.gatewayVirtualModel.findMany({
+      where: { organizationId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      // Fetch one extra row to detect if the org ever exceeds the cap so we
+      // never cache a truncated set as complete.
+      take: GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION + 1,
+      select: {
+        id: true,
+        slug: true,
+        steps: true,
+      },
+    });
+  }
+
+  findVirtualModelBySlug(params: { organizationId: string; slug: string }) {
+    return this.prisma.gatewayVirtualModel.findUnique({
+      where: {
+        organizationId_slug: {
+          organizationId: params.organizationId,
+          slug: params.slug,
+        },
+      },
+      select: {
+        id: true,
+        slug: true,
+        steps: true,
       },
     });
   }

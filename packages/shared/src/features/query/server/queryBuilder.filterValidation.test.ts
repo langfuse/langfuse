@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { EVENTS_CORE_TRUNCATION_LIMIT } from "../../../server/clickhouse/eventsCoreTruncation";
+import { QueryCompileError } from "../../../server/query-ast/errors";
+import { literal } from "../../../server/query-ast/extensions";
 import type { FilterCondition } from "../../../types";
 import {
   getViewDeclaration,
@@ -366,6 +368,19 @@ describe("queryBuilder filter type validation", () => {
 
     expect(evaluatorIdQuery.query).toContain(
       "coalesce(nullIf(e.evaluator_id, ''), e.evaluation_rule_id)",
+    );
+    const missingEvaluator = await buildQueryWithFilter(
+      {
+        column: "evaluatorId",
+        operator: "is null",
+        value: "",
+        type: "null",
+      },
+      { view: "observations" },
+      "v2",
+    );
+    expect(missingEvaluator.query).toContain(
+      "(coalesce(nullIf(e.evaluator_id, ''), e.evaluation_rule_id) = '' or coalesce(nullIf(e.evaluator_id, ''), e.evaluation_rule_id) is null)",
     );
     expect(evaluatorTestQuery.query).toContain("e.evaluator_execution_is_test");
     expect(evaluatorIdQuery.query).toContain("!= ''");
@@ -753,4 +768,61 @@ describe("toolCalls stored aggregation", () => {
     expect(compiledQuery).toContain("count(toolCalls)");
     expect(compiledQuery).not.toContain("sum(toolCalls)");
   });
+});
+
+describe("v1 missing string filters", () => {
+  const isNull = (column: string) =>
+    ({
+      column,
+      type: "null",
+      operator: "is null",
+      value: "",
+    }) as const;
+
+  it("matches a missing trace or observation name stored as '' or NULL", async () => {
+    const traces = await buildQueryWithFilter(isNull("name"), {
+      view: "traces",
+    });
+    expect(traces.query).toContain("(traces.name = '' OR traces.name IS NULL)");
+
+    const scores = await buildQueryWithFilter(isNull("observationName"), {
+      view: "scores-numeric",
+    });
+    expect(scores.query).toContain(
+      "(observations.name = '' OR observations.name IS NULL)",
+    );
+
+    const tools = await buildQueryWithFilter(isNull("toolNames"));
+    expect(tools.query).toContain(
+      "empty(mapKeys(observations.tool_definitions))",
+    );
+
+    const evaluator = await buildQueryWithFilter(isNull("evaluatorId"), {
+      view: "scores-numeric",
+    });
+    expect(evaluator.query).toContain(
+      "(scores_numeric.evaluator_id = '' OR scores_numeric.evaluator_id IS NULL)",
+    );
+  });
+});
+
+describe("queryBuilder extra conditions", () => {
+  // v1 observations is built as SQL text; the v2 traces spec does not set
+  // `takesEventsConditions`. Either would return rows without the conditions.
+  it.each([
+    ["v1", "observations"],
+    ["v2", "traces"],
+  ] as const)(
+    "rejects extra conditions on %s %s, which does not take them",
+    async (version, view) => {
+      await expect(
+        new QueryBuilder(undefined, version).build(
+          { ...baseQuery, view },
+          "test-project",
+          false,
+          [literal(true)],
+        ),
+      ).rejects.toThrow(QueryCompileError);
+    },
+  );
 });

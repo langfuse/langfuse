@@ -7,6 +7,7 @@ import {
   ref,
 } from "@/src/features/audit-logs/server/auditedQuery";
 import { type z, z as zodSchema } from "zod";
+import { canViewAgents } from "@/src/features/agents/agentsAccess";
 import { TRPCError } from "@trpc/server";
 import { env } from "@/src/env.mjs";
 import {
@@ -14,6 +15,8 @@ import {
   hasInternalAccess,
 } from "@/src/features/feature-flags/utils";
 import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { throwIfSessionEvalsUnavailable } from "@/src/features/evals/server/sessionEvalsAccess";
+import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   createTRPCRouter,
@@ -23,6 +26,7 @@ import {
 } from "@/src/server/api/trpc";
 import {
   InvalidRequestError,
+  agentScopeSchema,
   isoDateTime,
   type OrderByState,
   type SkillsAvailable,
@@ -66,6 +70,7 @@ import {
   applyCommentFilters,
   isCommentFilterColumn,
   getLatestSdkVersionInfoFromEvents,
+  loadSessionTranscript,
 } from "@langfuse/shared/src/server";
 
 import { type AgentGraphDataResponse } from "@/src/features/trace-graph-view/types";
@@ -78,11 +83,17 @@ const GetAllEventsInput = EventsTableOptions.safeExtend({
   ...paginationZod,
 });
 
+const directScope = agentScopeSchema
+  .refine((scope) => !scope.selection)
+  .optional();
+
 const GetSessionEventsInput = GetAllEventsInput.safeExtend({
+  agentScope: directScope,
   sessionId: zodSchema.string().min(1),
 });
 
 const GetEventsCursorInput = EventsCursorTableOptions.safeExtend({
+  agentScope: directScope,
   limit: paginationZod.limit,
   cursor: zodSchema
     .object({
@@ -106,6 +117,7 @@ export type GetAllEventsInput = z.infer<typeof GetAllEventsInput>;
 
 const GetEventFilterOptionsInput = zodSchema.object({
   projectId: zodSchema.string(),
+  agentScope: directScope,
   filter: singleFilterList.optional(),
   startTimeFilter: zodSchema.array(timeFilter).optional(),
   isRootObservation: zodSchema.boolean().optional(),
@@ -164,6 +176,11 @@ export const eventsRouter = createTRPCRouter({
     protectedProjectProcedure.input(GetAllEventsInput),
     { resourceType: "observation", action: "list" },
     async ({ input, ctx, audit }) => {
+      if (
+        input.agentScope?.selection &&
+        !canViewAgents(ctx.session, input.projectId)
+      )
+        throw new TRPCError({ code: "FORBIDDEN" });
       const normalizedOrderBy = normalizeOrderByForTable({
         orderBy: input.orderBy,
         expectedTimeColumn: "startTime",
@@ -193,6 +210,7 @@ export const eventsRouter = createTRPCRouter({
 
           const events = await getEventList({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
@@ -238,6 +256,7 @@ export const eventsRouter = createTRPCRouter({
 
       const events = await getEventList({
         projectId: input.projectId,
+        agentScope: input.agentScope,
         filter: [
           ...filterState,
           {
@@ -291,6 +310,7 @@ export const eventsRouter = createTRPCRouter({
 
           const events = await getEventListCursor({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
@@ -307,6 +327,11 @@ export const eventsRouter = createTRPCRouter({
   countAll: protectedProjectProcedure
     .input(EventsTableOptions)
     .query(async ({ input, ctx }) => {
+      if (
+        input.agentScope?.selection &&
+        !canViewAgents(ctx.session, input.projectId)
+      )
+        throw new TRPCError({ code: "FORBIDDEN" });
       const { filterState, hasNoMatches } = await applyCommentFilters({
         filterState: input.filter ?? [],
         prisma: ctx.prisma,
@@ -330,6 +355,7 @@ export const eventsRouter = createTRPCRouter({
           addAttributesToSpan({ span, input, orderBy: normalizedOrderBy });
           return getEventCount({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
@@ -350,6 +376,7 @@ export const eventsRouter = createTRPCRouter({
           addAttributesToSpan({ span, input, orderBy: undefined });
           return getEventFilterOptions({
             projectId: input.projectId,
+            agentScope: input.agentScope,
             filter: input.filter,
             startTimeFilter: input.startTimeFilter,
             isRootObservation:
@@ -592,14 +619,16 @@ export const eventsRouter = createTRPCRouter({
           span.setAttribute("project_id", input.projectId);
           span.setAttribute("trace_id", input.traceId);
 
-          const loaded = await loadTraceTranscript({
-            ...input,
-            timestamp,
-            checkSizeLimit:
-              input.context === "other" && input.checkSizeLimit
-                ? { trace: ctx.trace }
-                : undefined,
-          });
+          // Execution issues feed Topics tests only; the client gets the transcript.
+          const { executionIssues: _executionIssues, ...loaded } =
+            await loadTraceTranscript({
+              ...input,
+              timestamp,
+              checkSizeLimit:
+                input.context === "other" && input.checkSizeLimit
+                  ? { trace: ctx.trace }
+                  : undefined,
+            });
           audit.refs(
             (loaded.transcript?.threads ?? []).flatMap((thread) =>
               thread.currentTurn.messages.flatMap((message) =>
@@ -608,6 +637,48 @@ export const eventsRouter = createTRPCRouter({
             ),
           );
           return loaded.tooLarge ? { ...loaded, transcript: null } : loaded;
+        },
+      );
+    },
+  ),
+  /**
+   * One transcript over every observation of a session, as a session
+   * evaluation reads it, or the reason the session cannot be evaluated.
+   */
+  transcriptBySessionId: auditedQuery(
+    protectedProjectProcedure.input(
+      zodSchema.object({
+        projectId: zodSchema.string(),
+        sessionId: zodSchema.string().min(1),
+        timestamp: zodSchema.date(),
+      }),
+    ),
+    { resourceType: "session", action: "read", idKey: "sessionId" },
+    async ({ input, ctx, audit }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: ctx.session.projectId,
+        scope: "sessions:read",
+      });
+      throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+      return instrumentAsync(
+        { name: "get-transcript-by-session-id-trpc" },
+        async (span) => {
+          span.setAttribute("project_id", input.projectId);
+          span.setAttribute("session_id", input.sessionId);
+          const { transcript, unavailableReason } =
+            await loadSessionTranscript(input);
+          audit.refs(
+            observationRefs(
+              (transcript?.threads ?? []).flatMap((thread) =>
+                thread.currentTurn.messages.map((message) => ({
+                  id: message.observationId,
+                  traceId: message.traceId,
+                })),
+              ),
+            ),
+          );
+          return { transcript, unavailableReason };
         },
       );
     },

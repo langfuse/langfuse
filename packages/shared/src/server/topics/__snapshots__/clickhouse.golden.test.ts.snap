@@ -1,0 +1,410 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`golden: topics lookups > counts matching traces without returning examples 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+    },
+    "route": "topics-trace-preview",
+    "sql": "SELECT uniqCombined(e.trace_id) AS matched
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time < {param3:DateTime64(6)})
+    AND (NOT startsWith(e.environment, 'langfuse'))
+    AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (e.trace_id != '')",
+  },
+]
+`;
+
+exports[`golden: topics lookups > getTopicDefinitions ids=one 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": [
+        "golden-topic-version",
+      ],
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "2026-01-02 00:00:00.000",
+    },
+    "route": "topics-definitions",
+    "sql": "SELECT
+    t.project_id AS projectId,
+    t.id AS topicVersionId,
+    t.stable_id AS topicId,
+    t.created_by_run_id AS createdByRunId,
+    toUnixTimestamp64Milli(t.created_at) AS createdAtMs,
+    t.name AS name,
+    t.description AS description,
+    t.centroid AS centroid,
+    t.radius AS radius,
+    t.labels AS labels,
+    t.representative_summaries AS representativeSummaries,
+    t.metadata AS metadataJson,
+    t.cost_details AS costDetails,
+    t.parent_stable_id AS parentStableId,
+    t.type AS type
+FROM topics AS t
+WHERE (t.project_id = {param1:String})
+    AND (t.id IN ({param2:Array(String)}))
+    AND (t.created_at >= {param3:DateTime64(3, 'UTC')})
+    AND (t.created_at < {param4:DateTime64(3, 'UTC')})
+ORDER BY t.created_at DESC
+LIMIT 1 BY
+    t.project_id,
+    t.id",
+  },
+]
+`;
+
+exports[`golden: topics lookups > getTopicFacetFlowCounts facets=one 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": [
+        "other",
+        "unassigned",
+        "a1",
+      ],
+      "param2": [
+        "",
+        "topic-a1",
+      ],
+      "param3": "facet-a",
+      "param4": "golden-project",
+      "param5": "run-a",
+      "param6": "2026-01-01 00:00:00.000",
+      "param7": "2026-01-02 00:00:00.000",
+      "param8": [
+        1,
+      ],
+    },
+    "route": "topics-facet-flows",
+    "sql": "SELECT
+    pair AS pair,
+    arrayElement(t.buckets, pair) AS source,
+    arrayElement(t.buckets, pair + 1) AS target,
+    count() AS count
+FROM
+(
+    SELECT array(arrayElement({param1:Array(String)}, indexOf({param2:Array(String)}, argMaxIf(a.topic_stable_id, tuple(a.facet_version, a.created_at, a.origin), a.facet_id = {param3:String})) + 1)) AS buckets
+    FROM topic_assignments AS a
+    WHERE (a.project_id = {param4:String})
+        AND (a.trace_id != '')
+        AND ((a.facet_id = {param3:String}) AND (a.clustering_run_id = {param5:String}) AND (a.unit_start_time >= {param6:DateTime64(3, 'UTC')}) AND (a.unit_start_time < {param7:DateTime64(3, 'UTC')}))
+        AND (NOT startsWith(a.environment, 'langfuse'))
+        AND (a.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    GROUP BY a.trace_id
+) AS t
+ARRAY JOIN {param8:Array(UInt8)} AS pair
+GROUP BY
+    pair,
+    source,
+    target",
+  },
+]
+`;
+
+exports[`golden: topics lookups > getTopicFacetFlowCounts facets=three 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": [
+        "other",
+        "unassigned",
+        "a1",
+        "a1",
+      ],
+      "param10": "golden-project",
+      "param11": "run-a",
+      "param12": "2026-01-01 00:00:00.000",
+      "param13": "2026-01-02 00:00:00.000",
+      "param14": "run-b",
+      "param15": "run-c",
+      "param16": "2025-12-25 00:00:00.000",
+      "param17": [
+        1,
+        2,
+      ],
+      "param2": [
+        "",
+        "topic-a1",
+        "topic-a2",
+      ],
+      "param3": "facet-a",
+      "param4": [
+        "other",
+        "unassigned",
+        "b1",
+      ],
+      "param5": [
+        "",
+        "topic-b1",
+      ],
+      "param6": "facet-b",
+      "param7": [
+        "other",
+        "unassigned",
+        "c1",
+      ],
+      "param8": [
+        "",
+        "topic-c1",
+      ],
+      "param9": "facet-c",
+    },
+    "route": "topics-facet-flows",
+    "sql": "SELECT
+    pair AS pair,
+    arrayElement(t.buckets, pair) AS source,
+    arrayElement(t.buckets, pair + 1) AS target,
+    count() AS count
+FROM
+(
+    SELECT array(arrayElement({param1:Array(String)}, indexOf({param2:Array(String)}, argMaxIf(a.topic_stable_id, tuple(a.facet_version, a.created_at, a.origin), a.facet_id = {param3:String})) + 1), arrayElement({param4:Array(String)}, indexOf({param5:Array(String)}, argMaxIf(a.topic_stable_id, tuple(a.facet_version, a.created_at, a.origin), a.facet_id = {param6:String})) + 1), arrayElement({param7:Array(String)}, indexOf({param8:Array(String)}, argMaxIf(a.topic_stable_id, tuple(a.facet_version, a.created_at, a.origin), a.facet_id = {param9:String})) + 1)) AS buckets
+    FROM topic_assignments AS a
+    WHERE (a.project_id = {param10:String})
+        AND (a.trace_id != '')
+        AND (((a.facet_id = {param3:String}) AND (a.clustering_run_id = {param11:String}) AND (a.unit_start_time >= {param12:DateTime64(3, 'UTC')}) AND (a.unit_start_time < {param13:DateTime64(3, 'UTC')})) OR ((a.facet_id = {param6:String}) AND (a.clustering_run_id = {param14:String}) AND (a.unit_start_time >= {param12:DateTime64(3, 'UTC')}) AND (a.unit_start_time < {param13:DateTime64(3, 'UTC')})) OR ((a.facet_id = {param9:String}) AND (a.clustering_run_id = {param15:String}) AND (a.unit_start_time >= {param16:DateTime64(3, 'UTC')}) AND (a.unit_start_time < {param13:DateTime64(3, 'UTC')})))
+        AND (NOT startsWith(a.environment, 'langfuse'))
+        AND (a.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    GROUP BY a.trace_id
+) AS t
+ARRAY JOIN {param17:Array(UInt8)} AS pair
+GROUP BY
+    pair,
+    source,
+    target",
+  },
+]
+`;
+
+exports[`golden: topics lookups > getTopicNames ids=one 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": [
+        "golden-topic-version",
+      ],
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "2026-01-02 00:00:00.000",
+    },
+    "route": "topics-names",
+    "sql": "SELECT
+    t.id AS topicVersionId,
+    t.stable_id AS topicId,
+    t.name AS name
+FROM topics AS t
+WHERE (t.project_id = {param1:String})
+    AND (t.id IN ({param2:Array(String)}))
+    AND (t.created_at >= {param3:DateTime64(3, 'UTC')})
+    AND (t.created_at < {param4:DateTime64(3, 'UTC')})
+ORDER BY t.created_at DESC
+LIMIT 1 BY
+    t.project_id,
+    t.id",
+  },
+]
+`;
+
+exports[`golden: topics lookups > getTopicTraceUnitTimeRange 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "golden-trace",
+      ],
+    },
+    "route": "topics-trace-unit-time",
+    "sql": "SELECT
+    count() AS found,
+    toUnixTimestamp64Milli(min(s.unit_start_time)) AS fromMs,
+    toUnixTimestamp64Milli(max(s.unit_start_time)) AS toMs
+FROM topic_facet_summaries AS s
+WHERE (s.project_id = {param1:String})
+    AND (s.unit_start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (s.unit_start_time < {param3:DateTime64(3, 'UTC')})
+    AND (s.trace_id IN ({param4:Array(String)}))",
+  },
+]
+`;
+
+exports[`golden: topics lookups > hasStoredTopicSummaries cache=miss 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+    },
+    "route": "topics-has-summaries",
+    "sql": "SELECT 1 AS found
+FROM topic_facet_summaries AS s
+WHERE (s.project_id = {param1:String})
+    AND (s.unit_type = 'trace')
+    AND (s.processing_state = 'complete')
+    AND (NOT startsWith(s.environment, 'langfuse'))
+    AND (s.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+LIMIT 1",
+  },
+]
+`;
+
+exports[`golden: topics lookups > hasTopicEmbeddings 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-model",
+      "param3": 256,
+    },
+    "route": "topics-has-embeddings",
+    "sql": "SELECT 1 AS found
+FROM topic_facet_summaries AS s
+WHERE (s.project_id = {param1:String})
+    AND (s.processing_state = 'complete')
+    AND (s.embedding_model = {param2:String})
+    AND (s.embedding.size0 = {param3:UInt32})
+LIMIT 1",
+  },
+]
+`;
+
+exports[`golden: topics lookups > samples matching traces and checks pinned summary versions 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "support",
+      ],
+    },
+    "route": "topics-trace-preview",
+    "sql": "SELECT uniqCombined(e.trace_id) AS matched
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time < {param3:DateTime64(6)})
+    AND (NOT startsWith(e.environment, 'langfuse'))
+    AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (e.trace_name IN ({param4:Array(String)}))
+    AND (e.trace_id != '')",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "support",
+      ],
+      "param5": 109951163,
+      "param6": "langfuse:evaluation-sampling:v1\\0",
+      "param7": "199999999999A000",
+      "param8": 2,
+    },
+    "route": "topics-trace-preview-examples",
+    "sql": "SELECT
+    e.trace_id,
+    toUnixTimestamp64Milli(min(e.start_time)) AS startMs
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time < {param3:DateTime64(6)})
+    AND (NOT startsWith(e.environment, 'langfuse'))
+    AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (e.trace_name IN ({param4:Array(String)}))
+    AND (e.trace_id != '')
+    AND (xxHash32(e.trace_id) < {param5:Int64})
+    AND (hex(SHA256(concat({param6:String}, e.trace_id))) < {param7:String})
+GROUP BY e.trace_id
+ORDER BY
+    xxHash32(e.trace_id) ASC,
+    e.trace_id ASC
+LIMIT {param8:Int64}",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param10": "golden-project",
+      "param11": "2026-01-01 00:00:00.000",
+      "param12": "2026-01-02 00:00:00.000",
+      "param13": [
+        "support",
+      ],
+      "param14": "langfuse:evaluation-sampling:v1\\0",
+      "param15": "199999999999A000",
+      "param2": "2025-12-30 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "golden-facet",
+      ],
+      "param5": [
+        2,
+      ],
+      "param6": "test",
+      "param7": 256,
+      "param8": "langfuse",
+      "param9": [
+        "llm-as-a-judge",
+        "topics-internal",
+      ],
+    },
+    "route": "topics-summary-estimate",
+    "sql": "SELECT
+    facet_id AS facetId,
+    facet_version AS facetVersion,
+    uniqExact(unit_hash) AS count
+FROM topic_facet_summaries
+WHERE (project_id = {param1:String})
+    AND (unit_start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (unit_start_time < {param3:DateTime64(3, 'UTC')})
+    AND (unit_type = 'trace')
+    AND ((facet_id, facet_version) IN arrayZip({param4:Array(String)}, {param5:Array(UInt32)}))
+    AND (processing_state = 'complete')
+    AND (embedding_model = {param6:String})
+    AND (embedding.size0 = {param7:UInt32})
+    AND (NOT startsWith(environment, {param8:String}))
+    AND (environment NOT IN ({param9:Array(String)}))
+    AND (unit_hash IN (
+        SELECT cityHash64(id)
+        FROM
+        (
+            SELECT e.trace_id AS id
+            FROM events_core AS e
+            WHERE (e.project_id = {param10:String})
+                AND (e.start_time >= {param11:DateTime64(6)})
+                AND (e.start_time < {param12:DateTime64(6)})
+                AND (NOT startsWith(e.environment, 'langfuse'))
+                AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+                AND (e.trace_name IN ({param13:Array(String)}))
+                AND (e.trace_id != '')
+                AND (hex(SHA256(concat({param14:String}, e.trace_id))) < {param15:String})
+        )
+    ))
+GROUP BY
+    facet_id,
+    facet_version",
+  },
+]
+`;

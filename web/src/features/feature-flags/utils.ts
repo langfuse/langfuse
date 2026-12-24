@@ -1,5 +1,6 @@
 /* eslint-disable no-nested-ternary */
 import type { Session } from "next-auth";
+import { hasInternalAccess } from "@langfuse/shared";
 import {
   availableFlags,
   defaultOnFeaturePreviewFlags,
@@ -18,25 +19,7 @@ import { type Flags } from "./types";
 export const getFeaturePreviewOptOutFlag = (flag: UserFeatureFlag) =>
   `feature-preview:${flag}:disabled`;
 
-const hasInternalEmailDomain = (email: string | null | undefined) => {
-  const normalizedEmail = email?.toLowerCase();
-  return (
-    normalizedEmail?.endsWith("@langfuse.com") === true ||
-    normalizedEmail?.endsWith("@clickhouse.com") === true
-  );
-};
-
-/**
- * Staff email domains and experimental deployments can use
- * internal surfaces. It never grants customer data access.
- */
-export const hasInternalAccess = ({
-  isExperimentalFeaturesEnabled,
-  email,
-}: {
-  isExperimentalFeaturesEnabled: boolean;
-  email: string | null | undefined;
-}) => isExperimentalFeaturesEnabled || hasInternalEmailDomain(email);
+export { hasInternalAccess };
 
 export const isInternalViewEnabled = (session: Session | null | undefined) =>
   hasInternalAccess({
@@ -45,14 +28,13 @@ export const isInternalViewEnabled = (session: Session | null | undefined) =>
       session?.environment?.enableExperimentalFeatures === true,
   }) && session?.user?.featureFlags[INTERNAL_FEATURE_FLAG] !== false;
 
-export const hasDashboardWidgetAccess = (
-  user: { featureFlags: Flags } | null | undefined,
-  isExperimentalFeaturesEnabled = false,
-) =>
-  !!user &&
-  isFeaturePreviewAvailable("dashboardWidgets", { v4BetaEnabled: true }) &&
-  (isExperimentalFeaturesEnabled ||
-    user.featureFlags.dashboardWidgets === true);
+export const isReportsEnabled = (session: Session | null | undefined) =>
+  isInternalViewEnabled(session) &&
+  session?.user?.featureFlags.reports === true;
+
+export const isHaloAutomationsEnabled = (session: Session | null | undefined) =>
+  isInternalViewEnabled(session) &&
+  session?.user?.featureFlags.haloAutomations === true;
 
 export const parseFlags = (
   dbFlags: string[],
@@ -87,9 +69,7 @@ export const parseFlags = (
         (defaultFlag) => defaultFlag === flag,
       ) &&
       isFeaturePreviewFlag(flag) &&
-      isFeaturePreviewAvailable(flag, context) &&
-      (flag !== "unifiedTraceSessionView" ||
-        (parsedFlags.sessionViewV2 && parsedFlags.sessionViewV2Timeline))
+      isFeaturePreviewAvailable(flag, context)
     ) {
       parsedFlags[flag] = true;
       return;
@@ -152,15 +132,4 @@ export const getContextualFeatureFlags = (
       : undefined;
 
   return organization?.featureFlags ?? user.featureFlags;
-};
-
-export const canAuthorDashboardBlocks = (
-  session: Session | null | undefined,
-  projectId?: string,
-) => {
-  const featureFlags = getContextualFeatureFlags(session?.user, { projectId });
-  return hasDashboardWidgetAccess(
-    featureFlags ? { featureFlags } : undefined,
-    session?.environment.enableExperimentalFeatures === true,
-  );
 };

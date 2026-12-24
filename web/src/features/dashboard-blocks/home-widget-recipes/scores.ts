@@ -20,7 +20,9 @@ const exact = (column: string, value: string): FilterState[number] => ({
 });
 
 export function scoreTable(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
-  const dimensions = ["name", "source", "dataType"];
+  // A pivot draws at most two breakdowns. Source keeps evaluator and
+  // annotation rows apart, matching the Home scores card.
+  const dimensions = ["name", "source"];
   const recordCount =
     ctx.version === "v2" ? metric("count", "count", "sum", "Count") : count;
   const rank = descending(recordCount.aggregation + "_count");
@@ -152,7 +154,7 @@ export function scoreTable(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
       for (const series of chart.queries) series.view = "scores";
   return recipe(
     "Scores",
-    "Counts score records by score timestamp, name, source and data type across attachment targets. A trace filter can narrow the score population.",
+    "Counts score records by score timestamp, name and source across attachment targets. A trace filter can narrow the score population.",
     tabs,
     limitations,
     ctx.activeTab,

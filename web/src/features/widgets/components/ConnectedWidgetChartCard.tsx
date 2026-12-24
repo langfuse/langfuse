@@ -1,25 +1,25 @@
 import { type ComponentProps } from "react";
-import { useWidgetChart, type WidgetContent } from "./InlineWidget";
+import { useWidgetChart } from "./InlineWidget";
 import { WidgetChartCard } from "./WidgetChartCard";
+import { type Visualization } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 
 export function ConnectedWidgetChartCard({
   title,
   description,
   filter,
   tabs,
-  actions,
   isDisplayLoading = false,
   displayError,
   ...query
 }: Pick<
   ComponentProps<typeof WidgetChartCard>,
-  "title" | "description" | "filter" | "tabs" | "actions"
-> &
-  Pick<ComponentProps<typeof WidgetContent>, "layoutHint"> & {
-    isDisplayLoading?: boolean;
-    /** An error from what the chart depends on, shown like a failed query. */
-    displayError?: { message: string; onRetry: () => void };
-  } & Parameters<typeof useWidgetChart>[0]) {
+  "title" | "description" | "filter" | "tabs"
+> & {
+  layoutHint?: Extract<Visualization, { type: "loading" }>["layout"];
+  isDisplayLoading?: boolean;
+  /** An error from what the chart depends on, shown like a failed query. */
+  displayError?: { message: string; onRetry: () => void };
+} & Parameters<typeof useWidgetChart>[0]) {
   const { chartProps, chartLoadingState, loadingProgress, onRetry } =
     useWidgetChart(query);
   const { isLoading, ...chart } = chartProps;
@@ -56,7 +56,6 @@ export function ConnectedWidgetChartCard({
       description={description}
       filter={filter}
       tabs={tabs}
-      actions={actions}
       content={visualization}
     />
   );

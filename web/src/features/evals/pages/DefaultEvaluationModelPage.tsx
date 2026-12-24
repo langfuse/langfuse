@@ -1,7 +1,7 @@
 import Page from "@/src/components/layouts/Page";
 import { useRouter } from "next/router";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { SupportOrUpgradePage } from "@/src/ee/features/billing/components/SupportOrUpgradePage";
+import { RoleLockedPage } from "@/src/features/rbac/components/RoleLockedPage";
 import { DefaultEvalModelSetup } from "@/src/features/evals/components/default-eval-model-setup";
 
 export default function DefaultEvaluationModelPage() {
@@ -14,7 +14,7 @@ export default function DefaultEvaluationModelPage() {
   });
 
   if (!hasReadAccess) {
-    return <SupportOrUpgradePage />;
+    return <RoleLockedPage />;
   }
 
   return (

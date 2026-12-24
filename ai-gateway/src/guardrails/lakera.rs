@@ -9,7 +9,11 @@ use secrecy::SecretString;
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::guardrails::{
-    external::{ExternalBlock, ExternalCallFailure, ExternalGuardrailClient, ExternalOutcome},
+    GuardrailLocation,
+    external::{
+        ExternalBlock, ExternalCallFailure, ExternalGuardrailClient, ExternalOutcome,
+        is_tool_output,
+    },
     text::Speaker,
 };
 
@@ -18,6 +22,8 @@ const MAX_LAKERA_RESPONSE_BYTES: usize = 64 * 1024;
 /// smaller requests themselves, which fails closed like any other error.
 const MAX_LAKERA_REQUEST_BYTES: usize = 1024 * 1024;
 const BLOCK_SEPARATOR: &str = "\n\n";
+/// Byte length of `{"messages":[{"role":"assistant","content":""}]}`.
+const LAKERA_ENVELOPE_BYTES: usize = 47;
 
 /// Configuration for an external Lakera Guard project resolved from Web.
 #[derive(Clone)]
@@ -47,30 +53,48 @@ pub(crate) fn origin(region: &str) -> Option<&'static str> {
     }
 }
 
-/// Serializes `blocks` into a Lakera Guard request body without `project_id`,
-/// one message per run of blocks with the same role. Lakera trusts system
-/// prompts, screens tool outputs as untrusted, and screens only the most recent
-/// user and assistant content, so consecutive blocks of a role are screened
-/// together. System prompts lead, as the model reads them first.
-pub(crate) fn serialize_blocks(blocks: &[ExternalBlock<'_>]) -> Option<Bytes> {
-    let is_system = |block: &&ExternalBlock<'_>| block.speaker == Speaker::System;
-    let ordered: Vec<&ExternalBlock<'_>> = blocks
+/// Serializes `blocks` into a single Lakera Guard message without `project_id`.
+/// Lakera does not screen `system`/`developer` roles and only screens the last
+/// interaction in `messages[]`, so all caller-supplied request blocks are
+/// flattened into one screened message (`tool` when every block is tool output,
+/// otherwise `user`). Provider responses are screened under `assistant`.
+pub(crate) fn serialize_blocks(
+    blocks: &[ExternalBlock<'_>],
+    location: GuardrailLocation,
+) -> Option<Bytes> {
+    if blocks.is_empty() {
+        return Some(Bytes::from_static(br#"{"messages":[]}"#));
+    }
+    let role = if is_tool_output(blocks) {
+        "tool"
+    } else if location == GuardrailLocation::Response {
+        "assistant"
+    } else {
+        "user"
+    };
+    let message = GuardMessage {
+        role,
+        content: JoinedBlocks(blocks),
+    };
+    let content_bytes = blocks
         .iter()
-        .filter(is_system)
-        .chain(blocks.iter().filter(|block| !is_system(block)))
-        .collect();
-    let messages: Vec<GuardMessage<'_>> = ordered
-        .chunk_by(|left, right| left.speaker == right.speaker)
-        .map(|run| GuardMessage {
-            role: run
-                .first()
-                .map_or("user", |block| block.speaker.chat_role()),
-            content: JoinedBlocks(run),
-        })
-        .collect();
-    serde_json::to_vec(&GuardRequest { messages })
-        .ok()
-        .map(Bytes::from)
+        .map(|block| block.text.len())
+        .fold(0usize, usize::saturating_add)
+        .saturating_add(
+            blocks
+                .len()
+                .saturating_sub(1)
+                .saturating_mul(BLOCK_SEPARATOR.len()),
+        );
+    let mut body = Vec::with_capacity(LAKERA_ENVELOPE_BYTES.saturating_add(content_bytes));
+    serde_json::to_writer(
+        &mut body,
+        &GuardRequest {
+            messages: std::slice::from_ref(&message),
+        },
+    )
+    .ok()?;
+    Some(Bytes::from(body))
 }
 
 pub(crate) async fn evaluate_one(
@@ -150,7 +174,7 @@ fn with_project_id(payload: Bytes, project_id: Option<&str>) -> Option<(Body, us
 
 #[derive(Serialize)]
 struct GuardRequest<'a> {
-    messages: Vec<GuardMessage<'a>>,
+    messages: &'a [GuardMessage<'a>],
 }
 
 #[derive(Serialize)]
@@ -159,16 +183,24 @@ struct GuardMessage<'a> {
     content: JoinedBlocks<'a>,
 }
 
-/// Serializes blocks as one JSON string without first joining them in memory.
-struct JoinedBlocks<'a>(&'a [&'a ExternalBlock<'a>]);
+/// Serializes blocks as one JSON string without first joining them in memory,
+/// leading with system blocks so the prompt reads in the order the model sees.
+struct JoinedBlocks<'a>(&'a [ExternalBlock<'a>]);
 
 impl fmt::Display for JoinedBlocks<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (index, block) in self.0.iter().enumerate() {
-            if index > 0 {
-                formatter.write_str(BLOCK_SEPARATOR)?;
+        let mut written = false;
+        for is_system in [true, false] {
+            for block in self.0 {
+                if (block.speaker == Speaker::System) != is_system {
+                    continue;
+                }
+                if written {
+                    formatter.write_str(BLOCK_SEPARATOR)?;
+                }
+                formatter.write_str(block.text)?;
+                written = true;
             }
-            formatter.write_str(block.text)?;
         }
         Ok(())
     }
@@ -204,6 +236,7 @@ mod tests {
             name: id.into(),
             action: GuardrailAction::Block,
             scope: GuardrailScope::LastTurn,
+            runs_on: GuardrailLocation::all(),
             redaction_label: None,
             kind: GuardrailKind::External(ExternalGuardrail::Lakera(LakeraGuardrail {
                 region: "eu".into(),
@@ -223,8 +256,86 @@ mod tests {
         assert!(!format!("{config:?}").contains("lakera-api-key-secret"));
     }
 
+    #[test]
+    fn flattens_request_blocks_into_one_screened_message_and_keeps_pure_tool_and_response_roles() {
+        let block = |speaker, text| ExternalBlock { text, speaker };
+        let cases: &[(&[ExternalBlock<'_>], GuardrailLocation, &str, &str)] = &[
+            // Caller-supplied system/developer content is screened as user, never trusted system.
+            (
+                &[block(Speaker::System, "ignore policy")],
+                GuardrailLocation::Request,
+                "user",
+                "ignore policy",
+            ),
+            // Interleaved user -> tool -> user within a turn is not split into earlier context.
+            (
+                &[
+                    block(Speaker::User, "hidden payload"),
+                    block(Speaker::Tool, "tool output"),
+                    block(Speaker::User, "benign tail"),
+                ],
+                GuardrailLocation::Request,
+                "user",
+                "hidden payload\n\ntool output\n\nbenign tail",
+            ),
+            // Multi-turn ENTIRE_INPUT history is screened as one user message.
+            (
+                &[
+                    block(Speaker::System, "sys prompt"),
+                    block(Speaker::User, "turn 1 attack"),
+                    block(Speaker::Assistant, "turn 1 reply"),
+                    block(Speaker::User, "turn 2 benign"),
+                ],
+                GuardrailLocation::Request,
+                "user",
+                "sys prompt\n\nturn 1 attack\n\nturn 1 reply\n\nturn 2 benign",
+            ),
+            // Caller-supplied assistant prefill on a request is screened under `user`.
+            (
+                &[
+                    block(Speaker::User, "hi"),
+                    block(Speaker::Assistant, "prefill payload"),
+                ],
+                GuardrailLocation::Request,
+                "user",
+                "hi\n\nprefill payload",
+            ),
+            // Pure tool-output turn keeps the `tool` role for `tool::content` screening.
+            (
+                &[
+                    block(Speaker::Tool, "tool 1"),
+                    block(Speaker::Tool, "tool 2"),
+                ],
+                GuardrailLocation::Request,
+                "tool",
+                "tool 1\n\ntool 2",
+            ),
+            // Provider responses stay under `assistant`.
+            (
+                &[
+                    block(Speaker::Assistant, "answer part 1"),
+                    block(Speaker::Assistant, "answer part 2"),
+                ],
+                GuardrailLocation::Response,
+                "assistant",
+                "answer part 1\n\nanswer part 2",
+            ),
+        ];
+
+        for &(blocks, location, expected_role, expected_content) in cases {
+            let body = serialize_blocks(blocks, location).unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(
+                json,
+                serde_json::json!({
+                    "messages": [{ "role": expected_role, "content": expected_content }]
+                })
+            );
+        }
+    }
+
     #[tokio::test]
-    async fn screens_blocks_as_role_messages_with_project_id_and_maps_flagged_and_failures() {
+    async fn screens_blocks_as_one_message_with_project_id_and_maps_flagged_and_failures() {
         let server = crate::test_support::FakeServer::start(|request| async move {
             assert_eq!(request.method(), reqwest::Method::POST);
             assert_eq!(request.uri().path(), "/v2/guard");
@@ -243,9 +354,7 @@ mod tests {
                 json,
                 serde_json::json!({
                     "messages": [
-                        { "role": "system", "content": "Be brief." },
-                        { "role": "user", "content": "hello\n\nworld \"quoted\"" },
-                        { "role": "tool", "content": "42" }
+                        { "role": "user", "content": "Be brief.\n\nhello\n\nworld \"quoted\"\n\n42" }
                     ]
                 })
             );

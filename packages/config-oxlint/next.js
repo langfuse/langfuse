@@ -192,10 +192,16 @@ export default {
         "prefer-promise-reject-errors": "warn",
         radix: "warn",
         "default-param-last": "warn",
+        "guard-for-in": "warn",
+        "no-lonely-if": "warn",
         "prefer-const": "warn",
         "prefer-object-has-own": "warn",
         "no-self-compare": "warn",
+        "prefer-exponentiation-operator": "warn",
         "no-param-reassign": "warn",
+        "no-multi-assign": "warn",
+        "unicorn/no-useless-length-check": "warn",
+        "no-throw-literal": "warn",
         "no-use-before-define": [
           "warn",
           {

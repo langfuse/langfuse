@@ -34,8 +34,14 @@ export async function register() {
   // abruptly and 5xx-ing them; the drain is imported lazily so its heavy
   // dependencies load only when a fatal actually fires.
   if (isNodeRuntime) {
-    const { installProcessErrorHandlers, initializeClickhouseAuth } =
-      await import("@langfuse/shared/src/server");
+    // Shared requires dd-trace on the first metric; load it here so replicas
+    // that skip init do not pay that synchronous load while serving traffic.
+    await import("dd-trace");
+    const {
+      installProcessErrorHandlers,
+      initializeClickhouseAuth,
+      initializeClickhouseCompatibility,
+    } = await import("@langfuse/shared/src/server");
     installProcessErrorHandlers({
       onFatal: async () => {
         const { drainAndClose } = await import("./utils/shutdown");
@@ -58,6 +64,10 @@ export async function register() {
       console.error(error instanceof Error ? error.message : String(error));
       process.exit(1);
     }
+
+    // After initializeClickhouseAuth: the version probes use its token. Runs on
+    // every replica, also those that skip init.
+    await initializeClickhouseCompatibility();
   }
 
   if (isNodeRuntime && isInitLoadingEnabled) {

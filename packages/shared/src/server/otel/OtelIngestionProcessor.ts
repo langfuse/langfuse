@@ -54,6 +54,14 @@ import {
 } from "../clickhouse/client";
 import { isNullOrUndefined } from "../../utils/isNullOrUndefined";
 import { defineOwnValue } from "../../utils/objects";
+import { stringifyWithSizeHint } from "../utils/stringifyWithSizeHint";
+
+const STANDARD_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const URL_SAFE_BASE64_RE = /^[A-Za-z0-9\-_]+={0,2}$/;
+const UTF8_BYTES_VALUE_DECODER = new TextDecoder("utf-8", {
+  fatal: true,
+  ignoreBOM: true,
+});
 
 export const AI_GATEWAY_INSTRUMENTATION_SCOPE_NAME = "langfuse-ai-gateway";
 
@@ -115,6 +123,8 @@ interface TraceState {
 }
 
 export interface OtelIngestionProcessorConfig {
+  /** Byte length of the worker batch after masking, before media extraction. */
+  postMaskingBytes?: number;
   projectId: string;
   publicKey: string;
   orgId?: string;
@@ -352,6 +362,7 @@ export class OtelIngestionProcessor {
   private readonly isLangfuseInternal?: boolean;
   private readonly fileKey?: string;
   private readonly fallbackTime?: string;
+  private readonly postMaskingBytes?: number;
 
   constructor(config: OtelIngestionProcessorConfig) {
     this.projectId = config.projectId;
@@ -368,6 +379,7 @@ export class OtelIngestionProcessor {
     this.isLangfuseInternal = config.isLangfuseInternal;
     this.fileKey = config.fileKey;
     this.fallbackTime = config.fallbackTime;
+    this.postMaskingBytes = config.postMaskingBytes;
   }
 
   /**
@@ -382,13 +394,19 @@ export class OtelIngestionProcessor {
    * Uploads a batch of resourceSpans to blob storage and adds a job to process them
    * into the otel-ingestion-queue.
    */
-  async publishToOtelIngestionQueue(resourceSpans: ResourceSpan[]) {
+  async publishToOtelIngestionQueue(
+    resourceSpans: ResourceSpan[],
+    decodedBodyBytes?: number,
+  ) {
     const fileKey = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}otel/${this.projectId}/${this.getCurrentTimePath()}/${randomUUID()}.json`;
 
-    // Upload to S3
     await getS3EventStorageClient(
       env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
-    ).uploadJson(fileKey, resourceSpans as Record<string, unknown>[]);
+    ).uploadJson(
+      fileKey,
+      resourceSpans as Record<string, unknown>[],
+      decodedBodyBytes,
+    );
 
     // Add queue job
     const queue = OtelIngestionQueue.getInstance({
@@ -542,7 +560,10 @@ export class OtelIngestionProcessor {
                 const scopeName = scopeSpan?.scope?.name;
                 const scopeVersion = scopeSpan?.scope?.version;
 
-                const stringifiedSpan = JSON.stringify(span);
+                const stringifiedSpan = stringifyWithSizeHint(
+                  span,
+                  this.postMaskingBytes,
+                );
                 const eventBytes = Buffer.byteLength(stringifiedSpan, "utf8");
 
                 recordDistribution(
@@ -733,12 +754,10 @@ export class OtelIngestionProcessor {
                     decodeMetadataValues,
                     scopeSpan.scope?.name,
                   ),
-                  release:
-                    (spanAttributes?.[
-                      LangfuseOtelSpanAttributes.RELEASE
-                    ] as string) ??
-                    resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
-                    null,
+                  release: this.extractRelease(
+                    spanAttributes,
+                    resourceAttributes,
+                  ),
 
                   input: normalizedTools.input,
                   output: normalizedTools.output,
@@ -1168,10 +1187,9 @@ export class OtelIngestionProcessor {
         version: this.extractVersion(attributes, resourceAttributes) as
           | string
           | null,
-        release:
-          (attributes?.[LangfuseOtelSpanAttributes.RELEASE] as string) ??
-          resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
-          null,
+        release: this.extractRelease(attributes, resourceAttributes) as
+          | string
+          | null,
         userId: this.extractUserId(
           attributes,
           decodeMetadataValues,
@@ -1215,10 +1233,9 @@ export class OtelIngestionProcessor {
         version: this.extractVersion(attributes, resourceAttributes) as
           | string
           | null,
-        release:
-          (attributes?.[LangfuseOtelSpanAttributes.RELEASE] as string) ??
-          resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
-          null,
+        release: this.extractRelease(attributes, resourceAttributes) as
+          | string
+          | null,
         // Child updates must not replace an explicit trace user with a fallback.
         userId: this.extractExplicitUserId(attributes, decodeMetadataValues),
         /** CMA session inference belongs to root traces and individual observations. */
@@ -1678,7 +1695,105 @@ export class OtelIngestionProcessor {
         return parsedInt;
       }
     }
+    if (value.bytesValue !== undefined) {
+      const parsedBytes = this.convertOtelBytesValue(value.bytesValue);
+      if (parsedBytes !== undefined) {
+        return parsedBytes;
+      }
+    }
     return JSON.stringify(value);
+  }
+
+  /**
+   * Converts an OTLP `bytesValue` into a UTF-8 string when the payload is valid
+   * UTF-8, or a canonical standard base64 string for arbitrary binary bytes.
+   *
+   * Protobuf exports reach the worker as Node's JSON-serialized `Buffer`
+   * (`{ type: "Buffer", data: number[] }`) or an in-memory `Uint8Array`, while
+   * OTLP/JSON exports encode `bytesValue` as a base64 string.
+   *
+   * Returns `undefined` for unrecognized or malformed payloads so the caller
+   * falls back to stringifying the wrapper.
+   */
+  private convertOtelBytesValue(bytesValue: unknown): string | undefined {
+    let bytes: Uint8Array | undefined;
+
+    if (bytesValue instanceof Uint8Array) {
+      bytes = bytesValue;
+    } else if (typeof bytesValue === "string") {
+      bytes = this.decodeOtelBase64Bytes(bytesValue);
+    } else if (
+      OtelIngestionProcessor.isPlainObject(bytesValue) &&
+      bytesValue.type === "Buffer" &&
+      Array.isArray(bytesValue.data)
+    ) {
+      const data = bytesValue.data;
+      const decoded = new Uint8Array(data.length);
+      for (let i = 0; i < data.length; i++) {
+        const entry = data[i];
+        if (
+          typeof entry !== "number" ||
+          !Number.isInteger(entry) ||
+          entry < 0 ||
+          entry > 255
+        ) {
+          return undefined;
+        }
+        decoded[i] = entry;
+      }
+      bytes = decoded;
+    }
+
+    if (!bytes) {
+      return undefined;
+    }
+
+    try {
+      return UTF8_BYTES_VALUE_DECODER.decode(bytes);
+    } catch {
+      return Buffer.from(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      ).toString("base64");
+    }
+  }
+
+  private decodeOtelBase64Bytes(input: string): Uint8Array | undefined {
+    if (input.length === 0) {
+      return new Uint8Array(0);
+    }
+    const isStandard = STANDARD_BASE64_RE.test(input);
+    const isUrlSafe = !isStandard && URL_SAFE_BASE64_RE.test(input);
+    if (!isStandard && !isUrlSafe) {
+      return undefined;
+    }
+    const hasPadding = input.endsWith("=");
+    if (hasPadding && input.length % 4 !== 0) {
+      return undefined;
+    }
+    const normalized = isUrlSafe
+      ? input.replace(/-/g, "+").replace(/_/g, "/")
+      : input;
+    const inputPadLen = normalized.endsWith("==") ? 2 : hasPadding ? 1 : 0;
+    const unpadded =
+      inputPadLen > 0 ? normalized.slice(0, -inputPadLen) : normalized;
+    if (unpadded.length % 4 === 1) {
+      return undefined;
+    }
+    const expectedPadLen = (4 - (unpadded.length % 4)) % 4;
+    if (hasPadding && inputPadLen !== expectedPadLen) {
+      return undefined;
+    }
+    const canonical =
+      expectedPadLen === 0
+        ? unpadded
+        : `${unpadded}${"=".repeat(expectedPadLen)}`;
+    const decoded = Buffer.from(canonical, "base64");
+    if (decoded.toString("base64") !== canonical) {
+      return undefined;
+    }
+    return decoded;
   }
 
   /**
@@ -1712,7 +1827,7 @@ export class OtelIngestionProcessor {
         return -1;
       }
       if (typeof intValue.high === "number") {
-        return intValue.high * Math.pow(2, 32) + intValue.low;
+        return intValue.high * 2 ** 32 + intValue.low;
       }
     }
     return undefined;
@@ -2337,22 +2452,22 @@ export class OtelIngestionProcessor {
     }
 
     // Logfire uses single `events` array for GenAI events
-    const eventsArray = attributes["events"];
-    if (typeof eventsArray === "string" || Array.isArray(eventsArray)) {
-      let events = eventsArray as any[];
-      if (typeof eventsArray === "string") {
-        try {
-          events = JSON.parse(eventsArray);
-        } catch {
-          events = [];
-        }
+    // Any span can carry an attribute named `events`, so a value that is not
+    // an array of events falls through to the next convention.
+    let logfireEvents: unknown = attributes["events"];
+    if (typeof logfireEvents === "string") {
+      try {
+        logfireEvents = JSON.parse(logfireEvents);
+      } catch {
+        logfireEvents = undefined;
       }
-
-      const choiceEvent = events.find(
-        (event) => event["event.name"] === "gen_ai.choice",
-      );
-      const inputEvents = events.filter(
-        (event) => event["event.name"] !== "gen_ai.choice",
+    }
+    if (Array.isArray(logfireEvents)) {
+      const isChoiceEvent = (event: any) =>
+        event?.["event.name"] === "gen_ai.choice";
+      const choiceEvent = logfireEvents.find(isChoiceEvent);
+      const inputEvents = logfireEvents.filter(
+        (event) => !isChoiceEvent(event),
       );
 
       if (choiceEvent || inputEvents.length > 0) {
@@ -3476,8 +3591,20 @@ export class OtelIngestionProcessor {
     // and are therefore subtracted from output below to avoid double counting.
     const outputReasoningTokens =
       rawUsageDetails["reasoning.output_tokens"] ??
+      rawUsageDetails["reasoning_tokens"] ??
+      rawUsageDetails["details.reasoning_tokens"] ??
       rawUsageDetails["completion_details.reasoning"];
     const outputAudioTokens = rawUsageDetails["completion_details.audio"];
+    // Some emitters (e.g. OpenLLMetry-JS Gemini) report output_tokens
+    // exclusively of reasoning_tokens while setting total_tokens to their sum.
+    const reasoningCountedApart =
+      outputReasoningTokens !== undefined &&
+      outputReasoningTokens > 0 &&
+      inputTokens !== undefined &&
+      outputTokens !== undefined &&
+      totalTokens !== undefined &&
+      Number.isFinite(totalTokens) &&
+      inputTokens + outputTokens + outputReasoningTokens === totalTokens;
 
     const normalizedUsageDetails = Object.entries(rawUsageDetails).reduce(
       (acc: Record<string, number>, [key, value]) => {
@@ -3509,6 +3636,8 @@ export class OtelIngestionProcessor {
             "cache_creation.5m_input_tokens",
             "cache_creation.1h_input_tokens",
             "reasoning.output_tokens",
+            "reasoning_tokens",
+            "details.reasoning_tokens",
             "completion_details.reasoning",
             "completion_details.audio",
           ].includes(key)
@@ -3538,7 +3667,9 @@ export class OtelIngestionProcessor {
 
     if (outputTokens !== undefined) {
       normalizedUsageDetails.output = Math.max(
-        outputTokens - (outputReasoningTokens ?? 0) - (outputAudioTokens ?? 0),
+        outputTokens -
+          (reasoningCountedApart ? 0 : (outputReasoningTokens ?? 0)) -
+          (outputAudioTokens ?? 0),
         0,
       );
     }
@@ -3599,12 +3730,13 @@ export class OtelIngestionProcessor {
     return {};
   }
 
-  /** Keeps finite numbers and non-blank numeric strings (as numbers); drops other entries such as currency. */
+  /** Keeps finite numbers and non-blank numeric strings (as numbers); drops other entries such as currency, and a `__proto__` key. */
   private toNumericEntries(
     details: Record<string, unknown>,
   ): Record<string, number> {
     const result: Record<string, number> = {};
     for (const [key, value] of Object.entries(details)) {
+      if (key === "__proto__") continue;
       const numeric = this.toFiniteNumber(value);
       if (Number.isFinite(numeric)) result[key] = numeric;
     }
@@ -4084,6 +4216,16 @@ export class OtelIngestionProcessor {
     return this.coerceScalarAttributeToString(
       attributes?.[LangfuseOtelSpanAttributes.VERSION] ??
         resourceAttributes?.["service.version"],
+    );
+  }
+
+  private extractRelease(
+    attributes: Record<string, unknown>,
+    resourceAttributes: Record<string, unknown>,
+  ): unknown {
+    return this.coerceScalarAttributeToString(
+      attributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
+        resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE],
     );
   }
 

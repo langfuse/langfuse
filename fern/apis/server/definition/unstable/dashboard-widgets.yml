@@ -265,6 +265,12 @@ types:
       `row_limit` applies to total-value charts and pivot tables.
       `bins` applies to histograms.
       `defaultSort` applies to pivot tables.
+      `thresholds` applies to number tiles. Each entry is a chart threshold:
+      a raw metric value, an operator, a Tailwind palette colour, and an
+      optional label. A strict operator leaves an equal value in the less
+      severe band. Missing measurements stay neutral.
+      `yScale` applies to line, area, and vertical bar charts. Absent means
+      linear. Log draws a symmetric log axis so wide ranges stay readable.
     properties:
       type:
         type: DashboardWidgetChartType
@@ -276,6 +282,39 @@ types:
         type: optional<integer>
       defaultSort:
         type: optional<DashboardWidgetDefaultSort>
+      thresholds:
+        type: optional<list<DashboardWidgetChartThreshold>>
+      yScale:
+        type: optional<DashboardWidgetYScale>
+
+  DashboardWidgetYScale:
+    enum:
+      - linear
+      - log
+
+  DashboardWidgetChartThreshold:
+    docs: |
+      The same threshold line charts draw. Number tiles use it to colour the
+      value: warning is typically amber and critical is red.
+    properties:
+      value:
+        type: double
+      operator:
+        type: DashboardWidgetThresholdOperator
+      color:
+        type: string
+        docs: Tailwind palette family, such as amber or red.
+      label:
+        type: optional<string>
+
+  DashboardWidgetThresholdOperator:
+    enum:
+      - GT
+      - GTE
+      - LT
+      - LTE
+      - EQ
+      - NEQ
 
   DashboardWidgetDefaultSort:
     properties:
@@ -304,6 +343,10 @@ types:
         type: optional<integer>
       defaultSort:
         type: optional<DashboardWidgetDefaultSort>
+      thresholds:
+        type: optional<list<DashboardWidgetChartThreshold>>
+      yScale:
+        type: optional<DashboardWidgetYScale>
 
   CreateDashboardWidgetRequest:
     properties:

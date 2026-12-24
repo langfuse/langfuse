@@ -1,11 +1,12 @@
 mod anthropic_messages;
+mod estimate;
 mod facts;
 mod openai_chat_completions;
 mod openai_decisions;
 mod openai_embeddings;
 mod openai_responses;
 mod response;
-mod sse;
+pub(crate) mod sse;
 
 use std::{
     collections::BTreeMap,
@@ -18,10 +19,14 @@ use tokio::time::Instant;
 
 use crate::{
     correlation::RequestCorrelation,
-    resolution::{ApiFormat, IngestionMode, MetadataValue, ResolvedRequestContext},
+    resolution::{
+        ApiFormat, IngestionMode, MetadataValue, ProviderConnection, ResolvedRequestContext,
+        TargetRequestConfig,
+    },
     telemetry, transport,
 };
 use anthropic_messages::AnthropicMessagesCapture;
+use estimate::TokenEstimate;
 pub(crate) use facts::ProviderFacts;
 pub(crate) use facts::{
     GatewayRejection, InferenceFacts, InputOmission, InputOmissionReason, RelayOutcome,
@@ -46,6 +51,8 @@ pub(crate) const MAX_RESPONSE_PARSE_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) type ResponseParseGrowth =
     Box<dyn FnOnce() -> Option<Box<dyn Send + Sync>> + Send + Sync>;
 const MAX_ITEMS: usize = 256;
+/// Matches Web's `MAX_GATEWAY_USER_GROUPS` so per-span metadata stays bounded.
+const MAX_USER_GROUPS: usize = 64;
 const MAX_FACT_STRING: usize = 512;
 const MAX_PROJECTED_BYTES: usize = 64 * 1024;
 
@@ -55,6 +62,14 @@ enum ProtocolCapture {
     OpenAiDecisions(OpenAiDecisionsCapture),
     OpenAiEmbeddings(OpenAiEmbeddingsCapture),
     AnthropicMessages(AnthropicMessagesCapture),
+}
+
+pub(super) fn is_scalar_parameter_value(value: &Value) -> bool {
+    value.is_number()
+        || value.is_boolean()
+        || value
+            .as_str()
+            .is_some_and(|text| text.len() <= MAX_FACT_STRING)
 }
 
 impl ProtocolCapture {
@@ -94,6 +109,16 @@ impl ProtocolCapture {
         }
     }
 
+    fn facts(&self) -> &ProviderFacts {
+        match self {
+            Self::OpenAiResponses(capture) => &capture.facts,
+            Self::OpenAiChatCompletions(capture) => &capture.facts,
+            Self::OpenAiDecisions(capture) => &capture.facts,
+            Self::OpenAiEmbeddings(capture) => &capture.facts,
+            Self::AnthropicMessages(capture) => &capture.facts,
+        }
+    }
+
     fn facts_mut(&mut self) -> &mut ProviderFacts {
         match self {
             Self::OpenAiResponses(capture) => &mut capture.facts,
@@ -101,6 +126,16 @@ impl ProtocolCapture {
             Self::OpenAiDecisions(capture) => &mut capture.facts,
             Self::OpenAiEmbeddings(capture) => &mut capture.facts,
             Self::AnthropicMessages(capture) => &mut capture.facts,
+        }
+    }
+
+    fn accepts_model_parameter(&self, key: &str, value: &Value) -> bool {
+        match self {
+            Self::OpenAiResponses(capture) => capture.accepts_model_parameter(key, value),
+            Self::OpenAiChatCompletions(capture) => capture.accepts_model_parameter(key, value),
+            Self::OpenAiDecisions(_) => false,
+            Self::OpenAiEmbeddings(capture) => capture.accepts_model_parameter(key),
+            Self::AnthropicMessages(capture) => capture.accepts_model_parameter(key, value),
         }
     }
 
@@ -145,6 +180,21 @@ impl ProtocolCapture {
             Self::OpenAiDecisions(capture) => capture.end_body(),
             Self::OpenAiEmbeddings(capture) => capture.end_body(),
             Self::AnthropicMessages(capture) => capture.end_body(),
+        }
+    }
+
+    /// Estimates what a stream that ended before its final usage event never
+    /// reported, as the provider still bills it. A provider-reported failure is
+    /// not estimated.
+    fn complete_stream_usage(&mut self, input: Option<&TokenEstimate>) -> bool {
+        if self.facts_mut().provider_status.as_deref() == Some("failed") {
+            return false;
+        }
+        match self {
+            Self::OpenAiResponses(capture) => capture.complete_stream_usage(input),
+            Self::OpenAiChatCompletions(capture) => capture.complete_stream_usage(input),
+            Self::AnthropicMessages(capture) => capture.complete_stream_usage(input),
+            Self::OpenAiDecisions(_) | Self::OpenAiEmbeddings(_) => false,
         }
     }
 
@@ -196,11 +246,53 @@ pub(crate) fn response_spec(
     }
 }
 
+const FAST_TIERS: &[&str] = &["fast", "priority", "ultrafast"];
+const FAST_SPEED: &[&str] = &["fast"];
+const FAST_MODE_RULES: &[crate::policy_limits::Rule] = &[
+    (
+        &[&["service_tier"]],
+        crate::policy_limits::Check::FastMode(FAST_TIERS),
+    ),
+    (
+        &[&["speed"]],
+        crate::policy_limits::Check::FastMode(FAST_SPEED),
+    ),
+];
+
+/// Where requests on `route` carry reasoning and fast-mode parameters, for policy limits.
+pub(crate) fn policy_limit_rules(
+    route: crate::providers::Route,
+) -> &'static [&'static [crate::policy_limits::Rule]] {
+    use crate::providers::Route;
+    match route {
+        Route::OpenAiChatCompletions => &[
+            FAST_MODE_RULES,
+            openai_responses::POLICY_LIMIT_RULES,
+            openai_chat_completions::POLICY_LIMIT_RULES,
+        ],
+        Route::OpenAiResponses | Route::OpenAiResponsesCompact => {
+            &[FAST_MODE_RULES, openai_responses::POLICY_LIMIT_RULES]
+        }
+        Route::AnthropicMessages => &[FAST_MODE_RULES, anthropic_messages::POLICY_LIMIT_RULES],
+        Route::OpenAiDecisions | Route::OpenAiEmbeddings | Route::AnthropicCountTokens => &[],
+    }
+}
+
+/// Whether capture parsed the request body's top-level members.
+#[derive(Clone, Copy)]
+enum BodyParseState {
+    Parsed,
+    Omitted,
+}
+
 /// Owned before dispatch and moved into the response body. Drop also covers a
 /// cancelled provider future before response headers have arrived.
 pub(crate) struct ExecutionCapture {
     span: tracing::Span,
     protocol: Option<ProtocolCapture>,
+    /// Lazy snapshot of caller `model_parameters`, taken before the first
+    /// per-target parameter override so later fallback attempts start clean.
+    base_model_parameters: Option<Map<String, Value>>,
     started: Instant,
     start_time_unix_ms: u128,
     first_byte_ms: Option<u128>,
@@ -208,6 +300,7 @@ pub(crate) struct ExecutionCapture {
     http_status: Option<u16>,
     retry_after_ms: Option<u64>,
     request_body_bytes: usize,
+    request_text: Option<TokenEstimate>,
     response_body_bytes: u64,
     metadata: Value,
     provider_model: Option<String>,
@@ -220,6 +313,9 @@ pub(crate) struct ExecutionCapture {
     rejection: Option<GatewayRejection>,
     suppress_input: bool,
     suppress_output: bool,
+    /// The caller left before the response; the execution still ran to its end.
+    client_disconnected: bool,
+    body_parse_state: BodyParseState,
 }
 
 impl ExecutionCapture {
@@ -227,6 +323,7 @@ impl ExecutionCapture {
         Self {
             span: tracing::Span::current(),
             protocol: None,
+            base_model_parameters: None,
             started: Instant::now(),
             start_time_unix_ms: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -237,6 +334,7 @@ impl ExecutionCapture {
             http_status: None,
             retry_after_ms: None,
             request_body_bytes: 0,
+            request_text: None,
             response_body_bytes: 0,
             metadata: json!({}),
             provider_model: None,
@@ -248,6 +346,8 @@ impl ExecutionCapture {
             rejection: None,
             suppress_input: false,
             suppress_output: false,
+            client_disconnected: false,
+            body_parse_state: BodyParseState::Omitted,
         }
     }
 
@@ -255,10 +355,16 @@ impl ExecutionCapture {
         api_format: ApiFormat,
         context: &ResolvedRequestContext,
         headers: &HeaderMap,
-        input: RequestInput,
+        mut input: RequestInput,
     ) -> Self {
         let started = Instant::now();
         let request_body_bytes = input.body_bytes;
+        let body_parse_state = if input.members.is_some() {
+            BodyParseState::Parsed
+        } else {
+            BodyParseState::Omitted
+        };
+        let request_text = input.text.take();
         let start_time_unix_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -278,6 +384,18 @@ impl ExecutionCapture {
                 (key.clone(), value)
             })
             .collect();
+        let key_owner_groups: Vec<Value> = attribution
+            .user_groups()
+            .iter()
+            .filter(|group| !group.id().is_empty())
+            .take(MAX_USER_GROUPS)
+            .map(|group| {
+                json!({
+                    "id": group.id(),
+                    "name": truncated_string(group.name()),
+                })
+            })
+            .collect();
         let span = tracing::Span::current();
         // Projecting the parsed members into the input is CPU-bound and scales with the body.
         let protocol = tracing::info_span!(
@@ -289,6 +407,7 @@ impl ExecutionCapture {
         Self {
             span,
             protocol: Some(protocol),
+            base_model_parameters: None,
             started,
             start_time_unix_ms,
             first_byte_ms: None,
@@ -296,6 +415,7 @@ impl ExecutionCapture {
             http_status: None,
             retry_after_ms: None,
             request_body_bytes,
+            request_text,
             response_body_bytes: 0,
             metadata: json!({
                 "organization_id": attribution.organization_id().as_str(),
@@ -304,9 +424,13 @@ impl ExecutionCapture {
                 "key_owner_user_id": attribution.user_id(),
                 "key_owner_name": attribution.user_name().and_then(bounded_string),
                 "key_owner_email": attribution.user_email().and_then(bounded_string),
+                "key_owner_groups": key_owner_groups,
                 "provider_connection_id": attribution.provider_connection_id(),
                 "connection_name": context.connection().name().and_then(bounded_string),
                 "provider": context.connection().provider().as_str(),
+                "virtual_model": context
+                    .routing_plan()
+                    .map(|plan| format!("route:{}", plan.virtual_model.slug)),
                 "key_metadata": key_metadata,
                 "ingestion_mode": context.ingestion_mode().as_str(),
             }),
@@ -319,6 +443,8 @@ impl ExecutionCapture {
             rejection: None,
             suppress_input: false,
             suppress_output: false,
+            client_disconnected: false,
+            body_parse_state,
         }
     }
 
@@ -371,6 +497,170 @@ impl ExecutionCapture {
         self.provider_model = bounded_string(model);
     }
 
+    fn set_served_connection(&mut self, connection: &ProviderConnection) {
+        self.provider_model = bounded_string(connection.provider_model());
+        if let Some(metadata) = self.metadata.as_object_mut() {
+            metadata.insert(
+                "provider_connection_id".into(),
+                Value::String(connection.id().to_owned()),
+            );
+            metadata.insert(
+                "connection_name".into(),
+                connection
+                    .name()
+                    .and_then(bounded_string)
+                    .map_or(Value::Null, Value::String),
+            );
+            metadata.insert(
+                "provider".into(),
+                Value::String(connection.provider().as_str().to_owned()),
+            );
+        }
+    }
+
+    /// Starts a routing attempt with its own start timestamp and routing metadata.
+    pub(crate) fn begin_attempt(&mut self, connection: &ProviderConnection, attempt_number: usize) {
+        self.started = Instant::now();
+        self.start_time_unix_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        self.set_served_connection(connection);
+        if let Some(metadata) = self.metadata.as_object_mut() {
+            metadata.insert("routing_attempt".into(), json!(attempt_number));
+        }
+    }
+
+    /// Synchronizes captured `model_parameters` with a target's parameter edits
+    /// so telemetry and spend-limit tier matching (e.g. `service_tier`, `speed`)
+    /// reflect what was actually sent on this attempt without leaking across
+    /// fallback targets.
+    pub(crate) fn apply_target_params(&mut self, config: Option<&TargetRequestConfig>) {
+        let has_edits = config.is_some_and(TargetRequestConfig::has_param_edits);
+        if !has_edits && self.base_model_parameters.is_none() {
+            return;
+        }
+        let Some(protocol) = &mut self.protocol else {
+            return;
+        };
+        let base = self
+            .base_model_parameters
+            .get_or_insert_with(|| protocol.facts().model_parameters.clone());
+        let mut effective = base.clone();
+        if let Some(config) = config
+            && has_edits
+        {
+            crate::providers::request_params::apply_param_edits_to_map(
+                &mut effective,
+                config,
+                |key, value| protocol.accepts_model_parameter(key, value),
+            );
+        }
+        protocol.facts_mut().model_parameters = effective;
+    }
+
+    pub(crate) fn generation_ids(&self) -> Option<crate::correlation::GenerationIds> {
+        self.delivery
+            .as_ref()
+            .map(|(_, delivery)| delivery.generation_ids())
+    }
+
+    pub(crate) fn client_metadata(&self) -> Option<&Map<String, Value>> {
+        self.protocol
+            .as_ref()
+            .and_then(ProtocolCapture::client_metadata)
+    }
+
+    pub(crate) fn body_was_parsed(&self) -> bool {
+        matches!(self.body_parse_state, BodyParseState::Parsed)
+    }
+
+    pub(crate) fn session_id(&self) -> Option<&str> {
+        self.delivery
+            .as_ref()
+            .and_then(|(_, delivery)| delivery.session_id())
+    }
+
+    /// Emits a generation for a failed intermediate fallback attempt under the
+    /// same trace ID and immediately rotates the observation ID so any later
+    /// attempt or terminal `finish`/`Drop` cannot overwrite this failed record.
+    pub(crate) fn emit_failed_attempt(
+        &mut self,
+        outcome: RelayOutcome,
+        http_status: Option<u16>,
+        headers: Option<&HeaderMap>,
+    ) {
+        // An intermediate attempt abandoned on timeout or transport error may
+        // have started billable upstream processing; record an explicit
+        // uncharged reason before switching spend accounting to the next candidate.
+        if let Some(spend_limits) = &self.spend_limits
+            && http_status.is_none()
+        {
+            let reason = if outcome == RelayOutcome::Timeout {
+                "attempt_timeout"
+            } else {
+                "attempt_transport_error"
+            };
+            spend_limits.record_abandoned_attempt(reason);
+        }
+        let Some((telemetry, delivery)) = &mut self.delivery else {
+            return;
+        };
+        let Some(protocol) = &self.protocol else {
+            return;
+        };
+        let api_format = protocol.api_format();
+        let source = protocol.facts();
+        // Omit full request input/output on intermediate failed attempts so a
+        // multi-step outage cannot multiply 5 MiB payloads in the shared
+        // telemetry buffer; the final generation carries the full input.
+        let inference = ProviderFacts {
+            model: source.model.clone(),
+            requested_model: source.requested_model.clone(),
+            model_parameters: source.model_parameters.clone(),
+            request_metadata: source.request_metadata.clone(),
+            provider_request_id: headers
+                .and_then(|headers| transport::provider_request_id(headers, api_format))
+                .map(str::to_owned),
+            ..ProviderFacts::default()
+        };
+        let facts = InferenceFacts {
+            api_format,
+            start_time_unix_ms: self.start_time_unix_ms,
+            duration_ms: self.started.elapsed().as_millis(),
+            first_byte_ms: None,
+            completion_start_ms: None,
+            http_status,
+            retry_after_ms: headers.and_then(retry_after_ms),
+            upstream_model: self.provider_model.clone(),
+            request_body_bytes: self.request_body_bytes,
+            response_body_bytes: 0,
+            metadata: self.metadata.clone(),
+            outcome,
+            client_disconnected: false,
+            charged_cost_details: None,
+            spend_uncharged_reason: None,
+            usage_estimated: false,
+            rejection: None,
+            inference,
+        };
+        let span = self.span.clone();
+        let _entered = span.enter();
+        telemetry::debug_record(&facts);
+        telemetry.record(delivery.clone(), facts);
+        *delivery = delivery.for_next_attempt();
+    }
+
+    pub(crate) fn update_spend_target(
+        &mut self,
+        provider: crate::resolution::Provider,
+        pricing: Option<&crate::resolution::ModelPricing>,
+    ) {
+        if let Some(spend_limits) = &mut self.spend_limits {
+            spend_limits.set_served_target(provider, pricing);
+        }
+    }
+
     /// Appends matched guardrails to the generation's metadata, by id, action
     /// and location, so request and response findings compose cleanly.
     pub(crate) fn record_guardrails(&mut self, guardrails: &[crate::guardrails::Finding]) {
@@ -409,6 +699,17 @@ impl ExecutionCapture {
     /// spend limits without persisting unredacted output in FULL ingestion.
     pub(crate) fn suppress_output(&mut self) {
         self.suppress_output = true;
+    }
+
+    /// Finishing delivers a generation or charges spend limits.
+    pub(crate) fn records_on_finish(&self) -> bool {
+        self.delivery.is_some() || self.spend_limits.is_some()
+    }
+
+    /// The caller hung up before the response arrived, so an execution that still
+    /// reads the response to its end is recorded as cancelled.
+    pub(crate) fn record_client_disconnect(&mut self) {
+        self.client_disconnected = true;
     }
 
     pub(crate) fn record_response(&mut self, status: u16, headers: &HeaderMap) {
@@ -451,6 +752,11 @@ impl ExecutionCapture {
     }
 
     pub(crate) fn finish(&mut self, outcome: RelayOutcome) {
+        let outcome = if self.client_disconnected && outcome == RelayOutcome::Eof {
+            RelayOutcome::Cancelled
+        } else {
+            outcome
+        };
         let span = self.span.clone();
         let _entered = span.enter();
         crate::observability::execution_failed(outcome);
@@ -465,7 +771,9 @@ impl ExecutionCapture {
                 .as_ref()
                 .map(|(_, context)| context.observation_metadata(&facts))
                 .unwrap_or_default();
-            facts.charged_cost_details = spend_limits.record(&facts, &metadata);
+            let outcome = spend_limits.record(&facts, &metadata);
+            facts.charged_cost_details = outcome.charged_cost_details;
+            facts.spend_uncharged_reason = outcome.uncharged_reason;
         }
         self.deliver(facts);
     }
@@ -483,8 +791,13 @@ impl ExecutionCapture {
         self.deliver(facts);
     }
 
-    fn take_facts(&mut self, outcome: RelayOutcome) -> Option<InferenceFacts> {
-        let (api_format, mut inference) = self.protocol.take()?.into_facts();
+    pub(crate) fn take_facts(&mut self, outcome: RelayOutcome) -> Option<InferenceFacts> {
+        let mut protocol = self.protocol.take()?;
+        let usage_estimated = self
+            .http_status
+            .is_some_and(|status| (200..300).contains(&status))
+            && protocol.complete_stream_usage(self.request_text.as_ref());
+        let (api_format, mut inference) = protocol.into_facts();
         // Only replace a captured input so USAGE mode and existing omissions
         // (size_limit, content_encoding) stay unchanged.
         if self.suppress_input && inference.input.take().is_some() {
@@ -511,7 +824,10 @@ impl ExecutionCapture {
             response_body_bytes: self.response_body_bytes,
             metadata: std::mem::take(&mut self.metadata),
             outcome,
+            client_disconnected: self.client_disconnected,
+            usage_estimated,
             charged_cost_details: None,
+            spend_uncharged_reason: None,
             rejection: self.rejection.take(),
             inference,
         })
@@ -572,6 +888,10 @@ pub(crate) struct RequestInput {
     /// `None` when the body is larger than `MAX_INPUT_CAPTURE_BYTES`.
     members: Option<BTreeMap<String, Box<RawValue>>>,
     body_bytes: usize,
+    /// Counted only for a streamed request, which can end before its usage
+    /// arrives, at any size. `None` when the input is unknown: not streamed or
+    /// billing context stored at the provider.
+    text: Option<TokenEstimate>,
 }
 
 impl RequestInput {
@@ -581,6 +901,7 @@ impl RequestInput {
         Self {
             members: None,
             body_bytes,
+            text: None,
         }
     }
 
@@ -602,29 +923,36 @@ impl RequestInput {
         Self {
             members,
             body_bytes: body.len(),
+            text: None,
         }
     }
 
     /// Parses `body` on `cpu` while holding `reservation` inside the job so
     /// request cancellation cannot release memory budget before the blocking
-    /// worker drops the body and parsed members.
+    /// worker drops the body and parsed members. `estimate_for` names the API
+    /// format of a streamed body whose input tokens are estimated.
     pub(crate) async fn parse_on_cpu<R: Send + 'static>(
         cpu: &crate::cpu::CpuWork,
         class: crate::cpu::CpuClass,
         body: axum::body::Bytes,
+        estimate_for: Option<ApiFormat>,
         reservation: R,
     ) -> Option<(Self, R)> {
-        let parse_bytes = if body.len() <= MAX_INPUT_CAPTURE_BYTES {
-            body.len()
-        } else {
-            0
-        };
+        // Members are parsed only within the capture limit; a streamed body of
+        // any size is also walked, at about three quarters of the parse's cost,
+        // to estimate its input tokens.
+        let passes = usize::from(body.len() <= MAX_INPUT_CAPTURE_BYTES)
+            + usize::from(estimate_for.is_some());
+        let parse_bytes = body.len().saturating_mul(passes);
         cpu.run(
             crate::cpu::CpuJob::ParseRequest,
             class,
             parse_bytes,
             move || {
-                let input = Self::from_body(&body);
+                let mut input = Self::from_body(&body);
+                if let Some(format) = estimate_for {
+                    input.text = TokenEstimate::from_request(format, &body);
+                }
                 (input, reservation)
             },
         )
@@ -653,7 +981,7 @@ impl RawRequest {
 }
 
 /// Only the delay-seconds form; an HTTP-date would make the value depend on clock skew.
-fn retry_after_ms(headers: &HeaderMap) -> Option<u64> {
+pub(crate) fn retry_after_ms(headers: &HeaderMap) -> Option<u64> {
     headers
         .get(header::RETRY_AFTER)?
         .to_str()

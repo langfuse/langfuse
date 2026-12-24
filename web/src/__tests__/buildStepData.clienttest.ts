@@ -15,7 +15,11 @@ vi.mock("@langfuse/shared", () => ({
 }));
 
 import { buildStepData } from "@/src/features/trace-graph-view/buildStepData";
-import type { AgentGraphDataResponse } from "@/src/features/trace-graph-view/types";
+import {
+  LANGFUSE_END_NODE_NAME,
+  LANGFUSE_START_NODE_NAME,
+  type AgentGraphDataResponse,
+} from "@/src/features/trace-graph-view/types";
 
 describe("buildStepData", () => {
   const createMockObservation = (
@@ -658,4 +662,433 @@ describe("buildStepData", () => {
       expect(userObservations[1].name).toBe("span_task");
     });
   });
+
+  describe("nested step adjustment", () => {
+    const deepNestBudgetMs = 750;
+    // id/step/node fingerprint of the direct adjustment on 200 turns × depth 15.
+    const deepNestStepHash = "33803966";
+    it(
+      "matches the direct parent-child adjustment and finishes a deep nest quickly",
+      { timeout: 30_000 },
+      () => {
+        const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+        try {
+          for (const observations of parityFixtures()) {
+            expect(buildStepData(observations)).toEqual(
+              referenceBuildStepData(observations),
+            );
+          }
+
+          const nested = sequentialNestedTurns(100, 15);
+          expect(buildStepData(nested)).toEqual(referenceBuildStepData(nested));
+
+          const deep = sequentialNestedTurns(200, 15);
+          const started = performance.now();
+          const result = buildStepData(deep);
+          const elapsed = performance.now() - started;
+          const hash = hashSteps(result);
+
+          expect(elapsed, `hash=${hash}`).toBeLessThan(deepNestBudgetMs);
+          expect(hash).toBe(deepNestStepHash);
+          expect(result.filter((obs) => !obs.id.startsWith("__"))).toHaveLength(
+            200 * 15 + 1,
+          );
+          expect(childrenFollowParents(result)).toBe(true);
+        } finally {
+          debug.mockRestore();
+        }
+      },
+    );
+  });
 });
+
+function sequentialNestedTurns(
+  turns: number,
+  depth: number,
+): AgentGraphDataResponse[] {
+  const at = (ms: number) => new Date(1e12 + ms).toISOString();
+  const observations: AgentGraphDataResponse[] = [
+    {
+      id: "root",
+      name: "agent",
+      node: null,
+      step: null,
+      parentObservationId: null,
+      startTime: at(0),
+      endTime: at(turns * 1000 + 5),
+      observationType: "AGENT",
+    },
+  ];
+
+  for (let turn = 0; turn < turns; turn++) {
+    let parent = "root";
+    const start = turn * 1000;
+    for (let level = 0; level < depth; level++) {
+      const id = `t${turn}-${level}`;
+      observations.push({
+        id,
+        name: `n${level}`,
+        node: null,
+        step: null,
+        parentObservationId: parent,
+        startTime: at(start + level),
+        endTime: at(start + 900 - level),
+        observationType: level === depth - 1 ? "GENERATION" : "SPAN",
+      });
+      parent = id;
+    }
+  }
+
+  return observations;
+}
+
+function parityFixtures(): AgentGraphDataResponse[][] {
+  const fixtures = [sequentialNestedTurns(12, 8), ancestorNotPushed()];
+  for (let seed = 1; seed <= 40; seed++) fixtures.push(randomTrace(seed));
+  return fixtures;
+}
+
+function ancestorNotPushed(): AgentGraphDataResponse[] {
+  const at = (ms: number) =>
+    new Date(Date.UTC(2026, 2, 1, 0, 0, 0, ms)).toISOString();
+  return [
+    {
+      id: "grandparent",
+      name: "grandparent",
+      node: null,
+      step: null,
+      parentObservationId: null,
+      startTime: at(100),
+      endTime: at(180),
+      observationType: "AGENT",
+    },
+    {
+      id: "parent",
+      name: "parent",
+      node: null,
+      step: null,
+      parentObservationId: "grandparent",
+      startTime: at(0),
+      endTime: at(40),
+      observationType: "SPAN",
+    },
+    {
+      id: "child",
+      name: "child",
+      node: null,
+      step: null,
+      parentObservationId: "parent",
+      startTime: at(10),
+      endTime: at(30),
+      observationType: "GENERATION",
+    },
+    {
+      id: "later",
+      name: "later",
+      node: null,
+      step: null,
+      parentObservationId: null,
+      startTime: at(100),
+      endTime: at(160),
+      observationType: "SPAN",
+    },
+    {
+      id: "event",
+      name: "event",
+      node: null,
+      step: null,
+      parentObservationId: "child",
+      startTime: at(12),
+      endTime: at(12),
+      observationType: "EVENT",
+    },
+  ];
+}
+
+function randomTrace(seed: number): AgentGraphDataResponse[] {
+  const rand = mulberry32(seed);
+  const count = 8 + (seed % 12);
+  const mode = seed % 5;
+  const base = Date.parse("2026-04-01T00:00:00.000Z");
+  const observations: AgentGraphDataResponse[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const start = base + Math.floor(rand() * 400);
+    const duration = Math.floor(rand() * 90);
+    const openEnded = mode === 2 && rand() < 0.4;
+    const inverted = mode === 2 && rand() < 0.25;
+    let parentObservationId: string | null = null;
+    if (i > 0 && mode !== 4) {
+      if (mode === 1 && rand() < 0.25) parentObservationId = "missing-parent";
+      else if (rand() < 0.7) {
+        parentObservationId =
+          observations[Math.floor(rand() * observations.length)].id;
+      }
+    }
+    if (mode === 0 && i > 0) parentObservationId = observations[i - 1].id;
+
+    const signedDuration = inverted ? -duration : duration;
+    let observationType = "SPAN";
+    if (rand() < 0.12) observationType = "EVENT";
+    else if (i % 4 === 0) observationType = "GENERATION";
+
+    observations.push({
+      id: `n${i}`,
+      name: `n${i}`,
+      node: null,
+      step: null,
+      parentObservationId,
+      startTime: new Date(start).toISOString(),
+      endTime: openEnded
+        ? undefined
+        : new Date(start + signedDuration).toISOString(),
+      observationType,
+    });
+  }
+
+  if (mode === 3 && observations.length > 2) {
+    observations.push({
+      ...observations[1],
+      name: "duplicate-id",
+      startTime: new Date(base + 5_000 + seed).toISOString(),
+      endTime: new Date(base + 5_040 + seed).toISOString(),
+      parentObservationId: seed % 2 === 0 ? "missing-parent" : "n0",
+    });
+  }
+
+  if (mode === 4 && observations.length > 2) {
+    observations[0].parentObservationId = observations[1].id;
+    observations[1].parentObservationId = observations[2].id;
+    observations[2].parentObservationId = observations[0].id;
+  }
+
+  return observations;
+}
+
+function mulberry32(seed: number) {
+  let state = seed % 2147483647;
+  if (state <= 0) state += 2147483646;
+  return () => {
+    state = (state * 16807) % 2147483647;
+    return (state - 1) / 2147483646;
+  };
+}
+
+function hashSteps(data: AgentGraphDataResponse[]): string {
+  let hash = 0;
+  for (const obs of data) {
+    const chunk = `${obs.id}:${obs.step}:${obs.node};`;
+    for (let i = 0; i < chunk.length; i++) {
+      hash = (hash * 33 + chunk.charCodeAt(i)) % 4294967296;
+    }
+  }
+  return hash.toString(16);
+}
+
+function childrenFollowParents(data: AgentGraphDataResponse[]): boolean {
+  const byId = new Map(data.map((obs) => [obs.id, obs]));
+  return data.every((obs) => {
+    if (!obs.parentObservationId || obs.step === null) return true;
+    if (obs.id.startsWith("__")) return true;
+    const parent = byId.get(obs.parentObservationId);
+    if (!parent || parent.step === null) return true;
+    return obs.step >= parent.step + 1;
+  });
+}
+
+// Direct parent-child adjustment kept so the faster pass cannot drift.
+function referenceBuildStepData(
+  agentGraphData: AgentGraphDataResponse[],
+): AgentGraphDataResponse[] {
+  const filteredData = agentGraphData.filter(
+    (item) => item.observationType !== "EVENT",
+  );
+  return referenceAddSystemNodes(referenceAssignSteps(filteredData));
+}
+
+function referenceTakeNextStepGroup(
+  observations: AgentGraphDataResponse[],
+  timestampCache: Map<string, { start: number; end: number }>,
+): {
+  cleanedGroup: AgentGraphDataResponse[];
+  unprocessed: AgentGraphDataResponse[];
+} {
+  const currentGroup = [observations[0]];
+  const remainingObs = observations.slice(1);
+  let maxGroupEndTime = timestampCache.get(observations[0].id)!.end;
+
+  for (const obs of remainingObs) {
+    const obsStart = timestampCache.get(obs.id)!.start;
+    if (obsStart >= maxGroupEndTime) break;
+
+    const startsBeforeAnyFinishes = currentGroup.some((groupObs) => {
+      const groupEnd = timestampCache.get(groupObs.id)!.end;
+      return obsStart < groupEnd;
+    });
+
+    if (startsBeforeAnyFinishes) {
+      currentGroup.push(obs);
+      const obsEnd = timestampCache.get(obs.id)!.end;
+      if (obsEnd > maxGroupEndTime) maxGroupEndTime = obsEnd;
+    }
+  }
+
+  const cleanedGroup: AgentGraphDataResponse[] = [];
+  const processedIds = new Set<string>();
+  currentGroup.forEach((obs) => {
+    const obsStart = timestampCache.get(obs.id)!.start;
+    const startsAfterAnyOtherFinishes = currentGroup.some((otherObs) => {
+      if (otherObs === obs) return false;
+      const otherEnd = timestampCache.get(otherObs.id)!.end;
+      return obsStart > otherEnd;
+    });
+    if (!startsAfterAnyOtherFinishes) {
+      cleanedGroup.push(obs);
+      processedIds.add(obs.id);
+    }
+  });
+
+  if (cleanedGroup.length === 0) {
+    cleanedGroup.push(...currentGroup);
+    currentGroup.forEach((obs) => processedIds.add(obs.id));
+  }
+
+  return {
+    cleanedGroup,
+    unprocessed: observations.filter((obs) => !processedIds.has(obs.id)),
+  };
+}
+
+function referenceAssignSteps(
+  data: AgentGraphDataResponse[],
+): AgentGraphDataResponse[] {
+  const dataCopy: AgentGraphDataResponse[] = [];
+  const timestampCache = new Map<string, { start: number; end: number }>();
+  for (const obs of data) {
+    dataCopy.push({ ...obs });
+    timestampCache.set(obs.id, {
+      start: new Date(obs.startTime).getTime(),
+      end: obs.endTime
+        ? new Date(obs.endTime).getTime()
+        : new Date(obs.startTime).getTime(),
+    });
+  }
+
+  const sortedObs = [...dataCopy].sort(
+    (a, b) => timestampCache.get(a.id)!.start - timestampCache.get(b.id)!.start,
+  );
+  const stepGroups: AgentGraphDataResponse[][] = [];
+  let remaining = sortedObs;
+  while (remaining.length > 0) {
+    const remainingCount = remaining.length;
+    const { cleanedGroup, unprocessed } = referenceTakeNextStepGroup(
+      remaining,
+      timestampCache,
+    );
+    if (cleanedGroup.length === 0 || unprocessed.length >= remainingCount) {
+      stepGroups.push([remaining[0]]);
+      remaining = remaining.slice(1);
+      continue;
+    }
+    stepGroups.push(cleanedGroup);
+    remaining = unprocessed;
+  }
+
+  let result: AgentGraphDataResponse[] = [];
+  stepGroups.forEach((group, stepIndex) => {
+    group.forEach((obs) => {
+      obs.step = stepIndex + 1;
+      obs.node = obs.name;
+      result.push(obs);
+    });
+  });
+
+  let constraintViolations = true;
+  let iterationCount = 0;
+  const MAX_ITERATIONS = 1500;
+  while (constraintViolations) {
+    iterationCount++;
+    if (iterationCount > MAX_ITERATIONS) break;
+
+    constraintViolations = false;
+    const adjustments = new Map<string, number>();
+    const obsMap = new Map(result.map((obs) => [obs.id, obs]));
+    const ancestorsOf = (obsId: string) => {
+      const ancestors = new Set<string>();
+      let current = obsMap.get(obsId);
+      while (current?.parentObservationId) {
+        const parentId = current.parentObservationId;
+        if (ancestors.has(parentId)) break;
+        ancestors.add(parentId);
+        current = obsMap.get(parentId);
+      }
+      return ancestors;
+    };
+
+    for (const obs of result) {
+      if (!obs.parentObservationId || obs.step === null) continue;
+      const parent = obsMap.get(obs.parentObservationId);
+      if (!parent || parent.step === null) continue;
+      const requiredMinStep = parent.step + 1;
+      if (obs.step >= requiredMinStep) continue;
+
+      constraintViolations = true;
+      const ancestors = ancestorsOf(obs.id);
+      for (const target of result) {
+        if (target.step === null) continue;
+        if (target.id === obs.id) {
+          adjustments.set(
+            target.id,
+            (adjustments.get(target.id) || 0) + (requiredMinStep - obs.step),
+          );
+        } else if (
+          target.step >= requiredMinStep &&
+          !ancestors.has(target.id)
+        ) {
+          adjustments.set(target.id, (adjustments.get(target.id) || 0) + 1);
+        }
+      }
+    }
+
+    result = result.map((obs) => ({
+      ...obs,
+      step:
+        obs.step !== null
+          ? obs.step + (adjustments.get(obs.id) || 0)
+          : obs.step,
+    }));
+  }
+
+  return result;
+}
+
+function referenceAddSystemNodes(
+  data: AgentGraphDataResponse[],
+): AgentGraphDataResponse[] {
+  const topLevelObs = data.find((obs) => !obs.parentObservationId);
+  const systemTimestamp = "2024-01-01T00:00:00.000Z";
+  const maxStep = Math.max(...data.map((obs) => obs.step || 0));
+  return [
+    ...data,
+    {
+      id: LANGFUSE_START_NODE_NAME,
+      name: LANGFUSE_START_NODE_NAME,
+      node: LANGFUSE_START_NODE_NAME,
+      step: 0,
+      parentObservationId: topLevelObs?.parentObservationId || null,
+      startTime: systemTimestamp,
+      endTime: systemTimestamp,
+      observationType: "LANGGRAPH_SYSTEM",
+    },
+    {
+      id: LANGFUSE_END_NODE_NAME,
+      name: LANGFUSE_END_NODE_NAME,
+      node: LANGFUSE_END_NODE_NAME,
+      step: maxStep + 1,
+      parentObservationId: topLevelObs?.parentObservationId || null,
+      startTime: systemTimestamp,
+      endTime: systemTimestamp,
+      observationType: "LANGGRAPH_SYSTEM",
+    },
+  ];
+}

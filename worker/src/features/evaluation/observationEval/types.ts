@@ -10,11 +10,11 @@ import {
 import { type EvalExecutionMode } from "@langfuse/shared";
 import type {
   EvalTargetObject,
+  ObservationEvalTargetObject,
   FilterState,
   ObservationEvalFilterFields,
   ObservationForEval,
   ObservationVariableMapping,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 
 /**
@@ -54,7 +54,7 @@ export type LegacyObservationEvalConfig = Pick<
   | "blockedAt"
 > & {
   filter: FilterState;
-  targetObject: EvalTargetObject;
+  targetObject: ObservationEvalTargetObject;
   evalTemplate: Pick<EvalTemplate, "type">;
 };
 
@@ -82,16 +82,23 @@ export type EvaluationRuleWithAssignments = Pick<
   /** Null when no rule is involved, i.e. for manual batch runs. */
   ruleId: string | null;
   filter: FilterState;
-  targetObject: EvalTargetObject;
+  targetObject: ObservationEvalTargetObject;
   assignments: ObservationEvalAssignment[];
 };
 
-export type TraceTranscriptEvalRule = Omit<
+type TranscriptEvalRule = Omit<
   EvaluationRuleWithAssignments,
   "targetObject" | "ruleId"
 > & {
-  targetObject: typeof TopicsTargetObject;
   ruleId: string;
+};
+
+export type TraceTranscriptEvalRule = TranscriptEvalRule & {
+  targetObject: typeof EvalTargetObject.TRACE_TRANSCRIPT;
+};
+
+export type SessionTranscriptEvalRule = TranscriptEvalRule & {
+  targetObject: typeof EvalTargetObject.SESSION_TRANSCRIPT;
 };
 
 /**

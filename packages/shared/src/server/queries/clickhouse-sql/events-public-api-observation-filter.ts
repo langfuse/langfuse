@@ -20,11 +20,9 @@ import {
 } from "../../../query-ast/sources";
 import type { EventsTableFilterState } from "../../../types";
 import type { CompiledEventsCondition } from "../../repositories/events-predicate";
-import { EVENTS_FIELD_LOWERINGS } from "../../repositories/events-predicate-fields";
-import {
-  compileEventsRowConditions,
-  type StartTimeBounds,
-} from "./events-observation-row-selection";
+import { eventsFieldLowering } from "../../repositories/events-predicate-fields";
+import { type StartTimeBounds } from "../../repositories/events-row-selection";
+import { compileEventsRowConditions } from "./events-observation-row-selection";
 import { isFtsAcceleratedIoOperator } from "./fts";
 
 /** The simple query params of the observations public API that filter rows. */
@@ -165,7 +163,7 @@ const assertNativeEventsFilters = (advanced: EventsTableFilterState) => {
       );
     }
     const id = fieldIdOf(filter.column);
-    if (id === undefined || !EVENTS_FIELD_LOWERINGS[id]) {
+    if (id === undefined || !eventsFieldLowering(id)) {
       throw new InvalidRequestError(
         `Column ${filter.column} does not match a UI / CH table mapping.`,
       );
@@ -239,4 +237,10 @@ export function compilePublicApiObservationsFilter({
     filter: conditions,
   });
   return { events, requiresEventsFull, startTime };
+}
+
+export function validatePublicApiObservationsFilters(
+  input: Parameters<typeof compilePublicApiObservationsFilter>[0],
+): void {
+  compilePublicApiObservationsFilter(input);
 }

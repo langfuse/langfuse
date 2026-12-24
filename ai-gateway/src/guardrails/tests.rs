@@ -47,6 +47,7 @@ fn guardrail(id: &str, action: GuardrailAction, patterns: &[&str]) -> Guardrail 
         name: format!("{id} name"),
         action,
         scope: GuardrailScope::LastTurn,
+        runs_on: GuardrailLocation::all(),
         redaction_label: None,
         kind: GuardrailKind::Regex {
             patterns: patterns
@@ -69,6 +70,7 @@ fn bedrock_enforce_guardrail(id: &str) -> Guardrail {
         name: format!("{id} name"),
         action: GuardrailAction::Enforce,
         scope: GuardrailScope::LastTurn,
+        runs_on: GuardrailLocation::all(),
         redaction_label: None,
         kind: GuardrailKind::External(ExternalGuardrail::Bedrock(BedrockGuardrail {
             guardrail_id: "abc123def".into(),
@@ -323,6 +325,85 @@ fn overlapping_guardrails_never_shadow_block_or_redact_rules() {
 }
 
 #[test]
+fn overlapping_redact_rules_coalesce_without_leaking() {
+    // 1. Same start offset, shorter rule listed first must not leak the longer rule's suffix.
+    let same_start = r#"{"messages":[{"role":"user","content":"123-45-6789"}]}"#;
+    let outcome = check_request(
+        &[
+            redact_guardrail("short", "[SHORT]", &[r"123-45"]),
+            redact_guardrail("ssn", "[SSN]", &[r"123-45-6789"]),
+        ],
+        ApiFormat::OpenAiChatCompletions,
+        same_start.as_bytes(),
+        &scanned(same_start, &["messages"]),
+    );
+    assert!(outcome.blocking().is_none());
+    let (findings, edits, _) = outcome.into_parts();
+    let ids: Vec<&str> = findings.iter().map(|finding| finding.id.as_str()).collect();
+    assert_eq!(ids, ["short", "ssn"]);
+    let rewritten: serde_json::Value =
+        serde_json::from_str(&apply_edits(same_start, &edits)).unwrap();
+    assert_eq!(rewritten["messages"][0]["content"], "[SHORT]");
+
+    // 2. Earlier-starting rule overlapping a later secret must coalesce both spans.
+    let staggered = r#"{"messages":[{"role":"user","content":"prefix-secret-12345678"}]}"#;
+    let outcome = check_request(
+        &[
+            redact_guardrail("prefix", "[PREFIX]", &[r"prefix-secret"]),
+            redact_guardrail("token", "[TOKEN]", &[r"secret-[0-9]{8}"]),
+        ],
+        ApiFormat::OpenAiChatCompletions,
+        staggered.as_bytes(),
+        &scanned(staggered, &["messages"]),
+    );
+    assert!(outcome.blocking().is_none());
+    let (findings, edits, _) = outcome.into_parts();
+    let ids: Vec<&str> = findings.iter().map(|finding| finding.id.as_str()).collect();
+    assert_eq!(ids, ["prefix", "token"]);
+    let rewritten: serde_json::Value =
+        serde_json::from_str(&apply_edits(staggered, &edits)).unwrap();
+    assert_eq!(rewritten["messages"][0]["content"], "[PREFIX]");
+
+    // 3. Built-in boundary-wrapped `containsWords` starts at the leading space (1 byte before
+    //    `email`), so it must not shadow an overlapping `email` guardrail even when listed second.
+    let preset_cross =
+        r#"{"messages":[{"role":"user","content":"Contact support@company.com today"}]}"#;
+    let support_kw =
+        r"(?:^|[^A-Za-z0-9_])(?<__lf_match>(?:[Ss][Uu][Pp][Pp][Oo][Rr][Tt]))(?:$|[^A-Za-z0-9_])";
+    let outcome = check_request(
+        &[
+            redact_guardrail("email", "[EMAIL]", &[EMAIL]),
+            redact_guardrail("kw", "[KW]", &[support_kw]),
+        ],
+        ApiFormat::OpenAiChatCompletions,
+        preset_cross.as_bytes(),
+        &scanned(preset_cross, &["messages"]),
+    );
+    assert!(outcome.blocking().is_none());
+    let (_, edits, _) = outcome.into_parts();
+    let rewritten: serde_json::Value =
+        serde_json::from_str(&apply_edits(preset_cross, &edits)).unwrap();
+    assert_eq!(rewritten["messages"][0]["content"], "Contact [EMAIL] today");
+
+    // 4. Intra-guardrail preset overlap: one PII guardrail combining `email` and NANP
+    //    `phone_number` must redact the full email instead of leaking `@example.com`.
+    let single_pii =
+        r#"{"messages":[{"role":"user","content":"Call 234-567-8901@example.com now"}]}"#;
+    let nanp_phone = r"(?:^|[^A-Za-z0-9_+.-])(?<__lf_match>(?:1[ .-])?(?:\([2-9]\d{2}\)[ .-]?[2-9]\d{2}[ .-]\d{4}|[2-9]\d{2}-[2-9]\d{2}-\d{4}|[2-9]\d{2}\.[2-9]\d{2}\.\d{4}|[2-9]\d{2} [2-9]\d{2} \d{4}))(?:$|\.(?:$|[^A-Za-z0-9_])|[^A-Za-z0-9_.-])";
+    let outcome = check_request(
+        &[redact_guardrail("pii", "[PII]", &[EMAIL, nanp_phone])],
+        ApiFormat::OpenAiChatCompletions,
+        single_pii.as_bytes(),
+        &scanned(single_pii, &["messages"]),
+    );
+    assert!(outcome.blocking().is_none());
+    let (_, edits, _) = outcome.into_parts();
+    let rewritten: serde_json::Value =
+        serde_json::from_str(&apply_edits(single_pii, &edits)).unwrap();
+    assert_eq!(rewritten["messages"][0]["content"], "Call [PII] now");
+}
+
+#[test]
 fn unreadable_body_fails_closed_for_redact_guardrail() {
     let body = r#"{"messages":[{"role":"user","role":"user","content":"a@example.com"}]}"#;
     let outcome = check_request(
@@ -417,10 +498,9 @@ fn bedrock_enforce_applies_anonymized_outputs_and_blocks_on_block_or_failure() {
         let blocking = outcome.blocking().expect("expected blocking finding");
         assert_eq!(blocking.id, "br");
         assert_eq!(blocking.action, GuardrailAction::Block);
-        assert_eq!(
-            outcome.rejection().map(|r| r.error_code()),
-            Some(expected_code)
-        );
+        let rejection = outcome.rejection().unwrap();
+        assert_eq!(rejection.error_code(), expected_code);
+        assert_eq!(rejection.is_final(), expected_code == "guardrail_blocked");
     }
 }
 
@@ -454,6 +534,7 @@ fn external_blocks_keep_the_chat_role_of_their_text() {
         name: "lk".into(),
         action: GuardrailAction::Log,
         scope,
+        runs_on: GuardrailLocation::all(),
         redaction_label: None,
         kind: GuardrailKind::External(ExternalGuardrail::Lakera(LakeraGuardrail {
             region: "eu".into(),
@@ -501,6 +582,16 @@ fn external_blocks_keep_the_chat_role_of_their_text() {
             ("result".to_owned(), Speaker::Tool),
             ("and summarize".to_owned(), Speaker::User),
         ]
+    );
+    // Unicode-escaped Anthropic tool_result blocks are still classified as tool output.
+    assert_eq!(
+        blocks(
+            lakera(GuardrailScope::LastTurn),
+            ApiFormat::AnthropicMessages,
+            r#"{"messages":[{"role":"user","content":"find it"},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"search","input":{}}]},{"role":"user","content":[{"\u0074ype":"\u0074ool_result","tool_use_id":"t1","content":[{"type":"text","text":"escaped result"}]}]}]}"#,
+            &["messages", "system"],
+        ),
+        [("escaped result".to_owned(), Speaker::Tool)]
     );
 }
 
@@ -731,11 +822,11 @@ fn redaction_respects_memory_budget_and_returns_busy() {
 }
 
 fn collect_pattern_spans<'a>(pattern: &str, text: &str, label: &'a str) -> Vec<RedactionSpan<'a>> {
-    let pattern = pattern.to_owned();
-    let compiled = regex::matcher(&[(0, &pattern)]).unwrap();
-    let mut caps = compiled.regex.create_captures();
+    let compiled = regex::pattern_matcher(pattern).unwrap();
+    let mut caps = None;
     let mut spans = Vec::new();
-    regex::for_each_match(&compiled.regex, &mut caps, text, |_, start, end| {
+    let mut elapsed = Duration::ZERO;
+    let status = regex::for_each_match(&compiled, &mut caps, text, &mut elapsed, |start, end| {
         if start < end {
             spans.push(RedactionSpan {
                 start,
@@ -744,7 +835,9 @@ fn collect_pattern_spans<'a>(pattern: &str, text: &str, label: &'a str) -> Vec<R
                 label,
             });
         }
+        ControlFlow::Continue(())
     });
+    assert_eq!(status, ScanStatus::Completed);
     spans
 }
 
@@ -813,11 +906,12 @@ fn check_response_local(
     apply_local_response_guardrails(
         guardrails,
         parsed.as_ref(),
+        Speaker::Assistant,
         crate::config::DEFAULT_GUARDRAIL_MAX_SCAN_BYTES,
         None,
     )
     .unwrap()
-    .finalize_response(guardrails, parsed, None)
+    .finalize_response(guardrails, GuardrailLocation::Response, parsed, None)
     .unwrap()
 }
 
@@ -1130,4 +1224,49 @@ fn tool_argument_json_corruption_fails_closed_and_compaction_skips_response_guar
     }
 
     assert!(!crate::providers::Route::OpenAiResponsesCompact.evaluates_response_guardrails());
+}
+
+#[test]
+fn redact_scan_budget_fails_closed_and_span_scratch_respects_memory_budget() {
+    // 1. Pathological leftmost-first alternation exceeds the 500ms scan deadline
+    //    and fails closed (`guardrail_evaluation_failed`) instead of running O(N^2).
+    let quad_rules = [redact_guardrail("quad", "[X]", &["foo.*bar|foo"])];
+    let repeated = "foo ".repeat(32 * 1024); // 128 KiB -> >4s unguarded in release, hits 500ms deadline
+    let quad_body =
+        serde_json::json!({"messages": [{"role": "user", "content": repeated}]}).to_string();
+    let quad_members = scanned(&quad_body, &["messages"]);
+    let outcome = check_request(
+        &quad_rules,
+        ApiFormat::OpenAiChatCompletions,
+        quad_body.as_bytes(),
+        &quad_members,
+    );
+    let rejection = outcome.rejection().unwrap();
+    assert_eq!(rejection.error_code(), "guardrail_evaluation_failed");
+    assert!(rejection.is_final());
+
+    // 2. Dense 1-byte matches on 64 KiB with a 1-byte label ("X") would need only
+    //    ~128 KiB for the output buffer (fitting inside 512 KiB), but ~2.5 MiB for
+    //    `span_scratch`; charging `span_scratch` before growing must return Busy
+    //    and release all permits on exit.
+    let dot_rules = [redact_guardrail("dot", "X", &["."])];
+    let dense = "a".repeat(64 * 1024);
+    let dense_body =
+        serde_json::json!({"messages": [{"role": "user", "content": dense}]}).to_string();
+    let dense_members = scanned(&dense_body, &["messages"]);
+    let budget_512k = Arc::new(Semaphore::new(512 * 1024));
+    let dense_result = apply_local_guardrails(
+        &dot_rules,
+        dense_body.as_bytes(),
+        &dense_members,
+        &last_turn(
+            ApiFormat::OpenAiChatCompletions,
+            dense_body.as_bytes(),
+            &dense_members,
+        ),
+        TEST_MAX_SCAN_BYTES,
+        Some(&budget_512k),
+    );
+    assert!(matches!(dense_result, Err(ResolutionError::Busy)));
+    assert_eq!(budget_512k.available_permits(), 512 * 1024);
 }

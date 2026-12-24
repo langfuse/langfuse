@@ -1,13 +1,17 @@
 /* eslint-disable @repo/no-length-as-boolean */
 import { type FilterState, LangfuseNotFoundError } from "@langfuse/shared";
+import { type TopicGroup } from "../topic-groups";
 import {
   orderByFacetIds,
   sortTopicFacets,
   TOPICS_MAX_TIME_RANGE_MS,
+  topicLabelColor,
   topicTimeRangeSchema,
   type CrossFacetTopicFilter,
   type TopicAssignment,
+  type TopicDefinition,
   type TopicFacet,
+  type TopicFacetOutputConfig,
   type TopicRun,
   type TopicSummary,
   type TopicTimeRange,
@@ -107,7 +111,7 @@ type FacetMap = {
   outcome?: string | null;
 };
 
-async function resolveFacetMaps(
+export async function resolveFacetMaps(
   projectId: string,
   scope: TopicMapScope,
   facets: TopicFacet[],
@@ -166,7 +170,14 @@ async function resolveFacetMaps(
 }
 
 /** Topic and status counts per facet map, aggregated in ClickHouse. */
-async function facetMapCounts(projectId: string, maps: FacetMap[]) {
+export async function facetMapCounts(
+  projectId: string,
+  maps: FacetMap[],
+  options?: {
+    /** Topic counts only: the summary counts read as 0. */
+    skipSummaryCounts?: boolean;
+  },
+) {
   // Facets whose maps share a cohort window share one count query.
   const groups = new Map<string, FacetMap[]>();
   for (const map of maps) {
@@ -184,6 +195,7 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
               facetId: facet.id,
               version: facet.versions[0]?.version ?? null,
               runId: run?.id ?? null,
+              skipSummaryCounts: options?.skipSummaryCounts,
             })),
           }),
         ),
@@ -194,7 +206,15 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
   );
   return maps.map(({ facet, run, window, membersOnly, outcome }) => {
     const count = countsByFacet.get(facet.id)!;
-    const current = new Map(run?.topics.map((topic) => [topic.topicId, topic]));
+    const grouping = topicGrouping(
+      run?.topics ?? [],
+      new Map(count.topics.map((topic) => [topic.topicId, topic.count])),
+      facet.outputConfig.display,
+    );
+    // Parents group topics and never get a tile, even if a trace was assigned to one.
+    const current = new Map(
+      grouping.leaves.map((topic) => [topic.topicId, topic]),
+    );
     const topics = count.topics.flatMap((topic) => {
       const definition = current.get(topic.topicId);
       return definition
@@ -206,6 +226,7 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
               name: definition.name,
               description: definition.description,
               count: topic.count,
+              groupId: grouping.groupOf(definition),
             },
           ]
         : [];
@@ -240,10 +261,13 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
             inputTooLarge: count.inputTooLarge,
           },
       topics,
+      groups: grouping.groups,
+      // Picked label colors, also for labels that have no group on this map.
+      labelColors: facet.outputConfig.display.labelColors ?? {},
       map: run
         ? {
             runId: run.id,
-            topics: run.topics.map((topic) => ({
+            topics: grouping.leaves.map((topic) => ({
               id: topic.topicId,
               versionId: topic.topicVersionId,
               runId: topic.createdByRunId,
@@ -255,6 +279,66 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
       ...(outcome !== undefined ? { outcome } : {}),
     };
   });
+}
+
+/**
+ * Groups a map's leaf topics one level deep: under generated parent topics,
+ * else under each leaf's category label. Parents are never assigned traces,
+ * so they stay off the map.
+ */
+function topicGrouping(
+  definitions: TopicDefinition[],
+  counts: Map<string, number>,
+  display: TopicFacetOutputConfig["display"],
+) {
+  const leaves = definitions.filter((topic) => topic.type !== "parent");
+  const parents = definitions.filter((topic) => topic.type === "parent");
+  if (parents.length > 0) {
+    const parentIds = new Set(parents.map((topic) => topic.topicId));
+    return {
+      leaves,
+      groups: parents.map((topic): TopicGroup => ({
+        id: topic.topicId,
+        name: topic.name,
+        description: topic.description,
+        kind: "parent",
+        collapsedByDefault: false,
+      })),
+      groupOf: (topic: TopicDefinition) =>
+        topic.parentTopicId && parentIds.has(topic.parentTopicId)
+          ? topic.parentTopicId
+          : null,
+    };
+  }
+  // Until categories come from the facet definition, labels order by size, hidden last.
+  const labelSizes = new Map<string, number>();
+  for (const topic of leaves) {
+    const label = topic.labels[0];
+    if (label)
+      labelSizes.set(
+        label,
+        (labelSizes.get(label) ?? 0) + (counts.get(topic.topicId) ?? 0),
+      );
+  }
+  const hidden = new Set(display.hiddenLabels);
+  const labels = [...labelSizes.keys()].toSorted(
+    (a, b) =>
+      Number(hidden.has(a)) - Number(hidden.has(b)) ||
+      labelSizes.get(b)! - labelSizes.get(a)!,
+  );
+  return {
+    leaves,
+    groups: labels.map((label): TopicGroup => ({
+      id: `label:${label}`,
+      name: label,
+      description: "",
+      kind: "label",
+      collapsedByDefault: hidden.has(label),
+      labelColor: topicLabelColor(display, label),
+    })),
+    groupOf: (topic: TopicDefinition) =>
+      topic.labels[0] ? `label:${topic.labels[0]}` : null,
+  };
 }
 
 /**
@@ -370,6 +454,7 @@ async function currentTopicRows(
         return {
           facetId: facet.id,
           name: facet.name,
+          display: facet.outputConfig.display,
           runId: map?.run.id ?? null,
           ruleName: map?.ruleId ? (ruleNames.get(map.ruleId) ?? null) : null,
           rows: summaries.map((summary) => {
@@ -380,6 +465,8 @@ async function currentTopicRows(
             return {
               traceId: summary.traceId,
               summary: summary.summary,
+              // A labelled facet's answer; per-label topic names leave it out.
+              label: summary.labels[0] ?? null,
               outcome,
               topicId: assignment?.topicId ?? null,
               topicName: assignment?.topicVersionId
@@ -423,6 +510,9 @@ export async function traceFacetResults(
           ? facet.ruleName
           : null,
       summary: row?.summary ?? null,
+      label: row?.label ?? null,
+      labelColor:
+        (row?.label && topicLabelColor(facet.display, row.label)) || null,
       outcome: row?.outcome ?? null,
       topicId: row?.topicId ?? null,
       topicName: row?.topicName ?? null,
@@ -579,6 +669,7 @@ export async function listTopicTraces(input: {
         unitStartTime: row.timestamp.toISOString(),
         facetVersion: row.facetVersion,
         summary: row.summary,
+        ...(row.labels.length > 0 ? { labels: row.labels } : {}),
         outcome: row.assignment?.status ?? row.state,
         topicId: row.assignment?.topicId ?? null,
         topicName: topicVersionId ? (names.get(topicVersionId) ?? null) : null,

@@ -30,6 +30,7 @@ import {
 } from "@langfuse/shared";
 
 import type { CompareOp } from "./ast";
+import { getEventsFilterName } from "@/src/features/events/config/eventsFilterNames";
 import { quoteIfNeeded, unquote } from "./quoting";
 
 type FieldKind = "text" | "number" | "datetime" | "boolean";
@@ -52,6 +53,8 @@ export type FieldDef = {
   /** Boolean fields only: the phrase for the false case ("Is not root
    *  observation") — English negates these irregularly (is not / has no). */
   negatedLabel?: string;
+  /** Filter name shown beside the token in suggestions; the same name the
+   *  sidebar gives this column. */
   description: string;
   /** Display unit for numeric suggestion labels (filter-config units). */
   unit?: string;
@@ -507,61 +510,62 @@ export function withKeyedFieldOptions(
 }
 
 // The bar's grammar per events field it exposes, keyed by the field's id in
-// `eventsPredicateSource`, in suggestion order. The source supplies `kind`.
+// `eventsPredicateSource`, in suggestion order. The source supplies `kind`, and
+// `getEventsFilterName` the `description`.
 // prettier-ignore
-const EVENTS_FIELD_ROWS: Record<string, Omit<FieldDef, "id" | "kind">> = {
-  id: { aliases: ["spanid", "span_id", "observationid", "observation_id"], syncMode: "textSearch", suggestObservedValues: true, label: "Observation ID", description: "Observation/span identifier" },
-  traceId: { aliases: ["traceid", "trace_id"], syncMode: "textSearch", label: "Trace ID", description: "Trace identifier" },
-  name: { aliases: [], syncMode: "textSearch", suggestObservedValues: true, exactMatchUsesOptions: true, label: "Name", description: "Observation name", nullable: true },
-  traceName: { aliases: ["tracename", "trace_name"], syncMode: "exactOption", label: "Trace name", description: "Trace name", nullable: true },
-  type: { aliases: [], syncMode: "exactOption", label: "Type", description: "Observation type", knownValues: Object.values(ObservationType) },
-  environment: { aliases: ["env"], syncMode: "exactOption", label: "Environment", description: "Environment", nullable: true },
-  ingestionApiKey: { aliases: ["ingestionapikey", "ingestion_api_key", "apikey", "api_key", "publickey", "public_key"], syncMode: "exactOption", label: "Ingestion API key", description: "Public ingestion API key" },
-  ingestionSdkName: { aliases: ["ingestionsdkname", "ingestion_sdk_name", "sdkname", "sdk_name"], syncMode: "exactOption", label: "Ingestion SDK name", description: "Ingestion SDK name" },
-  ingestionSdkVersion: { aliases: ["ingestionsdkversion", "ingestion_sdk_version", "sdkversion", "sdk_version"], syncMode: "exactOption", label: "Ingestion SDK version", description: "Ingestion SDK version" },
-  ingestionSource: { aliases: ["ingestionsource", "ingestion_source", "source"], syncMode: "exactOption", label: "Ingestion source", description: "Ingestion source (API or OTel path)" },
-  userId: { aliases: ["userid", "user_id", "user"], syncMode: "exactOption", label: "User ID", description: "Trace user id", nullable: true },
-  sessionId: { aliases: ["sessionid", "session_id", "session"], syncMode: "exactOption", label: "Session ID", description: "Trace session id", nullable: true },
-  level: { aliases: [], syncMode: "exactOption", label: "Status", description: "Observation status", knownValues: Object.values(ObservationLevel) },
-  statusMessage: { aliases: ["statusmessage", "status_message", "status"], syncMode: "textSearch", label: "Status message", description: "Status message", nullable: true },
-  modelId: { aliases: ["modelid", "model_id"], syncMode: "exactOption", label: "Model ID", description: "Internal model id", nullable: true },
-  providedModelName: { aliases: ["providedmodelname", "provided_model_name", "model"], syncMode: "exactOption", label: "Model name", description: "Provided model name", nullable: true },
-  promptName: { aliases: ["promptname", "prompt_name", "prompt"], syncMode: "exactOption", label: "Prompt name", description: "Prompt name", nullable: true },
-  promptVersion: { aliases: ["promptversion", "prompt_version"], syncMode: "textSearch", label: "Prompt version", description: "Prompt version", nullable: true },
-  startTime: { aliases: ["starttime", "start_time"], syncMode: "textSearch", label: "Start time", description: "Observation start time" },
-  endTime: { aliases: ["endtime", "end_time"], syncMode: "textSearch", label: "End time", description: "Observation end time", nullable: true },
-  latency: { aliases: [], syncMode: "textSearch", label: "Latency", description: "Observation latency in seconds", unit: "s", nullable: true },
-  timeToFirstToken: { aliases: ["timetofirsttoken", "time_to_first_token", "ttft"], syncMode: "textSearch", label: "Time to first token", description: "Time to first token in seconds", unit: "s", nullable: true },
-  tokensPerSecond: { aliases: ["tokenspersecond", "tokens_per_second", "tps"], syncMode: "textSearch", label: "Tokens per second", description: "Output tokens per second", unit: "tok/s", nullable: true },
-  inputTokens: { aliases: ["inputtokens", "input_tokens"], syncMode: "textSearch", label: "Input token count", description: "Input token count", nullable: true },
-  cachedInputTokens: { aliases: ["cachedinputtokens", "cached_input_tokens", "cachedtokens", "cached_tokens"], syncMode: "textSearch", label: "Cached input token count", description: "Cache-read input token count", nullable: true },
-  outputTokens: { aliases: ["outputtokens", "output_tokens"], syncMode: "textSearch", label: "Output token count", description: "Output token count", nullable: true },
-  totalTokens: { aliases: ["totaltokens", "total_tokens", "tokens"], syncMode: "textSearch", label: "Total token count", description: "Total token count", nullable: true },
-  inputCost: { aliases: ["inputcost", "input_cost"], syncMode: "textSearch", label: "Input cost", description: "Input cost in USD", unit: "$", nullable: true },
-  cachedInputCost: { aliases: ["cachedinputcost", "cached_input_cost", "cachedcost", "cached_cost"], syncMode: "textSearch", label: "Cached input cost", description: "Cache-read input cost in USD", unit: "$", nullable: true },
-  outputCost: { aliases: ["outputcost", "output_cost"], syncMode: "textSearch", label: "Output cost", description: "Output cost in USD", unit: "$", nullable: true },
-  totalCost: { aliases: ["totalcost", "total_cost", "cost"], syncMode: "textSearch", label: "Total cost", description: "Total cost in USD", unit: "$", nullable: true },
-  version: { aliases: [], syncMode: "exactOption", label: "Version", description: "Version tag", nullable: true },
-  release: { aliases: [], syncMode: "exactOption", label: "Release", description: "Release tag", nullable: true },
-  traceTags: { aliases: ["tracetags", "trace_tags", "tags", "tag"], syncMode: "arrayOption", label: "Trace tags", description: "Trace tags" },
-  isRootObservation: { aliases: ["isrootobservation", "is_root_observation", "root"], syncMode: "textSearch", label: "Is root observation", negatedLabel: "Is not root observation", description: "Whether the observation is a trace root" },
-  hasParentObservation: { aliases: ["hasparentobservation", "has_parent_observation"], syncMode: "textSearch", label: "Has a parent observation", negatedLabel: "Has no parent observation", description: "Whether the observation has a parent (inverse of root)" },
-  hasInput: { aliases: ["hasinput", "has_input"], syncMode: "textSearch", label: "Has input", negatedLabel: "Has no input", description: "Whether the observation has input" },
-  hasOutput: { aliases: ["hasoutput", "has_output"], syncMode: "textSearch", label: "Has output", negatedLabel: "Has no output", description: "Whether the observation has output" },
-  toolNames: { aliases: ["toolnames", "tool_names"], syncMode: "arrayOption", label: "Available tools", description: "Available tool names", nullable: true },
-  calledToolNames: { aliases: ["calledtoolnames", "called_tool_names", "calledtools", "called_tools"], syncMode: "arrayOption", label: "Called tools", description: "Called tool names", nullable: true },
-  skillNamesAvailable: { aliases: ["availableSkills", "available_skills"], syncMode: "arrayOption", label: "Available skills", description: "Available skill names" },
-  skillsNamesLoaded: { aliases: ["loadedSkills", "loaded_skills"], syncMode: "arrayOption", label: "Loaded skills", description: "Loaded skill names" },
-  toolDefinitions: { aliases: ["tooldefinitions", "tool_definitions"], syncMode: "textSearch", label: "Available tool count", description: "Available tool count", nullable: true },
-  toolCalls: { aliases: ["toolcalls", "tool_calls"], syncMode: "textSearch", label: "Tool call count", description: "Tool call count", nullable: true },
-  commentCount: { aliases: ["commentcount", "comment_count"], syncMode: "textSearch", label: "Comment count", description: "Comment count" },
-  commentContent: { aliases: ["commentcontent", "comment_content", "comment"], syncMode: "textSearch", label: "Comment text", description: "Comment text", nullable: true },
-  experimentDatasetId: { aliases: ["experimentdatasetid", "experiment_dataset_id", "dataset"], syncMode: "exactOption", label: "Experiment dataset ID", description: "Experiment dataset identifier", nullable: true },
-  experimentId: { aliases: ["experimentid", "experiment_id"], syncMode: "exactOption", label: "Experiment ID", description: "Experiment identifier", nullable: true },
-  isExperimentItemRootSpan: { aliases: ["isexperimentitemrootspan", "is_experiment_item_root_span", "experimentroot"], syncMode: "textSearch", label: "Is experiment item root span", negatedLabel: "Is not experiment item root span", description: "Whether the observation is the root span for an experiment item" },
-  experimentName: { aliases: ["experimentname", "experiment_name", "experiment"], syncMode: "exactOption", label: "Experiment name", description: "Experiment name", nullable: true },
-  input: { aliases: [], syncMode: "textSearch", label: "Input", description: "Observation input", nullable: true },
-  output: { aliases: [], syncMode: "textSearch", label: "Output", description: "Observation output", nullable: true },
+const EVENTS_FIELD_ROWS: Record<string, Omit<FieldDef, "id" | "kind" | "description">> = {
+  id: { aliases: ["spanid", "span_id", "observationid", "observation_id"], syncMode: "textSearch", suggestObservedValues: true, label: "Observation ID" },
+  traceId: { aliases: ["traceid", "trace_id"], syncMode: "textSearch", label: "Trace ID" },
+  name: { aliases: ["observationname", "observation_name"], syncMode: "textSearch", suggestObservedValues: true, exactMatchUsesOptions: true, label: "Observation name", nullable: true },
+  traceName: { aliases: ["tracename", "trace_name"], syncMode: "exactOption", label: "Trace name", nullable: true },
+  type: { aliases: [], syncMode: "exactOption", label: "Type", knownValues: Object.values(ObservationType) },
+  environment: { aliases: ["env"], syncMode: "exactOption", label: "Environment", nullable: true },
+  ingestionApiKey: { aliases: ["ingestionapikey", "ingestion_api_key", "apikey", "api_key", "publickey", "public_key"], syncMode: "exactOption", label: "Ingestion API key" },
+  ingestionSdkName: { aliases: ["ingestionsdkname", "ingestion_sdk_name", "sdkname", "sdk_name"], syncMode: "exactOption", label: "Ingestion SDK name" },
+  ingestionSdkVersion: { aliases: ["ingestionsdkversion", "ingestion_sdk_version", "sdkversion", "sdk_version"], syncMode: "exactOption", label: "Ingestion SDK version" },
+  ingestionSource: { aliases: ["ingestionsource", "ingestion_source", "source"], syncMode: "exactOption", label: "Ingestion source" },
+  userId: { aliases: ["userid", "user_id", "user"], syncMode: "exactOption", label: "User ID", nullable: true },
+  sessionId: { aliases: ["sessionid", "session_id", "session"], syncMode: "exactOption", label: "Session ID", nullable: true },
+  level: { aliases: ["status"], syncMode: "exactOption", label: "Status", knownValues: Object.values(ObservationLevel) },
+  statusMessage: { aliases: ["statusmessage", "status_message"], syncMode: "textSearch", label: "Status message", nullable: true },
+  modelId: { aliases: ["modelid", "model_id"], syncMode: "exactOption", label: "Model ID", nullable: true },
+  providedModelName: { aliases: ["providedmodelname", "provided_model_name", "model"], syncMode: "exactOption", label: "Model", nullable: true },
+  promptName: { aliases: ["promptname", "prompt_name", "prompt"], syncMode: "exactOption", label: "Prompt name", nullable: true },
+  promptVersion: { aliases: ["promptversion", "prompt_version"], syncMode: "textSearch", label: "Prompt version", nullable: true },
+  startTime: { aliases: ["starttime", "start_time"], syncMode: "textSearch", label: "Start time" },
+  endTime: { aliases: ["endtime", "end_time"], syncMode: "textSearch", label: "End time", nullable: true },
+  latency: { aliases: [], syncMode: "textSearch", label: "Latency", unit: "s", nullable: true },
+  timeToFirstToken: { aliases: ["timetofirsttoken", "time_to_first_token", "ttft"], syncMode: "textSearch", label: "Time to first token", unit: "s", nullable: true },
+  tokensPerSecond: { aliases: ["tokenspersecond", "tokens_per_second", "tps"], syncMode: "textSearch", label: "Output tokens per second", unit: "tok/s", nullable: true },
+  inputTokens: { aliases: ["inputtokens", "input_tokens"], syncMode: "textSearch", label: "Input token count", nullable: true },
+  cachedInputTokens: { aliases: ["cachedinputtokens", "cached_input_tokens", "cachedtokens", "cached_tokens"], syncMode: "textSearch", label: "Cached input token count", nullable: true },
+  outputTokens: { aliases: ["outputtokens", "output_tokens"], syncMode: "textSearch", label: "Output token count", nullable: true },
+  totalTokens: { aliases: ["totaltokens", "total_tokens", "tokens"], syncMode: "textSearch", label: "Total token count", nullable: true },
+  inputCost: { aliases: ["inputcost", "input_cost"], syncMode: "textSearch", label: "Input cost", unit: "$", nullable: true },
+  cachedInputCost: { aliases: ["cachedinputcost", "cached_input_cost", "cachedcost", "cached_cost"], syncMode: "textSearch", label: "Cached input cost", unit: "$", nullable: true },
+  outputCost: { aliases: ["outputcost", "output_cost"], syncMode: "textSearch", label: "Output cost", unit: "$", nullable: true },
+  totalCost: { aliases: ["totalcost", "total_cost", "cost"], syncMode: "textSearch", label: "Total cost", unit: "$", nullable: true },
+  version: { aliases: [], syncMode: "exactOption", label: "Version", nullable: true },
+  release: { aliases: [], syncMode: "exactOption", label: "Release", nullable: true },
+  traceTags: { aliases: ["tracetags", "trace_tags", "tags", "tag"], syncMode: "arrayOption", label: "Trace tags" },
+  isRootObservation: { aliases: ["isrootobservation", "is_root_observation", "root"], syncMode: "textSearch", label: "Is root observation", negatedLabel: "Is not root observation" },
+  hasParentObservation: { aliases: ["hasparentobservation", "has_parent_observation"], syncMode: "textSearch", label: "Has a parent observation", negatedLabel: "Has no parent observation" },
+  hasInput: { aliases: ["hasinput", "has_input"], syncMode: "textSearch", label: "Has input", negatedLabel: "Has no input" },
+  hasOutput: { aliases: ["hasoutput", "has_output"], syncMode: "textSearch", label: "Has output", negatedLabel: "Has no output" },
+  toolNames: { aliases: ["toolnames", "tool_names"], syncMode: "arrayOption", label: "Available tools", nullable: true },
+  calledToolNames: { aliases: ["calledtoolnames", "called_tool_names", "calledtools", "called_tools"], syncMode: "arrayOption", label: "Called tools", nullable: true },
+  skillNamesAvailable: { aliases: ["availableSkills", "available_skills"], syncMode: "arrayOption", label: "Available skills" },
+  skillsNamesLoaded: { aliases: ["loadedSkills", "loaded_skills"], syncMode: "arrayOption", label: "Loaded skills" },
+  toolDefinitions: { aliases: ["tooldefinitions", "tool_definitions"], syncMode: "textSearch", label: "Available tool count", nullable: true },
+  toolCalls: { aliases: ["toolcalls", "tool_calls"], syncMode: "textSearch", label: "Tool call count", nullable: true },
+  commentCount: { aliases: ["commentcount", "comment_count"], syncMode: "textSearch", label: "Comment count" },
+  commentContent: { aliases: ["commentcontent", "comment_content", "comment"], syncMode: "textSearch", label: "Comment text", nullable: true },
+  experimentDatasetId: { aliases: ["experimentdatasetid", "experiment_dataset_id", "dataset"], syncMode: "exactOption", label: "Experiment dataset", nullable: true },
+  experimentId: { aliases: ["experimentid", "experiment_id"], syncMode: "exactOption", label: "Experiment ID", nullable: true },
+  isExperimentItemRootSpan: { aliases: ["isexperimentitemrootspan", "is_experiment_item_root_span", "experimentroot"], syncMode: "textSearch", label: "Is experiment item root span", negatedLabel: "Is not experiment item root span" },
+  experimentName: { aliases: ["experimentname", "experiment_name", "experiment"], syncMode: "exactOption", label: "Experiment name", nullable: true },
+  input: { aliases: [], syncMode: "textSearch", label: "Input", nullable: true },
+  output: { aliases: [], syncMode: "textSearch", label: "Output", nullable: true },
 };
 
 /**
@@ -584,6 +588,7 @@ export const FIELDS: FieldDef[] = Object.entries(EVENTS_FIELD_ROWS).map(
   ([id, row]) => ({
     id,
     kind: fieldKindOf(eventsSourceField(id).type),
+    description: getEventsFilterName(id),
     ...row,
   }),
 );

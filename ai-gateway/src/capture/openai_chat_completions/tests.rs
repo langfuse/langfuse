@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     capture::{
         ExecutionCapture, InputOmission, InputOmissionReason, MAX_INPUT_CAPTURE_BYTES,
-        ProtocolCapture, ProviderFacts, RequestInput,
+        ProtocolCapture, ProviderFacts, RelayOutcome, RequestInput, TokenEstimate,
     },
     resolution::ApiFormat,
     test_support::resolved_request_context_for,
@@ -431,5 +431,41 @@ fn tool_results_the_model_already_answered_are_not_scanned_again() {
             {"role":"user","content":"thanks"}]"#
         ),
         ["thanks"]
+    );
+}
+
+#[tokio::test]
+async fn cut_off_stream_is_charged_its_estimated_usage() {
+    let request = br#"{"model":"m","stream":true,"prompt":"p","messages":[{"role":"assistant","audio":{"data":"UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA="}},{"role":"user","content":[{"type":"text","text":"Summarise this page."},{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}]}],"tools":[{"type":"function","function":{"name":"f","parameters":{"type":"object","properties":{"type":{"type":"string"}}}}}]}"#;
+    let context =
+        resolved_request_context_for(ApiFormat::OpenAiChatCompletions, "provider-secret", "usage")
+            .await;
+    let mut input = RequestInput::from_body(request);
+    input.text = TokenEstimate::from_request(ApiFormat::OpenAiChatCompletions, request);
+    let mut observer = ExecutionCapture::for_request(
+        ApiFormat::OpenAiChatCompletions,
+        &context,
+        &HeaderMap::new(),
+        input,
+    );
+    record_response(&mut observer, 200, "text/event-stream");
+    // Usage of only zeros before the final chunk is a placeholder.
+    let zeros = json!({"id": "chatcmpl-1", "choices": [], "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}});
+    observer.push_bytes(format!("data: {zeros}\n\n").as_bytes());
+    observer.push_bytes(
+        delta(
+            0,
+            json!({"reasoning_content":"Let me think.","reasoning":"Let me think."}),
+            Value::Null,
+        )
+        .as_bytes(),
+    );
+    observer.push_bytes(delta(0, json!({"content":"The page is about "}), Value::Null).as_bytes());
+
+    let facts = observer.take_facts(RelayOutcome::Cancelled).unwrap();
+    assert!(facts.usage_estimated);
+    assert_eq!(
+        facts.inference.usage_details,
+        Some(json!({"prompt_tokens": 46, "completion_tokens": 8, "total_tokens": 54}))
     );
 }

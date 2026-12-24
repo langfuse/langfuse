@@ -2,7 +2,7 @@ import { type RouterOutputs } from "@/src/utils/api";
 import { MoreHorizontal, X } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { ControlledMultiSelectTagInput } from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
-import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { useRef, useState } from "react";
 
 interface UserAssignmentSectionProps {
@@ -109,10 +109,7 @@ export const UserAssignmentSection = ({
               ? "No one assigned yet."
               : "Only project members can be assigned. Missing someone?"}
           </span>
-          <DesignSystemButton
-            type="button"
-            variant="text"
-            size="sm"
+          <InlineButton
             text={
               hasNoReviewers
                 ? "Invite teammates to review this queue"

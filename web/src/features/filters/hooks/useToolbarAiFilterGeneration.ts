@@ -1,11 +1,18 @@
 import { singleFilter } from "@langfuse/shared";
 import { type ComponentProps } from "react";
 import { type FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
-import { openAIFeaturesSettings } from "@/src/features/organizations/components/AIFeaturesDisabledNotice";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { api, reportNonTrpcError } from "@/src/utils/api";
+
+function openAIFeaturesSettings(organizationId: string) {
+  window.open(
+    `/organization/${organizationId}/settings`,
+    "_blank",
+    "noopener,noreferrer",
+  );
+}
 
 export function useToolbarAiFilterGeneration(
   filterWithAI: boolean | undefined,

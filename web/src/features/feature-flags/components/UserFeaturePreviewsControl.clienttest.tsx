@@ -16,7 +16,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
-  showErrorToast: vi.fn(),
+  reportTrpcErrorWithoutToast: vi.fn(),
   invalidate: vi.fn().mockResolvedValue(undefined),
   mutate: vi.fn(),
   organizationDefaults: ["sessionViewV2", "sessionViewV2Timeline"] as string[],
@@ -41,14 +41,6 @@ vi.mock("next-auth/react", () => ({
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => mocks.capture,
-}));
-
-vi.mock("@/src/features/notifications/showErrorToast", () => ({
-  showErrorToast: mocks.showErrorToast,
-}));
-
-vi.mock("@/src/features/notifications/showSuccessToast", () => ({
-  showSuccessToast: vi.fn(),
 }));
 
 vi.mock("@/src/components/ui/popover", () => ({
@@ -94,6 +86,8 @@ vi.mock("@/src/components/design-system/Switch/Switch", () => ({
 }));
 
 vi.mock("@/src/utils/api", () => ({
+  getTrpcErrorCode: () => undefined,
+  reportTrpcErrorWithoutToast: mocks.reportTrpcErrorWithoutToast,
   api: {
     useUtils: () => ({
       members: { allFromOrg: { invalidate: mocks.invalidate } },
@@ -151,16 +145,9 @@ describe("UserFeaturePreviewsControl", () => {
       featurePreviews: {
         sessionViewV2: true,
         sessionViewV2Timeline: false,
-        unifiedTraceSessionView: false,
-        dashboardWidgets: false,
       },
       management: { allowed: true },
     });
-    expect(
-      screen.getByRole("checkbox", {
-        name: "Toggle New dashboards for user",
-      }),
-    ).toBeEnabled();
     const timelineSwitch = screen.getByRole("checkbox", {
       name: "Toggle Session Timeline for user",
     });
@@ -180,8 +167,6 @@ describe("UserFeaturePreviewsControl", () => {
       featurePreviews: {
         sessionViewV2: false,
         sessionViewV2Timeline: false,
-        unifiedTraceSessionView: false,
-        dashboardWidgets: false,
       },
       management: {
         allowed: false,
@@ -208,8 +193,6 @@ describe("UserFeaturePreviewsControl", () => {
       featurePreviews: {
         sessionViewV2: false,
         sessionViewV2Timeline: false,
-        unifiedTraceSessionView: false,
-        dashboardWidgets: false,
       },
       management: { allowed: true },
     });
@@ -256,8 +239,6 @@ describe("UserFeaturePreviewsControl", () => {
       featurePreviews: {
         sessionViewV2: false,
         sessionViewV2Timeline: false,
-        unifiedTraceSessionView: false,
-        dashboardWidgets: false,
       },
       management: { allowed: true },
     });
@@ -278,7 +259,7 @@ describe("UserFeaturePreviewsControl", () => {
     expect(sessions).toBeEnabled();
   });
 
-  it("notifies on failure, unlocks the control, and allows retry", async () => {
+  it("shows an inline error on failure, unlocks the control, and allows retry", async () => {
     mocks.mutate.mockImplementation((_variables, options) => {
       mocks.mutationOptions?.onError?.(new Error("denied"));
       options.onSettled();
@@ -289,8 +270,6 @@ describe("UserFeaturePreviewsControl", () => {
       featurePreviews: {
         sessionViewV2: false,
         sessionViewV2Timeline: false,
-        unifiedTraceSessionView: false,
-        dashboardWidgets: false,
       },
       management: { allowed: true },
     });
@@ -302,7 +281,10 @@ describe("UserFeaturePreviewsControl", () => {
     );
 
     await waitFor(() => expect(mocks.invalidate).toHaveBeenCalledOnce());
-    await waitFor(() => expect(mocks.showErrorToast).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("denied"),
+    );
+    expect(mocks.reportTrpcErrorWithoutToast).toHaveBeenCalledOnce();
     expect(mocks.capture).not.toHaveBeenCalled();
     const sessionSwitch = screen.getByRole("checkbox", {
       name: "Toggle Redesigned Session View for user",

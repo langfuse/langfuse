@@ -1,17 +1,17 @@
 /**
  * Lowers score conditions of the events source (`scores_avg`,
  * `score_categories`, `score_booleans` and their `trace_` variants) to Kysely
- * conditions over the score aggregates an events row selection joins: `s`,
- * the observation scores, and `ts`, the trace scores
+ * conditions over the score aggregates an events row selection joins:
+ * `__lf_s`, the observation scores, and `__lf_ts`, the trace scores
  * ({@link ScoreAggregatesExpressionBuilder}). Rejects with `QueryCompileError`
  * a condition on any other field (the caller sorts score fields apart) and one
  * that reads an aggregate the query does not join; with `InvalidRequestError`
  * a condition type the field does not take. Every score field takes `null`.
  *
  * The observation-score fields are level-agnostic: a condition on one matches
- * a score at observation (`s`) or trace (`ts`) level, so a trace-level score,
- * which only lands in `ts`, still matches a filter on the unified Scores
- * column. The `trace_` fields read `ts` only.
+ * a score at observation (`__lf_s`) or trace (`__lf_ts`) level, so a
+ * trace-level score, which only lands in `__lf_ts`, still matches a filter on
+ * the unified Scores column. The `trace_` fields read `__lf_ts` only.
  */
 import { expressionBuilder, type ExpressionBuilder } from "kysely";
 
@@ -47,16 +47,16 @@ type ScoreAggregateColumns = Pick<
 
 /**
  * The expression builder of a query that joins the score aggregates `R`
- * (observation aggregate `s`, trace aggregate `ts`), each with
+ * (observation aggregate `__lf_s`, trace aggregate `__lf_ts`), each with
  * {@link ScoreAggregateColumns}:
  *
- * - default (`"s" | "ts"`): fits `events as e left join scores_agg as s …
- *   left join trace_scores_agg as ts …`;
- * - `<"ts">`: also fits a query that joins only `ts`; one without `ts` fits
- *   neither;
- * - `<"s">`: fits a query that joins only `s`, but only a `null` condition on
- *   an observation-score field lowers on it; every other condition reads `ts`
- *   too and throws.
+ * - default (`"__lf_s" | "__lf_ts"`): fits `events as e left join
+ *   __lf_scores_agg as __lf_s … left join __lf_trace_scores_agg as __lf_ts …`;
+ * - `<"__lf_ts">`: also fits a query that joins only `__lf_ts`; one without
+ *   `__lf_ts` fits neither;
+ * - `<"__lf_s">`: fits a query that joins only `__lf_s`, but only a `null`
+ *   condition on an observation-score field lowers on it; every other
+ *   condition reads `__lf_ts` too and throws.
  *
  * It checks the aliases and their column names, not the column types; the
  * aggregates' return types check those.
@@ -85,8 +85,12 @@ const isScoreCondition = (
 ): condition is ScoreCondition =>
   (SCORE_CONDITION_TYPES as readonly string[]).includes(condition.type);
 
-/** A score aggregate an events row selection joins. */
-type ScoreRelation = "s" | "ts";
+/**
+ * A score aggregate an events row selection joins, by alias. The `__lf_`
+ * prefix is one no export score column takes, so a score name never shadows
+ * it (`events-batch-export-format.ts`).
+ */
+type ScoreRelation = "__lf_s" | "__lf_ts";
 
 /** A {@link SCORE_FIELDS} entry. */
 type ScoreField = {
@@ -97,16 +101,25 @@ type ScoreField = {
 /**
  * A score field, by events source field id: the aggregate column it reads,
  * and the score aggregates, its own level first: both levels for the
- * observation-score fields, `ts` for the `trace_` fields. Condition types and
+ * observation-score fields, `__lf_ts` for the `trace_` fields. Condition types and
  * operators are checked against the resolved source field.
  */
 const SCORE_FIELDS: Record<string, ScoreField> = {
-  scores_avg: { column: "scores_avg", relations: ["s", "ts"] },
-  score_categories: { column: "score_categories", relations: ["s", "ts"] },
-  score_booleans: { column: "score_booleans", relations: ["s", "ts"] },
-  trace_scores_avg: { column: "scores_avg", relations: ["ts"] },
-  trace_score_categories: { column: "score_categories", relations: ["ts"] },
-  trace_score_booleans: { column: "score_booleans", relations: ["ts"] },
+  scores_avg: { column: "scores_avg", relations: ["__lf_s", "__lf_ts"] },
+  score_categories: {
+    column: "score_categories",
+    relations: ["__lf_s", "__lf_ts"],
+  },
+  score_booleans: {
+    column: "score_booleans",
+    relations: ["__lf_s", "__lf_ts"],
+  },
+  trace_scores_avg: { column: "scores_avg", relations: ["__lf_ts"] },
+  trace_score_categories: {
+    column: "score_categories",
+    relations: ["__lf_ts"],
+  },
+  trace_score_booleans: { column: "score_booleans", relations: ["__lf_ts"] },
 };
 
 const NUMBER_BIND_TYPE = "Decimal128(12)";
@@ -115,10 +128,10 @@ const NUMBER_BIND_TYPE = "Decimal128(12)";
  * Lowers `condition`, a score condition of the events source, over the score
  * aggregates `joined` (`R`, the aliases `eb`'s query joins).
  *
- * - `joined`: `["s", "ts"]` for the batch export, `["ts"]` for a query
- *   joining trace scores only.
- * - An observation-score condition is the union of the condition on `s` and
- *   on `ts`:
+ * - `joined`: `["__lf_s", "__lf_ts"]` for the batch export, `["__lf_ts"]` for
+ *   a query joining trace scores only.
+ * - An observation-score condition is the union of the condition on `__lf_s`
+ *   and on `__lf_ts`:
  *   - OR for an existence check (numeric operators, `any of`, boolean `=`);
  *   - AND for an exclusion (`none of`, boolean `<>`): a score must be missing
  *     at both levels (De Morgan), not at one.
@@ -127,7 +140,7 @@ const NUMBER_BIND_TYPE = "Decimal128(12)";
  * - `QueryCompileError`: a field that is not a score field.
  * - `QueryCompileError`: a condition reading an aggregate missing from
  *   `joined`: any observation-score condition on a query that joins only
- *   `ts`; any but a `null` one on a query that joins only `s`.
+ *   `__lf_ts`; any but a `null` one on a query that joins only `__lf_s`.
  * - `InvalidRequestError`: a condition type or operator the field does not
  *   take.
  * - Type error at `eb`: a `joined` alias the query lacks; Kysely reports it
@@ -288,7 +301,7 @@ function lowerOn<R extends ScoreRelation>(
                   typedValue(condition.value, NUMBER_BIND_TYPE),
                 ),
               ]),
-            eb.ref(`${relation}.scores_avg`),
+            [eb.ref(`${relation}.scores_avg`)],
           ),
         ),
         "=",

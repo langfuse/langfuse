@@ -26,14 +26,15 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
  * // Call clearTheme to reset to 'light'
  */
 function useLocalStorage<T>(
-  localStorageKey: string,
+  localStorageKey: string | undefined,
   initialValue: T,
 ): [T, React.Dispatch<React.SetStateAction<T>>, () => void] {
   // Initialize state with value from localStorage or initial value
   // This initialization is only run once when the component mounts
   const [value, setValue] = useState<T>(() => {
     // Return initial value if running on server-side
-    if (typeof window === "undefined") return initialValue;
+    if (localStorageKey === undefined || typeof window === "undefined")
+      return initialValue;
 
     try {
       const stored = localStorage.getItem(localStorageKey);
@@ -50,6 +51,7 @@ function useLocalStorage<T>(
   const safeLocalStorage = useMemo(
     () => ({
       set: (value: T) => {
+        if (localStorageKey === undefined) return null;
         try {
           const stringified = JSON.stringify(value);
           localStorage.setItem(localStorageKey, stringified);
@@ -60,6 +62,7 @@ function useLocalStorage<T>(
         }
       },
       remove: () => {
+        if (localStorageKey === undefined) return;
         try {
           localStorage.removeItem(localStorageKey);
         } catch (error) {
@@ -104,7 +107,7 @@ function useLocalStorage<T>(
 
   // Handle cross-tab synchronization
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (localStorageKey === undefined || typeof window === "undefined") return;
 
     // Handler for native localStorage events (triggered by other tabs)
     const handleStorageChange = (e: StorageEvent) => {

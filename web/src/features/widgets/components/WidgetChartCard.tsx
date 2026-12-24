@@ -1,6 +1,10 @@
 import { type ComponentProps } from "react";
 import { usePreparedWidgetChart } from "./usePreparedWidgetChart";
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
+import {
+  LOG_Y_AXIS_BADGE,
+  supportsLogYAxis,
+} from "@/src/features/widgets/chart-library/supportsLogYAxis.pure";
 import { DataCard } from "@/src/components/design-system/DataCard/DataCard";
 import { type ChartProps } from "../chart-library/chart-props";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
@@ -28,6 +32,9 @@ type WidgetChartCardProps = Pick<
     | "compactYAxis"
     | "colorBarsByCategory"
     | "zeroBaseline"
+    | "line"
+    | "onBarSelect"
+    | "onBarCanSelect"
   > & {
     chartConfig?: Parameters<typeof usePreparedWidgetChart>[0]["chartConfig"];
     sortState?: OrderByState | null;
@@ -77,12 +84,15 @@ export function WidgetChartCard(props: WidgetChartCardProps) {
     overrideWarning = false,
     ...chart
   } = props;
+  const showLogBadge =
+    supportsLogYAxis(chartType) && chartConfig?.yScale === "log";
   const displayContent =
     content ??
     (isChartDataEmpty(data) ? { type: "empty" as const } : undefined);
   const prepared = usePreparedWidgetChart({
     ...chart,
     chartType,
+    yScale: showLogBadge ? "symlog" : "linear",
     data,
     config,
     chartConfig,
@@ -96,7 +106,7 @@ export function WidgetChartCard(props: WidgetChartCardProps) {
   const card = {
     title,
     description,
-    badge,
+    badge: showLogBadge ? LOG_Y_AXIS_BADGE : badge,
     filter,
     controls,
     tabs,

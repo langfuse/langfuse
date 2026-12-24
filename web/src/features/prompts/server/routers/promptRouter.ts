@@ -53,7 +53,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { aggregateScores } from "@/src/features/scores/lib/aggregateScores";
 import { TRPCError } from "@trpc/server";
-import { promptExportLimitMessage } from "@/src/features/prompts/fns/promptExportLimit";
+import { promptExportLimitMessage } from "@/src/features/prompts/fns/promptExportLimitMessage";
 import { promptChangeEventSourcing } from "@/src/features/prompts/server/promptChangeEventSourcing";
 
 const buildPathPrefixFilter = (pathPrefix?: string): Prisma.Sql => {
@@ -1453,12 +1453,8 @@ export const promptRouter = createTRPCRouter({
         scope: "prompts:read",
       });
 
-      throwIfNoEntitlement({
-        projectId,
-        entitlement: "prompt-protected-labels",
-        sessionUser: ctx.session.user,
-      });
-
+      // Read without the entitlement: labels protected before a downgrade are still enforced,
+      // so the settings page lists them. Adding and removing stay gated.
       const protectedLabels = await ctx.prisma.promptProtectedLabels.findMany({
         where: {
           projectId,

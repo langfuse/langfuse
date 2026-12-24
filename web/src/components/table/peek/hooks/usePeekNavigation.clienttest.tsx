@@ -233,6 +233,35 @@ describe("usePeekNavigation detail state cleanup", () => {
     },
   );
 
+  it("writes a timestamp the trace lookup can parse, matching a row click", () => {
+    const timestamp = "2024-01-15T12:30:00.000Z";
+    const { result } = renderHook(() =>
+      usePeekNavigation({
+        tableName: "observations",
+        isV4: true,
+        queryParams: ["timestamp", "traceId", "observation"],
+        paramsToMirrorPeekValue: ["observation"],
+      }),
+    );
+    const target = new URL(
+      result.current.resolveDetailNavigationPath({
+        id: encodeURIComponent("obs-b"),
+        params: { traceId: "trace-1", timestamp },
+      }),
+      window.location.origin,
+    );
+
+    // One URL decode is what Next puts in router.query. A row click stores the
+    // raw ISO string. A second encode leaves the colon escaped, so the value
+    // is not the timestamp the trace query receives on click.
+    expect(target.searchParams.get("timestamp")).toBe(timestamp);
+    expect(target.searchParams.get("peek")).toBe("obs-b");
+    expect(target.searchParams.get("observation")).toBe("obs-b");
+    expect(
+      new Date(target.searchParams.get("timestamp") ?? "").toISOString(),
+    ).toBe(timestamp);
+  });
+
   it.each(["close", "open", "toggle-close"] as const)(
     "clears nested trace state on %s even without configured params",
     (action) => {

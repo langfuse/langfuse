@@ -1,5 +1,5 @@
 import { type ReactNode } from "react";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import {
@@ -42,12 +42,9 @@ function Strip({
       >
         {status && <StripStatus status={status} detail={statusDetail} />}
         {onViewRun && (
-          <Button
-            text="View run"
-            size="sm"
-            variant="text"
-            onClick={onViewRun}
-          />
+          <span className="inline-flex text-xs">
+            <InlineButton text="View run" onClick={onViewRun} />
+          </span>
         )}
         {options && <span className="hidden md:flex">{options}</span>}
       </span>
@@ -69,7 +66,7 @@ function StripStatus({ status, detail }: { status: string; detail?: string }) {
   );
 }
 
-/** The selected live map's controls and when its map was last fitted or refreshed. */
+/** The selected live map's controls, and its status while it is refreshing, paused or pending. */
 function TopicRuleStrip({
   rule,
   now,
@@ -84,9 +81,12 @@ function TopicRuleStrip({
   controls?: ReactNode;
   options?: ReactNode;
 }) {
+  // The map picker card shows when the clusters were last processed.
+  const processed =
+    rule.enabled !== false && rule.lastRefitAt && !rule.refresh.running;
   return (
     <Strip
-      status={topicRuleStatus(rule, now, mapShown)}
+      status={processed ? undefined : topicRuleStatus(rule, now, mapShown)}
       statusDetail={topicRuleFreshnessDetail(rule, now)}
       controls={controls}
       options={options}

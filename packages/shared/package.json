@@ -12,7 +12,7 @@
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
   "engines": {
-    "node": "24"
+    "node": "26"
   },
   "exports": {
     ".": {
@@ -70,6 +70,10 @@
     "./src/server/services/email/aiGatewaySpendLimit/GatewaySpendLimitEmailTemplate": {
       "import": "./dist/src/server/services/email/aiGatewaySpendLimit/GatewaySpendLimitEmailTemplate.js",
       "require": "./dist/src/server/services/email/aiGatewaySpendLimit/GatewaySpendLimitEmailTemplate.js"
+    },
+    "./src/server/services/email/featureEnablementRequest/FeatureEnablementRequestEmailTemplate": {
+      "import": "./dist/src/server/services/email/featureEnablementRequest/FeatureEnablementRequestEmailTemplate.js",
+      "require": "./dist/src/server/services/email/featureEnablementRequest/FeatureEnablementRequestEmailTemplate.js"
     },
     "./src/server/clickhouse": {
       "import": "./dist/src/server/clickhouse/index.js",
@@ -227,6 +231,26 @@
       "import": "./dist/src/in-app-agent/server/eventCompaction.js",
       "require": "./dist/src/in-app-agent/server/eventCompaction.js"
     },
+    "./in-app-agent/server/automationExecution": {
+      "import": "./dist/src/in-app-agent/server/automationExecution.js",
+      "require": "./dist/src/in-app-agent/server/automationExecution.js"
+    },
+    "./in-app-agent/server/automationBudget": {
+      "import": "./dist/src/in-app-agent/server/automationBudget.js",
+      "require": "./dist/src/in-app-agent/server/automationBudget.js"
+    },
+    "./in-app-agent/server/automationReadiness": {
+      "import": "./dist/src/in-app-agent/server/automationReadiness.js",
+      "require": "./dist/src/in-app-agent/server/automationReadiness.js"
+    },
+    "./in-app-agent/server/automationOccurrences": {
+      "import": "./dist/src/in-app-agent/server/automationOccurrences.js",
+      "require": "./dist/src/in-app-agent/server/automationOccurrences.js"
+    },
+    "./in-app-agent/server/automationSchedule": {
+      "import": "./dist/src/in-app-agent/server/automationSchedule.js",
+      "require": "./dist/src/in-app-agent/server/automationSchedule.js"
+    },
     "./in-app-agent/server/mcpPolicy": {
       "import": "./dist/src/in-app-agent/server/mcpPolicy.js",
       "require": "./dist/src/in-app-agent/server/mcpPolicy.js"
@@ -242,6 +266,10 @@
     "./in-app-agent/server/systemPrompt": {
       "import": "./dist/src/in-app-agent/server/systemPrompt.js",
       "require": "./dist/src/in-app-agent/server/systemPrompt.js"
+    },
+    "./in-app-agent/server/sandboxEnvironment": {
+      "import": "./dist/src/in-app-agent/server/sandboxEnvironment.js",
+      "require": "./dist/src/in-app-agent/server/sandboxEnvironment.js"
     },
     "./in-app-agent/server/modelProvider": {
       "import": "./dist/src/in-app-agent/server/modelProvider.js",
@@ -262,11 +290,13 @@
   },
   "scripts": {
     "build": "tsc",
-    "typecheck": "dotenv -e ../../.env -- tsc --noEmit --incremental --tsBuildInfoFile .tsbuildinfo",
+    "typecheck": "dotenv -e ../../.env -- pnpm dlx bun@1.5.0 --no-env-file check --no-script --incremental -p tsconfig.typecheck.json",
     "dev": "tsc --watch",
     "lint": "oxlint --max-warnings 0",
     "lint:fix": "oxlint --fix .",
-    "test": "dotenv -e ../../.env -- vitest run",
+    "test": "node ../../scripts/run-unit-tests.mjs test:vitest",
+    "test:unit": "node ../../scripts/run-unit-tests.mjs --unit",
+    "test:vitest": "dotenv -e ../../.env -- vitest run",
     "db:migrate": "DISABLE_ERD=false dotenv -e ../../.env -- npx prisma migrate dev",
     "db:push": "DISABLE_ERD=false dotenv -e ../../.env -- npx prisma db push",
     "db:reset": "dotenv -e ../../.env -- pnpm exec prisma migrate reset",
@@ -337,17 +367,17 @@
     "google-auth-library": "^11.3.3",
     "ioredis": "catalog:",
     "ipaddr.js": "^2.2.0",
-    "jsonpath-plus": "10.3.0",
+    "jsonpath-plus": "11.0.1",
     "kysely": "0.29.9",
     "lodash": "^4.18.1",
     "lossless-json": "^4.1.1",
     "lru-cache": "^11.2.7",
-    "nodemailer": "^10.4.1",
+    "nodemailer": "^10.6.3",
     "oci-common": "^2.140.0",
     "oci-objectstorage": "^2.140.0",
     "safe-regex2": "^5.0.0",
     "slackify-markdown": "^5.0.0",
-    "undici": "^7.30.2",
+    "undici": "^7.30.5",
     "uuid": "^14.0.2",
     "winston": "^3.15.0",
     "zod": "^4.6.6"
@@ -357,7 +387,7 @@
     "@repo/oxlint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/lodash": "^4.17.24",
-    "@types/node": "^24.3.0",
+    "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.1",
     "@types/react": "19.3.0",
     "dotenv-cli": "^7.4.4",

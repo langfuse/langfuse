@@ -1,5 +1,5 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
-/* oxlint-disable unicorn/throw-new-error -- baseline before rule enablement */
+/* oxlint-disable unicorn/throw-new-error, no-lonely-if -- baseline before rule enablement */
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import {
@@ -416,7 +416,7 @@ export const createEvalJobs = async ({
 
       // Fetch trace data and store it. If observation data is required, we'll make a separate lookup.
       // Those fields are used rarely, though.
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       cachedTrace = await getTraceById({
         traceId: event.traceId,
         projectId: event.projectId,
@@ -1705,7 +1705,7 @@ export async function extractVariablesFromTracingData({
       const traceCacheKey = `${projectId}:${traceId}`;
       let trace = traceCache.get(traceCacheKey);
       if (!traceCache.has(traceCacheKey)) {
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
+        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         trace = await getTraceById({
           traceId,
           projectId,

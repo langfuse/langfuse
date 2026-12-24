@@ -3,10 +3,9 @@ import { Plus } from "@langfuse/icons";
 import { useRouter } from "next/router";
 import Page from "@/src/components/layouts/Page";
 import { Button } from "@/src/components/ui/button";
-import { SupportOrUpgradePage } from "@/src/ee/features/billing/components/SupportOrUpgradePage";
+import { RoleLockedPage } from "@/src/features/rbac/components/RoleLockedPage";
 import { CreateRuleDialog } from "@/src/features/evals/v2/components/Rules/CreateRuleDialog/CreateRuleDialog";
 import { RulesTable } from "@/src/features/evals/v2/components/Rules/RulesTable/RulesTable";
-import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   EVALS_V2_TABS,
@@ -26,9 +25,8 @@ export function RulesPage() {
     projectId,
     scope: "evaluationRule:CUD",
   });
-  const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
 
-  if (!hasReadAccess) return <SupportOrUpgradePage />;
+  if (!hasReadAccess) return <RoleLockedPage />;
 
   return (
     <Page
@@ -36,16 +34,15 @@ export function RulesPage() {
         title: "Rules",
         titleBadges: <V4MigrationUpdateRequiredBadge />,
         help: {
-          description: traceEvalsAvailable
-            ? "Rules define which incoming observations or traces reusable evaluators run on."
-            : "Rules define which incoming observations reusable evaluators run on.",
+          description:
+            "Rules define which incoming tracing data reusable evaluators run on.",
         },
         actionButtonsRight: (
           <Button
             disabled={!hasWriteAccess}
             onClick={() => setCreateOpen(true)}
           >
-            <Plus size="base" color="default" __rawClassName="mr-2" /> New rule
+            <Plus size="base" color="inherit" __rawClassName="mr-2" /> New rule
           </Button>
         ),
         tabsProps: {
@@ -60,7 +57,6 @@ export function RulesPage() {
           projectId={projectId}
           open
           onOpenChange={setCreateOpen}
-          successNotification="toast"
         />
       ) : null}
     </Page>

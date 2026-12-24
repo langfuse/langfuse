@@ -15,6 +15,13 @@ pnpm run seed -- trace-tree --observations 12000 --stride-ms 10 --v4  # more obs
 pnpm run seed -- deep-chain --v4  # 1401 sequential generations in ONE parent chain (depth = count; LFE-10959 layout stress)
 pnpm run seed -- agent-timeline --turns 6 --v4  # realistic agent flow-with-loop over a timeline (graph view)
 pnpm run seed -- agent-graph --v4  # graph-DENSE trace: ~1,350 distinct node-pair connections from 350 observations (trace-graph layout stress)
+pnpm run seed -- agents-mvp --days 1 --relations-demo --reference-date 2026-12-10 --v4  # eight recent nested/parallel handoff traces and negative controls; direct only, use a fresh prefix
+pnpm run seed -- agents-mvp --days 28 --activity-per-day 160 --v4  # optional local positive traffic, hourly/weekday variation; baseline controls unchanged
+pnpm run seed -- agents-mvp --days 28 --workflows-per-day 240 --v4  # optional multi-agent handoff traces for a populated agent map; direct only
+pnpm run seed -- agents-mvp --verify-only --reference-date 2026-12-10  # read back an existing fixture without writes; reuse its project, prefix and shape parameters
+pnpm run seed -- agents-mvp --days 1 --mvp-cases --reference-date 2026-12-10 --v4  # fixed named-only two-agent trace crossing UTC buckets, plus unchanged baseline controls
+pnpm run seed -- agents-mvp  # exact three-key agent scopes; propagated/overlapping names, two runs in one trace, nested/sibling/boundary-only controls, known/unknown/free cost; add --extra-agents 60 for viewport scheduling
+pnpm run seed -- agents-mvp-api --base-url https://pr-123.preview.langfuse.com  # same synthetic fixture with OpenInference-positive boundaries over public ingestion; --project ID --api-key-file PATH for an isolated synthetic project; preview-only, no AWS; verify v4 propagation for up to 12 minutes; --verify-only --reference-date YYYY-MM-DD resumes without writes using the original UTC submission date
 pnpm run seed -- agent-timeline --turns 120 --turn-gap-ms 60000 --v4  # ~2.5h wall clock: idle between turns, so the work is a few percent of the trace
 pnpm run seed -- timeline-shapes --v4  # a dozen SMALL traces, one per timeline morphology (retry backoff, human wait, fan-out, slow tool, in-flight, instants, ...)
 pnpm run seed -- timeline-shapes --shape retry-backoff --v4  # just one of them
@@ -24,8 +31,10 @@ pnpm run seed -- incident-session --id-prefix inc-4471-checkout-latency  # demo-
 pnpm run seed -- long-session --traces 300 --observations-per-trace 8
 pnpm run seed -- session-shapes --shape all        # chat / coding-agent / mixed / media v4 sessions
 pnpm run seed -- session-shapes --shape media      # messages carrying @@@langfuseMedia:...@@@ refs (needs MinIO)
+pnpm run seed -- session-threads  # session header thread counts, plus three-trace replay sessions for session transcripts: full replay (tool steps resent) and final-only replay (tool steps left out), and a session test run's judge trace linked to the full-replay session by target_session_id
 pnpm run seed -- session-variety --sessions 120 --days 14  # many sessions for the sessions TABLE + its filters/search bar (topic ids, multi user/tag, 4 envs, session metadata, numeric+categorical+boolean scores, comments)
 pnpm run seed -- many-traces --count 100000 --days 14
+pnpm run seed -- agent-scope --count 1000000 --days 14 --names 1000  # native v4 rows: split/overlapping aliases, untagged descendants, short and 200-codepoint names
 pnpm run seed -- filter-variety --traces 1200 --names 240 --v4  # readable root names with common/rare counts, varied types/envs/tags/levels/models/users/sessions
 pnpm run seed -- outlier-traffic --days 90   # diurnal v4 traffic w/ cost/latency/token outliers (outlier chart strip)
 pnpm run seed -- scored-traces --traces 24 --v4   # scores w/ spaces in the name
@@ -34,6 +43,7 @@ pnpm run seed -- topics --batch all  # 12 discovery + 3 assignment traces for To
 pnpm run seed -- topics --batch evaluation --id-prefix topics-eval-s42  # 100 diverse requests, tool failures and successful outcomes
 pnpm run seed -- topics-map  # 116 traces with PUBLISHED Intent/Issues maps on two rules (long names, tiny tiles, outliers); no model calls, for Topics results UI checks
 pnpm run seed -- topics-map --processing-on  # same, with automatic processing on (no model check), so New live map/New snapshot open, e.g. after deleting every map
+pnpm run seed -- topics-groups --traces 10000  # dense grouped maps on one live rule: Intent ~200 topics under 15 parent topics, Sentiment/Outcome ~200 topics under category labels (Neutral/Completed hidden), Issues 7 ungrouped topics on ~30% of traces; no model calls
 pnpm run seed -- custom-models --v4  # project-level model definitions (tiered + single-tier, one price at 0) + a trace whose generations link to them, plus one unpriced model
 pnpm run seed -- custom-models --v4 --usage-states  # same model fixtures plus root/child inferred, empty, zero, and error usage/cost states
 pnpm run seed -- experiment-io  # one v4 experiment with three chat/nested JSON items

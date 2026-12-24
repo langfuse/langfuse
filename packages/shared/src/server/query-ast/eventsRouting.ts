@@ -692,10 +692,9 @@ function cutTruncatedColumn(
         new ExpressionWrapper<never, never, string>(reference),
       ).toOperationNode();
     case "elements":
-      return arrayMap(
-        cutText,
+      return arrayMap(cutText, [
         new ExpressionWrapper<never, never, string[]>(reference),
-      ).toOperationNode();
+      ]).toOperationNode();
     case "length":
       return lengthUTF8(
         cutText(

@@ -2,7 +2,7 @@ import { useState, type ComponentProps } from "react";
 import { expect, fn, mocked, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../.storybook/preview";
 import { SearchComposer } from "./SearchComposer";
-import { WORD_JOINER } from "@/src/components/design-system/QueryTokens/QueryTokens.constants";
+import { WORD_JOINER } from "@/src/components/design-system/QueryTokens/QueryTokens.constants.pure";
 import { SearchBarStoreProvider } from "../../store/SearchBarStoreProvider";
 import { createSearchBarStore } from "../../store/searchBarStore";
 
@@ -232,7 +232,9 @@ export const TestCompactGroupEditing = meta.story({
     await userEvent.keyboard("{Escape}");
     const inlineValues = canvas.getByRole("button", { name: /Edit.*2 values/ });
     await waitFor(() => expect(inlineValues).toHaveFocus());
-    await expect(inlineValues).toHaveTextContent("(request-a OR request-b)");
+    await expect(inlineValues).toHaveTextContent("request-a");
+    await expect(inlineValues).toHaveTextContent("+1");
+    await expect(inlineValues).not.toHaveTextContent("OR");
     const valuesClipboard = new DataTransfer();
     inlineValues.dispatchEvent(
       new ClipboardEvent("copy", {
@@ -339,14 +341,14 @@ export const TestInlineKeyEditing = meta.story({
     ).toBeDisabled();
     await userEvent.keyboard("a");
     await userEvent.click(
-      await body.findByRole("option", { name: /Observation name/ }),
+      await body.findByRole("option", { name: /Observation Name/ }),
     );
     await expect(input.querySelector("[data-query-source]")).toHaveAttribute(
       "data-query-source",
       values,
     );
     const group = canvas.getByRole("button", {
-      name: "Edit Name any of 3 values",
+      name: "Edit Observation name any of 3 values",
     });
     await expect(group).toBeEnabled();
     await expect(input).toHaveTextContent("level:ERROR");
@@ -448,21 +450,24 @@ export const TestPickerKeyboardFocus = meta.story({
       canvas.getByRole("button", { name: /Edit.*4 values/ }),
     ).toBeVisible();
     await userEvent.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}");
-    const search = within(dialog).getByRole("textbox", {
+    const search = within(dialog).getByRole("searchbox", {
       name: "Filter values",
     });
     await expect(search).toHaveFocus();
+    // The search field draws its focus ring on the surrounding control.
+    const control = search.parentElement;
+    if (control === null) throw new Error("Expected the search control");
     const outset = Math.max(
       0,
       ...Array.from(
-        getComputedStyle(search).boxShadow.matchAll(/0px 0px 0px ([\d.]+)px/g),
+        getComputedStyle(control).boxShadow.matchAll(/0px 0px 0px ([\d.]+)px/g),
         (match) => Number(match[1]),
       ),
     );
     await expect(outset).toBeGreaterThan(0);
     await waitFor(() => {
       for (
-        let ancestor = search.parentElement;
+        let ancestor = control.parentElement;
         ancestor !== null && ancestor !== dialog;
         ancestor = ancestor.parentElement
       ) {
@@ -470,7 +475,7 @@ export const TestPickerKeyboardFocus = meta.story({
           /auto|scroll|hidden|clip/.test(getComputedStyle(ancestor).overflowY)
         )
           expect(
-            search.getBoundingClientRect().top - outset,
+            control.getBoundingClientRect().top - outset,
           ).toBeGreaterThanOrEqual(
             ancestor.getBoundingClientRect().top + ancestor.clientTop,
           );
@@ -484,7 +489,7 @@ export const TestPickerKeyboardFocus = meta.story({
     ).toHaveFocus();
     await userEvent.keyboard("{ArrowUp}{ArrowUp}");
     await expect(
-      within(dialog).getByRole("textbox", { name: "Filter values" }),
+      within(dialog).getByRole("searchbox", { name: "Filter values" }),
     ).toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
     await userEvent.keyboard(" ");

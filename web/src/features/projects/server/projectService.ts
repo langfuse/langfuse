@@ -25,10 +25,14 @@ import {
 } from "@/src/features/audit-logs/auditLog";
 import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
-import { type AuthedSession } from "@/src/server/api/trpc";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { withTransaction } from "@/src/features/context/withTransaction";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
+
+/** projectOrganization loads the id and name of a project's organization */
+const projectOrganization = {
+  organization: { select: { id: true, name: true } },
+} satisfies Prisma.ProjectInclude;
 
 type UpdateProjectParams = {
   organizationId: string;
@@ -42,7 +46,7 @@ type DeleteProjectParams = {
   projectId: string;
   actor: AuditLogActor;
   /** context is the caller the project's deleted api keys are audited as */
-  context: AuthedSession | AuthorizationContext;
+  context: AuthorizationContext;
   /** Whether the actor holds `gateway:manage`, required to delete the gateway's ingestion project. */
   canManageGateway: boolean;
 };
@@ -69,8 +73,15 @@ export class ProjectService {
       // state this write replaces, not a row a concurrent update already changed.
       await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} AND org_id = ${organizationId} FOR UPDATE`;
       const where = { id: projectId, orgId: organizationId };
-      const before = await tx.project.findFirst({ where });
-      const after = await tx.project.update({ where, data });
+      const before = await tx.project.findFirst({
+        where,
+        include: projectOrganization,
+      });
+      const after = await tx.project.update({
+        where,
+        data,
+        include: projectOrganization,
+      });
       await auditLog(
         {
           ...params.actor,
@@ -204,8 +215,11 @@ export class ProjectService {
             "Deleting the AI Gateway ingestion project requires the gateway:manage permission.",
           );
         }
-        await deleteApiKeys(txCtx, {
-          projectId: params.projectId,
+        await deleteApiKeys({
+          ctx: txCtx,
+          input: {
+            projectId: params.projectId,
+          },
         });
         const project = await tx.project.update({
           where: { id: params.projectId, orgId: params.organizationId },

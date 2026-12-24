@@ -1,6 +1,6 @@
 import { type MutationStatus } from "@tanstack/react-query";
 
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { cn } from "@/src/utils/tailwind";
 import {
   ConnectionTestDetails,
@@ -34,14 +34,11 @@ export function ConnectionTestStatus({
 }: ConnectionTestStatusProps) {
   const display = STATUS_DISPLAY[status];
   return (
-    <div className="order-last mb-2 flex items-center gap-3 self-center sm:order-none sm:mr-auto sm:mb-0">
+    <div className="order-last mb-2 flex items-center gap-3 self-center text-sm sm:order-none sm:mr-auto sm:mb-0">
       {/* `leading-none` shrinks the line box to the glyphs, so centring the dot on it does not depend on the font's x-height. */}
       <span
         role="status"
-        className={cn(
-          "flex items-center gap-2 text-sm leading-none",
-          display.text,
-        )}
+        className={cn("flex items-center gap-2 leading-none", display.text)}
       >
         <span
           className={cn("size-2 shrink-0 rounded-full", display.dot)}
@@ -53,8 +50,7 @@ export function ConnectionTestStatus({
         <ConnectionTestDetails failure={failure}>
           {({ getTriggerProps, isOpen }) => (
             <span className="inline-flex" {...getTriggerProps()}>
-              <Button
-                variant="text"
+              <InlineButton
                 text={isOpen ? "Hide details" : "Show details"}
                 aria-expanded={isOpen}
                 aria-haspopup="dialog"

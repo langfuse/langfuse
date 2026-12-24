@@ -41,3 +41,10 @@ export async function shouldSkipObservationsFinal(
 export function shouldSkipScoresDedup(projectId: string): boolean {
   return env.LANGFUSE_SKIP_SCORES_DEDUP_PROJECT_IDS.has(projectId);
 }
+
+/**
+ * The `withoutDedup` reason of a scores read that skips FINAL because
+ * {@link shouldSkipScoresDedup} holds for its project.
+ */
+export const SKIP_SCORES_DEDUP_REASON =
+  "the project never updates scores (LANGFUSE_SKIP_SCORES_DEDUP_PROJECT_IDS)";

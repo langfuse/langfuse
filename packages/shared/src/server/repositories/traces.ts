@@ -1,3 +1,7 @@
+import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
+import { getClickhouseKysely } from "../query-ast/dialect";
+import { queryClickhouseAst } from "../query-ast/exec";
+import { dedup } from "../query-ast/extensions";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
@@ -269,6 +273,27 @@ export const getTracesByIds = async (
   return records.map((record) =>
     convertClickhouseToDomain(record, DEFAULT_RENDERING_PROPS),
   );
+};
+
+export const getTraceNamesByIds = async (
+  traceIds: string[],
+  projectId: string,
+  timestamp?: Date,
+  clickhouseConfigs?: ClickHouseClientConfigOptions | undefined,
+) => {
+  if (traceIds.length === 0) return [];
+
+  const builder = getClickhouseKysely()
+    .selectFrom("traces as t")
+    .select(["t.id as id", "t.name as name"])
+    .where("t.id", "in", traceIds)
+    .$if(timestamp != null, (qb) => qb.where("t.timestamp", ">=", timestamp!))
+    .$call(dedup(["traces"], "latest"));
+
+  return queryClickhouseAst(builder, {
+    projectId,
+    clickhouseConfigs,
+  });
 };
 
 export const getTracesBySessionId = async (
@@ -1169,8 +1194,8 @@ export const getUserMetrics = async (
         group by t.user_id
     )
     SELECT
-        arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, sum_usage_details))) as input_usage,
-        arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, sum_usage_details))) as output_usage,
+        ${sumMapValuesWhereKeyContainsSql("sum_usage_details", "input")} as input_usage,
+        ${sumMapValuesWhereKeyContainsSql("sum_usage_details", "output")} as output_usage,
         sum_usage_details [ 'total' ] as total_usage,
         obs_count,
         trace_count,
@@ -1403,7 +1428,7 @@ export const getTracesForAnalyticsIntegrations = async function* (
 /**
  * This query is used only for legacy support of redirects without a projectId.
  * We don't have an index on the traceId so it will be a full table scan.
- * We expect at most 10s of calls per day, so this is acceptable.
+ * It runs on the read replica to keep that scan away from ingestion.
  */
 export const getTracesByIdsForAnyProject = async (traceIds: string[]) => {
   const query = `
@@ -1421,6 +1446,7 @@ export const getTracesByIdsForAnyProject = async (traceIds: string[]) => {
       traceIds,
     },
     tags: { surface: "ssr", route: "trace_redirect" },
+    preferredClickhouseService: "ReadOnly",
   });
 
   return records.map((record) => ({

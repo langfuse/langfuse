@@ -1,11 +1,14 @@
 export * from "./constants";
 export { decodeUnicodeEscapesOnly } from "./utils/unicode";
 export { stringify, stringifyForCsv } from "./utils/stringify";
+export { withTimeout } from "./utils/withTimeout";
 export * from "./interfaces/filters";
 export * from "./query-ast/predicate";
+export * from "./features/agentScope/agentScope";
 export * from "./query-ast/filterStateCodec";
 export * from "./query-ast/analyze";
 export * from "./query-ast/sources";
+export * from "./query-ast/timeWindow";
 export * from "./interfaces/orderBy";
 export * from "./interfaces/cloudConfigSchema";
 export * from "./interfaces/parseDbOrg";
@@ -53,6 +56,7 @@ export * from "./utils/json";
 export * from "./utils/stringChecks";
 export * from "./utils/objects";
 export * from "./utils/typeChecks";
+export * from "./utils/hasInternalAccess";
 export * from "./utils/prompts";
 export * from "./utils/productUrl";
 export * from "./utils/jsonSchemaValidation";
@@ -95,7 +99,11 @@ export {
   extractValueFromObjectAsString,
 } from "./features/evals/utilities";
 export * from "./features/evals/observationForEval";
-export { traceTranscriptFilterDefinition } from "./features/evals/traceTranscriptFilters";
+export {
+  MATCHING_SESSIONS_MAX_WINDOW_MS,
+  sessionTranscriptFilterDefinition,
+  traceTranscriptFilterDefinition,
+} from "./features/evals/traceTranscriptFilters";
 export * from "./features/evals/traceTranscriptEval";
 export { toEvalVariables } from "./server/transcript/eval-threads";
 export * from "./features/evals/evalConfigBlocking";
@@ -191,6 +199,7 @@ export { validateRegexPattern } from "./features/model-pricing/validation";
 export { PricingTierUsageConditionSchema } from "./features/model-pricing/validation";
 export { PricingTierAttributeConditionSchema } from "./features/model-pricing/validation";
 export { PricingTierConditionSchema } from "./features/model-pricing/validation";
+export { PricingTierConditionInputSchema } from "./features/model-pricing/validation";
 export { type PricingTierCondition } from "./features/model-pricing/validation";
 export { PricingTierInputSchema } from "./features/model-pricing/validation";
 export { type PricingTierInput } from "./features/model-pricing/validation";
@@ -270,6 +279,13 @@ export { EXPORT_FIELD_GROUPS } from "./domain/export-field-groups";
 export { type ExportFieldGroup } from "./domain/export-field-groups";
 export { getObservationFieldGroups } from "./domain/export-field-groups";
 export { getScoreFieldGroups } from "./domain/export-field-groups";
+export {
+  AUDIT_LOG_EXPORT_FIELD_GROUPS,
+  AUDIT_LOG_EXPORT_CORE_FIELDS,
+  AUDIT_LOG_EXPORT_GROUP_FIELDS,
+  type AuditLogExportFieldGroup,
+  toAuditLogExportFieldGroups,
+} from "./domain/export-field-groups";
 export { EventsStreamCursorSchema } from "./domain/eventsStreamCursor";
 export { type EventsStreamCursor } from "./domain/eventsStreamCursor";
 export { ObservationType } from "./domain/observations";

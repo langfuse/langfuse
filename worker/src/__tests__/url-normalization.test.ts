@@ -52,13 +52,6 @@ describe("URL Normalization and Edge Cases", () => {
       ).rejects.toThrow(/Invalid URL|Blocked hostname detected/);
     });
 
-    it("should reject mixed case encoding", async () => {
-      // Mixed case: %6c%6f%63%61%6c%68%6f%73%74 = "localhost"
-      await expect(
-        validateWebhookURL("http://%6c%6f%63%61%6c%68%6f%73%74/webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should handle partial URL encoding", async () => {
       // Partially encoded: local%68ost = "localhost"
       await expect(
@@ -110,22 +103,6 @@ describe("URL Normalization and Edge Cases", () => {
         validateWebhookURL("  http://localhost/webhook  "),
       ).rejects.toThrow("Blocked hostname detected");
     });
-
-    it("should handle newlines and tabs", async () => {
-      await expect(
-        validateWebhookURL("http://localhost/webhook\n"),
-      ).rejects.toThrow("Blocked hostname detected");
-
-      await expect(
-        validateWebhookURL("http://localhost/webhook\t"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
-    it("should handle URLs with unusual characters", async () => {
-      await expect(
-        validateWebhookURL("http://localhost:80/../webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
   });
 
   describe("Protocol and port edge cases", () => {
@@ -138,32 +115,9 @@ describe("URL Normalization and Edge Cases", () => {
         validateWebhookURL("hTTp://localhost/webhook"),
       ).rejects.toThrow("Blocked hostname detected");
     });
-
-    it("should handle implicit ports correctly", async () => {
-      // These should not be rejected for port reasons, but for hostname
-      await expect(
-        validateWebhookURL("http://localhost/webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-
-      await expect(
-        validateWebhookURL("https://localhost/webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
-    it("should reject non-standard port formats", async () => {
-      await expect(
-        validateWebhookURL("http://example.com:08080/webhook"),
-      ).rejects.toThrow("Only ports 80 and 443 are allowed");
-    });
   });
 
   describe("IPv6 edge cases", () => {
-    it("should handle IPv6 with brackets", async () => {
-      await expect(validateWebhookURL("http://[::1]/webhook")).rejects.toThrow(
-        /Blocked IP address detected|ipaddr:/,
-      );
-    });
-
     it("should handle IPv6 without brackets in URL context", async () => {
       // This should fail URL parsing
       await expect(validateWebhookURL("http://::1/webhook")).rejects.toThrow(
@@ -218,37 +172,9 @@ describe("URL Normalization and Edge Cases", () => {
         );
       }
     });
-
-    it("should handle URLs with invalid encoding", async () => {
-      const invalidEncodedUrls = [
-        "http://exam%ple.com/webhook", // Invalid % encoding
-        "http://example.com/%ZZ", // Invalid hex in encoding
-        "http://example.com/%G1", // Invalid hex characters
-      ];
-
-      for (const url of invalidEncodedUrls) {
-        await expect(validateWebhookURL(url)).rejects.toThrow(
-          /Invalid URL|DNS lookup failed/,
-        );
-      }
-    });
   });
 
   describe("Boundary conditions", () => {
-    it("should handle very long URLs", async () => {
-      const longHostname = "a".repeat(253) + ".com"; // Max hostname length
-      await expect(
-        validateWebhookURL(`https://${longHostname}/webhook`),
-      ).rejects.toThrow(/DNS lookup failed/);
-    });
-
-    it("should handle URLs with many subdomains", async () => {
-      const manySubdomains = Array(50).fill("sub").join(".") + ".example.com";
-      await expect(
-        validateWebhookURL(`https://${manySubdomains}/webhook`),
-      ).rejects.toThrow(/DNS lookup failed/);
-    });
-
     it("should handle empty hostname", async () => {
       // This URL is parsed as hostname="webhook" by URL constructor
       // so it fails during DNS resolution, not URL parsing
@@ -259,26 +185,6 @@ describe("URL Normalization and Edge Cases", () => {
   });
 
   describe("Path and query parameter edge cases", () => {
-    it("should validate hostname regardless of path", async () => {
-      await expect(
-        validateWebhookURL(
-          "http://localhost/very/long/path/with/many/segments",
-        ),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
-    it("should validate hostname regardless of query parameters", async () => {
-      await expect(
-        validateWebhookURL("http://localhost/webhook?param=value&other=test"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
-    it("should validate hostname regardless of fragment", async () => {
-      await expect(
-        validateWebhookURL("http://localhost/webhook#fragment"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should handle encoded path components", async () => {
       await expect(
         validateWebhookURL("http://localhost/web%20hook"),

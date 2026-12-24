@@ -21,11 +21,13 @@ import {
   useLargeDatasetGuard,
   LARGE_DATASET_CONFIRMATION,
 } from "../chart-library/useLargeDatasetGuard";
+import { prepareBigNumber } from "../chart-library/prepareBigNumber";
 
 const EMPTY_DATA: ChartProps["data"] = [];
 
 export function usePreparedWidgetChart({
   chartType,
+  yScale = "linear",
   data,
   chartConfig,
   active: requestedActive,
@@ -39,6 +41,7 @@ export function usePreparedWidgetChart({
   ...chart
 }: ChartProps & {
   chartType?: DashboardWidgetChartType;
+  yScale?: "linear" | "symlog";
   chartConfig?: WidgetChartConfig & {
     dimensions?: string[];
     metrics?: string[];
@@ -138,26 +141,51 @@ export function usePreparedWidgetChart({
       onSortChange:
         active && chartType === "PIVOT_TABLE" ? onSortChange : undefined,
     }),
-    NUMBER: {
-      visualization: {
-        type: "number" as const,
-        value: data.reduce(
-          (sum, point) =>
-            sum + (typeof point.metric === "number" ? point.metric : 0),
-          0,
-        ),
-        valueFormatter: metricFormatter,
-      },
-    },
+    NUMBER: (() => {
+      if (chartType !== "NUMBER") {
+        return {
+          visualization: {
+            type: "number" as const,
+            value: 0,
+            valueFormatter: metricFormatter,
+          },
+        };
+      }
+      const presentation = prepareBigNumber(data, chartConfig?.thresholds);
+      if (!presentation) return { visualization: { type: "empty" as const } };
+      return {
+        visualization: {
+          type: "number" as const,
+          value: presentation.value,
+          valueFormatter: metricFormatter,
+          ...(presentation.status
+            ? {
+                tone: presentation.status.color,
+                statusLabel: presentation.status.label,
+              }
+            : {}),
+        },
+      };
+    })(),
   };
   const prepared = preparedCharts[chartType ?? "NUMBER"];
   const { visualization } = prepared;
   const isPreparedEmpty =
     (visualization.type === "table" && visualization.rows.length === 0) ||
     (visualization.type === "histogram" && visualization.data.length === 0);
+  const supportsYScale =
+    visualization.type === "line" ||
+    visualization.type === "area" ||
+    visualization.type === "stacked-bar" ||
+    visualization.type === "bar";
+  const visualizationWithScale = supportsYScale
+    ? { ...visualization, yScale }
+    : visualization;
   return {
     ...prepared,
-    visualization: isPreparedEmpty ? { type: "empty" as const } : visualization,
+    visualization: isPreparedEmpty
+      ? { type: "empty" as const }
+      : visualizationWithScale,
     confirmation: shouldWarn
       ? { ...LARGE_DATASET_CONFIRMATION, onConfirm: proceed }
       : undefined,

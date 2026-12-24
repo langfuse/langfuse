@@ -1,5 +1,5 @@
 import { useShallow } from "zustand/react/shallow";
-import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
+import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/applyFallbackDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import type { JudgeModel } from "@/src/features/evals/v2/judgeModel";
 import { getPromptMessagesValidationError } from "@/src/features/evals/v2/fns/promptMessages/hasInvalidSystemPromptMessage";
@@ -13,6 +13,7 @@ export function EvaluatorSetupFooter({
   initialSnapshot,
   isEditing,
   isSaving,
+  isRecentlySaved = false,
   nameAIAssistanceAvailable,
   codeValidation,
   fallbackDecisionModel,
@@ -22,6 +23,7 @@ export function EvaluatorSetupFooter({
   initialSnapshot: string;
   isEditing: boolean;
   isSaving: boolean;
+  isRecentlySaved?: boolean;
   nameAIAssistanceAvailable: boolean;
   codeValidation: { isValid: boolean; isPending: boolean } | null;
   fallbackDecisionModel: JudgeModel | null;
@@ -97,10 +99,20 @@ export function EvaluatorSetupFooter({
     (isEditing && !hasUnsavedChanges) ||
     isSaving;
 
+  const isSavedConfirmation =
+    isEditing && isRecentlySaved && !hasUnsavedChanges && !isSaving;
+
+  const saveLabel = (() => {
+    if (isSavedConfirmation) return "Saved";
+    if (isEditing) return "Save changes";
+    return "Create evaluator";
+  })();
+
   const sharedProps = {
     closeLabel: hasUnsavedChanges ? "Cancel" : "Close",
-    saveLabel: isEditing ? "Save changes" : "Create evaluator",
+    saveLabel,
     isSaving,
+    isSaved: isSavedConfirmation,
     saveDisabled,
     disabledReason,
     onClose,

@@ -1,4 +1,4 @@
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 
 /** Small grey text for a secondary action on the plan card: a link with `href`, a button with `onClick`. */
 export function BillingQuietLink(
@@ -9,16 +9,18 @@ export function BillingQuietLink(
 ) {
   if ("href" in props) {
     return (
-      <Button variant="text" size="sm" text={props.label} href={props.href} />
+      <span className="inline-flex text-xs">
+        <InlineButton text={props.label} href={props.href} />
+      </span>
     );
   }
   return (
-    <Button
-      variant="text"
-      size="sm"
-      text={props.label}
-      disabled={props.disabled}
-      onClick={props.onClick}
-    />
+    <span className="inline-flex text-xs">
+      <InlineButton
+        text={props.label}
+        disabled={props.disabled}
+        onClick={props.onClick}
+      />
+    </span>
   );
 }

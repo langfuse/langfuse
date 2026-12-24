@@ -146,7 +146,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
     message: "This endpoint is deprecated. Use the replacement.",
     replacement: "GET /api/public/v2/observations",
     docsUrl:
-      "https://langfuse.com/docs/api-and-data-platform/features/observations-api",
+      "https://langfuse.com/docs/api-and-data-platform/features/public-api#v2",
     sunsetAt: "2026-11-16",
   };
   const validAuth = {
@@ -194,6 +194,8 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
               plan: "cloud:hobby",
               rateLimitOverrides: [],
               isIngestionSuspended: false,
+              accessAuditLogEnabled: false,
+              supportAccess: false,
             },
           ],
         },
@@ -294,11 +296,11 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
     expect(res._getJSONData()).toEqual({
       error: "LEGACY_API_UNAVAILABLE_FOR_NEW_ORGANIZATION",
       message:
-        "GET /api/public/test is a legacy API that is not available to organizations created on or after September 16, 2026. Migrate this request to GET /api/public/v2/observations. See the migration documentation at https://langfuse.com/docs/api-and-data-platform/features/observations-api.",
+        "GET /api/public/test is a legacy API that is not available to organizations created on or after September 16, 2026. Migrate this request to GET /api/public/v2/observations. See the migration documentation at https://langfuse.com/docs/api-and-data-platform/features/public-api#v2.",
       requestedEndpoint: "GET /api/public/test",
       replacementEndpoint: "GET /api/public/v2/observations",
       documentationUrl:
-        "https://langfuse.com/docs/api-and-data-platform/features/observations-api",
+        "https://langfuse.com/docs/api-and-data-platform/features/public-api#v2",
     });
     expect(mockRateLimitRequest).toHaveBeenCalledOnce();
     expect(mockRecordIncrement).toHaveBeenCalledWith(
@@ -364,7 +366,9 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
 
     expect(res.statusCode).toBe(200);
     expect(mockFindOrganization).not.toHaveBeenCalled();
-    expect(mockRecordIncrement).not.toHaveBeenCalled();
+    expect(mockRecordIncrement.mock.calls.map(([stat]) => stat)).not.toContain(
+      "langfuse.public_api.legacy_get_rejected",
+    );
     expect(mockLoggerInfo).not.toHaveBeenCalled();
   });
 
@@ -568,7 +572,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
       replacementEndpoint:
         "GET /api/public/v2/observations?fromStartTime=<from>&toStartTime=<to>",
       docsUrl:
-        "https://langfuse.com/docs/api-and-data-platform/features/observations-api",
+        "https://langfuse.com/docs/api-and-data-platform/features/public-api#v2",
     };
 
     mockAuthenticate.mockResolvedValueOnce(authenticated());

@@ -1,5 +1,7 @@
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { logger, queryClickhouse } from "@langfuse/shared/src/server";
+import { BLOB_STORAGE_SCHEDULER_INTERVAL_MINUTES } from "@langfuse/shared/src/server";
+import { getOldestAuditLogInsertedAt } from "@langfuse/shared/src/server";
 import { BlobStorageExportMode } from "@langfuse/shared";
 import { resolveFirstExportStart } from "./firstExportStart";
 
@@ -92,10 +94,84 @@ export const getMinTimestampForExport = async (
 };
 
 /**
+ * The event-time lower bound of every audit log export run, if any. Bounds
+ * `FROM_TODAY` too, since a backfill inserts old events after the setup time.
+ * A `FROM_TODAY` row without a start date counts from its creation.
+ */
+export const getAuditLogExportMinEventTimestamp = ({
+  exportMode,
+  exportStartDate,
+  createdAt,
+}: {
+  exportMode: BlobStorageExportMode;
+  exportStartDate: Date | null;
+  createdAt: Date;
+}): Date | undefined => {
+  switch (exportMode) {
+    case BlobStorageExportMode.FULL_HISTORY:
+      return undefined;
+    case BlobStorageExportMode.FROM_CUSTOM_DATE:
+      return exportStartDate ?? undefined;
+    case BlobStorageExportMode.FROM_TODAY:
+      return exportStartDate ?? createdAt;
+    default: {
+      const _exhaustiveCheck: never = exportMode;
+      throw new Error(`Invalid export mode: ${_exhaustiveCheck}`);
+    }
+  }
+};
+
+/**
+ * The insert-time start of an audit log export run: after lastSyncAt, the
+ * oldest matching event (`FULL_HISTORY`, `FROM_CUSTOM_DATE`) or the setup time
+ * (`FROM_TODAY`). With no matching event yet it is now, so the run is skipped.
+ */
+export const getAuditLogExportMinInsertedAt = async ({
+  orgId,
+  lastSyncAt,
+  exportMode,
+  exportStartDate,
+  createdAt,
+}: {
+  orgId: string;
+  lastSyncAt: Date | null;
+  exportMode: BlobStorageExportMode;
+  exportStartDate: Date | null;
+  createdAt: Date;
+}): Promise<Date> => {
+  if (lastSyncAt) {
+    return lastSyncAt;
+  }
+  switch (exportMode) {
+    case BlobStorageExportMode.FROM_TODAY:
+      return exportStartDate ?? createdAt;
+    case BlobStorageExportMode.FULL_HISTORY:
+    case BlobStorageExportMode.FROM_CUSTOM_DATE: {
+      const oldest = await getOldestAuditLogInsertedAt({
+        orgId,
+        minEventTimestamp: getAuditLogExportMinEventTimestamp({
+          exportMode,
+          exportStartDate,
+          createdAt,
+        }),
+      });
+      logger.info(
+        `[BLOB INTEGRATION] Oldest audit log insert time for organization ${orgId}: ${oldest?.toISOString() ?? "none"}`,
+      );
+      return oldest ?? new Date();
+    }
+    default: {
+      const _exhaustiveCheck: never = exportMode;
+      throw new Error(`Invalid export mode: ${_exhaustiveCheck}`);
+    }
+  }
+};
+
+/**
  * Get the frequency interval in milliseconds for a given export frequency.
  * This is used to chunk historic exports into manageable time windows.
  */
-export const getFrequencyIntervalMs = (frequency: string): number => {
+const getFrequencyIntervalMs = (frequency: string): number => {
   switch (frequency) {
     case "every_20_minutes":
       return 20 * 60 * 1000; // 20 minutes
@@ -109,3 +185,73 @@ export const getFrequencyIntervalMs = (frequency: string): number => {
       throw new Error(`Unsupported export frequency: ${frequency}`);
   }
 };
+
+export const BLOB_STORAGE_SCHEDULER_INTERVAL_MS =
+  BLOB_STORAGE_SCHEDULER_INTERVAL_MINUTES * 60 * 1000;
+
+/** Clock difference between worker hosts that still counts as the same scheduler run. */
+export const BLOB_STORAGE_DUE_TOLERANCE_MS = 60 * 1000;
+
+/**
+ * The scheduler run that exports the window starting at `nextWindowStart`: its
+ * end plus the lag buffer and the due tolerance, rounded down to a run.
+ */
+export const getNextBlobExportSyncAt = (
+  nextWindowStart: Date,
+  frequencyIntervalMs: number,
+): Date => {
+  const readyAtMs =
+    nextWindowStart.getTime() +
+    frequencyIntervalMs +
+    BLOB_STORAGE_LAG_BUFFER_MS +
+    BLOB_STORAGE_DUE_TOLERANCE_MS;
+  return new Date(readyAtMs - (readyAtMs % BLOB_STORAGE_SCHEDULER_INTERVAL_MS));
+};
+
+/** A run's half-open export window `[minTimestamp, maxTimestamp)`. */
+export type BlobExportWindow = {
+  minTimestamp: Date;
+  maxTimestamp: Date;
+  /** Where the window would end without the one-interval cap. */
+  uncappedMaxTimestamp: Date;
+  frequencyIntervalMs: number;
+};
+
+/**
+ * Ends the window a lag buffer before now, and at most one export interval
+ * after its start so a backlog exports in interval-sized chunks.
+ */
+export const getBlobExportWindow = ({
+  minTimestamp,
+  exportFrequency,
+  now,
+}: {
+  minTimestamp: Date;
+  exportFrequency: string;
+  now: Date;
+}): BlobExportWindow => {
+  const uncappedMaxTimestamp = new Date(
+    now.getTime() - BLOB_STORAGE_LAG_BUFFER_MS,
+  );
+  const frequencyIntervalMs = getFrequencyIntervalMs(exportFrequency);
+  const maxTimestamp = new Date(
+    Math.min(
+      minTimestamp.getTime() + frequencyIntervalMs,
+      uncappedMaxTimestamp.getTime(),
+    ),
+  );
+  return {
+    minTimestamp,
+    maxTimestamp,
+    uncappedMaxTimestamp,
+    frequencyIntervalMs,
+  };
+};
+
+/**
+ * Whether the window reaches the lag buffer. A remainder below
+ * BLOB_STORAGE_REMAINDER_COALESCE_MS counts as caught up (see the constant).
+ */
+export const isBlobExportWindowCaughtUp = (window: BlobExportWindow): boolean =>
+  window.uncappedMaxTimestamp.getTime() - window.maxTimestamp.getTime() <
+  BLOB_STORAGE_REMAINDER_COALESCE_MS;

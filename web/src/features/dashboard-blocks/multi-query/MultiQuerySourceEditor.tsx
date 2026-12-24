@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { CopyPlusIcon, EyeIcon, EyeOff, TrashIcon } from "@langfuse/icons";
 import {
   getViewDeclaration,
@@ -15,7 +15,12 @@ import { EditorFieldRow } from "./EditorFieldRow";
 import { InlineNameField } from "./InlineNameField";
 import { seriesColor } from "@/src/features/widgets/chart-library/seriesColors";
 import { type MultiQueryWidgetContext } from "./useMultiQueryWidget";
-import { readableMultiQueryField } from "./multiQueryModel";
+import {
+  multiQueryDimensionLabel,
+  readableMultiQueryField,
+  readableMultiQueryMeasure,
+} from "./multiQueryModel";
+import { MAX_PIVOT_TABLE_DIMENSIONS } from "@/src/features/widgets/utils/pivot-table-utils";
 
 import {
   type MultiQueryTab,
@@ -33,6 +38,7 @@ function dataSourceName(view: string) {
 
 export function MultiQuerySourceEditor({
   source,
+  chartType,
   index,
   context,
   lastRow,
@@ -42,6 +48,7 @@ export function MultiQuerySourceEditor({
   onHasInvalidFiltersChange,
 }: {
   source: MultiQuerySource;
+  chartType: MultiQueryTab["display"]["chartType"];
   index: number;
   context: MultiQueryWidgetContext;
   /** A row under Group by. */
@@ -133,6 +140,10 @@ export function MultiQuerySourceEditor({
     track("multi_query_metric_changed", metrics.length);
   };
   const savedGrouping = source.dimensions.length > 1;
+  const invalidGrouping =
+    chartType === "PIVOT_TABLE" &&
+    source.dimensions.length > MAX_PIVOT_TABLE_DIMENSIONS;
+  const groupingDescriptionId = useId();
   const setGrouping = (field: string | undefined) => {
     const dimensions = field ? [{ field }] : [];
     const orderBy = source.orderBy?.filter(
@@ -312,7 +323,7 @@ export function MultiQuerySourceEditor({
                   : availableMeasures
                 ).map((measure) => ({
                   value: measure,
-                  label: readableMultiQueryField(measure),
+                  label: readableMultiQueryMeasure(measure),
                 }))}
                 onValueChange={(measure) =>
                   updateMetrics(
@@ -348,6 +359,11 @@ export function MultiQuerySourceEditor({
             <div className="w-50 min-w-0">
               <SelectInput
                 aria-label="Group by"
+                aria-describedby={
+                  savedGrouping ? groupingDescriptionId : undefined
+                }
+                aria-invalid={invalidGrouping || undefined}
+                error={invalidGrouping}
                 value={
                   savedGrouping
                     ? "__saved_grouping__"
@@ -362,14 +378,16 @@ export function MultiQuerySourceEditor({
                           disabledReason:
                             "Choose one field to replace the saved breakdowns",
                           label: source.dimensions
-                            .map(({ field }) => readableMultiQueryField(field))
+                            .map(({ field }) =>
+                              multiQueryDimensionLabel(source.view, field),
+                            )
                             .join(" + "),
                         },
                       ]
                     : []),
                   ...groupingFields.map((field) => ({
                     value: field,
-                    label: readableMultiQueryField(field),
+                    label: multiQueryDimensionLabel(source.view, field),
                   })),
                 ]}
                 placeholder="None"
@@ -385,9 +403,13 @@ export function MultiQuerySourceEditor({
               />
             </div>
             {savedGrouping && (
-              <p className="text-muted-foreground mt-2 text-xs">
-                This saved query has several breakdowns. Choosing a field
-                replaces them with one.
+              <p
+                id={groupingDescriptionId}
+                className={`mt-2 text-xs ${invalidGrouping ? "text-destructive" : "text-muted-foreground"}`}
+              >
+                {invalidGrouping
+                  ? `Tables support at most ${MAX_PIVOT_TABLE_DIMENSIONS} breakdown fields. Choose one field or remove the breakdown to use a table, or switch chart type to keep the saved grouping.`
+                  : "This saved query has several breakdowns. Choosing a field replaces them with one."}
               </p>
             )}
           </div>

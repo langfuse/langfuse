@@ -4,7 +4,12 @@ import { z as zodV3 } from "zod";
 import type { Session } from "next-auth";
 
 import { GATEWAY_BUDGET_STATUSES } from "@/src/features/ai-gateway/constants/gatewayBudgetStatuses";
+import {
+  GATEWAY_FEEDBACK_MAX_MESSAGE_LENGTH,
+  GATEWAY_FEEDBACK_TOPIC_IDS,
+} from "@/src/features/ai-gateway/constants/gatewayFeedback";
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { GATEWAY_GROUP_SPEND_DIMENSION } from "@/src/features/ai-gateway/constants/gatewayGroupSpendDimension";
 import { GATEWAY_MODEL_PRICES_BATCH_LIMIT } from "@/src/features/ai-gateway/constants/gatewayModelPrices";
 import {
   hasEntitlement,
@@ -34,6 +39,7 @@ import {
   query as analyticsQuery,
 } from "@langfuse/shared/query";
 
+import { GatewayApiKeyRepository } from "./apiKey/gatewayApiKeyRepository";
 import {
   GatewayApiKeyService,
   gatewayApiKeyCreatorScopes,
@@ -46,6 +52,7 @@ import {
 import { GatewayAnalyticsLabelsRepository } from "./analytics/gatewayAnalyticsLabelsRepository";
 import { GatewayAnalyticsService } from "./analytics/gatewayAnalyticsService";
 import { GatewayConfigService } from "./config/gatewayConfigService";
+import { GatewayFeedbackService } from "./feedback/gatewayFeedbackService";
 import { getKeyOwnerFilter } from "./gatewayUsageScope";
 import {
   getGatewayUsageScope,
@@ -54,7 +61,12 @@ import {
   requireGatewayRead,
 } from "./gatewayAccess";
 import { gatewayGuardrailRouter } from "./guardrails/gatewayGuardrailRouter";
+import { gatewayMcpAccessPolicyRouter } from "./mcp/accessPolicies/gatewayMcpAccessPolicyRouter";
+import { gatewayMcpServerRouter } from "./mcp/servers/gatewayMcpServerRouter";
+import { GatewayMcpServerService } from "./mcp/servers/gatewayMcpServerService";
 import { gatewayModelAccessPolicyRouter } from "./modelAccess/gatewayModelAccessPolicyRouter";
+import { gatewayRateLimitRouter } from "./rateLimits/gatewayRateLimitRouter";
+import { gatewayVirtualModelRouter } from "./virtualModels/gatewayVirtualModelRouter";
 import {
   GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS,
   type GatewaySpendBudgetAlertThreshold,
@@ -205,6 +217,22 @@ function assertCanUseEntityFilters(
   }
 }
 
+function queryUsesGroupDimension(query: {
+  filters: { column: string }[];
+  dimensions?: { field: string }[];
+  orderBy?: { field: string }[] | null;
+  entityDimension?: { field: string } | null;
+}) {
+  return (
+    query.filters.some((f) => f.column === GATEWAY_GROUP_SPEND_DIMENSION) ||
+    (query.dimensions?.some((d) => d.field === GATEWAY_GROUP_SPEND_DIMENSION) ??
+      false) ||
+    (query.orderBy?.some((o) => o.field === GATEWAY_GROUP_SPEND_DIMENSION) ??
+      false) ||
+    query.entityDimension?.field === GATEWAY_GROUP_SPEND_DIMENSION
+  );
+}
+
 function hasGroupsEntitlement(session: AuthedSession, orgId: string) {
   return Boolean(
     hasEntitlement({
@@ -235,7 +263,11 @@ function requireGroupScopeEntitlement(
 
 export const aiGatewayRouter = createTRPCRouter({
   guardrails: gatewayGuardrailRouter,
+  mcp: gatewayMcpServerRouter,
+  mcpAccessPolicies: gatewayMcpAccessPolicyRouter,
   modelAccessPolicies: gatewayModelAccessPolicyRouter,
+  rateLimits: gatewayRateLimitRouter,
+  virtualModels: gatewayVirtualModelRouter,
   getConfig: protectedOrganizationProcedure
     .input(organizationInput)
     .query(async ({ input, ctx }) => {
@@ -262,7 +294,7 @@ export const aiGatewayRouter = createTRPCRouter({
       return new GatewayConfigService(ctx.prisma).getSetupStatus(input.orgId);
     }),
 
-  /** Names for the API key and user IDs that gateway analytics break down by. */
+  /** Names for the API key, user, and group IDs that gateway analytics filter or break down by. */
   getAnalyticsLabels: protectedOrganizationProcedure
     .input(organizationInput)
     .query(async ({ input, ctx }) => {
@@ -274,6 +306,7 @@ export const aiGatewayRouter = createTRPCRouter({
       return new GatewayAnalyticsLabelsRepository(ctx.prisma).getLabels({
         organizationId: input.orgId,
         usageScope,
+        includeGroups: hasGroupsEntitlement(ctx.session, input.orgId),
       });
     }),
 
@@ -286,6 +319,11 @@ export const aiGatewayRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      if (queryUsesGroupDimension(input.query)) {
+        assertCanUseEntityFilters(ctx.session, input.orgId, usageScope, {
+          groupIds: [GATEWAY_GROUP_SPEND_DIMENSION],
+        });
+      }
       return new GatewayAnalyticsService(
         new GatewayConfigService(ctx.prisma),
         ctx.prisma,
@@ -323,15 +361,64 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
-  /** What a key owner needs to point a client at the gateway; no connection details. */
-  getClientSetup: protectedOrganizationProcedure
+  /** Spend-limited requests on unpriced models cancelled mid-stream in the last 7 days. */
+  getUnpricedCancelledCount: protectedOrganizationProcedure
     .input(organizationInput)
     .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayAnalyticsService(
+        new GatewayConfigService(ctx.prisma),
+      ).getUnpricedCancelledCount({
+        organizationId: input.orgId,
+      });
+    }),
+
+  /** What a key owner needs to point a client at the gateway; no connection details. */
+  getClientSetup: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        apiKeyId: z.string().min(1).optional(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
       requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
-      const connections = await new GatewayProviderService(ctx.prisma).listAll(
-        input.orgId,
-        GatewayConnectionStatus.ENABLED,
-      );
+      const resolveMcpServers = async () => {
+        const mcpServerService = new GatewayMcpServerService(ctx.prisma);
+        const includeGroups = hasGroupsEntitlement(ctx.session, input.orgId);
+        if (!input.apiKeyId) {
+          return mcpServerService.listAccessibleNames({
+            organizationId: input.orgId,
+            userId: ctx.session.user.id,
+            includeGroups,
+          });
+        }
+        const usageScope = getGatewayUsageScope({
+          session: ctx.session,
+          orgId: input.orgId,
+        });
+        const subject = await new GatewayApiKeyRepository(
+          ctx.prisma,
+        ).getGatewayApiKeySubject({
+          organizationId: input.orgId,
+          ownerUserId: getKeyOwnerFilter(usageScope),
+          apiKeyId: input.apiKeyId,
+        });
+        if (!subject) return [];
+        return mcpServerService.listAccessibleNames({
+          organizationId: input.orgId,
+          apiKeyId: subject.id,
+          userId: subject.userId,
+          includeGroups,
+        });
+      };
+
+      const [connections, mcpServers] = await Promise.all([
+        new GatewayProviderService(ctx.prisma).listAll(
+          input.orgId,
+          GatewayConnectionStatus.ENABLED,
+        ),
+        resolveMcpServers(),
+      ]);
       const families = (connection: (typeof connections)[number]) => {
         if (
           connection.provider === "BEDROCK" ||
@@ -370,6 +457,7 @@ export const aiGatewayRouter = createTRPCRouter({
           ),
         ],
         apiProviders: [...new Set(connections.flatMap(families))],
+        mcpServers,
       };
     }),
 
@@ -1208,5 +1296,44 @@ export const aiGatewayRouter = createTRPCRouter({
         session: ctx.session,
       });
       return { success: true };
+    }),
+
+  submitFeedback: protectedOrganizationProcedure
+    .input(
+      organizationInput
+        .extend({
+          topics: z
+            .array(z.enum(GATEWAY_FEEDBACK_TOPIC_IDS))
+            .max(GATEWAY_FEEDBACK_TOPIC_IDS.length),
+          message: z
+            .string()
+            .trim()
+            .max(GATEWAY_FEEDBACK_MAX_MESSAGE_LENGTH)
+            .optional(),
+          pageSlug: z.string().trim().max(100).optional(),
+        })
+        .refine(
+          (value) =>
+            value.topics.length > 0 || (value.message?.length ?? 0) > 0,
+          "Select at least one topic or write a note before sending feedback.",
+        ),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const canInvokeGateway = hasOrganizationAccess({
+        session: ctx.session,
+        organizationId: input.orgId,
+        scope: "gateway:invoke",
+      });
+      if (canInvokeGateway)
+        requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
+      else requireGatewayRead({ session: ctx.session, orgId: input.orgId });
+
+      return new GatewayFeedbackService().submit({
+        organizationId: input.orgId,
+        session: ctx.session,
+        topics: input.topics,
+        message: input.message,
+        pageSlug: input.pageSlug,
+      });
     }),
 });

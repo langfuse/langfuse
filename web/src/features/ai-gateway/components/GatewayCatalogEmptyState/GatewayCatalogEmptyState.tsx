@@ -1,10 +1,41 @@
 import { type ReactNode, useId } from "react";
-import { ChevronRight, type IconComponent } from "@langfuse/icons";
+import {
+  ArrowUpRight,
+  ChevronRight,
+  Plus,
+  type IconComponent,
+} from "@langfuse/icons";
 import { cva } from "class-variance-authority";
 
 import { Button } from "@/src/components/design-system/Button/Button";
+import {
+  GatewayLogoMark,
+  type GatewayLogo,
+} from "@/src/features/ai-gateway/components/GatewayLogoMark/GatewayLogoMark";
+import {
+  buildGatewayFeatureRequestUrl,
+  type GatewayFeatureRequestKind,
+} from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
 
 import styles from "./gatewayCatalogEmptyState.module.css";
+
+const REQUEST_NEW_OPTION_COPY: Record<
+  GatewayFeatureRequestKind,
+  { hint: string; ariaLabel: string }
+> = {
+  provider: {
+    hint: "Suggest a provider",
+    ariaLabel: "Request new provider",
+  },
+  guardrail: {
+    hint: "Suggest a guardrail",
+    ariaLabel: "Request new guardrail",
+  },
+  mcp: {
+    hint: "Suggest an MCP server",
+    ariaLabel: "Request new MCP server",
+  },
+};
 
 const cardVariants = cva(
   // One step above `rounded-lg`, so the card reads rounder than its 8px tile.
@@ -18,6 +49,13 @@ const cardVariants = cva(
         ],
         false: "",
       },
+      dashed: {
+        true: "border-dashed",
+        false: "",
+      },
+    },
+    defaultVariants: {
+      dashed: false,
     },
   },
 );
@@ -40,11 +78,13 @@ type GatewayCatalogEmptyStateOption = {
   id: string;
   title: string;
   hint: string;
-  icon: IconComponent;
   actionLabel?: string;
   /** Makes the card a button that starts creation for this option. */
   onSelect?: () => void;
-};
+} & (
+  | { icon: IconComponent; logo?: never }
+  | { icon?: never; logo: GatewayLogo }
+);
 
 export type GatewayCatalogEmptyStateProps = {
   title: string;
@@ -52,6 +92,8 @@ export type GatewayCatalogEmptyStateProps = {
   actions: readonly GatewayCatalogEmptyStateAction[];
   optionsHeading: string;
   options: readonly GatewayCatalogEmptyStateOption[];
+  /** Adds a trailing "Request new" tile opening a prefilled GitHub Discussion. */
+  requestNew?: GatewayFeatureRequestKind;
   /** Diagram rendered between the header actions and the option grid. */
   children: ReactNode;
 };
@@ -63,6 +105,7 @@ export function GatewayCatalogEmptyState({
   actions,
   optionsHeading,
   options,
+  requestNew,
   children,
 }: GatewayCatalogEmptyStateProps) {
   const titleId = useId();
@@ -102,6 +145,11 @@ export function GatewayCatalogEmptyState({
               <OptionCard option={option} />
             </li>
           ))}
+          {requestNew ? (
+            <li>
+              <RequestNewOptionCard kind={requestNew} />
+            </li>
+          ) : null}
         </ul>
       </section>
     </section>
@@ -130,15 +178,23 @@ function ActionButton({ action }: { action: GatewayCatalogEmptyStateAction }) {
   );
 }
 
+function OptionIcon({ option }: { option: GatewayCatalogEmptyStateOption }) {
+  if (option.icon === undefined) {
+    return <GatewayLogoMark logo={option.logo} size="tile" />;
+  }
+  const Icon = option.icon;
+  return <Icon size="lg" />;
+}
+
 function OptionCard({ option }: { option: GatewayCatalogEmptyStateOption }) {
-  const { title, hint, icon: Icon, actionLabel, onSelect } = option;
+  const { title, hint, actionLabel, onSelect } = option;
   const content = (
     <span className="flex min-w-0 flex-1 items-center gap-3.5">
       <span
         aria-hidden="true"
         className="bg-surface-sunken text-foreground flex size-11 shrink-0 items-center justify-center rounded-lg border"
       >
-        <Icon size="lg" />
+        <OptionIcon option={option} />
       </span>
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate text-base font-bold" title={title}>
@@ -173,5 +229,39 @@ function OptionCard({ option }: { option: GatewayCatalogEmptyStateOption }) {
         </span>
       ) : null}
     </button>
+  );
+}
+
+function RequestNewOptionCard({ kind }: { kind: GatewayFeatureRequestKind }) {
+  const { hint, ariaLabel } = REQUEST_NEW_OPTION_COPY[kind];
+
+  return (
+    <a
+      href={buildGatewayFeatureRequestUrl(kind)}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={ariaLabel}
+      className={cardVariants({ interactive: true, dashed: true })}
+    >
+      <span className="flex min-w-0 flex-1 items-center gap-3.5">
+        <span
+          aria-hidden="true"
+          className="bg-surface-sunken text-muted-foreground flex size-11 shrink-0 items-center justify-center rounded-lg border border-dashed"
+        >
+          <Plus size="lg" />
+        </span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate text-base font-bold" title="Request new">
+            Request new
+          </span>
+          <span className="text-muted-foreground truncate text-sm" title={hint}>
+            {hint}
+          </span>
+        </span>
+      </span>
+      <span className="text-muted-foreground shrink-0 pl-3.5">
+        <ArrowUpRight size="base" color="inherit" aria-hidden />
+      </span>
+    </a>
   );
 }

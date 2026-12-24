@@ -7,6 +7,7 @@ import {
   TraceDataProvider,
   useTraceData,
 } from "@/src/features/traces/contexts/TraceDataProvider";
+import { type RootIOStatus } from "@/src/features/events/hooks/useEventsTraceData";
 import { ViewPreferencesProvider } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 import {
   SelectionProvider,
@@ -39,15 +40,18 @@ import { TraceGraphView } from "@/src/features/traces/components/TraceGraphView/
 import { useMemo, type ReactNode } from "react";
 import { useRouter } from "next/router";
 import { getCommentDrawerInitialStateFromUrl } from "@/src/features/comments/CommentDrawerController";
-import { TraceReviewPanelProvider } from "@/src/features/traces/contexts/TraceReviewPanelProvider";
+import {
+  TraceReviewPanelProvider,
+  useTraceReviewPanelOptional,
+} from "@/src/features/traces/contexts/TraceReviewPanelProvider";
 import { getTraceCommentsDeepLink } from "@/src/features/traces/state/traceReviewPanelStore";
 import { TraceReviewPanel } from "./TraceReviewPanel";
+import { TraceReviewLayout } from "./TraceReviewLayout";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { staleProps } from "@/src/features/traces/fns/staleProps";
 import { cn } from "@/src/utils/tailwind";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { TabBar } from "@/src/components/design-system/TabBar/TabBar";
 import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { StringParam, useQueryParam } from "use-query-params";
@@ -57,9 +61,12 @@ import { SessionErrorBanner } from "./SessionErrorBanner/SessionErrorBanner";
 import { useIsAuthenticatedAndProjectMember } from "@/src/features/auth/hooks";
 import { resolveTraceScope } from "@/src/features/traces/fns/resolveTraceScope";
 import { SessionEventsWorkspace } from "@/src/features/sessions/SessionPages";
+import { SessionNotFoundErrorPage } from "@/src/features/sessions/components/SessionNotFoundErrorPage/SessionNotFoundErrorPage";
+import { useEventsSessionDetailData } from "@/src/features/sessions/hooks/useSessionDetailData";
 import { useSessionTraceData } from "../hooks/useSessionTraceData";
 import { type TraceDataTrace, type TraceScope } from "../types/traceScope";
 import { ErrorPage } from "@/src/components/ErrorPage";
+import { PublishableResourceAccessDenied } from "@/src/components/PublishableResourceAccessDenied";
 import { SessionTracePeek } from "./SessionTracePeek/SessionTracePeek";
 import { type TraceDetailPageListEntry } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { useIsSessionTracePeek } from "./SessionTracePeek/SessionTracePeekNavigationProvider";
@@ -78,6 +85,7 @@ export type TraceProps = {
   truncatedAtObservations?: number;
   /** This is the previous trace, kept on screen while the next one loads. */
   isPlaceholderData?: boolean;
+  rootIOStatus: RootIOStatus | undefined;
 };
 
 const DESKTOP_LAYOUTS = {
@@ -141,6 +149,7 @@ function ConnectedSessionTrace({
   header: TraceProps["header"];
   context: "peek" | "fullscreen";
 }) {
+  const session = useEventsSessionDetailData({ projectId, sessionId });
   const result = useSessionTraceData({ projectId, sessionId });
   const scope = useMemo<TraceScope>(
     () => ({
@@ -166,22 +175,50 @@ function ConnectedSessionTrace({
   );
   const isMobile = useIsMobile();
   const desktopLayout = DESKTOP_LAYOUTS[context];
-  if (result.isError) {
+  const retrySession = () => {
+    session.refetch();
+    result.refetch();
+  };
+  if (session.isUnauthorized || result.isUnauthorized) {
     return (
-      <ErrorPage
-        title={
-          result.error.data?.code === "NOT_FOUND"
-            ? "Session not found"
-            : "Failed to load session"
-        }
-        message="The session could not be loaded."
-        additionalButton={{
-          label: "Retry",
-          onClick: () => {
-            result.refetch();
-          },
-        }}
-      />
+      <div className="h-full w-full flex-1">
+        {context === "fullscreen" ? (
+          <PublishableResourceAccessDenied message="You do not have access to this session." />
+        ) : (
+          <ErrorPage message="You do not have access to this session." />
+        )}
+      </div>
+    );
+  }
+  if (session.isNotFound || result.isNotFound) {
+    return (
+      <div className="h-full w-full flex-1">
+        <SessionNotFoundErrorPage
+          projectId={projectId}
+          isRetrying={
+            session.isNotFound ? session.isFetching : result.isFetching
+          }
+          onRetry={retrySession}
+        />
+      </div>
+    );
+  }
+  if ((!session.data && session.isError) || (!result.data && result.isError)) {
+    return (
+      <div className="h-full w-full flex-1">
+        <ErrorPage
+          title="Failed to load session"
+          message="The session could not be loaded."
+          additionalButton={{
+            label: "Retry",
+            isLoading:
+              !session.data && session.isError
+                ? session.isFetching
+                : result.isFetching,
+            onClick: retrySession,
+          }}
+        />
+      </div>
     );
   }
   return (
@@ -191,7 +228,7 @@ function ConnectedSessionTrace({
         isMobile={isMobile}
         expandDetailOnMount={false}
       >
-        {!result.data ? (
+        {!result.data || session.isLoading ? (
           <TraceLoading desktopLayout={desktopLayout} header={header} />
         ) : (
           <TraceDataProvider
@@ -287,6 +324,7 @@ function TraceWithSelection({
   projectId,
   truncatedAtObservations,
   isPlaceholderData = false,
+  rootIOStatus,
   desktopLayout,
   context,
   header,
@@ -299,6 +337,7 @@ function TraceWithSelection({
   | "projectId"
   | "truncatedAtObservations"
   | "isPlaceholderData"
+  | "rootIOStatus"
   | "context"
   | "header"
 > & {
@@ -307,13 +346,12 @@ function TraceWithSelection({
   const { selectedNodeId } = useSelection();
   const { isV4 } = useReadPath();
   const isProjectMember = useIsAuthenticatedAndProjectMember(projectId);
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const [aggregation] = useQueryParam("aggregation", StringParam);
   const { isSessionScope: scopeToSession } = resolveTraceScope({
-    unifiedTraceSessionViewEnabled,
+    sessionTimelineEnabled,
     isV4,
     isProjectMember,
     sessionId: trace.sessionId,
@@ -434,6 +472,7 @@ function TraceWithSelection({
           detachedObservationIsMisplaced={detachedIsMisplaced}
           truncatedAtObservations={scopedTruncation}
           isPlaceholderData={isPlaceholderData}
+          rootIOStatus={rootIOStatus}
           isNavigationReady={
             !isPlaceholderData &&
             (!scopeToSession || !!sessionData || sessionQuery.isError)
@@ -493,8 +532,9 @@ function TraceContent({
   sessionError: { onRetry: () => void } | null;
 } & Pick<TraceProps, "header">) {
   const isMobile = useIsMobile();
-  const { isGraphViewAvailable } = useTraceGraphData();
-  const { isPlaceholderData, scope, projectId, trace } = useTraceData();
+  const { isPlaceholderData, scope, projectId, trace, nodeMap } =
+    useTraceData();
+  const { selectedNodeId } = useSelection();
   const { presentation, isEmbedded } = useTracePresentation();
   const [traceView, setTraceView] = useQueryParam("traceView", StringParam);
   const router = useRouter();
@@ -548,15 +588,14 @@ function TraceContent({
       shallow: true,
     });
   };
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const { isV4 } = useReadPath();
   // The embedded eval panel decides its own gate and asks for the transcript.
   const showMessagesTab =
     presentation === "messages" ||
-    (!isEmbedded && isV4 && unifiedTraceSessionViewEnabled);
+    (!isEmbedded && isV4 && sessionTimelineEnabled);
   const activeView = traceTab({
     showMessagesTab,
     traceView,
@@ -568,7 +607,7 @@ function TraceContent({
   ) : null;
 
   const panels = isMobile ? (
-    <MobileTraceContent shouldShowGraph={isGraphViewAvailable} />
+    <MobileTraceContent />
   ) : (
     <DesktopTraceContent desktopLayout={desktopLayout} />
   );
@@ -603,6 +642,10 @@ function TraceContent({
                 observationId: tracePeekParams.get("observation") ?? undefined,
               }
             : undefined,
+          initialTraceId:
+            (selectedNodeId
+              ? nodeMap.get(selectedNodeId)?.traceId
+              : undefined) ?? trace?.id,
           onViewChange: (value) =>
             setTraceView(
               value === "messages" ? "messages" : undefined,
@@ -635,16 +678,19 @@ function TraceContent({
       }
     : false;
   const messagesView = (
-    <TraceMessagesView
-      onOpenObservation={(traceId, observationId) => {
-        const params = new URLSearchParams({
-          peek: traceId,
-          observation: observationId,
-          aggregation: "trace",
-        });
-        openTracePeek(params.toString());
-      }}
-    />
+    <MessagesTraceReview projectId={projectId}>
+      <TraceMessagesView
+        variant="ready"
+        onOpenObservation={(traceId, observationId) => {
+          const params = new URLSearchParams({
+            peek: traceId,
+            observation: observationId,
+            aggregation: "trace",
+          });
+          openTracePeek(params.toString());
+        }}
+      />
+    </MessagesTraceReview>
   );
   const tabbedBody = showMessagesTab ? (
     <Tabs
@@ -654,7 +700,7 @@ function TraceContent({
       }
       layout="fill"
     >
-      <TabBar
+      <TraceMessagesView.TabBar
         label="Trace views"
         tabs={[
           { value: "trace", label: "Trace" },
@@ -664,6 +710,7 @@ function TraceContent({
             disabled: messagesDisabled,
           },
         ]}
+        sessionNavigation={activeView === "messages"}
       />
       <Tabs.Content value="trace" layout="fill">
         {sessionErrorBanner}
@@ -733,11 +780,11 @@ function TraceLoading({
 }: { desktopLayout: DesktopLayout } & Pick<TraceProps, "header">) {
   const isMobile = useIsMobile();
   const { presentation, isEmbedded } = useTracePresentation();
-  // A messages-only embed loads as a transcript, at the transcript's padding.
+  // Messages-only embeds load through the transcript frame, which owns its padding.
   if (presentation === "messages") {
     return (
-      <SkeletonGroup className={cn(traceContentClassName, "px-3 pt-2")}>
-        <TraceMessagesView.Loading />
+      <SkeletonGroup className={traceContentClassName}>
+        <TraceMessagesView variant="loading" />
       </SkeletonGroup>
     );
   }
@@ -805,7 +852,7 @@ function DesktopTraceReviewProvider({ children }: { children: ReactNode }) {
             })
           : getCommentDrawerInitialStateFromUrl(router.query)
       }
-      deepLinkNodeId={selectedNodeId}
+      pinnedNodeId={selectedNodeId}
       onOpen={(panel, target) => {
         const {
           annotation,
@@ -836,6 +883,40 @@ function DesktopTraceReviewProvider({ children }: { children: ReactNode }) {
   );
 }
 
+function useTraceReviewOpen(projectId: string) {
+  const { query } = useRouter();
+  const canAnnotate = useHasProjectAccess({ projectId, scope: "scores:save" });
+  return (
+    (query.annotation === "open" && canAnnotate) || query.comments === "open"
+  );
+}
+
+function MessagesTraceReview({
+  projectId,
+  children,
+}: {
+  projectId: string;
+  children: ReactNode;
+}) {
+  const store = useTraceReviewPanelOptional();
+  const reviewOpen = useTraceReviewOpen(projectId);
+  if (!store) return children;
+  return (
+    <div
+      className="h-full min-h-0"
+      data-trace-review-open={reviewOpen || undefined}
+    >
+      <TraceReviewLayout
+        open={reviewOpen}
+        collapseNavigationOnEntry
+        review={<TraceReviewPanel projectId={projectId} />}
+      >
+        {() => children}
+      </TraceReviewLayout>
+    </div>
+  );
+}
+
 function DesktopTraceReviewWorkspace({
   desktopLayout,
   projectId,
@@ -843,10 +924,7 @@ function DesktopTraceReviewWorkspace({
   desktopLayout: DesktopLayout;
   projectId: string;
 }) {
-  const { query } = useRouter();
-  const canAnnotate = useHasProjectAccess({ projectId, scope: "scores:save" });
-  const reviewOpen =
-    (query.annotation === "open" && canAnnotate) || query.comments === "open";
+  const reviewOpen = useTraceReviewOpen(projectId);
   return (
     <DesktopTraceWorkspace
       desktopLayout={desktopLayout}
@@ -904,13 +982,59 @@ function DesktopTraceWorkspace({
  *   has no mobile entry point yet — its input lives in the desktop-only
  *   navigation header — so no TraceSearchList is wired on mobile (follow-up).
  */
-function MobileTraceContent({ shouldShowGraph }: { shouldShowGraph: boolean }) {
+function MobileTraceContent() {
+  const {
+    isGraphViewAvailable,
+    isLoading: isGraphLoading,
+    isError: isGraphError = false,
+    isTooLargeError: isGraphTooLarge = false,
+    isRetrying: isGraphRetrying = false,
+    refetch: refetchGraph,
+    agentGraphData = [],
+  } = useTraceGraphData();
+  const showGraphError = isGraphError && agentGraphData.length === 0;
+  const showGraphTab = isGraphViewAvailable || isGraphLoading || showGraphError;
+  const hasGraphContent =
+    showGraphTab &&
+    (isGraphLoading ||
+      showGraphError ||
+      (isGraphViewAvailable && agentGraphData.length > 0));
+  const graph = useMemo((): ReactNode => {
+    if (!hasGraphContent) {
+      return null;
+    }
+    if (isGraphLoading) {
+      return <TraceGraphView variant="loading" />;
+    }
+    if (showGraphError) {
+      if (isGraphTooLarge) {
+        return <TraceGraphView variant="too-large" />;
+      }
+      return (
+        <TraceGraphView
+          variant="error"
+          onRetry={refetchGraph}
+          isRetrying={isGraphRetrying}
+        />
+      );
+    }
+    return <TraceGraphView variant="ready" agentGraphData={agentGraphData} />;
+  }, [
+    agentGraphData,
+    hasGraphContent,
+    isGraphLoading,
+    isGraphRetrying,
+    isGraphTooLarge,
+    refetchGraph,
+    showGraphError,
+  ]);
+
   return (
     <TraceLayoutMobile
-      showGraph={shouldShowGraph}
+      showGraph={showGraphTab}
       tree={<TraceTree />}
       timeline={<TraceTimeline />}
-      graph={shouldShowGraph ? <TraceGraphView /> : null}
+      graph={graph}
       info={<TracePanelDetail />}
     />
   );

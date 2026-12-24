@@ -43,7 +43,7 @@ import { type ConnectionTestFailure } from "@/src/features/ai-gateway/components
 import { ConnectionNameField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ConnectionNameField/ConnectionNameField";
 import { FieldHeader } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/FieldHeader";
 import { RegionField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/RegionField/RegionField";
-import { ProviderSelect } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ProviderSelect";
+import { ProviderSelect } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ProviderSelect/ProviderSelect";
 import { SecretKeyField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/SecretKeyField/SecretKeyField";
 import {
   ALIBABA_CLOUD_DEFAULT_REGION,
@@ -340,9 +340,14 @@ export function ProviderDialogController({
     if (!test.isPending && !test.isIdle) test.reset();
   };
 
+  const clearConnectionStatus = () => {
+    clearSaveError();
+    clearTestResult();
+  };
+
   const updateProvider = (value: GatewayProvider) => {
     setProvider(value);
-    clearSaveError();
+    clearConnectionStatus();
   };
 
   const updateName = (value: string) => {
@@ -350,9 +355,79 @@ export function ProviderDialogController({
     clearSaveError();
   };
 
+  const updateCredential = (value: string) => {
+    setCredential(value);
+    clearConnectionStatus();
+  };
+
   const updateBaseURL = (value: string) => {
     setBaseURL(value);
-    clearSaveError();
+    clearConnectionStatus();
+  };
+
+  const updateExtraHeaders = (value: ExtraHeaderRow[]) => {
+    setExtraHeaders(value);
+    clearConnectionStatus();
+  };
+
+  const updateAwsRegion = (value: string) => {
+    setAwsRegion(value);
+    clearConnectionStatus();
+  };
+
+  const updateVertexLocation = (value: string) => {
+    setVertexLocation(value);
+    clearConnectionStatus();
+  };
+
+  const updateAlibabaRegion = (value: string) => {
+    setAlibabaRegion(value);
+    clearConnectionStatus();
+  };
+
+  const updateAlibabaWorkspaceId = (value: string) => {
+    setAlibabaWorkspaceId(value);
+    clearConnectionStatus();
+  };
+
+  const updateAzureResource = (value: AzureResourceFieldValue) => {
+    setAzureResource(value);
+    clearConnectionStatus();
+  };
+
+  const updateBedrockAuthMethod = (value: GatewayBedrockAuthMethod) => {
+    setBedrockAuthMethod(value);
+    clearConnectionStatus();
+  };
+
+  const updateBedrockRoleArn = (value: string) => {
+    setBedrockRoleArn(value);
+    clearConnectionStatus();
+  };
+
+  const updateAzureAuthMethod = (value: GatewayAzureAuthMethod) => {
+    setAzureAuthMethod(value);
+    clearConnectionStatus();
+  };
+
+  const updateAzureTenantId = (value: string) => {
+    setAzureTenantId(value);
+    clearConnectionStatus();
+  };
+
+  const updateAzureClientId = (value: string) => {
+    setAzureClientId(value);
+    clearConnectionStatus();
+  };
+
+  const updateAzureClientSecret = (value: string) => {
+    setAzureClientSecret(value);
+    clearConnectionStatus();
+  };
+
+  const updateAzureManagedIdentityClientId = (value: string) => {
+    setAzureManagedIdentityClientId(value);
+    clearConnectionStatus();
   };
 
   const resolveDialogCredential = (
@@ -402,6 +477,7 @@ export function ProviderDialogController({
   ) => {
     const resolved = resolveDialogCredential(selectedConnection, false);
     if (!resolved.credential) return;
+    clearSaveError();
     try {
       await test.mutateAsync({
         orgId: organizationId,
@@ -648,7 +724,7 @@ export function ProviderDialogController({
                   description="Requests go to Bedrock in this region. It can't be changed after saving."
                   groups={bedrockRegionGroups}
                   value={awsRegion}
-                  onChange={setAwsRegion}
+                  onChange={updateAwsRegion}
                 />
               ) : null}
               {!selectedConnection && provider === "VERTEX" ? (
@@ -658,7 +734,7 @@ export function ProviderDialogController({
                   description="Requests go to Vertex AI in this location. It can't be changed after saving."
                   groups={vertexLocationGroups}
                   value={vertexLocation}
-                  onChange={setVertexLocation}
+                  onChange={updateVertexLocation}
                 />
               ) : null}
               {!selectedConnection && provider === "ALIBABA_CLOUD" ? (
@@ -669,12 +745,12 @@ export function ProviderDialogController({
                     description="Requests go to Alibaba Cloud Model Studio in this region. It can't be changed after saving."
                     groups={alibabaCloudRegionGroups}
                     value={alibabaRegion}
-                    onChange={setAlibabaRegion}
+                    onChange={updateAlibabaRegion}
                   />
                   <AlibabaCloudWorkspaceField
                     value={alibabaWorkspaceId}
                     required={isAlibabaWorkspaceRequired}
-                    onChange={setAlibabaWorkspaceId}
+                    onChange={updateAlibabaWorkspaceId}
                   />
                 </>
               ) : null}
@@ -682,7 +758,7 @@ export function ProviderDialogController({
                 <AzureResourceField
                   value={azureResource}
                   isEditing={Boolean(selectedConnection)}
-                  onChange={setAzureResource}
+                  onChange={updateAzureResource}
                 />
               ) : null}
               {dialogProvider === "BEDROCK" ? (
@@ -694,16 +770,9 @@ export function ProviderDialogController({
                   roleArnError={roleArnError}
                   nonce={bedrockExternalIdNonce}
                   credential={credential}
-                  onAuthMethodChange={(nextMethod) => {
-                    setBedrockAuthMethod(nextMethod);
-                    clearSaveError();
-                    test.reset();
-                  }}
-                  onRoleArnChange={(nextRoleArn) => {
-                    setBedrockRoleArn(nextRoleArn);
-                    clearSaveError();
-                  }}
-                  onCredentialChange={setCredential}
+                  onAuthMethodChange={updateBedrockAuthMethod}
+                  onRoleArnChange={updateBedrockRoleArn}
+                  onCredentialChange={updateCredential}
                 />
               ) : null}
               {dialogProvider === "AZURE" ? (
@@ -717,32 +786,14 @@ export function ProviderDialogController({
                   clientSecret={azureClientSecret}
                   managedIdentityClientId={azureManagedIdentityClientId}
                   credential={credential}
-                  onAuthMethodChange={(nextMethod) => {
-                    setAzureAuthMethod(nextMethod);
-                    clearSaveError();
-                    test.reset();
-                  }}
-                  onTenantIdChange={(value) => {
-                    setAzureTenantId(value);
-                    clearSaveError();
-                    clearTestResult();
-                  }}
-                  onClientIdChange={(value) => {
-                    setAzureClientId(value);
-                    clearSaveError();
-                    clearTestResult();
-                  }}
-                  onClientSecretChange={(value) => {
-                    setAzureClientSecret(value);
-                    clearSaveError();
-                    clearTestResult();
-                  }}
-                  onManagedIdentityClientIdChange={(value) => {
-                    setAzureManagedIdentityClientId(value);
-                    clearSaveError();
-                    clearTestResult();
-                  }}
-                  onCredentialChange={setCredential}
+                  onAuthMethodChange={updateAzureAuthMethod}
+                  onTenantIdChange={updateAzureTenantId}
+                  onClientIdChange={updateAzureClientId}
+                  onClientSecretChange={updateAzureClientSecret}
+                  onManagedIdentityClientIdChange={
+                    updateAzureManagedIdentityClientId
+                  }
+                  onCredentialChange={updateCredential}
                 />
               ) : null}
               {dialogProvider !== "BEDROCK" && dialogProvider !== "AZURE" ? (
@@ -750,7 +801,7 @@ export function ProviderDialogController({
                   provider={dialogProvider}
                   credential={credential}
                   hasSavedKey={Boolean(selectedConnection)}
-                  onCredentialChange={setCredential}
+                  onCredentialChange={updateCredential}
                 />
               ) : null}
               {hasBaseURLField ? (
@@ -762,7 +813,7 @@ export function ProviderDialogController({
                   storedHeaderKeys={selectedConnection?.extraHeaderKeys ?? []}
                   isEditing={Boolean(selectedConnection)}
                   onBaseURLChange={updateBaseURL}
-                  onHeadersChange={setExtraHeaders}
+                  onHeadersChange={updateExtraHeaders}
                 />
               ) : null}
               {selectedConnection && name.trim() !== selectedConnection.name ? (

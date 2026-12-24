@@ -7,17 +7,13 @@ import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const sessionView = vi.hoisted(() => ({
   isV4: false,
-  unifiedEnabled: false,
+  sessionTimelineEnabled: false,
 }));
 
 vi.mock("@/src/features/feature-flags/hooks/useIsFeatureEnabled", () => ({
-  default: () => sessionView.unifiedEnabled,
+  default: (flag: string) =>
+    flag === "sessionViewV2Timeline" && sessionView.sessionTimelineEnabled,
 }));
-
-vi.mock(
-  "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets",
-  () => ({ useCanAuthorDashboardWidgets: () => false }),
-);
 
 vi.mock(
   "@/src/features/sessions/ConnectedSessionDetailPage/ConnectedSessionDetailPage",
@@ -51,14 +47,17 @@ vi.mock("@/src/features/events/hooks/useReadPath", () => ({
   useReadPath: () => ({ isV4: sessionView.isV4, isResolved: true }),
 }));
 
-vi.mock("@/src/features/widgets/components/ConnectedWidgetForm", () => ({
-  ConnectedWidgetForm: ({ projectId }: { projectId: string }) => (
+vi.mock("@/src/features/widgets/components/SavedWidgetEditor", () => ({
+  SavedWidgetEditor: ({ projectId }: { projectId: string }) => (
     <div data-testid="widget-form">{projectId}</div>
   ),
 }));
 
+// Chart config calls this while the module loads. Keep it aligned with
+// getWidgetMissingBucketValue: count, uniq, and sum fill empty buckets.
 vi.mock("@/src/features/widgets/utils", () => ({
-  getDefaultView: () => "traces",
+  getWidgetMissingBucketValue: (agg: string) =>
+    agg === "count" || agg === "uniq" || agg === "sum" ? "zero" : "gap",
 }));
 
 vi.mock("@/src/features/dashboard/components/SelectDashboardDialog", () => ({
@@ -157,7 +156,7 @@ function renderNewWidgetRoute() {
 describe("detail page deep-link route params", () => {
   beforeEach(() => {
     sessionView.isV4 = false;
-    sessionView.unifiedEnabled = false;
+    sessionView.sessionTimelineEnabled = false;
   });
 
   test("trace detail does not mount the page while router.query is empty", () => {
@@ -184,9 +183,9 @@ describe("detail page deep-link route params", () => {
     expect(screen.getByTestId("session-page")).toHaveTextContent("s1");
   });
 
-  test("session deep links use the unified workspace when enabled", () => {
+  test("session deep links use the unified workspace when Session Timeline is on", () => {
     sessionView.isV4 = true;
-    sessionView.unifiedEnabled = true;
+    sessionView.sessionTimelineEnabled = true;
     mockRouterQuery({
       projectId: "p1",
       sessionId: "s1",
@@ -197,7 +196,7 @@ describe("detail page deep-link route params", () => {
     expect(screen.queryByTestId("session-events-page")).toBeNull();
   });
 
-  test("session deep links retain the events page when the flag is off", () => {
+  test("session deep links retain the events page when Session Timeline is off", () => {
     sessionView.isV4 = true;
     mockRouterQuery({ projectId: "p1", sessionId: "s1" });
     render(<SessionPageRoute />);
@@ -205,8 +204,8 @@ describe("detail page deep-link route params", () => {
     expect(screen.queryByTestId("unified-session-page")).toBeNull();
   });
 
-  test("legacy sessions retain their page when the unified flag is on", () => {
-    sessionView.unifiedEnabled = true;
+  test("legacy sessions retain their page when Session Timeline is on", () => {
+    sessionView.sessionTimelineEnabled = true;
     mockRouterQuery({ projectId: "p1", sessionId: "s1" });
     render(<SessionPageRoute />);
     expect(screen.getByTestId("session-page")).toHaveTextContent("s1");

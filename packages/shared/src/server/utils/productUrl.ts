@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
+import { getEvaluatorBlockResolutionPath } from "../../features/evals/evalConfigBlocking";
 import { type APIScoreV3 } from "../../features/scores/interfaces/api/v3/schemas";
 import {
   buildDashboardPath,
@@ -6,7 +7,9 @@ import {
   buildDashboardsPath,
   buildExperimentPath,
   buildMonitorsPath,
+  buildProjectSettingsPath,
   buildSessionPath,
+  buildTopicsPath,
   buildTracePath,
 } from "../../utils/productUrl";
 import { getProductBaseUrl } from "./baseUrl";
@@ -222,13 +225,31 @@ export const buildEvaluatorUrl = (params: {
     `/project/${encodeURIComponent(params.projectId)}/evals/v2/${encodeURIComponent(params.evaluatorId)}`,
   );
 
-/** The Topics page takes the public API's map id (`live_<id>` or `snapshot_<id>`). */
+export const buildEvaluatorBlockResolutionUrl = (
+  params: Parameters<typeof getEvaluatorBlockResolutionPath>[0],
+) => buildProductUrl(getEvaluatorBlockResolutionPath(params));
+
+export const buildIntegrationSettingsUrl = (params: {
+  projectId: string;
+  integration: "blobstorage" | "posthog" | "mixpanel";
+}) =>
+  buildProductUrl(
+    buildProjectSettingsPath({
+      projectId: params.projectId,
+      page: `integrations/${params.integration}`,
+    }),
+  );
+
+export const buildOrganizationSettingsUrl = (params: {
+  orgId: string;
+  page: "audit-log-export";
+}) =>
+  buildProductUrl(
+    `/organization/${encodeURIComponent(params.orgId)}/settings/${params.page}`,
+  );
+
 export const buildTopicMapUrl = (params: {
   projectId: string;
   mapId: string;
   facetId?: string;
-}) =>
-  buildProductUrl(`/project/${encodeURIComponent(params.projectId)}/topics`, {
-    map: params.mapId,
-    ...(params.facetId ? { topicFacet: params.facetId } : {}),
-  });
+}) => buildProductUrl(buildTopicsPath(params));

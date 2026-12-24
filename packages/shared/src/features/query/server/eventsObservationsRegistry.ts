@@ -23,15 +23,18 @@ import {
 
 import {
   arrayDistinct,
+  arrayFilter,
   arrayMap,
   concat,
   countEqual,
   arrayLength,
   dateDiff,
   formatDateTime,
+  greatest,
   ifElse,
   isNull,
   literal,
+  literalInt,
   mapKeys,
   firstMetadataValue,
   ifNull,
@@ -39,6 +42,7 @@ import {
   mapValues,
   nullIf,
   nullIfEmpty,
+  startsWith,
   sumMapValuesWhereKeyContains,
   templateAggregate,
   toBool,
@@ -62,7 +66,9 @@ import {
   eventsTraceName,
 } from "../../../server/repositories/events-selects";
 import {
+  AI_GATEWAY_GROUP_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+  AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../../ai-gateway/constants";
 import {
@@ -270,6 +276,31 @@ const aggregatedDiff = <A extends Record<string, TemplateAggregate>>(
   );
 
 /**
+ * `start` to `end` in fractional seconds, NULL when zero or negative (end
+ * before start, e.g. clock skew):
+ * `(nullIf(greatest(date_diff('millisecond', ...), 0), 0) / 1000)`.
+ * Whole-second `date_diff` counts crossed boundaries, which drops or distorts
+ * sub-second intervals.
+ */
+const aggregatedSecondsOrNull = <A extends Record<string, TemplateAggregate>>(
+  eb: ObservationsBuilder,
+  agg: AggregationSlot<A>,
+  slot: keyof A & string,
+  interval: Interval,
+) =>
+  eb.parens(
+    nullIf(
+      greatest(
+        aggregatedDiff(eb, agg, slot, "millisecond", interval),
+        literal(0),
+      ),
+      literal(0),
+    ),
+    "/",
+    literal(1000),
+  );
+
+/**
  * NULL while the completion start is unset, else `start` to `end` in
  * milliseconds.
  */
@@ -292,10 +323,13 @@ const {
 } = scalarDimensions<ObservationsBuilder>();
 
 /** An array dimension, filtered by `arrayOptions`. */
-const arrayDimension = (value: Read<StringArray>): ArrayDimension => ({
+const arrayDimension = (
+  value: Read<StringArray>,
+  filter: DimensionFilter = { kind: "array", value },
+): ArrayDimension => ({
   array: true,
   expression: value,
-  filter: { kind: "array", value },
+  filter,
 });
 
 /**
@@ -317,15 +351,15 @@ const skillVersionLabels = (skills: Expression<unknown[]>) =>
           literal(""),
         ),
       ),
-    skills,
-    "skill",
+    [skills],
+    { params: ["skill"] },
   );
 
 /** Dimensions of the v2 observations view, keyed by name, in view order. */
 /** @internal */
 export const EVENTS_OBSERVATIONS_DIMENSIONS = {
   id: stringDimension((eb) => eb.ref("e.span_id")),
-  evaluatorId: nullableStringDimension((eb) =>
+  evaluatorId: nullIfEmptyDimension((eb) =>
     eb.fn.coalesce(
       nullIfEmpty(eb.ref("e.evaluator_id")),
       eb.ref("e.evaluation_rule_id"),
@@ -373,6 +407,52 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
           eb.ref("e.metadata_names"),
           eb.ref("e.metadata_values"),
           literal(AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY),
+        ),
+      ),
+      literal(null),
+    ),
+  ),
+  // Group membership is stamped as `langfuse.gateway.groups.<groupId> = "<name>"`
+  // on gateway spans. Filtering compares `e.metadata_names` directly with that
+  // prefix so ClickHouse prunes granules via `idx_metadata_names` on events_core.
+  aiGatewayGroupId: arrayDimension(
+    (eb) =>
+      arrayMap(
+        (name) =>
+          eb.fn<string>("substring", [
+            name,
+            literalInt(AI_GATEWAY_GROUP_METADATA_PREFIX.length + 1),
+          ]),
+        [
+          arrayFilter(
+            (name) =>
+              eb.and([
+                viaAiGateway(eb),
+                startsWith(name, literal(AI_GATEWAY_GROUP_METADATA_PREFIX)),
+              ]),
+            [eb.ref("e.metadata_names")],
+            { params: ["name"] },
+          ),
+        ],
+        { params: ["name"] },
+      ),
+    {
+      kind: "array",
+      value: (eb) => eb.ref("e.metadata_names"),
+      valuePrefix: AI_GATEWAY_GROUP_METADATA_PREFIX,
+      guard: viaAiGateway,
+    },
+  ),
+  // Stamped by the gateway on every recorded MCP execution span; routing keeps
+  // short metadata matches on events_core.
+  aiGatewayMcpServerName: nullableStringDimension((eb) =>
+    ifElse(
+      viaAiGateway(eb),
+      nullIfEmpty(
+        firstMetadataValue(
+          eb.ref("e.metadata_names"),
+          eb.ref("e.metadata_values"),
+          literal(AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY),
         ),
       ),
       literal(null),
@@ -427,8 +507,8 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
             literal("/"),
             tupleElement<string>(skill, "filePath"),
           ),
-        eb.ref("e.skills_resource_loaded"),
-        "skill",
+        [eb.ref("e.skills_resource_loaded")],
+        { params: ["skill"] },
       ),
     ),
   ),
@@ -584,9 +664,22 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
     expression: (eb, agg) =>
       mapValue(agg("agg1", eb.ref("e.usage_details")), literal("total")),
   }),
+  inputTokensPerSecond: templateMeasure({
+    aggs: { agg1: "any" },
+    // input tokens / seconds from start to end
+    expression: (eb, agg) =>
+      eb(
+        sumMapValuesWhereKeyContains(
+          agg("agg1", eb.ref("e.usage_details")),
+          literal("input"),
+        ),
+        "/",
+        aggregatedSecondsOrNull(eb, agg, "agg1", ["start_time", "end_time"]),
+      ),
+  }),
   outputTokensPerSecond: templateMeasure({
     aggs: { agg1: "any" },
-    // output tokens / nullIf(seconds from completion start to end, 0)
+    // output tokens / seconds from completion start to end
     expression: (eb, agg) =>
       eb(
         sumMapValuesWhereKeyContains(
@@ -594,26 +687,20 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
           literal("output"),
         ),
         "/",
-        nullIf(
-          aggregatedDiff(eb, agg, "agg1", "second", [
-            "completion_start_time",
-            "end_time",
-          ]),
-          literal(0),
-        ),
+        aggregatedSecondsOrNull(eb, agg, "agg1", [
+          "completion_start_time",
+          "end_time",
+        ]),
       ),
   }),
   tokensPerSecond: templateMeasure({
     aggs: { agg1: "sumMap", agg2: "any" },
-    // total tokens / nullIf(seconds from start to end, 0)
+    // total (input + output) tokens / seconds from start to end
     expression: (eb, agg) =>
       eb(
         mapValue(agg("agg1", eb.ref("e.usage_details")), literal("total")),
         "/",
-        nullIf(
-          aggregatedDiff(eb, agg, "agg2", "second", ["start_time", "end_time"]),
-          literal(0),
-        ),
+        aggregatedSecondsOrNull(eb, agg, "agg2", ["start_time", "end_time"]),
       ),
   }),
   inputCost: templateMeasure({

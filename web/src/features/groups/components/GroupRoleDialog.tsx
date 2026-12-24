@@ -3,6 +3,7 @@ import { Building, House } from "@langfuse/icons";
 import { type Role } from "@langfuse/shared";
 import { subsumesRole } from "@langfuse/shared/rbac";
 
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { memberCountLabel } from "@/src/features/groups/groupMember";
 import {
@@ -20,6 +21,8 @@ import { SCIM_MANAGED_LABEL } from "@/src/features/groups/groupSource";
 import { RoleField } from "@/src/features/rbac/components/RoleField";
 import { RolePermissionsLink } from "@/src/features/rbac/components/RolePermissionsLink";
 import { roleName } from "@/src/features/rbac/components/roleDisplay";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
+import { reportNonTrpcError } from "@/src/utils/api";
 
 export type GroupRoleDialogProps = {
   level: GroupLevel;
@@ -32,7 +35,7 @@ export type GroupRoleDialogProps = {
   grantableRoles?: Role[];
   isAiGatewayEnabled?: boolean;
   disabledReason?: string;
-  onChange: (role: GroupRole | null) => void;
+  onChange: (role: GroupRole | null) => Promise<unknown> | void;
   children?: React.ReactNode;
 };
 
@@ -57,6 +60,8 @@ export function GroupRoleDialog({
   const levelOrgRole = onProject ? onProjectLevel(orgRole) : orgRole;
   const resolved = resolveGroupRole(level, orgRole, projectRole);
   const [selected, setSelected] = useState<Role>(resolved.editing);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const noneDescription = onProject
     ? inheritedRoleDescription(levelOrgRole)
     : noOrgRoleDescription;
@@ -88,6 +93,7 @@ export function GroupRoleDialog({
   return (
     <Dialog
       noCapture
+      requireExplicitClose={isSaving}
       icon={onProject ? House : Building}
       title={onProject ? "Project access" : "Organization access"}
       description={`${groupName} · ${memberCountLabel(memberCount)}`}
@@ -96,16 +102,33 @@ export function GroupRoleDialog({
       actions={[
         {
           label: "Save",
+          loading: isSaving,
           disabled:
             disabledReason !== undefined || selected === resolved.editing,
-          onClick: () => {
-            onChange(isGroupRole(selected) ? selected : null);
-            onDone();
+          onClick: async () => {
+            if (isSaving) return;
+            setIsSaving(true);
+            setSaveError(null);
+            try {
+              await onChange(isGroupRole(selected) ? selected : null);
+              onDone();
+            } catch (error) {
+              setSaveError(
+                formatActionError(
+                  error,
+                  "Couldn't save group role. Try again.",
+                ),
+              );
+              reportNonTrpcError(error, "groups");
+            } finally {
+              setIsSaving(false);
+            }
           },
         },
       ]}
     >
       <Dialog.Body separators="both">
+        {saveError && <Banner variant="error">{saveError}</Banner>}
         <div className="flex flex-col gap-2">
           <div className="flex items-baseline justify-between gap-3">
             <label htmlFor={fieldId} className="font-bold">
@@ -119,8 +142,11 @@ export function GroupRoleDialog({
             id={fieldId}
             roles={groupRoleOptions(level, isAiGatewayEnabled)}
             value={selected}
-            onChange={setSelected}
-            disabled={disabledReason !== undefined}
+            onChange={(role) => {
+              setSelected(role);
+              setSaveError(null);
+            }}
+            disabled={disabledReason !== undefined || isSaving}
             noneLabel={onProject ? "Inherit from organization" : undefined}
             noneDescription={noneDescription}
             optionDisabledReason={optionDisabledReason}

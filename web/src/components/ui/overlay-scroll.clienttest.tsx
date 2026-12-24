@@ -48,7 +48,7 @@ describe("overlay content keeps scroll events local", () => {
     fireEvent.touchMove(element);
   };
 
-  it("popover: neither event reaches the document", () => {
+  it("popover: neither event reaches the document", async () => {
     render(
       <Popover open>
         <PopoverTrigger>open</PopoverTrigger>
@@ -58,12 +58,12 @@ describe("overlay content keeps scroll events local", () => {
       </Popover>,
     );
 
-    scroll(screen.getByRole("button", { name: "option" }));
+    scroll(await screen.findByRole("button", { name: "option" }));
 
     expect(atDocument).toEqual([]);
   });
 
-  it("hover card: neither event reaches the document", () => {
+  it("hover card: neither event reaches the document", async () => {
     render(
       <ControlledHoverCard
         open
@@ -75,7 +75,7 @@ describe("overlay content keeps scroll events local", () => {
       { wrapper: LayerProvider },
     );
 
-    scroll(screen.getByText("preview"));
+    scroll(await screen.findByText("preview"));
 
     expect(atDocument).toEqual([]);
   });

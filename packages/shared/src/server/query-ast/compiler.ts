@@ -49,11 +49,21 @@ import {
   type LimitByNode,
   type WithFillNode,
 } from "./nodes";
-import { QueryCompileError, UnscopedRelationError } from "./errors";
+import {
+  QueryCompileError,
+  TypeCompatibilityError,
+  UnscopedRelationError,
+} from "./errors";
 import { selectRelations } from "./relations";
-import { DATETIME_MAX_SECONDS, TABLE_BIND_TYPES, lookupTable } from "./schema";
+import {
+  DATETIME_MAX_SECONDS,
+  NUMERIC_BIND_TYPES,
+  TABLE_BIND_TYPES,
+  lookupTable,
+} from "./schema";
 import { assertTenancyStamped } from "./tenancy";
 import { cteName } from "./ctes";
+import { backtickQuoted } from "../clickhouse/clickhouseIdentifiers";
 
 const ARRAY_JOIN_SQL: Record<ArrayJoinNode["variant"], string> = {
   default: "array join",
@@ -235,8 +245,7 @@ function inferClickHouseType(value: unknown): string {
     return `Tuple(${value.values.map(inferClickHouseType).join(", ")})`;
   }
   if (Array.isArray(value)) {
-    const inner = value.length === 0 ? "String" : inferClickHouseType(value[0]);
-    return `Array(${inner})`;
+    return `Array(${inferArrayElementType(value)})`;
   }
   if (typeof value === "string") return "String";
   if (typeof value === "boolean") return "UInt8";
@@ -245,6 +254,20 @@ function inferClickHouseType(value: unknown): string {
   }
   if (typeof value === "bigint") return "Int64";
   return "String";
+}
+
+/**
+ * The element type of an untyped array bind: the first element's, except
+ * that a list of numbers with any decimal is `Float64` (`[4, 4.5]` would not
+ * parse as `Array(Int64)`).
+ */
+function inferArrayElementType(values: readonly unknown[]): string {
+  if (values.length === 0) return "String";
+  const isNumberList = values.every((v) => typeof v === "number");
+  if (isNumberList && values.some((v) => !Number.isInteger(v))) {
+    return "Float64";
+  }
+  return inferClickHouseType(values[0]);
 }
 
 /**
@@ -283,6 +306,13 @@ const TYPE_PRESERVING_AGGREGATES = new Set([
   "argMin",
   "argMax",
 ]);
+
+/**
+ * `sum` and `avg` fail in ClickHouse on a String or Map argument, so the
+ * compiler rejects one up front. Lower-case names only: the allowlist pass
+ * (`functionGuard.ts`) rejects `SUM` before the compiler sees it.
+ */
+const NUMERIC_AGGREGATES = new Set(["sum", "avg"]);
 
 /** The operand whose type `node` keeps: the first argument of a type-preserving aggregate, else `node`. */
 function typePreservedOperand(node: OperationNode): OperationNode {
@@ -356,6 +386,18 @@ type SelectScope = {
   relationCount: number;
 };
 
+/** Opt-ins of one compile; every option is off by default. */
+export type ClickhouseCompileOptions = {
+  /**
+   * The root SELECT's output aliases may be any non-empty, NUL-free text,
+   * written quoted and escaped when not a plain identifier. For a query whose
+   * column names are data, such as the batch export, where ClickHouse writes
+   * the score names as the file's columns. Every other name stays a plain
+   * identifier (DR-007).
+   */
+  quotedOutputAliases?: boolean;
+};
+
 /**
  * ClickHouse SQL compiler. Identifier quoting is omitted so `clickhouse format`
  * matches the golden snapshots (unquoted identifiers). Parameters are named
@@ -400,9 +442,19 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
   private visitingQualifiedColumn = false;
   /** Raw `asc` / `desc` nodes in an ORDER BY item's direction slot. */
   private readonly directions = new WeakSet<OperationNode>();
+  /**
+   * The `expr as name` of the root SELECT's select-list item being compiled,
+   * set only under {@link ClickhouseCompileOptions.quotedOutputAliases}, so
+   * {@link visitAlias} can tell that alias from any other. Cleared after the
+   * item.
+   */
+  private outputAlias: AliasNode | undefined;
 
   /** Placeholders are named `<paramPrefix>1`, `<paramPrefix>2`, … */
-  constructor(private readonly paramPrefix = "p") {
+  constructor(
+    private readonly paramPrefix = "p",
+    private readonly options: ClickhouseCompileOptions = {},
+  ) {
     super();
     // A `CustomNode` (nodes.ts) is a kind Kysely's dispatch cannot reach and
     // Kysely has no public hook to register one, so we patch its protected
@@ -436,6 +488,7 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     this.intern = new Map();
     this.selectScopes = [];
     this.lambdaParams = [];
+    this.outputAlias = undefined;
     assertTenancyStamped(node);
     return super.compileQuery(node, queryId);
   }
@@ -671,7 +724,34 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
 
   protected override visitAggregateFunction(node: AggregateFunctionNode): void {
     assertPlainName("Aggregate function", node.func, "Rename it.");
+    this.assertNumericArguments(node);
     super.visitAggregateFunction(node);
+  }
+
+  /**
+   * Rejects `sum()` / `avg()` over a column whose own relation types it
+   * non-numeric, resolved as a comparison bind's column is:
+   * - `t.metadata` over `scores as t` (a Map) throws `TypeCompatibilityError`;
+   * - `x.metadata` over a CTE `x` selecting `value AS metadata` (Float64) passes;
+   * - an argument with no column type (expression, computed output, opaque relation) passes.
+   */
+  private assertNumericArguments(node: AggregateFunctionNode): void {
+    if (!NUMERIC_AGGREGATES.has(node.func)) return;
+    for (const argument of node.aggregated) {
+      const ref = columnReference(argument);
+      // Not a column (an expression, function call, literal, raw SQL or `t.*`): ClickHouse checks it.
+      if (!ref) continue;
+      const bindType = this.columnBindType(ref.column, ref.qualifier);
+      if (typeof bindType !== "string" || NUMERIC_BIND_TYPES.has(bindType)) {
+        continue;
+      }
+      const name = ref.qualifier
+        ? `${ref.qualifier}.${ref.column}`
+        : ref.column;
+      throw new TypeCompatibilityError(
+        `Aggregate ${node.func}() is not compatible with ${bindType} column "${name}"`,
+      );
+    }
   }
 
   /**
@@ -847,11 +927,37 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
       return;
     }
     scope.compilingAlias = selection.alias.name;
+    // The root SELECT is the only scope on the stack while its select list
+    // compiles; subqueries, CTE bodies and set-operation operands push their own.
+    const rootOutput =
+      this.options.quotedOutputAliases === true &&
+      this.selectScopes.length === 1;
+    if (rootOutput) this.outputAlias = selection;
     try {
       super.visitSelection(node);
     } finally {
       scope.compilingAlias = undefined;
+      if (rootOutput) this.outputAlias = undefined;
     }
+  }
+
+  /**
+   * Under {@link ClickhouseCompileOptions.quotedOutputAliases}, a root output
+   * alias that is not a plain identifier is written quoted and escaped:
+   * `as Answer Relevance` → ``as `Answer Relevance` ``. Every other alias, and
+   * a plain output alias, compiles as usual.
+   */
+  protected override visitAlias(node: AliasNode): void {
+    if (
+      node !== this.outputAlias ||
+      !IdentifierNode.is(node.alias) ||
+      PLAIN_IDENTIFIER.test(node.alias.name)
+    ) {
+      super.visitAlias(node);
+      return;
+    }
+    this.visitNode(node.node);
+    this.append(` as ${quotedOutputAlias(node.alias.name)}`);
   }
 
   /**
@@ -1311,6 +1417,19 @@ function cteBodyScope(scope: Pick<SelectScope, "cte">): SelectScope {
     aliases: new Map(),
     relationCount: 0,
   };
+}
+
+/**
+ * `name` quoted by {@link backtickQuoted}. Throws on an empty name or a NUL
+ * byte, which ClickHouse cannot take as a column name.
+ */
+function quotedOutputAlias(name: string): string {
+  if (name.length === 0 || name.includes("\0")) {
+    throw new QueryCompileError(
+      "An output alias must be non-empty and hold no NUL byte.",
+    );
+  }
+  return backtickQuoted(name);
 }
 
 function assertPlainName(kind: string, name: string, fix: string): void {

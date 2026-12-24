@@ -2,10 +2,6 @@ vi.hoisted(() => {
   process.env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "dual";
 });
 
-process.env.LANGFUSE_DATASET_SERVICE_READ_FROM_VERSIONED_IMPLEMENTATION =
-  "true";
-process.env.LANGFUSE_DATASET_SERVICE_WRITE_TO_VERSIONED_IMPLEMENTATION = "true";
-
 vi.mock("@langfuse/shared/src/server", async () => {
   const actual = await vi.importActual("@langfuse/shared/src/server");
   const queue = {
@@ -152,7 +148,7 @@ describe("MCP public API tools", () => {
         "createAnnotationQueue",
         "createComment",
         "listEvaluators",
-        "listManagedEvaluatorTemplates",
+        "listEvaluatorTemplates",
         "getEvaluator",
         "createEvaluator",
         "updateEvaluator",
@@ -173,14 +169,14 @@ describe("MCP public API tools", () => {
     );
   });
 
-  it("keeps new widget authoring out of Halo without feature access", async () => {
+  it("keeps widget authoring out of Halo without an authorized key creator", async () => {
     const toolNames = await getToolNames();
     const inAppToolNames = await getToolNames(
       mockServerContext({ inAppAgent: { permissions: "read" } }),
     );
 
     // Halo renders renderWidget natively, so it keeps the tool.
-    const externalOnlyTools = [
+    const authoringTools = [
       "getDashboardWidgetGuide",
       "createDashboardWidget",
       "updateDashboardWidget",
@@ -188,10 +184,10 @@ describe("MCP public API tools", () => {
       "convertDashboardPlacement",
     ];
     expect(toolNames).toEqual(
-      expect.arrayContaining(["renderWidget", ...externalOnlyTools]),
+      expect.arrayContaining(["renderWidget", ...authoringTools]),
     );
     expect(inAppToolNames.sort()).toEqual(
-      toolNames.filter((name) => !externalOnlyTools.includes(name)).sort(),
+      toolNames.filter((name) => !authoringTools.includes(name)).sort(),
     );
   });
 
@@ -235,7 +231,7 @@ describe("MCP public API tools", () => {
     ).resolves.toBeTruthy();
   });
 
-  it("requires feature access as well as a widget creation override for Halo", async () => {
+  it("allows widget creation without preview opt-in but requires Halo approval", async () => {
     const setup = await createMcpTestSetup();
     const { userId } = await createUserWithOrgRole({
       orgId: setup.orgId,
@@ -253,13 +249,6 @@ describe("MCP public API tools", () => {
           allowedToolNames: ["createDashboardWidget" as const],
         },
       };
-      await expect(
-        findCallableTool("createDashboardWidget", context),
-      ).resolves.toBeUndefined();
-      await prisma.user.update({
-        where: { id: userId },
-        data: { featureFlags: ["dashboardWidgets"] },
-      });
       await expect(
         findCallableTool("createDashboardWidget", context),
       ).resolves.toBeTruthy();
@@ -291,7 +280,7 @@ describe("MCP public API tools", () => {
     expect(destructiveToolNames).toEqual(
       [
         "addDashboardPlacement",
-        "attachEvaluatorToEvaluationRule",
+        "attachEvaluatorToRule",
         "batchCreateScores",
         "batchUpsertDatasetItems",
         "convertDashboardPlacement",
@@ -304,7 +293,10 @@ describe("MCP public API tools", () => {
         "createScoreConfig",
         "createSkillVersion",
         "createTextPrompt",
-        "deleteAnnotationQueueAssignment",
+        "createTopicFacet",
+        "createLiveTopicMap",
+        "createTopicSnapshot",
+        "deleteQueueAssignment",
         "deleteAnnotationQueueItem",
         "deleteDashboard",
         "deleteDashboardPlacement",
@@ -316,7 +308,9 @@ describe("MCP public API tools", () => {
         "deleteEvaluator",
         "deleteModel",
         "deleteScoreConfig",
-        "detachEvaluatorFromEvaluationRule",
+        "deleteTopicMap",
+        "detachEvaluatorFromRule",
+        "refreshTopicMap",
         "saveDashboardWidget",
         "setDefaultEvaluationModel",
         "updateAnnotationQueueItem",
@@ -329,6 +323,8 @@ describe("MCP public API tools", () => {
         "updateScoreConfig",
         "updateSkillLabels",
         "updateSkillTags",
+        "updateTopicFacet",
+        "updateTopicMap",
         "upsertDataset",
         "upsertDatasetItem",
       ].sort(),

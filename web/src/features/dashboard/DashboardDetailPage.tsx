@@ -3,9 +3,20 @@ import {
   toEditableWidgetDefinition,
 } from "@langfuse/shared/dashboards";
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
 import { useRouter } from "next/router";
-import { api } from "@/src/utils/api";
+import {
+  api,
+  reportTrpcErrorWithoutToast,
+  shouldRetryResourceQuery,
+} from "@/src/utils/api";
+import { ErrorPage } from "@/src/components/ErrorPage";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
+import {
+  formatDashboardActionError,
+  isTrpcAccessError,
+  isTrpcNotFoundError,
+} from "@/src/features/dashboard/lib/formatDashboardError";
 import {
   useReadPath,
   type ResolvedReadPath,
@@ -14,12 +25,15 @@ import {
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
 import Page from "@/src/components/layouts/Page";
 import { TimeRangePicker } from "@/src/components/date-picker";
+import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { EnvironmentSelect } from "@/src/features/dashboard/EnvironmentSelect";
 import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
+import { normalizeFilterColumnNames } from "@/src/features/filters/lib/filter-transform";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import {
+  buildDashboardPath,
   type FilterState,
   LANGFUSE_HOME_DASHBOARD_ID,
   type HomeDashboardPresetId,
@@ -49,7 +63,6 @@ import {
 } from "@/src/features/widgets/components/DashboardGrid";
 import {
   parsePastedWidget,
-  getWidgetImportAccessError,
   toWidgetCreateFields,
   type PastedWidgetParseResult,
   type WidgetExportSource,
@@ -62,12 +75,7 @@ import { useClipboardWidgetProbe } from "@/src/features/widgets/hooks/useClipboa
 
 import { ConnectedCloneDashboardDialogController } from "@/src/features/dashboard/components/ConnectedCloneDashboardDialogController";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { EditDialogDashboardContent } from "@/src/features/dashboard/components/EditDialogDashboardContent";
 import { DialogController } from "@/src/components/ui/dialog";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
@@ -76,6 +84,12 @@ import {
   toAbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
+import {
+  usePresetLockedOn,
+  usePresetsFooterLock,
+  useDataHistoryLock,
+} from "@/src/features/plan-locks/hooks";
+import { PresetLockFooter } from "@/src/features/plan-locks/components/PresetLockFooter/PresetLockFooter";
 import { useEnvironmentFilterOptionsCache } from "@/src/hooks/use-environment-filter-options-cache";
 
 import { useEnvironmentFilter } from "@/src/hooks/useEnvironmentFilter";
@@ -99,6 +113,10 @@ import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { useDashboardDefinitionDraft } from "@/src/features/dashboard/hooks/useDashboardDefinitionDraft";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
 import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
+import {
+  useForgetRecentView,
+  useRecordRecentView,
+} from "@/src/features/recent-views/useRecentViews";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
 import {
@@ -182,7 +200,6 @@ function DashboardDetailView({
 }) {
   const router = useRouter();
   const utils = api.useUtils();
-  const authoringEnabled = useCanAuthorDashboardWidgets(projectId);
   const capture = usePostHogClientCapture();
   const onFilterAnalyticsEvent = useFilterBuilderAnalytics("dashboard", false);
 
@@ -198,13 +215,39 @@ function DashboardDetailView({
   }, []);
 
   const lookbackLimit = useEntitlementLimit("data-access-days");
+  const presetLockedOn = usePresetLockedOn();
+  const presetsFooterLock = usePresetsFooterLock();
   const isV4 = readPath === "v4";
 
   // Fetch dashboard data
-  const dashboard = api.dashboard.getDashboard.useQuery({
+  const dashboard = api.dashboard.getDashboard.useQuery(
+    {
+      projectId,
+      dashboardId,
+    },
+    {
+      enabled: Boolean(projectId) && Boolean(dashboardId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
+  );
+  useRecordRecentView(
     projectId,
+    dashboard.data
+      ? {
+          kind: "dashboard",
+          id: dashboardId,
+          title: dashboard.data.name,
+          href: buildDashboardPath({ projectId, dashboardId }),
+        }
+      : null,
+  );
+  useForgetRecentView(
+    projectId,
+    "dashboard",
     dashboardId,
-  });
+    dashboard.isError && isTrpcNotFoundError(dashboard.error),
+  );
 
   const hasRbacCUDAccess = useHasProjectAccess({
     projectId,
@@ -247,6 +290,7 @@ function DashboardDetailView({
     () => toAbsoluteTimeRange(timeRange) ?? undefined,
     [timeRange],
   );
+  const dataHistoryLock = useDataHistoryLock(absoluteTimeRange?.from);
 
   const environmentOptionsState = useEnvironmentFilterOptionsCache({
     projectId,
@@ -326,21 +370,30 @@ function DashboardDetailView({
   // Which dashboard is shown on this project's Home (for the "Use as Home" action)
   const homePointer = api.dashboard.getHomeDashboard.useQuery(
     { projectId },
-    { enabled: Boolean(projectId), retry: false },
+    {
+      enabled: Boolean(projectId),
+      retry: false,
+      meta: { silentAllErrors: true },
+    },
   );
   const isCurrentHome =
     (homePointer.data?.homeDashboardId ?? LANGFUSE_HOME_DASHBOARD_ID) ===
     dashboardId;
 
+  const [actionError, setActionError] = useState<string | null>(null);
+
   const setHomeDashboard = api.dashboard.setHomeDashboard.useMutation({
     onSuccess: () => {
+      setActionError(null);
       utils.dashboard.getHomeDashboard.invalidate();
     },
     onError: (error) => {
-      showErrorToast(
-        "Failed to update home dashboard",
-        error.message,
-        classifyTrpcToastError(error, "dashboard_home.update"),
+      reportTrpcErrorWithoutToast(error, "dashboards");
+      setActionError(
+        formatDashboardActionError(
+          error,
+          "Couldn't update home dashboard. Please try again.",
+        ),
       );
     },
   });
@@ -352,6 +405,7 @@ function DashboardDetailView({
         utils.dashboard.invalidate();
       },
       onError: (error) => {
+        utils.dashboard.getDashboard.invalidate({ projectId, dashboardId });
         showErrorToast(
           "Error renaming dashboard",
           error.message,
@@ -359,6 +413,21 @@ function DashboardDetailView({
         );
       },
     });
+
+  // The header shows the new name at once; a failed save refetches the old one.
+  const renameDashboard = (name: string) => {
+    const description = dashboard.data?.description ?? "";
+    utils.dashboard.getDashboard.setData(
+      { projectId, dashboardId },
+      (current) => (current ? { ...current, name } : current),
+    );
+    updateDashboardMetadata.mutate({
+      projectId,
+      dashboardId,
+      name,
+      description,
+    });
+  };
 
   // Mutation for updating dashboard filters
   const updateDashboardFilters =
@@ -400,17 +469,6 @@ function DashboardDetailView({
     },
     [applyDraft, saveDashboardChanges, projectId, dashboardId],
   );
-
-  // Function to save current filters
-  const handleSaveFilters = () => {
-    if (!hasCUDAccess) return;
-
-    updateDashboardFilters.mutate({
-      projectId,
-      dashboardId,
-      filters: currentFilters,
-    });
-  };
 
   // Helper function to add a widget placement to the dashboard. Defaults to a
   // 6x6 tile below all existing widgets; callers can pass an explicit position
@@ -483,65 +541,6 @@ function DashboardDetailView({
     [insertWidgetPlacement],
   );
 
-  // Add a Langfuse Home card as a preset placement (no widget row involved).
-  // Defaults to a 6x6 tile below all existing widgets; callers can pass an
-  // explicit position (e.g. paste/duplicate next to an anchor tile).
-  const insertPresetPlacement = useCallback(
-    (
-      presetId: HomeDashboardPresetId,
-      position?: { x: number; y: number; x_size: number; y_size: number },
-    ) => {
-      const currentDefinition = dashboardDefinitionRef.current;
-      if (!mounted.current || !currentDefinition) return false;
-
-      const maxY =
-        currentDefinition.widgets.length > 0
-          ? Math.max(...currentDefinition.widgets.map((w) => w.y + w.y_size))
-          : 0;
-
-      const newPresetPlacement: DashboardPlacement = {
-        id: uuidv4(),
-        presetId,
-        type: "preset",
-        x: position?.x ?? 0,
-        y: position?.y ?? maxY,
-        x_size: position?.x_size ?? 6,
-        y_size: position?.y_size ?? 6,
-      };
-
-      // See insertWidgetPlacement: anchored inserts displace occupying tiles.
-      const existingWidgets = position
-        ? pushDownForInsertion(currentDefinition.widgets, newPresetPlacement)
-        : currentDefinition.widgets;
-      if (
-        !applyDashboardDefinition({
-          ...currentDefinition,
-          widgets: [...existingWidgets, newPresetPlacement],
-        })
-      )
-        return false;
-
-      setTimeout(() => {
-        document
-          .querySelector(`[data-placement-id="${newPresetPlacement.id}"]`)
-          ?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 150);
-      return true;
-    },
-    [applyDashboardDefinition, dashboardDefinitionRef],
-  );
-
-  const addPresetToDashboard = useCallback(
-    (presetId: HomeDashboardPresetId) => {
-      if (authoringEnabled) {
-        router.push(
-          `/project/${projectId}/widgets/new?dashboardId=${dashboardId}&template=${presetId}`,
-        );
-      } else insertPresetPlacement(presetId);
-    },
-    [authoringEnabled, router, projectId, dashboardId, insertPresetPlacement],
-  );
-
   const handleDuplicatePreset = useCallback(
     (
       anchor: PresetPlacement,
@@ -556,39 +555,27 @@ function DashboardDetailView({
           preset_id: anchor.presetId,
           dashboard_id: dashboardId,
         });
-      if (authoringEnabled) {
-        copyHomeWidget({
-          dateRange: absoluteTimeRange,
-          filterState: gridFilterState,
-          presetId: anchor.presetId as HomeDashboardPresetId,
-          selection,
-          place: (widgetId) => {
-            const currentAnchor =
-              dashboardDefinitionRef.current?.widgets.find(
-                (placement) => placement.id === anchor.id,
-              ) ?? anchor;
-            if (
-              !insertWidgetPlacement(widgetId, placementNextTo(currentAnchor))
-            )
-              return false;
-            track();
-            return true;
-          },
-        });
-      } else if (
-        insertPresetPlacement(
-          anchor.presetId as HomeDashboardPresetId,
-          placementNextTo(anchor),
-        )
-      )
-        track();
+      copyHomeWidget({
+        dateRange: absoluteTimeRange,
+        filterState: gridFilterState,
+        presetId: anchor.presetId as HomeDashboardPresetId,
+        selection,
+        place: (widgetId) => {
+          const currentAnchor =
+            dashboardDefinitionRef.current?.widgets.find(
+              (placement) => placement.id === anchor.id,
+            ) ?? anchor;
+          if (!insertWidgetPlacement(widgetId, placementNextTo(currentAnchor)))
+            return false;
+          track();
+          return true;
+        },
+      });
     },
     [
       capture,
       dashboardId,
-      insertPresetPlacement,
       isV4,
-      authoringEnabled,
       copyHomeWidget,
       absoluteTimeRange,
       gridFilterState,
@@ -611,43 +598,33 @@ function DashboardDetailView({
           preset_id: presetId,
           dashboard_id: dashboardId,
         });
-      if (authoringEnabled) {
-        copyHomeWidget({
-          dateRange: absoluteTimeRange,
-          filterState: gridFilterState,
-          presetId,
-          selection,
-          place: (widgetId) => {
-            const currentAnchor =
-              anchor &&
-              (dashboardDefinitionRef.current?.widgets.find(
-                (placement) => placement.id === anchor.id,
-              ) ??
-                anchor);
-            if (
-              !insertWidgetPlacement(
-                widgetId,
-                currentAnchor ? placementNextTo(currentAnchor) : undefined,
-              )
+      copyHomeWidget({
+        dateRange: absoluteTimeRange,
+        filterState: gridFilterState,
+        presetId,
+        selection,
+        place: (widgetId) => {
+          const currentAnchor =
+            anchor &&
+            (dashboardDefinitionRef.current?.widgets.find(
+              (placement) => placement.id === anchor.id,
+            ) ??
+              anchor);
+          if (
+            !insertWidgetPlacement(
+              widgetId,
+              currentAnchor ? placementNextTo(currentAnchor) : undefined,
             )
-              return false;
-            track();
-            return true;
-          },
-        });
-      } else if (
-        insertPresetPlacement(
-          presetId,
-          anchor ? placementNextTo(anchor) : undefined,
-        )
-      )
-        track();
+          )
+            return false;
+          track();
+          return true;
+        },
+      });
     },
     [
       capture,
       dashboardId,
-      insertPresetPlacement,
-      authoringEnabled,
       copyHomeWidget,
       absoluteTimeRange,
       gridFilterState,
@@ -771,23 +748,6 @@ function DashboardDetailView({
       // paste firing before the dashboard definition has loaded would
       // otherwise leave an orphan widget in the library.
       if (!dashboardDefinitionRef.current) return;
-      const accessError = getWidgetImportAccessError(
-        [parsed.widget],
-        authoringEnabled,
-      );
-      if (accessError) {
-        showErrorToast(
-          "Cannot paste widget",
-          accessError,
-          {
-            operation: "widget.paste",
-            errorOrigin: "frontend",
-            errorCategory: "permission",
-          },
-          "WARNING",
-        );
-        return;
-      }
       try {
         const result = parsed.widget.definition
           ? await saveDefinitionAsync({
@@ -845,7 +805,6 @@ function DashboardDetailView({
     },
     [
       capture,
-      authoringEnabled,
       createWidgetAsync,
       saveDefinitionAsync,
       deleteWidgetAsync,
@@ -989,6 +948,9 @@ function DashboardDetailView({
   // Gate the dashboard-menu "Paste widget" item on the clipboard actually
   // holding a pasteable payload, where the browser lets us check silently.
   const [isDashboardMenuOpen, setIsDashboardMenuOpen] = useState(false);
+  const [activeDashboardMenuItemId, setActiveDashboardMenuItemId] = useState<
+    string | null
+  >(null);
   const isPasteablePayload = useCallback(
     (text: string) => isPasteablePlacementPayload(text, { isV4 }),
     [isV4],
@@ -1007,23 +969,6 @@ function DashboardDetailView({
       const widgetPlacements = imported.placements.flatMap((p) =>
         p.type === "widget" ? [p] : [],
       );
-      const accessError = getWidgetImportAccessError(
-        widgetPlacements.map((placement) => placement.widget),
-        authoringEnabled,
-      );
-      if (accessError) {
-        showErrorToast(
-          "Cannot import dashboard",
-          accessError,
-          {
-            operation: "dashboard.import",
-            errorOrigin: "frontend",
-            errorCategory: "permission",
-          },
-          "WARNING",
-        );
-        return;
-      }
       try {
         const settled = await Promise.allSettled(
           widgetPlacements.map(async (p) =>
@@ -1166,7 +1111,6 @@ function DashboardDetailView({
       }
     },
     [
-      authoringEnabled,
       createWidgetAsync,
       saveDefinitionAsync,
       dashboardDefinitionRef,
@@ -1185,7 +1129,7 @@ function DashboardDetailView({
 
       const dashboardResult = parseDashboardImport(text, {
         isV4,
-        allowLegacyPresets: !authoringEnabled,
+        allowLegacyPresets: false,
       });
       if (dashboardResult.status === "dashboard") {
         await handleDashboardImport(dashboardResult.dashboard);
@@ -1261,7 +1205,6 @@ function DashboardDetailView({
     },
     [
       isV4,
-      authoringEnabled,
       handleDashboardImport,
       handleParsedWidgetPaste,
       handlePastedPreset,
@@ -1337,12 +1280,14 @@ function DashboardDetailView({
       type: "stringOptions",
       options: nameOptions,
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Observation Name",
       id: "observationName",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Score Name",
@@ -1351,23 +1296,28 @@ function DashboardDetailView({
       internal: "internalValue",
     },
     {
-      name: "Tags",
+      name: "Trace Tags",
       id: "tags",
       type: "arrayOptions",
       options: tagsOptions,
       internal: "internalValue",
+      aliases: ["Tags"],
     },
     {
-      name: "User",
+      name: "User ID",
       id: "user",
       type: "string",
       internal: "internalValue",
+      nullable: true,
+      aliases: ["User"],
     },
     {
-      name: "Session",
+      name: "Session ID",
       id: "session",
       type: "string",
       internal: "internalValue",
+      nullable: true,
+      aliases: ["Session"],
     },
     {
       name: "Metadata",
@@ -1380,20 +1330,39 @@ function DashboardDetailView({
       id: "release",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Version",
       id: "version",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
   ];
+
+  // Function to save current filters
+  const handleSaveFilters = () => {
+    if (!hasCUDAccess) return;
+
+    updateDashboardFilters.mutate({
+      projectId,
+      dashboardId,
+      // Renamed columns are stored by id, which every release can read.
+      filters: normalizeFilterColumnNames(
+        currentFilters,
+        filterColumns.filter((column) => column.aliases),
+      ),
+    });
+  };
 
   // Fetch widget data if addWidgetId is present
   const widgetToAdd = api.dashboardWidgets.get.useQuery(
     { projectId, widgetId: addWidgetId || "" },
     {
       enabled: Boolean(projectId) && Boolean(addWidgetId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -1447,6 +1416,7 @@ function DashboardDetailView({
 
   const mutateCloneDashboard = api.dashboard.cloneDashboard.useMutation({
     onSuccess: (data) => {
+      setActionError(null);
       utils.dashboard.invalidate();
       capture("dashboard:clone_dashboard", { source: "detail_clone_button" });
       // Redirect to new dashboard
@@ -1457,16 +1427,19 @@ function DashboardDetailView({
       }
     },
     onError: (e) => {
-      showErrorToast(
-        "Failed to clone dashboard",
-        e.message,
-        classifyTrpcToastError(e, "dashboard.clone"),
+      reportTrpcErrorWithoutToast(e, "dashboards");
+      setActionError(
+        formatDashboardActionError(
+          e,
+          "Couldn't clone dashboard. Please try again.",
+        ),
       );
     },
   });
 
   const handleCloneDashboard = () => {
     if (!projectId || !dashboardId) return;
+    setActionError(null);
     mutateCloneDashboard.mutate({ projectId, dashboardId });
   };
 
@@ -1508,6 +1481,35 @@ function DashboardDetailView({
     maxConcurrent: getDashboardQuerySchedulerMaxConcurrent(timeRange),
     resetKey: schedulerResetKey,
   });
+
+  if (dashboard.isError && isTrpcNotFoundError(dashboard.error)) {
+    return (
+      <ErrorPage
+        title="Dashboard not found"
+        message="This dashboard doesn't exist or was deleted."
+        additionalButton={{
+          label: "Back to dashboards",
+          variant: "primary",
+          href: `/project/${projectId}/dashboards`,
+        }}
+      />
+    );
+  }
+
+  if (dashboard.isError && isTrpcAccessError(dashboard.error)) {
+    return (
+      <ErrorPage
+        title="Access denied"
+        message="You don't have access to this dashboard."
+        showSwitchAccount
+        additionalButton={{
+          label: "Back to dashboards",
+          variant: "secondary",
+          href: `/project/${projectId}/dashboards`,
+        }}
+      />
+    );
+  }
 
   return (
     <ConnectedCloneDashboardDialogController>
@@ -1556,6 +1558,13 @@ function DashboardDetailView({
           applyDashboardDefinition(updatedDefinition);
         };
 
+        // One add button per page: an empty dashboard shows it in the content area.
+        const showEmptyState =
+          hasRbacCUDAccess &&
+          !dashboard.isPending &&
+          !dashboard.isError &&
+          dashboardDefinition?.widgets.length === 0;
+
         const handleAddWidget = () => {
           if (isLockedEditable) {
             openCloneFirst("add_widget");
@@ -1583,6 +1592,7 @@ function DashboardDetailView({
             {({ openDialog: openEditDialog }) => (
               <DashboardQuerySchedulerProvider
                 store={schedulerStore}
+                keepsToPlanHistory
                 shouldBucketQueriesByTimeRange={!("from" in timeRange)}
               >
                 <DashboardBlocksProvider
@@ -1593,11 +1603,17 @@ function DashboardDetailView({
                   canCloneToEdit={isLockedEditable}
                   readPath={readPath}
                   dateRange={absoluteTimeRange}
+
                   filterState={gridFilterState}
                   widgets={dashboardDefinition?.widgets ?? []}
-                  dashboardReady={
-                    !dashboard.isPending && Boolean(dashboard.data)
-                  }
+                  dashboardState={(() => {
+                    if (dashboard.data) return { status: "ready" };
+                    if (dashboard.isPending) return { status: "loading" };
+                    return {
+                      status: "error",
+                      retry: () => dashboard.refetch(),
+                    };
+                  })()}
                 >
                   <Page
                     withPadding
@@ -1608,6 +1624,13 @@ function DashboardDetailView({
                         (dashboard.data?.owner === "LANGFUSE"
                           ? " (Langfuse Maintained)"
                           : ""),
+                      rename:
+                        hasCUDAccess && dashboard.data
+                          ? {
+                              label: "Dashboard name",
+                              onRename: renameDashboard,
+                            }
+                          : undefined,
                       breadcrumb: [
                         {
                           name: "Dashboards",
@@ -1664,8 +1687,9 @@ function DashboardDetailView({
                                 : "Save Filters"}
                             </Button>
                           )}
-                          {hasRbacCUDAccess && (
+                          {hasRbacCUDAccess && !showEmptyState && (
                             <DashboardBlocksAddMenu
+                              text="Add widget"
                               onExistingWidget={handleAddWidget}
                             />
                           )}
@@ -1684,37 +1708,43 @@ function DashboardDetailView({
                             </Button>
                           )}
                           {hasRbacCUDAccess && (
-                            <DropdownMenu onOpenChange={setIsDashboardMenuOpen}>
-                              <DropdownMenuTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label="More actions"
-                                >
-                                  <MoreVertical size="base" color="default" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                {hasCUDAccess && (
-                                  <DropdownMenuItem
-                                    disabled={clipboardProbe === "no-widget"}
-                                    onClick={() =>
-                                      pasteWidgetFromClipboard("dashboard_menu")
-                                    }
-                                  >
-                                    <ClipboardPasteIcon
-                                      size="base"
-                                      color="default"
-                                      __rawClassName="mr-2"
-                                    />
-                                    Paste widget
-                                  </DropdownMenuItem>
-                                )}
-                                <DropdownMenuItem
-                                  disabled={
+                            <ControlledDropdownMenu
+                              open={isDashboardMenuOpen}
+                              onOpenChange={setIsDashboardMenuOpen}
+                              activeItemId={activeDashboardMenuItemId}
+                              onActiveItemChange={setActiveDashboardMenuItemId}
+                              placement="bottom-end"
+                              items={[
+                                ...(hasCUDAccess
+                                  ? [
+                                      {
+                                        type: "item" as const,
+                                        id: "paste-widget",
+                                        title: "Paste widget",
+                                        icon: ClipboardPasteIcon,
+                                        disabled:
+                                          clipboardProbe === "no-widget"
+                                            ? { reason: "" }
+                                            : undefined,
+                                        onClick: () =>
+                                          pasteWidgetFromClipboard(
+                                            "dashboard_menu",
+                                          ),
+                                      },
+                                    ]
+                                  : []),
+                                {
+                                  type: "item",
+                                  id: "home-dashboard",
+                                  title: isCurrentHome
+                                    ? "Shown on Home"
+                                    : "Use as Home",
+                                  icon: HomeIcon,
+                                  disabled:
                                     isCurrentHome || setHomeDashboard.isPending
-                                  }
-                                  onClick={() => {
+                                      ? { reason: "" }
+                                      : undefined,
+                                  onClick: () => {
                                     capture(
                                       "dashboard:home_dashboard_set_default",
                                       {
@@ -1730,29 +1760,32 @@ function DashboardDetailView({
                                           ? null
                                           : dashboardId,
                                     });
-                                  }}
+                                  },
+                                },
+                                ...(hasCUDAccess
+                                  ? [
+                                      {
+                                        type: "item" as const,
+                                        id: "edit-dashboard",
+                                        title: "Edit name & description",
+                                        icon: PencilIcon,
+                                        onClick: openEditDialog,
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                            >
+                              {({ getTriggerProps }) => (
+                                <Button
+                                  {...getTriggerProps()}
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label="More actions"
                                 >
-                                  <HomeIcon
-                                    size="base"
-                                    color="default"
-                                    __rawClassName="mr-2"
-                                  />
-                                  {isCurrentHome
-                                    ? "Shown on Home"
-                                    : "Use as Home"}
-                                </DropdownMenuItem>
-                                {hasCUDAccess && (
-                                  <DropdownMenuItem onSelect={openEditDialog}>
-                                    <PencilIcon
-                                      size="base"
-                                      color="default"
-                                      __rawClassName="mr-2"
-                                    />
-                                    Edit name & description
-                                  </DropdownMenuItem>
-                                )}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
+                                  <MoreVertical size="base" color="default" />
+                                </Button>
+                              )}
+                            </ControlledDropdownMenu>
                           )}
                         </>
                       ),
@@ -1760,6 +1793,12 @@ function DashboardDetailView({
                   >
                     <PageHeaderControlsPortal>
                       <TimeRangePicker
+                        presetLockedOn={presetLockedOn}
+                        presetsFooter={
+                          presetsFooterLock && (
+                            <PresetLockFooter {...presetsFooterLock} />
+                          )
+                        }
                         timeRange={timeRange}
                         onTimeRangeChange={setTimeRange}
                         timeRangePresets={dashboardTimeRangePresets}
@@ -1777,6 +1816,49 @@ function DashboardDetailView({
                         }
                       />
                     </PageHeaderControlsPortal>
+                    {dataHistoryLock && (
+                      <DataHistoryNote {...dataHistoryLock} />
+                    )}
+                    {addWidgetId && widgetToAdd.isError && !widgetToAdd.data ? (
+                      <div className="mb-3">
+                        <Banner
+                          variant="error"
+                          actions={
+                            isTrpcNotFoundError(widgetToAdd.error)
+                              ? undefined
+                              : [
+                                  {
+                                    text: "Retry",
+                                    isLoading: widgetToAdd.isFetching,
+                                    onClick: () => {
+                                      widgetToAdd.refetch();
+                                    },
+                                  },
+                                ]
+                          }
+                          onDismiss={() => {
+                            router.replace({
+                              pathname: router.pathname,
+                              query: { projectId, dashboardId },
+                            });
+                          }}
+                        >
+                          {isTrpcNotFoundError(widgetToAdd.error)
+                            ? "Couldn't add widget because it no longer exists."
+                            : "Couldn't load the widget to add to this dashboard."}
+                        </Banner>
+                      </div>
+                    ) : null}
+                    {actionError ? (
+                      <div className="mb-3">
+                        <Banner
+                          variant="error"
+                          onDismiss={() => setActionError(null)}
+                        >
+                          {actionError}
+                        </Banner>
+                      </div>
+                    ) : null}
                     {isDraggingFile && (
                       <Layer name="modal">
                         <div className="bg-background/80 pointer-events-none fixed inset-0 flex items-center justify-center backdrop-blur-xs">
@@ -1794,7 +1876,6 @@ function DashboardDetailView({
                       onOpenChange={setIsWidgetDialogOpen}
                       projectId={projectId}
                       onSelectWidget={handleSelectWidget}
-                      onSelectPreset={addPresetToDashboard}
                       dashboardId={dashboardId}
                     />
                     {!dashboard.isError &&
@@ -1805,18 +1886,35 @@ function DashboardDetailView({
                       )}
                     {dashboard.isError && (
                       <div className="flex h-64 items-center justify-center">
-                        <div className="text-destructive">
-                          Error: {dashboard.error.message}
-                        </div>
+                        <InlineErrorState
+                          message="Couldn't load this dashboard"
+                          onRetry={() => {
+                            dashboard.refetch();
+                          }}
+                          isRetrying={dashboard.isFetching}
+                        />
+                      </div>
+                    )}
+                    {showEmptyState && (
+                      <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-24">
+                        <p className="text-muted-foreground text-sm">
+                          No widgets yet
+                        </p>
+                        <DashboardBlocksAddMenu
+                          text="Add your first widget"
+                          onExistingWidget={handleAddWidget}
+                        />
                       </div>
                     )}
                     {!dashboard.isPending &&
                       dashboardDefinition &&
-                      !dashboard.isError && (
+                      !dashboard.isError &&
+                      !showEmptyState && (
                         <div>
                           <DashboardWidgetsGrid
                             key={gridResetKey}
                             dashboardName={dashboard.data?.name}
+                            onTimeRangeSelect={setTimeRange}
                             gridProps={{
                               readPath,
                               widgets: dashboardDefinition.widgets,

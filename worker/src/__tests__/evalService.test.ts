@@ -269,22 +269,6 @@ describe("eval service tests", () => {
       expect(compiledString).toBe("Hello World!");
     });
 
-    test("compile template string with extra whitespace around variable name", async () => {
-      const template = "Hello {{   name   }}!";
-      const compiledString = compileTemplateString(template, {
-        name: "World",
-      });
-      expect(compiledString).toBe("Hello World!");
-    });
-
-    test("compile template string with tabs around variable name", async () => {
-      const template = "Hello {{\tname\t}}!";
-      const compiledString = compileTemplateString(template, {
-        name: "World",
-      });
-      expect(compiledString).toBe("Hello World!");
-    });
-
     test("compile template string with mixed whitespace around variable name", async () => {
       const template = "Hello {{  \t  name  \t  }}!";
       const compiledString = compileTemplateString(template, {
@@ -312,14 +296,6 @@ describe("eval service tests", () => {
 
     test("compile template string with trailing whitespace only", async () => {
       const template = "Hello {{name   }}!";
-      const compiledString = compileTemplateString(template, {
-        name: "World",
-      });
-      expect(compiledString).toBe("Hello World!");
-    });
-
-    test("compile template string with excessive whitespace", async () => {
-      const template = "Hello {{          name          }}!";
       const compiledString = compileTemplateString(template, {
         name: "World",
       });

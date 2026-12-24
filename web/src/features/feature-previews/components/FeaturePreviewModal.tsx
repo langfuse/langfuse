@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import Image from "next/image";
 import { useState } from "react";
 
@@ -19,9 +20,6 @@ import {
   isInternalFeaturePreviewFlag,
   type PersonalFeaturePreviewFlag,
 } from "@/src/features/feature-flags/available-flags";
-
-import dashboardsDarkIllustration from "../assets/new-dashboards-dark.svg";
-import dashboardsLightIllustration from "../assets/new-dashboards-light.svg";
 
 import modernSessionDarkIllustration from "../assets/modern-session-dark.svg";
 import modernSessionLightIllustration from "../assets/modern-session-light.svg";
@@ -53,6 +51,7 @@ export type PreviewState = {
   enabled: boolean;
   disabled?: boolean;
   warningReason?: string;
+  error?: string;
   onToggle: (enabled: boolean) => void;
   isToggling?: boolean;
 };
@@ -61,16 +60,12 @@ export type PreviewState = {
 // Previews may include separate light/dark illustrations.
 const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
   {
-    flag: "dashboardWidgets",
-    illustration: {
-      light: dashboardsLightIllustration,
-      dark: dashboardsDarkIllustration,
-      alt: "Two chart queries and an A plus B formula with their combined result.",
-    },
+    flag: "sessionTranscriptEvals",
     description:
-      "Compare multiple queries in one chart, calculate metrics with formulas, and add context with Markdown. Start from a template or build your own widgets.",
+      "Evaluate a whole session from its conversation transcript instead of a single trace or observation.",
     details:
-      "Includes refreshed built-in dashboards and an updated widget editor. Saved widgets remain visible to teammates who haven’t enabled the preview.",
+      "Set an evaluation rule to session scope, map evaluator variables to the session's messages, and test it on sample sessions. Rules run once a session has been idle.",
+    feedbackUrl: "https://github.com/orgs/langfuse/discussions",
   },
   {
     flag: "sessionViewV2",
@@ -86,10 +81,17 @@ const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
     },
   },
   {
-    flag: "unifiedTraceSessionView",
-    description: "Explore traces and their full session in one unified view.",
+    flag: "reports",
+    description:
+      "Show Reports in the project sidebar and enable Halo report tools.",
     details:
-      "Switch between Trace and Session scope without leaving the trace UI. Requires the events-backed read path and a trace belonging to a session.",
+      "Requires Internal view. Halo can read, edit, and validate your reports where you have permission.",
+  },
+  {
+    flag: "haloAutomations",
+    description:
+      "Schedule and manage recurring Halo automations in the Halo section.",
+    details: "Requires Internal view and Halo enabled on this instance.",
   },
 ];
 
@@ -221,32 +223,48 @@ export function FeaturePreviewModal({
                   </div>
                 </div>
 
+                <div className={selectedState.error ? "mt-3" : undefined}>
+                  <FormError message={selectedState.error} announce />
+                </div>
+
                 {selected.flag === "sessionViewV2" &&
                 state.sessionViewV2Timeline ? (
-                  <div className="border-border mt-5 flex items-start justify-between gap-6 border-t pt-5">
-                    <div>
-                      <h3 className="text-foreground text-sm font-bold">
-                        {featurePreviewLabels.sessionViewV2Timeline}
-                      </h3>
-                      <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
-                        Use the redesigned timeline to navigate session events
-                        in chronological order.
-                      </p>
-                      {state.sessionViewV2Timeline.warningReason ? (
-                        <p className="mt-2 text-xs text-yellow-800 dark:text-yellow-200">
-                          {state.sessionViewV2Timeline.warningReason}
+                  <div className="border-border mt-5 border-t pt-5">
+                    <div className="flex items-start justify-between gap-6">
+                      <div>
+                        <h3 className="text-foreground text-sm font-bold">
+                          {featurePreviewLabels.sessionViewV2Timeline}
+                        </h3>
+                        <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
+                          Use the redesigned timeline to navigate session events
+                          in chronological order.
                         </p>
-                      ) : null}
+                        {state.sessionViewV2Timeline.warningReason ? (
+                          <p className="mt-2 text-xs text-yellow-800 dark:text-yellow-200">
+                            {state.sessionViewV2Timeline.warningReason}
+                          </p>
+                        ) : null}
+                      </div>
+                      <Switch
+                        checked={state.sessionViewV2Timeline.enabled}
+                        disabled={
+                          state.sessionViewV2Timeline.disabled === true ||
+                          state.sessionViewV2Timeline.isToggling === true
+                        }
+                        onCheckedChange={state.sessionViewV2Timeline.onToggle}
+                        aria-label={`Toggle ${featurePreviewLabels.sessionViewV2Timeline}`}
+                      />
                     </div>
-                    <Switch
-                      checked={state.sessionViewV2Timeline.enabled}
-                      disabled={
-                        state.sessionViewV2Timeline.disabled === true ||
-                        state.sessionViewV2Timeline.isToggling === true
+                    <div
+                      className={
+                        state.sessionViewV2Timeline.error ? "mt-3" : undefined
                       }
-                      onCheckedChange={state.sessionViewV2Timeline.onToggle}
-                      aria-label={`Toggle ${featurePreviewLabels.sessionViewV2Timeline}`}
-                    />
+                    >
+                      <FormError
+                        message={state.sessionViewV2Timeline.error}
+                        announce
+                      />
+                    </div>
                   </div>
                 ) : null}
 
