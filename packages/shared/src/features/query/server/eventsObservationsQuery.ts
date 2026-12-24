@@ -37,6 +37,7 @@ import {
   eventsObservationsDimension,
   eventsObservationsFilterLowering,
   eventsObservationsMeasure,
+  eventsObservationsMetadataDimension,
   eventsObservationsScoresJoin,
   type ObservationsDb,
 } from "./eventsObservationsRegistry";
@@ -116,6 +117,8 @@ export const eventsObservationsAstView = defineAstView<
       pairDimension: plan.pairDimension,
     }),
   dimension: astObservationsDimension,
+  metadataDimension: (key, level) =>
+    atLevel(eventsObservationsMetadataDimension(observationsEb, key), level),
   measure: astObservationsMeasure,
   bucketValues: () => ({
     time: observationsEb.ref("e.start_time"),

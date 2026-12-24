@@ -183,6 +183,65 @@ describe("dashboard.executeQuery version contract", () => {
     ]);
   });
 
+  it("breaks observations down by one metadata key, missing key as null", async () => {
+    const start = new Date("2026-01-03T00:00:00.000Z");
+    const key = "customer.tier";
+    const event = (
+      metadata_names: string[],
+      metadata_values: string[],
+      overrides: Parameters<typeof createEvent>[0] = {},
+    ) =>
+      createEvent({
+        project_id: projectId,
+        start_time: new Date(start.getTime() + 60_000),
+        metadata_names,
+        metadata_values,
+        ...overrides,
+      });
+    await createEventsCh([
+      event([key], ["gold"]),
+      event(["other", key], ["x", "gold"]),
+      // The first entry of a repeated key wins, as in a metadata filter.
+      event([key, key], ["gold", "silver"]),
+      event([key], ["silver"]),
+      event(["other"], ["x"]),
+      event([key], ["gold"], { project_id: randomUUID() }),
+    ]);
+    const breakdown: QueryType = {
+      view: "observations",
+      dimensions: [{ field: "metadata", key }],
+      metrics: [{ measure: "count", aggregation: "count" }],
+      filters: [],
+      timeDimension: null,
+      fromTimestamp: start.toISOString(),
+      toTimestamp: new Date(start.getTime() + 3_600_000).toISOString(),
+      orderBy: [{ field: "count_count", direction: "desc" }],
+      chartConfig: { type: "table", row_limit: 10 },
+    };
+    const summarize = (rows: Array<Record<string, unknown>>) =>
+      new Map(rows.map((row) => [row.metadata, Number(row.count_count)]));
+    const expected = new Map([
+      ["gold", 3],
+      ["silver", 1],
+      [null, 1],
+    ]);
+    for (const singleLevel of [false, true]) {
+      expect(
+        summarize(await executeQuery(projectId, breakdown, "v2", singleLevel)),
+      ).toEqual(expected);
+    }
+    const caller = makeCaller({ v4BetaEnabled: true });
+    expect(
+      summarize(
+        await caller.dashboard.executeQuery({
+          projectId,
+          query: breakdown,
+          version: "v2",
+        }),
+      ),
+    ).toEqual(expected);
+  });
+
   it("rejects unsupported dashboard agent scopes instead of broadening the query", async () => {
     const caller = makeCaller({ v4BetaEnabled: true });
     const scopedQuery = { ...query, view: "observations" as const };

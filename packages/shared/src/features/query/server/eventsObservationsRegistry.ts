@@ -539,6 +539,25 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
   experimentId: nullIfEmptyDimension((eb) => eb.ref("e.experiment_id")),
 } satisfies Record<string, DimensionEntry>;
 
+/**
+ * The `metadata` dimension: the first value of the metadata key `key`, bound
+ * as a parameter, NULL when the row lacks the key or its value is empty. It
+ * reads the lookup a metadata filter compares (`values[indexOf(names, key)]`),
+ * so a group's rows are the rows that filter matches.
+ */
+export function eventsObservationsMetadataDimension(
+  eb: ObservationsBuilder,
+  key: string,
+) {
+  return nullIfEmpty(
+    firstMetadataValue(
+      eb.ref("e.metadata_names"),
+      eb.ref("e.metadata_values"),
+      eb.val(key),
+    ),
+  );
+}
+
 /** {@link EVENTS_OBSERVATIONS_DIMENSIONS} keyed by any string. */
 const DIMENSIONS_BY_NAME: Readonly<Record<string, DimensionEntry>> =
   EVENTS_OBSERVATIONS_DIMENSIONS;

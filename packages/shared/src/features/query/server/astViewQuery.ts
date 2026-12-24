@@ -53,6 +53,7 @@ import {
   type TimeWindow,
   applyBucketingDimension,
   assertKnownRelationTables,
+  assertNoMetadataDimension,
   astBucketSelection,
   astInnerMetrics,
   astOuterClauses,
@@ -189,6 +190,15 @@ export type AstView<
    */
   dimension: (
     dimension: AppliedDimensionType,
+    level: QueryLevel,
+  ) => AliasableExpression<unknown>;
+  /**
+   * The value of the metadata key `key`, for the `metadata` dimension, at
+   * `level` like {@link dimension}. The key is user input: bind it. Unset:
+   * the driver rejects a query with that dimension.
+   */
+  metadataDimension?: (
+    key: string,
     level: QueryLevel,
   ) => AliasableExpression<unknown>;
   /**
@@ -355,6 +365,9 @@ function buildAstViewQuery<
     ctx.extraEventsConditions,
   );
   const requestedDimensions = mapDimensions(query.dimensions, view);
+  if (!spec.metadataDimension) {
+    assertNoMetadataDimension(requestedDimensions, view);
+  }
   const metrics = mapMetrics(query.metrics, view);
   const bucket = applyBucketingDimension(query, view, ctx.version);
   const dimensions = withRequiredDimensions(requestedDimensions, metrics, view);
@@ -476,6 +489,9 @@ function dimensionSelection<
 ) {
   const alias = dimensionAlias(dimension);
   if (dimension.pairExpand) return getClickhouseKysely().dynamic.ref(alias);
+  if (dimension.metadataKey !== undefined && spec.metadataDimension) {
+    return spec.metadataDimension(dimension.metadataKey, level).as(alias);
+  }
   return spec.dimension(dimension, level).as(alias);
 }
 
