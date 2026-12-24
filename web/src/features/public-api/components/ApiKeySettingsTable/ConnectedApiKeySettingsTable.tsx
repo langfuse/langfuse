@@ -211,7 +211,7 @@ function ApiKeyNameDialog({
   onSave: (name: string) => Promise<void>;
 }) {
   const inputId = useId();
-  const [name, setName] = useState(apiKey.note ?? "");
+  const [name, setName] = useState(apiKey.name ?? "");
 
   return (
     <Dialog
@@ -220,7 +220,7 @@ function ApiKeyNameDialog({
         {
           label: "Save",
           loading: isPending,
-          disabled: name === (apiKey.note ?? ""),
+          disabled: name === (apiKey.name ?? ""),
           onClick: () => onSave(name),
         },
       ]}

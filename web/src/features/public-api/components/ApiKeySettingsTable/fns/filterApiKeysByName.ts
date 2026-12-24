@@ -7,6 +7,6 @@ export function filterApiKeysByName(
   const normalizedSearch = searchQuery.trim().toLowerCase();
   if (normalizedSearch.length === 0) return apiKeys;
   return apiKeys.filter((apiKey) =>
-    apiKey.note?.toLowerCase().includes(normalizedSearch),
+    apiKey.name?.toLowerCase().includes(normalizedSearch),
   );
 }

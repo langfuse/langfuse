@@ -46,7 +46,7 @@ export function ApiKeySettingsTable({
     () => [
       createTextTableColumn<ApiKeySettingsTableRow>({
         id: "note",
-        accessorFn: (apiKey) => apiKey.note || null,
+        accessorFn: (apiKey) => apiKey.name || null,
         header: "Name",
         enableResizing: false,
         nullValue: "—",

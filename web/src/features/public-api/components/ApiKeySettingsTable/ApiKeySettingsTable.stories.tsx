@@ -10,6 +10,7 @@ const apiKey = {
   createdAt: new Date("2026-09-01"),
   expiresAt: null,
   lastUsedAt: null,
+  name: "Production key",
   note: "Production key",
   publicKey: "pk-lf-1234",
   displaySecretKey: "sk-lf-...5678",
@@ -36,13 +37,13 @@ export const Default = meta.story({
         {
           ...apiKey,
           id: "key-2",
-          note: "Expired key",
+          ...named("Expired key"),
           expiresAt: new Date("2020-01-01T12:00:00Z"),
         },
         {
           ...apiKey,
           id: "key-3",
-          note: "Future expiration",
+          ...named("Future expiration"),
           expiresAt: new Date("2099-01-01T12:00:00Z"),
         },
       ],
@@ -81,15 +82,20 @@ export const WithPermissions = meta.story({
         {
           ...apiKey,
           id: "key-1",
-          note: "Terraform",
+          ...named("Terraform"),
           role: "LEGACY_PROJECT_API_KEY",
         },
-        { ...apiKey, id: "key-2", note: "CI pipeline", role: "INGEST" },
-        { ...apiKey, id: "key-3", note: "Dashboard sync", role: "VIEWER" },
-        { ...apiKey, id: "key-4", note: "Eval runner", role: "ADMIN" },
-        { ...apiKey, id: "key-5", note: "Notebook", role: "MEMBER" },
-        { ...apiKey, id: "key-6", note: "Web app", role: "APPLICATION" },
+        { ...apiKey, id: "key-2", ...named("CI pipeline"), role: "INGEST" },
+        { ...apiKey, id: "key-3", ...named("Dashboard sync"), role: "VIEWER" },
+        { ...apiKey, id: "key-4", ...named("Eval runner"), role: "ADMIN" },
+        { ...apiKey, id: "key-5", ...named("Notebook"), role: "MEMBER" },
+        { ...apiKey, id: "key-6", ...named("Web app"), role: "APPLICATION" },
       ],
     },
   },
 });
+
+/** named is a fixture key's name and the deprecated note that mirrors it */
+function named(name: string) {
+  return { name, note: name };
+}

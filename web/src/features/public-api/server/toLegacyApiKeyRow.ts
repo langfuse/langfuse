@@ -18,6 +18,8 @@ export function toLegacyApiKeyRow({
     createdAt,
     expiresAt,
     lastUsedAt,
+    name,
+    /** @deprecated Use name instead. */
     note: name,
     publicKey,
     displaySecretKey,
