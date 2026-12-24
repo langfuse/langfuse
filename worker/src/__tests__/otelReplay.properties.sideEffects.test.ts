@@ -824,6 +824,8 @@ async function assertLifecycleParity(testCase: LifecycleCase): Promise<void> {
     },
     flushTraceActivity: async () => undefined,
     traceTranscriptRules: Promise.resolve([]),
+    collectSessionActivity: () => undefined,
+    flushSessionActivity: async () => undefined,
   }));
   // Sample every trace so each accepted span reports its dispatch weight.
   const dispatch = vi

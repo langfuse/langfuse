@@ -79,8 +79,13 @@ impl McpTelemetrySession {
         correlation: &mut RequestCorrelation,
     ) -> Self {
         let observation_kind = parsed.observation_kind();
-        let delivery = observation_kind
-            .and_then(|_| DeliveryContext::from_mcp(resolved, &parsed.trace_headers));
+        let delivery = observation_kind.and_then(|_| {
+            DeliveryContext::from_mcp(
+                resolved,
+                &parsed.trace_headers,
+                parsed.client_metadata.as_ref(),
+            )
+        });
         if let Some(delivery) = &delivery {
             correlation.record_generation(delivery.generation_ids());
         }

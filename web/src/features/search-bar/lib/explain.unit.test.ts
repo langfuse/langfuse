@@ -61,15 +61,17 @@ describe("explainSegment", () => {
     expect(explain("-env:langfuse-experiments")).toBe(
       'Environment is not "langfuse-experiments".',
     );
-    expect(explain("name:(a OR b)")).toBe('Name is exactly "a" or "b".');
+    expect(explain("name:(a OR b)")).toBe(
+      'Observation name is exactly "a" or "b".',
+    );
     expect(explain("latency:>2")).toBe("Latency is above 2 seconds.");
   });
 
   it("names the operator each `=` default actually lowers to", () => {
     // Same-looking syntax, three different operators — the whole point of the
     // tooltip. Text columns contain, option columns and metadata match exactly.
-    expect(explain("name:chat")).toBe('Name contains "chat".');
-    expect(explain("name:=chat")).toBe('Name is exactly "chat".');
+    expect(explain("name:chat")).toBe('Observation name contains "chat".');
+    expect(explain("name:=chat")).toBe('Observation name is exactly "chat".');
     expect(explain("metadata.region:eu")).toBe(
       'Metadata "region" is exactly "eu".',
     );
@@ -100,7 +102,9 @@ describe("explainSegment", () => {
     expect(explain("-isRootObservation:true")).toBe("Is not root observation.");
     expect(explain("isRootObservation:false")).toBe("Is not root observation.");
     expect(explain("hasInput:false")).toBe("Has no input.");
-    expect(explain("-name:*chat*")).toBe('Name does not contain "chat".');
+    expect(explain("-name:*chat*")).toBe(
+      'Observation name does not contain "chat".',
+    );
     expect(explain("startTime:>2026-06-01")).toBe(
       "Start time is after 2026-06-01.",
     );

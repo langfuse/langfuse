@@ -6,7 +6,7 @@ import {
   DefaultEvalModelService,
   findModel,
   generateLlmEvaluatorOutput,
-  getObservationsWithIOForSessionFromEvents,
+  loadSessionTranscript,
   resolveConfiguredCodeEvalDispatcher,
   runCodeBasedEvaluationDispatch,
 } from "@langfuse/shared/src/server";
@@ -28,7 +28,7 @@ vi.mock("@langfuse/shared/src/server", async () => ({
   },
   generateLlmEvaluatorOutput: vi.fn(),
   findModel: vi.fn(),
-  getObservationsWithIOForSessionFromEvents: vi.fn(),
+  loadSessionTranscript: vi.fn(),
   resolveConfiguredCodeEvalDispatcher: vi.fn(),
   runCodeBasedEvaluationDispatch: vi.fn(),
 }));
@@ -37,6 +37,33 @@ type ValidModelConfig = Extract<
   Awaited<ReturnType<typeof DefaultEvalModelService.fetchValidModelConfig>>,
   { valid: true }
 >["config"];
+
+/** A one-message session transcript, as the shared loader returns it. */
+const sessionTranscript = (timestamp: Date) => ({
+  transcript: {
+    threads: [
+      {
+        conversationHistory: [],
+        currentTurn: {
+          nestingLevel: 0,
+          observations: [{ id: "generation-1", traceId: "trace-1" }],
+          messages: [
+            {
+              role: "user" as const,
+              source: "input" as const,
+              parts: [{ type: "text" as const, text: "Where is my order?" }],
+              observationId: "generation-1",
+              traceId: "trace-1",
+              startTime: timestamp,
+              endTime: timestamp,
+            },
+          ],
+        },
+      },
+    ],
+  },
+  unavailableReason: null,
+});
 
 describe("testEvaluator", () => {
   beforeEach(() => {
@@ -294,25 +321,9 @@ describe("testEvaluator", () => {
 
   it("judges the session's assembled threads with an LLM evaluator", async () => {
     const timestamp = new Date("2026-08-11T12:00:00.000Z");
-    vi.mocked(getObservationsWithIOForSessionFromEvents).mockResolvedValue({
-      observations: [
-        {
-          id: "generation-1",
-          traceId: "trace-1",
-          type: "GENERATION",
-          name: "chat",
-          parentObservationId: null,
-          environment: "default",
-          startTime: timestamp,
-          endTime: timestamp,
-          input: [{ role: "user", content: "Where is my order?" }],
-          output: { role: "assistant", content: "It arrives tomorrow." },
-          metadata: {},
-          level: "DEFAULT",
-          statusMessage: null,
-        },
-      ],
-    } as never);
+    vi.mocked(loadSessionTranscript).mockResolvedValue(
+      sessionTranscript(timestamp),
+    );
 
     await expect(
       testEvaluatorOnSession({
@@ -343,7 +354,7 @@ describe("testEvaluator", () => {
       variables: [{ var: "session", value: expect.any(Array) }],
     });
 
-    expect(getObservationsWithIOForSessionFromEvents).toHaveBeenCalledWith({
+    expect(loadSessionTranscript).toHaveBeenCalledWith({
       projectId: "project-1",
       sessionId: "session-1",
       timestamp,
@@ -353,30 +364,15 @@ describe("testEvaluator", () => {
     expect(call.trace.metadata).toEqual({
       evaluator_id: "evaluator-1",
       evaluator_test: "true",
+      target_session_id: "session-1",
     });
   });
 
   it("dispatches a code evaluator on the session's assembled threads", async () => {
     const timestamp = new Date("2026-08-11T12:00:00.000Z");
-    vi.mocked(getObservationsWithIOForSessionFromEvents).mockResolvedValue({
-      observations: [
-        {
-          id: "generation-1",
-          traceId: "trace-1",
-          type: "GENERATION",
-          name: "chat",
-          parentObservationId: null,
-          environment: "default",
-          startTime: timestamp,
-          endTime: timestamp,
-          input: [{ role: "user", content: "Where is my order?" }],
-          output: { role: "assistant", content: "It arrives tomorrow." },
-          metadata: {},
-          level: "DEFAULT",
-          statusMessage: null,
-        },
-      ],
-    } as never);
+    vi.mocked(loadSessionTranscript).mockResolvedValue(
+      sessionTranscript(timestamp),
+    );
     vi.mocked(resolveConfiguredCodeEvalDispatcher).mockReturnValue({
       name: "test-dispatcher",
     } as never);

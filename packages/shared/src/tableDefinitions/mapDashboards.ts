@@ -12,6 +12,7 @@ export const dashboardColumnDefinitions: UiColumnMappings = [
   {
     uiTableName: "Tags",
     uiTableId: "traceTags",
+    aliases: ["Trace Tags"],
     clickhouseTableName: "traces",
     clickhouseSelect: 't."tags"',
   },
@@ -44,6 +45,7 @@ export const dashboardColumnDefinitions: UiColumnMappings = [
     clickhouseSelect: "data_type",
     uiTableId: "scoreDataType",
     uiTableName: "Scores Data Type",
+    aliases: ["Score Data Type"],
   },
   {
     clickhouseTableName: "scores",
@@ -81,6 +83,7 @@ export const dashboardColumnDefinitions: UiColumnMappings = [
     clickhouseSelect: "t.user_id",
     uiTableId: "userId",
     uiTableName: "User",
+    aliases: ["User ID"],
   },
   {
     clickhouseTableName: "traces",
