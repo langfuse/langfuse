@@ -72,7 +72,7 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
 }));
 
 vi.mock("./useTopicFacetUpdates", () => ({
-  useTopicFacetUpdates: () => ({ progress: null, offerLabel: null }),
+  useTopicFacetUpdates: () => ({ backfillStatus: null, offeredFacets: [] }),
 }));
 vi.mock("./useOpenTopicsFeedback", () => ({
   useOpenTopicsFeedback: () => vi.fn(),
