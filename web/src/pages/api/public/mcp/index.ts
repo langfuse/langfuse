@@ -36,7 +36,7 @@ import { RateLimitService } from "@/src/features/public-api/server/RateLimitServ
 import { BaseError, ForbiddenError, safeJsonParse } from "@langfuse/shared";
 import { ZodError } from "zod";
 import { isUserInputError } from "@/src/features/mcp/core/errors";
-import { authenticator } from "@/src/features/apiKeys/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/authenticator";
 import {
   type AuthorizationContext,
   type Principal,

@@ -9,7 +9,7 @@ import { createShaHash, verifySecretKey } from "@langfuse/shared/src/server";
 
 import { env } from "@/src/env.mjs";
 import { type Credential } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
-import { ApiKeyRepository } from "@/src/features/apiKeys/apiKeyRepository";
+import { ApiKeyRepository } from "@/src/features/apiKeys/server/apiKeyRepository";
 import { isApiKeyExpired } from "@/src/features/apiKeys/fns/isApiKeyExpired";
 import { matchesAdminApiKey } from "@/src/features/apiKeys/fns/matchesAdminApiKey";
 import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";

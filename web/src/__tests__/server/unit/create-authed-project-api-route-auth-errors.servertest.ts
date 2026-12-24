@@ -62,7 +62,7 @@ const {
   },
 }));
 
-vi.mock("@/src/features/apiKeys/authenticator", () => ({
+vi.mock("@/src/features/apiKeys/server/authenticator", () => ({
   authenticator: { authenticate: mockAuthenticate },
 }));
 

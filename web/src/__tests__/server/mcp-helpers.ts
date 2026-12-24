@@ -21,7 +21,7 @@ import {
 } from "@langfuse/shared/rbac";
 import type { AuthorizedServerContext } from "@/src/features/mcp/types";
 import type { RegisteredTool } from "@/src/features/mcp/server/tools";
-import { authenticator } from "@/src/features/apiKeys/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/authenticator";
 import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 
 export const mcpWidgetDefinition = (

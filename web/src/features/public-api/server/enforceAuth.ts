@@ -29,7 +29,7 @@ import {
 } from "@langfuse/shared/rbac";
 
 import { authorize } from "@/src/features/rbac/authorize";
-import { authenticator } from "@/src/features/apiKeys/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/authenticator";
 import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import { parseAuthorizationHeader } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
 import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessScope";

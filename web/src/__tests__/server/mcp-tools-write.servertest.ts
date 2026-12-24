@@ -137,7 +137,7 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 import { createMcpServer } from "@/src/features/mcp/server/mcpServer";
-import { authenticator } from "@/src/features/apiKeys/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/authenticator";
 import {
   deleteDefaultEvaluationModelTool,
   getDefaultEvaluationModelTool,

@@ -6,7 +6,7 @@ import {
 import { prisma } from "@langfuse/shared/src/db";
 import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 
-import { Authenticator } from "@/src/features/apiKeys/authenticator";
+import { Authenticator } from "@/src/features/apiKeys/server/authenticator";
 import { authorize } from "@/src/features/rbac/authorize";
 
 describe("policy authenticate() composition", () => {

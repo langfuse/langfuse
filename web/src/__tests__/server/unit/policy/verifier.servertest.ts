@@ -4,11 +4,14 @@ import { InternalServerError } from "@langfuse/shared";
 import { type ApiKey } from "@langfuse/shared/src/db";
 import { hashSecretKey, verifySecretKey } from "@langfuse/shared/src/server";
 
-import { Verifier, invalidCredentials } from "@/src/features/apiKeys/verifier";
+import {
+  Verifier,
+  invalidCredentials,
+} from "@/src/features/apiKeys/server/verifier";
 import {
   type FindApiKeyResult,
   type ApiKeyRepository,
-} from "@/src/features/apiKeys/apiKeyRepository";
+} from "@/src/features/apiKeys/server/apiKeyRepository";
 import { parseAuthorizationHeader } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
 
 vi.mock(import("@langfuse/shared/src/server"), async (importOriginal) => {
