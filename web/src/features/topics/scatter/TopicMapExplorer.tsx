@@ -442,7 +442,7 @@ function MapSurface({
         <div
           role="toolbar"
           aria-label="Scatter controls"
-          className="bg-background/85 absolute top-2 right-2 z-20 flex items-center gap-0.5 rounded-md border p-0.5 backdrop-blur-sm"
+          className="bg-background/85 absolute top-2 right-2 z-20 flex items-center gap-0.5 rounded-md border p-0.5 shadow-sm backdrop-blur-sm"
           onPointerDown={stopPointerPropagation}
           onPointerMove={stopPointerPropagation}
           onPointerEnter={handleControlPointerEnter}

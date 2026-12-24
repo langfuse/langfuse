@@ -125,7 +125,7 @@ export function TopicGroupScatter({
 /** Top left over the map: the groups not drawn. */
 function GroupOverlay({ items }: { items: RailItem[] }) {
   return (
-    <div className="bg-background/85 absolute top-2 left-2 z-20 flex max-h-[calc(100%-1rem)] w-56 flex-col overflow-y-auto rounded-md border p-1 text-xs backdrop-blur-sm">
+    <div className="bg-background/85 absolute top-2 left-2 z-20 flex max-h-[calc(100%-1rem)] w-56 flex-col overflow-y-auto rounded-md border p-1 text-xs shadow-sm backdrop-blur-sm">
       <ul aria-label="Other groups" className="flex flex-col">
         {items.map((item) => (
           <li key={item.id}>
