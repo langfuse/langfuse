@@ -57,27 +57,6 @@ export function ApiKeyResourceSelect({
   );
 }
 
-/** ProjectGroup lists the project options under a separator. */
-function ProjectGroup({ projects }: { projects: ApiKeyResourceOption[] }) {
-  return (
-    <>
-      <SelectSeparator />
-      <SelectGroup>
-        <SelectLabel className="text-muted-foreground pl-2 text-xs">
-          Projects
-        </SelectLabel>
-        {projects.map((option) => (
-          <ResourceItem
-            key={apiKeyResourceKey(option.resource)}
-            option={option}
-            Icon={Folder}
-          />
-        ))}
-      </SelectGroup>
-    </>
-  );
-}
-
 /** ResourceItem renders one resource option with its icon and disabled reason. */
 function ResourceItem({
   option,
@@ -104,5 +83,26 @@ function ResourceItem({
         )}
       </span>
     </SelectItem>
+  );
+}
+
+/** ProjectGroup lists the project options under a separator. */
+function ProjectGroup({ projects }: { projects: ApiKeyResourceOption[] }) {
+  return (
+    <>
+      <SelectSeparator />
+      <SelectGroup>
+        <SelectLabel className="text-muted-foreground pl-2 text-xs">
+          Projects
+        </SelectLabel>
+        {projects.map((option) => (
+          <ResourceItem
+            key={apiKeyResourceKey(option.resource)}
+            option={option}
+            Icon={Folder}
+          />
+        ))}
+      </SelectGroup>
+    </>
   );
 }

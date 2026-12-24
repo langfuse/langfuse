@@ -41,46 +41,6 @@ import { type ApiKeyResource } from "@/src/features/apiKeys/fns/apiKeyRoleDisabl
 
 const DEFAULT_ROLE: SystemRole = "MEMBER";
 
-/** ApiKeyCreateValues is the resolved create-form payload the button forwards to the create mutation. */
-export type ApiKeyCreateValues = {
-  resource: ApiKeyResource;
-  name: string;
-  role: SystemRole;
-  expiresAt: Date | null;
-};
-
-export type ApiKeyCreateDialogContentProps =
-  | {
-      type: "form";
-      /** resources are the org and projects the key can be issued on. */
-      resources: ApiKeyResourceOptions;
-      defaultResource: ApiKeyResource;
-      onSubmit: (values: ApiKeyCreateValues) => void;
-      isPending?: boolean;
-      expirationError?: string | null;
-      nameError?: string | null;
-      formError?: string | null;
-      onClearErrors?: () => void;
-      /** roleDisabledReason makes a role unselectable and explains why. */
-      roleDisabledReason?: (
-        role: SystemRole,
-        resource: ApiKeyResource,
-      ) => string | undefined;
-      /** permissionLimit shows the roles' permissions as "N of M" under the limit. */
-      permissionLimit?: PermissionLimit;
-    }
-  | (DistributiveOmit<
-      React.ComponentProps<typeof ApiKeyDetailContent>,
-      "showSetupTabs"
-    > & {
-      type: "detail";
-    });
-
-/** DistributiveOmit omits keys from each member of a union, keeping it discriminated. */
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
-  ? Omit<T, K>
-  : never;
-
 export function ApiKeyCreateDialogContent(
   props: ApiKeyCreateDialogContentProps,
 ) {
@@ -332,3 +292,43 @@ function roleOfferedFor(
   if (apiKeyRolesOfferedForScope(scope).includes(role)) return role;
   return DEFAULT_ROLE;
 }
+
+/** ApiKeyCreateValues is the resolved create-form payload the button forwards to the create mutation. */
+export type ApiKeyCreateValues = {
+  resource: ApiKeyResource;
+  name: string;
+  role: SystemRole;
+  expiresAt: Date | null;
+};
+
+export type ApiKeyCreateDialogContentProps =
+  | {
+      type: "form";
+      /** resources are the org and projects the key can be issued on. */
+      resources: ApiKeyResourceOptions;
+      defaultResource: ApiKeyResource;
+      onSubmit: (values: ApiKeyCreateValues) => void;
+      isPending?: boolean;
+      expirationError?: string | null;
+      nameError?: string | null;
+      formError?: string | null;
+      onClearErrors?: () => void;
+      /** roleDisabledReason makes a role unselectable and explains why. */
+      roleDisabledReason?: (
+        role: SystemRole,
+        resource: ApiKeyResource,
+      ) => string | undefined;
+      /** permissionLimit shows the roles' permissions as "N of M" under the limit. */
+      permissionLimit?: PermissionLimit;
+    }
+  | (DistributiveOmit<
+      React.ComponentProps<typeof ApiKeyDetailContent>,
+      "showSetupTabs"
+    > & {
+      type: "detail";
+    });
+
+/** DistributiveOmit omits keys from each member of a union, keeping it discriminated. */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
