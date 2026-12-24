@@ -1089,7 +1089,7 @@ describe("Dataset Items Repository - Versioning Tests", () => {
   });
 
   describe("deleteDatasetItem()", () => {
-    it("should create delete marker in VERSIONED mode", async () => {
+    it("should create delete marker", async () => {
       const datasetId = v4();
       const itemId = v4();
       await prisma.dataset.create({
