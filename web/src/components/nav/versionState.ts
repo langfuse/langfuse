@@ -38,6 +38,11 @@ const selfHostedPlanLabels = {
   },
 } satisfies Record<SelfHostedPlan, { short: string; long: string }>;
 
+/** Cloud plans whose full label does not fit next to the version. */
+const cloudPlanShortLabels: Partial<Record<Plan, string>> = {
+  "cloud:enterprise-trial": "ENT trial",
+};
+
 /** What the version badge and its menu show for a deployment. */
 export function describeVersionState(
   state: SidebarVersionState,
@@ -59,7 +64,8 @@ export function describeVersionState(
       : null;
   const planLabel =
     state.deployment === "cloud"
-      ? state.plan && planLabels[state.plan]
+      ? state.plan &&
+        (cloudPlanShortLabels[state.plan] ?? planLabels[state.plan])
       : selfHostedPlanLabel?.short;
   const versionText = planLabel ? `${version} ${planLabel}` : version;
   return {
