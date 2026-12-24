@@ -23,6 +23,9 @@ const filteredOperations = new Set([
   "delete",
   "deleteMany",
 ]);
+const scopedTables = new Set(["trace_sessions"]);
+const rawTablePattern =
+  /\b(?:from|into|update|join)\s+"?([a-z_][a-z0-9_]*)"?/gi;
 const checkedOperations = new Set([
   "create",
   "createMany",
@@ -42,11 +45,43 @@ export const prismaRlsExtension = Prisma.defineExtension({
         return query(scopeArgs(operation, args, columns, params));
       },
     },
+    $queryRaw: ({ args, query }) => query(assertRawUnscoped(args)),
+    $executeRaw: ({ args, query }) => query(assertRawUnscoped(args)),
+    $queryRawUnsafe: ({ args, query }) => query(assertRawUnscoped(args)),
+    $executeRawUnsafe: ({ args, query }) => query(assertRawUnscoped(args)),
   },
 });
 
 /** RlsWriteViolation is thrown for a create whose data falls outside the scope. */
 export class RlsWriteViolation extends Error {}
+
+/** RlsRawSqlViolation is thrown for raw SQL on a scoped table inside a scoped request. */
+export class RlsRawSqlViolation extends Error {}
+
+/** assertRawUnscoped fails closed on raw SQL that names a scoped table while a scoped request is active. */
+function assertRawUnscoped<T>(args: T): T {
+  const params = activeRlsParams();
+  if (!params || params.kind === "system") return args;
+  const table = scopedTableIn(rawSqlText(args));
+  if (table) throw new RlsRawSqlViolation(`raw SQL on scoped table "${table}"`);
+  return args;
+}
+
+function scopedTableIn(sql: string): string | undefined {
+  for (const match of sql.matchAll(rawTablePattern)) {
+    if (scopedTables.has(match[1].toLowerCase())) return match[1];
+  }
+  return undefined;
+}
+
+/** rawSqlText is the template text of a raw call: tagged template, Prisma.sql or Unsafe string. */
+function rawSqlText(args: unknown): string {
+  const first: any = Array.isArray(args) ? args[0] : args;
+  if (typeof first === "string") return first;
+  if (Array.isArray(first)) return first.join("?");
+  if (Array.isArray(first?.strings)) return first.strings.join("?");
+  return "";
+}
 
 function scopeArgs(
   operation: string,

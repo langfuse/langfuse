@@ -9,7 +9,7 @@ import { instrumentAsync } from "../instrumentation";
 import { getEnvironmentsForProject } from "../repositories/environments";
 import { getTracesByIds, getTracesGroupedByName } from "../repositories/traces";
 import { createEvent, createTrace } from "../test-utils/tracing-factory";
-import { prismaRlsExtension } from "./prismaRls";
+import { prismaRlsExtension, RlsRawSqlViolation } from "./prismaRls";
 import {
   getRlsParams,
   parsePolicyConditions,
@@ -203,15 +203,24 @@ describe("Prisma extension scoped to TraceSession", () => {
     expect(session).toBeNull();
   });
 
-  it("leaks through $queryRaw", async () => {
+  it("fails closed on raw SQL against a scoped table", async () => {
+    const raw = withRlsParams(
+      scope(`env:prod`),
+      () =>
+        scopedPrisma.$queryRaw`SELECT id FROM trace_sessions WHERE project_id = ${projectId}`,
+    );
+    await expect(raw).rejects.toThrow(RlsRawSqlViolation);
+  });
+
+  it("allows raw SQL against unscoped tables", async () => {
     const raw = await withRlsParams(
       scope(`env:prod`),
       () =>
         scopedPrisma.$queryRaw<
           { id: string }[]
-        >`SELECT id FROM trace_sessions WHERE project_id = ${projectId} ORDER BY id`,
+        >`SELECT id FROM projects WHERE id = ${projectId}`,
     );
-    expect(raw.map((r) => r.id)).toEqual(["s-dev", "s-prod"]);
+    expect(raw).toHaveLength(1);
   });
 
   it("leaks through a nested include", async () => {
