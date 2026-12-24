@@ -635,7 +635,6 @@ export { validateDatasetItemMediaReferences } from "./repositories/dataset-item-
 export { markDatasetMediaUploadComplete } from "./repositories/dataset-item-media";
 export { declarePendingDatasetItemMedia } from "./repositories/dataset-item-media";
 export { linkDatasetItemMedia } from "./repositories/dataset-item-media";
-export { deleteDatasetItemMediaLinks } from "./repositories/dataset-item-media";
 export { type CommentObjectType } from "./repositories/comments";
 export { type CommentCountOperator } from "./repositories/comments";
 export { type CommentContentOperator } from "./repositories/comments";
