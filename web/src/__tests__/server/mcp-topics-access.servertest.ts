@@ -25,7 +25,7 @@ import {
 } from "./mcp-helpers";
 import { createMcpServer } from "@/src/features/mcp/server/mcpServer";
 import { topicsFeature } from "@/src/features/mcp/server/topics";
-import { authenticator } from "@/src/features/apiKeys/server/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
 import type { ServerContext } from "@/src/features/mcp/types";
 
 // Exercise the real refresh receipt and run storage without dispatching paid work.

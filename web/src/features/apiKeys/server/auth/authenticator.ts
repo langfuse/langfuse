@@ -13,11 +13,11 @@ import {
   parseAuthorizationHeader,
   type Credential,
 } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
-import { AuthenticatorCache } from "@/src/features/apiKeys/server/authenticatorCache";
+import { AuthenticatorCache } from "@/src/features/apiKeys/server/auth/cache";
 import {
   Verifier,
   invalidCredentials,
-} from "@/src/features/apiKeys/server/verifier";
+} from "@/src/features/apiKeys/server/auth/verifier";
 import {
   forbiddenError,
   unauthorizedError,

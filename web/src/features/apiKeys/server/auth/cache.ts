@@ -12,7 +12,7 @@ import { type Credential } from "@/src/features/apiKeys/fns/parseAuthorizationHe
 import {
   type ApiKeyAuthResults,
   type Authenticated,
-} from "@/src/features/apiKeys/server/authenticator";
+} from "@/src/features/apiKeys/server/auth/authenticator";
 import { matchesAdminApiKey } from "@/src/features/apiKeys/fns/matchesAdminApiKey";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 

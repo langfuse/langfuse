@@ -23,7 +23,7 @@ import projectApiKeysHandler from "@/src/pages/api/public/projects/[projectId]/a
 import projectApiKeyHandler from "@/src/pages/api/public/projects/[projectId]/apiKeys/[apiKeyId]";
 import projectByIdHandler from "@/src/pages/api/public/projects/[projectId]";
 import projectsHandler from "@/src/pages/api/public/projects";
-import { authenticator } from "@/src/features/apiKeys/server/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import {
   organizationApiKeyCreationSchema,

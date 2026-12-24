@@ -12,8 +12,8 @@ import {
 
 import { cacheResolvedGatewayKey } from "@/src/__tests__/fixtures/gatewayResolveCache";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
-import { authenticator } from "@/src/features/apiKeys/server/authenticator";
-import { AuthenticatorCache } from "@/src/features/apiKeys/server/authenticatorCache";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
+import { AuthenticatorCache } from "@/src/features/apiKeys/server/auth/cache";
 import { parseAuthorizationHeader } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
 import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";

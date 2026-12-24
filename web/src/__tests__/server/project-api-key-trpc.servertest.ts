@@ -14,8 +14,8 @@ import {
 } from "@langfuse/shared/rbac";
 import { randomUUID } from "crypto";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
-import { authenticator } from "@/src/features/apiKeys/server/authenticator";
-import { AuthenticatorCache } from "@/src/features/apiKeys/server/authenticatorCache";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
+import { AuthenticatorCache } from "@/src/features/apiKeys/server/auth/cache";
 import { parseAuthorizationHeader } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
 
 describe("project API keys trpc", () => {

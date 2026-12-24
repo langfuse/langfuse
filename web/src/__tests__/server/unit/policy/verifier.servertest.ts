@@ -7,11 +7,11 @@ import { hashSecretKey, verifySecretKey } from "@langfuse/shared/src/server";
 import {
   Verifier,
   invalidCredentials,
-} from "@/src/features/apiKeys/server/verifier";
+} from "@/src/features/apiKeys/server/auth/verifier";
 import {
   type FindApiKeyResult,
   type ApiKeyRepository,
-} from "@/src/features/apiKeys/server/apiKeyRepository";
+} from "@/src/features/apiKeys/server/auth/repository";
 import { parseAuthorizationHeader } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
 
 vi.mock(import("@langfuse/shared/src/server"), async (importOriginal) => {

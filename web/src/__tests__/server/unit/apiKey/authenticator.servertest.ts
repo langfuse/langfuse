@@ -13,15 +13,15 @@ import {
   hashSecretKey,
 } from "@langfuse/shared/src/server";
 
-import { Authenticator } from "@/src/features/apiKeys/server/authenticator";
-import { AuthenticatorCache } from "@/src/features/apiKeys/server/authenticatorCache";
+import { Authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
+import { AuthenticatorCache } from "@/src/features/apiKeys/server/auth/cache";
 import {
   OrganizationRepository,
   type OrganizationWithProjects,
 } from "@/src/features/auth/policy/organizationRepository";
 import { ContextResolver } from "@/src/features/auth/policy/contextResolver";
-import { Verifier } from "@/src/features/apiKeys/server/verifier";
-import { type ApiKeyRepository } from "@/src/features/apiKeys/server/apiKeyRepository";
+import { Verifier } from "@/src/features/apiKeys/server/auth/verifier";
+import { type ApiKeyRepository } from "@/src/features/apiKeys/server/auth/repository";
 import { env } from "@/src/env.mjs";
 
 const SALT = "test-salt";
