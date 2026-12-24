@@ -7,16 +7,7 @@ import {
   createTRPCRouter,
 } from "@/src/server/api/trpc";
 
-import { groupScopes } from "../scopes";
 import { revokeGrant } from "./storage";
-
-/** permissionsOf describes granted scopes per resource, in the consent page's order. */
-function permissionsOf(scopes: string[]) {
-  return groupScopes(scopes).map((group) => ({
-    label: group.label,
-    level: group.scopes.write ? ("write" as const) : ("read" as const),
-  }));
-}
 
 const signInSelect = {
   scopes: true,
@@ -42,7 +33,7 @@ function toConnection(id: string, signIns: SignIn[]) {
     clientHost:
       client.registration === "CIMD" ? new URL(client.clientId).host : null,
     organization: organizationMembership.organization,
-    permissions: permissionsOf(signIns.flatMap((g) => g.scopes)),
+    scopes: [...new Set(signIns.flatMap((g) => g.scopes))].sort(),
     createdAt: new Date(Math.min(...signIns.map((g) => g.createdAt.getTime()))),
     lastActiveAt: new Date(
       Math.max(...signIns.map((g) => (g.lastUsedAt ?? g.createdAt).getTime())),

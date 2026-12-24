@@ -97,9 +97,52 @@ export const RolePermissionList = ({
       </p>
     );
 
+  const sections = resourceKindOrder
+    .filter((kind) => resourceKinds.includes(kind))
+    .map((kind) => ({
+      label: resourceKindLabels[kind],
+      rows: groupByEntity(
+        policies
+          .filter((policy) => policy.resourceKind === kind)
+          .flatMap((policy) => policy.actions),
+      ),
+    }))
+    .filter((section) => section.rows.length > 0);
 
+  return <PermissionSections sections={sections} />;
 };
 
+/** PermissionSection is a titled group of resources, each with the actions allowed on it. */
+export type PermissionSection = {
+  label: string;
+  rows: { title: string; actions: string[] }[];
+};
+
+/** PermissionSections lists permissions by section, one row of action badges per resource. */
+export const PermissionSections = ({
+  sections,
+}: {
+  sections: PermissionSection[];
+}) => (
+  <div className="grid grid-cols-1 items-center gap-x-6 gap-y-1 pb-5 sm:grid-cols-[max-content_1fr] sm:gap-y-2">
+    {sections.map((section) => (
+      <Fragment key={section.label}>
+        <SectionHeader label={section.label} />
+        {section.rows.map((row) => (
+          <div key={row.title} className="contents">
+            <span className="pl-4 text-xs leading-tight font-bold whitespace-nowrap">
+              {row.title}
+            </span>
+            <div className="flex flex-wrap gap-1 px-4 pb-2 sm:pb-0 sm:pl-0">
+              {row.actions.map((action) => (
+                <Badge key={action} color="outline" size="sm" text={action} />
+            </div>
+          </div>
+        ))}
+      </Fragment>
+    ))}
+  </div>
+);
 /** groupByEntity groups scope actions by entity and sorts each group. */
 const groupByEntity = (scopes: string[]): EntityGroup[] => {
   const byEntity = new Map<string, string[]>();
