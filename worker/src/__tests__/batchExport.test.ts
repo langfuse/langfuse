@@ -538,11 +538,14 @@ describe("batch export test suite", () => {
 
     await createTracesCh(traces);
 
+    const startTime = Date.now();
     const generations = [
       createObservation({
         project_id: projectId,
         trace_id: traces[0].id,
         type: "GENERATION",
+        start_time: startTime,
+        end_time: startTime + 90_000,
       }),
       createObservation({
         project_id: projectId,
@@ -588,6 +591,7 @@ describe("batch export test suite", () => {
         expect.objectContaining({
           id: traces[0].session_id,
           countTraces: 1,
+          sessionDuration: 90,
         }),
         expect.objectContaining({
           id: traces[1].session_id,
@@ -2706,7 +2710,11 @@ describe("batch export test suite", () => {
       expect(rows).toHaveLength(2);
       expect(rows).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: sessionId, countTraces: 1 }),
+          expect.objectContaining({
+            id: sessionId,
+            countTraces: 1,
+            sessionDuration: 1,
+          }),
           expect.objectContaining({ id: sessionId2, countTraces: 2 }),
         ]),
       );
