@@ -18,6 +18,22 @@ vi.mock("./refitShutdown", () => ({
   topicRefitsStopping: () => shutdown.stopping,
 }));
 
+const failingRead = vi.hoisted(() => ({ from: "" }));
+vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@langfuse/shared/topics/server")>();
+  return {
+    ...actual,
+    streamTopicWindowSummaries: (
+      read: Parameters<typeof actual.streamTopicWindowSummaries>[0],
+    ) => {
+      if (read.timeRange.from.toISOString() === failingRead.from)
+        throw new Error("Slice read failed.");
+      return actual.streamTopicWindowSummaries(read);
+    },
+  };
+});
+
 describe("Topics window assignment", () => {
   const orgId = randomUUID();
   const projectId = randomUUID();
@@ -205,12 +221,15 @@ describe("Topics window assignment", () => {
       "2026-08-31T00:00:00.000Z",
     ]);
 
-    // Both slices fit one write, so progress is stored once.
-    await processTopicWindowAssignment(
-      job,
-      async (payload) => void progress.push(payload.through),
-    );
-    expect(progress).toEqual(["2026-08-31T00:00:00.000Z"]);
+    // A slice that fails keeps the newer one finished before it.
+    failingRead.from = "2026-08-31T00:00:00.000Z";
+    await expect(
+      processTopicWindowAssignment(
+        job,
+        async (payload) => void progress.push(payload.through),
+      ),
+    ).rejects.toThrow("Slice read failed.");
+    expect(progress.splice(0)).toEqual(["2026-09-01T00:00:00.000Z"]);
     expect(await assignments()).toEqual(
       [
         [sampled.traceId, topicId, "initial", ""],
@@ -219,5 +238,13 @@ describe("Topics window assignment", () => {
         [outlier.traceId, "", "online", ""],
       ].sort(),
     );
+
+    // Both slices fit one write, so progress is stored once.
+    failingRead.from = "";
+    await processTopicWindowAssignment(
+      job,
+      async (payload) => void progress.push(payload.through),
+    );
+    expect(progress).toEqual(["2026-08-31T00:00:00.000Z"]);
   });
 });

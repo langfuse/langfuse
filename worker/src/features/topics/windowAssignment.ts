@@ -86,7 +86,7 @@ export async function processTopicWindowAssignment(
       // Newest first, so the recent days are placed even if a newer map supersedes this one.
       let to = payload.through ? new Date(payload.through) : window.to;
       let batch: TopicAssignment[] = [];
-      // Every insert waits for ClickHouse's async flush, so slices share writes.
+      // Slices share writes, so a sparse window does not create a small part per slice.
       const flush = async () => {
         await writeTopicAssignments(batch);
         batch = [];
@@ -97,31 +97,35 @@ export async function processTopicWindowAssignment(
           through: to.toISOString(),
         });
       };
-      while (to > window.from && (await isServing(job))) {
-        const from = new Date(
-          Math.max(window.from.getTime(), to.getTime() - SLICE_MS),
-        );
-        const finished = await readSlice(
-          job,
-          { from, to },
-          sampleBound,
-          async (summaries) => {
-            const assigned = assign(
-              summaries.filter(({ traceId }) => !sampled.has(traceId!)),
-            );
-            if (batch.length + assigned.length > WRITE_BATCH_ROWS)
-              await flush();
-            batch.push(...assigned);
-            rows += assigned.length;
-          },
-        );
-        if (!finished) {
-          outcome = "interrupted";
-          break;
+      try {
+        while (to > window.from && (await isServing(job))) {
+          const from = new Date(
+            Math.max(window.from.getTime(), to.getTime() - SLICE_MS),
+          );
+          const finished = await readSlice(
+            job,
+            { from, to },
+            sampleBound,
+            async (summaries) => {
+              const assigned = assign(
+                summaries.filter(({ traceId }) => !sampled.has(traceId!)),
+              );
+              if (batch.length + assigned.length > WRITE_BATCH_ROWS)
+                await flush();
+              batch.push(...assigned);
+              rows += assigned.length;
+            },
+          );
+          if (!finished) {
+            outcome = "interrupted";
+            break;
+          }
+          to = from;
         }
-        to = from;
+      } finally {
+        // A slice that fails must not lose the finished ones.
+        await flush();
       }
-      await flush();
       span.setAttribute("langfuse.topics.window_assignment_rows", rows);
       logger.info("Topics window assignment finished", {
         projectId,
