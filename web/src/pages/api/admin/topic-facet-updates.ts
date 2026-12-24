@@ -4,7 +4,6 @@ import { z } from "zod";
 import { logger } from "@langfuse/shared/src/server";
 import { BUILT_IN_TOPIC_FACETS } from "@langfuse/shared/topics";
 import { AdminApiAuthService } from "@/src/ee/features/admin-api/server/adminApiAuth";
-import { env } from "@/src/env.mjs";
 import { rollOutTopicFacetUpdates } from "@/src/features/topics/server/facetUpdateRollout";
 
 const RolloutBody = z.strictObject({
@@ -22,7 +21,7 @@ const RolloutBody = z.strictObject({
     .optional(),
 });
 
-/** Applies pending built-in Topics facet updates to this region's projects, without a backfill. */
+/** Applies pending built-in Topics facet updates to this deployment's projects, without a backfill. */
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -37,9 +36,6 @@ export default async function handler(
     })
   ) {
     return;
-  }
-  if (!env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) {
-    return res.status(403).json({ error: "Only available on Langfuse Cloud" });
   }
 
   const body = RolloutBody.safeParse(req.body);
