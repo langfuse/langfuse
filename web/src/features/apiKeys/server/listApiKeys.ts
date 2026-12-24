@@ -87,10 +87,10 @@ export async function listApiKeys({
   ctx: ServerContext;
   input: ListApiKeysInput;
 }): Promise<{ apiKeys: ApiKeyListRow[]; totalCount: number }> {
-  const visible = await visibleApiKeysWhere(ctx, input);
-  if (visible.length === 0) return { apiKeys: [], totalCount: 0 };
+  const accessWhere = await accessApiKeysWhere(ctx, input);
+  if (accessWhere.length === 0) return { apiKeys: [], totalCount: 0 };
   const where: Prisma.ApiKeyWhereInput = {
-    OR: visible,
+    OR: accessWhere,
     isInAppAgentKey: false,
     ...gatewayKeysWhere(input.includeGatewayKeys),
   };
@@ -106,37 +106,32 @@ export async function listApiKeys({
   return { apiKeys: apiKeys.map(toApiKeyListRow), totalCount };
 }
 
-/** visibleApiKeysWhere is one clause per requested scope the caller may see keys in */
-async function visibleApiKeysWhere(
+/** accessApiKeysWhere is one clause per requested scope for the keys the caller may access in it */
+async function accessApiKeysWhere(
   ctx: ServerContext,
-  input: ListApiKeysInput,
+  { scopes, orgId, projectId }: ListApiKeysInput,
 ): Promise<Prisma.ApiKeyWhereInput[]> {
-  const clauses = await Promise.all(
-    [...new Set(input.scopes)].map((scope) => apiKeysWhere(ctx, scope, input)),
-  );
-  return clauses.flat();
-}
-
-/** apiKeysWhere is the clause for the keys of one scope the caller may see */
-async function apiKeysWhere(
-  ctx: ServerContext,
-  scope: ApiKeyScope,
-  { orgId, projectId }: ListApiKeysInput,
-): Promise<Prisma.ApiKeyWhereInput[]> {
-  switch (scope) {
-    case "ORGANIZATION":
-      return organizationApiKeysWhere(ctx, orgId);
-    case "PROJECT":
-      return projectApiKeysWhere(ctx, orgId, projectId);
-    case "USER":
-      return userApiKeysWhere(ctx, orgId);
-    default: {
-      const unknownScope: never = scope;
-      throw new InternalServerError(
-        `Unknown api key scope ${String(unknownScope)}`,
-      );
+  const clauses: Prisma.ApiKeyWhereInput[] = [];
+  for (const scope of new Set(scopes)) {
+    switch (scope) {
+      case "ORGANIZATION":
+        clauses.push(...organizationApiKeysWhere(ctx, orgId));
+        break;
+      case "PROJECT":
+        clauses.push(...(await projectApiKeysWhere(ctx, orgId, projectId)));
+        break;
+      case "USER":
+        clauses.push(...userApiKeysWhere(ctx, orgId));
+        break;
+      default: {
+        const unknownScope: never = scope;
+        throw new InternalServerError(
+          `Unknown api key scope ${String(unknownScope)}`,
+        );
+      }
     }
   }
+  return clauses;
 }
 
 /** organizationApiKeysWhere shows the org's own keys to holders of organization:CRUD_apiKeys */
