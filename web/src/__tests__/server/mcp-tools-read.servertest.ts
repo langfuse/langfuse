@@ -92,7 +92,7 @@ import {
   verifyToolAnnotations,
 } from "./mcp-helpers";
 import { env } from "@/src/env.mjs";
-import { authenticator } from "@/src/features/apiKey/authenticator";
+import { authenticator } from "@/src/features/apiKeys/authenticator";
 import { createMcpServer } from "@/src/features/mcp/server/mcpServer";
 import { handleCreateDashboardWidget } from "@/src/features/mcp/server/dashboardWidgets/tools/createDashboardWidget";
 import {

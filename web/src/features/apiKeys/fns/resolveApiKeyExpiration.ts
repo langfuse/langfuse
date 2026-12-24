@@ -3,7 +3,7 @@
 import {
   apiKeyExpirationOptions,
   type ApiKeyExpirationPreset,
-} from "@/src/features/apiKey/constants/apiKeyExpirationOptions";
+} from "@/src/features/apiKeys/constants/apiKeyExpirationOptions";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 

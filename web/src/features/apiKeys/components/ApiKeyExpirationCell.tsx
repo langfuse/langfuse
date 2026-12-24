@@ -1,6 +1,6 @@
 import { format, formatDistanceToNow } from "date-fns";
 
-import { isApiKeyExpired } from "@/src/features/apiKey/helpers/isApiKeyExpired";
+import { isApiKeyExpired } from "@/src/features/apiKeys/helpers/isApiKeyExpired";
 import { ApiKeyTwoLineCell } from "@/src/features/apiKeys/components/ApiKeyTwoLineCell";
 import { apiKeyDateFormat } from "@/src/features/apiKeys/constants/apiKeyDateFormat";
 

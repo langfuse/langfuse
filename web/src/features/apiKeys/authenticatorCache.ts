@@ -8,12 +8,12 @@ import {
 } from "@langfuse/shared/src/server";
 
 import { env } from "@/src/env.mjs";
-import { type Credential } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
+import { type Credential } from "@/src/features/apiKeys/helpers/parseAuthorizationHeader";
 import {
   type ApiKeyAuthResults,
   type Authenticated,
-} from "@/src/features/apiKey/authenticator";
-import { matchesAdminApiKey } from "@/src/features/apiKey/helpers/matchesAdminApiKey";
+} from "@/src/features/apiKeys/authenticator";
+import { matchesAdminApiKey } from "@/src/features/apiKeys/helpers/matchesAdminApiKey";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 
 /** AuthenticatorCache stores authorization contexts by credential. */

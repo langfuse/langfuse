@@ -1,6 +1,6 @@
 import { type SystemRole } from "@langfuse/shared/src/db";
 
-import { apiKeyRoleGrowthNote } from "@/src/features/apiKey/constants/apiKeyRoleGrowthNote";
+import { apiKeyRoleGrowthNote } from "@/src/features/apiKeys/constants/apiKeyRoleGrowthNote";
 import { apiKeyPermissionSetDisplay } from "@/src/features/apiKeys/fns/apiKeyPermissionSetDisplay";
 
 /** apiKeyPermissionPopupDisplay presents a named role with the growth note, and titles a legacy permission set as plain "Permissions". */

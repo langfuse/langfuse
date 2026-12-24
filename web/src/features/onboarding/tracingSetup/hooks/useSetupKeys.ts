@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { onboardingApiKeyCreateInput } from "@/src/features/apiKey/fns/onboardingApiKey";
+import { onboardingApiKeyCreateInput } from "@/src/features/apiKeys/fns/onboardingApiKey";
 import { showToast } from "@/src/features/notifications/showToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useQueryProject } from "@/src/features/projects/hooks";

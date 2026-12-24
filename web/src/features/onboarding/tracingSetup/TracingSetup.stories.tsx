@@ -3,7 +3,7 @@ import { expect, fn, spyOn, waitFor } from "storybook/test";
 
 import preview from "@/.storybook/preview";
 import { tracingSetupPrompt } from "@/src/features/open-in-agent/constants/promptTemplates";
-import { onboardingApiKeyHint } from "@/src/features/apiKey/fns/onboardingApiKey";
+import { onboardingApiKeyHint } from "@/src/features/apiKeys/fns/onboardingApiKey";
 
 import { INITIAL_TRACING_SETUP } from "./constants/initialTracingSetup";
 import { tracingSetupReducer } from "./fns/tracingSetupReducer";

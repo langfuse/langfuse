@@ -15,7 +15,7 @@ import {
   recordIncrement,
 } from "@langfuse/shared/src/server";
 
-import { authenticator } from "@/src/features/apiKey/authenticator";
+import { authenticator } from "@/src/features/apiKeys/authenticator";
 import { authorize } from "@/src/features/rbac/authorize";
 import {
   __dangerouslySkipAuthz,
@@ -33,7 +33,7 @@ const { authSpan } = vi.hoisted(() => ({
   authSpan: { setAttribute: vi.fn() },
 }));
 
-vi.mock("@/src/features/apiKey/authenticator", () => ({
+vi.mock("@/src/features/apiKeys/authenticator", () => ({
   authenticator: { authenticate: vi.fn() },
 }));
 vi.mock("@/src/features/rbac/authorize", () => ({ authorize: vi.fn() }));
