@@ -81,7 +81,7 @@ describe("summariseScoreColumn", () => {
     expect(summary.movement).toMatchObject({ improved: 2, regressed: 0 });
   });
 
-  it("never counts a missing score as a regression", () => {
+  it("calculates a paired delta when experiments have different score coverage", () => {
     const summary = summariseScoreColumn({
       pairs: [
         // Item the comparison run never scored.
@@ -106,6 +106,24 @@ describe("summariseScoreColumn", () => {
     // The aggregates still describe the items each run did score.
     expect(summary.baseline).toMatchObject({ count: 2 });
     expect(summary.comparison).toMatchObject({ count: 2 });
+    expect(summary.itemCount).toBe(4);
+    expect(summary.delta).toBeCloseTo(-0.2);
+  });
+
+  it("has no delta when the scored items do not overlap", () => {
+    const summary = summariseScoreColumn({
+      pairs: [
+        { baseline: numeric(0), comparison: null },
+        { baseline: null, comparison: numeric(1) },
+      ],
+      dataType: "NUMERIC",
+      hasComparison: true,
+    });
+
+    expect(summary.baseline).toMatchObject({ value: 0, count: 1 });
+    expect(summary.comparison).toMatchObject({ value: 1, count: 1 });
+    expect(summary.movement?.notComparable).toBe(2);
+    expect(summary.delta).toBeNull();
   });
 
   it("reads a boolean column as a true-rate, false below true", () => {
@@ -136,6 +154,7 @@ describe("summariseScoreColumn", () => {
       unchanged: 1,
       notComparable: 1,
     });
+    expect(summary.delta).toBe(0);
   });
 
   it("reports a categorical column as a distribution, and its moves as changed", () => {
