@@ -240,6 +240,19 @@ const nextConfig = {
         destination: "/api/well-known/mcp.json",
       },
       {
+        // The authorization server metadata, at the RFC 8414 path and at the
+        // OpenID Connect one, where some clients look (e.g. Claude's gateway
+        // sign-in).
+        source:
+          "/.well-known/:document(oauth-authorization-server|openid-configuration)",
+        destination: "/api/oauth/.well-known/:document",
+      },
+      {
+        // RFC 9728 puts the resource path after the well-known segment.
+        source: "/.well-known/oauth-protected-resource/:path*",
+        destination: "/api/well-known/oauth-protected-resource",
+      },
+      {
         source: "/api/openapi.yaml",
         destination: "/generated/api/openapi.yml",
       },
@@ -293,6 +306,12 @@ const nextConfig = {
           type: "host",
           value: host,
         })),
+      },
+      // The OAuth consent page is never framed, even where Langfuse is embedded,
+      // so an approval cannot be clickjacked.
+      {
+        source: "/oauth/consent/:path*",
+        headers: [{ key: "x-frame-options", value: "DENY" }],
       },
       // CSP header
       {

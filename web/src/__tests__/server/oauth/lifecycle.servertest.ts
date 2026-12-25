@@ -1,0 +1,160 @@
+/** @vitest-environment node */
+import {
+  approve,
+  connect,
+  decide,
+  documentClient,
+  mcpAccepts,
+  newMember,
+  openConsent,
+  advanceClock,
+  redeem,
+  tokenClient,
+  useOAuthServer,
+} from "@/src/__tests__/server/oauth/harness";
+import { getMcpResource } from "@/src/features/oauth/server/utils";
+
+vi.mock("@/src/env.mjs", async (importOriginal) =>
+  (await import("./mocks")).withOAuthServerEnv(
+    await importOriginal<{ env: object }>(),
+  ),
+);
+vi.mock("@/src/server/auth", async () => (await import("./mocks")).authModule);
+
+useOAuthServer();
+
+/*
+ * Lifetimes, checked on both sides of each limit by moving the clock. The
+ * values are pinned on purpose: they are what the PR promises.
+ */
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const DAY = 24 * 60 * MINUTE;
+
+const TRACES = { scope: "traces:read", resource: getMcpResource() };
+
+async function connected() {
+  const { orgId } = await newMember();
+  const client = documentClient();
+  const tokens = await connect(client, TRACES, { organizationId: orgId });
+  return { orgId, client, tokens };
+}
+
+const errorOf = async (response: Response) =>
+  (await response.json()).error as string | undefined;
+
+describe("lifetimes of codes, consents, tokens and grants", () => {
+  it("accepts an access token for 15 minutes, after which the client refreshes it", async () => {
+    const { client, tokens } = await connected();
+
+    advanceClock(15 * MINUTE - 10 * SECOND);
+    expect(await mcpAccepts(tokens.access_token)).toBe(true);
+    advanceClock(20 * SECOND);
+    expect(await mcpAccepts(tokens.access_token)).toBe(false);
+
+    const refreshed = await tokenClient(client).refresh(tokens.refresh_token);
+    expect(refreshed.status).toBe(200);
+    expect(await mcpAccepts((await refreshed.json()).access_token)).toBe(true);
+  });
+
+  it("accepts a refresh token for 30 days after it was issued", async () => {
+    const { orgId } = await newMember();
+    const client = documentClient();
+    const first = await connect(client, TRACES, { organizationId: orgId });
+    const second = await connect(client, TRACES, { organizationId: orgId });
+    const { refresh } = tokenClient(client);
+
+    advanceClock(30 * DAY - MINUTE);
+    expect((await refresh(first.refresh_token)).status).toBe(200);
+    advanceClock(2 * MINUTE);
+    expect(await errorOf(await refresh(second.refresh_token))).toBe(
+      "invalid_grant",
+    );
+  });
+
+  it("ends a connection 365 days after the user approved it, however often the client refreshes", async () => {
+    const { client, tokens } = await connected();
+    const { refresh } = tokenClient(client);
+    let current = tokens;
+    const refreshAfter = async (ms: number) => {
+      advanceClock(ms);
+      const response = await refresh(current.refresh_token);
+      expect(response.status).toBe(200);
+      current = await response.json();
+    };
+
+    // Every four weeks, within each refresh token's 30 days, up to day 364.
+    for (let week = 4; week <= 52; week += 4) await refreshAfter(28 * DAY);
+    // Five minutes before the end, so this access token outlives the grant.
+    await refreshAfter(DAY - 5 * MINUTE);
+    expect(await mcpAccepts(current.access_token)).toBe(true);
+
+    advanceClock(10 * MINUTE);
+    expect(await mcpAccepts(current.access_token)).toBe(false);
+    expect(await errorOf(await refresh(current.refresh_token))).toBe(
+      "invalid_grant",
+    );
+  });
+
+  it("keeps a consent open for 10 minutes", async () => {
+    const { orgId } = await newMember();
+    const consent = await openConsent(documentClient(), TRACES);
+    const details = () =>
+      consent.go(`/api/oauth/interaction/${consent.uid}/details`);
+
+    advanceClock(10 * MINUTE - 10 * SECOND);
+    expect((await details()).status).toBe(200);
+    advanceClock(20 * SECOND);
+    expect((await details()).status).toBe(410);
+    expect(
+      (
+        await decide(consent, {
+          approve: true,
+          organizationId: orgId,
+          scopes: ["traces:read"],
+        })
+      ).status,
+    ).toBe(410);
+  });
+
+  it("redeems an authorization code within 60 seconds, not after", async () => {
+    const { orgId } = await newMember();
+    const client = documentClient();
+    const approved = async () => {
+      const consent = await openConsent(client, TRACES);
+      return {
+        consent,
+        callback: await approve(consent, { organizationId: orgId }),
+      };
+    };
+    const early = await approved();
+    const late = await approved();
+
+    advanceClock(55 * SECOND);
+    expect((await redeem(early.consent, early.callback)).status).toBe(200);
+    advanceClock(10 * SECOND);
+    expect(await errorOf(await redeem(late.consent, late.callback))).toBe(
+      "invalid_grant",
+    );
+  });
+
+  it("ends the grant when a used refresh token comes back, however late", async () => {
+    const { client, tokens } = await connected();
+    const { refresh } = tokenClient(client);
+
+    // A thief refreshes with a stolen token; the client comes back days later.
+    const stolen = await (await refresh(tokens.refresh_token)).json();
+    advanceClock(2 * DAY);
+    const next = await (await refresh(stolen.refresh_token)).json();
+    expect(next.refresh_token).toBeDefined();
+
+    expect(await errorOf(await refresh(tokens.refresh_token))).toBe(
+      "invalid_grant",
+    );
+    expect(await mcpAccepts(next.access_token)).toBe(false);
+    expect(await errorOf(await refresh(next.refresh_token))).toBe(
+      "invalid_grant",
+    );
+  });
+});

@@ -101,6 +101,8 @@ declare module "next-auth" {
       // license. Optional so existing session mocks need not set it.
       publicSharingDisabledByInstance?: boolean;
       batchExportsDisabledByInstance?: boolean;
+      // LANGFUSE_OAUTH_SERVER_ENABLED. Optional so existing session mocks need not set it.
+      oauthServerEnabled?: boolean;
     };
   }
 

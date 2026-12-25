@@ -196,6 +196,51 @@ describe("Authenticator consolidated context cache", () => {
     expect(redis.map.size).toBe(0);
   });
 
+  describe("where OAuth tokens are also accepted", () => {
+    const legacySecret = "secret-from-before-the-prefix";
+    const atMcp = {
+      ...bearer(legacySecret),
+      oauthResource: "https://langfuse.example/api/public/mcp",
+    };
+
+    it("accepts a secret key without the sk-lf- prefix as Bearer", async () => {
+      const auth = new Authenticator(
+        new Verifier(
+          store(
+            apiKey({ fastHashedSecretKey: createShaHash(legacySecret, SALT) }),
+          ),
+          SALT,
+        ),
+        resolver,
+        new AuthenticatorCache(fakeRedis(), SALT),
+      );
+
+      expect((await auth.authenticate(atMcp)).success).toBe(true);
+    });
+
+    it("keeps a failed key lookup a server error the client can retry", async () => {
+      const keyStoreDown = new Authenticator(
+        new Verifier(
+          {
+            ...store(apiKey()),
+            findByFastHash: async () => ({
+              success: false,
+              error: new InternalServerError("db down"),
+            }),
+          } as unknown as ApiKeyRepository,
+          SALT,
+        ),
+        resolver,
+        new AuthenticatorCache(fakeRedis(), SALT),
+      );
+
+      const result = await keyStoreDown.authenticate(atMcp);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBeInstanceOf(InternalServerError);
+    });
+  });
+
   it("does not let a Basic failure poison a public Bearer credential", async () => {
     const key = apiKey();
     const repository = store(key);

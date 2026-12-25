@@ -1,4 +1,5 @@
 import { type CellContext, type RowData } from "@tanstack/react-table";
+import { type ComponentProps } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button.pure";
 import {
@@ -16,7 +17,7 @@ export function createButtonTableColumn<TData extends RowData, TValue>({
     onClick: () => void;
     disabled?: boolean;
     loading?: boolean;
-  };
+  } & Pick<ComponentProps<typeof Button>, "variant" | "icon">;
 }) {
   return createTableColumn<TData, TValue>({
     ...options,

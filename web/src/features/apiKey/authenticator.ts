@@ -4,7 +4,7 @@ import {
   type ForbiddenError,
   type InternalServerError,
   type ServiceUnavailableError,
-  type UnauthorizedError,
+  UnauthorizedError,
 } from "@langfuse/shared";
 
 import { env } from "@/src/env.mjs";
@@ -15,6 +15,8 @@ import {
 } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
 import { Verifier, invalidCredentials } from "@/src/features/apiKey/verifier";
+import { isOAuthAccessToken } from "@/src/features/oauth/server/utils";
+import { authenticateOAuthAccessToken } from "@/src/features/oauth/server/accessTokens";
 import {
   forbiddenError,
   unauthorizedError,
@@ -33,25 +35,44 @@ export class Authenticator {
     private readonly cache: AuthenticatorCache = new AuthenticatorCache(),
   ) {}
 
-  /** authenticate resolves credentials and enforces route settings on cache hits and misses. */
+  /** authenticate resolves an OAuth access token, on routes that accept one, or an API key. */
   async authenticate(params: ApiKeyAuthParams): Promise<ApiKeyAuthResults> {
     const credential = parseAuthorizationHeader(params.headers.authorization);
     if (credential.kind === "malformed") {
       return unauthorizedError(invalidCredentials);
     }
-
-    let authResult: ApiKeyAuthResults | null = await this.cache.get(credential);
-    if (!authResult) {
-      authResult = await this.verifyAndResolve(credential);
+    if (
+      params.oauthResource &&
+      credential.kind === "bearer" &&
+      isOAuthAccessToken(credential.token)
+    ) {
+      // Uncached, so revoking a grant or changing the user's role applies on the next request.
+      const oauth = await authenticateOAuthAccessToken(
+        credential.token,
+        params.oauthResource,
+      );
+      if (oauth.success) return oauth;
+      // Secret keys created before the sk-lf- prefix was required have none.
+      const apiKey = await this.authenticateApiKey(credential, params);
+      return apiKey.success || !(apiKey.error instanceof UnauthorizedError)
+        ? apiKey
+        : oauth;
     }
+    return this.authenticateApiKey(credential, params);
+  }
 
+  /** authenticateApiKey resolves an API key, cached, and enforces route settings on cache hits and misses. */
+  private async authenticateApiKey(
+    credential: Credential,
+    params: ApiKeyAuthParams,
+  ): Promise<ApiKeyAuthResults> {
+    const authResult =
+      (await this.cache.get(credential)) ??
+      (await this.verifyAndResolve(credential));
     if (authResult.success) {
       const denied = enforceRouteSettings(authResult.context.principal, params);
-      if (denied) {
-        return denied;
-      }
+      if (denied) return denied;
     }
-
     return authResult;
   }
 
@@ -112,6 +133,8 @@ type ApiKeyAuthParams = {
   headers: IncomingHttpHeaders;
   allowInAppAgentKey?: boolean;
   isAdminApiKeyAuthAllowed?: boolean;
+  /** The API OAuth access tokens must be issued for; without one they are refused. */
+  oauthResource?: string;
 };
 
 /** ApiKeyAuthResults is the pipeline's outcome: the resolved context, or a typed failure. */

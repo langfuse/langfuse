@@ -1,5 +1,6 @@
 import { reportRouter } from "@/src/features/reports/server/routers/reportRouter";
 import { createTRPCRouter } from "@/src/server/api/trpc";
+import { oauthConnectionsRouter } from "@/src/features/oauth/server/router";
 import { telemetryRouter } from "@/src/features/telemetry/server/telemetryRouter";
 import { traceRouter } from "./routers/traces";
 import { generationsRouter } from "./routers/generations";
@@ -161,6 +162,7 @@ export const appRouter = createTRPCRouter({
   v4Transition: v4TransitionRouter,
   aiGateway: aiGatewayRouter,
   skills: skillRouter,
+  oauthConnections: oauthConnectionsRouter,
   reports: reportRouter,
 });
 

@@ -92,6 +92,10 @@ const { envMock, prismaMock, loggerMock, fetchMock } = vi.hoisted(() => {
         findMany: vi.fn(async (): Promise<unknown[]> => []),
         deleteMany: vi.fn(async () => ({ count: 0 })),
       },
+      // A role change also evicts the gateway cache of the user's OAuth tokens.
+      oAuthToken: {
+        findMany: vi.fn(async (): Promise<unknown[]> => []),
+      },
       // Starter-org provisioning serializes on SELECT ... FOR UPDATE.
       $queryRaw: vi.fn(async (): Promise<unknown> => []),
       // tRPC organizations.create wraps its writes in a callback transaction;
