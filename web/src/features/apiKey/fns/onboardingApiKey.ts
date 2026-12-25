@@ -4,43 +4,36 @@ import { type SystemRole } from "@langfuse/shared/src/db";
 import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
 
 const ONBOARDING_API_KEY_NAME = "onboarding-setup-key";
+const ONBOARDING_API_KEY_ROLE: SystemRole = "MEMBER";
 
-/** onboardingApiKeyCreateInput is the one-click onboarding key: Developer where key roles are on, the server's legacy default otherwise, never expiring. */
-export function onboardingApiKeyCreateInput(
-  projectId: string,
-  roleSelectionEnabled: boolean,
-): { projectId: string; name: string; role?: SystemRole } {
-  if (!roleSelectionEnabled) {
-    return { projectId, name: ONBOARDING_API_KEY_NAME };
-  }
-  return { projectId, name: ONBOARDING_API_KEY_NAME, role: "MEMBER" };
+/** onboardingApiKeyCreateInput is the one-click onboarding key: a never-expiring Developer key. */
+export function onboardingApiKeyCreateInput(projectId: string): {
+  projectId: string;
+  name: string;
+  role: SystemRole;
+} {
+  return {
+    projectId,
+    name: ONBOARDING_API_KEY_NAME,
+    role: ONBOARDING_API_KEY_ROLE,
+  };
 }
 
 type OnboardingApiKeyHint = {
   sentence: string;
   tooltip: { label: string; text: string };
+  roleName: string;
 };
 
-/** onboardingApiKeyHint is the setup sentence and permissions tooltip for the key onboardingApiKeyCreateInput creates. */
-export function onboardingApiKeyHint(
-  roleSelectionEnabled: boolean,
-): OnboardingApiKeyHint {
-  if (!roleSelectionEnabled) {
-    return keyHint(
-      apiKeyRoleDisplay("ADMIN").name,
-      "Reads and writes all project data. Cannot manage API keys or members. Never expires.",
-    );
-  }
-  const developer = apiKeyRoleDisplay("MEMBER");
-  return keyHint(
-    developer.name,
-    `${developer.description} Cannot manage API keys or members. Never expires.`,
-  );
-}
-
-function keyHint(roleName: string, permissions: string): OnboardingApiKeyHint {
+/** onboardingApiKeyHint is the setup sentence, permissions tooltip and role name for the key onboardingApiKeyCreateInput creates. */
+export function onboardingApiKeyHint(): OnboardingApiKeyHint {
+  const developer = apiKeyRoleDisplay(ONBOARDING_API_KEY_ROLE);
   return {
-    sentence: `Create a ${roleName} key to set you up.`,
-    tooltip: { label: "What the key can do", text: permissions },
+    sentence: `Create a ${developer.name} key to set you up.`,
+    tooltip: {
+      label: "What the key can do",
+      text: `${developer.description} Cannot manage API keys or members. Never expires.`,
+    },
+    roleName: developer.name,
   };
 }

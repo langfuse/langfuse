@@ -468,9 +468,6 @@ export const env = createEnv({
       .enum(["true", "false"])
       .default("false"),
 
-    API_KEY_PROJECT_ROLES_ENABLE: z.enum(["true", "false"]).default("true"),
-    API_KEY_ORG_ROLES_ENABLE: z.enum(["true", "false"]).default("true"),
-
     // Multimodal media upload to S3
     LANGFUSE_S3_MEDIA_MAX_CONTENT_LENGTH: z.coerce
       .number()
@@ -1373,8 +1370,6 @@ export const env = createEnv({
       process.env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS,
     LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED:
       process.env.LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED,
-    API_KEY_PROJECT_ROLES_ENABLE: process.env.API_KEY_PROJECT_ROLES_ENABLE,
-    API_KEY_ORG_ROLES_ENABLE: process.env.API_KEY_ORG_ROLES_ENABLE,
     LANGFUSE_EXTERNAL_MEDIA_STORAGE_ORGANIZATION_ID_ALLOWLIST:
       process.env.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ORGANIZATION_ID_ALLOWLIST,
     LANGFUSE_ALLOWED_ORGANIZATION_CREATORS:

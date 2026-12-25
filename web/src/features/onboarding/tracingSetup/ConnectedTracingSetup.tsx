@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
 import { onboardingApiKeyHint } from "@/src/features/apiKey/fns/onboardingApiKey";
 import { showToast } from "@/src/features/notifications/showToast";
 import { tracingSetupPrompt } from "@/src/features/open-in-agent/constants/promptTemplates";
@@ -30,8 +29,7 @@ export function ConnectedTracingSetup({
   const capture = usePostHogClientCapture();
   const baseUrl = useLangfuseBaseUrl();
   const utils = api.useUtils();
-  const { keys, roleSelectionEnabled, createKeys, retryKeys } =
-    useSetupKeys(projectId);
+  const { keys, createKeys, retryKeys } = useSetupKeys(projectId);
   const visit = useSetupVisitStore(useShallow(selectVisit(projectId)));
   const markSetupShown = useSetupVisitStore(
     (store) => store.actions.markSetupShown,
@@ -92,11 +90,7 @@ export function ConnectedTracingSetup({
       projectId={projectId}
       keys={keys}
       baseUrl={baseUrl}
-      keyHint={{
-        ...onboardingApiKeyHint(roleSelectionEnabled),
-        roleName: apiKeyRoleDisplay(roleSelectionEnabled ? "MEMBER" : "ADMIN")
-          .name,
-      }}
+      keyHint={onboardingApiKeyHint()}
       manageKeysHref={`/project/${projectId}/settings/api-keys`}
       prompt={prompt}
       rememberedTool={rememberedTool}
