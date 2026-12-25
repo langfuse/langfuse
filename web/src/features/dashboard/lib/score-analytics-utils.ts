@@ -86,7 +86,13 @@ export function createHistogramData(
   const chartData = numericScoreValues.reduce((acc, value) => {
     // The maximum value falls into the last (closed) bin, matching a standard
     // equal-width histogram.
-    const binIndex = Math.min(Math.floor((value - min) / binSize), bins - 1);
+    // The quotient can land a rounding error under a whole number (0.3 / 0.1
+    // is 2.9999999999999996), which would put a value on a bin edge into the
+    // bin below. Allow 1e-10 of a bin width.
+    const binIndex = Math.min(
+      Math.floor((value - min) / binSize + 1e-10),
+      bins - 1,
+    );
     acc[binIndex].count++;
     return acc;
   }, baseChartData);

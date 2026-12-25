@@ -16,6 +16,17 @@ describe("createHistogramData", () => {
     expect(chartData[1]).toMatchObject({ binLabel: "[0.15, 0.16]", count: 1 });
   });
 
+  it("counts a value on a bin edge in the bin that starts there", () => {
+    // 0.3 / 0.1 is 2.9999999999999996, which put 0.3 in [0.2, 0.3]
+    const values = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
+    const { chartData } = createHistogramData(rows(values), 10, 10);
+
+    expect(chartData.map((bin) => bin.count)).toEqual([
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 2,
+    ]);
+    expect(chartData[3]).toMatchObject({ binLabel: "[0.3, 0.4]", count: 1 });
+  });
+
   it("does not push a value into a bucket whose range excludes it", () => {
     // Regression for the reported symptom: a score of 0.857 was counted in the
     // "[0.86, 1]" bucket. It must land in the bucket that actually contains it.
