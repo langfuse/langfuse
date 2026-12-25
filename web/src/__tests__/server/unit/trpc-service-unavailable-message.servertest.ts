@@ -16,7 +16,7 @@ import { reportTRPCError } from "@/src/server/utils/trpc-utils";
 import {
   createInnerTRPCContext,
   createTRPCRouter,
-  protectedProcedureWithoutTracing,
+  authenticatedProcedure,
 } from "@/src/server/api/trpc";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
@@ -27,7 +27,7 @@ describe("tRPC SERVICE_UNAVAILABLE over HTTP", () => {
 
   it("keeps an intentional SERVICE_UNAVAILABLE message and still traces it", async () => {
     const router = createTRPCRouter({
-      failing: protectedProcedureWithoutTracing.query(() => {
+      failing: authenticatedProcedure.query(() => {
         throw new TRPCError({
           code: "SERVICE_UNAVAILABLE",
           message: "The scheduler is unavailable. Try again later.",

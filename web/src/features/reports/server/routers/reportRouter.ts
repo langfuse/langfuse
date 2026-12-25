@@ -18,7 +18,7 @@ import {
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
 import {
   createTRPCRouter,
-  protectedProjectProcedureWithoutTracing,
+  protectedProjectProcedure,
 } from "@/src/server/api/trpc";
 import { ReportDocumentIdSchema, ReportVersionSchema } from "../../schema";
 import {
@@ -55,7 +55,7 @@ const viewInput = ref.extend({
   readPath: z.enum(["v3", "v4"]).optional(),
 });
 
-const project = protectedProjectProcedureWithoutTracing
+const project = protectedProjectProcedure
   .input(projectInput)
   .use(({ ctx, next }) => {
     if (!isReportsEnabled(ctx.session))

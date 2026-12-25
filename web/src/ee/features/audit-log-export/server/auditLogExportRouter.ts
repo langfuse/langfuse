@@ -16,7 +16,6 @@ import {
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
-  protectedOrganizationProcedureWithoutTracing,
   type OrgAuthedContext,
 } from "@/src/server/api/trpc";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
@@ -95,8 +94,7 @@ export const auditLogExportRouter = createTRPCRouter({
       };
     }),
 
-  // Untraced: the response is the decrypted external ID.
-  getExternalId: protectedOrganizationProcedureWithoutTracing
+  getExternalId: protectedOrganizationProcedure
     .input(orgInput)
     .query(async ({ input, ctx }) => {
       assertAuditLogExportAccess({
