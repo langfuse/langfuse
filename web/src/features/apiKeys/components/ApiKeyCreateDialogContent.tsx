@@ -169,7 +169,6 @@ function ApiKeyCreateForm({
   };
 
   const selectedRole = apiKeyRoleDisplay(role);
-  const SelectedRoleIcon = selectedRole.Icon;
 
   return (
     <DialogContent
@@ -240,14 +239,11 @@ function ApiKeyCreateForm({
               }}
             >
               <SelectTrigger className="h-auto" disableValueLineClamp>
-                <div className="flex items-start gap-2 text-left">
-                  <SelectedRoleIcon size="base" __rawClassName="mt-1" />
-                  <div className="flex flex-col">
-                    <span className="font-bold">{selectedRole.name}</span>
-                    <span className="text-muted-foreground text-xs">
-                      {selectedRole.description}
-                    </span>
-                  </div>
+                <div className="flex flex-col text-left">
+                  <span className="font-bold">{selectedRole.name}</span>
+                  <span className="text-muted-foreground text-xs">
+                    {selectedRole.description}
+                  </span>
                 </div>
               </SelectTrigger>
               <SelectContent className="w-(--radix-select-trigger-width)">
@@ -257,7 +253,6 @@ function ApiKeyCreateForm({
                     role={r}
                     display={apiKeyRoleDisplay}
                     disabledReason={roleDisabledReason?.(r, resource)}
-                    showIcon
                     onViewPermissions={openPermissions}
                   />
                 ))}

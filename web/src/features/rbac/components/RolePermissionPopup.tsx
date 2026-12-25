@@ -1,6 +1,4 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { type IconComponent } from "@langfuse/icons";
-
 import { type SystemRole } from "@langfuse/shared/src/db";
 
 import { BadgeShell } from "@/src/components/design-system/Badge/Badge";
@@ -54,11 +52,9 @@ export function RolePermissionPopup({
 }) {
   const shownRoles = role ? toRoles(role).map(display) : [];
   const shown = shownRoles[0] && {
-    Icon: shownRoles[0].Icon,
     name: shownRoles.map((r) => r.name).join(" + "),
     note: shownRoles[0].note,
   };
-  const Icon = shown?.Icon;
   const showEmptyStateComment =
     role !== null &&
     emptyStateComment !== undefined &&
@@ -75,7 +71,6 @@ export function RolePermissionPopup({
           <>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
-                {Icon && <Icon size="base" />}
                 <span>{shown?.name}</span>
                 <PermissionCountBadge
                   role={role}
@@ -149,8 +144,7 @@ function PermissionCountBadge({
   );
 }
 
-/** RolePermissionPopupDisplay is a role's popup title, with an optional icon and fine-print note. */
+/** RolePermissionPopupDisplay is a role's popup title, with an optional fine-print note. */
 type RolePermissionPopupDisplay = Pick<RoleDisplay, "name"> & {
-  Icon?: IconComponent;
   note?: string;
 };
