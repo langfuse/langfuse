@@ -95,6 +95,7 @@ export function SessionReviewWorkspace({
         ref={rootRef}
         className="flex h-full min-h-0 min-w-0 flex-col overflow-y-auto"
         data-trace-review-open={open || undefined}
+        data-peek-layout={open ? "review" : undefined}
         data-review-orientation={vertical ? "vertical" : "horizontal"}
       >
         <div
