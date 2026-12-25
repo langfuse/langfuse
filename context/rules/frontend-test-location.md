@@ -5,7 +5,7 @@ applies_when: A test is added for a frontend component or client-side helper.
 
 ## Rule
 
-Test components only through Storybook. Use `*.unit.test.ts` for pure helpers and `*.clienttest.ts(x)` for tests that need the DOM, Vite transforms or Vitest module mocks. Keep tests in separate files.
+Test components only through Storybook. Use `*.unit.test.ts` for pure helpers and `*.clienttest.ts(x)` for tests that need the DOM or app setup. Keep tests in separate files and use `vitest` imports so both Bun and Vitest can run them.
 
 ## Example
 

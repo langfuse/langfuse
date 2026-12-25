@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -554,7 +554,9 @@ it.each(["live map", "snapshot"])(
     expect(await screen.findByText(cost)).toBeVisible();
     fireEvent.click(trigger);
     expect(screen.queryByRole("dialog", { name: "Topic maps" })).toBeNull();
-    fireEvent.click(trigger);
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
     expect(screen.getByText(cost)).toBeVisible();
     expect(state.queryMapCosts).toHaveBeenCalledTimes(
       kind === "live map" ? 1 : 0,

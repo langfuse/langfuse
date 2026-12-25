@@ -321,7 +321,7 @@ below sit at the very end of the step, so pass
 default is 500) rather than pulling the whole log.
 
 Every job that runs the `web` or `worker` vitest config emits these blocks —
-`tests-web (…)`, `tests-web-client`, `tests-worker (…)`, `tests-storybook`,
+`tests-web (…)`, `tests-worker (…)`, `tests-storybook`,
 `e2e-server-tests`, `test-worker-llm-connections`, `test-ai-gateway-e2e`, and
 `tests-fips (…)` (whose step also runs the `shared` suite, which emits
 nothing). Jobs with their own config do NOT (`tests-shared`,
@@ -475,7 +475,10 @@ capped.
    a confident wrong answer.
 4. For test failures, read the tail of the failing step and parse it
    ("Extracting bulk data without bloating your own context"):
-   - vitest-backed jobs (`tests-web`, `tests-worker`, `tests-web-client`,
+   - `tests-web-client` runs Bun in two batches, unit tests first and then
+     client tests. Check each batch for `(fail)` entries, unhandled errors and
+     the pass/skip/fail counts. A failed first batch stops the run.
+   - vitest-backed jobs (`tests-web`, `tests-worker`,
      `tests-storybook`, `e2e-server-tests`) — the blocks in
      "Vitest output analysis". `Failed tests (N):` lists every non-passed
      *test case*; suite-level failures (`beforeAll`/`afterAll` hooks or

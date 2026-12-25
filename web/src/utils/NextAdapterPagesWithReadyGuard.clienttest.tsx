@@ -1,13 +1,9 @@
-import type { Mock } from "vitest";
 import { cleanup, render } from "@testing-library/react";
-import { useRouter } from "next/router";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
+import type { NextRouter } from "next/router";
 import type { QueryParamAdapter } from "use-query-params";
 
 import { NextAdapterPagesWithReadyGuard } from "@/src/utils/NextAdapterPagesWithReadyGuard";
-
-vi.mock("next/router", () => ({
-  useRouter: vi.fn(),
-}));
 
 afterEach(cleanup);
 
@@ -25,16 +21,17 @@ function makeRouter(isReady: boolean) {
   };
 }
 
-function renderGuardedAdapter(router: ReturnType<typeof makeRouter>) {
-  (useRouter as Mock).mockReturnValue(router);
+function renderGuardedAdapter(router: Partial<NextRouter>) {
   let adapter: QueryParamAdapter | undefined;
   render(
-    <NextAdapterPagesWithReadyGuard>
-      {(a) => {
-        adapter = a;
-        return null;
-      }}
-    </NextAdapterPagesWithReadyGuard>,
+    <RouterContext.Provider value={router as NextRouter}>
+      <NextAdapterPagesWithReadyGuard>
+        {(a) => {
+          adapter = a;
+          return null;
+        }}
+      </NextAdapterPagesWithReadyGuard>
+    </RouterContext.Provider>,
   );
   if (!adapter) throw new Error("adapter was not provided to children");
   return adapter;

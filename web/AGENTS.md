@@ -28,8 +28,8 @@
 - Reusable UI components: `src/components/*`
 - Tests:
   - Default to `*.unit.test.ts` with `vitest` imports for pure helpers. Put server units in `src/__tests__/server/unit/` and client units beside their source in `src/` or `.storybook/docs/`.
-  - Use `*.clienttest.ts(x)` for the DOM, Vite transforms or Vitest module mocks. Test components in Storybook.
-  - Unfiltered `test-client` runs the paths in `web/bun-jsdom-tests.txt` with Bun and jsdom. Keep the client test suffix and use one exact path relative to `web/` per line. Verify the file on both runners before adding it. Leave tests that need Vite transforms or Vitest module mocks off the list.
+  - Use `*.clienttest.ts(x)` for client tests that need the DOM or app setup. They run in jsdom by default. Add `// @vitest-environment node` for tests that need a Node environment. Test components in Storybook.
+  - Unfiltered `test-client` discovers all client tests and runs them with Bun. Passing a filename or flags uses Vitest. Keep `vitest` imports and use mocks that work with both runners.
   - Use `*.servertest.ts` for server integration tests and units that need Vitest.
   - E2E: `src/__e2e__/*`
 
@@ -253,7 +253,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - Lint: `pnpm --filter web run lint`
 - Lint fix: `pnpm --filter web run lint:fix`
 - `pnpm --filter web run typecheck` uses the workspace-pinned Bun checker.
-- Bun unit tests: `pnpm --filter web run test:unit` after building shared. Unfiltered `test` and `test-client` split their files between Bun and Vitest. Filters use Vitest only.
+- Bun unit tests: `pnpm --filter web run test:unit` after building shared. Unfiltered `test` splits server tests between Bun and Vitest. Unfiltered `test-client` uses Bun. Filters on either command use Vitest.
 - Server tests: `pnpm --filter web run test <args>`
 - Client tests: `pnpm --filter web run test-client <args>`
 - E2E tests: `pnpm --filter web run test:e2e`

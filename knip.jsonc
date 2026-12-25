@@ -90,6 +90,8 @@
       // Knip's default patterns miss shared and per-project configs, causing false unused dependencies.
       "vitest": { "config": ["vitest*.mts"] },
       "entry": [
+        // Loaded with --preload by scripts/run-unit-tests.mjs.
+        "src/__tests__/bun-client-setup.ts",
         // Components imported by MDX documentation, which Knip does not trace.
         ".storybook/docs/**/*.tsx",
         // Runtime worker entry loaded by filename through Piscina.
@@ -101,7 +103,6 @@
       "ignoreFiles": [
         // Standalone benchmark invoked directly with Node rather than imported by the application.
         "src/features/traces/components/AdvancedJsonViewer/lazy/benchByteJsonIndex.ts",
-        "src/__tests__/mocks/**",
       ],
       // Include runtime JavaScript modules such as src/env.mjs in dependency analysis.
       "project": [

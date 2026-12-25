@@ -1,15 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { mergeConfig } from "vitest/config";
 import sharedConfig from "./vitest.shared.mjs";
-
-// Filtered runs use Vitest for every client file, including the Bun jsdom suite.
-const bunJsdomTests =
-  process.env.VITEST_SKIP_BUN_TESTS === "1"
-    ? readFileSync(join(import.meta.dirname, "bun-jsdom-tests.txt"), "utf8")
-        .trim()
-        .split(/\r?\n/)
-    : [];
 
 export default mergeConfig(sharedConfig, {
   test: {
@@ -24,7 +14,6 @@ export default mergeConfig(sharedConfig, {
       "**/.next/**",
       "**/dist/**",
       "src/__tests__/server/unit/**",
-      ...bunJsdomTests,
     ],
     environment: "jsdom",
     // Let jsdom supply browser storage instead of Node's Web Storage globals.

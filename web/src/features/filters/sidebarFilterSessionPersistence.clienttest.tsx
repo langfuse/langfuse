@@ -105,7 +105,7 @@ const TEST_OPTIONS = {
 };
 
 describe("numeric conditions restored from the URL", () => {
-  it("keeps strict bounds visible and removes only the selected condition", () => {
+  it("keeps strict bounds visible and removes only the selected condition", async () => {
     const filters: FilterState = [
       { column: "value", type: "number", operator: ">", value: 0.2 },
       { column: "value", type: "number", operator: "<", value: 0.8 },
@@ -134,7 +134,7 @@ describe("numeric conditions restored from the URL", () => {
 
     expect(getFacetSummary(facet)).toBe("> 0.2 · < 0.8");
     expect(facet.value).toBeNull();
-    act(() => facet.onRemoveCondition(0));
+    await act(async () => facet.onRemoveCondition(0));
     expect(result.current.explicitFilterState).toEqual(filters.slice(1));
   });
 
