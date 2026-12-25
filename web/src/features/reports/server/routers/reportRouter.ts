@@ -15,12 +15,22 @@ import {
   hasProjectAccess,
   throwIfNoProjectAccess,
 } from "@/src/features/rbac/utils/checkProjectAccess";
+import { Prisma } from "@langfuse/shared/src/db";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
+import { visibleDocuments } from "../../fns/visibleDocuments";
 import {
   createTRPCRouter,
   protectedProjectProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
-import { ReportDocumentIdSchema, ReportVersionSchema } from "../../schema";
+import {
+  ReportDocumentIdSchema,
+  ReportLayoutSchema,
+  ReportVersionSchema,
+} from "../../schema";
+import {
+  extractReportPreview,
+  type ReportListPreview,
+} from "../fns/extractReportPreview";
 import {
   deleteReport,
   readLatestDraft,
@@ -47,6 +57,18 @@ import {
 } from "../services/reportReadService";
 
 const projectInput = z.object({ projectId: z.string() });
+const listInput = projectInput.extend({
+  includePreview: z.boolean().optional(),
+});
+
+const EMPTY_REPORT_PREVIEW: ReportListPreview = {
+  headings: [],
+  excerpt: null,
+  includesChart: false,
+  includesTable: false,
+  documentCount: 0,
+  layoutKind: "default",
+};
 const ref = projectInput.extend({ reportId: ReportDocumentIdSchema });
 const viewInput = ref.extend({
   documentId: ReportDocumentIdSchema.optional(),
@@ -142,12 +164,13 @@ function maskOwnerEmail<T extends { owner: { email: string | null } | null }>(
 }
 
 export const reportRouter = createTRPCRouter({
-  list: read.query(async ({ ctx, input }) => {
+  list: read.input(listInput).query(async ({ ctx, input }) => {
     const canReadProjectMembers = hasProjectAccess({
       session: ctx.session,
       projectId: input.projectId,
       scope: "projectMembers:read",
     });
+    const includePreview = input.includePreview === true;
     const reports = await ctx.prisma.report.findMany({
       where: buildReadableReportWhere(input.projectId, ctx.session.user.id),
       select: {
@@ -165,13 +188,128 @@ export const reportRouter = createTRPCRouter({
         },
         createdAt: true,
         updatedAt: true,
+        ...(includePreview
+          ? {
+              versions: {
+                orderBy: { version: "desc" as const },
+                take: 1,
+                select: {
+                  version: true,
+                  layout: true,
+                },
+              },
+            }
+          : {}),
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     });
+
+    if (!includePreview) {
+      return reports.map((report) => ({
+        ...maskOwnerEmail(report, canReadProjectMembers),
+        preview: EMPTY_REPORT_PREVIEW,
+      }));
+    }
+
+    const layoutMetaByReportId = new Map<
+      string,
+      {
+        layoutKind: "default" | "inbox";
+        documentCount: number;
+        primaryDocumentId: string | null;
+      }
+    >();
+    const primaryDocumentPairs: Prisma.Sql[] = [];
+
+    for (const report of reports) {
+      const latestVersion =
+        "versions" in report && Array.isArray(report.versions)
+          ? report.versions[0]
+          : undefined;
+      const parsedLayout = latestVersion
+        ? ReportLayoutSchema.safeParse(latestVersion.layout)
+        : null;
+      const layout = parsedLayout?.success
+        ? parsedLayout.data
+        : ({ kind: "default" } as const);
+      const visible = visibleDocuments(layout);
+      const primaryDocumentId = visible[0] ?? null;
+
+      layoutMetaByReportId.set(report.id, {
+        layoutKind: layout.kind,
+        documentCount: visible.length,
+        primaryDocumentId,
+      });
+
+      if (primaryDocumentId) {
+        primaryDocumentPairs.push(
+          Prisma.sql`(${report.id}, ${primaryDocumentId})`,
+        );
+      }
+    }
+
+    const primaryDocPreviewByReportId = new Map<
+      string,
+      {
+        textBlocks: unknown;
+        includesChart: boolean;
+        includesTable: boolean;
+      }
+    >();
+    if (primaryDocumentPairs.length > 0) {
+      const primaryDocs = await ctx.prisma.$queryRaw<
+        Array<{
+          reportId: string;
+          deleted: boolean;
+          includesChart: boolean;
+          includesTable: boolean;
+          textBlocks: unknown;
+        }>
+      >`
+        SELECT DISTINCT ON (report_id)
+          report_id AS "reportId",
+          deleted,
+          CASE WHEN deleted THEN false ELSE jsonb_path_exists(blocks, '$**.schema ? (@ == "chart@1")') END AS "includesChart",
+          CASE WHEN deleted THEN false ELSE jsonb_path_exists(blocks, '$**.schema ? (@ == "table@1")') END AS "includesTable",
+          CASE WHEN deleted THEN '[]'::jsonb ELSE jsonb_path_query_array(blocks, '$** ? (@.schema == "text@1")') END AS "textBlocks"
+        FROM report_version_documents
+        WHERE (report_id, document_id) IN (${Prisma.join(primaryDocumentPairs)})
+        ORDER BY report_id, report_version DESC
+      `;
+      for (const doc of primaryDocs) {
+        if (!doc.deleted) {
+          primaryDocPreviewByReportId.set(doc.reportId, {
+            textBlocks: doc.textBlocks,
+            includesChart: doc.includesChart,
+            includesTable: doc.includesTable,
+          });
+        }
+      }
+    }
+
     // Owner email follows projectMembers:read, the same scope as the members list.
-    return reports.map((report) =>
-      maskOwnerEmail(report, canReadProjectMembers),
-    );
+    return reports.map((rawReport) => {
+      const { versions: _versions, ...report } =
+        rawReport as typeof rawReport & {
+          versions?: unknown;
+        };
+      const meta = layoutMetaByReportId.get(report.id) ?? {
+        layoutKind: "default" as const,
+        documentCount: 0,
+        primaryDocumentId: null,
+      };
+      const docPreview = primaryDocPreviewByReportId.get(report.id);
+      return {
+        ...maskOwnerEmail(report, canReadProjectMembers),
+        preview: extractReportPreview({
+          blocks: docPreview?.textBlocks ?? null,
+          includesChart: docPreview?.includesChart ?? false,
+          includesTable: docPreview?.includesTable ?? false,
+          layoutKind: meta.layoutKind,
+          documentCount: meta.documentCount,
+        }),
+      };
+    });
   }),
   view: read.input(viewInput).query(async ({ ctx, input }) => {
     const appOrigin = getReportAppOrigin();

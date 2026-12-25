@@ -122,7 +122,8 @@ export type InAppAgentEntryPoint =
   | "skill_editor"
   | "topic_facet"
   | "home_composer"
-  | "report_cta";
+  | "report_cta"
+  | "reports_empty_state";
 
 export type InAppAgentComposerDraft = {
   id: number;
@@ -152,6 +153,7 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   setOpen: () => undefined,
   openAssistant: () => false,
   prefillAssistant: () => false,
+  prefillAssistantFullPage: () => false,
   composerDraft: null,
   isAiFeaturesOff: false,
   layoutMode: "dock-right",
@@ -226,6 +228,11 @@ type InAppAiAgentContextType = {
   openAssistant: (source: InAppAgentEntryPoint) => boolean;
   /** Opens a fresh conversation and prefills the composer without sending. */
   prefillAssistant: (prompt: string, source: InAppAgentEntryPoint) => boolean;
+  /** Opens a fresh conversation on the full-page Halo view and prefills the composer without sending. */
+  prefillAssistantFullPage: (
+    prompt: string,
+    source: InAppAgentEntryPoint,
+  ) => boolean;
   composerDraft: InAppAgentComposerDraft | null;
   /** The organization has AI features off, so no run can start. */
   isAiFeaturesOff: boolean;
@@ -1731,6 +1738,43 @@ function InAppAiAgentProviderInner({
     [openAssistant, selectConversation],
   );
 
+  const prefillAssistantFullPage = useCallback(
+    (prompt: string, source: InAppAgentEntryPoint) => {
+      capture("in_app_agent:entry_point_click", { source });
+
+      if (isAiFeaturesOff) {
+        openEnableDialogRef.current?.(source);
+        return false;
+      }
+
+      if (open) {
+        setAgentOpen(false);
+      }
+
+      selectConversation(null);
+      composerDraftIdRef.current += 1;
+      setComposerDraft({
+        id: composerDraftIdRef.current,
+        text: prompt,
+      });
+
+      if (!isHaloChatRoute) {
+        router.push(haloChatPath).catch(() => undefined);
+      }
+      return true;
+    },
+    [
+      capture,
+      haloChatPath,
+      isAiFeaturesOff,
+      isHaloChatRoute,
+      open,
+      router,
+      selectConversation,
+      setAgentOpen,
+    ],
+  );
+
   const isCancellingRun = Boolean(
     backgroundExecutionView.cancelStatus === "submitting" ||
     (currentBackgroundRun &&
@@ -1978,6 +2022,7 @@ function InAppAiAgentProviderInner({
       setOpen: setAgentOpen,
       openAssistant,
       prefillAssistant,
+      prefillAssistantFullPage,
       composerDraft,
       isAiFeaturesOff,
       layoutMode,
@@ -2047,6 +2092,7 @@ function InAppAiAgentProviderInner({
       open,
       openAssistant,
       prefillAssistant,
+      prefillAssistantFullPage,
       composerDraft,
       isAiFeaturesOff,
       execution,
