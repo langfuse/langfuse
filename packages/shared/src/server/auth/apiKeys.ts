@@ -347,12 +347,37 @@ export async function deleteApiKeys(
 
 /** toWhere filters the api keys the params select */
 function toWhere(params: DeleteApiKeysParams): Prisma.ApiKeyWhereInput {
-  if (!("projectIds" in params)) return params;
-  return { projectId: { in: params.projectIds } };
+  const { scope, isGatewayKey, ...selection } = params;
+  return {
+    ...selectionWhere(selection),
+    ...(scope && { scope }),
+    ...gatewayAssociationWhere(isGatewayKey),
+  };
 }
 
-/** DeleteApiKeysParams selects one api key, the keys of one or several projects, or a user's keys, optionally in one organization */
-export type DeleteApiKeysParams =
+/** gatewayAssociationWhere keeps only gateway keys, only other keys, or both */
+function gatewayAssociationWhere(
+  isGatewayKey: boolean | undefined,
+): Prisma.ApiKeyWhereInput {
+  if (isGatewayKey === undefined) return {};
+  if (isGatewayKey) return { gatewayAssociation: { isNot: null } };
+  return { gatewayAssociation: null };
+}
+
+/** selectionWhere filters the api keys a selection names */
+function selectionWhere(selection: ApiKeySelection): Prisma.ApiKeyWhereInput {
+  if (!("projectIds" in selection)) return selection;
+  return { projectId: { in: selection.projectIds } };
+}
+
+/** DeleteApiKeysParams selects api keys, optionally only those of one scope, or only gateway or only other keys */
+export type DeleteApiKeysParams = ApiKeySelection & {
+  scope?: ApiKeyScope;
+  isGatewayKey?: boolean;
+};
+
+/** ApiKeySelection selects one api key, the keys of one or several projects, or a user's keys, optionally in one organization */
+type ApiKeySelection =
   // a delete by id names the project or organization the key must belong to
   | ({ id: string; isInAppAgentKey: boolean } & (
       | { projectId: string }
@@ -360,4 +385,4 @@ export type DeleteApiKeysParams =
     ))
   | { projectId: string }
   | { projectIds: string[] }
-  | { userId: string; orgId?: string };
+  | { userId: string; orgId?: string; id?: string };

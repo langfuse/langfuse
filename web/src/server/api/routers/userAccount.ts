@@ -27,7 +27,7 @@ import {
   isInternalViewEnabled,
 } from "@/src/features/feature-flags/utils";
 import { advanceSessionsExpiredAtForUser } from "@/src/features/auth/lib/sessionExpiration";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { withTransaction } from "@/src/features/context/withTransaction";
 
 // Deleting a user fires a foreign-key action on every table that references

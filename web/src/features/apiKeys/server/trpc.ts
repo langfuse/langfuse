@@ -1,0 +1,15 @@
+import {
+  DeleteApiKeySchema,
+  deleteApiKey,
+} from "@/src/features/apiKeys/server/deleteApiKey";
+import {
+  authenticatedProcedure,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
+
+/** apiKeysRouter manages the organization's user, project, and organization api keys */
+export const apiKeysRouter = createTRPCRouter({
+  delete: authenticatedProcedure
+    .input(DeleteApiKeySchema)
+    .mutation(deleteApiKey),
+});
