@@ -3,6 +3,14 @@ import { Button } from "@/src/components/ui/button";
 import { Dialog, DialogTrigger } from "@/src/components/ui/dialog";
 import { useState } from "react";
 import { PlusIcon } from "@langfuse/icons";
+import { type Session } from "next-auth";
+import { useSession } from "next-auth/react";
+import { type SystemRole } from "@langfuse/shared/src/db";
+import {
+  apiKeyRoleDisabledReason,
+  type ApiKeyResource,
+} from "@/src/features/apiKeys/fns/apiKeyRoleDisabledReason";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
 import { useCreateApiKey } from "@/src/features/public-api/hooks/useCreateApiKey";
 import {
@@ -22,6 +30,7 @@ export function CreateApiKeyButton(props: {
   const [createdKey, setCreatedKey] = useState<CreatedKey | null>(null);
   const shownKey = keyForEntity(createdKey, props.entityId);
   const baseUrl = useLangfuseBaseUrl();
+  const roleDisabledReason = useRoleDisabledReason(props.scope, props.entityId);
 
   const { createApiKey, isPending, errors, clearErrors, handleDialogDismiss } =
     useCreateApiKey({
@@ -53,6 +62,7 @@ export function CreateApiKeyButton(props: {
           nameError={errors.nameError}
           formError={errors.formError}
           onClearErrors={clearErrors}
+          roleDisabledReason={roleDisabledReason}
         />
       );
     }
@@ -94,6 +104,31 @@ export function CreateApiKeyButton(props: {
       {dialogContent()}
     </Dialog>
   );
+}
+
+/** useRoleDisabledReason explains which roles the session can't grant on the key's resource. */
+function useRoleDisabledReason(
+  scope: ApiKeyScope,
+  entityId: string,
+): (role: SystemRole) => string | undefined {
+  const { data: session } = useSession();
+  const ctx = authorizationContext(session);
+  const resource = apiKeyResource(scope, entityId);
+  return (role) => apiKeyRoleDisabledReason({ ctx, role, resource });
+}
+
+/** authorizationContext is the session's principal and policies, if signed in. */
+function authorizationContext(
+  session: Session | null,
+): AuthorizationContext | undefined {
+  if (!session?.principal) return undefined;
+  return { principal: session.principal, policies: session.policies };
+}
+
+/** apiKeyResource is the org or project a key of the scope is issued on. */
+function apiKeyResource(scope: ApiKeyScope, entityId: string): ApiKeyResource {
+  if (scope === "project") return { projectId: entityId };
+  return { orgId: entityId };
 }
 
 /** keyForEntity returns the created key when it belongs to entityId. */

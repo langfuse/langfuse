@@ -6,6 +6,7 @@ import { SessionProvider } from "next-auth/react";
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { apiKeyRoleDisabledReason } from "@/src/features/apiKeys/fns/apiKeyRoleDisabledReason";
 import { FUTURE_EXPIRATION_ERROR } from "@/src/features/public-api/constants/apiKeyCreateErrors";
 import { ApiKeyCreateDialogContent } from "./ApiKeyCreateDialogContent";
 
@@ -121,6 +122,62 @@ export const OrganizationScope = meta.story({
     scope: "organization",
     onSubmit: fn(),
     isPending: false,
+  },
+});
+
+const orgAdminSession = createSession({
+  organizations: [{ id: "org-1", role: "ADMIN" }],
+});
+
+export const OwnerRoleNeedsOwnerAccess = meta.story({
+  name: "(Test) Org Admin Cannot Grant Platform Access",
+  args: {
+    type: "form",
+    scope: "organization",
+    onSubmit: fn(),
+    isPending: false,
+    roleDisabledReason: (role) =>
+      apiKeyRoleDisabledReason({
+        ctx: orgAdminSession,
+        role,
+        resource: { orgId: "org-1" },
+      }),
+  },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body);
+    await userEvent.click(screen.getByText("Developer"));
+    const owner = await screen.findByRole("option", {
+      name: /Platform access/,
+      hidden: true,
+    });
+    await expect(owner).toHaveAttribute("data-disabled");
+    await expect(owner).toHaveTextContent("Requires organization owner access");
+  },
+});
+
+export const LimitedByYourPermissions = meta.story({
+  name: "(Test) User Key Shows N Of M Permissions",
+  args: {
+    type: "form",
+    scope: "organization",
+    onSubmit: fn(),
+    isPending: false,
+    permissionLimit: {
+      label: "Limited by your permissions",
+      isHeld: (permission) => permission.resourceKind === "project",
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body);
+    await userEvent.click(screen.getByText(/ of \d+ permissions/));
+    await waitFor(async () => {
+      await expect(
+        screen.getAllByRole("dialog", { hidden: true }),
+      ).toHaveLength(2);
+    });
+    const popup = screen.getAllByRole("dialog", { hidden: true })[1]!;
+    await expect(popup).toHaveTextContent(/\d+ of \d+ permissions/);
+    await expect(popup.querySelector("[aria-disabled]")).not.toBeNull();
   },
 });
 
