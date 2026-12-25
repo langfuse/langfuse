@@ -49,6 +49,9 @@ export function EditScoreConfigDialogController({
               projectId,
               id: defaultValues.id,
               description: values.description ?? null,
+              // An emptied field is undefined, which the API reads as unchanged.
+              minValue: values.minValue ?? null,
+              maxValue: values.maxValue ?? null,
               categories: values.categories?.length
                 ? values.categories
                 : undefined,
