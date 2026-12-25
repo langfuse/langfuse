@@ -27,7 +27,6 @@ const dateFormat = "MMM d, yyyy";
 
 /** ServiceAccountApiKeyTable lists the organization's and its projects' API keys */
 export function ServiceAccountApiKeyTable({
-  hasWriteAccess,
   onEditName,
   onViewPermissions,
   onDelete,
@@ -41,7 +40,6 @@ export function ServiceAccountApiKeyTable({
   | "setOrderBy"
   | "pagination"
 > & {
-  hasWriteAccess: boolean;
   onEditName: (apiKey: ServiceAccountApiKeyRow) => void;
   onViewPermissions: (permissions: ViewedPermissions) => void;
   onDelete: (apiKey: ServiceAccountApiKeyRow) => void;
@@ -49,11 +47,10 @@ export function ServiceAccountApiKeyTable({
   const columns = useMemo(
     () =>
       serviceAccountApiKeyColumns({
-        hasWriteAccess,
         onEditName,
         onViewPermissions,
       }),
-    [hasWriteAccess, onEditName, onViewPermissions],
+    [onEditName, onViewPermissions],
   );
   const actions = useCallback<
     NonNullable<TableProps<ServiceAccountApiKeyRow>["actions"]>
@@ -65,11 +62,11 @@ export function ServiceAccountApiKeyTable({
         title: "Delete API key",
         icon: Trash,
         variant: "destructive",
-        disabled: deleteDisabledReason(hasWriteAccess),
+        disabled: deleteDisabledReason(apiKey.canWrite),
         onClick: () => onDelete(apiKey),
       },
     ],
-    [hasWriteAccess, onDelete],
+    [onDelete],
   );
 
   return (
@@ -212,11 +209,9 @@ function CreatedByCell({ apiKey }: { apiKey: ServiceAccountApiKeyRow }) {
 
 /** serviceAccountApiKeyColumns builds the table's columns in prototype order; ids of sortable ones match the list's sort columns */
 function serviceAccountApiKeyColumns({
-  hasWriteAccess,
   onEditName,
   onViewPermissions,
 }: {
-  hasWriteAccess: boolean;
   onEditName: (apiKey: ServiceAccountApiKeyRow) => void;
   onViewPermissions: (permissions: ViewedPermissions) => void;
 }): LangfuseColumnDef<ServiceAccountApiKeyRow>[] {
@@ -228,7 +223,7 @@ function serviceAccountApiKeyColumns({
       enableResizing: false,
       enableSorting: true,
       nullValue: "—",
-      trailingAction: editNameAction(hasWriteAccess, onEditName),
+      trailingAction: editNameAction(onEditName),
     }),
     createTableColumn<ServiceAccountApiKeyRow, SystemRole>({
       id: "role",
@@ -278,18 +273,16 @@ function serviceAccountApiKeyColumns({
   ];
 }
 
-/** editNameAction offers renaming to a viewer who may change keys */
-function editNameAction(
-  hasWriteAccess: boolean,
-  onEditName: (apiKey: ServiceAccountApiKeyRow) => void,
-) {
-  if (!hasWriteAccess) return undefined;
+/** editNameAction offers renaming on the keys the viewer may change */
+function editNameAction(onEditName: (apiKey: ServiceAccountApiKeyRow) => void) {
   return {
     type: "custom" as const,
     icon: Pencil,
     label: "Edit name",
     onClick: ({ row }: { row: { original: ServiceAccountApiKeyRow } }) =>
       onEditName(row.original),
+    hidden: ({ row }: { row: { original: ServiceAccountApiKeyRow } }) =>
+      !row.original.canWrite,
   };
 }
 
@@ -302,8 +295,8 @@ function resourceTooltip(resource: ApiKeyResource): string {
 }
 
 /** deleteDisabledReason disables delete for a viewer who may not change the key */
-function deleteDisabledReason(hasWriteAccess: boolean) {
-  if (hasWriteAccess) return undefined;
+function deleteDisabledReason(canWrite: boolean) {
+  if (canWrite) return undefined;
   return { reason: "You do not have permission to delete this API key" };
 }
 
@@ -316,6 +309,8 @@ export type ServiceAccountApiKeyRow = {
   expiresAt: Date | null;
   createdAt: Date;
   createdBy: { name: string; image?: string } | null;
+  /** canWrite reports the viewer may rename and delete the key. */
+  canWrite: boolean;
 };
 
 /** ViewedPermissions is the role whose permissions the popup shows, for a key of the scope */

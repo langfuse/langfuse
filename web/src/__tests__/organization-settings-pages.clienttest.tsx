@@ -161,50 +161,12 @@ describe("useOrganizationSettingsPages", () => {
     });
   });
 
-  it("hides organization API key settings without organization api key access", () => {
-    const { result } = renderHook(() => useOrganizationSettingsPages());
+  it("shows API key settings to every organization member, with or without the admin-api entitlement", () => {
+    expect(visibleSlugs()).toContain("api-keys");
 
-    expect(useHasOrganizationAccess).toHaveBeenCalledWith({
-      organizationId: "org-1",
-      scope: "organization:CRUD_apiKeys",
-    });
-    expect(result.current.find((page) => page.slug === "api-keys")?.show).toBe(
-      false,
-    );
-  });
-
-  it("shows organization API key settings with entitlement and access", () => {
-    vi.mocked(useHasOrganizationAccess).mockReturnValue(true);
-
-    const { result } = renderHook(() => useOrganizationSettingsPages());
-
-    expect(result.current.find((page) => page.slug === "api-keys")?.show).toBe(
-      true,
-    );
-  });
-
-  it("hides organization API key settings without admin-api entitlement", () => {
     vi.mocked(useHasEntitlement).mockImplementation(() => false);
-    vi.mocked(useHasOrganizationAccess).mockReturnValue(true);
 
-    const { result } = renderHook(() => useOrganizationSettingsPages());
-
-    expect(result.current.find((page) => page.slug === "api-keys")?.show).toBe(
-      false,
-    );
-  });
-
-  it("keeps organization API key settings, locked, on Cloud without the admin-api entitlement", () => {
-    vi.mocked(useHasEntitlement).mockImplementation(() => false);
-    vi.mocked(useHasOrganizationAccess).mockReturnValue(true);
-    vi.mocked(usePlan).mockReturnValue("cloud:hobby");
-    vi.mocked(isCloudPlan).mockReturnValue(true);
-
-    const { result } = renderHook(() => useOrganizationSettingsPages());
-
-    expect(result.current.find((page) => page.slug === "api-keys")?.show).toBe(
-      true,
-    );
+    expect(visibleSlugs()).toContain("api-keys");
   });
 
   it("shows Groups with groups:read even without the admin-api entitlement", () => {
@@ -323,7 +285,7 @@ describe("useOrganizationSettingsPages", () => {
         project: null,
       } as unknown as ReturnType<typeof useQueryProjectOrOrganization>);
 
-      expect(visibleSlugs()).toEqual(["projects"]);
+      expect(visibleSlugs()).toEqual(["api-keys", "projects"]);
     });
 
     it("shows NONE members the organization overview pages", () => {
@@ -331,6 +293,7 @@ describe("useOrganizationSettingsPages", () => {
 
       expect(visibleSlugs()).toEqual([
         "index",
+        "api-keys",
         "members",
         "audit-logs",
         "billing",
@@ -345,6 +308,7 @@ describe("useOrganizationSettingsPages", () => {
 
       expect(visibleSlugs()).toEqual([
         "index",
+        "api-keys",
         "members",
         "audit-logs",
         "billing",

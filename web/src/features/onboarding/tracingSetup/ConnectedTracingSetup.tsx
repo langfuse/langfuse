@@ -7,7 +7,6 @@ import { tracingSetupPrompt } from "@/src/features/open-in-agent/constants/promp
 import { useOpenInAgent } from "@/src/features/open-in-agent/hooks/useOpenInAgent";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
-import { api } from "@/src/utils/api";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 import { CODING_AGENTS } from "./constants/codingAgents";
 import { useSetupKeys } from "./hooks/useSetupKeys";
@@ -28,8 +27,8 @@ export function ConnectedTracingSetup({
 }: ConnectedTracingSetupProps) {
   const capture = usePostHogClientCapture();
   const baseUrl = useLangfuseBaseUrl();
-  const utils = api.useUtils();
-  const { keys, createKeys, retryKeys } = useSetupKeys(projectId);
+  const { keys, createKeys, retryKeys, hasExistingKeys } =
+    useSetupKeys(projectId);
   const visit = useSetupVisitStore(useShallow(selectVisit(projectId)));
   const markSetupShown = useSetupVisitStore(
     (store) => store.actions.markSetupShown,
@@ -76,10 +75,9 @@ export function ConnectedTracingSetup({
     if (keys.status === "none") return createKeys("pathPick");
     if (keys.status !== "loading") return;
     // A path picked before the key list is read makes its key once the list lands.
-    utils.projectApiKeys.byProjectId
-      .fetch({ projectId })
-      .then((existing) => {
-        if (existing.length === 0) createKeys("pathPick");
+    hasExistingKeys()
+      .then((hasKeys) => {
+        if (!hasKeys) createKeys("pathPick");
       })
       .catch(() => undefined);
   };

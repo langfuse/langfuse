@@ -10,8 +10,11 @@ import {
   ApiKeyNameDialogController,
   type ApiKeyTarget,
 } from "@/src/features/apiKeys/components/ApiKeyNameDialogController";
+import { canChangeServiceApiKey } from "@/src/features/apiKeys/fns/canChangeServiceApiKey";
+import { useSessionAuthorizationContext } from "@/src/features/apiKeys/hooks/useSessionAuthorizationContext";
 import { apiKeyPermissionPopupDisplay } from "@/src/features/apiKey/fns/apiKeyPermissionPopupDisplay";
 import { apiKeyResourceKinds } from "@/src/features/apiKey/fns/apiKeyResourceKinds";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { RolePermissionPopup } from "@/src/features/rbac/components/RolePermissionPopup";
 import { api, reportNonTrpcError } from "@/src/utils/api";
@@ -29,19 +32,17 @@ const serviceAccountScopes: ("ORGANIZATION" | "PROJECT")[] = [
   "PROJECT",
 ];
 
-/** ConnectedServiceAccountApiKeyTable loads, filters, renames and deletes the organization's service account API keys */
+/** ConnectedServiceAccountApiKeyTable loads, filters, renames and deletes the service account API keys the viewer may see */
 export function ConnectedServiceAccountApiKeyTable({
   orgId,
   orgName,
   filter,
   searchQuery,
-  hasWriteAccess,
 }: {
   orgId: string;
   orgName: string;
   filter: FilterState;
   searchQuery: string | null;
-  hasWriteAccess: boolean;
 }) {
   const capture = usePostHogClientCapture();
   const utils = api.useUtils();
@@ -62,7 +63,7 @@ export function ConnectedServiceAccountApiKeyTable({
     page: pagination.state.pageIndex,
     limit: pagination.state.pageSize,
   });
-  const tableData = useTableData(apiKeys, orgName);
+  const tableData = useTableData(apiKeys, orgId, orgName);
 
   const deleteApiKey = api.apiKeys.delete.useMutation({
     onSuccess: () => utils.apiKeys.invalidate(),
@@ -114,7 +115,6 @@ export function ConnectedServiceAccountApiKeyTable({
                   state: pagination.state,
                   onChange: pagination.onChange,
                 }}
-                hasWriteAccess={hasWriteAccess}
                 onEditName={(apiKey) =>
                   openEditNameDialog({
                     ...apiKey,
@@ -187,8 +187,9 @@ function usePagination(orgId: string, filterKey: string) {
   };
 }
 
-/** useTableData maps the list query onto the table's rows */
-function useTableData(apiKeys: ListQuery, orgName: string) {
+/** useTableData maps the list query onto the table's rows, marking those the viewer may change */
+function useTableData(apiKeys: ListQuery, orgId: string, orgName: string) {
+  const ctx = useSessionAuthorizationContext();
   return useMemo<AsyncTableData<ServiceAccountApiKeyRow[]>>(() => {
     if (apiKeys.isError) {
       return { status: "error", error: "Failed to load API keys" };
@@ -196,9 +197,11 @@ function useTableData(apiKeys: ListQuery, orgName: string) {
     if (!apiKeys.data) return { status: "loading" };
     return {
       status: "success",
-      data: apiKeys.data.apiKeys.map((apiKey) => toRow(apiKey, orgName)),
+      data: apiKeys.data.apiKeys.map((apiKey) =>
+        toRow(apiKey, { ctx, orgId, orgName }),
+      ),
     };
-  }, [apiKeys.data, apiKeys.isError, orgName]);
+  }, [apiKeys.data, apiKeys.isError, ctx, orgId, orgName]);
 }
 
 /** toListOrderBy keeps a sort on a column the list can sort by */
@@ -213,7 +216,18 @@ function isSortableColumn(column: string): column is SortableColumn {
 }
 
 /** toRow maps a listed key onto a table row */
-function toRow(apiKey: ListedApiKey, orgName: string): ServiceAccountApiKeyRow {
+function toRow(
+  apiKey: ListedApiKey,
+  {
+    ctx,
+    orgId,
+    orgName,
+  }: {
+    ctx: AuthorizationContext | undefined;
+    orgId: string;
+    orgName: string;
+  },
+): ServiceAccountApiKeyRow {
   return {
     id: apiKey.id,
     name: apiKey.name,
@@ -222,6 +236,11 @@ function toRow(apiKey: ListedApiKey, orgName: string): ServiceAccountApiKeyRow {
     expiresAt: apiKey.expiresAt,
     createdAt: apiKey.createdAt,
     createdBy: toCreator(apiKey),
+    canWrite: canChangeServiceApiKey({
+      ctx,
+      orgId,
+      projectId: apiKey.project?.id ?? null,
+    }),
   };
 }
 

@@ -103,10 +103,11 @@ const apiKeyRoles = getSystemRoles({ principal: "apiKey" });
 
 const allActions: Action[] = [...allOrganizationActions, ...allProjectActions];
 
-/** ListApiKeysSchema is one sorted, zero-based page of an org's keys in the given scopes */
+/** ListApiKeysSchema is one sorted, zero-based page of an org's keys in the given scopes, optionally of one project */
 export const ListApiKeysSchema = z.object({
   orgId: z.string(),
   scopes: z.array(z.enum(ApiKeyScope)).min(1),
+  projectId: z.string().optional(),
   filter: singleFilterList.nullish(),
   searchQuery: z.string().max(2048).nullish(),
   page: z.coerce.number().int().nonnegative().default(0),

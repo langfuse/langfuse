@@ -89,6 +89,33 @@ describe("listApiKeys search and filter", () => {
     expect(await searchKeys(keys, "100%")).toEqual([]);
   });
 
+  it("matches keys of any, or none, of the projects", async () => {
+    const { projectId } = await prisma.apiKey.findUniqueOrThrow({
+      where: { id: keys.projectApp },
+    });
+    const projectIds = [projectId ?? ""];
+
+    const anyOf = await findKeys(keys, [
+      {
+        column: "project",
+        type: "stringOptions",
+        operator: "any of",
+        value: projectIds,
+      },
+    ]);
+    const noneOf = await findKeys(keys, [
+      {
+        column: "project",
+        type: "stringOptions",
+        operator: "none of",
+        value: projectIds,
+      },
+    ]);
+
+    expect(anyOf).toEqual(sorted([keys.projectScores, keys.projectApp]));
+    expect(noneOf).toEqual(sorted([keys.orgAdmin, keys.userViewer]));
+  });
+
   it("rejects an unknown column and a filter type the column does not take", async () => {
     await expect(
       findKeys(keys, [

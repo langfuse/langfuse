@@ -53,6 +53,8 @@ import { V4_DOCS_URL } from "./constants";
 // (side panel and modal) render these components — edit copy here only.
 
 const V4_TIMELINE_URL = `${V4_DOCS_URL}#timeline`;
+/** V4_MIGRATION_API_KEY_ROLE is the Developer role, as on the onboarding key */
+const V4_MIGRATION_API_KEY_ROLE = "MEMBER";
 const OBSERVATIONS_DATA_MODEL_URL =
   "https://langfuse.com/docs/observability/data-model#observations-and-traces";
 // Consumed by the status page and the legacy UI strip. Cloud removal date.
@@ -383,8 +385,9 @@ export function V4MigrationAgentUpgradeSection({
     generatedKeys?.projectId === projectId ? generatedKeys : null;
 
   const utils = api.useUtils();
-  const mutCreateProjectApiKey = api.projectApiKeys.create.useMutation({
-    onSuccess: () => utils.projectApiKeys.invalidate(),
+  const orgId = useQueryProjectOrOrganization().organization?.id;
+  const mutCreateProjectApiKey = api.apiKeys.create.useMutation({
+    onSuccess: () => utils.apiKeys.invalidate(),
   });
   const hasApiKeyCreateAccess = useHasProjectAccess({
     projectId,
@@ -395,6 +398,7 @@ export function V4MigrationAgentUpgradeSection({
     // Guards double-clicks and re-creation once keys exist for this project.
     if (
       !projectId ||
+      !orgId ||
       !hasApiKeyCreateAccess ||
       mutCreateProjectApiKey.isPending ||
       generatedKeysForProject
@@ -404,8 +408,12 @@ export function V4MigrationAgentUpgradeSection({
     capture("v4_migration:create_project_keys_clicked");
     mutCreateProjectApiKey
       .mutateAsync({
+        scope: "PROJECT",
+        orgId,
         projectId,
         name: "v4-migration-key",
+        role: V4_MIGRATION_API_KEY_ROLE,
+        expiresAt: null,
       })
       .then(({ secretKey }) => {
         setGeneratedKeys({ projectId, secretKey });
