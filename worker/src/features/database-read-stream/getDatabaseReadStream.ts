@@ -410,7 +410,7 @@ export const getDatabaseReadStreamPaginated = async ({
               id: s.session_id,
               userIds: s.user_ids,
               countTraces: s.trace_count,
-              sessionDuration: Number(s.duration) / 1000,
+              sessionDuration: Number(s.duration),
               inputCost: new Decimal(s.session_input_cost),
               outputCost: new Decimal(s.session_output_cost),
               totalCost: new Decimal(s.session_total_cost),
