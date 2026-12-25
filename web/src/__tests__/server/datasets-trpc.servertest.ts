@@ -1,11 +1,16 @@
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { datasetRouter } from "@/src/features/datasets/server/dataset-router";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { prisma, type Role } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import type { Session } from "next-auth";
 import { v4 } from "uuid";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ datasets: datasetRouter });
 
 vi.mock("@/src/features/audit-logs/isAuditLogEnabled", () => ({
   isAuditLogEnabled: () => true,
@@ -31,7 +36,7 @@ async function prepare({ projectRole = "ADMIN" }: { projectRole?: Role } = {}) {
   });
 
   const ctx = createInnerTRPCContext({ session, headers: {} });
-  const caller = appRouter.createCaller({ ...ctx, prisma });
+  const caller = testRouter.createCaller({ ...ctx, prisma });
 
   orgIds.push(org.id);
 

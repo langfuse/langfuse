@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TRANSCRIPT_MAX_CHARACTERS } from "@langfuse/shared/src/server";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import type * as TopicsServer from "@langfuse/shared/topics/server";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { eventsRouter } from "@/src/features/events/server/eventsRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
 import {
   getFeaturePreviewOptOutFlag,
@@ -15,6 +18,8 @@ import { type Session } from "next-auth";
 import { type ProjectScope } from "@langfuse/shared";
 import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 import { type Policy } from "@/src/features/rbac/types";
+
+const testRouter = createTRPCRouter({ events: eventsRouter });
 
 const mocks = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
@@ -99,7 +104,7 @@ function createCaller({
     actions: deniedScopes,
     resources: [ProjectId("project-id")],
   };
-  return appRouter.createCaller(
+  return testRouter.createCaller(
     createInnerTRPCContext({
       session: {
         ...session,

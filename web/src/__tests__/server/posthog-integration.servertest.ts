@@ -1,7 +1,10 @@
 import type { Session } from "next-auth";
 import { prisma, Prisma } from "@langfuse/shared/src/db";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { posthogIntegrationRouter } from "@/src/features/posthog-integration/posthog-integration-router";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import {
   LEGACY_ANALYTICS_EXPORTER_CUTOFF,
@@ -11,6 +14,10 @@ import {
 import { decrypt } from "@langfuse/shared/encryption";
 import { env } from "@/src/env.mjs";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({
+  posthogIntegration: posthogIntegrationRouter,
+});
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const PRE_CUTOFF = new Date(
@@ -52,7 +59,7 @@ describe("PostHog Integration SSRF Protection", () => {
   const originalEncryptionKey = process.env.ENCRYPTION_KEY;
   let projectId: string;
   let orgId: string;
-  let caller: ReturnType<typeof appRouter.createCaller>;
+  let caller: ReturnType<typeof testRouter.createCaller>;
 
   beforeAll(() => {
     // Set a test encryption key (64 hex characters = 32 bytes)
@@ -74,7 +81,7 @@ describe("PostHog Integration SSRF Protection", () => {
       session: buildSession(orgId, projectId),
       headers: {},
     });
-    caller = appRouter.createCaller({ ...ctx, prisma });
+    caller = testRouter.createCaller({ ...ctx, prisma });
   });
 
   it("should reject private IPs and localhost in PostHog hostname", async () => {
@@ -100,7 +107,7 @@ describe("PostHog Integration delete", () => {
       session: buildSession(orgId, project.id),
       headers: {},
     });
-    const caller = appRouter.createCaller({ ...ctx, prisma });
+    const caller = testRouter.createCaller({ ...ctx, prisma });
 
     vi.spyOn(prisma.posthogIntegration, "delete").mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError(
@@ -149,7 +156,7 @@ describe("PostHog Integration legacy export source cutoff gate", () => {
       session: buildSession(orgId, project.id),
       headers: {},
     });
-    const caller = appRouter.createCaller({ ...ctx, prisma });
+    const caller = testRouter.createCaller({ ...ctx, prisma });
     return { project, caller };
   };
 

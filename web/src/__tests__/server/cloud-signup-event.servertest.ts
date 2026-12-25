@@ -84,8 +84,11 @@ vi.mock("next-auth", async (importOriginal) => {
 import { env } from "@/src/env.mjs";
 import { SIGNUP_EMAIL_CODE_MAX_AGE_SECONDS } from "@/src/features/auth-credentials/lib/credentialsUtils";
 import { signupApiHandler } from "@/src/features/auth-credentials/server/signupApiHandler";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { credentialsRouter } from "@/src/features/auth-credentials/server/credentialsRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import auth from "@/src/pages/api/auth/[...nextauth]";
 import signupVerify from "@/src/pages/api/auth/signup-verify";
 import { getCookieName } from "@/src/server/utils/cookies";
@@ -95,6 +98,8 @@ import {
   logger,
   sendResetPasswordVerificationRequest,
 } from "@langfuse/shared/src/server";
+
+const testRouter = createTRPCRouter({ credentials: credentialsRouter });
 
 const SIGNUP_WEBHOOK_URL = "https://hooks.example.com/signup";
 const SETUP_PASSWORD_URL = "http://localhost:3000/auth/setup-password";
@@ -584,7 +589,7 @@ describe("cloud_signup_complete", () => {
     intent: "setup" | "reset" | undefined,
   ) {
     const ctx = createInnerTRPCContext({ session: null, headers: {} });
-    const caller = appRouter.createCaller({ ...ctx, prisma });
+    const caller = testRouter.createCaller({ ...ctx, prisma });
 
     await caller.credentials.resetPassword({
       email,
