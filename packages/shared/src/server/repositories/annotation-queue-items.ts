@@ -40,12 +40,14 @@ export const deleteAnnotationQueueItemsByObjectIds = async ({
  * Data retention: delete the TRACE items whose trace has no data left after
  * `beforeDate`. Call it BEFORE deleting that trace data: the lookup needs the
  * expiring rows, so a retry after a failed delete must still find them.
+ * OBSERVATION and SESSION items are not covered.
  *
  * @returns the number of deleted annotation queue items.
  */
 export const deleteExpiredTraceAnnotationQueueItems = async (
   projectId: string,
   beforeDate: Date,
+  onChunk?: () => Promise<void>,
 ): Promise<number> => {
   const items = await prisma.annotationQueueItem.findMany({
     where: { projectId, objectType: AnnotationQueueObjectType.TRACE },
@@ -60,6 +62,7 @@ export const deleteExpiredTraceAnnotationQueueItems = async (
       objectType: AnnotationQueueObjectType.TRACE,
       objectIds: await getExpiredTraceIds(projectId, traceIds, beforeDate),
     });
+    await onChunk?.();
   }
   return count;
 };

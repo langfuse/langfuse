@@ -2,7 +2,6 @@ import { expect, describe, it, vi } from "vitest";
 import { randomUUID } from "crypto";
 import { Job } from "bullmq";
 import {
-  commandClickhouse,
   createEvent,
   createEventsCh,
   createTrace,
@@ -13,7 +12,6 @@ import {
 import { AnnotationQueueObjectType, prisma } from "@langfuse/shared/src/db";
 import { processPostgresTraceDelete } from "../features/traces/processPostgresTraceDelete";
 import { handleDataRetentionProcessingJob } from "../ee/dataRetention/handleDataRetentionProcessingJob";
-import { BatchDataRetentionCleaner } from "../features/batch-data-retention-cleaner";
 
 // Retention only runs under an enterprise license.
 vi.mock(
@@ -26,13 +24,12 @@ vi.mock(
   }),
 );
 
-// Pass-through spies, so a test can make one ClickHouse delete fail.
+// Pass-through spy, so a test can make one ClickHouse delete fail.
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@langfuse/shared/src/server")>();
   return {
     ...actual,
-    commandClickhouse: vi.fn(actual.commandClickhouse),
     deleteTracesOlderThanDays: vi.fn(actual.deleteTracesOlderThanDays),
   };
 });
@@ -44,8 +41,8 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
  * ClickHouse. Deleting the referenced trace (manually or via data retention) used
  * to leave the queue item behind, so opening it in the UI failed with
  * "Trace not found". These tests assert the items are cleaned up with the trace
- * across every trace-deletion path: manual/batch deletion, the per-project
- * retention job, and the batch retention cleaner.
+ * for manual/batch deletion and the per-project retention job. The batch
+ * retention cleaner is covered in batchDataRetentionCleaner.test.ts.
  */
 describe("annotation queue cleanup on trace deletion (#12852)", () => {
   const createQueueWithItem = async (
@@ -102,6 +99,13 @@ describe("annotation queue cleanup on trace deletion (#12852)", () => {
         start_time: daysAgo(days),
       });
 
+    const items = {
+      expired: await createQueueWithItem(projectId, expired),
+      recent: await createQueueWithItem(projectId, recent),
+      spanning: await createQueueWithItem(projectId, spanning),
+      acrossTables: await createQueueWithItem(projectId, acrossTables),
+    };
+
     await createEventsCh([
       event(expired, 30),
       event(recent, 0),
@@ -117,12 +121,7 @@ describe("annotation queue cleanup on trace deletion (#12852)", () => {
       }),
     ]);
 
-    return {
-      expired: await createQueueWithItem(projectId, expired),
-      recent: await createQueueWithItem(projectId, recent),
-      spanning: await createQueueWithItem(projectId, spanning),
-      acrossTables: await createQueueWithItem(projectId, acrossTables),
-    };
+    return items;
   };
 
   const expectOnlyExpiredRemoved = async (
@@ -218,6 +217,9 @@ describe("annotation queue cleanup on trace deletion (#12852)", () => {
 
       const oldTraceId = randomUUID();
       const recentTraceId = randomUUID();
+      const oldItemId = await createQueueWithItem(projectId, oldTraceId);
+      const recentItemId = await createQueueWithItem(projectId, recentTraceId);
+
       await createTracesCh([
         createTrace({
           id: oldTraceId,
@@ -230,9 +232,6 @@ describe("annotation queue cleanup on trace deletion (#12852)", () => {
           timestamp: Date.now(), // within retention -> kept
         }),
       ]);
-
-      const oldItemId = await createQueueWithItem(projectId, oldTraceId);
-      const recentItemId = await createQueueWithItem(projectId, recentTraceId);
 
       await handleDataRetentionProcessingJob({
         data: { payload: { projectId, retention: 7 } },
@@ -260,6 +259,7 @@ describe("annotation queue cleanup on trace deletion (#12852)", () => {
     it("leaves no orphan when the trace delete fails and the job is retried", async () => {
       const projectId = await createProjectWithRetention();
       const traceId = randomUUID();
+      const itemId = await createQueueWithItem(projectId, traceId);
       await createTracesCh([
         createTrace({
           id: traceId,
@@ -267,7 +267,6 @@ describe("annotation queue cleanup on trace deletion (#12852)", () => {
           timestamp: daysAgo(30),
         }),
       ]);
-      const itemId = await createQueueWithItem(projectId, traceId);
       const { deleteTracesOlderThanDays: deleteTraces } = await vi.importActual<
         typeof import("@langfuse/shared/src/server")
       >("@langfuse/shared/src/server");
@@ -284,81 +283,6 @@ describe("annotation queue cleanup on trace deletion (#12852)", () => {
 
       expect(await itemExists(itemId)).toBe(false);
       await disableRetention(projectId);
-    });
-  });
-
-  describe("batch data retention cleaner", () => {
-    it("removes items only for traces with no events left after the cutoff", async () => {
-      const projectId = await createProjectWithRetention();
-      const items = await createEventTraceItems(projectId);
-
-      await new BatchDataRetentionCleaner("events_core").processBatch();
-
-      await expectOnlyExpiredRemoved(items);
-      await disableRetention(projectId);
-    });
-
-    it("leaves no orphan when the batch delete fails and is run again", async () => {
-      const projectId = await createProjectWithRetention();
-      const traceId = randomUUID();
-      await createTracesCh([
-        createTrace({
-          id: traceId,
-          project_id: projectId,
-          timestamp: daysAgo(30),
-        }),
-      ]);
-      const itemId = await createQueueWithItem(projectId, traceId);
-      const { commandClickhouse: command } = await vi.importActual<
-        typeof import("@langfuse/shared/src/server")
-      >("@langfuse/shared/src/server");
-      vi.mocked(commandClickhouse).mockImplementationOnce(async (opts) => {
-        await command(opts);
-        throw new Error("delete failed");
-      });
-
-      const cleaner = new BatchDataRetentionCleaner("traces");
-      await cleaner.processBatch();
-      await cleaner.processBatch();
-
-      expect(await itemExists(itemId)).toBe(false);
-      await disableRetention(projectId);
-    });
-
-    it("deletes items whose trace is removed by the batch cleaner", async () => {
-      const { projectId } = await createOrgProjectAndApiKey();
-      await prisma.project.update({
-        where: { id: projectId },
-        data: { retentionDays: 7 },
-      });
-
-      const oldTraceId = randomUUID();
-      const recentTraceId = randomUUID();
-      await createTracesCh([
-        createTrace({
-          id: oldTraceId,
-          project_id: projectId,
-          timestamp: Date.now() - 1000 * 60 * 60 * 24 * 30, // 30d ago -> expired
-        }),
-        createTrace({
-          id: recentTraceId,
-          project_id: projectId,
-          timestamp: Date.now(), // within retention -> kept
-        }),
-      ]);
-
-      const oldItemId = await createQueueWithItem(projectId, oldTraceId);
-      const recentItemId = await createQueueWithItem(projectId, recentTraceId);
-
-      await new BatchDataRetentionCleaner("traces").processBatch();
-
-      expect(await itemExists(oldItemId)).toBe(false);
-      expect(await itemExists(recentItemId)).toBe(true);
-
-      await prisma.project.update({
-        where: { id: projectId },
-        data: { retentionDays: null },
-      });
     });
   });
 });
