@@ -1,0 +1,103 @@
+name: Feature request voting
+
+on:
+  issues:
+    types: [opened, labeled, edited, reopened]
+  # Also catch existing issues and changes made with GITHUB_TOKEN, which
+  # don't trigger the issues workflow (including our own body updates).
+  schedule:
+    - cron: "17 4 * * *"
+
+permissions: {}
+
+concurrency:
+  group: feature-voting-${{ github.event.issue.number || 'reconcile' }}
+  cancel-in-progress: false
+
+jobs:
+  voting:
+    if: >-
+      github.repository == 'langfuse/langfuse' &&
+      (github.event_name == 'schedule' ||
+       (github.event.issue.state == 'open' && contains(github.event.issue.labels.*.name, 'feature')))
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { issues } = github.rest;
+            const eligible = issue => !issue.pull_request && issue.state === "open" &&
+              issue.labels.some(label => label.name === "feature");
+            const candidates = context.eventName === "schedule"
+              ? await github.paginate(issues.listForRepo, {
+                  ...context.repo, state: "open", labels: "feature", per_page: 100,
+                })
+              : [context.payload.issue];
+
+            const heading = "### Voting";
+            const footer = [
+              "<!-- langfuse-voting:v1 -->",
+              heading,
+              "",
+              "React to the original issue with 👍 to vote for this feature or 👎 to vote against it.",
+              "<!-- /langfuse-voting -->",
+            ];
+
+            function withFooter(body) {
+              // Remove only complete, unmodified blocks on their own lines.
+              // Keep the author's whitespace and line endings intact.
+              const lines = body.split(/(?<=\n)/);
+              let text = "";
+              let fence;
+              for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].replace(/\r?\n$/, "");
+                if (/<!--\s*\/?langfuse-voting/.test(line)) {
+                  if (fence || !footer.every((part, j) =>
+                    lines[i + j]?.replace(/\r?\n$/, "") === part)) return;
+                  text = text.replace(/(?:\r?\n){2}$/, "");
+                  i += footer.length - 1;
+                  text += lines[i].slice(footer.at(-1).length);
+                  continue;
+                }
+                const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+                if (match) {
+                  const [, delimiter, rest] = match;
+                  // A backtick fence's info string cannot contain backticks.
+                  if (!fence && (delimiter.startsWith("~") || !rest.includes("`"))) {
+                    fence = delimiter;
+                  } else if (fence && delimiter.startsWith(fence) && !rest.trim()) {
+                    fence = null;
+                  }
+                }
+                text += lines[i];
+              }
+              // Don't hide the vote inside unfinished Markdown or add a second
+              // section when an author retained the heading but removed markers.
+              if (fence || text.includes(heading) ||
+                  text.lastIndexOf("<!--") > text.lastIndexOf("-->") ||
+                  text.match(/<details\b/gi)?.length !== text.match(/<\/details>/gi)?.length) return;
+              const newline = body.includes("\r\n") ? "\r\n" : "\n";
+              return (text ? text + newline + newline : "") + footer.join(newline);
+            }
+
+            for (const issue of candidates) {
+              if (!eligible(issue)) continue;
+              const body = withFooter(issue.body ?? "");
+              if (body === issue.body) continue;
+              if (!body || body.length > 65536) {
+                core.warning(`Skipping #${issue.number}: ambiguous Markdown or oversized body.`);
+                continue;
+              }
+
+              // Recheck just before writing: the list or event snapshot can be stale.
+              const params = { ...context.repo, issue_number: issue.number };
+              try {
+                const { data: current } = await issues.get(params);
+                if (!eligible(current) || current.body !== issue.body) continue;
+                await issues.update({ ...params, body });
+              } catch (error) {
+                core.setFailed(`Could not update #${issue.number} (status ${error.status}).`);
+              }
+            }

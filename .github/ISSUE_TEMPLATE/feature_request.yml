@@ -1,0 +1,20 @@
+name: 💡 Feature request
+description: Suggest a new feature or improvement for Langfuse.
+labels: ["feature"]
+body:
+  - type: textarea
+    attributes:
+      label: Describe the feature or potential improvement
+      description: Please describe the change as clearly and concisely as possible.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Use case
+      description: Give an example of how you would use this feature and why you need it.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Additional information
+      description: Add any other information or links to related issues or discussions.
