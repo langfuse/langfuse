@@ -529,9 +529,6 @@ const events = {
     "ai_features_admin_request",
     // AI features were turned on from the Halo dialog. Props: entryPoint.
     "ai_features_enabled",
-    // The docked window was resized from its left edge. Props: widthPx,
-    // trigger ("drag" | "keyboard").
-    "dock_resized",
     "entry_point_click",
     // A slide of the banner under Home's Ask box was clicked. Props: slide
     // ("coding_agents" | "topics").

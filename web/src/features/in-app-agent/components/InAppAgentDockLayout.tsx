@@ -2,13 +2,11 @@
 
 import {
   memo,
-  useCallback,
   useEffect,
   useMemo,
   useState,
   type PropsWithChildren,
   type ReactNode,
-  type RefCallback,
 } from "react";
 import { useRouter } from "next/router";
 
@@ -20,6 +18,12 @@ import {
 import BreadcrumbComponent from "@/src/components/layouts/breadcrumb";
 import { useAppNavigation } from "@/src/components/nav/AppNavigationProvider";
 import { Drawer, DrawerContent, DrawerTitle } from "@/src/components/ui/drawer";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+  useDefaultLayout,
+} from "@/src/components/ui/resizable";
 import { PageAreaContext } from "@/src/context/PageAreaContext/PageAreaContext";
 import { ControlledInAppAgentWindow } from "@/src/features/in-app-agent/components/ControlledInAppAgentWindow";
 import { ConnectedHaloFullPageSecondaryNav } from "@/src/features/in-app-agent/components/HaloWorkspace/ConnectedHaloFullPageSecondaryNav";
@@ -34,6 +38,14 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { useWatchedPromiseCallback } from "@/src/hooks/useWatchedPromiseCallback";
 import { cn } from "@/src/utils/tailwind";
+
+const DOCK_PANEL_GROUP_ID = "in-app-agent-dock";
+const PAGE_PANEL_ID = "page";
+const DOCK_PANEL_ID = "in-app-agent";
+/** The docked width until the user drags it, and the narrowest it gets. */
+const DOCK_MIN_WIDTH = "400px";
+/** What the page beside the docked window always keeps. */
+const DOCK_MIN_PAGE_WIDTH = "360px";
 
 /**
  * Holds a top/bottom-anchored fixed element on the *visible* viewport while the
@@ -188,12 +200,10 @@ const InAppAgentWindowHost = memo(function InAppAgentWindowHost({
   inlineLayoutMode,
   isHandheld,
   isOpen,
-  frameRef,
 }: {
   inlineLayoutMode: InAppAgentLayoutMode | null;
   isHandheld: boolean;
   isOpen: boolean;
-  frameRef: RefCallback<HTMLElement>;
 }) {
   const capture = usePostHogClientCapture();
   const { deleteConversation, setOpen, setLayoutMode } = useInAppAiAgent();
@@ -251,7 +261,7 @@ const InAppAgentWindowHost = memo(function InAppAgentWindowHost({
 
         if (inlineLayoutMode === "full") {
           return (
-            <InAppAgentWindowFrame ref={frameRef} layoutMode="full">
+            <InAppAgentWindowFrame layoutMode="full">
               <div className="flex h-full min-h-0 flex-1 overflow-hidden">
                 <aside className="hidden w-60 shrink-0 border-r md:flex md:min-h-0 md:flex-col">
                   <HaloFullPageSidebarTopBar />
@@ -274,7 +284,7 @@ const InAppAgentWindowHost = memo(function InAppAgentWindowHost({
         }
 
         return (
-          <InAppAgentWindowFrame ref={frameRef} layoutMode={inlineLayoutMode}>
+          <InAppAgentWindowFrame layoutMode={inlineLayoutMode}>
             {renderWindow(false)}
           </InAppAgentWindowFrame>
         );
@@ -285,9 +295,9 @@ const InAppAgentWindowHost = memo(function InAppAgentWindowHost({
 
 /**
  * Lays the page content out beside the assistant window and hosts the window.
- * Docked, the window is a sibling that takes its width from the content; full
- * page, it replaces the content, which stays mounted so the page keeps its
- * state for the way back. A phone shows the window as a drawer over the page.
+ * Docked, the window is a resizable panel beside the content; full page, it
+ * replaces the content, which stays mounted so the page keeps its state for
+ * the way back. A phone shows the window as a drawer over the page.
  *
  * Rendered from the authenticated layout, not from per-page chrome, so the open
  * window survives route changes.
@@ -305,60 +315,74 @@ export function InAppAgentDockLayout({ children }: PropsWithChildren) {
   const isDocked = inlineLayoutMode === "dock-right";
   const isFullPage = inlineLayoutMode === "full";
 
-  // The frame owns the docked width, so its px value is read off the element
-  // and followed while the user drags its edge. A new callback per docked state
-  // makes React attach it again, in the commit that docks the window.
   const [dockWidthPx, setDockWidthPx] = useState(0);
-  const measureDock = useCallback(
-    (frame: HTMLElement | null) => {
-      if (!frame || !isDocked) {
-        setDockWidthPx(0);
-        return;
-      }
-
-      const measure = () => {
-        setDockWidthPx(frame.offsetWidth);
-      };
-      measure();
-      if (typeof ResizeObserver === "undefined") {
-        return;
-      }
-
-      const observer = new ResizeObserver(measure);
-      observer.observe(frame);
-
-      return () => {
-        observer.disconnect();
-      };
-    },
-    [isDocked],
-  );
+  const { defaultLayout, onLayoutChanged } = useDefaultLayout({
+    id: DOCK_PANEL_GROUP_ID,
+    panelIds: isDocked ? [PAGE_PANEL_ID, DOCK_PANEL_ID] : [PAGE_PANEL_ID],
+    storage: "local",
+  });
 
   const pageArea = useMemo(
     () => ({ rightInsetPx: isDocked ? dockWidthPx : 0, isHidden: isFullPage }),
     [dockWidthPx, isDocked, isFullPage],
   );
 
+  // Mount only when launcher entry points show and the route isn't a full-page Halo chat.
+  const windowHost = isOverlayAllowed ? (
+    <InAppAgentWindowHost
+      inlineLayoutMode={inlineLayoutMode}
+      isHandheld={isHandheld}
+      isOpen={open}
+    />
+  ) : null;
+
   return (
     <PageAreaContext.Provider value={pageArea}>
       <div className="flex min-h-0 min-w-0 flex-1">
+        {/* The group stays mounted in every mode so the page keeps its state. */}
         <div
-          className={cn(
-            "flex min-h-0 min-w-0 flex-1 flex-col",
-            isFullPage && "hidden",
-          )}
+          className={cn("flex min-h-0 min-w-0 flex-1", isFullPage && "hidden")}
         >
-          {children}
+          <ResizablePanelGroup
+            id={DOCK_PANEL_GROUP_ID}
+            orientation="horizontal"
+            defaultLayout={defaultLayout}
+            onLayoutChanged={onLayoutChanged}
+          >
+            <ResizablePanel
+              id={PAGE_PANEL_ID}
+              minSize={DOCK_MIN_PAGE_WIDTH}
+              className="flex min-h-0 min-w-0 flex-col"
+            >
+              {children}
+            </ResizablePanel>
+            {isDocked ? (
+              <>
+                <ResizableHandle
+                  variant="gap"
+                  aria-label="Resize Halo"
+                  // Like the window, resizing it never dismisses the table peek.
+                  data-ignore-outside-interaction
+                />
+                <ResizablePanel
+                  id={DOCK_PANEL_ID}
+                  defaultSize={DOCK_MIN_WIDTH}
+                  minSize={DOCK_MIN_WIDTH}
+                  groupResizeBehavior="preserve-pixel-size"
+                  onResize={(size) => {
+                    setDockWidthPx(size.inPixels);
+                  }}
+                  // The panel draws the divider so that page overlays, which
+                  // stop at its measured width, leave the divider visible.
+                  className="border-section flex min-h-0 flex-col border-l"
+                >
+                  {windowHost}
+                </ResizablePanel>
+              </>
+            ) : null}
+          </ResizablePanelGroup>
         </div>
-        {/* Mount only when launcher entry points show and the route isn't a full-page Halo chat. */}
-        {isOverlayAllowed ? (
-          <InAppAgentWindowHost
-            inlineLayoutMode={inlineLayoutMode}
-            isHandheld={isHandheld}
-            isOpen={open}
-            frameRef={measureDock}
-          />
-        ) : null}
+        {isDocked ? null : windowHost}
       </div>
     </PageAreaContext.Provider>
   );
