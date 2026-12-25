@@ -1,34 +1,18 @@
 import { type V4MigrationTargetProject } from "@/src/features/v4-migration/V4MigrationPanelProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import {
-  getProjectMigrationReadiness,
-  type ProjectMigrationStatus,
-} from "@/src/features/v4-migration/migrationData";
 import { useOpenV4MigrationPanel } from "@/src/features/v4-migration/hooks/useOpenV4MigrationPanel";
 
 export function V4MigrationProjectChip({
   project,
-  status,
 }: {
   project: V4MigrationTargetProject;
-  status: ProjectMigrationStatus | undefined;
 }) {
   const openMigrationPanel = useOpenV4MigrationPanel();
   const capture = usePostHogClientCapture();
 
-  const readiness = status ? getProjectMigrationReadiness(status) : "checking";
-  const label =
-    readiness === "ready"
-      ? "Up to date"
-      : readiness === "checking"
-        ? "Checking"
-        : readiness === "unavailable"
-          ? "Check status"
-          : "Update";
-
   const handleClick = () => {
     capture("v4_migration:project_chip_clicked");
-    openMigrationPanel(project);
+    openMigrationPanel(project, "project_chip");
   };
 
   return (
@@ -39,13 +23,9 @@ export function V4MigrationProjectChip({
     >
       <span
         aria-hidden
-        className={
-          readiness === "ready"
-            ? "size-1.75 shrink-0 rounded-full bg-green-500 dark:bg-green-500"
-            : "size-1.75 shrink-0 rounded-full bg-orange-400 dark:bg-orange-400"
-        }
+        className="size-1.75 shrink-0 rounded-full bg-orange-400 dark:bg-orange-400"
       ></span>
-      {label}
+      Update
     </button>
   );
 }

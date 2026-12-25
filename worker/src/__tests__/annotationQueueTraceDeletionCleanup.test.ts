@@ -1,4 +1,4 @@
-import { expect, describe, it } from "vitest";
+import { expect, describe, it, vi } from "vitest";
 import { randomUUID } from "crypto";
 import { Job } from "bullmq";
 import {
@@ -10,6 +10,17 @@ import { AnnotationQueueObjectType, prisma } from "@langfuse/shared/src/db";
 import { processPostgresTraceDelete } from "../features/traces/processPostgresTraceDelete";
 import { handleDataRetentionProcessingJob } from "../ee/dataRetention/handleDataRetentionProcessingJob";
 import { BatchDataRetentionCleaner } from "../features/batch-data-retention-cleaner";
+
+// Retention only runs under an enterprise license.
+vi.mock(
+  "@langfuse/shared/src/server/ee/licenseCheck",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@langfuse/shared/src/server/ee/licenseCheck")
+    >()),
+    isEnterpriseLicenseAvailable: () => true,
+  }),
+);
 
 /**
  * Regression coverage for langfuse/langfuse#12852.

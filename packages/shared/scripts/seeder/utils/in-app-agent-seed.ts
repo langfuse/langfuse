@@ -3,6 +3,8 @@ import {
   type PrismaClient,
   type Prompt,
 } from "../../../src/index";
+import { InAppAgentRunStatus } from "../../../src/features/inAppAgent/types";
+import { PRODUCTION_LABEL } from "../../../src/features/prompts/constants";
 
 type SummaryPrompt = Pick<
   Prompt,
@@ -55,24 +57,20 @@ export async function seedInAppAgentDemoConversation({
   const promptCreatedAt = summaryPrompt.createdAt.toISOString();
   const promptUpdatedAt = summaryPrompt.updatedAt.toISOString();
 
+  const isProduction = summaryPrompt.labels.includes(PRODUCTION_LABEL);
   const listPromptsResult = JSON.stringify({
     data: [
       {
         name: summaryPrompt.name,
         type: summaryPrompt.type,
-        versions: [summaryPrompt.version],
-        labels: summaryPrompt.labels,
         tags: summaryPrompt.tags,
-        lastUpdatedAt: promptUpdatedAt,
-        lastConfig: summaryPrompt.config,
+        latestVersion: summaryPrompt.version,
+        latestVersionCreatedAt: promptCreatedAt,
+        productionVersion: isProduction ? summaryPrompt.version : null,
+        productionVersionCreatedAt: isProduction ? promptCreatedAt : null,
       },
     ],
-    meta: {
-      page: 1,
-      limit: 50,
-      totalItems: 1,
-      totalPages: 1,
-    },
+    meta: { limit: 50 },
   });
   const getPromptResult = JSON.stringify({
     id: summaryPrompt.id,
@@ -235,7 +233,7 @@ export async function seedInAppAgentDemoConversation({
   addEvent(secondRunId, "TOOL_CALL_ARGS", {
     type: "TOOL_CALL_ARGS",
     toolCallId: listPromptsToolCallId,
-    delta: '{"page": 1, "limit": 50}',
+    delta: '{"limit": 50}',
   });
   addEvent(secondRunId, "TOOL_CALL_END", {
     type: "TOOL_CALL_END",
@@ -327,7 +325,8 @@ export async function seedInAppAgentDemoConversation({
           projectId,
           conversationId,
           triggeredByUserId: userId,
-          model: "haiku",
+          model: "claude-haiku-4-5",
+          status: InAppAgentRunStatus.SUCCEEDED,
           finishedAt: firstRunFinishedAt,
           createdAt: firstRunCreatedAt,
           updatedAt: firstRunFinishedAt,
@@ -337,7 +336,8 @@ export async function seedInAppAgentDemoConversation({
           projectId,
           conversationId,
           triggeredByUserId: userId,
-          model: "haiku",
+          model: "claude-haiku-4-5",
+          status: InAppAgentRunStatus.SUCCEEDED,
           finishedAt: secondRunFinishedAt,
           createdAt: secondRunCreatedAt,
           updatedAt: secondRunFinishedAt,

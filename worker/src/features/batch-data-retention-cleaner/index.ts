@@ -3,49 +3,68 @@ import pLimit from "p-limit";
 
 import { AnnotationQueueObjectType, prisma } from "@langfuse/shared/src/db";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   convertDateToClickhouseDateTime,
   deleteAnnotationQueueItemsByObjectIds,
   getExpiredAnnotationQueueTraceIds,
   logger,
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
   recordGauge,
   recordIncrement,
   traceException,
 } from "@langfuse/shared/src/server";
+import { isEnterpriseLicenseAvailable } from "@langfuse/shared/src/server/ee/licenseCheck";
 import { env } from "../../env";
-import { getRetentionCutoffDate } from "../utils";
+import { getRetentionCutoffDate } from "../utils/utilities";
 import {
   PeriodicExclusiveRunner,
   PeriodicExclusiveRunnerLeaseLostError,
 } from "../../utils/PeriodicExclusiveRunner";
 
-// Tables for batch data retention cleaning (ClickHouse only; also no dataset_run_items)
+// Tables for batch data retention cleaning (ClickHouse only; also no dataset_run_items).
+// Topic definitions are reused across runs, so `topics` does not expire by age.
 export const BATCH_DATA_RETENTION_TABLES = [
   "traces",
   "observations",
   "scores",
   "events_full",
   "events_core",
+  "topic_facet_summaries",
+  "topic_assignments",
+  "topic_assignments_by_trace",
 ] as const;
 
 export type BatchDataRetentionTable =
   (typeof BATCH_DATA_RETENTION_TABLES)[number];
 
-const METRIC_PREFIX = "langfuse.batch_data_retention_cleaner";
+const RUNNER_NAME = "batch_data_retention_cleaner";
+const METRIC_PREFIX = `langfuse.${RUNNER_NAME}`;
 
-export const BATCH_DATA_RETENTION_CLEANER_LOCK_PREFIX =
+const BATCH_DATA_RETENTION_CLEANER_LOCK_PREFIX =
   "langfuse:batch-data-retention-cleaner";
 
+/** @internal */
 export const TIMESTAMP_COLUMN_MAP: Record<BatchDataRetentionTable, string> = {
   traces: "timestamp",
   observations: "start_time",
   scores: "timestamp",
   events_full: "start_time",
   events_core: "start_time",
+  topic_facet_summaries: "unit_start_time",
+  topic_assignments: "unit_start_time",
+  topic_assignments_by_trace: "unit_start_time",
 };
+
+// Topic tables store `unit_start_time` as DateTime64(3, 'UTC'); the others are zone-less.
+const cutoffParamType = (timestampColumn: string) =>
+  timestampColumn === "unit_start_time"
+    ? "DateTime64(3, 'UTC')"
+    : "DateTime64(3)";
 
 interface ProjectRetention {
   projectId: string;
@@ -90,14 +109,16 @@ function summarizeBacklog(workloads: ProjectWorkload[]) {
 
 /**
  * Hash projectId to a short key for ClickHouse parameter names.
+ * sha256 rather than md5: an OpenSSL FIPS provider refuses md5. The key only
+ * names query parameters within one query, so it is never persisted.
  */
 function toParamKey(projectId: string): string {
-  return createHash("md5").update(projectId).digest("hex").slice(0, 8);
+  return createHash("sha256").update(projectId).digest("hex").slice(0, 8);
 }
 
 /**
  * Build OR conditions for project-specific cutoffs.
- * Used by candidate discovery and delete queries.
+ * Used by batch deletion.
  * Uses hashed projectId keys to prevent index mismatch bugs.
  */
 function buildRetentionConditions(
@@ -122,7 +143,7 @@ function buildRetentionConditions(
   const conditions = projects
     .map((p) => {
       const key = projectToKey.get(p.projectId)!;
-      return `(project_id = {pid_${key}: String} AND ${timestampColumn} < {cutoff_${key}: DateTime64(3)})`;
+      return `(project_id = {pid_${key}: String} AND ${timestampColumn} < {cutoff_${key}: ${cutoffParamType(timestampColumn)}})`;
     })
     .join(" OR ");
 
@@ -140,7 +161,7 @@ function buildRetentionConditions(
  * BatchDataRetentionCleaner handles bulk deletion of ClickHouse data based on
  * project retention settings.
  *
- * Each instance processes one table (traces, observations, scores, events_full, events_core).
+ * Each instance processes one table from BATCH_DATA_RETENTION_TABLES.
  * Multiple workers coordinate via Redis distributed locking to ensure only one
  * worker deletes from a given table at a time.
  *
@@ -155,6 +176,7 @@ function buildRetentionConditions(
 export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
   private readonly tableName: BatchDataRetentionTable;
   private readonly candidateQueryHttpTimeoutSeconds: number;
+  private runOutcome: "success" | "failed" | "skipped" = "success";
 
   protected get defaultIntervalMs(): number {
     return env.LANGFUSE_BATCH_DATA_RETENTION_CLEANER_INTERVAL_MS;
@@ -175,7 +197,7 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
 
     super({
       name: `BatchDataRetentionCleaner(${tableName})`,
-      metricName: "batch_data_retention_cleaner",
+      metricName: RUNNER_NAME,
       metricScope: tableName,
       lockKey: `${BATCH_DATA_RETENTION_CLEANER_LOCK_PREFIX}:${tableName}`,
       lockTtlSeconds,
@@ -209,6 +231,39 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
    * Preflight and deletion are both under lock to avoid redundant expensive queries.
    */
   protected async execute(): Promise<void> {
+    this.runOutcome = "success";
+    const startedAt = Date.now();
+    try {
+      await this.executeRetentionBatch();
+    } catch (error) {
+      this.runOutcome = "failed";
+      throw error;
+    } finally {
+      this.logCompletion(Date.now() - startedAt);
+    }
+  }
+
+  protected override markRunFailed(error: unknown): void {
+    this.runOutcome = "failed";
+    super.markRunFailed(error);
+  }
+
+  protected override markRunSkipped(): void {
+    if (this.runOutcome === "success") {
+      this.runOutcome = "skipped";
+    }
+    super.markRunSkipped();
+  }
+
+  private async executeRetentionBatch(): Promise<void> {
+    // Data retention is an enterprise feature. Without a license the setting
+    // cannot be viewed or changed, so stored policies must not be enforced
+    // either: a deployment that loses its license would otherwise keep
+    // deleting data under a policy its operators can no longer reach.
+    if (!isEnterpriseLicenseAvailable()) {
+      return;
+    }
+
     const timestampColumn = TIMESTAMP_COLUMN_MAP[this.tableName];
     let observedBacklog: ReturnType<typeof summarizeBacklog> | undefined;
     let observedLagMeasurementComplete = false;
@@ -327,6 +382,20 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
     );
   }
 
+  private logCompletion(durationMs: number): void {
+    try {
+      logger.info(`${this.instanceName}: Retention run completed`, {
+        event: "periodic_runner.completed",
+        runner: RUNNER_NAME,
+        scope: this.tableName,
+        outcome: this.runOutcome,
+        durationMs,
+      });
+    } catch {
+      /** Best-effort logging preserves the cleanup outcome. */
+    }
+  }
+
   /**
    * Get project workloads using bounded candidate discovery:
    * 1. PostgreSQL: Get all projects with retention enabled
@@ -366,20 +435,12 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
       }),
     );
 
-    // Step 3: Bound both the project parameters and returned candidates for
-    // each ClickHouse query. A completed query can return every matching
-    // project in its input chunk because both use the same configured limit.
-    const chunkSize = env.LANGFUSE_BATCH_DATA_RETENTION_CLEANER_CHUNK_SIZE;
-    const projectChunks: ProjectRetention[][] = [];
-    for (
-      let offset = 0;
-      offset < allProjectRetentions.length;
-      offset += chunkSize
-    ) {
-      projectChunks.push(
-        allProjectRetentions.slice(offset, offset + chunkSize),
-      );
-    }
+    // Step 3: Keep each bounded discovery chunk within one exact cutoff so
+    // its predicate uses a single project IN set and timestamp comparison.
+    const projectChunks = chunkProjectsByCutoff(
+      allProjectRetentions,
+      env.LANGFUSE_BATCH_DATA_RETENTION_CLEANER_CHUNK_SIZE,
+    );
 
     // Step 4: Oldest timestamp provides the main ordering signal and total
     // count breaks ties, but deletion must not depend on this grouped query
@@ -484,21 +545,17 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
    */
   private async findExpiredProjectCandidates(
     timestampColumn: string,
-    projects: ProjectRetention[],
+    { projects, cutoff }: ProjectRetentionChunk,
   ): Promise<CandidateDiscoveryResult> {
     if (projects.length === 0) {
       return { candidates: [], complete: true };
     }
 
-    const { conditions, params } = buildRetentionConditions(
-      timestampColumn,
-      projects,
-    );
-
     const query = `
       SELECT DISTINCT project_id
       FROM ${this.tableName}
-      PREWHERE ${conditions}
+      PREWHERE project_id IN ({discoveryProjectIds: Array(String)})
+        AND ${timestampColumn} < {discoveryCutoff: ${cutoffParamType(timestampColumn)}}
       LIMIT {candidateLimit: UInt32}
     `;
 
@@ -512,8 +569,9 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
       const stream = queryClickhouseStream<{ project_id: string }>({
         query,
         params: {
-          ...params,
-          candidateLimit: env.LANGFUSE_BATCH_DATA_RETENTION_CLEANER_CHUNK_SIZE,
+          discoveryProjectIds: projects.map((project) => project.projectId),
+          discoveryCutoff: cutoff,
+          candidateLimit: projects.length,
         },
         useMultipartParamsAuto: true,
         clickhouseConfigs: {
@@ -617,7 +675,7 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
             row.oldest_timestamp,
           );
           if (Number.isNaN(oldestTimestamp.getTime())) {
-            throw new Error(
+            throw new TypeError(
               `Invalid oldest timestamp for project ${row.project_id}`,
             );
           }
@@ -771,4 +829,37 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
       },
     });
   }
+}
+
+/** Keep discovery chunks bounded and tied to one exact serialized cutoff. */
+function chunkProjectsByCutoff(
+  projects: ProjectRetention[],
+  chunkSize: number,
+): ProjectRetentionChunk[] {
+  const projectsByCutoff = new Map<string, ProjectRetention[]>();
+  for (const project of projects) {
+    const cutoff = convertDateToClickhouseDateTime(project.cutoffDate);
+    const group = projectsByCutoff.get(cutoff);
+    if (group) {
+      group.push(project);
+    } else {
+      projectsByCutoff.set(cutoff, [project]);
+    }
+  }
+
+  const chunks: ProjectRetentionChunk[] = [];
+  for (const [cutoff, group] of projectsByCutoff) {
+    for (let offset = 0; offset < group.length; offset += chunkSize) {
+      chunks.push({
+        cutoff,
+        projects: group.slice(offset, offset + chunkSize),
+      });
+    }
+  }
+  return chunks;
+}
+
+interface ProjectRetentionChunk {
+  cutoff: string;
+  projects: ProjectRetention[];
 }

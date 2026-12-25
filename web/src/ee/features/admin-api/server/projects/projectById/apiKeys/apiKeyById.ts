@@ -1,9 +1,10 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { prisma } from "@langfuse/shared/src/db";
-import { logger, redis } from "@langfuse/shared/src/server";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { logger } from "@langfuse/shared/src/server";
 import { z } from "zod";
+
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 
 export const validateQueryParams = (
   query: unknown,
@@ -19,48 +20,26 @@ export const validateQueryParams = (
   return validation.data;
 };
 
+/** handleDeleteApiKey revokes a project key and records the authenticating actor. */
 export async function handleDeleteApiKey(
   req: NextApiRequest,
   res: NextApiResponse,
   projectId: string,
   apiKeyId: string,
-  orgId: string,
+  ctx: AuthorizationContext,
 ) {
-  // Check if API key exists and belongs to the project
-  const apiKey = await prisma.apiKey.findFirst({
-    where: {
+  const [deleted] = await deleteApiKeys({
+    ctx: withPrisma(ctx),
+    input: {
       id: apiKeyId,
-      projectId,
-      scope: "PROJECT",
       isInAppAgentKey: false,
+      projectId,
     },
   });
 
-  if (!apiKey) {
+  if (!deleted) {
     return res.status(404).json({ message: "API key not found" });
   }
-
-  // Delete the API key
-  const deleted = await new ApiAuthService(prisma, redis).deleteApiKey(
-    apiKeyId,
-    projectId,
-    "PROJECT",
-  );
-
-  if (!deleted) {
-    return res.status(500).json({ message: "Failed to delete API key" });
-  }
-
-  // Log the API key deletion
-  await auditLog({
-    resourceType: "apiKey",
-    resourceId: apiKeyId,
-    action: "delete",
-    orgId: orgId,
-    projectId: projectId,
-    orgRole: "ADMIN",
-    apiKeyId: "ORG_KEY",
-  });
 
   logger.info(
     `Deleted API key ${apiKeyId} for project ${projectId} via public API`,

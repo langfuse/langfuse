@@ -1,17 +1,30 @@
+/* oxlint-disable eqeqeq -- tRPC error code guard matches existing APIError typing */
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { useRouter } from "next/router";
 import { useState } from "react";
 
-import { ErrorPage } from "@/src/components/error-page";
-import Page from "@/src/components/layouts/page";
+import { ErrorPage } from "@/src/components/ErrorPage";
+import Page from "@/src/components/layouts/Page";
+import { Trash2 } from "@langfuse/icons";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { DeleteMonitorDialogController } from "@/src/features/monitors/components/DeleteMonitorDialogController/DeleteMonitorDialogController";
 import { MonitorForm } from "@/src/features/monitors/components/MonitorForm";
 import { MonitorPagePermissions } from "@/src/features/monitors/components/MonitorPagePermissions";
-import { api, type APIError } from "@/src/utils/api";
+import { invalidateMonitorQueriesAfterDelete } from "@/src/features/monitors/fns/invalidateMonitorQueriesAfterDelete";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+  type APIError,
+} from "@/src/utils/api";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 import { type Monitor } from "@langfuse/shared/monitors";
 
 /** EditMonitorPage gates the edit-monitor route and defers all data fetching to EditMonitorPageContent so blocked users never trigger the monitor query. */
 export default function EditMonitorPage() {
   return (
-    <MonitorPagePermissions scope="monitors:read">
+    <MonitorPagePermissions scope="alerts:read">
       <EditMonitorPageRouter />
     </MonitorPagePermissions>
   );
@@ -25,7 +38,7 @@ function EditMonitorPageRouter() {
 
   const { data, error, isPending } = api.monitors.get.useQuery(
     { projectId, id: monitorId },
-    { enabled: Boolean(monitorId) },
+    { enabled: Boolean(monitorId), meta: { silentHttpCodes: [403, 404] } },
   );
 
   if (isPending) {
@@ -41,14 +54,75 @@ function EditMonitorPageRouter() {
 
 /** EditMonitorFormPage renders the edit monitors form */
 const EditMonitorFormPage = ({ monitor }: { monitor: Monitor }) => {
+  const router = useRouter();
+  const utils = api.useUtils();
   const [liveName, setLiveName] = useState(monitor.name);
+  const canDelete = useHasProjectAccess({
+    projectId: monitor.projectId,
+    scope: "alerts:CUD",
+  });
+  const deleteMonitor = api.monitors.delete.useMutation({
+    onSuccess: async () => {
+      await invalidateMonitorQueriesAfterDelete(utils.monitors);
+      await router.replace(`/project/${monitor.projectId}/alerts`);
+    },
+    onError: (error) => {
+      reportTrpcErrorWithoutToast(error, "monitors");
+    },
+  });
+  const deleteError = deleteMonitor.error
+    ? formatInlineActionError(
+        deleteMonitor.error,
+        "Couldn't delete the alert. Try again.",
+      )
+    : undefined;
 
   return (
-    <Page withPadding headerProps={getHeaderProps(monitor.projectId, liveName)}>
+    <Page
+      withPadding
+      headerProps={{
+        ...getHeaderProps(monitor.projectId, liveName),
+        hideTitleRow: true,
+      }}
+    >
       <MonitorForm
         projectId={monitor.projectId}
         monitor={monitor}
         onNameChange={setLiveName}
+        secondaryAction={
+          canDelete && (
+            <DeleteMonitorDialogController
+              monitorName={monitor.name}
+              deleting={deleteMonitor.isPending}
+              error={deleteError}
+              onAfterDismiss={() => deleteMonitor.reset()}
+              onDelete={async () => {
+                try {
+                  await deleteMonitor.mutateAsync({
+                    projectId: monitor.projectId,
+                    id: monitor.id,
+                  });
+                } catch (error) {
+                  reportNonTrpcError(error, "monitors");
+                  throw error;
+                }
+              }}
+            >
+              {({ openDialog }) => (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  icon={Trash2}
+                  text="Delete alert"
+                  onClick={() => {
+                    deleteMonitor.reset();
+                    openDialog();
+                  }}
+                />
+              )}
+            </DeleteMonitorDialogController>
+          )
+        }
       />
     </Page>
   );
@@ -59,26 +133,39 @@ const GetMonitorErrorPage = ({ error }: { error: APIError }) => {
   if (error?.data?.code == "NOT_FOUND") {
     return (
       <ErrorPage
-        title="Monitor not found"
-        message="This monitor doesn't exist or has been deleted."
+        title="Alert not found"
+        message="This alert doesn't exist or has been deleted."
+      />
+    );
+  }
+
+  if (error?.data?.code == "FORBIDDEN") {
+    return (
+      <ErrorPage
+        title="You don't have access to this alert"
+        message="Ask a project admin if you need access to view or edit alerts."
       />
     );
   }
 
   return (
-    <ErrorPage title="Monitor could not be edited" message={error.message} />
+    <ErrorPage
+      title="Couldn't load this alert"
+      message={formatInlineActionError(
+        error,
+        "Couldn't load this alert. Try again.",
+      )}
+    />
   );
 };
 
 /** EditMonitorLoadingPage renders a loading page while the monitor is loading */
 const EditMonitorLoadingPage = ({ projectId }: { projectId: string }) => (
-  <Page withPadding headerProps={getHeaderProps(projectId)}>
-    <></>
-  </Page>
+  <Page withPadding headerProps={getHeaderProps(projectId)} />
 );
 
 /** getHeaderProps returns the page header properties for the EditMonitors page */
 const getHeaderProps = (projectId: string, monitorName?: string) => ({
-  title: `Edit Monitor${monitorName ? " - " + monitorName : ""}`,
-  breadcrumb: [{ name: "Monitors", href: `/project/${projectId}/monitors` }],
+  title: `Edit Alert${monitorName ? " - " + monitorName : ""}`,
+  breadcrumb: [{ name: "Alerts", href: `/project/${projectId}/alerts` }],
 });

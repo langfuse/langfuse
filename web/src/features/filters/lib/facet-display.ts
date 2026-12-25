@@ -10,41 +10,18 @@ const displayValue = (
 ): string => displayByValue?.get(value) ?? (value === "" ? "(empty)" : value);
 
 /**
- * One-line header summary answering "what is selected?" for a facet.
+ * One-line summary of the filter applied on a facet: the single selected
+ * value, "N selected", "not X" / "not N values", a numeric range, the
+ * searched text, or the condition count for keyed facets.
  *
- * The root ambiguity this resolves: for checkbox facets, all-checked means
- * "no filter" (computeSelectedValues reports every option as selected), so
- * the checkbox list alone cannot tell "everything kept on purpose" apart
- * from "not filtered". The header therefore states it explicitly:
- * - inactive checkbox facets read "All"
- * - active facets read a compact description of the applied filter
- *   (the single selected value, "N selected", "N excluded", a numeric
- *   range, the searched text, or the condition count for keyed facets).
- *
- * Returns null when there is nothing useful to say (e.g. inactive facets of
- * types that have no all-checked ambiguity, or empty option lists).
+ * Returns null for inactive facets.
  */
 export function getFacetSummary(filter: UIFilter): string | null {
   if (filter.type === "categorical") {
-    if (!filter.isActive) {
-      // "All" only makes sense once there are several options to keep; while
-      // options are loading, absent, or a lone value the header stays quiet.
-      if (filter.options.length === 0) return null;
-      // An inactive facet can still keep a strict subset: the managed
-      // environment policy applies an implicit `none of [hidden]` default
-      // that never counts as user-authored (isActive stays false, no Clear).
-      // Saying "All" there would contradict the visibly unchecked hidden
-      // environments — describe the kept set instead.
-      if (
-        filter.value.length > 0 &&
-        filter.value.length < filter.options.length
-      ) {
-        return filter.value.length === 1
-          ? displayValue(filter.value[0], filter.displayByValue)
-          : `${filter.value.length} selected`;
-      }
-      return filter.options.length > 1 ? "All" : null;
+    if (filter.conditionCount !== undefined) {
+      return `${filter.conditionCount} condition${filter.conditionCount === 1 ? "" : "s"}`;
     }
+    if (!filter.isActive) return null;
 
     // A column can carry BOTH a checkbox filter and text filters (authorable
     // via URL or the search bar even though the sidebar applies them
@@ -77,16 +54,8 @@ export function getFacetSummary(filter: UIFilter): string | null {
       parts.push(displayValue(filter.value[0], filter.displayByValue));
     } else if (
       filter.value.length > 1 &&
-      filter.value.length === filter.options.length &&
-      filter.operator === "any of"
-    ) {
-      // An explicit keep-everything filter (the managed-env column persists
-      // an all-selected override): an ACTIVE "All" chip reads truer than
-      // "N selected".
-      parts.push("All");
-    } else if (
-      filter.value.length > 1 &&
       (filter.value.length < filter.options.length ||
+        filter.operator === "any of" ||
         filter.operator === "all of")
     ) {
       parts.push(`${filter.value.length} selected`);
@@ -111,6 +80,11 @@ export function getFacetSummary(filter: UIFilter): string | null {
   if (filter.type === "numeric") {
     if (!filter.isActive) return null;
     const unit = filter.unit ? ` ${filter.unit}` : "";
+    if (filter.value === null) {
+      return filter.conditions
+        .map((condition) => `${condition.operator} ${condition.value}${unit}`)
+        .join(" · ");
+    }
     return `${filter.value[0]}–${filter.value[1]}${unit}`;
   }
 
@@ -126,46 +100,16 @@ export function getFacetSummary(filter: UIFilter): string | null {
   return `${filter.value.length} conditions`;
 }
 
-/**
- * The single option value a categorical facet's summary refers to, or null
- * when the summary is not about exactly one value (counts, text filters,
- * inactive "All", …). Lets the header chip reuse the facet's per-value
- * color coding (renderIcon) — e.g. the Status chip carries the level color.
- * Mirrors getFacetSummary's single-value branches.
- */
-export function getFacetSummaryValue(filter: UIFilter): string | null {
-  if (filter.type !== "categorical") return null;
-  if (filter.textFilters && filter.textFilters.length > 0) return null;
-
-  if (!filter.isActive) {
-    // inactive strict-subset kept set (managed environments) with one value
-    if (
-      filter.options.length > 0 &&
-      filter.value.length === 1 &&
-      filter.value.length < filter.options.length
-    ) {
-      return filter.value[0];
-    }
-    return null;
+/** Better of two ranks when either string may not match at all. */
+const bestRank = (a: number | null, b: number | null): number | null => {
+  if (a === null) {
+    return b;
   }
-
-  if (filter.operator === "none of") {
-    const kept = new Set(filter.value);
-    const excluded =
-      filter.excludedValues ??
-      filter.options.filter((option) => !kept.has(option));
-    return excluded.length === 1 ? excluded[0] : null;
+  if (b === null) {
+    return a;
   }
-
-  if (
-    filter.value.length === 1 &&
-    (filter.operator !== undefined ||
-      filter.value.length < filter.options.length)
-  ) {
-    return filter.value[0];
-  }
-  return null;
-}
+  return Math.min(a, b);
+};
 
 /**
  * Rank a facet's option values for its search box the way the search bar
@@ -180,19 +124,49 @@ export function rankFacetOptions(
 ): string[] {
   return options
     .map((option) => {
-      const valueRank = filterRank(option, query);
       const display = displayByValue?.get(option);
-      const displayRank =
-        display !== undefined ? filterRank(display, query) : null;
-      const rank =
-        valueRank === null
-          ? displayRank
-          : displayRank === null
-            ? valueRank
-            : Math.min(valueRank, displayRank);
+      const rank = bestRank(
+        filterRank(option, query),
+        display !== undefined ? filterRank(display, query) : null,
+      );
       return { option, rank };
     })
     .filter((x): x is { option: string; rank: number } => x.rank !== null)
     .sort((a, b) => a.rank - b.rank)
     .map((x) => x.option);
+}
+
+/** A facet as the name search sees it: its visible label and its column key. */
+type NamedFacet = { label: string; column: string };
+
+/**
+ * Rank of a facet against the sidebar's facet-NAME search, or null when it
+ * does not match. The one matching authority for both name-search surfaces
+ * (the facet list and the "Add filter" picker), so they agree.
+ *
+ * Matches the column key as well as the label because the label is spaced and
+ * the key is not: "userid" has to find "User ID".
+ */
+export function facetNameRank(facet: NamedFacet, query: string): number | null {
+  return bestRank(
+    filterRank(facet.label, query),
+    filterRank(facet.column, query),
+  );
+}
+
+/**
+ * Facets matching a name search, best match first (prefix before substring,
+ * stable within a rank). For pickers, where match quality is the only order
+ * that matters; the facet LIST filters with facetNameRank instead and keeps
+ * its own deliberate order (promoted block first, then config order).
+ */
+export function rankFacetsByName<T extends NamedFacet>(
+  facets: readonly T[],
+  query: string,
+): T[] {
+  return facets
+    .map((facet) => ({ facet, rank: facetNameRank(facet, query) }))
+    .filter((x): x is { facet: T; rank: number } => x.rank !== null)
+    .sort((a, b) => a.rank - b.rank)
+    .map((x) => x.facet);
 }

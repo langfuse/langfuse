@@ -41,12 +41,40 @@ class ExperimentContext:
 
 
 @dataclass
+class TraceContext:
+    threads: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class SessionContext:
+    threads: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
 class EvaluationContext:
-    observation: ObservationContext
+    observation: ObservationContext | None = None
     experiment: ExperimentContext | None = None
+    trace: TraceContext | None = None
+    target_type: str = "observation"
+    session: SessionContext | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]):
+        # Only the target's own context is set, so code written for another
+        # scope fails on None instead of scoring empty data.
+        target_type = payload.get("targetType")
+        if target_type == "trace":
+            trace = payload.get("trace") or {}
+            return cls(
+                target_type="trace",
+                trace=TraceContext(threads=trace.get("threads") or []),
+            )
+        if target_type == "session":
+            session = payload.get("session") or {}
+            return cls(
+                target_type="session",
+                session=SessionContext(threads=session.get("threads") or []),
+            )
         observation = payload.get("observation") or {}
         experiment = payload.get("experiment")
         return cls(
@@ -100,6 +128,10 @@ _DATACLASS_FIELD_NAME_OVERRIDES: dict[str, str] = {
 def handler(event, context):
     namespace = {
         "EvaluationContext": EvaluationContext,
+        "ObservationContext": ObservationContext,
+        "ExperimentContext": ExperimentContext,
+        "TraceContext": TraceContext,
+        "SessionContext": SessionContext,
         "EvaluationResult": EvaluationResult,
         "Score": Score,
         "ToolCall": ToolCall,
@@ -125,7 +157,15 @@ def handler(event, context):
     except Exception as error:
         return runner_error("USER_CODE_ERROR", format_error(error))
 
-    return normalize_result(result)
+    # Cycles raise RecursionError, or ValueError from json.dumps.
+    try:
+        return normalize_result(result)
+    except (RecursionError, ValueError) as error:
+        return runner_error(
+            "INVALID_RESULT",
+            "Evaluator returned a result that could not be serialized: "
+            f"{format_error(error)}",
+        )
 
 
 def normalize_result(result):
@@ -138,6 +178,21 @@ def normalize_result(result):
             "INVALID_RESULT",
             "Evaluator must return an object shaped like { scores: [...] }",
         )
+
+    for score in normalized["scores"]:
+        if not isinstance(score, dict):
+            continue
+
+        # Plain dictionaries bypass the Score dataclass field translation.
+        # Retry known Python aliases at the score boundary without rewriting
+        # arbitrary user metadata. Explicit wire-format keys take precedence.
+        for alias, key in _DATACLASS_FIELD_NAME_OVERRIDES.items():
+            if alias not in score:
+                continue
+
+            alias_value = score.pop(alias)
+            if alias_value is not None and key not in score:
+                score[key] = alias_value
 
     return normalized
 

@@ -1,0 +1,64 @@
+import type { ColumnDefinition, FilterState } from "@langfuse/shared";
+import { type ComponentProps } from "react";
+import {
+  ControlledFilterBuilderEditor,
+  filterMatchesColumn,
+} from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+import { useFilterEditorSession } from "@/src/hooks/useFilterEditorSession";
+
+export function ObservationFilterBuilder({
+  columns,
+  filterState,
+  onChange,
+  queryOnlyColumnIds,
+  operators,
+}: {
+  columns: ColumnDefinition[];
+  filterState: FilterState;
+  onChange: (filters: FilterState) => void;
+  queryOnlyColumnIds: string[];
+  operators?: ComponentProps<typeof ControlledFilterBuilderEditor>["operators"];
+}) {
+  const unsupported = filterState.filter(
+    (filter) => !columns.some((column) => filterMatchesColumn(column, filter)),
+  );
+  const editorFilters = filterState.filter(
+    (filter) => !unsupported.includes(filter),
+  );
+  const editor = useFilterEditorSession({
+    editorFilters,
+    appliedFilters: filterState,
+  });
+
+  return (
+    <ControlledFilterBuilderEditor
+      columns={columns.map((column) => ({
+        ...column,
+        hiddenUnlessSelected:
+          queryOnlyColumnIds.includes(column.id) ||
+          queryOnlyColumnIds.includes(column.name),
+        allowCustomValues: [
+          "tags",
+          "name",
+          "traceName",
+          "calledToolNames",
+        ].includes(column.id),
+      }))}
+      draft={editor.draft}
+      pickerState={editor.pickerState}
+      onPickerStateChange={editor.setPickerState}
+      onDraftChange={(draft, { validFilters }) => {
+        const next = validFilters.map((filter) => ({
+          ...filter,
+          column:
+            columns.find(({ name }) => name === filter.column)?.id ??
+            filter.column,
+        }));
+        next.push(...unsupported);
+        editor.editDraft(draft, next);
+        onChange(next);
+      }}
+      operators={operators}
+    />
+  );
+}

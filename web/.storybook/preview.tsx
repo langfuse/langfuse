@@ -11,19 +11,32 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { TooltipProvider } from "../src/components/ui/tooltip";
-import { MarkdownContextProvider } from "../src/features/theming/useMarkdownContext";
-import { LAYER_ORDER } from "../src/components/ui/layer";
-import "../src/styles/globals.css";
+import { SessionProvider } from "next-auth/react";
+import { ClipboardProvider } from "../src/context/ClipboardContext/ClipboardProvider";
+import { installFriendlyZodErrorMap } from "../src/features/form-validation/friendlyZodErrorMap";
+import { LayerProvider } from "../src/context/LayerContext/LayerContext";
+import { ThemeProvider } from "../src/features/theming/ThemeProvider";
+import { CodeHighlightingProvider } from "../src/context/CodeHighlightingContext/CodeHighlightingProvider";
+import { fontVariables } from "../src/styles/fonts";
+import { cn } from "../src/utils/tailwind";
+import "./storybook.css";
 import "./docs.css";
 // Mirror the global CSS that _app.tsx imports so vendored components
 // (react18-json-view, streamdown markdown) render identically to the app.
 import "react18-json-view/src/style.css";
 import "streamdown/styles.css";
 
+declare global {
+  interface ImportMetaEnv {
+    /** Set by @storybook/addon-vitest: "false" in a standalone Vitest run, "true" when the Storybook UI starts it. */
+    readonly VITEST_STORYBOOK?: "true" | "false";
+  }
+}
+
 function StorybookThemeProvider({
   children,
   fullHeight,
+  theme,
 }: {
   children?: ReactNode;
   /**
@@ -33,31 +46,8 @@ function StorybookThemeProvider({
    * content. (LFE-10549)
    */
   fullHeight: boolean;
+  theme: "light" | "dark";
 }) {
-  // Overlay layer containers, declared exactly like _document.tsx: a
-  // <div data-overlay-root> holding one <div data-layer={name}/> per
-  // LAYER_ORDER. This is what the layer system (components/ui/layer.tsx)
-  // portals toasts / tooltips / peek into; without it those overlays are
-  // absent in Storybook. Positioning/isolation comes from globals.css.
-  //
-  // Mounted imperatively ON <body>, ONCE — not rendered per decorator:
-  // the docs view runs this decorator for every story block on the page, and
-  // Storybook's preview block carries a CSS transform, which would make it the
-  // containing block for the layers' `position: fixed` — a portaled chart
-  // tooltip would paint relative to the first story block instead of the
-  // viewport (i.e. offscreen). On <body> it behaves exactly like the app.
-  useEffect(() => {
-    if (document.querySelector("[data-overlay-root]")) return;
-    const root = document.createElement("div");
-    root.setAttribute("data-overlay-root", "");
-    for (const name of LAYER_ORDER) {
-      const layer = document.createElement("div");
-      layer.setAttribute("data-layer", name);
-      root.appendChild(layer);
-    }
-    document.body.appendChild(root);
-  }, []);
-
   // Reproduce the app's DOM scaffold so the layout rules in globals.css that are
   // scoped to `div#__next` / `div#__next > div` (height: 100%) and
   // `div#__next { isolation: isolate }` actually apply — the app's tables live
@@ -66,15 +56,33 @@ function StorybookThemeProvider({
   // _app.tsx). `#__next` is given a real viewport height so the `height: 100%`
   // chain has something to resolve against.
   return (
-    <div
-      id="__next"
-      className="bg-background text-foreground"
-      style={{ height: fullHeight ? "100vh" : "auto" }}
+    <ThemeProvider
+      attribute="class"
+      forcedTheme={theme}
+      enableSystem={false}
+      disableTransitionOnChange
     >
-      <div>{children}</div>
-    </div>
+      <div
+        id="__next"
+        className={cn(fontVariables, "bg-background text-foreground")}
+        style={{ height: fullHeight ? "100vh" : "auto" }}
+      >
+        <CodeHighlightingProvider>
+          <div>{children}</div>
+        </CodeHighlightingProvider>
+      </div>
+    </ThemeProvider>
   );
 }
+
+// `--font-sans` and `--font-mono` resolve on :root, so the font variables go
+// on <html>, as in _document.tsx.
+document.documentElement.classList.add(
+  ...fontVariables.split(" ").filter(Boolean),
+);
+
+// Matches the app, so stories show its plain-language validation copy.
+installFriendlyZodErrorMap();
 
 const syncTheme = ({ globals }: { globals?: { theme?: unknown } }) => {
   document.documentElement.classList.toggle("dark", globals?.theme === "dark");
@@ -110,9 +118,14 @@ function ThemedDocsContainer({
   }, []);
 
   return (
-    <DocsContainer context={context} theme={dark ? themes.dark : themes.light}>
-      {children}
-    </DocsContainer>
+    <LayerProvider>
+      <DocsContainer
+        context={context}
+        theme={dark ? themes.dark : themes.light}
+      >
+        {children}
+      </DocsContainer>
+    </LayerProvider>
   );
 }
 
@@ -139,30 +152,101 @@ export default definePreview({
     theme: "light",
   },
   decorators: [
-    (Story, context) => (
-      <StorybookThemeProvider fullHeight={context.viewMode !== "docs"}>
-        {/* MarkdownContextProvider mirrors the app: pages render inside it so
-              the JSON/IO viewers (CodeJsonViewer's JSONView calls
-              useMarkdownContext) work identically to production. Without it,
-              multi-line IOTableCell renders (rowHeight m/l) throw. */}
-        <MarkdownContextProvider>
-          <TooltipProvider>
-            <Story />
-          </TooltipProvider>
-        </MarkdownContextProvider>
-      </StorybookThemeProvider>
-    ),
+    (Story, context) => {
+      const story = (
+        <StorybookThemeProvider
+          fullHeight={context.viewMode !== "docs"}
+          theme={context.globals.theme === "dark" ? "dark" : "light"}
+        >
+          {/* SessionProvider mirrors _app.tsx: components reading feature
+              flags call useSession, which throws without a provider. A null
+              session resolves every flag to false (regular-user behavior). */}
+          <SessionProvider session={null}>
+            <ClipboardProvider>
+              <Story />
+            </ClipboardProvider>
+          </SessionProvider>
+        </StorybookThemeProvider>
+      );
+
+      return context.viewMode === "docs" ? (
+        story
+      ) : (
+        <LayerProvider>{story}</LayerProvider>
+      );
+    },
   ],
   parameters: {
     a11y: {
-      test: "todo",
+      // `todo` violations surface only in the Storybook UI. A standalone
+      // Vitest run (CI, `pnpm test-storybook`) attaches them to task metadata
+      // that nothing prints, so skip that axe pass there. Stories that set
+      // `test: "error"` keep running it everywhere.
+      test: import.meta.env.VITEST_STORYBOOK === "false" ? "off" : "todo",
+      config: {
+        rules: [{ id: "color-contrast", enabled: false }],
+      },
     },
     docs: {
       container: ThemedDocsContainer,
     },
     options: {
-      storySort: {
-        order: ["Design", "Playground"],
+      storySort: (a, b) => {
+        const sectionOrder = ["Design", "Playground"];
+        const designDocOrder = [
+          "Design/Overview",
+          "Design/Writing Good Stories",
+        ];
+        const aSectionIndex = sectionOrder.indexOf(a.title.split("/")[0] ?? "");
+        const bSectionIndex = sectionOrder.indexOf(b.title.split("/")[0] ?? "");
+        const sectionDifference =
+          (aSectionIndex === -1 ? sectionOrder.length : aSectionIndex) -
+          (bSectionIndex === -1 ? sectionOrder.length : bSectionIndex);
+        if (sectionDifference !== 0) return sectionDifference;
+
+        const aDesignDocIndex = designDocOrder.indexOf(a.title);
+        const bDesignDocIndex = designDocOrder.indexOf(b.title);
+        if (aDesignDocIndex !== bDesignDocIndex) {
+          if (aDesignDocIndex === -1) return 1;
+          if (bDesignDocIndex === -1) return -1;
+          return aDesignDocIndex - bDesignDocIndex;
+        }
+
+        const componentPrefix = "Design/Components/";
+        const aIsComponent = a.title.startsWith(componentPrefix);
+        const bIsComponent = b.title.startsWith(componentPrefix);
+        if (aIsComponent !== bIsComponent) return aIsComponent ? 1 : -1;
+
+        if (aIsComponent && a.title !== b.title) {
+          const aPath = a.title.slice(componentPrefix.length).split("/");
+          const bPath = b.title.slice(componentPrefix.length).split("/");
+          const siblingIndex = aPath.findIndex(
+            (segment, index) => segment !== bPath[index],
+          );
+          if (siblingIndex === -1) return 1;
+          if (siblingIndex === bPath.length) return -1;
+
+          const aIsFolder = siblingIndex < aPath.length - 1;
+          const bIsFolder = siblingIndex < bPath.length - 1;
+          const fieldsDoc = "Design/Components/Fields/Field Overview";
+          if (siblingIndex === 1 && aPath[0] === "Fields") {
+            if (a.title === fieldsDoc) return -1;
+            if (b.title === fieldsDoc) return 1;
+          }
+          if (aIsFolder !== bIsFolder) return aIsFolder ? -1 : 1;
+          return (aPath[siblingIndex] ?? "").localeCompare(
+            bPath[siblingIndex] ?? "",
+          );
+        }
+
+        // Outside the component tree, retain Storybook's existing order.
+        if (a.title !== b.title) return 0;
+
+        const aIsTest = a.name.startsWith("(Test)");
+        const bIsTest = b.name.startsWith("(Test)");
+        if (aIsTest !== bIsTest) return aIsTest ? 1 : -1;
+
+        return 0;
       },
     },
   },

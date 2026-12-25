@@ -1,4 +1,4 @@
-import { MediaReferenceStringSchema } from "@langfuse/shared";
+import { MediaReferenceStringSchema, parseS3Uri } from "@langfuse/shared";
 
 const LANGFUSE_MEDIA_PREFIX = "@@@langfuseMedia:";
 const LANGFUSE_MEDIA_REFERENCE_PATTERN = /@@@langfuseMedia:[^@]*@@@/g;
@@ -34,6 +34,9 @@ const URL_EXTENSION_TO_MIME: Record<string, string> = {
 
 // data: URIs are only surfaced for genuinely-previewable top-level types.
 const PREVIEWABLE_TOP_LEVEL = new Set(["image", "audio", "video"]);
+// SVG is a scriptable document rather than a raster image, so an untrusted
+// data: SVG is never offered as a preview or an "open in new tab" link.
+const SVG_CONTENT_TYPE = "image/svg+xml";
 
 // Guards the per-value hot path: bail before parsing a URL out of long strings.
 const MAX_URL_LENGTH = 2048;
@@ -75,6 +78,7 @@ export function classifyMediaValue(value: unknown) {
       contentType: parsed.data.type,
       mediaId: parsed.data.id,
       referenceString: parsed.data.referenceString,
+      source: parsed.data.source,
     };
   }
 
@@ -90,6 +94,7 @@ export function classifyMediaValue(value: unknown) {
     const contentType = match?.[1];
     if (!contentType) return null;
     if (!PREVIEWABLE_TOP_LEVEL.has(contentType.split("/")[0]!)) return null;
+    if (contentType.toLowerCase() === SVG_CONTENT_TYPE) return null;
     return { kind: "dataUri" as const, contentType, src: value };
   }
 
@@ -98,6 +103,14 @@ export function classifyMediaValue(value: unknown) {
     const contentType = mimeFromUrl(value);
     if (!contentType) return null;
     return { kind: "url" as const, contentType, src: value };
+  }
+
+  if (value.startsWith("s3://")) {
+    const parsed = parseS3Uri(value);
+    if (!parsed) return null;
+    const contentType = mimeFromPath(parsed.key);
+    if (!contentType) return null;
+    return { kind: "s3" as const, contentType, uri: value };
   }
 
   return null;
@@ -152,6 +165,10 @@ function mimeFromUrl(url: string) {
   } catch {
     return null;
   }
+  return mimeFromPath(pathname);
+}
+
+function mimeFromPath(pathname: string) {
   const ext = pathname.split(".").pop()?.toLowerCase();
   if (!ext || ext === pathname) return null;
   return URL_EXTENSION_TO_MIME[ext] ?? null;

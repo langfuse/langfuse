@@ -1,44 +1,46 @@
+/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger, @repo/component-file-structure, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { ModelParameters } from "@/src/components/ModelParameters";
-import { CardContent } from "@/src/components/ui/card";
-import { Card } from "@/src/components/ui/card";
+import { CardContent, Card } from "@/src/components/ui/card";
 import { useModelParams } from "@/src/features/playground/page/hooks/useModelParams";
 import { Button } from "@/src/components/ui/button";
-import { api } from "@/src/utils/api";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { api, reportNonTrpcError, reportTrpcError } from "@/src/utils/api";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { useEvaluationModel } from "@/src/features/evals/hooks/useEvaluationModel";
 import { DeleteEvaluationModelButton } from "@/src/components/deleteButton";
-import { ManageDefaultEvalModel } from "@/src/features/evals/components/manage-default-eval-model";
-import { useState } from "react";
-import { DialogContent, DialogTrigger } from "@/src/components/ui/dialog";
-import { getFinalModelParams } from "@/src/utils/getFinalModelParams";
-import { Dialog } from "@/src/components/ui/dialog";
-import { Pencil } from "lucide-react";
+import { ManageDefaultEvalModel } from "@/src/features/evals/components/ManageDefaultEvalModel";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/src/components/ui/popover";
-import { Label } from "@/src/components/ui/label";
-import { Input } from "@/src/components/ui/input";
-
-type DefaultEvalModelSuccessMessage = {
-  title: string;
-  description: string;
-};
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+  Dialog,
+} from "@/src/components/ui/dialog";
+import { getFinalModelParams } from "@/src/utils/getFinalModelParams";
+import { Pencil } from "@langfuse/icons";
+import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 
 function useDefaultEvalModelSetup({
   projectId,
   onSuccess,
-  successMessage,
+  surfaceSessionRef,
 }: {
   projectId: string;
-  onSuccess?: () => void;
-  successMessage: DefaultEvalModelSuccessMessage;
+  onSuccess?: (isCurrentSurface: boolean) => void;
+  surfaceSessionRef?: RefObject<number>;
 }) {
   const utils = api.useUtils();
   const [formError, setFormError] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
+  const pendingSessionRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const hasWriteAccess = useHasProjectAccess({
     projectId,
@@ -63,18 +65,36 @@ function useDefaultEvalModelSetup({
   const { mutateAsync: upsertDefaultModel, isPending: isUpsertLoading } =
     api.defaultLlmModel.upsertDefaultModel.useMutation({
       onSuccess: () => {
-        showSuccessToast(successMessage);
-
         utils.defaultLlmModel.fetchDefaultModel.invalidate({ projectId });
-        setFormError(null);
-        onSuccess?.();
+        const isCurrentSurface = surfaceSessionRef
+          ? pendingSessionRef.current === surfaceSessionRef.current
+          : isMountedRef.current;
+        if (isCurrentSurface) {
+          setFormError(null);
+        }
+        onSuccess?.(isCurrentSurface);
       },
       onError: (error) => {
-        setFormError(error.message);
+        const isInlineVisible = surfaceSessionRef
+          ? pendingSessionRef.current === surfaceSessionRef.current
+          : isMountedRef.current;
+        reportTrpcError(error, "evals", { showToast: !isInlineVisible });
+        if (isInlineVisible) {
+          setFormError(
+            formatActionError(
+              error,
+              "Couldn't save default evaluation model. Try again.",
+            ),
+          );
+        }
       },
     });
 
   const executeUpsertMutation = async () => {
+    setFormError(null);
+    if (surfaceSessionRef) {
+      pendingSessionRef.current = surfaceSessionRef.current;
+    }
     await upsertDefaultModel({
       projectId,
       provider: modelParams.provider.value,
@@ -123,11 +143,9 @@ function DefaultEvalModelFields({
       <p className="text-muted-foreground text-xs">
         Select a model which supports function calling.
       </p>
-      {setup.formError ? (
-        <p className={errorClassName}>
-          <span className="font-bold">Error:</span> {setup.formError}
-        </p>
-      ) : null}
+      <div className={errorClassName}>
+        <FormError message={setup.formError} announce />
+      </div>
     </>
   );
 }
@@ -140,20 +158,28 @@ export function DefaultEvalModelSetup({
   onSuccess?: () => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
+  const editSessionRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      editSessionRef.current += 1;
+    };
+  }, []);
+
   const setup = useDefaultEvalModelSetup({
     projectId,
-    onSuccess: () => {
-      setIsEditing(false);
+    surfaceSessionRef: editSessionRef,
+    onSuccess: (isCurrentSurface) => {
+      if (isCurrentSurface) {
+        editSessionRef.current += 1;
+        setIsEditing(false);
+      }
       onSuccess?.();
-    },
-    successMessage: {
-      title: "Default evaluation model updated",
-      description: "All running evaluators will use the new model.",
     },
   });
 
   if (setup.isDefaultModelLoading) {
-    return <Skeleton className="h-[500px] w-full" />;
+    return <div className="bg-skeleton h-[500px] w-full rounded-md" />;
   }
 
   return (
@@ -180,7 +206,7 @@ export function DefaultEvalModelSetup({
                 </a>
               </>
             }
-            className="text-sm font-normal"
+            labelEmphasis="normal"
             showEditButton={false}
           />
         </CardContent>
@@ -199,6 +225,7 @@ export function DefaultEvalModelSetup({
           onOpenChange={(open) => {
             setIsEditing(open);
             if (!open) {
+              editSessionRef.current += 1;
               setup.setFormError(null);
             }
           }}
@@ -206,25 +233,35 @@ export function DefaultEvalModelSetup({
           <DialogTrigger asChild>
             <Button
               disabled={!setup.hasWriteAccess}
-              onClick={() => {
-                setIsEditing(true);
-              }}
+              onClick={() => setIsEditing(true)}
             >
-              <Pencil className="mr-2 h-4 w-4" />
+              <Pencil size="base" __rawClassName="mr-2" />
               {setup.selectedModel ? "Edit" : "Set up"}
             </Button>
           </DialogTrigger>
           <DialogContent className="px-3 py-10">
+            <DialogTitle className="sr-only">
+              Default evaluation model
+            </DialogTitle>
             <div className="flex flex-col gap-2">
               <DefaultEvalModelFields setup={setup} />
               <div className="mt-2 flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setIsEditing(false)}>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    editSessionRef.current += 1;
+                    setup.setFormError(null);
+                    setIsEditing(false);
+                  }}
+                >
                   Cancel
                 </Button>
                 {setup.selectedModel ? (
                   <UpdateButton
                     projectId={projectId}
                     isLoading={setup.isUpsertLoading}
+                    error={setup.formError ?? undefined}
+                    onBeforeOpen={() => setup.setFormError(null)}
                     executeUpsertMutation={setup.executeUpsertMutation}
                   />
                 ) : (
@@ -232,7 +269,11 @@ export function DefaultEvalModelSetup({
                     disabled={
                       !setup.hasWriteAccess || !setup.modelParams.provider.value
                     }
-                    onClick={setup.executeUpsertMutation}
+                    onClick={() => {
+                      setup.executeUpsertMutation().catch((error) => {
+                        reportNonTrpcError(error, "evals");
+                      });
+                    }}
                   >
                     Save
                   </Button>
@@ -249,23 +290,17 @@ export function DefaultEvalModelSetup({
 export function InlineDefaultEvalModelSetup({
   projectId,
   onSuccess,
-  submitLabel = "Save",
 }: {
   projectId: string;
   onSuccess?: () => void;
-  submitLabel?: string;
 }) {
   const setup = useDefaultEvalModelSetup({
     projectId,
     onSuccess,
-    successMessage: {
-      title: "Default evaluation model set",
-      description: "LLM-as-a-judge evaluators can now use this model.",
-    },
   });
 
   if (setup.isDefaultModelLoading) {
-    return <Skeleton className="h-[360px] w-full" />;
+    return <div className="bg-skeleton h-[360px] w-full rounded-md" />;
   }
 
   return (
@@ -280,9 +315,13 @@ export function InlineDefaultEvalModelSetup({
         <Button
           loading={setup.isUpsertLoading}
           disabled={!setup.hasWriteAccess || !setup.modelParams.provider.value}
-          onClick={setup.executeUpsertMutation}
+          onClick={() => {
+            setup.executeUpsertMutation().catch((error) => {
+              reportNonTrpcError(error, "evals");
+            });
+          }}
         >
-          {submitLabel}
+          Save and continue
         </Button>
       </div>
     </>
@@ -292,68 +331,44 @@ export function InlineDefaultEvalModelSetup({
 function UpdateButton({
   projectId,
   isLoading,
+  error,
+  onBeforeOpen,
   executeUpsertMutation,
 }: {
   projectId: string;
   isLoading: boolean;
-  executeUpsertMutation: () => void;
+  error?: string;
+  onBeforeOpen: () => void;
+  executeUpsertMutation: () => Promise<void>;
 }) {
-  const [confirmationInput, setConfirmationInput] = useState("");
   const hasWriteAccess = useHasProjectAccess({
     projectId,
     scope: "evalDefaultModel:CUD",
   });
 
-  const CONFIRMATION = "update";
-
   return (
-    <Popover key="update-action">
-      <PopoverTrigger asChild>
+    <ConfirmationDialogController
+      title="Update default model?"
+      text="Updating the default model will impact any currently running evaluators that use it. Please confirm that you want to proceed with this change."
+      confirmationText="update"
+      confirmLabel="Confirm"
+      variant="default"
+      loading={isLoading}
+      error={error}
+      onConfirm={executeUpsertMutation}
+    >
+      {({ openDialog }) => (
         <Button
           disabled={!hasWriteAccess}
           onClick={(e) => {
             e.stopPropagation();
+            onBeforeOpen();
+            openDialog();
           }}
         >
           Update
         </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        onClick={(e) => e.stopPropagation()}
-        className="w-fit max-w-[500px]"
-      >
-        <h2 className="mb-3 font-bold">Please confirm</h2>
-        <p className="mb-3 text-sm">
-          Updating the default model will impact any currently running
-          evaluators that use it. Please confirm that you want to proceed with
-          this change.
-        </p>
-        <div className="mb-4 grid w-full gap-1.5">
-          <Label htmlFor="update-confirmation">
-            Type &quot;{CONFIRMATION}&quot; to confirm
-          </Label>
-          <Input
-            id="update-confirmation"
-            value={confirmationInput}
-            onChange={(e) => setConfirmationInput(e.target.value)}
-          />
-        </div>
-        <div className="flex justify-end space-x-4">
-          <Button
-            type="button"
-            loading={isLoading}
-            onClick={() => {
-              if (confirmationInput !== CONFIRMATION) {
-                alert("Please type the correct confirmation");
-                return;
-              }
-              executeUpsertMutation();
-            }}
-          >
-            Confirm
-          </Button>
-        </div>
-      </PopoverContent>
-    </Popover>
+      )}
+    </ConfirmationDialogController>
   );
 }

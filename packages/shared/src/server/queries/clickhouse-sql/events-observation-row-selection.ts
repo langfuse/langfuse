@@ -1,28 +1,48 @@
 import { eventsTableCols } from "../../../eventsTable";
-import { InvalidRequestError } from "../../../errors";
-import type { TracingSearchType } from "../../../interfaces/search";
-import { findUiColumnMapping } from "../../../tableDefinitions";
+import type { OrderByState } from "../../../interfaces/orderBy";
+import { type TracingSearchType } from "../../../interfaces/search";
+import {
+  fromFilterState,
+  type FilterStateCondition,
+} from "../../../query-ast/filterStateCodec";
+import { findUiColumnMapping } from "../../../tableDefinitions/types";
 import type { FilterCondition } from "../../../types";
-import { eventsTableUiColumnDefinitions } from "../../tableMappings/mapEventsTable";
+import {
+  compileEventsPredicate,
+  compileEventsSearch,
+  type CompiledEventsCondition,
+  type Condition,
+} from "../../repositories/events-predicate";
+import {
+  eventsTableUiColumnDefinitions,
+  TRACE_SCORES_JOIN_ALIAS,
+} from "../../tableMappings/mapEventsTable";
 import {
   BooleanObjectFilter,
   CategoryOptionsFilter,
   type Filter,
   FilterList,
-  filtersRequireEventsFull,
   NumberObjectFilter,
 } from "./clickhouse-filter";
 import { EventsQueryBuilder } from "./event-query-builder";
-import {
-  createFilterFromFilterState,
-  resolveLegacyScoreFilterColumn,
-} from "./factory";
-import { extractTimeFilter } from "./filter-utils";
+import { createFilterFromFilterState } from "./factory";
 import {
   eventsScoresAggregation,
   eventsTracesScoresAggregationFromObservationStart,
 } from "./query-fragments";
+import {
+  planScoreFilterPushdown,
+  resolveScoreDataRequirement,
+} from "./score-filter-pushdown";
 import { clickhouseSearchCondition } from "./search";
+import {
+  assertEventsRowSelectionLowerable,
+  type EventsObservationFilterGroups,
+  groupEventsObservationFilters,
+  type StartTimeBounds,
+  startTimeBoundsOf,
+  startTimeFromOf,
+} from "../../repositories/events-row-selection";
 
 const EVENT_SEARCH_COLUMNS = [
   "span_id",
@@ -45,68 +65,16 @@ export const eventSearchCondition = (opts: {
     useEventsTablePath: true,
   });
 
-type EventFilterGroup =
-  | "events"
-  | "observationScores"
-  | "traceScores"
-  | "comments";
-
-export type EventsObservationFilterGroups = Record<
-  EventFilterGroup,
-  FilterCondition[]
->;
-
 export type EventsObservationRowSelectionInput = {
   projectId: string;
+  /** Row conditions over `e`, ANDed after the events filters. */
+  extraEventsConditions?: readonly Condition[];
   filter: FilterCondition[] | null;
   searchQuery?: string;
   searchType?: TracingSearchType[];
+  /** Used to add the required score CTE and keep its source complete. */
+  orderBy?: OrderByState;
 };
-
-type ObservationScoreDependency = {
-  cte: ReturnType<typeof eventsScoresAggregation>;
-  joinTable: string;
-  joinCondition: string;
-  selectExpressions?: string[];
-  /**
-   * Blob export: also join the trace-score CTE (with tuple encoding) so the
-   * `ts.*` select expressions resolve and trace-level scores land in the
-   * export like they do in the UI's unified Scores column (LFE-10596).
-   */
-  includeTraceScores?: boolean;
-};
-
-type ObservationScoreDependencyFactory = (input: {
-  projectId: string;
-  startTimeFrom: string | null;
-}) => ObservationScoreDependency;
-
-const buildObservationScoreFilterDependency: ObservationScoreDependencyFactory =
-  ({ projectId, startTimeFrom }) => ({
-    cte: eventsScoresAggregation({ projectId, startTimeFrom }),
-    joinTable: "scores_agg AS s",
-    joinCondition: "ON s.observation_id = e.span_id",
-  });
-
-const buildBlobExportObservationScoreDependency: ObservationScoreDependencyFactory =
-  ({ projectId, startTimeFrom }) => ({
-    cte: eventsScoresAggregation({
-      projectId,
-      startTimeFrom,
-      includeTupleEncoding: true,
-    }),
-    joinTable: "scores_agg s",
-    joinCondition:
-      "ON s.trace_id = e.trace_id AND s.observation_id = e.span_id",
-    selectExpressions: [
-      "s.scores_avg as scores_avg",
-      "s.score_categories as score_categories",
-      "s.score_categories_tuples as score_categories_tuples",
-      "ts.scores_avg as trace_scores_avg",
-      "ts.score_categories_tuples as trace_score_categories_tuples",
-    ],
-    includeTraceScores: true,
-  });
 
 // LFE-10596: in v4 the events table splits scores into observation-scoped
 // columns (`s.scores_avg` / `s.score_categories` / `s.score_booleans`, joined
@@ -120,9 +88,9 @@ const buildBlobExportObservationScoreDependency: ObservationScoreDependencyFacto
 // `trace_score_categories` / `trace_score_booleans` (the search bar's
 // `traceScores.`) stay trace-only.
 const OBSERVATION_SCORE_FIELDS = {
-  "s.scores_avg": "ts.scores_avg",
-  "s.score_categories": "ts.score_categories",
-  "s.score_booleans": "ts.score_booleans",
+  "s.scores_avg": `${TRACE_SCORES_JOIN_ALIAS}.scores_avg`,
+  "s.score_categories": `${TRACE_SCORES_JOIN_ALIAS}.score_categories`,
+  "s.score_booleans": `${TRACE_SCORES_JOIN_ALIAS}.score_booleans`,
 } as const;
 
 /** A Filter whose predicate combines its children with a single junction. */
@@ -202,149 +170,221 @@ export const toLevelAgnosticScoreFilter = (filter: Filter): Filter => {
   return filter;
 };
 
-const classifyFilter = (filter: FilterCondition): EventFilterGroup => {
-  const filterColumn = resolveLegacyScoreFilterColumn(
-    filter,
-    eventsTableUiColumnDefinitions,
-  );
-  const columnDefinition = findUiColumnMapping(
-    eventsTableUiColumnDefinitions,
-    filterColumn,
-  );
-
-  if (columnDefinition?.clickhouseTableName === "comments") {
-    return "comments";
-  }
-
-  if (columnDefinition?.clickhouseSelect.startsWith("ts.")) {
-    return "traceScores";
-  }
-
-  if (columnDefinition?.clickhouseSelect.startsWith("s.")) {
-    return "observationScores";
-  }
-
-  return "events";
+/**
+ * The row conditions of the events (non-score) filters and the free-text
+ * search, each compiled through the events predicate (`undefined` without
+ * one), and what they imply for the host query.
+ */
+export type EventsRowConditions = {
+  events?: CompiledEventsCondition;
+  search?: CompiledEventsCondition;
+  requiresEventsFull: boolean;
+  /** The `startTime` bounds of the events filters ({@link startTimeBoundsOf}). */
+  startTime: StartTimeBounds;
 };
 
-export const groupEventsObservationFilters = (
-  filter: FilterCondition[] | null,
-): EventsObservationFilterGroups => {
-  const filterGroups: EventsObservationFilterGroups = {
-    events: [],
-    observationScores: [],
-    traceScores: [],
-    comments: [],
-  };
+/** `condition` as a WHERE clause of the raw-SQL builders; none without one. */
+export const rowConditionClause = (
+  condition: CompiledEventsCondition | undefined,
+) => ({
+  query: condition?.sql ?? "",
+  params: condition?.params,
+});
 
-  for (const filterItem of filter ?? []) {
-    filterGroups[classifyFilter(filterItem)].push(filterItem);
-  }
-
-  return filterGroups;
-};
-
-const buildEventsObservationRowSelectionInternal = (
-  {
-    projectId,
+/**
+ * {@link EventsRowConditions} for the events filters, the extra row
+ * conditions (ANDed after the filters) and the search. Both read
+ * soft-deleted rows like the rest of the host query; the streams filter
+ * `is_deleted` themselves. Throws `QueryCompileError` for a
+ * `positionInTrace` leaf the caller did not strip
+ * ({@link withoutPositionInTrace}).
+ */
+export const compileEventsRowConditions = ({
+  projectId,
+  extraEventsConditions = [],
+  filter,
+  searchQuery,
+  searchType,
+}: {
+  projectId: string;
+  extraEventsConditions?: readonly Condition[];
+  filter: FilterStateCondition[];
+  searchQuery?: string;
+  searchType?: TracingSearchType[];
+}): EventsRowConditions => {
+  const { predicate, search } = fromFilterState({
     filter,
     searchQuery,
     searchType,
-  }: EventsObservationRowSelectionInput,
-  observationScoreDependencyFactory?: ObservationScoreDependencyFactory,
-): {
+  });
+  const events =
+    predicate.children.length > 0 || extraEventsConditions.length > 0
+      ? compileEventsPredicate(predicate, projectId, extraEventsConditions)
+      : undefined;
+  const compiledSearch = search
+    ? compileEventsSearch(search, projectId)
+    : undefined;
+  return {
+    events,
+    search: compiledSearch,
+    requiresEventsFull: Boolean(
+      events?.requiresEventsFull || compiledSearch?.requiresEventsFull,
+    ),
+    startTime: startTimeBoundsOf(predicate),
+  };
+};
+
+/**
+ * The score level `orderBy` sorts by: `trace` for a column read from the
+ * trace score aggregate (`ts.`), `observation` for any other score column
+ * (`s.`), `undefined` when it does not sort by a score.
+ */
+const scoreOrderLevelOf = (
+  orderBy: OrderByState | undefined,
+): "observation" | "trace" | undefined => {
+  const orderByColumn = findUiColumnMapping(
+    eventsTableUiColumnDefinitions,
+    orderBy?.column,
+  );
+  if (orderByColumn?.clickhouseTableName !== "scores") return undefined;
+  return orderByColumn.clickhouseSelect.startsWith(
+    `${TRACE_SCORES_JOIN_ALIAS}.`,
+  )
+    ? "trace"
+    : "observation";
+};
+
+/**
+ * The score filters of `filterGroups` (observation scores, then trace
+ * scores) as a level-agnostic WHERE filter and the raw score rows pushdown
+ * for the score CTEs.
+ *
+ * Legacy route: unlike {@link compileEventsRowConditions}, the score filters
+ * still render as `FilterList` text, because the level-agnostic rewrite and
+ * the score-CTE pushdown have no query-AST counterpart yet. This function
+ * moves onto the AST once they do.
+ */
+const compileScoreRowConditions = ({
+  filterGroups,
+  ordersByScore,
+}: {
+  filterGroups: EventsObservationFilterGroups;
+  ordersByScore: boolean;
+}) => {
+  const rawScoreFilters = createFilterFromFilterState(
+    [...filterGroups.observationScores, ...filterGroups.traceScores],
+    eventsTableUiColumnDefinitions,
+    eventsTableCols,
+  );
+  return {
+    // Observation-scoped score filters are rewritten into a level-agnostic
+    // union across the obs (`s.`) and trace (`ts.`) score columns, for
+    // every caller of this planner (events list, stream).
+    scoreFilter: new FilterList(
+      rawScoreFilters.map(toLevelAgnosticScoreFilter),
+    ),
+    scoreRowsFilter: planScoreFilterPushdown({
+      filters: new FilterList(rawScoreFilters),
+      scoreDataRequirement: resolveScoreDataRequirement({
+        ordersByScoreData: ordersByScore,
+      }),
+    }),
+  };
+};
+
+/**
+ * The events query that selects the observation rows matching `filter`, the
+ * extra row conditions, the search and `orderBy`. It:
+ * - sorts the filters into groups;
+ * - compiles the events filters, the extra conditions and the search
+ *   through the events predicate;
+ * - adds the observation and trace score CTEs and joins only when a score
+ *   filter or a score sort needs them.
+ *
+ * Throws `InvalidRequestError` for a search without a search type, and
+ * `QueryCompileError` for an unresolved comment filter or a leftover
+ * `positionInTrace` filter.
+ */
+export const buildEventsObservationRowSelection = ({
+  projectId,
+  extraEventsConditions,
+  filter,
+  searchQuery,
+  searchType,
+  orderBy,
+}: EventsObservationRowSelectionInput): {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   queryBuilder: EventsQueryBuilder;
   filterGroups: EventsObservationFilterGroups;
-  search: ReturnType<typeof eventSearchCondition>;
-  startTimeFrom: string | null;
+  rowConditions: EventsRowConditions;
 } => {
   const filterGroups = groupEventsObservationFilters(filter);
+  assertEventsRowSelectionLowerable(filterGroups, searchQuery, searchType);
 
-  if (filterGroups.comments.length > 0) {
-    throw new InvalidRequestError(
-      "Event comment filters must be resolved before building the ClickHouse row selection.",
-    );
-  }
-
-  // Observation-scoped score filters are rewritten into a level-agnostic
-  // union across the obs (`s.`) and trace (`ts.`) score columns (LFE-10596),
-  // for every caller of this planner (events list, blob export, stream).
-  const eventsFilter = new FilterList(
-    createFilterFromFilterState(
-      filter ?? [],
-      eventsTableUiColumnDefinitions,
-      eventsTableCols,
-    ).map(toLevelAgnosticScoreFilter),
-  );
-  const startTimeFrom = extractTimeFilter(eventsFilter);
+  const rowConditions = compileEventsRowConditions({
+    projectId,
+    extraEventsConditions,
+    filter: filterGroups.events,
+    searchQuery,
+    searchType,
+  });
+  const scoreOrderLevel = scoreOrderLevelOf(orderBy);
+  const ordersByObservationScore = scoreOrderLevel === "observation";
+  const ordersByTraceScore = scoreOrderLevel === "trace";
+  const { scoreFilter, scoreRowsFilter } = compileScoreRowConditions({
+    filterGroups,
+    ordersByScore: scoreOrderLevel !== undefined,
+  });
+  const startTimeFrom = startTimeFromOf(rowConditions.startTime);
   const hasObservationScoreFilter = filterGroups.observationScores.length > 0;
-  const queryBuilder = new EventsQueryBuilder({ projectId });
-  const observationScoreDependency =
-    observationScoreDependencyFactory?.({ projectId, startTimeFrom }) ??
-    (hasObservationScoreFilter
-      ? buildObservationScoreFilterDependency({ projectId, startTimeFrom })
-      : undefined);
-  // The trace-score CTE is needed for explicit trace-only filters, for the
-  // level-agnostic union (an observation-scoped filter now references `ts.*`
-  // too), and whenever the score dependency selects `ts.*` so trace-level
-  // scores land in exports like they do in the UI's unified Scores column.
-  const hasTraceScoreFilter =
+  const needsObservationScores =
+    hasObservationScoreFilter || ordersByObservationScore;
+  // Observation score filters are level-agnostic and therefore need both
+  // observation and trace aggregates.
+  const needsTraceScores =
     filterGroups.traceScores.length > 0 ||
     hasObservationScoreFilter ||
-    Boolean(observationScoreDependency?.includeTraceScores);
-  const search = eventSearchCondition({ query: searchQuery, searchType });
+    ordersByTraceScore;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
+  const queryBuilder = new EventsQueryBuilder({ projectId });
 
-  if (observationScoreDependency) {
+  if (needsObservationScores) {
     queryBuilder
-      .withCTE("scores_agg", observationScoreDependency.cte)
-      .leftJoin(
-        observationScoreDependency.joinTable,
-        observationScoreDependency.joinCondition,
-      );
-
-    if (observationScoreDependency.selectExpressions) {
-      queryBuilder.selectRaw(...observationScoreDependency.selectExpressions);
-    }
+      .withCTE(
+        "scores_agg",
+        eventsScoresAggregation({
+          projectId,
+          startTimeFrom,
+          scoreRowsFilter,
+        }),
+      )
+      .leftJoin("scores_agg AS s", "ON s.observation_id = e.span_id");
   }
 
-  queryBuilder
-    .when(hasTraceScoreFilter, (builder) =>
-      builder.withCTE(
+  if (needsTraceScores) {
+    queryBuilder
+      .withCTE(
         "trace_scores_agg",
         eventsTracesScoresAggregationFromObservationStart({
           projectId,
           startTimeFrom,
           hasScoreAggregationFilters: true,
-          includeTupleEncoding: Boolean(
-            observationScoreDependency?.includeTraceScores,
-          ),
+          scoreRowsFilter,
         }),
-      ),
-    )
-    .when(hasTraceScoreFilter, (builder) =>
-      builder.leftJoin(
-        "trace_scores_agg AS ts",
-        "ON ts.trace_id = e.trace_id AND ts.project_id = e.project_id",
-      ),
-    )
-    .when(
-      search.requiresEventsFull || filtersRequireEventsFull(eventsFilter),
-      (builder) => builder.forceFullTable(),
-    );
+      )
+      .leftJoin(
+        `trace_scores_agg AS ${TRACE_SCORES_JOIN_ALIAS}`,
+        `ON ${TRACE_SCORES_JOIN_ALIAS}.trace_id = e.trace_id AND ${TRACE_SCORES_JOIN_ALIAS}.project_id = e.project_id`,
+      );
+  }
 
-  queryBuilder.applyFilters(eventsFilter).where(search);
+  queryBuilder
+    .when(rowConditions.requiresEventsFull, (builder) =>
+      builder.forceFullTable(),
+    )
+    .where(rowConditionClause(rowConditions.events))
+    .where(scoreFilter.apply())
+    .where(rowConditionClause(rowConditions.search));
 
-  return { queryBuilder, filterGroups, search, startTimeFrom };
+  return { queryBuilder, filterGroups, rowConditions };
 };
-
-export const buildEventsObservationRowSelection = (
-  input: EventsObservationRowSelectionInput,
-) => buildEventsObservationRowSelectionInternal(input);
-
-export const buildEventsObservationRowSelectionForBlobExport = (
-  input: EventsObservationRowSelectionInput,
-) =>
-  buildEventsObservationRowSelectionInternal(
-    input,
-    buildBlobExportObservationScoreDependency,
-  );

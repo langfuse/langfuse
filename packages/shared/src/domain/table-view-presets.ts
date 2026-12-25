@@ -1,4 +1,4 @@
-import { singleFilter } from "../interfaces/filters";
+import { singleFilterList } from "../interfaces/filters";
 import { orderBy } from "../interfaces/orderBy";
 import z from "zod";
 
@@ -12,7 +12,15 @@ export enum TableViewPresetTableName {
   Datasets = "datasets",
   Experiments = "experiments",
   ExperimentItems = "experiment-items",
+  Evaluators = "evaluators-v2",
+  EvaluationRules = "evaluation-rules-v2",
+  Users = "users",
+  Prompts = "prompts",
+  Monitors = "monitors",
 }
+
+/** Events-table columns that show one metadata key are `metadata.<key>`. */
+export const METADATA_COLUMN_ID_PREFIX = "metadata.";
 
 /**
  * Categories used to group system table view presets into the quick-access
@@ -62,7 +70,7 @@ export const TableViewPresetDomainSchema = z.object({
   createdBy: z.string().nullable(),
   name: z.string(),
   tableName: z.enum(TableViewPresetTableName),
-  filters: z.array(singleFilter),
+  filters: singleFilterList,
   columnOrder: z.array(z.string()),
   columnVisibility: z.record(z.string(), z.boolean()),
   searchQuery: z.string().nullable(),

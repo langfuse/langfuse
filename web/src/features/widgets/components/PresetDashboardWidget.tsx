@@ -1,35 +1,34 @@
-import { useCallback, useMemo, useState } from "react";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { useEffect, useMemo, useRef } from "react";
+import { useMediaQuery } from "react-responsive";
 import {
-  ClipboardPasteIcon,
+  Check,
   CopyIcon,
   CopyPlusIcon,
-  GripVerticalIcon,
-  MoreVerticalIcon,
+  PencilIcon,
   TrashIcon,
-} from "lucide-react";
-import { type FilterState } from "@langfuse/shared";
+} from "@langfuse/icons";
+import { type FilterState, type HomeDashboardPresetId } from "@langfuse/shared";
 import { type ViewVersion } from "@langfuse/shared/query";
-import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { useV4Beta } from "@/src/features/events/hooks/useV4Beta";
+import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
+import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
 import { findClosestDashboardInterval } from "@/src/utils/date-range-utils";
 import {
   getHomePreset,
+  getHomePresetMetadata,
+  type PresetSelection,
+  type PresetSelectionActions,
   type PresetWidgetContext,
 } from "@/src/features/dashboard/components/home-preset-registry";
-import {
-  buildPresetExport,
-  isPasteablePlacementPayload,
-} from "@/src/features/dashboard/utils/dashboard-import-export";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { useDashboardAgentScope } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { buildPresetExport } from "@/src/features/dashboard/utils/dashboard-import-export";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { useClipboardWidgetProbe } from "@/src/features/widgets/hooks/useClipboardWidgetProbe";
+import { UNAVAILABLE_WIDGET_TITLE } from "./InvalidWidgetCard";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+  DataCard,
+  type DataCardActions,
+} from "@/src/components/design-system/DataCard/DataCard";
 
 /**
  * A "preset" dashboard placement: renders a registered curated component by
@@ -46,9 +45,17 @@ export interface PresetPlacement {
   type: "preset";
 }
 
+function getCopyCardTitle(status: "idle" | "copied" | "failed"): string {
+  if (status === "copied") return "Copied";
+  if (status === "failed") return "Couldn't copy";
+  return "Copy card";
+}
+
 export function PresetDashboardWidget({
   projectId,
   dashboardId,
+  chartSync,
+  readPath,
   placement,
   dateRange,
   filterState,
@@ -57,11 +64,16 @@ export function PresetDashboardWidget({
   schedulerId,
   onLockedEditAttempt,
   readOnly,
-  onPasteWidget,
+  showDuplicateButton = false,
   onDuplicatePreset,
+  onEditPreset,
+  heightBehavior,
 }: {
   projectId: string;
   dashboardId: string;
+  chartSync: NonNullable<ChartProps["sync"]>;
+  /** Resolved by the page controller — the card must not guess the version. */
+  readPath: ResolvedReadPath;
   placement: PresetPlacement;
   dateRange: { from: Date; to: Date } | undefined;
   filterState: FilterState;
@@ -77,23 +89,31 @@ export function PresetDashboardWidget({
   /** Pure viewing surface (e.g. Home): render no edit affordances. */
   readOnly?: boolean;
   /**
-   * Pastes the clipboard widget/card next to this tile. Passed only on
-   * editable (non-locked) dashboards.
+   * Adds another placement of this preset card next to this tile (clone).
+   * Passed only on editable (non-locked) dashboards.
    */
-  onPasteWidget?: (anchor: PresetPlacement) => void;
-  /**
-   * Adds another placement of this preset card next to this tile. Passed
-   * only on editable (non-locked) dashboards.
-   */
-  onDuplicatePreset?: (anchor: PresetPlacement) => void;
+  showDuplicateButton?: boolean;
+  onDuplicatePreset?: (
+    anchor: PresetPlacement,
+    selection: PresetSelection,
+  ) => void;
+  onEditPreset?: (
+    placement: PresetPlacement,
+    selection: PresetSelection,
+  ) => void;
+  heightBehavior:
+    | { mode: "fixed" }
+    | {
+        mode: "content";
+        onHeightChange: (placementId: string, height: number) => void;
+      };
 }) {
-  const { isBetaEnabled } = useV4Beta();
-  const metricsVersion: ViewVersion = isBetaEnabled ? "v2" : "v1";
+  const scoped = Boolean(useDashboardAgentScope());
+  const metricsVersion: ViewVersion = readPath === "v4" ? "v2" : "v1";
+  const touchActions = useMediaQuery({
+    query: "(pointer: coarse), (hover: none)",
+  });
 
-  // Presets on project-owned dashboards (e.g. a clone of the curated Home)
-  // can be moved/removed, but their content stays fixed until extended into a
-  // configurable widget. On Langfuse-owned dashboards the same affordances
-  // show, routing through the clone-first flow.
   const hasRbacCUDAccess = useHasProjectAccess({
     projectId,
     scope: "dashboards:CUD",
@@ -105,6 +125,40 @@ export function PresetDashboardWidget({
     Boolean(onLockedEditAttempt);
 
   const renderPreset = getHomePreset(placement.presetId);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const onHeightChange =
+    heightBehavior.mode === "content"
+      ? heightBehavior.onHeightChange
+      : undefined;
+
+  useEffect(() => {
+    if (!onHeightChange) return;
+
+    const element = contentRef.current ?? wrapperRef.current;
+    if (!element) return;
+
+    const reportHeight = () => {
+      const parent = contentRef.current ? element.parentElement : null;
+      const chromeHeight = parent
+        ? Math.max(0, parent.offsetHeight - parent.clientHeight)
+        : 0;
+      onHeightChange(
+        placement.id,
+        Math.max(element.offsetHeight, element.scrollHeight) + chromeHeight,
+      );
+    };
+    const resizeObserver = new ResizeObserver(reportHeight);
+    const mutationObserver = new MutationObserver(reportHeight);
+    resizeObserver.observe(element);
+    mutationObserver.observe(element, { childList: true, subtree: true });
+    reportHeight();
+
+    return () => {
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
+    };
+  }, [onHeightChange, placement.id, scoped]);
 
   const ctx: PresetWidgetContext = useMemo(() => {
     const fromTimestamp = dateRange
@@ -125,7 +179,6 @@ export function PresetDashboardWidget({
         value: toTimestamp,
       },
     ];
-
     return {
       projectId,
       globalFilterState: filterState,
@@ -141,13 +194,14 @@ export function PresetDashboardWidget({
       metricsVersion,
       schedulerId,
       syncId: dashboardId,
-      // Stretch to the tile; when the card's intrinsic content is taller
-      // (fixed chart min-heights, expanded tables) the wrapper scrolls
-      // instead of clipping.
-      className: "min-h-full",
+      sync: chartSync,
+      // Fill the grid cell in both fixed and content-sized modes; content-sized
+      // presets measure their intrinsic inner content via contentRef.
+      className: "h-full",
     };
   }, [
     dashboardId,
+    chartSync,
     dateRange,
     filterState,
     metricsVersion,
@@ -167,22 +221,17 @@ export function PresetDashboardWidget({
   };
 
   const capture = usePostHogClientCapture();
-  const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
-  // Gate "Paste to the right" on the clipboard actually holding a pasteable
-  // payload, where the browser lets us check silently.
-  const isPasteablePayload = useCallback(
-    (text: string) => isPasteablePlacementPayload(text, { isBetaEnabled }),
-    [isBetaEnabled],
-  );
-  const clipboardProbe = useClipboardWidgetProbe(
-    isActionsMenuOpen && Boolean(onPasteWidget),
-    isPasteablePayload,
-  );
-
-  const handleCopyToClipboard = async () => {
+  const { copy, copyStatus, isCopied } = useCopyToClipboard({
+    successDuration: 2_000,
+  });
+  const handleCopyToClipboard = async (selection: PresetSelection) => {
     try {
-      await copyTextToClipboard(
-        JSON.stringify(buildPresetExport(placement.presetId), null, 2),
+      await copy(
+        JSON.stringify(
+          buildPresetExport(placement.presetId, selection),
+          null,
+          2,
+        ),
       );
       capture("dashboard:widget_copied_to_clipboard", {
         surface: "grid_menu",
@@ -191,72 +240,140 @@ export function PresetDashboardWidget({
         dashboard_id: dashboardId,
       });
     } catch {
-      showErrorToast("Copy failed", "Could not write to the clipboard.");
+      // Clipboard failure is reflected inline on the menu item.
     }
   };
 
   if (!renderPreset) {
     return (
-      <div className="bg-background flex h-full items-center justify-center rounded-lg border p-4">
-        <div className="text-muted-foreground">
-          Unknown preset: {placement.presetId}
-        </div>
-      </div>
+      <DataCard
+        title="Unknown preset"
+        content={{
+          type: "error",
+          title: UNAVAILABLE_WIDGET_TITLE,
+          message: `Unknown preset: ${placement.presetId}`,
+        }}
+      />
     );
   }
 
+  const actionsForSelection: PresetSelectionActions = (selection) => {
+    const duplicate =
+      !readOnly && hasCUDAccess && onDuplicatePreset
+        ? () => onDuplicatePreset(placement, selection)
+        : undefined;
+    const actions: DataCardActions = {
+      buttons:
+        showDuplicateButton && duplicate
+          ? [
+              {
+                id: "duplicate",
+                label: "Duplicate widget",
+                icon: CopyPlusIcon,
+                onClick: duplicate,
+              },
+            ]
+          : [],
+      draggable: !readOnly && (hasCUDAccess || isLockedEditable),
+      menu: [
+        {
+          type: "item",
+          id: "copy",
+          title: getCopyCardTitle(copyStatus.kind),
+          description:
+            copyStatus.kind === "failed" ? "Clipboard unavailable" : undefined,
+          icon: isCopied ? Check : CopyIcon,
+          onClick: () => {
+            handleCopyToClipboard(selection);
+            return false;
+          },
+        },
+        ...(!showDuplicateButton && duplicate
+          ? [
+              {
+                type: "item" as const,
+                id: "clone",
+                title: "Clone",
+                icon: CopyPlusIcon,
+                onClick: duplicate,
+              },
+            ]
+          : []),
+        ...(!readOnly && (hasCUDAccess || isLockedEditable)
+          ? [
+              { id: "delete-separator", type: "separator" as const },
+              {
+                type: "item" as const,
+                id: "delete",
+                title: "Delete",
+                icon: TrashIcon,
+                variant: "destructive" as const,
+                onClick: handleDelete,
+              },
+            ]
+          : []),
+      ],
+    };
+    return {
+      ...actions,
+      inline: touchActions,
+      noCapture: touchActions,
+      buttons: [
+        ...(!readOnly && hasRbacCUDAccess && onEditPreset
+          ? [
+              {
+                id: "edit",
+                label: "Edit widget",
+                icon: PencilIcon,
+                onClick: () => onEditPreset(placement, selection),
+              },
+            ]
+          : []),
+        ...(actions.buttons ?? []),
+      ],
+    };
+  };
+
   return (
     <div className="group relative h-full w-full">
-      <div className="h-full w-full overflow-y-auto">{renderPreset(ctx)}</div>
-      {/* The menu (copy) stays available on read-only surfaces like Home —
-          only the edit affordances (drag, delete) are gated. */}
-      <div className="bg-background/95 absolute top-2 right-2 z-10 hidden items-center gap-2 rounded-md border px-1.5 py-1 shadow-sm group-hover:flex has-data-[state=open]:flex">
-        {!readOnly && (hasCUDAccess || isLockedEditable) && (
-          <>
-            <GripVerticalIcon
-              size={16}
-              className="drag-handle text-muted-foreground hover:text-foreground hidden cursor-grab active:cursor-grabbing lg:block"
+      <div
+        ref={wrapperRef}
+        className={
+          heightBehavior.mode === "content"
+            ? "h-full w-full"
+            : "h-full w-full overflow-y-auto"
+        }
+      >
+        {scoped ? (
+          <div
+            ref={contentRef}
+            className={
+              heightBehavior.mode === "content" ? "w-full" : "h-full w-full"
+            }
+          >
+            <DataCard
+              actions={actionsForSelection({})}
+              title={
+                getHomePresetMetadata(
+                  placement.presetId as HomeDashboardPresetId,
+                  metricsVersion,
+                ).name
+              }
+              content={{
+                type: "empty",
+                message: "Clear the Agent filter to view this widget.",
+              }}
             />
-            <button
-              onClick={handleDelete}
-              className="text-muted-foreground hover:text-destructive"
-              aria-label="Delete widget"
-            >
-              <TrashIcon size={16} />
-            </button>
-          </>
+          </div>
+        ) : (
+          renderPreset({
+            ...ctx,
+            contentRef:
+              heightBehavior.mode === "content" ? contentRef : undefined,
+            actions: actionsForSelection({}),
+            actionsForSelection,
+          })
         )}
-        <DropdownMenu onOpenChange={setIsActionsMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            <button
-              className="text-muted-foreground hover:text-foreground"
-              aria-label="Widget actions"
-            >
-              <MoreVerticalIcon size={16} />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={handleCopyToClipboard}>
-              <CopyIcon className="mr-2 h-4 w-4" />
-              Copy to clipboard
-            </DropdownMenuItem>
-            {onPasteWidget && (
-              <DropdownMenuItem
-                disabled={clipboardProbe === "no-widget"}
-                onClick={() => onPasteWidget(placement)}
-              >
-                <ClipboardPasteIcon className="mr-2 h-4 w-4" />
-                Paste to the right
-              </DropdownMenuItem>
-            )}
-            {onDuplicatePreset && (
-              <DropdownMenuItem onClick={() => onDuplicatePreset(placement)}>
-                <CopyPlusIcon className="mr-2 h-4 w-4" />
-                Duplicate
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
       </div>
     </div>
   );

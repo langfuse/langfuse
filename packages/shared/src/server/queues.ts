@@ -6,11 +6,16 @@ import {
   BatchActionType,
 } from "../features/batchAction/types";
 import { BatchTableNames } from "../interfaces/tableNames";
-import { EventActionSchema } from "../domain";
+import { ActionTypeSchema, EventActionSchema } from "../domain/automations";
+import { SkillVersionSchema } from "../features/skills/types";
 import { PromptDomainSchema } from "../domain/prompts";
 import { ObservationAddToDatasetConfigSchema } from "../features/batchAction/addToDatasetTypes";
-import { EvalTargetObjectSchema } from "../features/evals/types";
-import { JobConfigExecutionMode } from "../features/evals/evalConfigBlocking";
+import {
+  BatchEvalEvaluatorMappingSchema,
+  LegacyEvalTargetObjectSchema,
+  observationVariableMappingList,
+} from "../features/evals/types";
+import { EvalExecutionMode } from "../features/evals/evalConfigBlocking";
 import {
   type MonitorQueueEvent,
   type MonitorQueueEventInput,
@@ -58,7 +63,6 @@ export const OtelIngestionEvent = z.object({
     validKey: z.literal(true),
     scope: z.object({
       projectId: z.string(),
-      accessLevel: z.literal("project"),
       orgId: z.string().optional(),
     }),
   }),
@@ -81,6 +85,13 @@ export const BatchExportJobSchema = z.object({
   projectId: z.string(),
   batchExportId: z.string(),
 });
+// Deliberately minimal: the run row (in_app_agent_runs.request) carries the
+// typed input; the queue is delivery-only and the claim CAS owns correctness.
+export const InAppAgentRunQueueEventSchema = z.object({
+  projectId: z.string(),
+  runId: z.string(),
+  automationRunId: z.string().optional(),
+});
 export const CloudSpendAlertJobSchema = z.object({
   orgId: z.string(),
 });
@@ -90,9 +101,19 @@ export const TraceQueueEventSchema = z.object({
   exactTimestamp: z.date().optional(),
   traceEnvironment: z.string().optional(), // Optional to maintain backward compatibility with existing jobs in queue during deployment. 'optional()' can be removed after queue was exhausted
 });
+// Who triggered a queued job (e.g. a deletion). Only used for logging; optional
+// on payloads so that jobs enqueued before this field existed still parse.
+export const ActorSchema = z.object({
+  type: z.enum(["USER", "API_KEY"]),
+  userId: z.string().optional(),
+  apiKeyId: z.string().optional(),
+  publicKey: z.string().optional(),
+});
+export type Actor = z.infer<typeof ActorSchema>;
 export const TracesQueueEventSchema = z.object({
   projectId: z.string(),
   traceIds: z.array(z.string()),
+  actor: ActorSchema.optional(),
 });
 export const ScoresQueueEventSchema = z.object({
   projectId: z.string(),
@@ -128,15 +149,61 @@ export const EvalExecutionEvent = z.object({
   projectId: z.string(),
   jobExecutionId: z.string(),
   delay: z.number().nullish(),
+  // Evaluator v2 identity is carried by newly scheduled trace/dataset jobs.
+  // Jobs queued before the migration omit it. Their job-configuration id was
+  // preserved as the migrated rule id, which the worker resolves directly.
+  evaluatorId: z.string().optional(),
+  evaluationRuleId: z.string().optional(),
 });
 
-// Observation-based eval execution payload shared by LLM-as-judge and code eval queues.
-export const ObservationEvalExecutionEventSchema = z.object({
+// Observation payloads may omit `type` and parse as observation jobs.
+// A transcript payload must include `type` and `transcriptS3Path`.
+const evalJobExecutionFields = {
   projectId: z.string(),
   jobExecutionId: z.string(),
-  observationS3Path: z.string(),
-  executionMode: JobConfigExecutionMode.optional(),
-});
+  executionMode: EvalExecutionMode.optional(),
+  // Evaluator v2 identity, carried so the worker never has to re-derive which
+  // evaluator a job belongs to from `jobConfigurationId`: the legacy backfill
+  // reuses job-configuration ids for both rules and evaluators, so that id
+  // alone is ambiguous. Absent on jobs queued before evaluator v2; the worker
+  // resolves those through the migrated rule assignment first.
+  //
+  // No version is carried: a rule always runs its evaluator's current version,
+  // which the executor resolves on pickup and records on the execution.
+  evaluatorId: z.string().optional(),
+  evaluationRuleId: z.string().optional(),
+  // Ruleless manual batch runs have no assignment row to hold a mapping
+  // override. Optional for jobs queued before this field existed; those
+  // inherit the evaluator version mapping. Transcript jobs leave this off and
+  // read the mapping from the assignment at execution.
+  variableMapping: observationVariableMappingList.optional(),
+  // Manual batch runs record their batch action on the execution trace and
+  // scores so a run's outputs can be found together.
+  batchActionId: z.string().optional(),
+};
+
+export const EvalJobExecutionEventSchema = z.union([
+  z.object({
+    type: z.literal("trace-transcript"),
+    traceId: z.string(),
+    revision: z.string(),
+    transcriptS3Path: z.string(),
+    ...evalJobExecutionFields,
+  }),
+  z.object({
+    type: z.literal("session-transcript"),
+    sessionId: z.string(),
+    revision: z.string(),
+    transcriptS3Path: z.string(),
+    ...evalJobExecutionFields,
+  }),
+  // Observation-based eval execution payload shared by LLM-as-judge and code eval queues.
+  z.object({
+    type: z.literal("observation").optional(),
+    observationS3Path: z.string(),
+    ...evalJobExecutionFields,
+  }),
+]);
 export const PostHogIntegrationProcessingEventSchema = z.object({
   projectId: z.string(),
 });
@@ -145,6 +212,9 @@ export const MixpanelIntegrationProcessingEventSchema = z.object({
 });
 export const BlobStorageIntegrationProcessingEventSchema = z.object({
   projectId: z.string(),
+});
+export const BlobStorageIntegrationOrgProcessingEventSchema = z.object({
+  orgId: z.string(),
 });
 export const ExperimentCreateEventSchema = z.object({
   projectId: z.string(),
@@ -156,66 +226,42 @@ export const DataRetentionProcessingEventSchema = z.object({
   projectId: z.string(),
   retention: z.number(),
 });
+// Fields shared by the batch actions that select rows from a table and apply
+// one action to them.
+const BatchActionTableEventBaseSchema = z.object({
+  projectId: z.string(),
+  query: BatchActionQuerySchema,
+  tableName: z.enum(BatchTableNames),
+  cutoffCreatedAt: z.date(),
+  targetId: z.string().optional(),
+  type: z.enum(BatchActionType),
+  userId: z.string().optional(), // Requesting user, for logging only
+});
+
 export const BatchActionProcessingEventSchema = z.discriminatedUnion(
   "actionId",
   [
-    z.object({
+    BatchActionTableEventBaseSchema.extend({
       actionId: z.literal("score-delete"),
-      projectId: z.string(),
-      query: BatchActionQuerySchema,
-      tableName: z.enum(BatchTableNames),
-      cutoffCreatedAt: z.date(),
-      targetId: z.string().optional(),
-      type: z.enum(BatchActionType),
     }),
-    z.object({
+    BatchActionTableEventBaseSchema.extend({
       actionId: z.literal("dataset-delete"),
-      projectId: z.string(),
-      query: BatchActionQuerySchema,
-      tableName: z.enum(BatchTableNames),
-      cutoffCreatedAt: z.date(),
-      targetId: z.string().optional(),
-      type: z.enum(BatchActionType),
     }),
-    z.object({
+    BatchActionTableEventBaseSchema.extend({
       actionId: z.literal("trace-delete"),
-      projectId: z.string(),
-      query: BatchActionQuerySchema,
-      tableName: z.enum(BatchTableNames),
-      cutoffCreatedAt: z.date(),
-      targetId: z.string().optional(),
-      type: z.enum(BatchActionType),
     }),
-    z.object({
+    BatchActionTableEventBaseSchema.extend({
       actionId: z.literal("trace-add-to-annotation-queue"),
-      projectId: z.string(),
-      query: BatchActionQuerySchema,
-      tableName: z.enum(BatchTableNames),
-      cutoffCreatedAt: z.date(),
-      targetId: z.string().optional(),
-      type: z.enum(BatchActionType),
     }),
-    z.object({
+    BatchActionTableEventBaseSchema.extend({
       actionId: z.literal("session-add-to-annotation-queue"),
-      projectId: z.string(),
-      query: BatchActionQuerySchema,
-      tableName: z.enum(BatchTableNames),
-      cutoffCreatedAt: z.date(),
-      targetId: z.string().optional(),
-      type: z.enum(BatchActionType),
     }),
-    z.object({
+    BatchActionTableEventBaseSchema.extend({
       actionId: z.literal("observation-add-to-annotation-queue"),
-      projectId: z.string(),
-      query: BatchActionQuerySchema,
-      tableName: z.enum(BatchTableNames),
-      cutoffCreatedAt: z.date(),
-      targetId: z.string().optional(),
-      type: z.enum(BatchActionType),
     }),
     z.object({
       actionId: z.literal("eval-create"),
-      targetObject: EvalTargetObjectSchema,
+      targetObject: LegacyEvalTargetObjectSchema,
       configId: z.string(),
       projectId: z.string(),
       cutoffCreatedAt: z.date(),
@@ -238,6 +284,10 @@ export const BatchActionProcessingEventSchema = z.discriminatedUnion(
       cutoffCreatedAt: z.date(),
       batchActionId: z.string(),
       evaluatorIds: z.array(z.string()),
+      evalVersion: z.literal("v2").optional(),
+      evaluatorMappings: z.array(BatchEvalEvaluatorMappingSchema).optional(),
+      sampling: z.number().min(0).max(1).optional(),
+      rowLimit: z.number().int().positive().optional(),
     }),
   ],
 );
@@ -268,25 +318,124 @@ export const NotificationEventSchema = z.discriminatedUnion("type", [
     projectId: z.string(),
     mentionedUserIds: z.array(z.string()),
   }),
+  /** One AI Gateway invitation or announcement email, rendered as-is by the worker. */
+  z.object({
+    type: z.literal("AI_GATEWAY_INVITATION"),
+    orgId: z.string(),
+    orgName: z.string(),
+    to: z.string(),
+    receiverName: z.string().optional(),
+    audience: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("invitee"), hasAccount: z.boolean() }),
+      z.object({ kind: z.literal("member") }),
+    ]),
+    inviterName: z.string(),
+    inviterEmail: z.string(),
+  }),
+  /** One "spend limit reached" email to a gateway key's owner or an organization owner, listing the limits one request reached. */
+  z.object({
+    type: z.literal("AI_GATEWAY_SPEND_LIMIT_REACHED"),
+    orgId: z.string(),
+    orgName: z.string(),
+    to: z.string(),
+    receiverName: z.string().optional(),
+    /** `keyOwner` is the person the limit belongs to: the key's owner, or the user of a user limit. */
+    audience: z.enum(["keyOwner", "orgOwner"]),
+    /** What the limit applies to, mirroring the limit's scope. */
+    scope: z.discriminatedUnion("type", [
+      z.object({
+        type: z.literal("API_KEY"),
+        apiKeyId: z.string(),
+        name: z.string(),
+        /** Masked secret key, as the gateway keys table shows it. */
+        displaySecretKey: z.string(),
+      }),
+      z.object({
+        type: z.literal("USER"),
+        userId: z.string(),
+        name: z.string(),
+        email: z.string(),
+      }),
+    ]),
+    limits: z
+      .array(
+        z.object({
+          interval: z.enum(["DAILY", "WEEKLY", "MONTHLY", "TOTAL"]),
+          limitUsd: z.number(),
+          /** ISO timestamp of the next window; absent for total limits. */
+          resetsAt: z.string().optional(),
+        }),
+      )
+      .min(1),
+  }),
+  /** Spend budget warning (85%/95%) or organization-scope alert email; separate type so an older worker never renders a warning as an exceeded rejection. */
+  z.object({
+    type: z.literal("AI_GATEWAY_SPEND_LIMIT_ALERT"),
+    orgId: z.string(),
+    orgName: z.string(),
+    to: z.string(),
+    receiverName: z.string().optional(),
+    audience: z.enum(["keyOwner", "orgOwner"]),
+    scope: z.discriminatedUnion("type", [
+      z.object({
+        type: z.literal("API_KEY"),
+        apiKeyId: z.string(),
+        name: z.string(),
+        displaySecretKey: z.string(),
+      }),
+      z.object({
+        type: z.literal("USER"),
+        userId: z.string(),
+        name: z.string(),
+        email: z.string(),
+      }),
+      z.object({
+        type: z.literal("GROUP"),
+        groupId: z.string(),
+        name: z.string(),
+      }),
+      z.object({
+        type: z.literal("ORGANIZATION"),
+      }),
+    ]),
+    limits: z
+      .array(
+        z.object({
+          interval: z.enum(["DAILY", "WEEKLY", "MONTHLY", "TOTAL"]),
+          limitUsd: z.number(),
+          thresholdPercent: z.number().int().min(1).max(100),
+          resetsAt: z.string().optional(),
+        }),
+      )
+      .min(1),
+  }),
   // Future notification types can be added here
 ]);
+
+const entityChangeUserSchema = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  email: z.string().nullable(),
+});
 
 export const promptVersionWebhookEnvelopeSchema = z.object({
   type: z.literal("prompt-version"),
   prompt: PromptDomainSchema,
   action: EventActionSchema,
-  user: z
-    .object({
-      id: z.string(),
-      name: z.string().nullable(),
-      email: z.string().nullable(),
-    })
-    .optional(),
+  user: entityChangeUserSchema.optional(),
+});
+
+export const skillVersionWebhookEnvelopeSchema = z.object({
+  type: z.literal("skill-version"),
+  skill: SkillVersionSchema,
+  action: EventActionSchema,
+  user: entityChangeUserSchema.optional(),
 });
 
 /** WebhookOutboundEnvelopeSchema is the WebhookInput.payload contract: a discriminated union over `type`. The monitor-alert and system variants are unified envelopes (queue payload = HTTP outbound body); the prompt-version variant keeps its original dispatch-time wrap. */
 export const WebhookOutboundEnvelopeSchema = z.discriminatedUnion("type", [
   promptVersionWebhookEnvelopeSchema,
+  skillVersionWebhookEnvelopeSchema,
   MonitorWebhookQueueEventSchema,
   ProjectNotificationWebhookQueueEventSchema,
 ]);
@@ -295,6 +444,7 @@ export const WebhookInputSchema = z.object({
   projectId: z.string(),
   automationId: z.string(),
   executionId: z.string(),
+  actionType: ActionTypeSchema.optional(), // optional for jobs enqueued before producers set it
   payload: WebhookOutboundEnvelopeSchema,
 });
 
@@ -306,13 +456,15 @@ export const EntityChangeEventSchema = z.discriminatedUnion("entityType", [
     promptId: z.string(),
     action: EventActionSchema,
     prompt: PromptDomainSchema,
-    user: z
-      .object({
-        id: z.string(),
-        name: z.string().nullable(),
-        email: z.string().nullable(),
-      })
-      .optional(),
+    user: entityChangeUserSchema.optional(),
+  }),
+  z.object({
+    entityType: z.literal("skill-version"),
+    projectId: z.string(),
+    skillId: z.string(),
+    action: EventActionSchema,
+    skill: SkillVersionSchema,
+    user: entityChangeUserSchema.optional(),
   }),
   // Add other entity types here in the future
 ]);
@@ -322,6 +474,9 @@ export type CreateEvalQueueEventType = z.infer<
   typeof CreateEvalQueueEventSchema
 >;
 export type BatchExportJobType = z.infer<typeof BatchExportJobSchema>;
+export type InAppAgentRunQueueEventType = z.infer<
+  typeof InAppAgentRunQueueEventSchema
+>;
 export type CloudSpendAlertJobType = z.infer<typeof CloudSpendAlertJobSchema>;
 export type TraceQueueEventType = z.infer<typeof TraceQueueEventSchema>;
 export type TracesQueueEventType = z.infer<typeof TracesQueueEventSchema>;
@@ -332,8 +487,8 @@ export type DatasetRunItemUpsertEventType = z.infer<
   typeof DatasetRunItemUpsertEventSchema
 >;
 export type EvalExecutionEventType = z.infer<typeof EvalExecutionEvent>;
-export type ObservationEvalExecutionEventType = z.infer<
-  typeof ObservationEvalExecutionEventSchema
+export type EvalJobExecutionEventType = z.infer<
+  typeof EvalJobExecutionEventSchema
 >;
 export type IngestionEventQueueType = z.infer<typeof IngestionEvent>;
 export type OtelIngestionEventQueueType = z.infer<typeof OtelIngestionEvent>;
@@ -355,6 +510,9 @@ export type BatchActionProcessingEventType = z.infer<
 export type BlobStorageIntegrationProcessingEventType = z.infer<
   typeof BlobStorageIntegrationProcessingEventSchema
 >;
+export type BlobStorageIntegrationOrgProcessingEventType = z.infer<
+  typeof BlobStorageIntegrationOrgProcessingEventSchema
+>;
 export type DeadLetterRetryQueueEventType = z.infer<
   typeof DeadLetterRetryQueueEventSchema
 >;
@@ -368,6 +526,9 @@ export const RetryBaggage = z.object({
 export type RetryBaggage = z.infer<typeof RetryBaggage>;
 
 export enum QueueName {
+  TopicsUpdate = "topics-update",
+  TopicsSetup = "topics-setup",
+  TopicsWindowAssignment = "topic-assignment-queue",
   TraceUpsert = "trace-upsert", // Ingestion pipeline adds events on each Trace upsert
   TraceDelete = "trace-delete",
   ProjectDelete = "project-delete",
@@ -405,9 +566,17 @@ export enum QueueName {
   EventPropagationQueue = "event-propagation-queue",
   NotificationQueue = "notification-queue",
   MonitorQueue = "monitor-queue",
+  InAppAgentRunQueue = "in-app-agent-run-queue",
+  V4LegacyApiUsageQueue = "v4-legacy-api-usage-queue",
+  TopicsTrace = "topics-trace-queue",
+  EventsDispatch = "events-dispatch-queue",
 }
 
 export enum QueueJobs {
+  Topics = "topics",
+  TopicsRuleRefit = "topics-rule-refit",
+  TopicsWindowAssignment = "topics-window-assignment",
+  TopicsSetup = "topics-setup",
   TraceUpsert = "trace-upsert",
   TraceDelete = "trace-delete",
   ProjectDelete = "project-delete",
@@ -418,6 +587,7 @@ export enum QueueJobs {
   BatchExportJob = "batch-export-job",
   CloudUsageMeteringJob = "cloud-usage-metering-job",
   CloudSpendAlertJob = "cloud-spend-alert-job",
+  CloudSpendAlertFanOutJob = "cloud-spend-alert-fan-out-job",
   CloudFreeTierUsageThresholdJob = "cloud-free-tier-usage-threshold-job",
   OtelIngestionJob = "otel-ingestion-job",
   IngestionJob = "ingestion-job",
@@ -428,6 +598,7 @@ export enum QueueJobs {
   MixpanelIntegrationProcessingJob = "mixpanel-integration-processing-job",
   BlobStorageIntegrationJob = "blobstorage-integration-job",
   BlobStorageIntegrationProcessingJob = "blobstorage-integration-processing-job",
+  BlobStorageIntegrationOrgProcessingJob = "blobstorage-integration-org-processing-job",
   CoreDataS3ExportJob = "core-data-s3-export-job",
   MeteringDataPostgresExportJob = "metering-data-postgres-export-job",
   DataRetentionJob = "data-retention-job",
@@ -442,9 +613,115 @@ export enum QueueJobs {
   EventPropagationJob = "event-propagation-job",
   NotificationJob = "notification-job",
   MonitorJob = "monitor-job",
+  InAppAgentRunJob = "in-app-agent-run-job",
+  V4LegacyApiUsageJob = "v4-legacy-api-usage-job",
+  TopicsTraceJob = "topics-trace-job",
+  EventsDispatchJob = "events-dispatch-job",
+  EventsDispatchSessionJob = "events-dispatch-session-job",
 }
 
+export const EventsDispatchTraceSchema = z.object({
+  projectId: z.string(),
+  traceId: z.string(),
+  minStart: z.number(),
+  maxStart: z.number(),
+  revision: z.string(),
+  // Rule IDs recorded at ingestion and prior per-trace failures.
+  ruleIds: z.array(z.string()).optional(),
+  failedCount: z.number().int().nonnegative().optional(),
+  // Dispatcher estimate of the trace's retained serialized event bytes; describes the read on its span.
+  serializedEventBytes: z.number().nonnegative().optional(),
+});
+
+/** One trace's Topics summaries, from the transcript stored for this revision. */
+export const TopicsTraceEventSchema = z.object({
+  projectId: z.string().min(1),
+  traceId: z.string().min(1),
+  revision: z.string().min(1),
+  // Key `put` returned for the stored transcript.
+  transcriptS3Path: z.string().min(1),
+  // Rules that selected the trace; the job resolves their facets at the current version.
+  ruleIds: z.array(z.string().min(1)),
+  // A snapshot that seeded the trace: its facets are summarized, tagged with its ID.
+  batchActionId: z.string().min(1).optional(),
+  // Set on a retry: only these facets still need a summary.
+  facetIds: z.array(z.string().min(1)).min(1).optional(),
+});
+export type TopicsTraceEventType = z.infer<typeof TopicsTraceEventSchema>;
+
+/** Ready traces with the rule IDs recorded at ingestion. */
+export const EventsDispatchEventSchema = z.object({
+  timestamp: z.coerce.date(),
+  id: z.string(),
+  name: z.literal(QueueJobs.EventsDispatchJob),
+  payload: z.object({
+    traces: z.array(EventsDispatchTraceSchema).min(1),
+    // Set by a snapshot, which enqueues its traces directly instead of through the dispatch maps.
+    batchActionId: z.string().min(1).optional(),
+  }),
+});
+
+export const EventsDispatchSessionSchema = z.object({
+  projectId: z.string(),
+  sessionId: z.string(),
+  minStart: z.number(),
+  maxStart: z.number(),
+  revision: z.string(),
+  // Rule IDs recorded at ingestion and prior per-session failures.
+  ruleIds: z.array(z.string()).optional(),
+  failedCount: z.number().int().nonnegative(),
+  // Dispatcher estimate of the session's retained serialized event bytes.
+  serializedEventBytes: z.number().nonnegative(),
+});
+
+/** Ready sessions with the rule IDs recorded at ingestion; shares the trace batches' queue. */
+export const EventsDispatchSessionEventSchema = z.object({
+  timestamp: z.coerce.date(),
+  id: z.string(),
+  name: z.literal(QueueJobs.EventsDispatchSessionJob),
+  payload: z.object({
+    sessions: z.array(EventsDispatchSessionSchema).min(1),
+  }),
+});
+
 export type TQueueJobTypes = {
+  // A snapshot's fit (job name `topics`) or a rule's refit.
+  [QueueName.TopicsUpdate]:
+    | {
+        timestamp: Date;
+        id: string;
+        name: QueueJobs.Topics;
+        payload: { projectId: string; executionId: string };
+      }
+    | {
+        timestamp: Date;
+        id: string;
+        name: QueueJobs.TopicsRuleRefit;
+        payload: { projectId: string; runId: string };
+      };
+  [QueueName.TopicsWindowAssignment]: {
+    timestamp: Date;
+    id: string;
+    name: QueueJobs.TopicsWindowAssignment;
+    // Progress is stored on the job: the stable cut and how far back from the window's end it is assigned.
+    payload: {
+      projectId: string;
+      runId: string;
+      sampleBound?: string | null;
+      through?: string;
+    };
+  };
+  [QueueName.TopicsSetup]: {
+    timestamp: Date;
+    id: string;
+    name: QueueJobs.TopicsSetup;
+    // A rule's setup, a snapshot's summarizing before it groups, a one-shot cost estimate, or a facet update's backfill.
+    payload:
+      | { projectId: string; ruleId: string }
+      | { projectId: string; executionId: string }
+      | { projectId: string; estimateKey: string }
+      | { projectId: string; facetBackfillId: string };
+  };
   [QueueName.TraceUpsert]: {
     timestamp: Date;
     id: string;
@@ -499,14 +776,24 @@ export type TQueueJobTypes = {
   [QueueName.LLMAsJudgeExecution]: {
     timestamp: Date;
     id: string;
-    payload: ObservationEvalExecutionEventType;
+    payload: EvalJobExecutionEventType;
     name: QueueJobs.LLMAsJudgeExecution;
     retryBaggage?: RetryBaggage;
   };
+  [QueueName.TopicsTrace]: {
+    timestamp: Date;
+    id: string;
+    payload: TopicsTraceEventType;
+    name: QueueJobs.TopicsTraceJob;
+    retryBaggage?: RetryBaggage;
+  };
+  [QueueName.EventsDispatch]:
+    | z.infer<typeof EventsDispatchEventSchema>
+    | z.infer<typeof EventsDispatchSessionEventSchema>;
   [QueueName.CodeEvalExecution]: {
     timestamp: Date;
     id: string;
-    payload: ObservationEvalExecutionEventType;
+    payload: EvalJobExecutionEventType;
     name: QueueJobs.CodeEvalExecution;
     retryBaggage?: RetryBaggage;
   };
@@ -577,12 +864,21 @@ export type TQueueJobTypes = {
     payload: CreateEvalQueueEventType;
     name: QueueJobs.CreateEvalJob;
   };
-  [QueueName.BlobStorageIntegrationProcessingQueue]: {
-    timestamp: Date;
-    id: string;
-    payload: BlobStorageIntegrationProcessingEventType;
-    name: QueueJobs.BlobStorageIntegrationProcessingJob;
-  };
+  // Project exports and organization audit log exports share the queue; the
+  // job name selects the handler.
+  [QueueName.BlobStorageIntegrationProcessingQueue]:
+    | {
+        timestamp: Date;
+        id: string;
+        payload: BlobStorageIntegrationProcessingEventType;
+        name: QueueJobs.BlobStorageIntegrationProcessingJob;
+      }
+    | {
+        timestamp: Date;
+        id: string;
+        payload: BlobStorageIntegrationOrgProcessingEventType;
+        name: QueueJobs.BlobStorageIntegrationOrgProcessingJob;
+      };
   [QueueName.DeadLetterRetryQueue]: {
     timestamp: Date;
     id: string;
@@ -601,12 +897,21 @@ export type TQueueJobTypes = {
     payload: EntityChangeEventType;
     name: QueueJobs.EntityChangeJob;
   };
-  [QueueName.CloudSpendAlertQueue]: {
-    timestamp: Date;
-    id: string;
-    payload: CloudSpendAlertJobType;
-    name: QueueJobs.CloudSpendAlertJob;
-  };
+  // Per-org evaluation, plus the recurring fan-out that produces those jobs
+  // for ClickHouse-billed orgs (Stripe-billed ones are enqueued by the usage
+  // metering job, which only iterates Stripe customers).
+  [QueueName.CloudSpendAlertQueue]:
+    | {
+        timestamp: Date;
+        id: string;
+        payload: CloudSpendAlertJobType;
+        name: QueueJobs.CloudSpendAlertJob;
+      }
+    | {
+        timestamp: Date;
+        id: string;
+        name: QueueJobs.CloudSpendAlertFanOutJob;
+      };
   [QueueName.CloudFreeTierUsageThresholdQueue]: {
     timestamp: Date;
     id: string;
@@ -628,5 +933,11 @@ export type TQueueJobTypes = {
     id: string;
     payload: MonitorQueueEventInput;
     name: QueueJobs.MonitorJob;
+  };
+  [QueueName.InAppAgentRunQueue]: {
+    timestamp: Date;
+    id: string;
+    payload: InAppAgentRunQueueEventType;
+    name: QueueJobs.InAppAgentRunJob;
   };
 };

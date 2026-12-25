@@ -2,11 +2,16 @@ import {
   CircularRedirectError,
   fetchWithSecureRedirects,
   MaxRedirectsExceededError,
-  OutboundUrlValidationError,
   RedirectValidationError,
-  type OutboundUrlValidationWhitelist,
+} from "../outbound-url/fetch";
+import {
+  addSecureOutboundConnectionValidation,
+  getOutboundProxyDispatcher,
   type RequestInitWithDispatcher,
-} from "../outbound-url";
+} from "../outbound-url/connection";
+import { withoutBaggage } from "../instrumentation";
+import { OutboundUrlValidationError } from "../outbound-url/validation";
+
 import {
   llmBaseUrlWhitelistFromEnv,
   validateLlmConnectionBaseURL,
@@ -16,27 +21,25 @@ import { LLMValidationError } from "./errors";
 const MAX_LLM_REDIRECTS = 10;
 
 type SecureLlmFetchParams = {
-  whitelist?: OutboundUrlValidationWhitelist;
   logContext: string;
   additionalSensitiveHeaders?: string[];
-  dispatcher?: unknown;
+  /** When false, returns 3xx responses unfollowed so callers (such as `@modelcontextprotocol/client`'s internal `fetchWithinOrigin`) enforce their own redirect policy. Defaults to true. */
+  followRedirects?: boolean;
 };
 
 export function createSecureLlmFetch({
-  whitelist = llmBaseUrlWhitelistFromEnv(),
   logContext,
   additionalSensitiveHeaders,
-  dispatcher,
+  followRedirects = true,
 }: SecureLlmFetchParams): typeof fetch {
   return async (input, init) => {
     try {
       const { url, options } = await normalizeFetchInput(input, init);
 
       return await fetchSecureLlmUrl(url, options, {
-        whitelist,
         logContext,
         additionalSensitiveHeaders,
-        dispatcher,
+        followRedirects,
       });
     } catch (cause) {
       const validationError = findSecureLlmValidationError(cause);
@@ -55,24 +58,42 @@ export function createSecureLlmFetch({
   };
 }
 
+/** @internal */
 export async function fetchSecureLlmUrl(
   url: string,
   options: RequestInit,
   {
-    whitelist = llmBaseUrlWhitelistFromEnv(),
     logContext,
     additionalSensitiveHeaders,
-    dispatcher,
+    followRedirects = true,
   }: SecureLlmFetchParams,
 ): Promise<Response> {
+  const whitelist = llmBaseUrlWhitelistFromEnv();
   await validateLlmConnectionBaseURL(url, whitelist);
   const optionsWithoutDispatcher = stripCallerDispatcher(options);
-  // If we have a proxy dispatcher (HTTPS_PROXY), attach it here so the
-  // outbound connection traverses the operator's proxy. Otherwise
-  // fetchWithSecureRedirects will inject the secure-lookup dispatcher.
-  const fetchOptions: RequestInit = dispatcher
-    ? ({ ...optionsWithoutDispatcher, dispatcher } as RequestInit)
+  // If the operator configured HTTPS_PROXY, attach the NO_PROXY-aware proxy
+  // dispatcher: proxied origins traverse the operator's proxy while NO_PROXY
+  // matches connect directly through the secure-lookup dispatcher. Without a
+  // proxy, fetchWithSecureRedirects / addSecureOutboundConnectionValidation
+  // injects the secure-lookup dispatcher.
+  const proxyDispatcher: unknown = getOutboundProxyDispatcher({
+    whitelist,
+    logContext,
+  });
+  const fetchOptions: RequestInit = proxyDispatcher
+    ? ({
+        ...optionsWithoutDispatcher,
+        dispatcher: proxyDispatcher,
+      } as RequestInit)
     : optionsWithoutDispatcher;
+
+  if (!followRedirects) {
+    const manualOptions = addSecureOutboundConnectionValidation(
+      { ...fetchOptions, redirect: "manual" },
+      { whitelist, logContext },
+    );
+    return withoutBaggage(() => fetch(url, manualOptions));
+  }
 
   const { response } = await fetchWithSecureRedirects(url, fetchOptions, {
     maxRedirects: MAX_LLM_REDIRECTS,

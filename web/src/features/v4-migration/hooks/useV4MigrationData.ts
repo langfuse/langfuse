@@ -1,12 +1,14 @@
-import { useState } from "react";
-
 import { api } from "@/src/utils/api";
-import { countLegacyApiEntrypoints } from "@/src/features/v4/utils";
 import {
-  aggregateLegacyApiUsage,
-  createV4MigrationDetectionRange,
+  countActionableLegacyApiEntrypoints,
+  isActionableLegacyApiUsage,
+  normalizeLegacyApiEntrypoint,
+} from "@/src/features/v4/utils";
+import {
   getLegacyIntegrationLabels,
+  getMigrationActionState,
   getMigrationCountState,
+  hasMigrationActionNeeded,
   type ProjectMigrationStatus,
 } from "@/src/features/v4-migration/migrationData";
 import { getV4MigrationSdkState } from "@/src/features/v4-migration/sdkVersionStatus";
@@ -29,7 +31,6 @@ export function useAccountV4MigrationData(params: {
   enabled: boolean;
 }): Map<string, ProjectMigrationStatus> {
   const { organizations, enabled } = params;
-  const [detectionRange] = useState(createV4MigrationDetectionRange);
 
   const integrationQueries = api.useQueries((t) =>
     organizations.map((organization) =>
@@ -57,10 +58,7 @@ export function useAccountV4MigrationData(params: {
   const sdkQueries = api.useQueries((t) =>
     organizations.map((organization) =>
       t.v4Transition.sdkUsageSummaryByProject(
-        {
-          orgId: organization.id,
-          ...detectionRange,
-        },
+        { orgId: organization.id },
         {
           ...queryOptions,
           enabled,
@@ -72,10 +70,7 @@ export function useAccountV4MigrationData(params: {
   const apiQueries = api.useQueries((t) =>
     organizations.map((organization) =>
       t.v4Transition.legacyApiUsageSummaryByProject(
-        {
-          orgId: organization.id,
-          ...detectionRange,
-        },
+        { orgId: organization.id },
         {
           ...queryOptions,
           enabled,
@@ -84,7 +79,6 @@ export function useAccountV4MigrationData(params: {
       ),
     ),
   );
-
   const statusByProjectId = new Map<string, ProjectMigrationStatus>();
 
   organizations.forEach((organization, organizationIndex) => {
@@ -109,8 +103,14 @@ export function useAccountV4MigrationData(params: {
               ?.traceLevelEvalCount ?? 0
           );
         }),
+        experiments: getMigrationActionState(
+          sdkQuery,
+          (rows) =>
+            rows.find((row) => row.projectId === project.id)
+              ?.experimentInstrumentationMigration.status ?? "not_required",
+        ),
         apis: getMigrationCountState(apiQuery, (rows) => {
-          return countLegacyApiEntrypoints(
+          return countActionableLegacyApiEntrypoints(
             rows.filter((row) => row.projectId === project.id),
           );
         }),
@@ -127,26 +127,28 @@ export function useAccountV4MigrationData(params: {
   return statusByProjectId;
 }
 
-export function useProjectV4SdkData(params: {
+function useProjectV4SdkSummary(params: {
   projectId: string | undefined;
-  orgId: string | undefined;
   enabled: boolean;
 }) {
-  const { projectId, orgId, enabled } = params;
-  const [detectionRange] = useState(createV4MigrationDetectionRange);
-  const queryEnabled = enabled && Boolean(projectId) && Boolean(orgId);
-  const sdkQuery = api.v4Transition.sdkUsageSummaryByProject.useQuery(
-    {
-      orgId: orgId ?? "",
-      ...detectionRange,
-    },
+  const { projectId, enabled } = params;
+  const queryEnabled = enabled && Boolean(projectId);
+  const sdkQuery = api.v4Transition.sdkUsageSummary.useQuery(
+    { projectId: projectId ?? "" },
     {
       ...queryOptions,
       enabled: queryEnabled,
       trpc: { context: { skipBatch: true } },
     },
   );
-  const summary = sdkQuery.data?.find((row) => row.projectId === projectId);
+  return { sdkQuery, summary: sdkQuery.data };
+}
+
+export function useProjectV4SdkData(params: {
+  projectId: string | undefined;
+  enabled: boolean;
+}) {
+  const { sdkQuery, summary } = useProjectV4SdkSummary(params);
 
   return getV4MigrationSdkState({
     summary,
@@ -155,29 +157,50 @@ export function useProjectV4SdkData(params: {
   });
 }
 
-export function useProjectV4MigrationData(params: {
+export function useProjectV4EvalData(params: {
   projectId: string | undefined;
-  orgId: string | undefined;
   enabled: boolean;
 }) {
-  const { projectId, orgId, enabled } = params;
+  const { projectId, enabled } = params;
   const queryEnabled = enabled && Boolean(projectId);
-  const [detectionRange] = useState(createV4MigrationDetectionRange);
-  const sdk = useProjectV4SdkData({
+  const evalQuery = api.v4Transition.traceLevelEvalSummary.useQuery(
+    { projectId: projectId ?? "" },
+    { ...queryOptions, enabled: queryEnabled },
+  );
+  return getMigrationCountState(evalQuery, (data) => data.traceLevelEvalCount);
+}
+
+export function useProjectV4MigrationActions(projectId: string | undefined): {
+  actionNeeded: boolean;
+} {
+  const query = api.v4Transition.migrationActions.useQuery(
+    { projectId: projectId ?? "" },
+    { ...queryOptions, enabled: Boolean(projectId) },
+  );
+  const actions = query.data;
+
+  if (!actions) {
+    return { actionNeeded: false };
+  }
+  return { actionNeeded: hasMigrationActionNeeded(actions) };
+}
+
+export function useProjectV4MigrationData(params: {
+  projectId: string | undefined;
+  enabled: boolean;
+}) {
+  const { projectId, enabled } = params;
+  const queryEnabled = enabled && Boolean(projectId);
+  const { sdkQuery, summary: sdkSummary } = useProjectV4SdkSummary({
     projectId,
-    orgId,
     enabled,
   });
   const evalQuery = api.v4Transition.traceLevelEvalSummary.useQuery(
     { projectId: projectId ?? "" },
     { ...queryOptions, enabled: queryEnabled },
   );
-  const apiQuery = api.v4Transition.timeSeriesByEntrypoint.useQuery(
-    {
-      projectId: projectId ?? "",
-      ...detectionRange,
-      granularity: "auto",
-    },
+  const apiQuery = api.v4Transition.legacyApiUsageSummary.useQuery(
+    { projectId: projectId ?? "" },
     {
       ...queryOptions,
       enabled: queryEnabled,
@@ -189,18 +212,49 @@ export function useProjectV4MigrationData(params: {
     { ...queryOptions, enabled: queryEnabled },
   );
 
-  const apiUsage = aggregateLegacyApiUsage(apiQuery.data);
+  const apiUsage = (apiQuery.data ?? [])
+    .map((row) => ({
+      endpoint: normalizeLegacyApiEntrypoint(row.entrypoint),
+      count: row.count,
+      lastSeen: row.lastSeen,
+      callers: Array.from(
+        row.callers ?? [
+          {
+            count: row.count,
+            lastSeen: row.lastSeen,
+          },
+        ],
+      ).sort((left, right) => right.lastSeen.localeCompare(left.lastSeen)),
+    }))
+    .sort(
+      (left, right) =>
+        right.lastSeen.localeCompare(left.lastSeen) ||
+        left.endpoint.localeCompare(right.endpoint),
+    );
   const legacyIntegrations = getLegacyIntegrationLabels(
     integrationQuery.data?.legacyIntegrations,
   );
 
   return {
-    sdk,
+    sdk: getV4MigrationSdkState({
+      summary: sdkSummary,
+      isLoading: sdkQuery.data === undefined && !sdkQuery.isError,
+      isError: sdkQuery.isError,
+    }),
     evals: getMigrationCountState(
       evalQuery,
       (data) => data.traceLevelEvalCount,
     ),
-    apis: getMigrationCountState(apiQuery, () => apiUsage.length),
+    experiments: getMigrationActionState(
+      sdkQuery,
+      (summary) => summary.experimentInstrumentationMigration.status,
+    ),
+    experimentInstrumentationUpgradePath:
+      sdkSummary?.experimentInstrumentationMigration.upgradePath ?? null,
+    apis: getMigrationCountState(
+      apiQuery,
+      () => apiUsage.filter(isActionableLegacyApiUsage).length,
+    ),
     exports: getMigrationCountState(
       integrationQuery,
       (data) => data.legacyIntegrationCount,

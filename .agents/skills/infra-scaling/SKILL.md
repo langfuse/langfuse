@@ -1,6 +1,6 @@
 ---
 name: infra-scaling
-description: Tune Langfuse infrastructure autoscaling safely across web, web-iso, and web-ingestion. Use when Codex needs to review or change Terraform scale settings, RPM targets, scale-up/scale-down boundaries, min/max task counts, cost/performance tradeoffs, dashboard scaling markers, Datadog event-loop metrics, trace/span evidence, GitHub pull requests, or Linear follow-up tickets for `web`, `web-iso`, or `web-ingestion` containers in the langfuse/infrastructure repository.
+description: Tune and review Langfuse autoscaling for web, web-iso, and web-ingestion. Use for Terraform scale settings, RPM targets, scaling bounds, task counts, cost/performance tradeoffs, or Datadog evidence in the infrastructure repo.
 ---
 
 # Langfuse Infra Scaling
@@ -24,7 +24,7 @@ Optimize the cost/performance tradeoff: run the smallest reliable container foot
 - Use exact OpenTofu math for markers. Do not mental-math `ceil(target * boundary)` because Terraform float behavior can produce off-by-one results.
 - For `web` and `web-iso`, do not reduce RPM per container solely because service latency is high. First inspect full APM traces, including ClickHouse spans, to distinguish container saturation from database-bound requests.
 - If slow `web-iso` traces are dominated by ClickHouse child spans, do not lower RPM targets as the primary fix. Lowering RPM changes web-container scaling and request distribution, but it does not reduce ClickHouse query cost, total query workload, or an individual long-running query duration.
-- If scaling should be adjusted, create or update a GitHub PR. For Linear follow-ups, prepare a human-review table first and wait for explicit human approval before creating, updating, commenting on, or assigning tickets. Do not create or assign Linear tickets for Valeriy.
+- If scaling should be adjusted, create or update a GitHub PR. Step 8 has the detail.
 
 ## Files
 
@@ -199,7 +199,7 @@ git diff main..HEAD --stat
 
 Run a full plan only when credentials and workspace setup are available or the user requests it. Otherwise rely on Atlantis to plan the PR.
 
-7. Summarize the outcome:
+7. Summarize the outcome in chat unless the user requested another destination:
 
 - List final target, boundary, scale-down marker, scale-up marker, min, max, and CPU for each changed region.
 - Always include a Markdown recommendation table with one row per reviewed region/container, not only changed rows. Use columns: `Region`, `Container`, `Recommended change`, and `Reasoning`. In `Recommended change`, say exactly what to change or `No change`. In `Reasoning`, cite the deciding evidence, such as CPU/load, latency/errors, event-loop metrics, and whether slow traces were ClickHouse-bound. Also state the cost/performance tradeoff, such as `saves idle floor cost while preserving burst max`, `keeps extra headroom because event-loop risk is elevated`, or `no cost lever because already at HA floor`.
@@ -207,22 +207,12 @@ Run a full plan only when credentials and workspace setup are available or the u
 - Mention checks run and whether a full plan was not run.
 - Return valid Markdown. Use valid headings, lists, links, tables, and code fences; include spaces after list markers; close every link, parenthesis, and code fence; and check for malformed tables before returning.
 
-8. Create a GitHub PR and prepare human-reviewed Linear follow-ups when scaling should be adjusted:
+8. Create or update a GitHub PR when the recommendation includes a concrete scaling change or Terraform scaling settings were edited:
 
-- Trigger this when the recommendation table contains at least one concrete scaling change, or when Terraform scaling settings were edited. Do not create a ticket for an all-`No change` review unless the user explicitly asks.
-- Ensure there is a GitHub PR for the scaling change. If no PR exists yet, create one. Include the recommendation summary, validation, and rollout risks in the PR body.
-- Before any Linear write, present a review table and ask the human which row IDs and actions to approve:
-
-| ID | Finding | Evidence | Impact / Scope | Existing Ticket Match | Proposed Linear Action | Confidence | Human Decision |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| F1 | Scaling adjustment summary | Measured Datadog evidence, trace links, PR URL, or `No measurements found` | Affected env, service, route, customer segment, or blast radius supported by evidence | Existing issue key/link, duplicate candidate, or `None found` | Create new ticket, add evidence comment, update status/labels, or no action | High/medium/low plus one short reason | Leave blank for the human to choose |
-
-- Do not create Linear tickets, comment on tickets, edit ticket fields, add evidence, or assign an owner until the human explicitly selects one or more row IDs and actions. If the user asks for an automated sweep, still pause at this review table before writing to Linear.
-- After approval, use the Linear skill or Linear app tools. Create one ticket for the scaling adjustment, not one ticket per region, unless the user requests separate tickets.
-- Assign the ticket only when the user explicitly names an assignee. Otherwise leave it unassigned. Do not create or assign tickets for Valeriy.
-- Include the full skill output in the ticket description: recommendation table, Datadog evidence, trace interpretation, proposed or applied Terraform changes, marker math, validation results, plan status, PR URL, and known rollout risks.
-- Link the artifacts both ways after approval: put the PR URL in the Linear ticket, and put the Linear issue URL or identifier in the PR body or a PR comment. If one artifact is created after the other, update the first artifact once the second URL exists.
-- If GitHub PR creation or approved Linear ticket creation is unavailable, report that blocker and provide the exact PR body or ticket title/body that should be created manually.
+- Include the recommendation summary, validation, and rollout risks in the PR body, and return the PR URL in chat.
+- Use [`linear-agent-writes`](../linear-agent-writes/SKILL.md) only if the user requests a tracker action; do not create a follow-up ticket or propose an update by default.
+- Do not put internal ticket identifiers or tracker URLs in the PR body or a PR comment.
+- If the GitHub PR cannot be created, report that blocker and provide the exact PR body that should be created manually.
 
 ## PR Handling
 

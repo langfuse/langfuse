@@ -569,7 +569,6 @@ describe("experiment processing integration", () => {
     //       validKey: true,
     //       scope: expect.objectContaining({
     //         projectId: projectId,
-    //         accessLevel: "project",
     //       }),
     //     }),
     //   }),
@@ -673,6 +672,7 @@ describe("experiment prompt tool config", () => {
     expect(result).toEqual({ success: true });
     expect(vi.mocked(generateLLMText)).toHaveBeenCalledWith(
       expect.objectContaining({
+        maxRetries: 1,
         tools: expect.objectContaining({
           get_weather: expect.anything(),
           get_time: expect.anything(),

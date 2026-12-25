@@ -2,17 +2,19 @@ import { randomUUID } from "crypto";
 import { parseArgs } from "node:util";
 import {
   buildClickHouseLogComment,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   getQueryError,
   logger,
   pollQueryStatus,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   sleep,
   type QueryStatus,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
-import { env } from "../../env";
 import { IBackgroundMigration } from "../IBackgroundMigration";
 
 // ============================================================================
@@ -30,7 +32,7 @@ export interface BaseChunkTodo {
   retryCount?: number;
 }
 
-export interface ChunkedBackfillArgs {
+interface ChunkedBackfillArgs {
   concurrency?: number;
   pollIntervalMs?: number;
   maxRetries?: number;
@@ -62,7 +64,7 @@ export interface ChunkedBackfillState<T extends BaseChunkTodo> {
 // Helpers
 // ============================================================================
 
-export function generateQueryId(chunkId: string): string {
+function generateQueryId(chunkId: string): string {
   return `backfill-${chunkId}-${randomUUID().slice(0, 8)}`;
 }
 
@@ -79,18 +81,6 @@ export function assertSafePartition(partition: string): void {
 // ============================================================================
 // Cluster-aware helpers
 // ============================================================================
-
-/**
- * Returns `ON CLUSTER <name>` when running against a clustered ClickHouse
- * deployment, an empty string otherwise. Shared by every chain step that
- * issues DDL or SYSTEM commands so they fan out to all nodes consistently.
- */
-export function onClusterClause(): string {
-  if (env.CLICKHOUSE_CLUSTER_ENABLED === "true") {
-    return `ON CLUSTER ${env.CLICKHOUSE_CLUSTER_NAME}`;
-  }
-  return "";
-}
 
 /**
  * Returns the engine ClickHouse actually picked for a table. On ClickHouse
@@ -224,7 +214,7 @@ export async function loadPartitionsFromClickhouse(
 // Fire query (long-running, abort-and-poll pattern)
 // ============================================================================
 
-export interface FireQueryRetrySettings {
+interface FireQueryRetrySettings {
   retry0?: Record<string, string | number>;
   retry1?: Record<string, string | number>;
   retry2?: Record<string, string | number>;
@@ -236,7 +226,7 @@ const DEFAULT_RETRY_SETTINGS: FireQueryRetrySettings = {
   retry2: { max_threads: 1, max_insert_threads: "1", max_block_size: "2048" },
 };
 
-export interface FireQueryOptions {
+interface FireQueryOptions {
   query: string;
   queryId: string;
   params?: Record<string, unknown>;
@@ -257,7 +247,7 @@ export interface FireQueryOptions {
  * system.processes, then aborts the HTTP connection so the query continues
  * server-side and we poll for completion via pollQueryStatus.
  */
-export async function fireQuery({
+async function fireQuery({
   query,
   queryId,
   params,
@@ -271,12 +261,15 @@ export async function fireQuery({
 
   const abortController = new AbortController();
 
-  const retrySetting =
-    attemptNumber > 1
-      ? (retrySettings.retry2 ?? {})
-      : attemptNumber > 0
-        ? (retrySettings.retry1 ?? {})
-        : (retrySettings.retry0 ?? {});
+  const retrySetting = (() => {
+    if (attemptNumber > 1) {
+      return retrySettings.retry2 ?? {};
+    }
+    if (attemptNumber > 0) {
+      return retrySettings.retry1 ?? {};
+    }
+    return retrySettings.retry0 ?? {};
+  })();
 
   if (attemptNumber > 0) {
     logger.info(
@@ -370,7 +363,7 @@ export async function fireQuery({
  * Returns the subset that ClickHouse still reports as running so the caller
  * can keep tracking them.
  */
-export async function recoverInProgressTodos<T extends BaseChunkTodo>(
+async function recoverInProgressTodos<T extends BaseChunkTodo>(
   todos: T[],
   logPrefix = "[Backfill]",
 ): Promise<T[]> {

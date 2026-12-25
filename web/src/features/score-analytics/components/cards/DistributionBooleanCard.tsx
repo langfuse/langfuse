@@ -6,13 +6,27 @@ import {
   CardHeader,
   CardTitle,
 } from "@/src/components/ui/card";
-import { Tabs, TabsList, TabsTrigger } from "@/src/components/ui/tabs";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { useScoreAnalytics } from "../ScoreAnalyticsProvider";
 import { ScoreDistributionBooleanChart } from "../charts/ScoreDistributionBooleanChart";
 import { SamplingDetailsHoverCard } from "../SamplingDetailsHoverCard";
-import Spinner from "@/src/components/design-system/Spinner/Spinner";
+import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 
 type DistributionTab = "score1" | "score2" | "all" | "matched";
+
+function resolveBooleanChartScore2Name(params: {
+  showSingleDistribution: boolean;
+  mode: "single" | "two";
+  score2: { name: string; source: string } | undefined;
+}): string | undefined {
+  if (params.showSingleDistribution) {
+    return undefined;
+  }
+  if (params.mode === "two" && params.score2) {
+    return `${params.score2.name} (${params.score2.source})`;
+  }
+  return undefined;
+}
 
 /**
  * DistributionBooleanCard - Distribution chart card for BOOLEAN scores
@@ -155,12 +169,23 @@ export function DistributionBooleanCard() {
 
   const hasData = distribution1Data.length > 0;
   const showTabs = mode === "two";
+  const showSingleDistribution =
+    activeTab === "score1" || activeTab === "score2";
 
-  // Helper function to truncate tab labels with max character limit
-  const truncateLabel = (label: string): string => {
-    if (label.length <= 20) return label;
-    return label.substring(0, 17) + "...";
-  };
+  const chartDistribution2 = showSingleDistribution
+    ? undefined
+    : distribution2Data;
+
+  const chartScore1Name =
+    activeTab === "score2" && score2
+      ? `${score2.name} (${score2.source})`
+      : `${score1.name} (${score1.source})`;
+
+  const chartScore2Name = resolveBooleanChartScore2Name({
+    showSingleDistribution,
+    mode,
+    score2,
+  });
 
   // Build full tab labels for title attribute (hover tooltip)
   const score1FullLabel =
@@ -168,11 +193,15 @@ export function DistributionBooleanCard() {
       ? `${score1.source} · ${score1.name}`
       : score1.name;
 
-  const score2FullLabel = score2
-    ? score2.name === score1.name
-      ? `${score2.source} · ${score2.name}`
-      : score2.name
-    : "Score 2";
+  const score2FullLabel = (() => {
+    if (score2) {
+      if (score2.name === score1.name) {
+        return `${score2.source} · ${score2.name}`;
+      }
+      return score2.name;
+    }
+    return "Score 2";
+  })();
 
   return (
     <Card>
@@ -197,28 +226,12 @@ export function DistributionBooleanCard() {
               value={activeTab}
               onValueChange={(v) => setActiveTab(v as DistributionTab)}
             >
-              <TabsList className="h-7">
-                <TabsTrigger
-                  value="score1"
-                  title={score1FullLabel}
-                  className="h-5 px-2 text-xs"
-                >
-                  {truncateLabel(score1FullLabel)}
-                </TabsTrigger>
-                <TabsTrigger
-                  value="score2"
-                  title={score2FullLabel}
-                  className="h-5 px-2 text-xs"
-                >
-                  {truncateLabel(score2FullLabel)}
-                </TabsTrigger>
-                <TabsTrigger value="all" className="h-5 px-2 text-xs">
-                  all
-                </TabsTrigger>
-                <TabsTrigger value="matched" className="h-5 px-2 text-xs">
-                  matched
-                </TabsTrigger>
-              </TabsList>
+              <Tabs.List variant="inset" size="md">
+                <Tabs.Trigger value="score1" label={score1FullLabel} />
+                <Tabs.Trigger value="score2" label={score2FullLabel} />
+                <Tabs.Trigger value="all" label="all" />
+                <Tabs.Trigger value="matched" label="matched" />
+              </Tabs.List>
             </Tabs>
           )}
         </div>
@@ -227,24 +240,10 @@ export function DistributionBooleanCard() {
         {hasData ? (
           <ScoreDistributionBooleanChart
             distribution1={distribution1Data}
-            distribution2={
-              activeTab === "score1" || activeTab === "score2"
-                ? undefined
-                : distribution2Data
-            }
+            distribution2={chartDistribution2}
             categories={categories}
-            score1Name={
-              activeTab === "score2" && score2
-                ? `${score2.name} (${score2.source})`
-                : `${score1.name} (${score1.source})`
-            }
-            score2Name={
-              activeTab === "score1" || activeTab === "score2"
-                ? undefined
-                : mode === "two" && score2
-                  ? `${score2.name} (${score2.source})`
-                  : undefined
-            }
+            score1Name={chartScore1Name}
+            score2Name={chartScore2Name}
             colors={chartColors}
           />
         ) : (

@@ -1,16 +1,20 @@
 import { v4 as uuidv4 } from "uuid";
 import {
   InvalidRequestError,
+  LangfuseConflictError,
   parsePromptDependencyTags,
   jsonSchema,
   type PromptDependency,
   type Prompt,
   type CreatePromptTRPCType,
   LATEST_PROMPT_LABEL,
+  PROMPT_LABELS_MAX_COUNT,
+  PROMPT_LABELS_MAX_COUNT_ERROR,
+  PROMPT_NAME_MAX_LENGTH,
   PromptType,
   extractVariables,
 } from "@langfuse/shared";
-import { type PrismaClient } from "@langfuse/shared/src/db";
+import { type PrismaClient, Prisma } from "@langfuse/shared/src/db";
 import { removeLabelsFromPreviousPromptVersions } from "@/src/features/prompts/server/utils/updatePromptLabels";
 import { updatePromptTagsOnAllVersions } from "@/src/features/prompts/server/utils/updatePromptTags";
 import {
@@ -18,6 +22,7 @@ import {
   PromptService,
   escapeSqlLikePattern,
   redis,
+  logger,
   extractPlaceholderNames,
   type PromptResult,
 } from "@langfuse/shared/src/server";
@@ -48,6 +53,22 @@ type DuplicateFolderParams = {
   createdBy: string;
   prisma: PrismaClient;
   user?: { id: string; name: string | null; email: string | null };
+};
+
+const isPromptVersionConflict = (error: unknown): boolean => {
+  if (
+    !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+    error.code !== "P2002"
+  ) {
+    return false;
+  }
+
+  const target = error.meta?.target;
+
+  return (
+    Array.isArray(target) &&
+    ["project_id", "name", "version"].every((column) => target.includes(column))
+  );
 };
 
 const extractChatVariableAndPlaceholderNames = (
@@ -90,6 +111,12 @@ export const createPrompt = async ({
     orderBy: [{ version: "desc" }],
   });
 
+  if (!latestPrompt && name.length > PROMPT_NAME_MAX_LENGTH) {
+    throw new InvalidRequestError(
+      `Prompt name must be at most ${PROMPT_NAME_MAX_LENGTH} characters`,
+    );
+  }
+
   if (latestPrompt && latestPrompt.type !== type) {
     throw new InvalidRequestError(
       "Previous versions have different prompt type. Create a new prompt with a different name.",
@@ -109,6 +136,9 @@ export const createPrompt = async ({
   }
 
   const finalLabels = [...labels, LATEST_PROMPT_LABEL]; // Newly created prompts are always labeled as 'latest'
+  if (new Set(finalLabels).size > PROMPT_LABELS_MAX_COUNT) {
+    throw new InvalidRequestError(PROMPT_LABELS_MAX_COUNT_ERROR);
+  }
 
   // If tags are undefined, use the tags from the latest prompt version
   const finalTags = [...new Set(tags ?? latestPrompt?.tags ?? [])];
@@ -201,37 +231,88 @@ export const createPrompt = async ({
   }
 
   // Create prompt and update previous prompt versions
-  const [createdPrompt] = (await prisma.$transaction(create)) as [
-    Prompt,
-    ...PromptDependency[],
-  ];
+  let transactionResult: [Prompt, ...PromptDependency[]];
+  try {
+    transactionResult = (await prisma.$transaction(create)) as [
+      Prompt,
+      ...PromptDependency[],
+    ];
+  } catch (error) {
+    if (isPromptVersionConflict(error)) {
+      throw new LangfuseConflictError(
+        "A prompt version was created concurrently. Please retry.",
+      );
+    }
 
-  // Rotate cache epoch only after successful commit.
-  await promptService.invalidateCache({ projectId });
+    throw error;
+  }
+  const [createdPrompt] = transactionResult;
 
-  const updatedPrompts = await prisma.prompt.findMany({
-    where: {
-      id: { in: touchedPromptIds },
-      projectId,
-    },
-  });
+  // Once the transaction commits, side-effect failures must not report the
+  // persisted prompt as failed and cause callers to create another version.
+  try {
+    await promptService.invalidateCache({ projectId });
+  } catch (error) {
+    logger.error(
+      `Failed to invalidate prompt cache after creating prompt ${createdPrompt.id} in project ${projectId}`,
+      error,
+    );
+  }
 
-  await Promise.all([
-    ...updatedPrompts.map(async (prompt) =>
+  try {
+    const updatedPrompts = await prisma.prompt.findMany({
+      where: {
+        id: { in: touchedPromptIds },
+        projectId,
+      },
+    });
+    const eventPromises = updatedPrompts.map(async (prompt) =>
       promptChangeEventSourcing(
         await promptService.resolvePrompt(prompt),
         "updated",
         user,
       ),
-    ),
-    promptChangeEventSourcing(
-      await promptService.resolvePrompt(createdPrompt),
-      "created",
-      user,
-    ),
-  ]);
+    );
+    eventPromises.push(
+      (async () =>
+        promptChangeEventSourcing(
+          await promptService.resolvePrompt(createdPrompt),
+          "created",
+          user,
+        ))(),
+    );
+
+    const eventResults = await Promise.allSettled(eventPromises);
+    for (const result of eventResults) {
+      if (result.status === "rejected") {
+        logger.error(
+          `Failed to publish prompt change event after creating prompt ${createdPrompt.id} in project ${projectId}`,
+          result.reason,
+        );
+      }
+    }
+  } catch (error) {
+    logger.error(
+      `Failed to prepare prompt change events after creating prompt ${createdPrompt.id} in project ${projectId}`,
+      error,
+    );
+  }
 
   return createdPrompt;
+};
+
+// A single-version copy becomes v1 and gets "latest". It may not push the
+// label set past the limit, though a copy of an over-limit version keeps
+// the labels it already has.
+const labelsForDuplicatedVersion = (labels: string[]) => {
+  const result = [...new Set([LATEST_PROMPT_LABEL, ...labels])];
+  if (
+    result.length > PROMPT_LABELS_MAX_COUNT &&
+    result.length > labels.length
+  ) {
+    throw new InvalidRequestError(PROMPT_LABELS_MAX_COUNT_ERROR);
+  }
+  return result;
 };
 
 export const duplicatePrompt = async ({
@@ -243,6 +324,12 @@ export const duplicatePrompt = async ({
   prisma,
   user,
 }: DuplicatePromptParams) => {
+  if (name.length > PROMPT_NAME_MAX_LENGTH) {
+    throw new InvalidRequestError(
+      `Prompt name must be at most ${PROMPT_NAME_MAX_LENGTH} characters`,
+    );
+  }
+
   // validate that name is unique in project, uniqueness constraint too permissive as it includes version
   const promptNameExists = await prisma.prompt.findFirst({
     where: {
@@ -300,7 +387,7 @@ export const duplicatePrompt = async ({
       name,
       version: isSingleVersion ? 1 : prompt.version,
       labels: isSingleVersion
-        ? [...new Set([LATEST_PROMPT_LABEL, ...prompt.labels])]
+        ? labelsForDuplicatedVersion(prompt.labels)
         : prompt.labels,
       type: prompt.type,
       prompt: PromptContentSchema.parse(prompt.prompt),
@@ -485,6 +572,12 @@ export const duplicateFolder = async ({
       duplicatedPromptNames.get(originalName) ??
       `${targetPath}${originalName.slice(sourcePath.length)}`;
 
+    if (newName.length > PROMPT_NAME_MAX_LENGTH) {
+      throw new InvalidRequestError(
+        `Prompt name must be at most ${PROMPT_NAME_MAX_LENGTH} characters`,
+      );
+    }
+
     const promptsToCopy = isSingleVersion ? [latestVersion] : versions;
 
     for (const prompt of promptsToCopy) {
@@ -496,7 +589,7 @@ export const duplicateFolder = async ({
         name: newName,
         version: isSingleVersion ? 1 : prompt.version,
         labels: isSingleVersion
-          ? [...new Set([LATEST_PROMPT_LABEL, ...prompt.labels])]
+          ? labelsForDuplicatedVersion(prompt.labels)
           : prompt.labels,
         type: prompt.type,
         prompt: rewritePromptReferences

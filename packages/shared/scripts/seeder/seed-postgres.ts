@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { hash } from "bcryptjs";
 import { v4 } from "uuid";
 import { encrypt } from "../../src/encryption";
+import { IN_APP_AGENT_SYSTEM_PROMPT_TEMPLATE } from "../../src/in-app-agent/server/systemPrompt";
 import {
   EvalTemplateSourceCodeLanguage,
   EvalTemplateType,
   type JobConfiguration,
+  JobConfigState,
   JobExecutionStatus,
   PrismaClient,
   type Project,
@@ -16,9 +16,20 @@ import {
   ScoreDataTypeEnum,
   type ScoreDataTypeType,
 } from "../../src/index";
-import { getDisplaySecretKey, hashSecretKey, logger } from "../../src/server";
+import { createApiKey, logger, redactApiKey } from "../../src/server";
+import {
+  OrganizationId,
+  ProjectId,
+  SystemRoleId,
+  UserId,
+} from "../../src/features/rbac/types";
+import {
+  findOrCreateOrgMembership,
+  findOrCreateProjectMembership,
+} from "../../src/features/memberships";
 import { redis } from "../../src/server/redis/redis";
 import {
+  DEFAULT_SEED_API_KEY,
   EVAL_TRACE_COUNT,
   FAILED_EVAL_TRACE_INTERVAL,
   SEED_CHAT_ML_PROMPTS,
@@ -43,26 +54,7 @@ const options = {
 
 const prisma = new PrismaClient();
 const IN_APP_AGENT_SYSTEM_PROMPT_NAME = "in-app-agent-system-prompt";
-const IN_APP_AGENT_SYSTEM_PROMPT_PATH = resolve(
-  __dirname,
-  "../../../..",
-  "web/src/ee/features/in-app-agent/prompts/in-app-agent-system-prompt.txt",
-);
-
-// The path above resolves to `web/src` relative to this file, which only exists
-// in a monorepo checkout. In built/published packages (e.g. the worker image
-// that runs the seeder in deployed environments) the web source isn't present,
-// so fall back to an empty prompt instead of throwing at import time — the
-// in-app-agent demo prompt is optional seed content.
-let inAppAgentSystemPrompt = "";
-try {
-  inAppAgentSystemPrompt = readFileSync(
-    IN_APP_AGENT_SYSTEM_PROMPT_PATH,
-    "utf-8",
-  );
-} catch {
-  inAppAgentSystemPrompt = "";
-}
+const inAppAgentSystemPrompt = IN_APP_AGENT_SYSTEM_PROMPT_TEMPLATE;
 
 async function main() {
   const environment = parseArgs({
@@ -74,12 +66,15 @@ async function main() {
   const seedUserId1 = "user-1"; // Owner of org
   const seedUserId2 = "user-2"; // Member of org, admin of project
 
+  // Seeded identities skip Cloud signup auto-enable; pin v4 on so local dx
+  // and PR previews land on the events traces view.
   const user = await prisma.user.upsert({
     where: { id: seedUserId1 },
     update: {
       name: "Demo User",
       email: "demo@langfuse.com",
       password: await hash("password", 12),
+      v4BetaEnabled: true,
     },
     create: {
       id: seedUserId1,
@@ -87,6 +82,7 @@ async function main() {
       email: "demo@langfuse.com",
       password: await hash("password", 12),
       image: "https://static.langfuse.com/langfuse-dev%2Fexample-avatar.png",
+      v4BetaEnabled: true,
     },
   });
   const user2 = await prisma.user.upsert({
@@ -95,12 +91,14 @@ async function main() {
       name: "Demo User 2",
       email: "member@langfuse.com",
       password: await hash("password", 12),
+      v4BetaEnabled: true,
     },
     create: {
       id: seedUserId2,
       name: "Demo User 2",
       email: "member@langfuse.com",
       password: await hash("password", 12),
+      v4BetaEnabled: true,
     },
   });
 
@@ -137,62 +135,42 @@ async function main() {
   });
 
   await upsertInAppAgentSystemPrompt(project1.id);
-  // Skip on examples/load: those paths seed this prompt via generatePrompts
-  // (SEED_PROMPT_VERSIONS), whose upsert takes the create branch against a
-  // pre-existing row and violates the (projectId, name, version) constraint.
-  if (environment !== "examples" && environment !== "load") {
-    await upsertNaturalLanguageFilterPrompt(project1.id);
-  }
+  await upsertNaturalLanguageFilterPrompt(project1.id);
 
   // Realistic support chat scenario
   await createSupportChatSession(project1);
 
-  await prisma.organizationMembership.upsert({
-    where: {
-      orgId_userId: {
-        userId: user.id,
-        orgId: seedOrgId,
-      },
-    },
-    create: {
-      userId: user.id,
-      orgId: seedOrgId,
-      role: "OWNER",
-    },
-    update: {},
+  // API keys bound to a user are authorized by the user's role assignments, not the membership row alone.
+  const orgMembership = await findOrCreateOrgMembership(prisma, {
+    orgId: seedOrgId,
+    userId: user.id,
+    role: "OWNER",
   });
 
-  const orgMembership2 = await prisma.organizationMembership.upsert({
-    where: {
-      orgId_userId: {
-        userId: user2.id,
-        orgId: seedOrgId,
-      },
-    },
-    create: {
-      userId: user2.id,
-      orgId: seedOrgId,
-      role: "MEMBER",
-    },
-    update: {},
+  const orgMembership2 = await findOrCreateOrgMembership(prisma, {
+    orgId: seedOrgId,
+    userId: user2.id,
+    role: "MEMBER",
   });
 
-  await prisma.projectMembership.upsert({
-    where: {
-      projectId_userId: {
-        projectId: project1.id,
-        userId: user2.id,
-      },
-    },
-    create: {
-      userId: user2.id,
-      projectId: project1.id,
-      role: "ADMIN",
-      orgMembershipId: orgMembership2.id,
-    },
-    update: {
-      orgMembershipId: orgMembership2.id,
-    },
+  await findOrCreateProjectMembership(prisma, {
+    orgId: seedOrgId,
+    userId: user2.id,
+    projectId: project1.id,
+    role: "ADMIN",
+    orgMembershipId: orgMembership2.id,
+  });
+
+  await seedAiGateway({
+    organizationId: seedOrgId,
+    userId: user.id,
+    orgMembershipId: orgMembership.id,
+  });
+
+  await seedGroups({
+    organizationId: seedOrgId,
+    ownerOrgMembershipId: orgMembership.id,
+    memberOrgMembershipId: orgMembership2.id,
   });
 
   const summaryPrompt = await prisma.prompt.upsert({
@@ -222,26 +200,24 @@ async function main() {
   });
 
   const seedApiKey = {
-    id: "seed-api-key",
-    secret: process.env.SEED_SECRET_KEY ?? "sk-lf-1234567890", // eslint-disable-line turbo/no-undeclared-env-vars
-    public: "pk-lf-1234567890",
-    note: "seeded key",
+    ...DEFAULT_SEED_API_KEY,
+    secret: process.env.SEED_SECRET_KEY ?? DEFAULT_SEED_API_KEY.secret, // eslint-disable-line turbo/no-undeclared-env-vars
   };
 
-  if (!(await prisma.apiKey.findUnique({ where: { id: seedApiKey.id } }))) {
-    await prisma.apiKey.create({
-      data: {
-        note: seedApiKey.note,
-        id: seedApiKey.id,
+  if (
+    !(await prisma.apiKey.findUnique({
+      where: { publicKey: seedApiKey.public },
+    }))
+  ) {
+    await createApiKey(prisma, {
+      tenant: OrganizationId(seedOrgId),
+      scope: ProjectId(project1.id),
+      role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+      createdBy: UserId(user.id),
+      name: seedApiKey.note,
+      predefinedKeys: {
         publicKey: seedApiKey.public,
-        hashedSecretKey: await hashSecretKey(seedApiKey.secret),
-        displaySecretKey: getDisplaySecretKey(seedApiKey.secret),
-        scope: "PROJECT",
-        project: {
-          connect: {
-            id: project1.id,
-          },
-        },
+        secretKey: seedApiKey.secret,
       },
     });
   }
@@ -269,42 +245,32 @@ async function main() {
       },
       update: { orgId: seedOrgIdOrg2 },
     });
-    await prisma.organizationMembership.upsert({
-      where: {
-        orgId_userId: {
-          userId: user.id,
-          orgId: seedOrgIdOrg2,
-        },
-      },
-      create: {
-        userId: user.id,
-        orgId: seedOrgIdOrg2,
-        role: "VIEWER",
-      },
-      update: {},
+    await findOrCreateOrgMembership(prisma, {
+      orgId: seedOrgIdOrg2,
+      userId: user.id,
+      role: "VIEWER",
     });
     await upsertInAppAgentSystemPrompt(project2.id);
 
     const secondKey = {
-      id: "seed-api-key-2",
       secret: process.env.SEED_SECRET_KEY ?? "sk-lf-asdfghjkl", // eslint-disable-line turbo/no-undeclared-env-vars
       public: "pk-lf-asdfghjkl",
       note: "seeded key 2",
     };
-    if (!(await prisma.apiKey.findUnique({ where: { id: secondKey.id } }))) {
-      await prisma.apiKey.create({
-        data: {
-          note: secondKey.note,
-          id: secondKey.id,
+    if (
+      !(await prisma.apiKey.findUnique({
+        where: { publicKey: secondKey.public },
+      }))
+    ) {
+      await createApiKey(prisma, {
+        tenant: OrganizationId(seedOrgIdOrg2),
+        scope: ProjectId(project2.id),
+        role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+        createdBy: UserId(user.id),
+        name: secondKey.note,
+        predefinedKeys: {
           publicKey: secondKey.public,
-          hashedSecretKey: await hashSecretKey(secondKey.secret),
-          displaySecretKey: getDisplaySecretKey(secondKey.secret),
-          scope: "PROJECT",
-          project: {
-            connect: {
-              id: project2.id,
-            },
-          },
+          secretKey: secondKey.secret,
         },
       });
     }
@@ -327,7 +293,7 @@ async function main() {
         data: {
           projectId: project1.id,
           secretKey: encrypt(OPENAI_API_KEY),
-          displaySecretKey: getDisplaySecretKey(OPENAI_API_KEY),
+          displaySecretKey: redactApiKey(OPENAI_API_KEY),
           provider: "openai",
           adapter: "openai",
         },
@@ -382,13 +348,79 @@ async function main() {
           evalTemplateId: evalConfig.evalTemplateId,
           projectId: project1.id,
           jobType: evalConfig.jobType as any,
-          status: evalConfig.status as any,
+          status: evalConfig.status as JobConfigState,
           scoreName: evalConfig.scoreName,
           filter: evalConfig.filter,
           variableMapping: evalConfig.variableMapping,
           targetObject: evalConfig.targetObject,
           sampling: evalConfig.sampling,
           delay: evalConfig.delay,
+        },
+        update: {},
+      });
+
+      const evalTemplate = SEED_EVALUATOR_TEMPLATES.find(
+        (template) => template.id === evalConfig.evalTemplateId,
+      );
+      if (!evalTemplate) {
+        throw new Error(
+          `Missing evaluator template ${evalConfig.evalTemplateId}`,
+        );
+      }
+
+      await prisma.evaluator.upsert({
+        where: { id: evalConfig.id },
+        create: {
+          id: evalConfig.id,
+          projectId: project1.id,
+          name: evalConfig.scoreName,
+          type: evalTemplate.type as EvalTemplateType,
+        },
+        update: {},
+      });
+      await prisma.evaluatorVersion.upsert({
+        where: { id: `${evalConfig.id}:${evalTemplate.id}` },
+        create: {
+          id: `${evalConfig.id}:${evalTemplate.id}`,
+          evaluatorId: evalConfig.id,
+          version: evalTemplate.version,
+          prompt: evalTemplate.prompt ?? null,
+          model: evalTemplate.model ?? null,
+          provider: evalTemplate.provider ?? null,
+          modelParams: evalTemplate.modelParams ?? undefined,
+          vars: evalTemplate.vars,
+          variableMapping: evalConfig.variableMapping,
+          outputDefinition: evalTemplate.outputDefinition ?? undefined,
+          sourceCode: evalTemplate.sourceCode ?? null,
+          sourceCodeLanguage:
+            (evalTemplate.sourceCodeLanguage as
+              | EvalTemplateSourceCodeLanguage
+              | undefined) ?? null,
+        },
+        update: {},
+      });
+      await prisma.evaluationRule.upsert({
+        where: { id: evalConfig.id },
+        create: {
+          id: evalConfig.id,
+          projectId: project1.id,
+          name: evalConfig.scoreName,
+          status: evalConfig.status as any,
+          filter: evalConfig.filter,
+          targetObject: evalConfig.targetObject,
+          sampling: evalConfig.sampling,
+          delay: evalConfig.delay,
+        },
+        update: {},
+      });
+      await prisma.evaluationRuleEvaluatorAssignment.upsert({
+        where: { id: `legacy:${evalConfig.id}` },
+        create: {
+          id: `legacy:${evalConfig.id}`,
+          projectId: project1.id,
+          evaluationRuleId: evalConfig.id,
+          evaluatorId: evalConfig.id,
+          variableMapping: evalConfig.variableMapping,
         },
         update: {},
       });
@@ -457,6 +489,198 @@ main()
     logger.info("Disconnected from postgres and redis");
     process.exit(1);
   });
+
+async function seedAiGateway(params: {
+  organizationId: string;
+  userId: string;
+  orgMembershipId: string;
+}) {
+  // The gateway gets its own project rather than the shared seed project.
+  // Organization members do not inherit access to the ingestion project (see
+  // resolveProjectRole), so pointing the config at the seed project would take
+  // that project away from every seeded user.
+  const ingestionProjectId = "c2ba9dcb-1f39-4f2f-a4e6-1f0b6a8f5c11";
+  await prisma.project.upsert({
+    where: { id: ingestionProjectId },
+    create: {
+      id: ingestionProjectId,
+      name: "AI Gateway Ingestion",
+      orgId: params.organizationId,
+    },
+    update: { orgId: params.organizationId },
+  });
+  // Mirrors what the control plane writes when it creates the project: the
+  // creator keeps an explicit role so the project stays reachable in the UI.
+  await findOrCreateProjectMembership(prisma, {
+    orgId: params.organizationId,
+    projectId: ingestionProjectId,
+    userId: params.userId,
+    orgMembershipId: params.orgMembershipId,
+    role: "OWNER",
+  });
+  await prisma.gatewayConfig.upsert({
+    where: { organizationId: params.organizationId },
+    create: {
+      organizationId: params.organizationId,
+      defaultIngestionProjectId: ingestionProjectId,
+      ingestionMode: "FULL",
+    },
+    update: {
+      defaultIngestionProjectId: ingestionProjectId,
+    },
+  });
+
+  if (
+    (await prisma.gatewayAiConnection.count({
+      where: { organizationId: params.organizationId },
+    })) === 0
+  ) {
+    await prisma.gatewayAiConnection.createMany({
+      data: [
+        {
+          id: "seed-gateway-openai",
+          organizationId: params.organizationId,
+          name: "OpenAI production",
+          provider: "OPENAI",
+          encryptedCredential: encrypt("sk-seed-openai-not-valid"),
+          displaySecret: redactApiKey("sk-seed-openai-not-valid"),
+          createdById: params.userId,
+          status: "ENABLED",
+        },
+        {
+          id: "seed-gateway-anthropic",
+          organizationId: params.organizationId,
+          name: "Anthropic production",
+          provider: "ANTHROPIC",
+          encryptedCredential: encrypt("sk-ant-seed-not-valid"),
+          displaySecret: redactApiKey("sk-ant-seed-not-valid"),
+          createdById: params.userId,
+          status: "ENABLED",
+        },
+      ],
+    });
+  }
+
+  if (
+    (await prisma.gatewayPolicy.count({
+      where: { organizationId: params.organizationId, type: "MODEL_ACCESS" },
+    })) === 0
+  ) {
+    await prisma.gatewayPolicy.create({
+      data: {
+        id: "seed-gateway-default-model-access",
+        organizationId: params.organizationId,
+        type: "MODEL_ACCESS",
+        name: "Default",
+        config: {
+          modelPatterns: ["*"],
+          onlyPricedModels: true,
+          allowFastMode: true,
+          maxReasoningLevel: null,
+        },
+        createdBy: params.userId,
+        assignments: {
+          create: {
+            organizationId: params.organizationId,
+            scope: "ORGANIZATION",
+          },
+        },
+      },
+    });
+  }
+
+  const publicKey = "pk-lf-gateway-seed";
+  const existingKey = await prisma.apiKey.findUnique({
+    where: { publicKey },
+    select: { id: true },
+  });
+  const key =
+    existingKey ??
+    (await createApiKey(prisma, {
+      tenant: OrganizationId(params.organizationId),
+      scope: UserId(params.userId),
+      role: SystemRoleId("AI_GATEWAY_INFERENCE"),
+      createdBy: UserId(params.userId),
+      name: "Seeded gateway key",
+      predefinedKeys: {
+        publicKey,
+        secretKey: "sk-lf-gateway-seed",
+      },
+    }));
+  await prisma.gatewayApiKeyAssociation.upsert({
+    where: { apiKeyId: key.id },
+    create: {
+      apiKeyId: key.id,
+      metadata: { environment: "development", team: "platform" },
+    },
+    update: {},
+  });
+}
+
+async function seedGroups(params: {
+  organizationId: string;
+  ownerOrgMembershipId: string;
+  memberOrgMembershipId: string;
+}) {
+  const groups = [
+    {
+      id: "seed-group-engineering",
+      displayName: "Engineering",
+      source: "MANUAL" as const,
+      externalId: null,
+      orgMembershipIds: [
+        params.ownerOrgMembershipId,
+        params.memberOrgMembershipId,
+      ],
+    },
+    {
+      id: "seed-group-platform",
+      displayName: "Platform",
+      source: "SCIM" as const,
+      externalId: "scim-seed-platform",
+      orgMembershipIds: [params.ownerOrgMembershipId],
+    },
+    {
+      id: "seed-group-support",
+      displayName: "Support",
+      source: "MANUAL" as const,
+      externalId: null,
+      orgMembershipIds: [params.memberOrgMembershipId],
+    },
+    {
+      id: "seed-group-contractors",
+      displayName: "Contractors",
+      source: "SCIM" as const,
+      externalId: "scim-seed-contractors",
+      orgMembershipIds: [],
+    },
+  ];
+
+  for (const group of groups) {
+    await prisma.group.upsert({
+      where: { id: group.id },
+      create: {
+        id: group.id,
+        orgId: params.organizationId,
+        displayName: group.displayName,
+        source: group.source,
+        externalId: group.externalId,
+      },
+      update: {
+        displayName: group.displayName,
+      },
+    });
+    if (group.orgMembershipIds.length > 0) {
+      await prisma.groupMembership.createMany({
+        data: group.orgMembershipIds.map((orgMembershipId) => ({
+          groupId: group.id,
+          orgMembershipId,
+        })),
+        skipDuplicates: true,
+      });
+    }
+  }
+}
 
 async function createDashboardsAndWidgets(projects: Project[]) {
   logger.info("Creating dashboards and widgets");
@@ -883,14 +1107,13 @@ async function generatePrompts(project: Project) {
     const versions = Math.floor(Math.random() * 20) + 1;
     for (let i = 1; i <= versions; i++) {
       const promptId = `prompt-${v4()}`;
-      await prisma.prompt.upsert({
+      const seededPrompt = await prisma.prompt.upsert({
         where: {
           projectId_name_version: {
             projectId: project.id,
             name: prompt.name,
             version: i,
           },
-          id: promptId,
         },
         create: {
           id: promptId,
@@ -901,18 +1124,16 @@ async function generatePrompts(project: Project) {
           version: i,
           labels: i === versions ? prompt.labels : [],
         },
-        update: {
-          id: promptId,
-        },
+        update: {},
       });
-      promptIds.push(promptId);
+      promptIds.push(seededPrompt.id);
     }
   }
 
   for (const prompt of SEED_CHAT_ML_PROMPTS) {
-    const promptId = `prompt-${v4()}`;
     const versions = Math.floor(Math.random() * 20) + 1;
     for (let i = 1; i <= versions; i++) {
+      const promptId = `prompt-${v4()}`;
       const versionAddition = [
         {
           role: "user",
@@ -920,14 +1141,13 @@ async function generatePrompts(project: Project) {
         },
       ];
 
-      await prisma.prompt.upsert({
+      const seededPrompt = await prisma.prompt.upsert({
         where: {
           projectId_name_version: {
             projectId: project.id,
             name: prompt.name,
-            version: prompt.version,
+            version: i,
           },
-          id: promptId,
         },
         create: {
           id: promptId,
@@ -940,24 +1160,21 @@ async function generatePrompts(project: Project) {
           labels: prompt.labels,
           tags: prompt.tags,
         },
-        update: {
-          id: promptId,
-        },
+        update: {},
       });
-      promptIds.push(promptId);
+      promptIds.push(seededPrompt.id);
     }
   }
 
   for (const version of SEED_PROMPT_VERSIONS) {
     const id = `prompt-${v4()}`;
-    await prisma.prompt.upsert({
+    const seededPrompt = await prisma.prompt.upsert({
       where: {
         projectId_name_version: {
           projectId: project.id,
           name: version.name,
           version: version.version,
         },
-        id: id,
       },
       create: {
         id: id,
@@ -970,11 +1187,9 @@ async function generatePrompts(project: Project) {
         version: version.version,
         labels: version.labels,
       },
-      update: {
-        id: id,
-      },
+      update: {},
     });
-    promptIds.push(id);
+    promptIds.push(seededPrompt.id);
   }
 
   return promptIds;
@@ -1157,7 +1372,7 @@ async function generateQueues(
     projectId: project.id,
   };
 
-  await prisma.annotationQueue.upsert({
+  const saved = await prisma.annotationQueue.upsert({
     where: {
       projectId_name: {
         projectId: queue.projectId,
@@ -1168,9 +1383,9 @@ async function generateQueues(
       ...queue,
     },
     update: {
-      id: queue.id,
+      scoreConfigIds: queue.scoreConfigIds,
     },
   });
 
-  return [queue.id];
+  return [saved.id];
 }

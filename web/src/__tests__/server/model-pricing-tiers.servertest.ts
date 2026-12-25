@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { z } from "zod";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   makeAPICall,
@@ -8,12 +9,16 @@ import {
   GetModelV1Response,
   GetModelsV1Response,
   PostModelsV1Response,
+  PutModelV1Response,
 } from "@/src/features/public-api/types/models";
+import { assertValidPricingTierPatterns } from "@/src/features/models/server/assertValidPricingTierPatterns";
 
 import {
   validateRegexPattern,
   validatePricingTiers,
   validatePricingMethod,
+  PricingTierConditionSchema,
+  PricingTierInputSchema,
   type PricingTierInput,
 } from "@langfuse/shared";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
@@ -36,7 +41,7 @@ describe("validation methods", () => {
       expect(() => validateRegexPattern("^input")).not.toThrow();
       expect(() => validateRegexPattern("^(input|prompt)")).not.toThrow();
       expect(() => validateRegexPattern("_cache")).not.toThrow();
-      expect(() => validateRegexPattern(".*")).not.toThrow();
+      expect(() => validateRegexPattern(".+")).not.toThrow();
     });
 
     it("should reject empty patterns", () => {
@@ -71,6 +76,75 @@ describe("validation methods", () => {
         "catastrophic backtracking",
       );
     });
+
+    it("should reject empty-matching patterns and Unicode property escapes on writes while keeping legacy rows readable", () => {
+      expect(() => validateRegexPattern(".*")).toThrow(
+        "must not match the empty string",
+      );
+      expect(() => validateRegexPattern("\\p{L}+")).toThrow(
+        "Unicode character classes",
+      );
+
+      const legacyCondition = {
+        usageDetailPattern: ".*",
+        operator: "gt" as const,
+        value: 1000,
+        caseSensitive: false,
+      };
+      expect(
+        PricingTierConditionSchema.safeParse(legacyCondition).success,
+      ).toBe(true);
+      expect(
+        PricingTierInputSchema.safeParse({
+          name: "Legacy",
+          isDefault: false,
+          priority: 1,
+          conditions: [legacyCondition],
+          prices: { input: 0.01 },
+        }).success,
+      ).toBe(false);
+    });
+  });
+
+  describe("assertValidPricingTierPatterns", () => {
+    const tierWithPattern = (usageDetailPattern: string) => [
+      {
+        name: "Large Context",
+        conditions: [
+          {
+            usageDetailPattern,
+            operator: "gt" as const,
+            value: 200000,
+            caseSensitive: false,
+          },
+        ],
+      },
+    ];
+
+    it("enforces the Rust WASM 128 KiB NFA size limit and unsupported feature rejections", () => {
+      expect(() =>
+        assertValidPricingTierPatterns(tierWithPattern("a{6000}")),
+      ).not.toThrow();
+
+      // Exceeds 128 KiB compiled NFA budget (including alternation-nested repeat)
+      expect(() =>
+        assertValidPricingTierPatterns(tierWithPattern("a{7000}")),
+      ).toThrow('Invalid regex pattern in tier "Large Context"');
+      expect(() =>
+        assertValidPricingTierPatterns(tierWithPattern("(a|b{100}){100}")),
+      ).toThrow('Invalid regex pattern in tier "Large Context"');
+
+      // Unsupported Rust guardrail WASM constructs (lookaround, Unicode class, empty match)
+      expect(() =>
+        assertValidPricingTierPatterns(tierWithPattern("(?=input)input")),
+      ).toThrow('Invalid regex pattern in tier "Large Context"');
+      expect(() =>
+        assertValidPricingTierPatterns(tierWithPattern("\\p{L}+")),
+      ).toThrow('Invalid regex pattern in tier "Large Context"');
+      expect(() =>
+        assertValidPricingTierPatterns(tierWithPattern(".*")),
+      ).toThrow('Invalid regex pattern in tier "Large Context"');
+    });
   });
 
   describe("validatePricingTiers", () => {
@@ -101,6 +175,64 @@ describe("validation methods", () => {
 
       const result = validatePricingTiers(tiers);
       expect(result.valid).toBe(true);
+    });
+
+    it("accepts attribute membership conditions", () => {
+      const result = PricingTierInputSchema.safeParse({
+        name: "Fast mode",
+        isDefault: false,
+        priority: 1,
+        conditions: [
+          {
+            source: "model_parameters",
+            key: "service_tier",
+            operator: "in",
+            values: ["fast", "priority"],
+          },
+        ],
+        prices: { input: 6.0, output: 30.0 },
+      });
+
+      expect(result.success).toBe(true);
+    });
+
+    it("rejects empty attribute membership conditions", () => {
+      const result = PricingTierInputSchema.safeParse({
+        name: "Fast mode",
+        isDefault: false,
+        priority: 1,
+        conditions: [
+          {
+            source: "model_parameters",
+            key: "service_tier",
+            operator: "in",
+            values: [],
+          },
+        ],
+        prices: { input: 6.0, output: 30.0 },
+      });
+
+      expect(result.success).toBe(false);
+    });
+
+    it("rejects generic filter-shaped pricing conditions", () => {
+      const result = PricingTierInputSchema.safeParse({
+        name: "Priority",
+        isDefault: false,
+        priority: 1,
+        conditions: [
+          {
+            column: "model_parameters",
+            type: "stringObject",
+            key: "service_tier",
+            operator: "=",
+            value: "priority",
+          },
+        ],
+        prices: { input: 6.0, output: 30.0 },
+      });
+
+      expect(result.success).toBe(false);
     });
 
     it("should reject empty tier array", () => {
@@ -266,6 +398,40 @@ describe("validation methods", () => {
         },
       ];
 
+      const result = validatePricingTiers(tiers);
+      expect(result.valid).toBe(false);
+      expect(getValidationError(result)).toContain("names must be unique");
+    });
+
+    it("should reject names that differ only by whitespace, as the UI does", () => {
+      // The schema is what normalises: parsing trims, so the validator that
+      // runs after it cannot see "Standard " as a distinct name. Without that,
+      // a trailing space saved a second tier rendering an identical label.
+      const tiers = z.array(PricingTierInputSchema).parse([
+        {
+          name: "Standard",
+          isDefault: true,
+          priority: 0,
+          conditions: [],
+          prices: { input: 3.0 },
+        },
+        {
+          name: "Standard ",
+          isDefault: false,
+          priority: 1,
+          conditions: [
+            {
+              usageDetailPattern: "^input",
+              operator: "gt",
+              value: 100,
+              caseSensitive: false,
+            },
+          ],
+          prices: { input: 5.0 },
+        },
+      ]);
+
+      expect(tiers[1].name).toBe("Standard");
       const result = validatePricingTiers(tiers);
       expect(result.valid).toBe(false);
       expect(getValidationError(result)).toContain("names must be unique");
@@ -470,6 +636,7 @@ describe("/models API Endpoints - Pricing Tiers", () => {
       const model = await prisma.model.create({
         data: {
           id: modelId,
+          scope: "PROJECT",
           projectId,
           modelName: `aaa-test-model-${uniqueId}`,
           matchPattern: `^aaa-test-model-${uniqueId}`,
@@ -608,6 +775,7 @@ describe("/models API Endpoints - Pricing Tiers", () => {
       const model = await prisma.model.create({
         data: {
           id: modelId,
+          scope: "PROJECT",
           projectId,
           modelName: `aaa-test-model-${uniqueId}`,
           matchPattern: `^aaa-test-model-${uniqueId}`,
@@ -811,6 +979,123 @@ describe("/models API Endpoints - Pricing Tiers", () => {
       expect(response.body.pricingTiers).toHaveLength(2);
       expect(response.body.inputPrice).toBe(3.0); // From default tier
       expect(response.body.outputPrice).toBe(15.0); // From default tier
+    });
+  });
+
+  describe("PUT /models/{modelId} - with pricing tiers", () => {
+    it("should atomically replace all pricing tiers and prices", async () => {
+      const uniqueId = randomUUID();
+      const { auth } = await createOrgProjectAndApiKey();
+      const modelName = `aaa-test-model-${uniqueId}`;
+
+      const createdModel = await makeZodVerifiedAPICall(
+        PostModelsV1Response,
+        "POST",
+        "/api/public/models",
+        {
+          modelName,
+          matchPattern: `^${modelName}$`,
+          unit: "TOKENS",
+          pricingTiers: [
+            {
+              name: "Standard",
+              isDefault: true,
+              priority: 0,
+              conditions: [],
+              prices: { input: 3.0, output: 15.0, cache_read: 0.3 },
+            },
+            {
+              name: "Large Context",
+              isDefault: false,
+              priority: 1,
+              conditions: [
+                {
+                  usageDetailPattern: "^input",
+                  operator: "gt",
+                  value: 200000,
+                  caseSensitive: false,
+                },
+              ],
+              prices: { input: 6.0, output: 18.0, cache_read: 0.6 },
+            },
+          ],
+        },
+        auth,
+      );
+
+      const originalTiers = await prisma.pricingTier.findMany({
+        where: { modelId: createdModel.body.id },
+        include: { prices: true },
+      });
+      const originalTierIds = originalTiers.map(({ id }) => id);
+      const originalPriceIds = originalTiers.flatMap(({ prices }) =>
+        prices.map(({ id }) => id),
+      );
+
+      const updatedModel = await makeZodVerifiedAPICall(
+        PutModelV1Response,
+        "PUT",
+        `/api/public/models/${createdModel.body.id}`,
+        {
+          modelName,
+          matchPattern: `(?i)^${modelName}$`,
+          unit: "TOKENS",
+          pricingTiers: [
+            {
+              name: "Standard v2",
+              isDefault: true,
+              priority: 0,
+              conditions: [],
+              prices: { input: 4.0, output: 16.0 },
+            },
+            {
+              name: "Batch",
+              isDefault: false,
+              priority: 2,
+              conditions: [
+                {
+                  usageDetailPattern: "^input",
+                  operator: "gte",
+                  value: 100000,
+                  caseSensitive: false,
+                },
+              ],
+              prices: { input: 2.0, output: 8.0 },
+            },
+          ],
+        },
+        auth,
+      );
+
+      expect(updatedModel.body.pricingTiers).toEqual([
+        expect.objectContaining({
+          name: "Standard v2",
+          isDefault: true,
+          priority: 0,
+          conditions: [],
+          prices: { input: 4.0, output: 16.0 },
+        }),
+        expect.objectContaining({
+          name: "Batch",
+          isDefault: false,
+          priority: 2,
+          prices: { input: 2.0, output: 8.0 },
+        }),
+      ]);
+
+      const replacementTiers = await prisma.pricingTier.findMany({
+        where: { modelId: createdModel.body.id },
+        include: { prices: true },
+      });
+      expect(replacementTiers).toHaveLength(2);
+      expect(
+        replacementTiers.some(({ id }) => originalTierIds.includes(id)),
+      ).toBe(false);
+      expect(
+        replacementTiers.some(({ prices }) =>
+          prices.some(({ id }) => originalPriceIds.includes(id)),
+        ),
+      ).toBe(false);
     });
   });
 

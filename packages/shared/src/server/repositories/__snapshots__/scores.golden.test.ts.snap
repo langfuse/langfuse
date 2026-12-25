@@ -1,0 +1,407 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`golden: scores.getAggregatedScoresForPromptsFromEvents > relation=observation time=from+to 1`] = `
+{
+  "params": {
+    "param1": "golden-project",
+    "param2": [
+      "prompt-a",
+      "prompt-b",
+    ],
+    "param3": "2026-01-01 00:00:00.000",
+    "param4": "2026-01-31 23:59:59.000",
+  },
+  "sql": "WITH
+    prompt_events AS
+    (
+        SELECT
+            e.project_id AS project_id,
+            e.prompt_id AS prompt_id,
+            e.trace_id AS trace_id,
+            e.span_id AS span_id
+        FROM events_core AS e
+        WHERE (e.project_id = {param1:String})
+            AND (e.type = 'GENERATION')
+            AND (e.prompt_id IN ({param2:Array(String)}))
+            AND (e.start_time >= {param3:DateTime64(6)})
+            AND (e.start_time <= {param4:DateTime64(6)})
+        ORDER BY e.event_ts DESC
+        LIMIT 1 BY
+            e.span_id,
+            e.project_id
+    )
+SELECT
+    e.prompt_id AS prompt_id,
+    s.id AS id,
+    s.name AS name,
+    s.string_value AS string_value,
+    s.value AS value,
+    s.source AS source,
+    s.data_type AS data_type,
+    s.comment AS comment,
+    s.timestamp AS timestamp,
+    notEmpty(mapKeys(s.metadata)) AS has_metadata
+FROM scores AS s
+FINAL
+INNER JOIN prompt_events AS e ON (s.project_id = e.project_id) AND (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
+WHERE (s.project_id = {param1:String})
+    AND (s.name IS NOT NULL)
+    AND (s.data_type IN ('NUMERIC', 'BOOLEAN', 'CATEGORICAL', 'TEXT'))
+    AND (s.observation_id IS NOT NULL)
+    AND ((s.trace_id, s.observation_id) IN (
+        SELECT
+            trace_id,
+            span_id
+        FROM prompt_events
+    ))
+GROUP BY
+    e.prompt_id,
+    s.id,
+    s.name,
+    s.string_value,
+    s.value,
+    s.source,
+    s.data_type,
+    s.comment,
+    s.timestamp,
+    s.metadata",
+}
+`;
+
+exports[`golden: scores.getAggregatedScoresForPromptsFromEvents > relation=observation time=unset 1`] = `
+{
+  "params": {
+    "param1": "golden-project",
+    "param2": [
+      "prompt-a",
+      "prompt-b",
+    ],
+  },
+  "sql": "WITH
+    prompt_events AS
+    (
+        SELECT
+            e.project_id AS project_id,
+            e.prompt_id AS prompt_id,
+            e.trace_id AS trace_id,
+            e.span_id AS span_id
+        FROM events_core AS e
+        WHERE (e.project_id = {param1:String})
+            AND (e.type = 'GENERATION')
+            AND (e.prompt_id IN ({param2:Array(String)}))
+        ORDER BY e.event_ts DESC
+        LIMIT 1 BY
+            e.span_id,
+            e.project_id
+    )
+SELECT
+    e.prompt_id AS prompt_id,
+    s.id AS id,
+    s.name AS name,
+    s.string_value AS string_value,
+    s.value AS value,
+    s.source AS source,
+    s.data_type AS data_type,
+    s.comment AS comment,
+    s.timestamp AS timestamp,
+    notEmpty(mapKeys(s.metadata)) AS has_metadata
+FROM scores AS s
+FINAL
+INNER JOIN prompt_events AS e ON (s.project_id = e.project_id) AND (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
+WHERE (s.project_id = {param1:String})
+    AND (s.name IS NOT NULL)
+    AND (s.data_type IN ('NUMERIC', 'BOOLEAN', 'CATEGORICAL', 'TEXT'))
+    AND (s.observation_id IS NOT NULL)
+    AND ((s.trace_id, s.observation_id) IN (
+        SELECT
+            trace_id,
+            span_id
+        FROM prompt_events
+    ))
+GROUP BY
+    e.prompt_id,
+    s.id,
+    s.name,
+    s.string_value,
+    s.value,
+    s.source,
+    s.data_type,
+    s.comment,
+    s.timestamp,
+    s.metadata",
+}
+`;
+
+exports[`golden: scores.getAggregatedScoresForPromptsFromEvents > relation=trace time=from 1`] = `
+{
+  "params": {
+    "param1": "golden-project",
+    "param2": [
+      "prompt-a",
+      "prompt-b",
+    ],
+    "param3": "2026-01-01 00:00:00.000",
+  },
+  "sql": "WITH
+    prompt_events AS
+    (
+        SELECT
+            e.project_id AS project_id,
+            e.prompt_id AS prompt_id,
+            e.trace_id AS trace_id,
+            e.span_id AS span_id
+        FROM events_core AS e
+        WHERE (e.project_id = {param1:String})
+            AND (e.type = 'GENERATION')
+            AND (e.prompt_id IN ({param2:Array(String)}))
+            AND (e.start_time >= {param3:DateTime64(6)})
+        ORDER BY e.event_ts DESC
+        LIMIT 1 BY
+            e.span_id,
+            e.project_id
+    )
+SELECT
+    e.prompt_id AS prompt_id,
+    s.id AS id,
+    s.name AS name,
+    s.string_value AS string_value,
+    s.value AS value,
+    s.source AS source,
+    s.data_type AS data_type,
+    s.comment AS comment,
+    s.timestamp AS timestamp,
+    notEmpty(mapKeys(s.metadata)) AS has_metadata
+FROM scores AS s
+FINAL
+INNER JOIN prompt_events AS e ON (s.project_id = e.project_id) AND (s.trace_id = e.trace_id)
+WHERE (s.project_id = {param1:String})
+    AND (s.name IS NOT NULL)
+    AND (s.data_type IN ('NUMERIC', 'BOOLEAN', 'CATEGORICAL', 'TEXT'))
+    AND (s.observation_id IS NULL)
+    AND (s.trace_id IN (
+        SELECT trace_id
+        FROM prompt_events
+    ))
+GROUP BY
+    e.prompt_id,
+    s.id,
+    s.name,
+    s.string_value,
+    s.value,
+    s.source,
+    s.data_type,
+    s.comment,
+    s.timestamp,
+    s.metadata",
+}
+`;
+
+exports[`golden: scores.getAggregatedScoresForPromptsFromEvents > relation=trace time=unset 1`] = `
+{
+  "params": {
+    "param1": "golden-project",
+    "param2": [
+      "prompt-a",
+      "prompt-b",
+    ],
+  },
+  "sql": "WITH
+    prompt_events AS
+    (
+        SELECT
+            e.project_id AS project_id,
+            e.prompt_id AS prompt_id,
+            e.trace_id AS trace_id,
+            e.span_id AS span_id
+        FROM events_core AS e
+        WHERE (e.project_id = {param1:String})
+            AND (e.type = 'GENERATION')
+            AND (e.prompt_id IN ({param2:Array(String)}))
+        ORDER BY e.event_ts DESC
+        LIMIT 1 BY
+            e.span_id,
+            e.project_id
+    )
+SELECT
+    e.prompt_id AS prompt_id,
+    s.id AS id,
+    s.name AS name,
+    s.string_value AS string_value,
+    s.value AS value,
+    s.source AS source,
+    s.data_type AS data_type,
+    s.comment AS comment,
+    s.timestamp AS timestamp,
+    notEmpty(mapKeys(s.metadata)) AS has_metadata
+FROM scores AS s
+FINAL
+INNER JOIN prompt_events AS e ON (s.project_id = e.project_id) AND (s.trace_id = e.trace_id)
+WHERE (s.project_id = {param1:String})
+    AND (s.name IS NOT NULL)
+    AND (s.data_type IN ('NUMERIC', 'BOOLEAN', 'CATEGORICAL', 'TEXT'))
+    AND (s.observation_id IS NULL)
+    AND (s.trace_id IN (
+        SELECT trace_id
+        FROM prompt_events
+    ))
+GROUP BY
+    e.prompt_id,
+    s.id,
+    s.name,
+    s.string_value,
+    s.value,
+    s.source,
+    s.data_type,
+    s.comment,
+    s.timestamp,
+    s.metadata",
+}
+`;
+
+exports[`golden: scores.getScoresForAnalyticsIntegrations > traceAttributesSource=events 1`] = `
+{
+  "params": {
+    "param1": "golden-project",
+    "param2": "2026-01-01 00:00:00.000",
+    "param3": "2026-01-31 23:59:59.000",
+    "param4": 32768,
+    "param5": [
+      "NUMERIC",
+      "BOOLEAN",
+      "CATEGORICAL",
+      "TEXT",
+    ],
+  },
+  "sql": "WITH
+    selected_traces AS
+    (
+        SELECT
+            e.project_id AS project_id,
+            e.trace_id AS id,
+            coalesce(
+                COALESCE(
+                    nullIf(argMaxIf(e.trace_name, e.event_ts, e.trace_name != ''), ''),
+                    nullIf(
+                        argMaxIf(
+                            e.name,
+                            e.event_ts,
+                            (((e.parent_span_id = '') OR (e.is_app_root = true)) AND (e.name != ''))
+                        ),
+                        ''
+                    )
+                ),
+                ''
+            ) AS name,
+            nullIf(argMaxIf(e.session_id, e.event_ts, e.session_id != ''), '') AS session_id,
+            nullIf(argMaxIf(e.user_id, e.event_ts, e.user_id != ''), '') AS user_id,
+            nullIf(argMax(e.release, e.event_ts), '') AS release,
+            arraySort(groupUniqArrayArrayIf(e.tags, notEmpty(e.tags))) AS tags,
+            argMax(
+                e.metadata_values[indexOf(e.metadata_names, '$posthog_session_id')],
+                e.event_ts
+            ) AS posthog_session_id,
+            argMax(
+                e.metadata_values[indexOf(e.metadata_names, '$mixpanel_session_id')],
+                e.event_ts
+            ) AS mixpanel_session_id
+        FROM events_core AS e
+        WHERE (e.project_id = {param1:String})
+            AND (e.start_time >= ({param2:DateTime64(3)} - toIntervalDay(7)))
+            AND (e.start_time <= {param3:DateTime64(3)})
+            AND (e.is_deleted = 0)
+            AND ((e.parent_span_id = '') OR (e.is_app_root = true))
+        GROUP BY
+            e.project_id,
+            e.trace_id
+    )
+SELECT
+    s.id AS id,
+    s.timestamp AS timestamp,
+    s.name AS name,
+    s.value AS value,
+    substringUTF8(s.string_value, 1, {param4:UInt32}) AS string_value,
+    s.data_type AS data_type,
+    substringUTF8(s.comment, 1, {param4:UInt32}) AS comment,
+    s.environment AS environment,
+    s.trace_id AS score_trace_id,
+    s.session_id AS score_session_id,
+    s.dataset_run_id AS score_dataset_run_id,
+    t.id AS trace_id,
+    t.name AS trace_name,
+    t.session_id AS trace_session_id,
+    t.user_id AS trace_user_id,
+    t.release AS trace_release,
+    t.tags AS trace_tags,
+    mapApply((k, v) -> (k, substringUTF8(v, 1, {param4:UInt32})), s.metadata) AS metadata,
+    t.posthog_session_id AS posthog_session_id,
+    t.mixpanel_session_id AS mixpanel_session_id
+FROM scores AS s
+FINAL
+LEFT JOIN selected_traces AS t ON (s.trace_id = t.id) AND (s.project_id = t.project_id)
+WHERE (s.project_id = {param1:String})
+    AND (s.timestamp >= {param2:DateTime64(3)})
+    AND (s.timestamp < {param3:DateTime64(3)})
+    AND (s.data_type IN ({param5:Array(String)}))
+    AND ((s.trace_id IS NOT NULL) OR (s.session_id IS NOT NULL) OR (s.dataset_run_id IS NOT NULL))",
+}
+`;
+
+exports[`golden: scores.getScoresForExperimentItems > experimentIds set 1`] = `
+{
+  "params": {
+    "param1": "golden-project",
+    "param2": [
+      "exp-a",
+      "exp-b",
+    ],
+    "param3": "2026-01-01 00:00:00.000",
+    "param4": "2025-12-31 23:00:00.000",
+  },
+  "sql": "SELECT
+    s.id AS id,
+    s.timestamp AS timestamp,
+    s.project_id AS project_id,
+    s.environment AS environment,
+    s.trace_id AS trace_id,
+    s.session_id AS session_id,
+    s.observation_id AS observation_id,
+    s.dataset_run_id AS dataset_run_id,
+    s.name AS name,
+    s.value AS value,
+    s.source AS source,
+    s.comment AS comment,
+    s.author_user_id AS author_user_id,
+    s.config_id AS config_id,
+    s.data_type AS data_type,
+    s.string_value AS string_value,
+    s.queue_id AS queue_id,
+    s.execution_trace_id AS execution_trace_id,
+    s.created_at AS created_at,
+    s.updated_at AS updated_at,
+    s.event_ts AS event_ts,
+    s.is_deleted AS is_deleted,
+    notEmpty(mapKeys(s.metadata)) AS has_metadata,
+    e.experiment_id AS experiment_id
+FROM
+(
+    SELECT
+        e.project_id,
+        e.experiment_id,
+        e.trace_id
+    FROM events_core AS e
+    WHERE (e.project_id = {param1:String})
+        AND (e.experiment_id IN ({param2:Array(String)}))
+        AND (e.experiment_id != '')
+        AND (e.start_time >= {param3:DateTime64(6)})
+) AS e
+INNER JOIN scores AS s
+FINAL ON (e.trace_id = s.trace_id) AND (e.project_id = s.project_id) AND (s.project_id = {param1:String})
+WHERE (s.data_type IN ('NUMERIC', 'BOOLEAN', 'CATEGORICAL'))
+    AND (s.timestamp >= {param4:DateTime64(3)})
+ORDER BY s.event_ts DESC
+LIMIT 1 BY
+    s.id,
+    s.project_id,
+    e.experiment_id",
+}
+`;

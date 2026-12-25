@@ -1,7 +1,7 @@
 /** service/types.ts contains the DTOs, schemas, and errors for the MonitorService. */
 import { z } from "zod";
 
-import { LangfuseNotFoundError } from "../../../errors";
+import { LangfuseNotFoundError } from "../../../errors/NotFoundError";
 import { paginationZod } from "../../../utils/zod";
 
 import {
@@ -55,7 +55,11 @@ export type CreateMonitor = z.infer<typeof CreateMonitorSchema>;
 /** UpdateMonitorSchema is the input for MonitorService.update. */
 export const UpdateMonitorSchema = MonitorSchema.omit(omitOnWrite)
   // status has no default: a default would un-pause a monitor on a form save.
-  .extend({ status: MonitorWriteStatusSchema.optional() })
+  .extend({
+    status: MonitorWriteStatusSchema.optional(),
+    // No default: a client that omits it would turn recovery notifications back on.
+    notifyOnRecovery: z.boolean().optional(),
+  })
   .superRefine(validateMonitorQuery)
   .superRefine(validateThresholdOrder)
   .superRefine(validateAtLeastOneTrigger);
@@ -106,6 +110,17 @@ export type ListMonitorSeverityFilter = z.infer<
   typeof ListMonitorSeverityFilterSchema
 >;
 
+/** ListMonitorEvaluatorIdFilterSchema matches alerts connected to selected evaluators. */
+export const ListMonitorEvaluatorIdFilterSchema = z.object({
+  type: z.literal("stringOptions"),
+  column: z.literal("evaluatorId"),
+  operator: z.enum(["any of", "none of"]),
+  value: z.array(z.string()).min(1),
+});
+export type ListMonitorEvaluatorIdFilter = z.infer<
+  typeof ListMonitorEvaluatorIdFilterSchema
+>;
+
 /** ListMonitorTagsFilterSchema is the tags row of a ListMonitorFilter. */
 export const ListMonitorTagsFilterSchema = z.object({
   type: z.literal("arrayOptions"),
@@ -124,6 +139,7 @@ export const ListMonitorFilterSchema = z
   .array(
     z.discriminatedUnion("column", [
       ListMonitorSeverityFilterSchema,
+      ListMonitorEvaluatorIdFilterSchema,
       ListMonitorTagsFilterSchema,
     ]),
   )

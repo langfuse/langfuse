@@ -1,16 +1,5 @@
 import { useMemo, type ReactNode } from "react";
-import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button } from "@/src/components/ui/button";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/src/components/ui/form";
-import { Switch } from "@/src/components/design-system/Switch/Switch";
 import {
   type AnalyticsIntegrationExportSource,
   type ExportSourceContext,
@@ -21,11 +10,10 @@ import {
 } from "@/src/features/blobstorage-integration/types";
 import { isExportSourceSelectable } from "@/src/features/analytics-integrations/exportSource";
 import { type BlobStorageFormValues } from "@/src/features/blobstorage-integration/components/formValues";
-import { StorageProviderFields } from "@/src/features/blobstorage-integration/components/StorageProviderFields";
-import { ExportScheduleFields } from "@/src/features/blobstorage-integration/components/ExportScheduleFields";
-import { ExportSourceField } from "@/src/features/blobstorage-integration/components/ExportSourceField";
-import { ExportFieldGroupsField } from "@/src/features/blobstorage-integration/components/ExportFieldGroupsField";
-import { GzipCompressionField } from "@/src/features/blobstorage-integration/components/GzipCompressionField";
+import { useBlobStorageDraftForm } from "@/src/features/blobstorage-integration/components/useBlobStorageDraftForm";
+import { BlobStorageIntegrationFormView } from "@/src/features/blobstorage-integration/components/BlobStorageIntegrationFormView";
+import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
+import { type RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
 
 // Disposable draft layer. The container mounts one instance per entity
 // identity (project + config existence, via React key) after all async
@@ -37,6 +25,9 @@ export const BlobStorageIntegrationForm = ({
   initialValues,
   exportSourceCtx,
   persistedExportSource,
+  crossAccountRoleArn,
+  roleAuthRequiresUpgrade = false,
+  externalId,
   isSaving,
   onSubmit,
   children,
@@ -44,17 +35,24 @@ export const BlobStorageIntegrationForm = ({
   initialValues: BlobStorageFormValues;
   exportSourceCtx: ExportSourceContext;
   persistedExportSource: AnalyticsIntegrationExportSource | null | undefined;
+  crossAccountRoleArn: string | null;
+  // The deployment offers IAM role auth, but the plan does not.
+  roleAuthRequiresUpgrade?: boolean;
+  externalId: RevealableExternalId;
   isSaving: boolean;
-  onSubmit: (values: BlobStorageIntegrationFormSchema) => void;
-  // Entity-scoped action buttons (Validate / Run Now / Reset) rendered by
+  // Call `onSaved` with the stored `enabled` once the values are persisted; a
+  // failed save never calls it, so the draft stays dirty.
+  onSubmit: (
+    values: BlobStorageIntegrationFormSchema,
+    onSaved: (saved: { enabled: boolean }) => void,
+  ) => void;
+  // Entity-scoped action buttons (Validate / Run now / Reset) rendered by
   // the container next to Save — they act on the persisted entity, not on
-  // this draft.
-  children?: ReactNode;
+  // this draft. `isDirty` lets them refuse to act while the draft has
+  // unsaved edits that the persisted entity does not reflect.
+  children?: (state: { isDirty: boolean }) => ReactNode;
 }) => {
-  // Block the save when the persisted source is no longer selectable rather
-  // than silently rewriting it (LFE-10296). The policy context is fixed for
-  // the lifetime of this mount: it derives from the project and config
-  // identity, and any identity change remounts the form via the container key.
+  const { isLangfuseCloud } = useLangfuseCloudRegion();
   const formSchema = useMemo(
     () =>
       blobStorageIntegrationFormSchema.superRefine((data, ctx) => {
@@ -70,56 +68,28 @@ export const BlobStorageIntegrationForm = ({
     [exportSourceCtx],
   );
 
-  const blobStorageForm = useForm({
-    resolver: zodResolver(formSchema),
-    defaultValues: initialValues,
-  });
-
-  const control = blobStorageForm.control;
+  const { values, errors, isDirty, submit, onFieldChange } =
+    useBlobStorageDraftForm({
+      resolver: zodResolver(formSchema),
+      initialValues,
+      onSubmit,
+    });
 
   return (
-    <Form {...blobStorageForm}>
-      <form
-        className="space-y-3"
-        onSubmit={blobStorageForm.handleSubmit(onSubmit)}
-      >
-        <StorageProviderFields control={control} />
-        <ExportScheduleFields control={control} />
-        <ExportSourceField
-          control={control}
-          persistedExportSource={persistedExportSource}
-          exportSourceCtx={exportSourceCtx}
-        />
-        <ExportFieldGroupsField control={control} />
-        <GzipCompressionField control={control} />
-        <FormField
-          control={control}
-          name="enabled"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Enabled</FormLabel>
-              <FormControl>
-                <div className="mt-1 ml-4">
-                  <Switch
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </div>
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </form>
-      <div className="mt-8 flex gap-2">
-        <Button
-          loading={isSaving}
-          onClick={blobStorageForm.handleSubmit(onSubmit)}
-        >
-          Save
-        </Button>
-        {children}
-      </div>
-    </Form>
+    <BlobStorageIntegrationFormView
+      values={values}
+      errors={errors}
+      isSelfHosted={!isLangfuseCloud}
+      exportSourceCtx={exportSourceCtx}
+      persistedExportSource={persistedExportSource}
+      crossAccountRoleArn={crossAccountRoleArn}
+      roleAuthRequiresUpgrade={roleAuthRequiresUpgrade}
+      externalId={externalId}
+      isSaving={isSaving}
+      onSubmit={submit}
+      onFieldChange={onFieldChange}
+    >
+      {children?.({ isDirty })}
+    </BlobStorageIntegrationFormView>
   );
 };

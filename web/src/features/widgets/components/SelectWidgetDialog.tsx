@@ -1,32 +1,40 @@
-import React, { useEffect, useRef } from "react";
-import { useRouter } from "next/router";
+import React, {
+  type ComponentProps,
+  useContext,
+  useEffect,
+  useRef,
+} from "react";
+import { DashboardBlocksContext } from "@/src/features/dashboard-blocks/dashboard-block-context";
 import { api } from "@/src/utils/api";
+import { type WidgetDefinition } from "@langfuse/shared/dashboards";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { HOME_DASHBOARD_PRESET_IDS } from "@langfuse/shared";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-  DialogBody,
-} from "@/src/components/ui/dialog";
-import { Button } from "@/src/components/ui/button";
+  isSuggestedWidgetView,
+  type ViewVersion,
+} from "@langfuse/shared/query";
+import { getHomePresetMetadata } from "@/src/features/dashboard/components/home-preset-registry";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/src/components/ui/tabs";
-import startCase from "lodash/startCase";
-import { getChartTypeDisplayName } from "@/src/features/widgets/chart-library/utils";
-import { ChartTypeIllustration } from "@/src/features/widgets/components/ChartTypeIllustration";
-import {
-  HOME_DASHBOARD_PRESET_IDS,
-  type HomeDashboardPresetId,
-} from "@langfuse/shared";
-import { HOME_PRESET_METADATA } from "@/src/features/dashboard/components/home-preset-registry";
-import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
-import { InAppAgentWidgetComposer } from "@/src/ee/features/in-app-agent/components/InAppAgentWidgetComposer";
+  useHaloComposer,
+  visibleHaloComposer,
+} from "@/src/features/in-app-agent/lib/useHaloComposer";
+import { AddWidgetDialog } from "@/src/features/dashboard-blocks/AddWidgetDialog";
+import { chartOptions } from "@/src/features/dashboard-blocks/multi-query/ChartTypePicker";
+
+const MARKDOWN_OPTION = {
+  id: "markdown",
+  name: "Markdown",
+  illustration: "MARKDOWN",
+};
+
+function widgetIllustration(widget: WidgetItem) {
+  const definition = widget.definition;
+  if (definition?.kind === "markdown") return "MARKDOWN";
+  if (definition?.kind !== "multiQuery") return widget.chartType;
+  const config = definition.config;
+  return config.display.chartType;
+}
 
 export type WidgetItem = {
   id: string;
@@ -34,64 +42,17 @@ export type WidgetItem = {
   description: string;
   view: string;
   chartType: string;
+  definition?: WidgetDefinition | null;
+  invalid?: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
-
-const rowClassName =
-  "flex w-full items-center gap-4 rounded-lg border p-3 text-left hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
-
-function RowIllustration({ type }: { type: string }) {
-  return (
-    <div className="bg-muted/40 flex h-14 w-[5.5rem] shrink-0 items-center justify-center rounded-md">
-      <ChartTypeIllustration
-        type={type as DashboardWidgetChartType | "CUSTOM"}
-        className="h-11 w-16"
-      />
-    </div>
-  );
-}
-
-function WidgetRow({
-  widget,
-  onClick,
-}: {
-  widget: WidgetItem;
-  onClick: () => void;
-}) {
-  return (
-    <button type="button" onClick={onClick} className={rowClassName}>
-      <RowIllustration type={widget.chartType} />
-      <div className="min-w-0 flex-1">
-        <div className="truncate font-bold" title={widget.name}>
-          {widget.name}
-        </div>
-        {widget.description ? (
-          <div
-            className="text-muted-foreground truncate text-xs"
-            title={widget.description}
-          >
-            {widget.description}
-          </div>
-        ) : null}
-        <div className="text-muted-foreground/80 mt-0.5 text-xs">
-          {getChartTypeDisplayName(
-            widget.chartType as DashboardWidgetChartType,
-          )}{" "}
-          · {startCase(widget.view.toLowerCase())}
-        </div>
-      </div>
-    </button>
-  );
-}
 
 interface SelectWidgetDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projectId: string;
   onSelectWidget: (widget: WidgetItem) => void;
-  /** Adds a Langfuse Home card as a preset placement. */
-  onSelectPreset?: (presetId: HomeDashboardPresetId) => void;
   dashboardId: string;
 }
 
@@ -100,11 +61,11 @@ export function SelectWidgetDialog({
   onOpenChange,
   projectId,
   onSelectWidget,
-  onSelectPreset,
   dashboardId,
 }: SelectWidgetDialogProps) {
-  const router = useRouter();
+  const authoring = useContext(DashboardBlocksContext);
   const capture = usePostHogClientCapture();
+  const halo = useHaloComposer();
 
   const openCapturedRef = useRef(false);
   useEffect(() => {
@@ -130,8 +91,21 @@ export function SelectWidgetDialog({
     },
   );
 
-  const projectWidgets = widgets.data?.widgets ?? [];
-
+  // Suggestions obey the same view allowlist the widget editor uses for new
+  // definitions, so v4 users are never offered a v3 trace-based widget.
+  // Legacy trace widgets stay listed and editable under /widgets.
+  const { isV4, isResolved } = useReadPath();
+  const suggestedVersion: ViewVersion = isV4 ? "v2" : "v1";
+  const allProjectWidgets = (widgets.data?.widgets ?? []).map((widget) => ({
+    ...widget,
+    definition: widget.invalid ? undefined : widget.definition,
+  }));
+  const projectWidgets = allProjectWidgets.filter(
+    (widget) =>
+      widget.invalid ||
+      widget.definition != null ||
+      isSuggestedWidgetView(widget.view, suggestedVersion),
+  );
   const selectWidget = (widget: WidgetItem) => {
     capture("dashboard:widget_added", {
       kind: "project_widget",
@@ -144,133 +118,114 @@ export function SelectWidgetDialog({
     onOpenChange(false);
   };
 
+  // An unresolved session reads as v3: wait rather than list v3 templates.
+  const ready = !widgets.isPending && isResolved;
+  const availability: ComponentProps<typeof AddWidgetDialog>["availability"] =
+    (() => {
+      // Hold the whole body until AI Features is known. Showing the prompt
+      // and then removing it shifts the chart types.
+      if (halo.status === "pending") return { type: "loading" };
+      if (authoring?.capabilities.multiQuery) return undefined;
+      if (authoring?.capabilitiesPending) return { type: "loading" };
+      return {
+        type: "unavailable",
+        message:
+          authoring?.capabilitiesError ??
+          "You do not have permission to add widgets to this dashboard.",
+        onRetry: authoring?.capabilitiesError
+          ? authoring.retryCapabilities
+          : undefined,
+      };
+    })();
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[640px]">
-        <DialogHeader>
-          <DialogTitle>Add widget</DialogTitle>
-        </DialogHeader>
-
-        <DialogBody>
-          {widgets.isPending ? (
-            <div className="py-8 text-center">Loading widgets...</div>
-          ) : widgets.isError ? (
-            <div className="text-destructive py-8 text-center">
-              Error: {widgets.error.message}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-3 p-1">
-              <InAppAgentWidgetComposer
-                onSubmitted={() => onOpenChange(false)}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  capture("dashboard:new_widget_form_open", {
-                    source: "add_widget_dialog",
-                    dashboard_id: dashboardId,
-                  });
-                  router.push(
-                    `/project/${projectId}/widgets/new?dashboardId=${dashboardId}`,
-                  );
-                }}
-                className={`${rowClassName} border-dashed`}
-              >
-                <RowIllustration type="CUSTOM" />
-                <div className="min-w-0 flex-1">
-                  <div className="font-bold">Custom Chart</div>
-                  <div className="text-muted-foreground text-xs">
-                    Pick a data view, metrics, and chart type from scratch
-                  </div>
-                </div>
-              </button>
-
-              <Tabs
-                defaultValue={
-                  projectWidgets.length > 0 ? "project" : "home-cards"
-                }
-                onValueChange={(tab) =>
-                  capture("dashboard:add_widget_tab_switch", { tab })
-                }
-              >
-                <TabsList>
-                  <TabsTrigger value="project">
-                    Your widgets ({projectWidgets.length})
-                  </TabsTrigger>
-                  {onSelectPreset && (
-                    <TabsTrigger value="home-cards">
-                      Home cards ({HOME_DASHBOARD_PRESET_IDS.length})
-                    </TabsTrigger>
-                  )}
-                </TabsList>
-                <TabsContent value="project">
-                  <div className="flex max-h-[360px] flex-col gap-2 overflow-y-auto p-1">
-                    {projectWidgets.length === 0 ? (
-                      <div className="text-muted-foreground py-8 text-center text-sm">
-                        No saved widgets in this project yet — build one with
-                        Custom Chart.
-                      </div>
-                    ) : (
-                      projectWidgets.map((widget) => (
-                        <WidgetRow
-                          key={widget.id}
-                          widget={widget as WidgetItem}
-                          onClick={() => selectWidget(widget as WidgetItem)}
-                        />
-                      ))
-                    )}
-                  </div>
-                </TabsContent>
-                {onSelectPreset && (
-                  <TabsContent value="home-cards">
-                    <div className="flex max-h-[360px] flex-col gap-2 overflow-y-auto p-1">
-                      {HOME_DASHBOARD_PRESET_IDS.map((presetId) => {
-                        const meta = HOME_PRESET_METADATA[presetId];
-                        return (
-                          <button
-                            key={presetId}
-                            type="button"
-                            onClick={() => {
-                              onSelectPreset(presetId);
-                              onOpenChange(false);
-                            }}
-                            className={rowClassName}
-                          >
-                            <RowIllustration type={meta.illustration} />
-                            <div className="min-w-0 flex-1">
-                              <div
-                                className="truncate font-bold"
-                                title={meta.name}
-                              >
-                                {meta.name}
-                              </div>
-                              <div
-                                className="text-muted-foreground truncate text-xs"
-                                title={meta.description}
-                              >
-                                {meta.description}
-                              </div>
-                              <div className="text-muted-foreground/80 mt-0.5 text-xs">
-                                Home card · fixed configuration
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </TabsContent>
-                )}
-              </Tabs>
-            </div>
-          )}
-        </DialogBody>
-
-        <DialogFooter className="mt-4">
-          <Button onClick={() => onOpenChange(false)} variant="outline">
-            Cancel
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <AddWidgetDialog
+      open={open}
+      availability={availability}
+      onOpenChange={onOpenChange}
+      halo={visibleHaloComposer(halo)}
+      chartTypes={[
+        ...chartOptions
+          // The editor offers bars over time as a switch on the bar chart.
+          .filter((option) => option.value !== "BAR_TIME_SERIES")
+          .map((option) => ({
+            id: option.value,
+            name: option.label,
+            illustration: option.value,
+          })),
+        ...(authoring?.capabilities.markdown ? [MARKDOWN_OPTION] : []),
+      ]}
+      onSelectChartType={(id) => {
+        if (id === MARKDOWN_OPTION.id) {
+          capture("dashboard:new_widget_form_open", {
+            source: "add_widget_dialog",
+            widgetKind: "markdown",
+            dashboard_id: dashboardId,
+          });
+          onOpenChange(false);
+          authoring?.openEditor({ kind: "markdown" });
+          return;
+        }
+        const chartType = chartOptions.find(
+          (option) => option.value === id,
+        )?.value;
+        if (!chartType) return;
+        capture("dashboard:new_widget_form_open", {
+          source: "add_widget_dialog",
+          widgetKind: "chart",
+          chartType,
+          dashboard_id: dashboardId,
+        });
+        onOpenChange(false);
+        authoring?.openEditor({ kind: "multiQuery", chartType });
+      }}
+      templates={
+        ready
+          ? HOME_DASHBOARD_PRESET_IDS.map((presetId) => {
+              const meta = getHomePresetMetadata(presetId, suggestedVersion);
+              return { id: presetId, ...meta };
+            })
+          : undefined
+      }
+      widgets={
+        ready && !widgets.isError
+          ? projectWidgets.map((widget) => ({
+              id: widget.id,
+              name: widget.name,
+              description:
+                widget.definition?.kind === "markdown"
+                  ? ""
+                  : widget.description,
+              illustration: widgetIllustration(widget as WidgetItem),
+              disabled: widget.invalid,
+            }))
+          : undefined
+      }
+      error={widgets.error?.message}
+      onSelectTemplate={(id) => {
+        const presetId = HOME_DASHBOARD_PRESET_IDS.find(
+          (preset) => preset === id,
+        );
+        if (!presetId) return;
+        capture("dashboard:widget_added", {
+          kind: "home_preset",
+          preset_id: presetId,
+          dashboard_id: dashboardId,
+        });
+        onOpenChange(false);
+        authoring?.openEditor({
+          kind: "multiQuery",
+          preset: {
+            source: { placementId: "", presetId },
+            selection: {},
+            template: true,
+          },
+        });
+      }}
+      onSelectWidget={(id) => {
+        const widget = projectWidgets.find((item) => item.id === id);
+        if (widget) selectWidget(widget as WidgetItem);
+      }}
+      onOpenList={(tab) => capture("dashboard:add_widget_tab_switch", { tab })}
+    />
   );
 }

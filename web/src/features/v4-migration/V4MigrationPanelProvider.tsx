@@ -4,32 +4,42 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useV4UpgradeUiEnabled } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
+import type { ProjectMigrationReadiness } from "@/src/features/v4-migration/migrationData";
 
-export type V4MigrationTargetProject = { id: string; name: string };
+export type V4MigrationTargetProject = {
+  id: string;
+  name: string;
+  readiness?: ProjectMigrationReadiness;
+};
+
+/** Which surface opened the panel; the funnel's entry dimension. */
+export type V4MigrationPanelOpenSource =
+  | "delay_badge"
+  | "status_page_row"
+  | "sidebar_card"
+  | "project_chip";
 
 type V4MigrationPanelContextType = {
   open: boolean;
   setOpen: (v: boolean) => void;
   /** Project the panel content is about; set by whichever surface opened it. */
   targetProject: V4MigrationTargetProject | null;
-  openForProject: (project: V4MigrationTargetProject) => void;
+  openForProject: (
+    project: V4MigrationTargetProject,
+    source: V4MigrationPanelOpenSource,
+  ) => void;
 };
 
 const V4MigrationPanelContext =
   createContext<V4MigrationPanelContextType | null>(null);
 
-interface V4MigrationPanelProviderProps extends PropsWithChildren {
-  defaultOpen?: boolean;
-}
-
 // V4MigrationPanelProvider to allow us to open the panel from anywhere in the app
-export function V4MigrationPanelProvider({
-  children,
-  defaultOpen = false,
-}: V4MigrationPanelProviderProps) {
+export function V4MigrationPanelProvider({ children }: PropsWithChildren) {
   const v4UpgradeUiEnabled = useV4UpgradeUiEnabled();
-  const [requestedOpen, setRequestedOpen] = useState(defaultOpen);
+  const capture = usePostHogClientCapture();
+  const [requestedOpen, setRequestedOpen] = useState(false);
   const [targetProject, setTargetProject] =
     useState<V4MigrationTargetProject | null>(null);
 
@@ -37,9 +47,24 @@ export function V4MigrationPanelProvider({
   const setOpen = (nextOpen: boolean) => {
     setRequestedOpen(v4UpgradeUiEnabled && nextOpen);
   };
-  const openForProject = (project: V4MigrationTargetProject) => {
+  // Every open path goes through here (setOpen callers only ever close), so
+  // this is the single funnel-entry event. A redundant open of the same
+  // project does not double-count, but retargeting the open panel to a
+  // different project is a new funnel entry.
+  const openForProject = (
+    project: V4MigrationTargetProject,
+    source: V4MigrationPanelOpenSource,
+  ) => {
     if (!v4UpgradeUiEnabled) return;
-    setTargetProject(project);
+    if (!open || project.id !== targetProject?.id)
+      capture("v4_migration:panel_opened", { source });
+    // Entry points that only appear for actionable projects may omit readiness.
+    // Normalize them here so a later route change can distinguish that known
+    // state from an unrelated project whose readiness has not been loaded.
+    setTargetProject({
+      ...project,
+      readiness: project.readiness ?? "action-needed",
+    });
     setRequestedOpen(true);
   };
 

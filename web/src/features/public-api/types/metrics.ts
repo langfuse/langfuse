@@ -1,11 +1,12 @@
 import {
+  isoDateTime,
   deprecationResponseZod,
   InvalidRequestError,
   paginationMetaResponseZod,
   publicApiPaginationZod,
-  singleFilter,
+  singleFilterList,
+  stringDateTime,
 } from "@langfuse/shared";
-import { stringDateTime } from "@langfuse/shared/src/server";
 import { z } from "zod";
 import {
   dimension,
@@ -28,17 +29,17 @@ export const publicGranularities = granularities.extract([
 /**
  * Query Object Structure
  */
-export const MetricsQueryObject = z
+const MetricsQueryObject = z
   .object({
     // Pagination parameters
     // page: z.number().min(1).default(1),
     // limit: z.number().min(1).max(100).default(10),
 
-    // QueryType structure
-    view: views,
+    // QueryType structure. Billable units are a v2-only view.
+    view: views.exclude(["billable-units"]),
     dimensions: z.array(dimension).optional().default([]),
     metrics: z.array(metric),
-    filters: z.array(singleFilter).optional().default([]),
+    filters: singleFilterList.optional().default([]),
     timeDimension: z
       .object({
         granularity: publicGranularities,
@@ -46,8 +47,8 @@ export const MetricsQueryObject = z
       .nullable()
       .optional()
       .default(null),
-    fromTimestamp: z.iso.datetime({ offset: true }),
-    toTimestamp: z.iso.datetime({ offset: true }),
+    fromTimestamp: isoDateTime({ offset: true }),
+    toTimestamp: isoDateTime({ offset: true }),
     orderBy: z
       .array(
         z.object({
@@ -106,7 +107,7 @@ export const MetricsQueryObjectV2 = z
     view: viewsV2,
     dimensions: z.array(dimension).optional().default([]),
     metrics: z.array(metric),
-    filters: z.array(singleFilter).optional().default([]),
+    filters: singleFilterList.optional().default([]),
     timeDimension: z
       .object({
         granularity: publicGranularities,
@@ -114,8 +115,8 @@ export const MetricsQueryObjectV2 = z
       .nullable()
       .optional()
       .default(null),
-    fromTimestamp: z.iso.datetime({ offset: true }),
-    toTimestamp: z.iso.datetime({ offset: true }),
+    fromTimestamp: isoDateTime({ offset: true }),
+    toTimestamp: isoDateTime({ offset: true }),
     orderBy: z
       .array(
         z.object({

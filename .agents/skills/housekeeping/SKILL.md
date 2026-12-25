@@ -1,13 +1,13 @@
 ---
 name: housekeeping
-description: Review an engineer's recurring work queue across Linear, Pylon, and GitHub. Use when asked to triage assigned issues, waiting or urgent work, customer-support follow-ups, stale tickets, or pull requests where the engineer is a direct or team reviewer; return concrete action recommendations and gate all writes on explicit human approval.
+description: Triage an engineer's work queue across Linear, Pylon, and GitHub. Use for assigned, urgent, waiting, or stale issues, support follow-ups, and PR reviews.
 ---
 
 # Housekeeping
 
 ## Scope
 
-Review live work queues and recommend what the engineer should do next. Stay read-only until the human explicitly approves specific writes.
+Review live work queues and recommend what the engineer should do next. Return recommendations in chat; do not turn a queue review into unsolicited tracker changes.
 
 Use this skill for:
 
@@ -40,7 +40,7 @@ Include confidence for each recommendation: `high`, `medium`, `low`, or `unknown
 3. Inspect comments, latest activity, linked issues, checks, and review threads when status or ownership is ambiguous.
 4. Cluster duplicates or related items before prioritizing.
 5. Return recommendations ordered by urgency, then quick wins, then cleanup.
-6. Before any write, present a decision table and wait for explicit row IDs and actions.
+6. Present the recommendations as a decision table. Use [`linear-agent-writes`](../linear-agent-writes/SKILL.md) only for a tracker action the user requests; an explicit request authorizes that action without another proposal.
 
 ## Linear Review
 
@@ -98,11 +98,12 @@ Inspect:
 - PR title, repo, age, author, requested reviewer source, mergeability, review decision, and checks;
 - changed files and diff size;
 - unresolved comments, bot findings, requested changes, and author responses;
+- latest-commit Bugbot review and actual approval, fork origin, sensitive paths, and required human or team reviews under the [approval policy](../git-workflow/references/protected-branches.md);
 - whether failures are code failures or external authorization/noise.
 
 Recommend:
 
-- `quick-win` with `approve` only for small focused diffs, acceptable checks, no unresolved material concerns, and tests or plainly trivial behavior.
+- `quick-win` with `approve` only for small focused diffs, acceptable checks, no unresolved material concerns, and tests or plainly trivial behavior. This recommends a human review action; report any remaining approval gates separately and never equate it with permission to merge.
 - `quick-win` with `comment` for small PRs needing one narrow author action such as rebase, CLA, missing test, or cleanup.
 - `act-now` for blocked releases, security fixes, production regressions, or PRs where the engineer is the bottleneck.
 - `todo` for meaningful PRs that need real review soon.
@@ -113,15 +114,14 @@ Do not approve, request changes, comment, close, merge, or edit a PR without exp
 
 ## Human Gates
 
-All writes require explicit human confirmation by row ID. This includes:
+These writes require explicit human confirmation by row ID:
 
-- Linear comments, status changes, priority changes, assignee changes, labels, cancellation, or customer-need changes.
-- Pylon replies, internal notes, status changes, assignment, tags, snoozes, closes, or external-issue links.
+- Pylon replies, internal notes, status changes, assignment, tags, snoozes, closes, or external-issue links. This is customer-facing, and that gate stays.
 - GitHub approvals, comments, requested changes, reviewer changes, closes, merges, labels, or branch actions.
 
-If the user says "do the quick ones", first show the exact proposed writes and ask for confirmation unless they already named the exact row IDs.
+For these Pylon or GitHub actions, if the user says "do the quick ones", first show the exact proposed writes and ask for confirmation unless they already named the exact row IDs.
 
-Use this table before writes:
+Use this table before these Pylon or GitHub writes:
 
 | ID | System | Item | Recommended Action | Proposed Write | Confidence | Human Decision |
 | --- | --- | --- | --- | --- | --- | --- |

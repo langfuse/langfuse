@@ -1,6 +1,6 @@
 ---
 name: create-repo-agent
-description: Use when designing, implementing, reviewing, or hardening Langfuse repo-owned autonomous agents, especially GitHub Actions that invoke Claude, Codex, or another LLM agent on a schedule or workflow_dispatch, create pull requests, update workflow prompts or allowlists, handle GitHub tokens/secrets, use untrusted web content, or self-improve repo agent instructions.
+description: Design, implement, review, or harden Langfuse repo-owned autonomous agents. Use for LLM-powered GitHub Actions, scheduled or dispatched agents, agent-created PRs, prompts, allowlists, tokens, untrusted content, or self-updating instructions.
 ---
 
 # Create Repo Agent
@@ -18,6 +18,7 @@ For every repo agent task, read these references before designing or editing:
 1. `references/security-standards.md`
 2. `references/workflow-blueprint.md` when implementing or changing a GitHub Actions workflow
 3. `references/review-checklist.md` before final review or PR publication
+4. [Protected branches and PR approval](../git-workflow/references/protected-branches.md) for publishing identities, merge gates, and human review of sensitive paths
 
 ## Workflow
 
@@ -26,7 +27,7 @@ For every repo agent task, read these references before designing or editing:
 3. Encode the prompt with explicit allowed edit surfaces, hard constraints, source-evidence requirements, and structured output.
 4. Give the agent only scoped file tools, domain-scoped fetch tools, and exact deterministic validator commands.
 5. Validate the diff independently of the agent, including untracked files, path allowlists, `git diff --check`, line-count limits, and domain-specific validators.
-6. Publish from a separate job or step after validation, using a bot credential only for branch push and PR create/update.
+6. Publish from a separate job or step after validation, using a scoped credential only for task-branch push and PR create/update. Do not push directly to the default branch or assume a robot user can bypass protection.
 7. If self-improvement is allowed, constrain it to named workflow or skill-reference files and require security invariants to remain unchanged.
 8. Run agent setup checks when `.agents/**` changes, then publish a normal human-reviewable PR.
 

@@ -1,0 +1,20 @@
+/**
+ * Pure decision shared by the client capability hook (`useEvalCapabilities`)
+ * and the server create-gate (`assertCanCreateLegacyEvalJob`): may a *new*
+ * evaluator use the legacy (trace/dataset) experience?
+ *
+ * - events_only: legacy tables are no longer written → no new legacy evals.
+ * - dual: self-hosted deployments always allow legacy; on Cloud, no new legacy.
+ * - legacy: legacy is the only experience.
+ * - undefined write mode (session still loading client-side) → not allowed,
+ *   which keeps legacy options hidden until the mode is known.
+ */
+export function isNewLegacyEvalAllowed(params: {
+  v4WriteMode: "legacy" | "dual" | "events_only" | undefined;
+  isLangfuseCloud: boolean;
+}): boolean {
+  const { v4WriteMode, isLangfuseCloud } = params;
+  if (v4WriteMode === "events_only") return false;
+  if (v4WriteMode === "dual") return !isLangfuseCloud;
+  return v4WriteMode === "legacy";
+}

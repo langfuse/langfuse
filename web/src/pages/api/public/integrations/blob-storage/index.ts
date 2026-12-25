@@ -1,29 +1,50 @@
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
-import { prisma } from "@langfuse/shared/src/db";
-import { redis } from "@langfuse/shared/src/server";
+import { prisma, type BlobStorageIntegration } from "@langfuse/shared/src/db";
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { hasEntitlementBasedOnPlan } from "@/src/features/entitlements/server/hasEntitlement";
 import {
   CreateBlobStorageIntegrationRequest,
   toInternalExportSource,
+  toPublicExportFieldGroups,
   toPublicExportSource,
   type BlobStorageIntegrationResponseType,
 } from "@/src/features/public-api/types/blob-storage-integrations";
 import {
-  type ObservationFieldGroupFull,
   LangfuseNotFoundError,
-  UnauthorizedError,
-  ForbiddenError,
+  TRACE_EXPORT_FIELD_GROUPS,
+  type ExportFieldGroup,
 } from "@langfuse/shared";
-import { upsertBlobStorageIntegration } from "@/src/features/blobstorage-integration/service";
-import { assertExportSourceAllowed } from "@/src/features/analytics-integrations/server/assertExportSourceAllowed";
 import {
-  areLegacyWritesActive,
-  isEnrichedBlobExportAvailable,
-} from "@langfuse/shared";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { env } from "@/src/env.mjs";
+  canPlanUseStorageRoleAuth,
+  getStorageRoleAuthAvailability,
+} from "@/src/ee/features/storage-role-auth/server/storageRoleAuthEntitlement";
+import {
+  toBlobStorageExportResponseBase,
+  toPublicApiStorageData,
+} from "@/src/features/public-api/server/blobStorageExport";
+import {
+  upsertBlobStorageIntegration,
+  withProjectExportSource,
+} from "@/src/features/blobstorage-integration/service";
+import { resolveExportSource } from "@/src/features/analytics-integrations/server/exportSource";
+import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
+import { authorizeBlobStorageRequest } from "@/src/features/blobstorage-integration/authorizeBlobStorageRequest";
+
+function toBlobStorageIntegrationResponse(
+  integration: BlobStorageIntegration,
+  projectId: string,
+  crossAccountRoleArn: string | null,
+): BlobStorageIntegrationResponseType {
+  return {
+    ...toBlobStorageExportResponseBase(integration, crossAccountRoleArn),
+    // The public API identifies a project integration by its project id.
+    id: projectId,
+    projectId,
+    exportSource: toPublicExportSource(
+      withProjectExportSource(integration).exportSource,
+    ),
+    exportFieldGroups: toPublicExportFieldGroups(integration.exportFieldGroups),
+  };
+}
 
 export default withMiddlewares({
   GET: handleGetBlobStorageIntegrations,
@@ -34,40 +55,13 @@ async function handleGetBlobStorageIntegrations(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
-  // CHECK AUTH
-  const authCheck = await new ApiAuthService(
-    prisma,
-    redis,
-  ).verifyAuthHeaderAndReturnScope(req.headers.authorization);
-  if (!authCheck.validKey) {
-    throw new UnauthorizedError(authCheck.error ?? "Unauthorized");
-  }
-
-  // Check if using an organization API key
-  if (
-    authCheck.scope.accessLevel !== "organization" ||
-    !authCheck.scope.orgId
-  ) {
-    throw new ForbiddenError(
-      "Organization-scoped API key required for this operation.",
-    );
-  }
-
-  // Check scheduled-blob-exports entitlement
-  if (
-    !hasEntitlementBasedOnPlan({
-      plan: authCheck.scope.plan,
-      entitlement: "scheduled-blob-exports",
-    })
-  ) {
-    throw new ForbiddenError(
-      "scheduled-blob-exports entitlement required for this feature.",
-    );
-  }
+  const scope = await authorizeBlobStorageRequest(req, {
+    requireEntitlement: false,
+  });
 
   // Get all projects for the organization
   const projects = await prisma.project.findMany({
-    where: { orgId: authCheck.scope.orgId },
+    where: { orgId: scope.orgId },
     select: { id: true },
   });
 
@@ -78,34 +72,18 @@ async function handleGetBlobStorageIntegrations(
     },
   });
 
-  // Transform to API response format, exclude secretAccessKey
-  const responseData: BlobStorageIntegrationResponseType[] = integrations.map(
-    (integration) => ({
-      id: integration.projectId, // Using projectId as ID since it's the primary key
-      projectId: integration.projectId,
-      type: integration.type,
-      bucketName: integration.bucketName,
-      endpoint: integration.endpoint,
-      region: integration.region,
-      accessKeyId: integration.accessKeyId,
-      prefix: integration.prefix,
-      exportFrequency: integration.exportFrequency,
-      enabled: integration.enabled,
-      forcePathStyle: integration.forcePathStyle,
-      fileType: integration.fileType,
-      exportMode: integration.exportMode,
-      exportStartDate: integration.exportStartDate,
-      compressed: integration.compressed,
-      exportSource: toPublicExportSource(integration.exportSource),
-      exportFieldGroups:
-        integration.exportFieldGroups as ObservationFieldGroupFull[],
-      nextSyncAt: integration.nextSyncAt,
-      lastSyncAt: integration.lastSyncAt,
-      lastError: integration.lastError,
-      lastErrorAt: integration.lastErrorAt,
-      createdAt: integration.createdAt,
-      updatedAt: integration.updatedAt,
-    }),
+  const { crossAccountRoleArn } = getStorageRoleAuthAvailability(scope.plan);
+  // Rows matched by project id always have one; the check narrows the type.
+  const responseData = integrations.flatMap((integration) =>
+    integration.projectId
+      ? [
+          toBlobStorageIntegrationResponse(
+            integration,
+            integration.projectId,
+            crossAccountRoleArn,
+          ),
+        ]
+      : [],
   );
 
   return res.status(200).json({
@@ -117,36 +95,7 @@ async function handleUpsertBlobStorageIntegration(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
-  // CHECK AUTH
-  const authCheck = await new ApiAuthService(
-    prisma,
-    redis,
-  ).verifyAuthHeaderAndReturnScope(req.headers.authorization);
-  if (!authCheck.validKey) {
-    throw new UnauthorizedError(authCheck.error ?? "Unauthorized");
-  }
-
-  // Check if using an organization API key
-  if (
-    authCheck.scope.accessLevel !== "organization" ||
-    !authCheck.scope.orgId
-  ) {
-    throw new ForbiddenError(
-      "Organization-scoped API key required for this operation.",
-    );
-  }
-
-  // Check scheduled-blob-exports entitlement
-  if (
-    !hasEntitlementBasedOnPlan({
-      plan: authCheck.scope.plan,
-      entitlement: "scheduled-blob-exports",
-    })
-  ) {
-    throw new ForbiddenError(
-      "scheduled-blob-exports entitlement required for this feature.",
-    );
-  }
+  const scope = await authorizeBlobStorageRequest(req);
 
   // Validate request body
   const validatedData = CreateBlobStorageIntegrationRequest.parse(req.body);
@@ -156,14 +105,10 @@ async function handleUpsertBlobStorageIntegration(
     where: { id: validatedData.projectId },
     select: { id: true, orgId: true, createdAt: true },
   });
-  if (!project || project.orgId !== authCheck.scope.orgId) {
+  if (!project || project.orgId !== scope.orgId) {
     throw new LangfuseNotFoundError("Project not found");
   }
 
-  const isCloud = Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION);
-
-  const isV4PreviewEnabled =
-    env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true";
   const internalExportSource =
     validatedData.exportSource != null
       ? toInternalExportSource(validatedData.exportSource)
@@ -175,94 +120,68 @@ async function handleUpsertBlobStorageIntegration(
   // enriched value is rejected.
   const existingIntegration = await prisma.blobStorageIntegration.findUnique({
     where: { projectId: validatedData.projectId },
-    select: { createdAt: true, exportSource: true },
+    select: {
+      createdAt: true,
+      exportSource: true,
+      exportFieldGroups: true,
+      authType: true,
+      roleArn: true,
+    },
   });
 
   // Explicit sources must pass every check; an omitted source keeps the
-  // persisted one, capability-checked only. See export-source-policy.ts.
-  assertExportSourceAllowed({
-    nextExportSource: internalExportSource,
-    persistedExportSource: existingIntegration?.exportSource,
-    ctx: {
-      isCloud,
-      enrichedAvailable: isEnrichedBlobExportAvailable(
-        isCloud,
-        isV4PreviewEnabled,
-      ),
-      legacyWritesActive: areLegacyWritesActive(
-        env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
-      ),
-      projectCreatedAt: project.createdAt,
-      integrationCreatedAt: existingIntegration?.createdAt ?? null,
-    },
+  // persisted one, capability-checked only, and a create falls back to the
+  // shared default. Same call the tRPC routers make, so a PUT and a settings
+  // save agree. See export-source-policy.ts.
+  const createExportSource = await resolveExportSource({
+    db: prisma,
+    projectId: validatedData.projectId,
+    // Already loaded above for the org-ownership check; reuse it rather than
+    // making the helper re-read the same row.
+    projectCreatedAt: project.createdAt,
+    requestedExportSource: internalExportSource,
+    existingIntegration:
+      existingIntegration && withProjectExportSource(existingIntegration),
   });
 
-  await auditLog({
-    action: "update",
-    resourceType: "blobStorageIntegration",
-    resourceId: validatedData.projectId,
-    apiKeyId: authCheck.scope.apiKeyId,
-    orgId: authCheck.scope.orgId,
-  });
+  // Trace groups are set in the UI only; keep them when the API replaces the
+  // public groups.
+  const storedTraceFieldGroups = (
+    existingIntegration?.exportFieldGroups ?? []
+  ).filter((group): group is ExportFieldGroup =>
+    (TRACE_EXPORT_FIELD_GROUPS as readonly string[]).includes(group),
+  );
 
   const integration = await upsertBlobStorageIntegration({
     prisma,
-    projectId: validatedData.projectId,
-    // New Cloud rows default to EVENTS when exportSource is omitted: a
-    // brand-new row is post-cutoff, so the legacy column default would trip
-    // refuseLegacyOnCreate and fail a partial PUT that never mentioned
-    // exportSource. Substituted in-transaction to avoid a TOCTOU window.
-    forceEventsOnCreate: validatedData.exportSource == null && isCloud,
-    // In-transaction backstop: a concurrent DELETE can flip this upsert to
-    // CREATE; never let a new Cloud row be born with a legacy source.
-    refuseLegacyOnCreate: isCloud,
+    owner: {
+      scope: "PROJECT",
+      projectId: validatedData.projectId,
+      createExportSource,
+    },
+    canUseRoleAuth: canPlanUseStorageRoleAuth(scope.plan),
+    audit: {
+      actor: {
+        apiKeyId: scope.apiKeyId,
+        orgId: scope.orgId,
+        projectId: validatedData.projectId,
+      },
+      request: getAuditRequestContext(req.headers, req.socket.remoteAddress),
+    },
     data: {
-      type: validatedData.type,
-      bucketName: validatedData.bucketName,
-      endpoint: validatedData.endpoint || null,
-      region: validatedData.region,
-      accessKeyId: validatedData.accessKeyId || null,
-      secretAccessKey: validatedData.secretAccessKey ?? null,
-      prefix: validatedData.prefix,
-      exportFrequency: validatedData.exportFrequency,
-      enabled: validatedData.enabled,
-      forcePathStyle: validatedData.forcePathStyle,
-      fileType: validatedData.fileType,
-      exportMode: validatedData.exportMode,
-      exportStartDate: validatedData.exportStartDate ?? null,
-      compressed: validatedData.compressed,
+      ...toPublicApiStorageData(validatedData, existingIntegration),
       exportSource: internalExportSource,
-      exportFieldGroups: validatedData.exportFieldGroups ?? undefined,
+      exportFieldGroups: validatedData.exportFieldGroups
+        ? [...validatedData.exportFieldGroups, ...storedTraceFieldGroups]
+        : undefined,
     },
   });
 
-  // Transform to API response format, exclude secretAccessKey
-  const responseData: BlobStorageIntegrationResponseType = {
-    id: integration.projectId, // Using projectId as ID since it's the primary key
-    projectId: integration.projectId,
-    type: integration.type,
-    bucketName: integration.bucketName,
-    endpoint: integration.endpoint,
-    region: integration.region,
-    accessKeyId: integration.accessKeyId,
-    prefix: integration.prefix,
-    exportFrequency: integration.exportFrequency,
-    enabled: integration.enabled,
-    forcePathStyle: integration.forcePathStyle,
-    fileType: integration.fileType,
-    exportMode: integration.exportMode,
-    exportStartDate: integration.exportStartDate,
-    compressed: integration.compressed,
-    exportSource: toPublicExportSource(integration.exportSource),
-    exportFieldGroups:
-      integration.exportFieldGroups as ObservationFieldGroupFull[],
-    nextSyncAt: integration.nextSyncAt,
-    lastSyncAt: integration.lastSyncAt,
-    lastError: integration.lastError,
-    lastErrorAt: integration.lastErrorAt,
-    createdAt: integration.createdAt,
-    updatedAt: integration.updatedAt,
-  };
+  const responseData = toBlobStorageIntegrationResponse(
+    integration,
+    validatedData.projectId,
+    getStorageRoleAuthAvailability(scope.plan).crossAccountRoleArn,
+  );
 
   return res.status(200).json(responseData);
 }

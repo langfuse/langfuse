@@ -193,12 +193,61 @@ describe("LocalCodeEvalDispatcher", () => {
       }),
     ).rejects.toMatchObject({
       code: "TIMEOUT",
-      retryable: true,
+      retryable: false,
+    } satisfies Partial<CodeEvalDispatcherError>);
+  });
+
+  it("classifies a preparation script timeout as TIMEOUT", async () => {
+    const dispatcher = new LocalCodeEvalDispatcher({ timeoutMs: 50 });
+
+    await expect(
+      dispatcher.dispatch({
+        ...baseInput,
+        runtime: { language: "TYPESCRIPT" },
+        code: { source: "while (true) {}" },
+      }),
+    ).rejects.toMatchObject({
+      code: "TIMEOUT",
+      retryable: false,
+    } satisfies Partial<CodeEvalDispatcherError>);
+  });
+
+  it("keeps a top-level throw that mentions a script timeout as INVALID_SOURCE", async () => {
+    const dispatcher = new LocalCodeEvalDispatcher();
+
+    await expect(
+      dispatcher.dispatch({
+        ...baseInput,
+        runtime: { language: "TYPESCRIPT" },
+        code: {
+          source: `throw new Error("Script execution timed out");`,
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: "INVALID_SOURCE",
+      retryable: false,
+    } satisfies Partial<CodeEvalDispatcherError>);
+  });
+
+  it("surfaces an evaluator throw that mentions a script timeout as USER_CODE_ERROR", async () => {
+    const dispatcher = new LocalCodeEvalDispatcher();
+
+    await expect(
+      dispatcher.dispatch({
+        ...baseInput,
+        runtime: { language: "TYPESCRIPT" },
+        code: {
+          source: `function evaluate() { throw new Error("Script execution timed out"); }`,
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: "USER_CODE_ERROR",
+      retryable: false,
     } satisfies Partial<CodeEvalDispatcherError>);
   });
 
   it("times out async evaluators that never settle", async () => {
-    const dispatcher = new LocalCodeEvalDispatcher({ timeoutMs: 10 });
+    const dispatcher = new LocalCodeEvalDispatcher({ timeoutMs: 100 });
 
     const result = await Promise.race([
       dispatcher
@@ -215,13 +264,13 @@ describe("LocalCodeEvalDispatcher", () => {
           },
         })
         .catch((error: unknown) => error),
-      new Promise((resolve) => setTimeout(() => resolve("test-timeout"), 100)),
+      new Promise((resolve) => setTimeout(() => resolve("test-timeout"), 1000)),
     ]);
 
     expect(result).toBeInstanceOf(CodeEvalDispatcherError);
     expect(result).toMatchObject({
       code: "TIMEOUT",
-      retryable: true,
+      retryable: false,
     } satisfies Partial<CodeEvalDispatcherError>);
   });
 
@@ -267,6 +316,18 @@ describe("LocalCodeEvalDispatcher", () => {
         },
       ],
     });
+  });
+
+  it("accepts an evaluator that returns no scores", async () => {
+    const dispatcher = new LocalCodeEvalDispatcher();
+
+    await expect(
+      dispatcher.dispatch({
+        ...baseInput,
+        runtime: { language: "TYPESCRIPT" },
+        code: { source: "function evaluate() { return { scores: [] }; }" },
+      }),
+    ).resolves.toEqual({ scores: [] });
   });
 
   it("rejects TEXT scores that exceed the public ingestion length cap", async () => {

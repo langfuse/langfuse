@@ -1,27 +1,39 @@
 import { type RouterOutputs } from "@/src/utils/api";
-import { normalizeLegacyApiEntrypoint } from "@/src/features/v4/utils";
 import { type V4MigrationSdkState } from "@/src/features/v4-migration/sdkVersionStatus";
 
-export const V4_MIGRATION_LOOKBACK_DAYS = 7;
-
-const V4_MIGRATION_LOOKBACK_MS =
-  V4_MIGRATION_LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
-const RANGE_BUCKET_MS = 60 * 60 * 1000;
-
-export const createV4MigrationDetectionRange = (now = Date.now()) => {
-  const toTimestamp = new Date(
-    (Math.floor(now / RANGE_BUCKET_MS) + 1) * RANGE_BUCKET_MS,
-  );
-  return {
-    fromTimestamp: new Date(toTimestamp.getTime() - V4_MIGRATION_LOOKBACK_MS),
-    toTimestamp,
-  };
-};
+export const V4_MIGRATION_LOOKBACK_DAYS = 3;
 
 export type MigrationCountState =
   | { status: "loading"; count: 0 }
   | { status: "error"; count: 0 }
   | { status: "loaded"; count: number };
+
+export type MigrationActionState =
+  | { status: "loading"; result: null }
+  | { status: "error"; result: null }
+  | {
+      status: "loaded";
+      result: "required" | "not_required" | "sdk_usage_inconclusive";
+    };
+
+export type MigrationActionFlags = {
+  sdkActionNeeded: boolean | null;
+  experimentsActionNeeded: boolean | null;
+  apisActionNeeded: boolean | null;
+  evalsActionNeeded: boolean;
+  exportsActionNeeded: boolean;
+};
+
+export const hasMigrationActionNeeded = (
+  actions: MigrationActionFlags,
+): boolean =>
+  [
+    actions.sdkActionNeeded,
+    actions.experimentsActionNeeded,
+    actions.apisActionNeeded,
+    actions.evalsActionNeeded,
+    actions.exportsActionNeeded,
+  ].some((actionNeeded) => actionNeeded === true);
 
 const loadingMigrationCount = {
   status: "loading",
@@ -51,9 +63,30 @@ export const getMigrationCountState = <T>(
   return query?.isError ? errorMigrationCount : loadingMigrationCount;
 };
 
+export const getMigrationActionState = <T>(
+  query: {
+    data: T | undefined;
+    isError: boolean;
+  } | null,
+  getResult: (
+    data: T,
+  ) => "required" | "not_required" | "sdk_usage_inconclusive" | "check_failed",
+): MigrationActionState => {
+  if (query?.data !== undefined) {
+    const result = getResult(query.data);
+    return result === "check_failed"
+      ? { status: "error", result: null }
+      : { status: "loaded", result };
+  }
+  return query?.isError
+    ? { status: "error", result: null }
+    : { status: "loading", result: null };
+};
+
 export type ProjectMigrationStatus = {
   sdk: V4MigrationSdkState;
   evals: MigrationCountState;
+  experiments: MigrationActionState;
   apis: MigrationCountState;
   exports: MigrationCountState;
 };
@@ -71,54 +104,28 @@ export const getProjectMigrationReadiness = (
 
   if (
     status.sdk.status === "error" ||
+    status.experiments.status === "error" ||
     counts.some((count) => count.status === "error")
   ) {
     return "unavailable";
   }
   if (
     status.sdk.status === "checking" ||
+    status.experiments.status === "loading" ||
     counts.some((count) => count.status === "loading")
   ) {
     return "checking";
   }
   if (
-    (status.sdk.status === "latest" || status.sdk.status === "otel_realtime") &&
+    (status.sdk.status === "latest" ||
+      status.sdk.status === "otel_realtime" ||
+      status.sdk.status === "no_data") &&
+    status.experiments.result === "not_required" &&
     counts.every((count) => count.count === 0)
   ) {
     return "ready";
   }
   return "action-needed";
-};
-
-type LegacyApiUsagePoint =
-  RouterOutputs["v4Transition"]["timeSeriesByEntrypoint"][number];
-
-type LegacyApiUsageSummary = {
-  endpoint: string;
-  count: number;
-};
-
-export const aggregateLegacyApiUsage = (
-  rows: LegacyApiUsagePoint[] | undefined,
-): LegacyApiUsageSummary[] => {
-  const countsByEndpoint = new Map<string, number>();
-
-  for (const row of rows ?? []) {
-    const endpoint = normalizeLegacyApiEntrypoint(row.entrypoint);
-    if (!endpoint || row.count <= 0) continue;
-    countsByEndpoint.set(
-      endpoint,
-      (countsByEndpoint.get(endpoint) ?? 0) + row.count,
-    );
-  }
-
-  return Array.from(countsByEndpoint, ([endpoint, count]) => ({
-    endpoint,
-    count,
-  })).sort(
-    (left, right) =>
-      right.count - left.count || left.endpoint.localeCompare(right.endpoint),
-  );
 };
 
 type LegacyIntegrationSummary =

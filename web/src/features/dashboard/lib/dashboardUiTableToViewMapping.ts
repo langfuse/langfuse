@@ -1,10 +1,17 @@
-import { z } from "zod";
-import { singleFilter } from "@langfuse/shared";
-import { type views } from "@langfuse/shared/query";
+import type { z } from "zod";
+import { singleFilterList } from "@langfuse/shared";
+import {
+  isNumericMetadataFilter,
+  mappedViewFilters,
+  type MappedViewFilter,
+  unsupportedFilterReason,
+  viewDeclarations,
+  viewHasMetadata,
+  type ViewVersion,
+  type views,
+} from "@langfuse/shared/query";
 
-// Exported to silence @typescript-eslint/no-unused-vars v8 warning
-// (used for type extraction via typeof, which is a legitimate pattern)
-export const FilterArray = z.array(singleFilter);
+export const FilterArray = singleFilterList;
 
 /**
  * Central compatibility layer for dashboard/widget filter columns.
@@ -58,10 +65,53 @@ const defineField = (
   legacy,
 });
 
+const traceTagsField = defineField(
+  "tags",
+  sourceSpec("Trace Tags", { uiTableId: "traceTags", aliases: ["Tags"] }),
+);
+
+const userField = defineField(
+  "userId",
+  sourceSpec("User ID", { uiTableId: "userId", aliases: ["user", "User"] }),
+);
+
+const sessionField = defineField(
+  "sessionId",
+  sourceSpec("Session ID", {
+    uiTableId: "sessionId",
+    aliases: ["session", "Session"],
+  }),
+);
+
+const evaluatorFilterDefinitions = [
+  defineField(
+    "evaluatorId",
+    sourceSpec("Evaluator", {
+      uiTableId: "evaluatorId",
+      aliases: ["Evaluator ID"],
+    }),
+  ),
+  defineField(
+    "isEvaluatorTest",
+    sourceSpec("Evaluator test run", {
+      uiTableId: "isEvaluatorTest",
+      aliases: ["Evaluator execution"],
+    }),
+  ),
+] as const;
+
 const viewFilterDefinitions: Record<
   ViewName,
   readonly DashboardViewFieldDefinition[]
 > = {
+  // The billing ledger only carries the type and environment of each unit.
+  "billable-units": [
+    defineField("unitType", sourceSpec("Unit type", { uiTableId: "unitType" })),
+    defineField(
+      "environment",
+      sourceSpec("Environment", { uiTableId: "environment" }),
+    ),
+  ],
   traces: [
     defineField("name", sourceSpec("Trace Name", { uiTableId: "traceName" })),
     // observationName intentionally omitted: traces:observations is 1:n and traceView has no
@@ -70,17 +120,9 @@ const viewFilterDefinitions: Record<
     // no scoreName dimension.
     // The legacy *Name->name fallback would silently rewrite this to traces.name.
     // Filter on the scores-numeric / scores-categorical views instead.
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    traceTagsField,
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField("release", sourceSpec("Release", { uiTableId: "release" })),
     defineField("version", sourceSpec("Version", { uiTableId: "version" })),
@@ -100,24 +142,29 @@ const viewFilterDefinitions: Record<
     ),
     // scoreName intentionally omitted: observations:scores is 1:n, and
     // observationsView has no scoreName dimension. See LFE-9773.
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField("type", sourceSpec("Type", { uiTableId: "type" })),
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
+    traceTagsField,
     defineField(
       "providedModelName",
       sourceSpec("Model", { uiTableId: "model" }),
     ),
-    defineField("level", sourceSpec("Level", { uiTableId: "level" })),
+    defineField(
+      "level",
+      sourceSpec("Status", { uiTableId: "level", aliases: ["Level"] }),
+    ),
+    defineField(
+      "skillNamesAvailable",
+      sourceSpec("Skill Names (Available)", {
+        uiTableId: "skillNamesAvailable",
+      }),
+    ),
+    defineField(
+      "skillsNamesLoaded",
+      sourceSpec("Skill Names (Loaded)", { uiTableId: "skillsNamesLoaded" }),
+    ),
     defineField(
       "toolNames",
       sourceSpec("Tool Names (Available)", { uiTableId: "toolNames" }),
@@ -144,9 +191,13 @@ const viewFilterDefinitions: Record<
       "environment",
       sourceSpec("Environment", { uiTableId: "environment" }),
     ),
+    ...evaluatorFilterDefinitions,
     defineField(
       "release",
-      sourceSpec("Observation Release", { uiTableId: "release" }),
+      sourceSpec("Release", {
+        uiTableId: "release",
+        aliases: ["Observation Release"],
+      }),
     ),
     defineField("version", sourceSpec("Version", { uiTableId: "version" })),
     // Experiment fields (v2 only - experiment data only exists in events table)
@@ -161,6 +212,10 @@ const viewFilterDefinitions: Record<
     defineField(
       "experimentId",
       sourceSpec("Experiment ID", { uiTableId: "experimentId" }),
+    ),
+    defineField(
+      "isRootObservation",
+      sourceSpec("Is Root Observation", { uiTableId: "isRootObservation" }),
     ),
   ],
   "scores-numeric": [
@@ -178,23 +233,18 @@ const viewFilterDefinitions: Record<
     ),
     defineField(
       "dataType",
-      sourceSpec("Scores Data Type", { uiTableId: "scoreDataType" }),
+      sourceSpec("Score Data Type", {
+        uiTableId: "scoreDataType",
+        aliases: ["Scores Data Type"],
+      }),
     ),
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
+    traceTagsField,
     defineField(
       "environment",
       sourceSpec("Environment", { uiTableId: "environment" }),
     ),
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField(
       "traceName",
@@ -212,6 +262,7 @@ const viewFilterDefinitions: Record<
       "traceVersion",
       sourceSpec("Version", { uiTableId: "version" }),
     ),
+    ...evaluatorFilterDefinitions,
   ],
   "scores-boolean": [
     defineField("name", sourceSpec("Score Name", { uiTableId: "scoreName" })),
@@ -225,23 +276,18 @@ const viewFilterDefinitions: Record<
     ),
     defineField(
       "dataType",
-      sourceSpec("Scores Data Type", { uiTableId: "scoreDataType" }),
+      sourceSpec("Score Data Type", {
+        uiTableId: "scoreDataType",
+        aliases: ["Scores Data Type"],
+      }),
     ),
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
+    traceTagsField,
     defineField(
       "environment",
       sourceSpec("Environment", { uiTableId: "environment" }),
     ),
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField(
       "traceName",
@@ -259,6 +305,7 @@ const viewFilterDefinitions: Record<
       "traceVersion",
       sourceSpec("Version", { uiTableId: "version" }),
     ),
+    ...evaluatorFilterDefinitions,
   ],
   "scores-categorical": [
     defineField("name", sourceSpec("Score Name", { uiTableId: "scoreName" })),
@@ -272,23 +319,18 @@ const viewFilterDefinitions: Record<
     ),
     defineField(
       "dataType",
-      sourceSpec("Scores Data Type", { uiTableId: "scoreDataType" }),
+      sourceSpec("Score Data Type", {
+        uiTableId: "scoreDataType",
+        aliases: ["Scores Data Type"],
+      }),
     ),
-    defineField("tags", sourceSpec("Tags", { uiTableId: "traceTags" })),
+    traceTagsField,
     defineField(
       "environment",
       sourceSpec("Environment", { uiTableId: "environment" }),
     ),
-    defineField(
-      "userId",
-      sourceSpec("User", { uiTableId: "user" }),
-      sourceSpec("User", { uiTableId: "userId" }),
-    ),
-    defineField(
-      "sessionId",
-      sourceSpec("Session", { uiTableId: "session" }),
-      sourceSpec("Session", { uiTableId: "sessionId" }),
-    ),
+    userField,
+    sessionField,
     defineField("metadata", sourceSpec("Metadata", { uiTableId: "metadata" })),
     defineField(
       "traceName",
@@ -306,6 +348,7 @@ const viewFilterDefinitions: Record<
       "traceVersion",
       sourceSpec("Version", { uiTableId: "version" }),
     ),
+    ...evaluatorFilterDefinitions,
   ],
 };
 
@@ -395,6 +438,17 @@ type PartitionedWidgetFilters = {
   unsupportedFilters: z.infer<typeof FilterArray>;
 };
 
+/**
+ * partitionUiTableFiltersToView splits filters into the ones the view can
+ * query, with their column renamed to the view's dimension name, and the ones
+ * it cannot. A filter is unsupported if its column is a known widget filter
+ * column of another view, or if the view filters only by a fixed set of
+ * columns that does not include it (`unsupportedFilterReason`); other unknown
+ * columns pass through so the server validates them. `source` picks which
+ * column names win when both match:
+ * legacy names for filters loaded from a saved widget, current names for
+ * filters from the editor.
+ */
 const partitionUiTableFiltersToView = (
   view: z.infer<typeof views>,
   filters: z.infer<typeof FilterArray>,
@@ -425,7 +479,10 @@ const partitionUiTableFiltersToView = (
         return acc;
       }
 
-      if (isKnownWidgetFilterColumn(filter.column)) {
+      if (
+        isKnownWidgetFilterColumn(filter.column) ||
+        unsupportedFilterReason(view, [filter])
+      ) {
         acc.unsupportedFilters.push(filter);
         return acc;
       }
@@ -449,47 +506,76 @@ export const partitionWidgetUiTableFiltersToView = (
 ): PartitionedWidgetFilters =>
   partitionUiTableFiltersToView(view, filters, "editor");
 
+/** viewLowersNumericMetadata reports whether the view compares metadata as numbers: every v2 view with metadata does. */
+export const viewLowersNumericMetadata = (
+  view: z.infer<typeof views>,
+  viewVersion: ViewVersion,
+): boolean =>
+  viewVersion === "v2" && viewHasMetadata(viewDeclarations.v2[view]);
+
+export const UNSUPPORTED_NUMERIC_METADATA_REASON =
+  "Numeric metadata filters need a v4 view that has metadata.";
+
+/**
+ * partitionWidgetQueryFiltersToView partitions editor rows for a query on the
+ * view, like partitionWidgetUiTableFiltersToView, and also counts a numeric
+ * metadata row as unsupported on a view that does not lower it.
+ */
+export const partitionWidgetQueryFiltersToView = (
+  view: z.infer<typeof views>,
+  viewVersion: ViewVersion,
+  filters: z.infer<typeof FilterArray>,
+): PartitionedWidgetFilters => {
+  const partitioned = partitionWidgetUiTableFiltersToView(view, filters);
+  if (viewLowersNumericMetadata(view, viewVersion)) {
+    return partitioned;
+  }
+  return {
+    mappedFilters: partitioned.mappedFilters.filter(
+      (filter) => !isNumericMetadataFilter(filter),
+    ),
+    unsupportedFilters: [
+      ...partitioned.unsupportedFilters,
+      ...partitioned.mappedFilters.filter(isNumericMetadataFilter),
+    ],
+  };
+};
+
+/**
+ * mapLegacyUiTableFilterToView renames dashboard filters to the view's
+ * columns and drops the ones it cannot query. The result is marked as mapped,
+ * so a typed query takes it without checking its run-time columns.
+ */
 export const mapLegacyUiTableFilterToView = (
   view: z.infer<typeof views>,
   filters: z.infer<typeof FilterArray>,
-): z.infer<typeof FilterArray> => {
-  return partitionStoredUiTableFiltersToView(view, filters).mappedFilters;
+): MappedViewFilter[] => {
+  return mappedViewFilters(
+    partitionStoredUiTableFiltersToView(view, filters).mappedFilters,
+  );
 };
 
-export const mapWidgetUiTableFilterToView = (
+/** displayNameForFilterColumn resolves any filter column spelling to the label the filter builder shows. */
+export const displayNameForFilterColumn = (column: string): string =>
+  allWidgetFilterMappings.find(
+    (mapping) =>
+      mapping.viewName === column || matchesFilterMapping(mapping, column),
+  )?.uiTableName ?? column;
+
+/** displayNameForViewField is the filter name of a view field, if dashboards can filter by it. */
+export const displayNameForViewField = (
   view: z.infer<typeof views>,
-  filters: z.infer<typeof FilterArray>,
-): z.infer<typeof FilterArray> => {
-  return partitionWidgetUiTableFiltersToView(view, filters).mappedFilters;
-};
-
-export const normalizeStoredWidgetFiltersForEditor = (
-  view: z.infer<typeof views>,
-  filters: z.infer<typeof FilterArray>,
-): {
-  editorFilters: z.infer<typeof FilterArray>;
-  unsupportedFilters: z.infer<typeof FilterArray>;
-} => {
-  const partitionedFilters = partitionStoredUiTableFiltersToView(view, filters);
-
-  return {
-    editorFilters: [
-      ...mapViewFilterToUiTableFilter(view, partitionedFilters.mappedFilters),
-      ...partitionedFilters.unsupportedFilters,
-    ],
-    unsupportedFilters: partitionedFilters.unsupportedFilters,
-  };
-};
+  field: string,
+): string | undefined =>
+  currentWidgetFilterMappings[view].find(({ viewName }) => viewName === field)
+    ?.uiTableName;
 
 export const mapViewFilterToUiTableFilter = (
   view: z.infer<typeof views>,
   filters: z.infer<typeof FilterArray>,
 ): z.infer<typeof FilterArray> => {
   return filters.map((filter) => {
-    const definition = currentWidgetFilterMappings[view].find(
-      (mapping) => mapping.viewName === filter.column,
-    );
-
-    return definition ? { ...filter, column: definition.uiTableName } : filter;
+    const name = displayNameForViewField(view, filter.column);
+    return name ? { ...filter, column: name } : filter;
   });
 };

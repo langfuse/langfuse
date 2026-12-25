@@ -3,7 +3,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   BaseError,
   ForbiddenError,
-  InternalServerError,
   InvalidRequestError,
 } from "@langfuse/shared";
 
@@ -11,24 +10,29 @@ import { authorizeRequestOrThrow } from "./authorizeRequest";
 import { validateChatCompletionBody } from "./validateChatCompletionBody";
 
 import { env } from "@/src/env.mjs";
-import { prisma } from "@langfuse/shared/src/db";
 import {
-  LLMApiKeySchema,
   createLLMOutput,
   createLLMToolSet,
   generateLLMText,
+  getClientInitiatedNonStreamingLlmTimeoutMs,
   getLLMErrorInfo,
   logger,
   contextWithLangfuseProps,
   mapLegacyLLMCompletionParams,
+  resolveLlmApiKey,
   streamLLMText,
 } from "@langfuse/shared/src/server";
 import * as opentelemetry from "@opentelemetry/api";
 
 export default async function chatCompletionHandler(req: NextRequest) {
+  let recommendStreamingOnTimeout = false;
   try {
     const body = validateChatCompletionBody(await req.json());
-    const { userId } = await authorizeRequestOrThrow(body.projectId);
+    recommendStreamingOnTimeout =
+      !body.structuredOutputSchema &&
+      !(body.tools && body.tools.length > 0) &&
+      !body.messages.some((msg) => msg.type === "tool-result");
+    const { userId } = await authorizeRequestOrThrow(body.projectId, req);
 
     const blockedUsers = env.LANGFUSE_BLOCKED_USERIDS_CHATCOMPLETION;
     if (blockedUsers.has(userId)) {
@@ -51,24 +55,15 @@ export default async function chatCompletionHandler(req: NextRequest) {
         streaming,
       } = body;
 
-      const LLMApiKey = await prisma.llmApiKeys.findFirst({
-        where: {
-          projectId: body.projectId,
-          provider: modelParams.provider,
-        },
+      const llmApiKey = await resolveLlmApiKey({
+        projectId: body.projectId,
+        provider: modelParams.provider,
       });
 
-      if (!LLMApiKey)
+      if (!llmApiKey)
         throw new InvalidRequestError(
           `No ${modelParams.provider} API key found in project. Please add one in the project settings.`,
         );
-
-      const parsedKey = LLMApiKeySchema.safeParse(LLMApiKey);
-      if (!parsedKey.success) {
-        throw new InternalServerError(
-          `Could not parse API key for provider ${body.modelParams.provider}: ${parsedKey.error.message}`,
-        );
-      }
 
       // If messages contain tool results, we include tools in the request
       const hasToolResults = messages.some((msg) => msg.type === "tool-result");
@@ -106,14 +101,18 @@ export default async function chatCompletionHandler(req: NextRequest) {
           : messages;
 
       const completionParams = mapLegacyLLMCompletionParams({
-        connection: parsedKey.data,
+        connection: llmApiKey,
         messages: fixedMessages,
         modelParams,
       });
+      const nonStreamingCompletionParams = {
+        ...completionParams,
+        timeout: getClientInitiatedNonStreamingLlmTimeoutMs(),
+      };
 
       if (structuredOutputSchema) {
         const result = await generateLLMText({
-          ...completionParams,
+          ...nonStreamingCompletionParams,
           output: createLLMOutput(structuredOutputSchema),
         });
         return NextResponse.json(result.output);
@@ -121,21 +120,28 @@ export default async function chatCompletionHandler(req: NextRequest) {
 
       if ((tools && tools.length > 0) || hasToolResults) {
         const result = await generateLLMText({
-          ...completionParams,
-          tools: createLLMToolSet(tools ?? []),
+          ...nonStreamingCompletionParams,
+          tools: {
+            ...completionParams.tools,
+            ...createLLMToolSet(tools ?? []),
+          },
         });
         return NextResponse.json({
           content: result.text,
-          tool_calls: result.toolCalls.map((toolCall) => ({
-            name: toolCall.toolName,
-            id: toolCall.toolCallId,
-            args:
-              typeof toolCall.input === "object" &&
-              toolCall.input !== null &&
-              !Array.isArray(toolCall.input)
-                ? toolCall.input
-                : {},
-          })),
+          // Provider-executed calls (e.g. web search) are already resolved and
+          // need no tool result from the user.
+          tool_calls: result.toolCalls
+            .filter((toolCall) => !toolCall.providerExecuted)
+            .map((toolCall) => ({
+              name: toolCall.toolName,
+              id: toolCall.toolCallId,
+              args:
+                typeof toolCall.input === "object" &&
+                toolCall.input !== null &&
+                !Array.isArray(toolCall.input)
+                  ? toolCall.input
+                  : {},
+            })),
           ...(result.finalStep.reasoningText
             ? { reasoning: result.finalStep.reasoningText }
             : {}),
@@ -154,7 +160,7 @@ export default async function chatCompletionHandler(req: NextRequest) {
           },
         );
       }
-      const completion = await generateLLMText(completionParams);
+      const completion = await generateLLMText(nonStreamingCompletionParams);
       return NextResponse.json({
         content: completion.text,
         ...(completion.finalStep.reasoningText
@@ -177,8 +183,28 @@ export default async function chatCompletionHandler(req: NextRequest) {
 
     if (err instanceof Error) {
       const llmError = getLLMErrorInfo(err);
-      const statusCode = llmError?.statusCode ?? 500;
-      const errorMessage = llmError?.message ?? "An internal error occurred";
+      // Timeouts are gateway timeouts. Aborts and semantic AI SDK failures
+      // (e.g. no structured output) have no provider HTTP status; treat
+      // those as operational 400s, not internal 500s — the playground
+      // already toasts the body.
+      let statusCode = llmError?.statusCode ?? 500;
+      if (llmError?.statusCode === undefined) {
+        if (llmError?.kind === "timeout") {
+          statusCode = 504;
+        } else if (llmError?.kind === "ai-sdk" || llmError?.kind === "abort") {
+          statusCode = 400;
+        }
+      }
+
+      const timeoutSeconds =
+        getClientInitiatedNonStreamingLlmTimeoutMs() / 1000;
+      let errorMessage = llmError?.message ?? "An internal error occurred";
+      if (llmError?.kind === "timeout") {
+        errorMessage = `The model did not respond within ${timeoutSeconds} seconds.`;
+        if (recommendStreamingOnTimeout) {
+          errorMessage += " Try enabling streaming or shortening the prompt.";
+        }
+      }
 
       return NextResponse.json(
         {

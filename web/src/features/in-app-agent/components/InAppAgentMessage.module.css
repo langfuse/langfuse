@@ -1,0 +1,91 @@
+@reference "../../../styles/globals.css";
+
+.Streamdown {
+  @apply prose prose-sm text-foreground prose-headings:text-inherit prose-headings:text-base prose-headings:my-3 max-w-none text-base leading-relaxed;
+}
+
+.Streamdown blockquote {
+  @apply text-muted-foreground;
+}
+
+.Streamdown a:not([data-in-app-agent-cta]) {
+  @apply text-primary-accent;
+}
+
+.Streamdown [data-in-app-agent-cta] {
+  @apply text-foreground hover:text-accent-foreground h-7 font-normal no-underline;
+}
+
+.Streamdown > div > *:first-child {
+  @apply mt-0!;
+}
+
+.Streamdown > div > *:last-child {
+  @apply mb-0!;
+}
+
+.Streamdown pre {
+  @apply bg-muted text-foreground dark:bg-card leading-tight;
+  padding-right: 2.75rem;
+}
+
+.Streamdown code {
+  @apply text-foreground bg-muted dark:bg-card rounded px-1 py-px font-normal before:content-[''] after:content-[''];
+}
+
+.Streamdown strong {
+  @apply text-inherit;
+}
+
+.Streamdown table {
+  @apply border-1x m-0! overflow-hidden rounded-lg border;
+}
+
+.Streamdown td {
+  @apply px-3 py-2;
+}
+
+.Streamdown th {
+  @apply bg-muted text-muted-foreground px-3 py-2 font-normal;
+}
+
+.Streamdown tr {
+  @apply border-border border-b;
+}
+
+.Streamdown tbody tr:last-child {
+  @apply border-b-0;
+}
+
+.Streamdown hr {
+  @apply border-border;
+}
+
+.Streamdown pre > code {
+  @apply p-0;
+}
+
+.Streamdown ul,
+.Streamdown ol,
+.Streamdown p {
+  @apply my-3;
+}
+
+.Streamdown li {
+  @apply my-1.5;
+}
+
+.Streamdown th,
+.Streamdown td {
+  @apply text-sm leading-snug;
+}
+
+.Streamdown hr {
+  @apply my-5;
+}
+
+.Streamdown blockquote,
+.Streamdown pre,
+.Streamdown table {
+  @apply my-3;
+}

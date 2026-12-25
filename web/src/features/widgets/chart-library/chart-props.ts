@@ -1,5 +1,7 @@
-import { type ChartConfig } from "@/src/components/ui/chart";
-import type tailwindColors from "tailwindcss/colors";
+import type { ComponentType, ReactNode } from "react";
+import { type ChartThreshold } from "@langfuse/shared/dashboards";
+
+export type { ChartThreshold };
 
 export interface DataPoint {
   time_dimension: string | undefined;
@@ -28,6 +30,10 @@ export interface DataPoint {
  * number. (LFE-10694, manifesto V2)
  */
 export type MissingBucketValue = "zero" | "gap";
+/** Per-series policies let metrics with different aggregation semantics share a chart. */
+export type MissingBucketPolicy =
+  | MissingBucketValue
+  | Readonly<Record<string, MissingBucketValue>>;
 
 /**
  * Whether a time-series chart shows its legend (always rendered below the
@@ -56,7 +62,7 @@ export type LegendPosition = "auto" | "below" | "none";
  * because additivity is a property of the metric's aggregation, decided upstream
  * of the chart. (LFE-10498, LFE-10549)
  */
-export type LegendSummaryMode = "sum" | "none";
+type LegendSummaryMode = "sum" | "none";
 
 /**
  * How clicking a legend entry behaves on a multi-series time chart:
@@ -66,7 +72,7 @@ export type LegendSummaryMode = "sum" | "none";
  *   the plot and greyed in the legend. Pairs with `maxVisibleSeries` to tame
  *   overloaded charts by hiding the long tail by default. (LFE-10549)
  */
-export type LegendInteraction = "highlight" | "toggle";
+type LegendInteraction = "highlight" | "toggle";
 
 export interface FormattedMetric {
   negative?: boolean;
@@ -75,10 +81,17 @@ export interface FormattedMetric {
   suffix?: string;
 }
 
+export type MetricUnit = "USD" | "milliseconds" | "tokens" | "traces";
+
 export type FormatMetricOptions = {
-  unit?: string;
+  unit?: MetricUnit;
   style: "full" | "compact";
   maxCharacters?: number;
+  /**
+   * `"cents"` rounds USD to two decimals and shows non-zero values below one
+   * cent as `<$0.01`. By default values under $5 keep up to six decimals.
+   */
+  usdPrecision?: "cents";
 };
 
 export type MetricFormatterFunction = (
@@ -86,31 +99,27 @@ export type MetricFormatterFunction = (
   options: FormatMetricOptions,
 ) => FormattedMetric;
 
-/** ChartThresholdOperator picks the violation region a chart tints around a threshold. */
-export type ChartThresholdOperator = "GT" | "GTE" | "LT" | "LTE" | "EQ" | "NEQ";
-
-/** ChartThresholdColor is one of Tailwind's palette family names. */
-export type ChartThresholdColor = {
-  [K in keyof typeof tailwindColors]: (typeof tailwindColors)[K] extends Record<
-    string,
-    string
-  >
-    ? K
-    : never;
-}[keyof typeof tailwindColors] &
-  string;
-
-/** ChartThreshold renders a horizontal reference line plus an operator-derived tinted violation region. */
-export interface ChartThreshold {
-  value: number;
-  operator: ChartThresholdOperator;
-  color: ChartThresholdColor;
-  label?: string;
-}
+/** What a clicked dashboard bar stands for. Dimension text is the chart label. */
+export type WidgetBarSelection = {
+  /** Categorical bar. Absent when that bar is the chart's empty bucket. */
+  dimension?: string;
+  /** Time-series bucket key, the chart's `time_dimension`. */
+  time?: string;
+  /** Time-series breakdown label. `"n/a"` is the empty bucket. */
+  seriesId?: string;
+};
 
 export interface ChartProps {
   data: DataPoint[];
-  config?: ChartConfig;
+  config?: {
+    [key: string]: {
+      label?: ReactNode;
+      icon?: ComponentType;
+    } & (
+      | { color?: string; theme?: never }
+      | { color?: never; theme: Record<"light" | "dark", string> }
+    );
+  };
   accessibilityLayer?: boolean;
   metricFormatter?: MetricFormatterFunction;
   legendPosition?: LegendPosition;
@@ -124,17 +133,27 @@ export interface ChartProps {
    */
   maxVisibleSeries?: number;
   /**
-   * Shared sync group: charts on the same dashboard timeline that pass the same
-   * `syncId` show a synced hover crosshair + tooltip — hovering one moves the
-   * vertical time marker on all of them. (LFE-10549)
+   * Recharts sync group for chart types that still use Recharts. Design-system
+   * charts use `sync` to share their active key instead. (LFE-10549)
    */
   syncId?: string;
+  sync?: {
+    activeKey: string | undefined;
+    onActiveKeyChange: (key: string | undefined) => void;
+    /** Commits a drag on a time-series plot. Charts without it do not select. */
+    onTimeRangeSelect?: (range: { from: Date; to: Date }) => void;
+    /** In-progress window shared by every chart that receives this object. */
+    timeRangeSync?: {
+      getSelection: () => { from: Date; to: Date } | null;
+      subscribe: (listener: () => void) => () => void;
+      onSelectionChange: (selection: { from: Date; to: Date } | null) => void;
+    };
+  };
   showValueLabels?: boolean;
   showDataPointDots?: boolean;
-  subtleFill?: boolean;
   thresholds?: ChartThreshold[];
   /** See {@link MissingBucketValue}. Defaults to `"gap"`. */
-  missingValue?: MissingBucketValue;
+  missingValue?: MissingBucketPolicy;
   /**
    * Whether a line/area bridges `null` cells instead of breaking. Defaults to
    * `false`: drawing across a no-data bucket fabricates values that were never
@@ -150,4 +169,39 @@ export interface ChartProps {
    * affects a categorical axis — a temporal axis keeps its timestamp labels.
    */
   hideXAxisLabels?: boolean;
+  /** Time labels read in UTC instead of the browser's time zone. Consumed by BAR_TIME_SERIES. */
+  utcLabels?: boolean;
+  /** compactYAxis shrinks the y-axis gutter to fit short tick labels. Consumed by LINE_TIME_SERIES. */
+  compactYAxis?: boolean;
+  /** yBounds keeps the value axis inside these limits, so the padding around a flat series stops at them. Consumed by LINE_TIME_SERIES. */
+  yBounds?: { min?: number; max?: number };
+  /**
+   * Bar charts call this instead of copying the label. Line, area, pie, and
+   * histogram ignore it.
+   */
+  onBarSelect?: (selection: WidgetBarSelection) => void;
+  /** Bars this rejects keep copy-on-click even when `onBarSelect` is set. */
+  onBarCanSelect?: (selection: WidgetBarSelection) => boolean;
+  /**
+   * Give each bar of a categorical (entity) axis its own palette colour, plus a
+   * legend below the plot that names it. Off by default: a dashboard bar chart
+   * shows its categories on the axis and needs neither. Opt in where the axis
+   * bars are entities rather than buckets — the experiments strip, one bar
+   * per run. Colours and the optional legend both come from
+   * `prepareCategoryBars`, which also decides when there are too many bars for
+   * the bounded palette to identify any of them.
+   */
+  colorBarsByCategory?: boolean;
+  /**
+   * Measure the bars from zero instead of from a fitted domain. A bar
+   * encodes its value as a length, so this is what makes two bars comparable at
+   * all — on a fitted domain 0.80/0.87/1.00 draw as short/medium/full.
+   *
+   * Off by default only because it is a visible change to the bar charts that
+   * already ship without it (the score-analytics dashboard widget), which are
+   * out of scope here. Every vertical bar chart ought to have it.
+   */
+  zeroBaseline?: boolean;
+  /** A second metric drawn as a line over a bar time series, on the same value axis; `color` defaults to the second series colour. Consumed by BAR_TIME_SERIES. */
+  line?: { label: string; color?: string; data: DataPoint[] };
 }

@@ -1,13 +1,15 @@
 import { createHash, randomUUID } from "crypto";
 import { Readable } from "stream";
 
-import { Prisma, prisma } from "../../db";
+import type { MediaAssociationOrigin } from "@prisma/client";
+
+import { Prisma, prisma, withPostgresConnectionRetry } from "../../db";
 import {
   getFileExtensionFromContentType,
   type MediaContentType,
   type MediaField,
 } from "../../domain/media";
-import { InternalServerError } from "../../errors";
+import { InternalServerError } from "../../errors/InternalServerError";
 import { recordHistogram, recordIncrement } from "../instrumentation";
 import { getS3MediaStorageClient } from "../s3";
 import { summarizeS3Error } from "../services/s3SigningDiagnostics";
@@ -58,7 +60,9 @@ export async function upsertMediaRecord(params: {
   // Media has unique constraints for both the public ID and full hash. Absorb
   // either concurrent insert conflict, then prove both values match before
   // reusing the row so a truncated-ID collision can never cross-link content.
-  await prisma.$executeRaw`
+  // A returned row was just inserted with these values, so only a conflicting
+  // row needs the refresh and collision check below.
+  const inserted = await prisma.$queryRaw<{ id: string }[]>`
     INSERT INTO "media" (
       "id",
       "project_id",
@@ -78,7 +82,12 @@ export async function upsertMediaRecord(params: {
       ${contentLength}
     )
     ON CONFLICT DO NOTHING
+    RETURNING "id"
   `;
+
+  if (inserted.length > 0) {
+    return;
+  }
 
   const result = await prisma.media.updateMany({
     where: {
@@ -112,8 +121,9 @@ export async function linkMediaToTraceOrObservation(params: {
   observationId?: string | null;
   mediaId: string;
   field: string;
+  origin: MediaAssociationOrigin;
 }): Promise<void> {
-  const { projectId, traceId, observationId, mediaId, field } = params;
+  const { projectId, traceId, observationId, mediaId, field, origin } = params;
 
   if (observationId) {
     await prisma.$queryRaw`
@@ -123,7 +133,8 @@ export async function linkMediaToTraceOrObservation(params: {
         "trace_id",
         "observation_id",
         "media_id",
-        "field"
+        "field",
+        "origin"
       )
       VALUES (
         ${randomUUID()},
@@ -131,7 +142,8 @@ export async function linkMediaToTraceOrObservation(params: {
         ${traceId},
         ${observationId},
         ${mediaId},
-        ${field}
+        ${field},
+        ${origin}::"MediaAssociationOrigin"
       )
       ON CONFLICT DO NOTHING
     `;
@@ -144,17 +156,109 @@ export async function linkMediaToTraceOrObservation(params: {
       "project_id",
       "trace_id",
       "media_id",
-      "field"
+      "field",
+      "origin"
     )
     VALUES (
       ${randomUUID()},
       ${projectId},
       ${traceId},
       ${mediaId},
-      ${field}
+      ${field},
+      ${origin}::"MediaAssociationOrigin"
     )
     ON CONFLICT DO NOTHING
   `;
+}
+
+/**
+ * Finds a project's media row by its full SHA-256 hash. `isUploaded` means the
+ * upload succeeded and the stored content type matches `contentType`. With
+ * `linkIfUploaded`, an uploaded row is also linked to that trace or observation
+ * in the same statement, so reusing deduplicated media costs one round trip.
+ */
+export async function findMediaByHash(params: {
+  projectId: string;
+  sha256Hash: string;
+  contentType: string;
+  linkIfUploaded?: {
+    traceId: string;
+    observationId?: string | null;
+    field: string;
+    origin: MediaAssociationOrigin;
+  };
+}) {
+  const { projectId, sha256Hash, contentType, linkIfUploaded } = params;
+
+  let linkCte = Prisma.empty;
+  if (linkIfUploaded) {
+    const { traceId, observationId, field, origin } = linkIfUploaded;
+    linkCte = observationId
+      ? Prisma.sql`, linked AS (
+          INSERT INTO "observation_media" (
+            "id",
+            "project_id",
+            "trace_id",
+            "observation_id",
+            "media_id",
+            "field",
+            "origin"
+          )
+          SELECT
+            ${randomUUID()},
+            ${projectId},
+            ${traceId},
+            ${observationId},
+            existing."id",
+            ${field},
+            ${origin}::"MediaAssociationOrigin"
+          FROM existing
+          WHERE existing."isUploaded"
+          ON CONFLICT DO NOTHING
+        )`
+      : Prisma.sql`, linked AS (
+          INSERT INTO "trace_media" (
+            "id",
+            "project_id",
+            "trace_id",
+            "media_id",
+            "field",
+            "origin"
+          )
+          SELECT
+            ${randomUUID()},
+            ${projectId},
+            ${traceId},
+            existing."id",
+            ${field},
+            ${origin}::"MediaAssociationOrigin"
+          FROM existing
+          WHERE existing."isUploaded"
+          ON CONFLICT DO NOTHING
+        )`;
+  }
+
+  // The bpchar cast keeps the comparison on the char(44) column type so the
+  // (project_id, sha_256_hash) unique index stays usable for a text parameter.
+  // Raw queries skip the connection-retry extension, so retry explicitly; the
+  // optional link insert is idempotent on its unique key, so a rerun is safe.
+  const rows = await withPostgresConnectionRetry(
+    { model: "Media", operation: "findUnique" },
+    () => prisma.$queryRaw<{ id: string; isUploaded: boolean }[]>`
+      WITH existing AS (
+        SELECT
+          "id",
+          COALESCE("upload_http_status" IN (200, 201), false)
+            AND "content_type" = ${contentType} AS "isUploaded"
+        FROM "media"
+        WHERE "project_id" = ${projectId}
+          AND "sha_256_hash" = ${sha256Hash}::bpchar
+      )${linkCte}
+      SELECT "id", "isUploaded" FROM existing
+    `,
+  );
+
+  return rows[0] ?? null;
 }
 
 export type UploadMediaForTraceResult = {
@@ -180,8 +284,14 @@ export async function uploadMediaForTrace(params: {
   field: MediaField;
   contentType: MediaContentType;
   contentBytes: Buffer;
+  /**
+   * Base64 SHA-256 of contentBytes, precomputed during native extraction to avoid
+   * hashing twice. TypeScript uploads omit it; this function computes their hash.
+   */
+  sha256Hash?: string;
   mediaBucket: string;
   mediaPrefix: string;
+  origin: MediaAssociationOrigin;
 }): Promise<UploadMediaForTraceResult> {
   const {
     projectId,
@@ -192,8 +302,11 @@ export async function uploadMediaForTrace(params: {
     contentBytes,
     mediaBucket,
     mediaPrefix,
+    origin,
   } = params;
-  const sha256Hash = createHash("sha256").update(contentBytes).digest("base64");
+  const sha256Hash =
+    params.sha256Hash ??
+    createHash("sha256").update(contentBytes).digest("base64");
   const mediaId = getMediaId(sha256Hash);
   const existingMedia = await prisma.media.findUnique({
     where: {
@@ -216,6 +329,7 @@ export async function uploadMediaForTrace(params: {
       observationId,
       mediaId: existingMedia.id,
       field,
+      origin,
     });
     return { mediaId: existingMedia.id, outcome: "reused" };
   }
@@ -290,6 +404,7 @@ export async function uploadMediaForTrace(params: {
     observationId,
     mediaId,
     field,
+    origin,
   });
 
   recordIncrement("langfuse.media.upload_http_status", 1, {

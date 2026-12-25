@@ -1,8 +1,8 @@
 import type {
   ColumnDefinition,
   UiColumnMappings,
-} from "../../tableDefinitions";
-import type { ApiColumnMapping } from "../queries/public-api-filter-builder";
+} from "../../tableDefinitions/types";
+import type { ApiColumnMapping } from "../queries/clickhouse-sql/public-api-filter-builder";
 
 /**
  * Pre-aggregation column mappings for experiments.
@@ -16,12 +16,14 @@ export const experimentPreAggCols: UiColumnMappings = [
   {
     uiTableName: "ID",
     uiTableId: "id",
+    eventsFieldId: "experimentId",
     clickhouseTableName: "events_proto",
     clickhouseSelect: "e.experiment_id",
   },
   {
     uiTableName: "Name",
     uiTableId: "name",
+    eventsFieldId: "experimentName",
     clickhouseTableName: "events_proto",
     clickhouseSelect: "e.experiment_name",
   },
@@ -34,12 +36,14 @@ export const experimentPreAggCols: UiColumnMappings = [
   {
     uiTableName: "Dataset ID",
     uiTableId: "experimentDatasetId",
+    eventsFieldId: "experimentDatasetId",
     clickhouseTableName: "events_proto",
     clickhouseSelect: "e.experiment_dataset_id",
   },
   {
     uiTableName: "Start Time",
     uiTableId: "startTime",
+    eventsFieldId: "startTime",
     clickhouseTableName: "events_proto",
     clickhouseSelect: "e.start_time",
   },
@@ -56,26 +60,35 @@ export const experimentPreAggCols: UiColumnMappings = [
  * Score aggregation column mappings for experiments.
  */
 export const experimentScoreAggCols: UiColumnMappings = [
-  // Observation-level scores
+  // Level-agnostic scores: these match a score whether it was recorded on an
+  // observation or on the trace. The legacy `obs_*` ids map here too, so links
+  // and saved views written against them keep working — and start matching
+  // trace-level scores, which is the point (a score recorded on the trace used
+  // to return nothing).
   {
     uiTableName: "Scores (numeric)",
-    uiTableId: "obs_scores_avg",
+    uiTableId: "scores_avg",
     clickhouseTableName: "scores",
-    clickhouseSelect: "obs_scores_avg",
+    clickhouseSelect: "scores_avg",
+    aliases: ["obs_scores_avg"],
   },
   {
     uiTableName: "Scores (categorical)",
-    uiTableId: "obs_score_categories",
+    uiTableId: "score_categories",
     clickhouseTableName: "scores",
-    clickhouseSelect: "obs_score_categories",
+    clickhouseSelect: "score_categories",
+    aliases: ["obs_score_categories"],
   },
   {
     uiTableName: "Scores (boolean)",
-    uiTableId: "obs_score_booleans",
+    uiTableId: "score_booleans",
     clickhouseTableName: "scores",
-    clickhouseSelect: "obs_score_booleans",
+    clickhouseSelect: "score_booleans",
+    aliases: ["obs_score_booleans"],
   },
-  // Trace-level scores
+  // Trace-only, kept resolving for saved views that deliberately scoped to the
+  // trace level. Not offered as a facet: aliasing these onto the agnostic
+  // arrays would silently WIDEN such a filter.
   {
     uiTableName: "Trace Scores (numeric)",
     uiTableId: "trace_scores_avg",

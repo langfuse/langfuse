@@ -9,7 +9,7 @@ traces), following the local-store pattern from
 - `observations/observationsTableStore.ts` — vanilla zustand store owning row
   selection, select-all, selected-page-row derivation, and the
   add-to-dataset dialog flag. Pure logic, covered by
-  `observationsTableStore.clienttest.ts`.
+  `observationsTableStore.unit.test.ts`.
 - `observations/useObservationsTableView.ts` — creates the store per mount
   (lazy `useState`) and bridges the URL/session-storage `useSelectAll` state
   into it.
@@ -29,7 +29,7 @@ traces), following the local-store pattern from
 
 ## Status / Remaining Spread
 
-`ObservationsTable` (`web/src/components/table/use-cases/observations.tsx`)
+`ObservationsTable` (`observations/ObservationsTable.tsx`)
 is still a controller component: inline column building, query-state assembly
 from multiple hooks, and data preparation in render. Per the 2026-06 decision,
 the legacy observations page is frozen (bugfix-only); the filtering/search

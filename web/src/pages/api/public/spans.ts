@@ -6,6 +6,7 @@ import {
 } from "@/src/features/public-api/types/spans";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
+import { LEGACY_WRITES_DEPRECATION } from "@/src/features/public-api/server/deprecations";
 import {
   createIngestionAttribution,
   eventTypes,
@@ -14,14 +15,21 @@ import {
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
 
+export const config = {
+  api: { bodyParser: { sizeLimit: 1_048_576 } }, // 1 MiB
+};
+
 export default withMiddlewares({
   POST: createAuthedProjectAPIRoute({
     name: "Create Span (Legacy)",
+    action: "traces:create",
     bodySchema: PostSpansV1Body,
     responseSchema: PostSpansV1Response,
     // Writes an observation-create event that lands in the legacy observations
     // ClickHouse table; events_only deployments expect OTel ingestion.
     rejectInEventsOnlyMode: true,
+    isLegacyTraceWrite: true,
+    deprecation: LEGACY_WRITES_DEPRECATION,
     fn: async ({ body, auth, req, res }) => {
       const event = {
         id: v4(),
@@ -36,6 +44,7 @@ export default withMiddlewares({
         event.body.id = v4();
       }
       const result = await processEventBatch([event], auth, {
+        maxInputBytes: config.api.bodyParser.sizeLimit,
         attribution: createIngestionAttribution({
           headers: req.headers,
           authCheck: auth,
@@ -57,9 +66,12 @@ export default withMiddlewares({
   }),
   PATCH: createAuthedProjectAPIRoute({
     name: "Update Span (Legacy)",
+    action: "traces:create",
     bodySchema: PatchSpansV1Body,
     responseSchema: PatchSpansV1Response,
     rejectInEventsOnlyMode: true,
+    isLegacyTraceWrite: true,
+    deprecation: LEGACY_WRITES_DEPRECATION,
     fn: async ({ body, auth, req, res }) => {
       const event = {
         id: v4(),
@@ -72,6 +84,7 @@ export default withMiddlewares({
         },
       };
       const result = await processEventBatch([event], auth, {
+        maxInputBytes: config.api.bodyParser.sizeLimit,
         attribution: createIngestionAttribution({
           headers: req.headers,
           authCheck: auth,

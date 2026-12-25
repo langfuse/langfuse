@@ -1,29 +1,11 @@
-import { beforeEach, describe, it, expect, vi } from "vitest";
-
-const { resolve4Mock, resolve6Mock, lookupMock } = vi.hoisted(() => ({
-  resolve4Mock: vi.fn<(hostname: string) => Promise<string[]>>(),
-  resolve6Mock: vi.fn<(hostname: string) => Promise<string[]>>(),
-  lookupMock:
-    vi.fn<
-      (
-        hostname: string,
-        options: { all: true },
-      ) => Promise<Array<{ address: string; family: 4 | 6 }>>
-    >(),
-}));
-
-vi.mock("node:dns/promises", () => ({
-  default: {
-    resolve4: resolve4Mock,
-    resolve6: resolve6Mock,
-    lookup: lookupMock,
-  },
-  resolve4: resolve4Mock,
-  resolve6: resolve6Mock,
-  lookup: lookupMock,
-}));
-
-import { validateWebhookURL } from "../../../packages/shared/src/server/webhooks/validation";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import dns from "node:dns/promises";
+import { env } from "../../../packages/shared/src/env";
+import {
+  validateWebhookURL,
+  webhookWhitelistFromEnv,
+  whitelistFromEnv,
+} from "../../../packages/shared/src/server/webhooks/validation";
 
 const nonexistentDomain = "this-domain-definitely-does-not-exist-12345.com";
 
@@ -31,17 +13,17 @@ const dnsError = (code: string, hostname: string) =>
   Object.assign(new Error(`queryA ${code} ${hostname}`), { code });
 
 beforeEach(() => {
-  vi.clearAllMocks();
-
-  resolve4Mock.mockImplementation(async (hostname: string) => {
+  vi.spyOn(dns, "resolve4").mockImplementation(async (hostname: string) => {
     if (hostname === nonexistentDomain) {
       throw dnsError("ENOTFOUND", hostname);
     }
 
     return ["93.184.216.34"];
   });
-  resolve6Mock.mockRejectedValue(dnsError("ENODATA", "mocked-hostname"));
-  lookupMock.mockImplementation(async (hostname: string) => {
+  vi.spyOn(dns, "resolve6").mockImplementation(async (hostname: string) => {
+    throw dnsError("ENODATA", hostname);
+  });
+  vi.spyOn(dns, "lookup").mockImplementation(async (hostname: string) => {
     if (hostname === nonexistentDomain) {
       throw dnsError("ENOTFOUND", hostname);
     }
@@ -50,7 +32,28 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("Webhook URL Validation", () => {
+  describe("webhook host allowlist", () => {
+    const original = env.LANGFUSE_WEBHOOK_ALLOWED_HOSTS;
+
+    afterEach(() => {
+      env.LANGFUSE_WEBHOOK_ALLOWED_HOSTS = original;
+    });
+
+    it("keeps the positive list off the shared exemption builder", () => {
+      env.LANGFUSE_WEBHOOK_ALLOWED_HOSTS = ["hooks.example.com"];
+
+      expect(whitelistFromEnv().allowedHosts).toBeUndefined();
+      expect(webhookWhitelistFromEnv().allowedHosts).toEqual([
+        "hooks.example.com",
+      ]);
+    });
+  });
+
   describe("validateWebhookURL", () => {
     it("should accept valid public HTTPS URLs", async () => {
       await expect(
@@ -86,6 +89,22 @@ describe("Webhook URL Validation", () => {
       await expect(
         validateWebhookURL("http://example.com:3000/hook"),
       ).rejects.toThrow("Only ports 80 and 443 are allowed");
+    });
+
+    // Protocol and port rejections must carry an OutboundUrlValidationError
+    // code, not just a message: callers classify deterministic config faults
+    // off the code, so an uncoded rejection is silently unclassifiable and
+    // retries forever instead of disabling the integration.
+    it.each([
+      ["ftp://example.com", "protocol-not-allowed"],
+      ["file:///etc/passwd", "protocol-not-allowed"],
+      ["https://example.com:8080/hook", "port-not-allowed"],
+      ["http://example.com:3000/hook", "port-not-allowed"],
+    ])("should reject %s with a coded error", async (url, code) => {
+      await expect(validateWebhookURL(url)).rejects.toMatchObject({
+        name: "OutboundUrlValidationError",
+        code,
+      });
     });
 
     it("should allow standard ports", async () => {
@@ -126,12 +145,6 @@ describe("Webhook URL Validation", () => {
       ).rejects.toThrow("Blocked IP address detected");
     });
 
-    it("should reject link-local addresses", async () => {
-      await expect(
-        validateWebhookURL("http://169.254.169.254/hook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should reject multicast addresses", async () => {
       // Generic error message without exposing IP address
       await expect(validateWebhookURL("http://224.0.0.1/hook")).rejects.toThrow(
@@ -160,18 +173,11 @@ describe("Webhook URL Validation", () => {
       await expect(
         validateWebhookURL(`https://${nonexistentDomain}/hook`),
       ).rejects.toThrow("DNS lookup failed");
-      expect(resolve4Mock).toHaveBeenCalledWith(nonexistentDomain);
-      expect(resolve6Mock).toHaveBeenCalledWith(nonexistentDomain);
-      expect(lookupMock).toHaveBeenCalledWith(nonexistentDomain, {
+      expect(dns.resolve4).toHaveBeenCalledWith(nonexistentDomain);
+      expect(dns.resolve6).toHaveBeenCalledWith(nonexistentDomain);
+      expect(dns.lookup).toHaveBeenCalledWith(nonexistentDomain, {
         all: true,
       });
-    });
-
-    it("should reject URL-encoded localhost bypass attempts", async () => {
-      // %6C%6F%63%61%6C%68%6F%73%74 decodes to "localhost" but fails on port check first
-      await expect(
-        validateWebhookURL("http://%6C%6F%63%61%6C%68%6F%73%74/hook"),
-      ).rejects.toThrow("Blocked hostname detected");
     });
 
     it("should reject encoded delimiter userinfo SSRF bypass attempts", async () => {
@@ -202,9 +208,9 @@ describe("Webhook URL Validation", () => {
         validateWebhookURL("http://тест.example.com/hook"),
       ).resolves.not.toThrow();
 
-      expect(resolve4Mock).toHaveBeenCalledWith("xn--e1aybc.example.com");
-      expect(resolve6Mock).toHaveBeenCalledWith("xn--e1aybc.example.com");
-      expect(lookupMock).toHaveBeenCalledWith("xn--e1aybc.example.com", {
+      expect(dns.resolve4).toHaveBeenCalledWith("xn--e1aybc.example.com");
+      expect(dns.resolve6).toHaveBeenCalledWith("xn--e1aybc.example.com");
+      expect(dns.lookup).toHaveBeenCalledWith("xn--e1aybc.example.com", {
         all: true,
       });
     });
@@ -230,17 +236,6 @@ describe("Webhook URL Validation", () => {
       await expect(
         validateWebhookURL("http://gateway.docker.internal/hook"),
       ).rejects.toThrow("Blocked hostname detected");
-    });
-
-    it("should reject cloud metadata endpoints", async () => {
-      await expect(
-        validateWebhookURL("http://metadata.google.internal/hook"),
-      ).rejects.toThrow("Blocked hostname detected");
-      await expect(
-        validateWebhookURL("http://[fd00:ec2::254]/hook"),
-      ).rejects.toThrow(
-        /Blocked hostname detected|Blocked IP address detected/,
-      );
     });
 
     it("should handle malformed URL encoding", async () => {

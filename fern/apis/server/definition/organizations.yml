@@ -11,6 +11,12 @@ service:
       docs: Get all memberships for the organization associated with the API key (requires organization-scoped API key)
       method: GET
       path: /organizations/memberships
+      request:
+        name: GetOrganizationMembershipsRequest
+        query-parameters:
+          email:
+            type: optional<string>
+            docs: Only return the membership of the user with this email (case-insensitive). Returns an empty list if no member of the organization matches.
       response: MembershipsResponse
 
     updateOrganizationMembership:
@@ -114,11 +120,24 @@ types:
     properties:
       id: string
       createdAt: datetime
-      expiresAt: optional<datetime>
+      expiresAt:
+        type: optional<datetime>
+        docs: Expiration timestamp. Null if the key does not expire.
       lastUsedAt: optional<datetime>
-      note: optional<string>
+      name:
+        type: optional<nullable<string>>
+        docs: Name of the API key. Contains the same value as note; null if no name was provided.
+      note:
+        type: optional<string>
+        availability:
+          status: deprecated
+          message: Use name instead.
+        docs: Deprecated alias for name. Contains the same value as name.
       publicKey: string
       displaySecretKey: string
+      role:
+        type: optional<nullable<string>>
+        docs: Permission set assigned to the API key, such as ADMIN or LEGACY_ORGANIZATION_API_KEY. Null if the key does not have exactly one permission set.
 
   OrganizationApiKeysResponse:
     properties:

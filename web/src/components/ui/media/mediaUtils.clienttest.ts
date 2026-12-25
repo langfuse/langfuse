@@ -14,6 +14,20 @@ describe("classifyMediaValue", () => {
       contentType: "image/png",
       mediaId: "cc48838a-3da8-4ca4-a007-2cf8df930e69",
       referenceString: ref,
+      source: "bytes",
+    });
+  });
+
+  it("preserves the field-size-limit source for warning rendering", () => {
+    const oversizedFieldRef =
+      "@@@langfuseMedia:type=text/plain|id=oversized-field|source=field_size_limit@@@";
+
+    expect(classifyMediaValue(oversizedFieldRef)).toEqual({
+      kind: "langfuseRef",
+      contentType: "text/plain",
+      mediaId: "oversized-field",
+      referenceString: oversizedFieldRef,
+      source: "field_size_limit",
     });
   });
 
@@ -39,15 +53,14 @@ describe("classifyMediaValue", () => {
   });
 
   it("classifies genuine data URIs with header variants", () => {
-    // Percent-encoded (non-base64) SVG image.
-    expect(
-      classifyMediaValue("data:image/svg+xml,%3Csvg%3E%3C/svg%3E")?.contentType,
-    ).toBe("image/svg+xml");
+    // Percent-encoded (non-base64) image.
+    expect(classifyMediaValue("data:image/png,%89PNG%0D%0A")?.contentType).toBe(
+      "image/png",
+    );
     // A parameter (charset) before the mandatory comma.
     expect(
-      classifyMediaValue("data:image/svg+xml;charset=utf-8,<svg></svg>")
-        ?.contentType,
-    ).toBe("image/svg+xml");
+      classifyMediaValue("data:image/png;charset=utf-8,AAAA")?.contentType,
+    ).toBe("image/png");
     // Audio + video top-level types are previewable too.
     expect(classifyMediaValue("data:audio/mpeg;base64,AAAA")?.contentType).toBe(
       "audio/mpeg",
@@ -88,6 +101,12 @@ describe("classifyMediaValue", () => {
   it("ignores non-previewable data URIs", () => {
     expect(classifyMediaValue("data:text/plain,hello")).toBeNull();
     expect(classifyMediaValue("data:application/json,{}")).toBeNull();
+    expect(
+      classifyMediaValue("data:image/svg+xml,%3Csvg%3E%3C/svg%3E"),
+    ).toBeNull();
+    expect(
+      classifyMediaValue("data:image/SVG+XML;base64,PHN2Zz48L3N2Zz4="),
+    ).toBeNull();
   });
 
   it("does not mistake prose or malformed 'data:' strings for media", () => {
@@ -130,6 +149,17 @@ describe("classifyMediaValue", () => {
     ).toBe("audio/mpeg");
   });
 
+  it("classifies S3 media URIs by object extension", () => {
+    expect(classifyMediaValue("s3://media-bucket/path/image.png")).toEqual({
+      kind: "s3",
+      contentType: "image/png",
+      uri: "s3://media-bucket/path/image.png",
+    });
+    expect(
+      classifyMediaValue("s3://media-bucket/path/no-extension"),
+    ).toBeNull();
+  });
+
   it("ignores non-media and malformed inputs", () => {
     expect(classifyMediaValue("https://example.com/page")).toBeNull();
     expect(classifyMediaValue("just a string")).toBeNull();
@@ -157,6 +187,7 @@ describe("classifyMediaValue", () => {
           contentType: "image/png",
           mediaId: "cc48838a-3da8-4ca4-a007-2cf8df930e69",
           referenceString: ref,
+          source: "bytes",
         },
       },
       { type: "text", value: '"}' },
