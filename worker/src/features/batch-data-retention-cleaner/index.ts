@@ -827,6 +827,9 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
         throw error;
       }
       this.markRunFailed(error);
+      recordIncrement(`${METRIC_PREFIX}.queue_item_cleanup_failures`, 1, {
+        table: this.tableName,
+      });
       logger.error(
         `${this.instanceName}: Annotation queue cleanup failed, keeping the project's data`,
         { error, table: this.tableName, projectId },

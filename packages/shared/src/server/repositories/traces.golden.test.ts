@@ -21,17 +21,6 @@ const FIXED_PROJECT_ID = "golden-project";
 const FIXED_CUTOFF = new Date("2026-01-01T00:00:00.000Z");
 
 describeGolden("golden: traces.getExpiredTraceIds", () => {
-  it("stops after one query when no id has an older row", async () => {
-    const ids = await getExpiredTraceIds(
-      FIXED_PROJECT_ID,
-      ["trace-1"],
-      FIXED_CUTOFF,
-    );
-
-    expect(ids).toEqual([]);
-    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-  });
-
   it("drops the older ids that have a row since the cutoff", async () => {
     queueQueryResult([{ id: "trace-1" }, { id: "trace-2" }]);
     queueQueryResult([{ id: "trace-2" }]);

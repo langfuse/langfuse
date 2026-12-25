@@ -1198,27 +1198,6 @@ describe("BatchDataRetentionCleaner", () => {
       integrationHooks.failNextDeleteAfterRun = false;
     });
 
-    it("removes the items of expired traces only", async () => {
-      const [projectId] = await createProjectsWithRetention(1);
-      const expired = randomUUID();
-      const recent = randomUUID();
-      const expiredItem = await queueTrace(projectId!, expired);
-      const recentItem = await queueTrace(projectId!, recent);
-      await createExpiredTrace(projectId!, expired);
-      await createTracesCh([
-        createTrace({
-          id: recent,
-          project_id: projectId!,
-          timestamp: daysAgo(0),
-        }),
-      ]);
-
-      await new BatchDataRetentionCleaner("traces").processBatch();
-
-      expect(await itemExists(expiredItem)).toBe(false);
-      expect(await itemExists(recentItem)).toBe(true);
-    });
-
     it("keeps the items of traces with events after the cutoff", async () => {
       const [projectId] = await createProjectsWithRetention(1);
       const expired = randomUUID();

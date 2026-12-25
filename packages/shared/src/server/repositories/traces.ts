@@ -988,7 +988,11 @@ export const hasAnyTraceOlderThan = async (
   return rows.length > 0;
 };
 
-/** Which of `traceIds` have a trace or span row on that side of `cutoff`. */
+/**
+ * Which of `traceIds` have a trace or span row on that side of `cutoff`.
+ * Reads the main service: a lagging replica could miss a recent row, and the
+ * queue item of a live trace would be deleted.
+ */
 const getTraceIdsWithRows = async (
   projectId: string,
   traceIds: string[],

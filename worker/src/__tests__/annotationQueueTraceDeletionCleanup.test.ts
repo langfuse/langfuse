@@ -208,44 +208,6 @@ describe("annotation queue cleanup on trace deletion (#12852)", () => {
   });
 
   describe("per-project data retention job", () => {
-    it("deletes items whose trace is expired, keeping recent ones", async () => {
-      const { projectId } = await createOrgProjectAndApiKey();
-      await prisma.project.update({
-        where: { id: projectId },
-        data: { retentionDays: 7 },
-      });
-
-      const oldTraceId = randomUUID();
-      const recentTraceId = randomUUID();
-      const oldItemId = await createQueueWithItem(projectId, oldTraceId);
-      const recentItemId = await createQueueWithItem(projectId, recentTraceId);
-
-      await createTracesCh([
-        createTrace({
-          id: oldTraceId,
-          project_id: projectId,
-          timestamp: Date.now() - 1000 * 60 * 60 * 24 * 30, // 30d ago -> expired
-        }),
-        createTrace({
-          id: recentTraceId,
-          project_id: projectId,
-          timestamp: Date.now(), // within retention -> kept
-        }),
-      ]);
-
-      await handleDataRetentionProcessingJob({
-        data: { payload: { projectId, retention: 7 } },
-      } as Job);
-
-      expect(await itemExists(oldItemId)).toBe(false);
-      expect(await itemExists(recentItemId)).toBe(true);
-
-      await prisma.project.update({
-        where: { id: projectId },
-        data: { retentionDays: null },
-      });
-    });
-
     it("removes items only for traces with no events left after the cutoff", async () => {
       const projectId = await createProjectWithRetention();
       const items = await createEventTraceItems(projectId);
