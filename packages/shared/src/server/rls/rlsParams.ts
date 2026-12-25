@@ -10,10 +10,11 @@ const knownDimensions = new Set(["project", "env", "team"]);
 /** getRlsParams resolves the caller's grants into the row scope for the request's project. */
 export function getRlsParams(ctx: RlsRequestContext): RlsParams {
   if (ctx.system) return { kind: "system" };
-  const grants = grantsForProject(ctx.grants, ctx.projectId);
-  if (grants.length === 0) return matchNothing(ctx.projectId);
-  if (grants.some(isUnconditional)) return matchProject(ctx.projectId);
-  return flatten(ctx.projectId, grants);
+  return {
+    kind: "scoped",
+    projects: [ctx.projectId],
+    grants: grantsForProject(ctx.grants, ctx.projectId).map(toRowGrant),
+  };
 }
 
 /** withRlsParams runs fn with params as the active RLS scope. */
@@ -49,49 +50,8 @@ function grantsForProject(grants: RlsGrant[], projectId: string): RlsGrant[] {
   );
 }
 
-function isUnconditional(grant: RlsGrant): boolean {
-  return grant.env === undefined && grant.team === undefined;
-}
-
-function matchNothing(projectId: string): RlsParams {
-  return { kind: "scoped", projects: [projectId], envs: [], teams: [] };
-}
-
-function matchProject(projectId: string): RlsParams {
-  return { kind: "scoped", projects: [projectId], envs: "*", teams: "*" };
-}
-
-/** flatten merges grants into one envs × teams tuple, flagging it lossy when that over-grants. */
-function flatten(projectId: string, grants: RlsGrant[]): RlsParams {
-  return {
-    kind: "scoped",
-    projects: [projectId],
-    envs: union(grants.map((g) => g.env)),
-    teams: union(grants.map((g) => g.team)),
-    lossy: isLossy(grants),
-  };
-}
-
-function union(lists: (string[] | undefined)[]): string[] | "*" {
-  if (lists.some((list) => list === undefined)) return "*";
-  return [...new Set(lists.flatMap((list) => list ?? []))].sort();
-}
-
-/** isLossy is true when grants differ in both env and team, so the cross product admits extra rows. */
-function isLossy(grants: RlsGrant[]): boolean {
-  return (
-    distinctCount(grants.map((g) => listKey(g.env))) > 1 &&
-    distinctCount(grants.map((g) => listKey(g.team))) > 1
-  );
-}
-
-function listKey(list: string[] | undefined): string {
-  if (list === undefined) return "*";
-  return [...list].sort().join("\u0000");
-}
-
-function distinctCount(values: string[]): number {
-  return new Set(values).size;
+function toRowGrant(grant: RlsGrant): RlsRowGrant {
+  return { envs: grant.env, teams: grant.team };
 }
 
 function splitValues(list: string): string[] {
@@ -109,13 +69,10 @@ export type RlsRequestContext =
   | { system?: false; projectId: string; grants: RlsGrant[] }
   | { system: true };
 
-/** RlsParams is the resolved scope; "*" is unrestricted and [] matches nothing. */
+/** RlsRowGrant is one OR-ed row condition; an absent dimension is unrestricted. */
+export type RlsRowGrant = { envs?: string[]; teams?: string[] };
+
+/** RlsParams is the resolved scope; no grants matches nothing. */
 export type RlsParams =
-  | {
-      kind: "scoped";
-      projects: string[];
-      envs: string[] | "*";
-      teams: string[] | "*";
-      lossy?: boolean;
-    }
+  | { kind: "scoped"; projects: string[]; grants: RlsRowGrant[] }
   | { kind: "system" };

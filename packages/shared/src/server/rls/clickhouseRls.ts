@@ -2,7 +2,14 @@
 
 import { activeRlsParams, type RlsParams } from "./rlsParams";
 
-const unrestricted = "*";
+// SQL_ is the only custom-setting prefix the stock ClickHouse config registers.
+const scopeSetting = "SQL_LF_RLS_scope";
+const scopeType =
+  "Tuple(projects Array(String), grants Array(Tuple(envs Array(String), all_envs Bool, teams Array(String), all_teams Bool)))";
+const scopeExpression = `JSONExtract(getSetting('${scopeSetting}'), '${scopeType}')`;
+const grantsExpression = `tupleElement(${scopeExpression}, 'grants')`;
+// Grants are unrolled into fixed slots: an arrayExists lambda runs per row and was 2.3x slower.
+export const maxClickhouseRlsGrants = 8;
 
 // Dimensions each ClickHouse table carries; a restricted dimension a table lacks denies its rows.
 const tableDimensions: Record<string, RlsTableDimensions> = {
@@ -21,22 +28,31 @@ const tableDimensions: Record<string, RlsTableDimensions> = {
   blob_storage_file_log: { environment: false, teams: false },
 };
 
-/** activeClickhouseRlsSettings is the `LF_RLS_*` settings for the active RLS scope, or none outside one. */
+/** activeClickhouseRlsSettings is the scope setting for the active RLS scope, or none outside one. */
 export function activeClickhouseRlsSettings(): Record<string, string> {
   const params = activeRlsParams();
   if (!params) return {};
   return toClickhouseRlsSettings(params);
 }
 
-/** toClickhouseRlsSettings encodes a scope as the settings the row policies read. */
+/** toClickhouseRlsSettings encodes a scope as the one setting the row policies read. */
 export function toClickhouseRlsSettings(
   params: RlsParams,
 ): Record<string, string> {
   if (params.kind === "system") return {};
+  if (params.grants.length > maxClickhouseRlsGrants) {
+    throw new Error(
+      `more than ${maxClickhouseRlsGrants} grants for one project`,
+    );
+  }
+  const grants = params.grants.map((grant) => [
+    grant.envs ?? [],
+    grant.envs === undefined,
+    grant.teams ?? [],
+    grant.teams === undefined,
+  ]);
   return {
-    LF_RLS_projects: JSON.stringify(params.projects),
-    LF_RLS_envs: encodeList(params.envs),
-    LF_RLS_teams: encodeList(params.teams),
+    [scopeSetting]: JSON.stringify({ projects: params.projects, grants }),
   };
 }
 
@@ -51,40 +67,39 @@ export function clickhouseRowPolicyStatements(
   ]);
 }
 
-function encodeList(list: string[] | "*"): string {
-  if (list === unrestricted) return unrestricted;
-  return JSON.stringify(list);
-}
-
+/** policyCondition gates on project, then admits a row when any grant slot matches it. */
 function policyCondition(dimensions: RlsTableDimensions): string {
-  return [
-    `has(${settingArray("LF_RLS_projects")}, project_id)`,
-    dimensionCondition(
-      "LF_RLS_envs",
-      dimensions.environment,
-      (values) => `has(${values}, environment)`,
-    ),
-    dimensionCondition(
-      "LF_RLS_teams",
-      dimensions.teams,
-      (values) => `hasAny(teams, ${values})`,
-    ),
-  ].join(" AND ");
+  const slots = Array.from({ length: maxClickhouseRlsGrants }, (_, i) =>
+    grantSlotCondition(dimensions, i + 1),
+  );
+  return `has(tupleElement(${scopeExpression}, 'projects'), project_id) AND length(${grantsExpression}) <= ${maxClickhouseRlsGrants} AND (${slots.join(" OR ")})`;
 }
 
-/** dimensionCondition admits every row when unrestricted, else matches the column, or denies if the table lacks it. */
-function dimensionCondition(
-  setting: string,
+/** grantSlotCondition matches grant n; it folds to false when the scope has fewer grants. */
+function grantSlotCondition(dimensions: RlsTableDimensions, n: number): string {
+  const grant = `arrayElement(${grantsExpression}, ${n})`;
+  const field = (name: string) => `tupleElement(${grant}, '${name}')`;
+  const envMatch = dimensionMatch(
+    dimensions.environment,
+    field("all_envs"),
+    `has(${field("envs")}, environment)`,
+  );
+  const teamMatch = dimensionMatch(
+    dimensions.teams,
+    field("all_teams"),
+    `hasAny(teams, ${field("teams")})`,
+  );
+  return `(length(${grantsExpression}) >= ${n} AND ${envMatch} AND ${teamMatch})`;
+}
+
+/** dimensionMatch admits unrestricted grants, else matches the column, or denies when the table lacks it. */
+function dimensionMatch(
   hasColumn: boolean,
-  match: (values: string) => string,
+  unrestricted: string,
+  match: string,
 ): string {
-  const isUnrestricted = `getSetting('${setting}') = '${unrestricted}'`;
-  if (!hasColumn) return `(${isUnrestricted})`;
-  return `(${isUnrestricted} OR ${match(settingArray(setting))})`;
-}
-
-function settingArray(setting: string): string {
-  return `JSONExtract(getSetting('${setting}'), 'Array(String)')`;
+  if (!hasColumn) return `(${unrestricted})`;
+  return `(${unrestricted} OR ${match})`;
 }
 
 /** RlsTableDimensions says which policy dimensions a table has a column for. */

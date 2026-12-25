@@ -136,7 +136,7 @@ describe("ClickHouse row policies via LF_RLS_* settings on the shared executor",
 
   it("fails closed when a query runs outside any RLS context", async () => {
     await expect(getTracesByIds(ids, projectId)).rejects.toThrow(
-      /LF_RLS_projects/,
+      /SQL_LF_RLS_scope/,
     );
   });
 
@@ -179,10 +179,19 @@ describe("ClickHouse row policies via LF_RLS_* settings on the shared executor",
     expect(traces.map((t) => t.id)).toEqual([`${projectId}-t-dev-a`]);
   });
 
-  it("over-grants the cross product when grants differ in env and team", async () => {
-    const params = scope(`env:prod team:(a)`, `env:dev team:(b)`);
-    expect(params).toMatchObject({ lossy: true });
-    expect(await visibleTraceIds(params)).toContain("t-prod-b");
+  it("ORs grants that differ in both env and team without a cross product", async () => {
+    expect(
+      await visibleTraceIds(scope(`env:prod team:(a)`, `env:dev team:(b)`)),
+    ).toEqual(["t-prod-a", "t-prod-ab"]);
+    expect(
+      await visibleTraceIds(scope(`env:prod team:(b)`, `env:dev`)),
+    ).toEqual(["t-dev-a", "t-prod-ab", "t-prod-b"]);
+  });
+
+  it("admits the whole project for an unconditional grant", async () => {
+    expect(
+      await visibleTraceIds(scope(`env:dev`, `project:(${projectId})`)),
+    ).toHaveLength(rows.length);
   });
 });
 
@@ -234,6 +243,14 @@ describe("Prisma extension scoped to TraceSession", () => {
       "s-dev",
       "s-prod",
     ]);
+  });
+
+  it("ORs grants in Postgres too", async () => {
+    const sessions = await withRlsParams(
+      scope(`env:prod team:(a)`, `env:dev`),
+      () => scopedPrisma.traceSession.findMany({ where: { projectId } }),
+    );
+    expect(sessions.map((s) => s.id)).toEqual(["s-dev"]);
   });
 
   it("denies a team-restricted caller because the table has no teams column", async () => {

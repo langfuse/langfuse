@@ -2,7 +2,7 @@
 
 import { Prisma } from "@prisma/client";
 
-import { activeRlsParams, type RlsParams } from "./rlsParams";
+import { activeRlsParams, type RlsParams, type RlsRowGrant } from "./rlsParams";
 
 // Postgres models that carry a policy dimension, and the column holding it.
 const scopedModels: Record<string, RlsModelColumns> = {
@@ -104,19 +104,36 @@ function scopeArgs(
   return args;
 }
 
+/** scopeWhere ORs one condition per grant; no grants matches nothing. */
 function scopeWhere(columns: RlsModelColumns, params: ScopedParams): object {
-  const conditions: object[] = [];
-  if (params.envs !== "*" && columns.environment) {
-    conditions.push({ [columns.environment]: { in: params.envs } });
-  }
-  if (params.teams !== "*" && columns.teams) {
-    conditions.push({ [columns.teams]: { hasSome: params.teams } });
-  }
-  if (params.teams !== "*" && !columns.teams)
-    conditions.push({ id: { in: [] } }); // table lacks teams: deny
-  return { AND: conditions };
+  return { OR: params.grants.map((grant) => grantWhere(columns, grant)) };
 }
 
+function grantWhere(columns: RlsModelColumns, grant: RlsRowGrant): object {
+  return {
+    AND: [
+      dimensionWhere(columns.environment, grant.envs, (values) => ({
+        in: values,
+      })),
+      dimensionWhere(columns.teams, grant.teams, (values) => ({
+        hasSome: values,
+      })),
+    ],
+  };
+}
+
+/** dimensionWhere admits unrestricted grants, else matches the column, or denies when the model lacks it. */
+function dimensionWhere(
+  column: string | undefined,
+  values: string[] | undefined,
+  match: (values: string[]) => object,
+): object {
+  if (values === undefined) return {};
+  if (!column) return { id: { in: [] } };
+  return { [column]: match(values) };
+}
+
+/** assertCreateInScope rejects created rows whose environment no grant admits. */
 function assertCreateInScope(
   args: any,
   columns: RlsModelColumns,
@@ -124,8 +141,12 @@ function assertCreateInScope(
 ): void {
   const rows = [args?.data ?? args?.create].flat().filter(Boolean);
   for (const row of rows) {
-    const env = columns.environment && row[columns.environment];
-    if (params.envs !== "*" && !params.envs.includes(env ?? "default")) {
+    const env = (columns.environment && row[columns.environment]) ?? "default";
+    if (
+      !params.grants.some(
+        (grant) => grant.envs === undefined || grant.envs.includes(env),
+      )
+    ) {
       throw new RlsWriteViolation(
         `environment "${env}" is outside the RLS scope`,
       );
