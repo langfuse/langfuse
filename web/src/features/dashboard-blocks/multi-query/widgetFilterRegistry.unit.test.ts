@@ -16,6 +16,8 @@ import {
 } from "@/src/features/search-bar/lib/completions";
 import { planCommit } from "@/src/features/search-bar/lib/commit";
 import { validateQuery } from "@/src/features/search-bar/lib/validate";
+import { EVENTS_FIELD_REGISTRY } from "@/src/features/search-bar/lib/fields";
+import { observationEventsFilterConfig } from "@/src/features/events/config/filter-config";
 import {
   widgetFilterRegistry,
   widgetFilterObservedOptions,
@@ -41,17 +43,56 @@ const columns = (
   );
 
 describe("widget filter search registry", () => {
+  it("names every observation field as the Tracing search bar and sidebar do", () => {
+    const dashboardOnly = ["evaluatorId", "isEvaluatorTest"];
+    const widget = widgetFilterRegistry(
+      columns("observations"),
+      "observations",
+      "v2",
+    );
+    const shared = widget.fields.filter(
+      ({ id }) => !dashboardOnly.includes(id),
+    );
+    const tracingFields = shared.map(({ id }) =>
+      EVENTS_FIELD_REGISTRY.fields.find((field) => field.id === id),
+    );
+    const spelling = (field: (typeof shared)[number] | undefined) => ({
+      token: field?.id,
+      name: field?.description,
+      syncMode: field?.syncMode,
+    });
+    expect(shared.map(spelling)).toEqual(tracingFields.map(spelling));
+
+    for (const field of tracingFields) {
+      const facet = observationEventsFilterConfig.facets.find(
+        ({ column }) => column === field?.id,
+      );
+      expect(facet?.label).toBe(field?.description);
+      for (const alias of field?.aliases ?? []) {
+        expect(widget.resolveField(alias), alias).toMatchObject({
+          field: { id: field?.id },
+        });
+      }
+    }
+  });
+
   it("treats optional string columns as nullable so -has: is a real filter", () => {
     const nullable = (view: "traces" | "observations", id: string) =>
       columns(view).find((column) => column.id === id)?.nullable;
-    for (const id of ["traceName", "user", "session", "version", "release"]) {
+    for (const id of [
+      "traceName",
+      "userId",
+      "sessionId",
+      "version",
+      "release",
+    ]) {
       expect(nullable("traces", id), id).toBe(true);
     }
     expect(nullable("traces", "environment")).not.toBe(true);
-    expect(nullable("traces", "tags")).not.toBe(true);
+    expect(nullable("traces", "traceTags")).not.toBe(true);
     for (const id of [
-      "observationName",
-      "user",
+      "name",
+      "userId",
       "providedModelName",
       "toolNames",
       "calledToolNames",
@@ -61,7 +102,8 @@ describe("widget filter search registry", () => {
     expect(nullable("observations", "level")).not.toBe(true);
     expect(nullable("observations", "type")).not.toBe(true);
     expect(
-      columns("traces", "v1").find((column) => column.id === "user")?.nullable,
+      columns("traces", "v1").find((column) => column.id === "userId")
+        ?.nullable,
     ).toBe(true);
 
     const registry = widgetFilterRegistry(columns("traces"), "traces", "v2");
@@ -118,10 +160,7 @@ describe("widget filter search registry", () => {
     }
     expect(observed.level).toEqual([{ value: "DEFAULT", count: 50 }]);
     expect(observed.type).toEqual([{ value: "GENERATION", count: 30 }]);
-    expect(observed.observationName).toEqual([
-      { value: "Generate answer", count: 30 },
-    ]);
-    expect(observed.name).toEqual(observed.observationName);
+    expect(observed.name).toEqual([{ value: "Generate answer", count: 30 }]);
     expect(
       planCommit(
         "level:ERROR",

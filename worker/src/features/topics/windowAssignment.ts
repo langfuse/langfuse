@@ -38,9 +38,9 @@ const CLASSIFY_ROWS = 64;
 
 /**
  * Assigns the summaries of a refit's window that its fit did not sample to the
- * refit's map, slice by slice from the newest. `saveProgress` stores each
- * finished slice on the job, so a retry resumes after it. Stops once a newer
- * map serves the rule, and returns "interrupted" when the worker shuts down.
+ * refit's map, slice by slice from the newest. `saveProgress` stores the slices
+ * finished by each write on the job, so a retry resumes after them. Stops once a
+ * newer map serves the rule, and returns "interrupted" when the worker shuts down.
  */
 export async function processTopicWindowAssignment(
   payload: WindowAssignmentPayload,
@@ -85,29 +85,46 @@ export async function processTopicWindowAssignment(
       let outcome: "done" | "interrupted" = "done";
       // Newest first, so the recent days are placed even if a newer map supersedes this one.
       let to = payload.through ? new Date(payload.through) : window.to;
-      while (to > window.from && (await isServing(job))) {
-        const from = new Date(
-          Math.max(window.from.getTime(), to.getTime() - SLICE_MS),
-        );
-        const assigned = await assignSlice(
-          job,
-          { from, to },
-          sampleBound,
-          (summaries) =>
-            assign(summaries.filter(({ traceId }) => !sampled.has(traceId!))),
-        );
-        if (assigned === null) {
-          outcome = "interrupted";
-          break;
-        }
-        rows += assigned;
-        to = from;
+      let batch: TopicAssignment[] = [];
+      // Slices share writes, so a sparse window does not create a small part per slice.
+      const flush = async () => {
+        await writeTopicAssignments(batch);
+        batch = [];
         await saveProgress({
           projectId,
           runId,
           sampleBound,
-          through: from.toISOString(),
+          through: to.toISOString(),
         });
+      };
+      try {
+        while (to > window.from && (await isServing(job))) {
+          const from = new Date(
+            Math.max(window.from.getTime(), to.getTime() - SLICE_MS),
+          );
+          const finished = await readSlice(
+            job,
+            { from, to },
+            sampleBound,
+            async (summaries) => {
+              const assigned = assign(
+                summaries.filter(({ traceId }) => !sampled.has(traceId!)),
+              );
+              if (batch.length + assigned.length > WRITE_BATCH_ROWS)
+                await flush();
+              batch.push(...assigned);
+              rows += assigned.length;
+            },
+          );
+          if (!finished) {
+            outcome = "interrupted";
+            break;
+          }
+          to = from;
+        }
+      } finally {
+        // A slice that fails must not lose the finished ones.
+        await flush();
       }
       span.setAttribute("langfuse.topics.window_assignment_rows", rows);
       logger.info("Topics window assignment finished", {
@@ -193,34 +210,26 @@ async function isServing(job: WindowJob) {
 }
 
 /**
- * Streams, classifies and writes one slice; returns the rows assigned, or null
- * when the worker shuts down first. A resumed job reads the slice again, and
- * its rows replace the ones written here.
+ * Streams one slice to `assign`; returns false when the worker shuts down first.
+ * A resumed job reads the slice again, and its rows replace the ones written here.
  */
-async function assignSlice(
+async function readSlice(
   job: WindowJob,
   timeRange: TopicTimeRange,
   sampleBound: string | null,
-  assign: ReturnType<typeof createTopicAssigner>,
-): Promise<number | null> {
-  let rows = 0;
-  let batch: TopicAssignment[] = [];
+  assign: (
+    summaries: Parameters<ReturnType<typeof createTopicAssigner>>[0],
+  ) => Promise<void>,
+): Promise<boolean> {
   for await (const summaries of streamTopicWindowSummaries({
     ...(await job.read(timeRange)),
     sampleBound,
   })) {
-    if (topicRefitsStopping()) return null;
+    if (topicRefitsStopping()) return false;
     for (const part of chunk(summaries, CLASSIFY_ROWS)) {
-      const assigned = assign(part);
-      rows += assigned.length;
-      batch.push(...assigned);
+      await assign(part);
       await yieldToEventLoop();
     }
-    if (batch.length >= WRITE_BATCH_ROWS) {
-      await writeTopicAssignments(batch);
-      batch = [];
-    }
   }
-  await writeTopicAssignments(batch);
-  return rows;
+  return true;
 }

@@ -263,7 +263,7 @@ describe("deriveQueryTokens", () => {
       freeTextReason: undefined,
     });
     const group = tokens.find((token) => token.collection !== undefined);
-    expect(group?.collection?.label).toBe("Name none of 3 values");
+    expect(group?.collection?.label).toBe("Observation name none of 3 values");
     expect(group?.raw).toBe(draft.slice(group?.from, group?.to));
     expect(group?.collection?.groups[1]?.parts).toEqual([
       { text: "alpha", tone: "value" },
