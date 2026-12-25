@@ -1,10 +1,13 @@
-import { ConnectedHaloAutomationDialog } from "../HaloAutomationDialog/ConnectedHaloAutomationDialog";
+import { useRouter } from "next/router";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
-import { api } from "@/src/utils/api";
-import { HaloAutomationTable } from "../HaloAutomationTable/HaloAutomationTable";
-import { useHaloAutomationList } from "../../hooks/useHaloAutomationList";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { api } from "@/src/utils/api";
+import { useHaloAutomationList } from "../../hooks/useHaloAutomationList";
+import { HaloAutomationGalleryDialog } from "../HaloAutomationGalleryDialog/HaloAutomationGalleryDialog";
+import { HaloAutomationTable } from "../HaloAutomationTable/HaloAutomationTable";
+import { HaloAutomationsEmptyState } from "../HaloAutomationsEmptyState/HaloAutomationsEmptyState";
 
 export function ConnectedHaloAutomationOverview({
   projectId,
@@ -13,6 +16,7 @@ export function ConnectedHaloAutomationOverview({
   projectId: string;
   overviewHref: string;
 }) {
+  const router = useRouter();
   const utils = api.useUtils();
   const canManage = useHasProjectAccess({
     projectId,
@@ -23,57 +27,84 @@ export function ConnectedHaloAutomationOverview({
     onSuccess: () => utils.inAppAgent.automations.invalidate(),
   });
 
+  const isEmpty = list.status === "success" && list.data.length === 0;
+  const createHref = `${overviewHref}/new`;
+
   return (
-    <div className="space-y-4">
-      <div className="ph-no-capture">
-        <FormError announce message={lifecycle.error?.message} />
-      </div>
-      <ConnectedHaloAutomationDialog projectId={projectId}>
-        {(openCreateDialog) => (
-          <ConfirmationDialogController<string>
-            title="Delete Halo automation?"
-            text="This stops the schedule and cancels any active run. Run history is retained."
-            confirmLabel="Delete automation"
-            variant="destructive"
-            error={lifecycle.error?.message}
-            onAfterDismiss={lifecycle.reset}
-            onConfirm={async (automationId) => {
-              await lifecycle.mutateAsync({
-                projectId,
-                automationId,
-                action: "delete",
-              });
-            }}
-          >
-            {({ openDialog }) => (
-              <HaloAutomationTable
-                data={list}
-                toolbarActions={[
-                  {
-                    id: "create",
-                    label: "Create Halo automation",
-                    hasAccess: canManage,
-                    variant: "default",
-                    onClick: openCreateDialog,
-                  },
-                ]}
-                getDetailHref={(id) =>
-                  `${overviewHref}?automationId=${encodeURIComponent(id)}`
-                }
-                isActionPending={lifecycle.isPending}
-                canManage={canManage}
-                onDelete={(id) => {
-                  lifecycle.reset();
-                  openDialog(id);
-                }}
-                onAction={(automationId, action) => {
-                  lifecycle.mutate({ projectId, automationId, action });
-                }}
-              />
-            )}
-          </ConfirmationDialogController>
-        )}
-      </ConnectedHaloAutomationDialog>
-    </div>
+    <DialogController
+      renderDialog={({ closeDialog }) => (
+        <HaloAutomationGalleryDialog
+          onCreateFromScratch={() => {
+            closeDialog();
+            router.push(createHref);
+          }}
+          onSelectTemplate={(templateId) => {
+            closeDialog();
+            router.push(
+              `${createHref}?template=${encodeURIComponent(templateId)}`,
+            );
+          }}
+        />
+      )}
+    >
+      {({ openDialog: openGalleryDialog }) => (
+        <div className="flex flex-1 flex-col gap-3">
+          <FormError announce message={lifecycle.error?.message} />
+          {isEmpty ? (
+            <HaloAutomationsEmptyState
+              canManage={canManage}
+              onCreate={() => {
+                openGalleryDialog();
+              }}
+            />
+          ) : (
+            <ConfirmationDialogController<string>
+              title="Delete Halo automation?"
+              text="This stops the schedule and cancels any active run. Run history is retained."
+              confirmLabel="Delete automation"
+              variant="destructive"
+              error={lifecycle.error?.message}
+              onAfterDismiss={lifecycle.reset}
+              onConfirm={async (automationId) => {
+                await lifecycle.mutateAsync({
+                  projectId,
+                  automationId,
+                  action: "delete",
+                });
+              }}
+            >
+              {({ openDialog: openDeleteDialog }) => (
+                <HaloAutomationTable
+                  data={list}
+                  toolbarActions={[
+                    {
+                      id: "create",
+                      label: "Create automation",
+                      hasAccess: canManage,
+                      variant: "default",
+                      onClick: () => {
+                        openGalleryDialog();
+                      },
+                    },
+                  ]}
+                  getDetailHref={(id) =>
+                    `${overviewHref}/${encodeURIComponent(id)}`
+                  }
+                  isActionPending={lifecycle.isPending}
+                  canManage={canManage}
+                  onDelete={(id) => {
+                    lifecycle.reset();
+                    openDeleteDialog(id);
+                  }}
+                  onAction={(automationId, action) => {
+                    lifecycle.mutate({ projectId, automationId, action });
+                  }}
+                />
+              )}
+            </ConfirmationDialogController>
+          )}
+        </div>
+      )}
+    </DialogController>
   );
 }

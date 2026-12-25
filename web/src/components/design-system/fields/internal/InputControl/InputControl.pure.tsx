@@ -171,10 +171,10 @@ export function InputControl({
           disabled={disabled || trailingAction.disabled}
           tabIndex={trailingAction.tabIndex}
           className={clsx(
-            "focus-visible:ring-ring flex h-full shrink-0 cursor-pointer items-center justify-center px-2.5 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset disabled:cursor-not-allowed",
+            "focus-visible:ring-ring flex shrink-0 cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:outline-hidden disabled:cursor-not-allowed",
             trailingAction.appearance === "inline"
-              ? "rounded-sm enabled:hover:bg-accent"
-              : "bg-muted border-input border-l enabled:hover:bg-accent",
+              ? "mr-0.5 size-5.5 rounded-sm enabled:hover:bg-accent"
+              : "bg-muted border-input h-full border-l px-2.5 focus-visible:ring-inset enabled:hover:bg-accent",
           )}
           onClick={trailingAction.onClick}
         >
