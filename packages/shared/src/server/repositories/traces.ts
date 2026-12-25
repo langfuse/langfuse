@@ -1,7 +1,7 @@
 import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
-import { dedup } from "../query-ast/extensions";
+import { dedup, withoutDedup } from "../query-ast/extensions";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
@@ -986,6 +986,76 @@ export const hasAnyTraceOlderThan = async (
   });
 
   return rows.length > 0;
+};
+
+/**
+ * Which of `traceIds` have a trace or span row on that side of `cutoff`.
+ * Reads the main service: a lagging replica could miss a recent row, and the
+ * queue item of a live trace would be deleted.
+ */
+const getTraceIdsWithRows = async (
+  projectId: string,
+  traceIds: string[],
+  side: "<" | ">=",
+  cutoff: Date,
+): Promise<Set<string>> => {
+  const db = getClickhouseKysely();
+  const query = db
+    .selectFrom("traces")
+    .select("id")
+    .distinct()
+    .$call(
+      withoutDedup(
+        ["traces"],
+        "existence check: an old row version can only keep a queue item",
+      ),
+    )
+    .where("id", "in", traceIds)
+    .where("timestamp", side, cutoff)
+    .unionAll(
+      db
+        .selectFrom("events as e")
+        .select("e.trace_id as id")
+        .distinct()
+        .where("e.trace_id", "in", traceIds)
+        .where("e.start_time", side, cutoff),
+    );
+
+  const rows = await queryClickhouseAst(query, {
+    projectId,
+    tags: { route: "traces.getExpiredTraceIds" },
+    useMultipartParamsAuto: true,
+    clickhouseConfigs: {
+      request_timeout: env.LANGFUSE_CLICKHOUSE_DELETION_TIMEOUT_MS,
+    },
+  });
+
+  return new Set(rows.map((row) => row.id));
+};
+
+/**
+ * Returns the trace ids that have data older than `cutoff` and none since.
+ * Reads the traces and the events table in every write mode: a deployment that
+ * switched modes holds data in both.
+ */
+export const getExpiredTraceIds = async (
+  projectId: string,
+  traceIds: string[],
+  cutoff: Date,
+): Promise<string[]> => {
+  if (traceIds.length === 0) return [];
+
+  const older = await getTraceIdsWithRows(projectId, traceIds, "<", cutoff);
+  if (older.size === 0) return [];
+
+  // No upper bound: a row at any later time keeps the trace.
+  const surviving = await getTraceIdsWithRows(
+    projectId,
+    [...older],
+    ">=",
+    cutoff,
+  );
+  return [...older].filter((id) => !surviving.has(id));
 };
 
 export const deleteTracesOlderThanDays = async (

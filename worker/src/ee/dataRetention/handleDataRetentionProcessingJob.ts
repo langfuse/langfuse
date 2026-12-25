@@ -1,5 +1,6 @@
 import {
   deleteEventsOlderThanDays,
+  deleteExpiredTraceAnnotationQueueItems,
   deleteMediaFiles,
   deleteObservationsOlderThanDays,
   deleteScoresOlderThanDays,
@@ -89,6 +90,16 @@ export const handleDataRetentionProcessingJob = async (job: Job) => {
       `[Data Retention] Deleted ${deletedMediaCount} media files for project ${projectId}`,
     );
   }
+
+  // Queue items have no foreign key to ClickHouse. Delete them before the trace
+  // data, so that a retry after a failure still finds the expiring traces.
+  const deletedQueueItems = await deleteExpiredTraceAnnotationQueueItems(
+    projectId,
+    cutoffDate,
+  );
+  logger.info(
+    `[Data Retention] Deleted ${deletedQueueItems} annotation queue items referencing expired traces for project ${projectId}`,
+  );
 
   // Delete ClickHouse (TTL / Delete Queries)
   logger.info(

@@ -11,6 +11,8 @@ import {
   createOrgProjectAndApiKey,
   createTracesCh,
   createTrace,
+  createEvent,
+  createEventsCh,
   createObservationsCh,
   createObservation,
   createScoresCh,
@@ -20,7 +22,7 @@ import {
   traceException,
 } from "@langfuse/shared/src/server";
 import { isEnterpriseLicenseAvailable } from "@langfuse/shared/src/server/ee/licenseCheck";
-import { prisma } from "@langfuse/shared/src/db";
+import { AnnotationQueueObjectType, prisma } from "@langfuse/shared/src/db";
 import { env } from "../env";
 
 vi.mock("@langfuse/shared/src/server/ee/licenseCheck", () => ({
@@ -33,6 +35,8 @@ const integrationHooks = vi.hoisted(() => ({
   omitExactEnrichmentForProjectId: null as string | null,
   failCandidateStreamAfterFirstRow: false,
   activeCandidateStreams: 0,
+  failAnnotationCleanupForProjectId: null as string | null,
+  failNextDeleteAfterRun: false,
   candidateHttpTimeouts: [] as Array<{ send: number; receive: number }>,
   candidateQueries: [] as Array<{
     query: string;
@@ -62,7 +66,23 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
           query: opts.query,
         });
       }
-      return actual.commandClickhouse(opts);
+      const result = await actual.commandClickhouse(opts);
+      if (
+        integrationHooks.failNextDeleteAfterRun &&
+        opts.query.startsWith("DELETE FROM")
+      ) {
+        integrationHooks.failNextDeleteAfterRun = false;
+        throw new Error("forced delete failure");
+      }
+      return result;
+    },
+    deleteExpiredTraceAnnotationQueueItems: async (
+      ...args: Parameters<typeof actual.deleteExpiredTraceAnnotationQueueItems>
+    ) => {
+      if (args[0] === integrationHooks.failAnnotationCleanupForProjectId) {
+        throw new Error("forced annotation cleanup failure");
+      }
+      return actual.deleteExpiredTraceAnnotationQueueItems(...args);
     },
     queryClickhouse: async <T>(
       opts: Parameters<typeof actual.queryClickhouse>[0],
@@ -1139,6 +1159,99 @@ describe("BatchDataRetentionCleaner", () => {
           "langfuse.batch_data_retention_cleaner.seconds_past_cutoff",
         ),
       ).toBe(0);
+    });
+  });
+
+  describe("annotation queue items (#12852)", () => {
+    const daysAgo = (days: number) => Date.now() - 1000 * 60 * 60 * 24 * days;
+
+    const queueTrace = async (projectId: string, traceId: string) => {
+      const queueId = randomUUID();
+      await prisma.annotationQueue.create({
+        data: { id: queueId, projectId, name: `queue-${queueId}` },
+      });
+      const item = await prisma.annotationQueueItem.create({
+        data: {
+          projectId,
+          queueId,
+          objectId: traceId,
+          objectType: AnnotationQueueObjectType.TRACE,
+        },
+      });
+      return item.id;
+    };
+
+    const itemExists = async (id: string) =>
+      (await prisma.annotationQueueItem.findUnique({ where: { id } })) !== null;
+
+    const createExpiredTrace = (projectId: string, traceId: string) =>
+      createTracesCh([
+        createTrace({
+          id: traceId,
+          project_id: projectId,
+          timestamp: daysAgo(30),
+        }),
+      ]);
+
+    afterEach(() => {
+      integrationHooks.failAnnotationCleanupForProjectId = null;
+      integrationHooks.failNextDeleteAfterRun = false;
+    });
+
+    it("keeps the items of traces with events after the cutoff", async () => {
+      const [projectId] = await createProjectsWithRetention(1);
+      const expired = randomUUID();
+      const spanning = randomUUID();
+      const expiredItem = await queueTrace(projectId!, expired);
+      const spanningItem = await queueTrace(projectId!, spanning);
+      const event = (traceId: string, days: number) =>
+        createEvent({
+          project_id: projectId!,
+          trace_id: traceId,
+          start_time: daysAgo(days),
+        });
+      await createEventsCh([
+        event(expired, 30),
+        event(spanning, 30),
+        event(spanning, 0),
+      ]);
+
+      await new BatchDataRetentionCleaner("events_core").processBatch();
+
+      expect(await itemExists(expiredItem)).toBe(false);
+      expect(await itemExists(spanningItem)).toBe(true);
+    });
+
+    it("leaves no orphan when the delete fails and is run again", async () => {
+      const [projectId] = await createProjectsWithRetention(1);
+      const traceId = randomUUID();
+      const itemId = await queueTrace(projectId!, traceId);
+      await createExpiredTrace(projectId!, traceId);
+      integrationHooks.failNextDeleteAfterRun = true;
+
+      const cleaner = new BatchDataRetentionCleaner("traces");
+      await cleaner.processBatch();
+      await cleaner.processBatch();
+
+      expect(await itemExists(itemId)).toBe(false);
+    });
+
+    it("keeps the data of a project whose cleanup fails and deletes the others", async () => {
+      const [failingId, healthyId] = await createProjectsWithRetention(2);
+      const failingTrace = randomUUID();
+      const healthyTrace = randomUUID();
+      const failingItem = await queueTrace(failingId!, failingTrace);
+      const healthyItem = await queueTrace(healthyId!, healthyTrace);
+      await createExpiredTrace(failingId!, failingTrace);
+      await createExpiredTrace(healthyId!, healthyTrace);
+      integrationHooks.failAnnotationCleanupForProjectId = failingId!;
+
+      await new BatchDataRetentionCleaner("traces").processBatch();
+
+      expect(await itemExists(healthyItem)).toBe(false);
+      expect(await getClickhouseCount("traces", healthyId!)).toBe(0);
+      expect(await itemExists(failingItem)).toBe(true);
+      expect(await getClickhouseCount("traces", failingId!)).toBe(1);
     });
   });
 });

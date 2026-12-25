@@ -1,0 +1,55 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`golden: traces.getExpiredTraceIds > drops the older ids that have a row since the cutoff 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": [
+        "trace-1",
+        "trace-2",
+        "trace-3",
+      ],
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "2026-01-01 00:00:00.000",
+    },
+    "route": "traces.getExpiredTraceIds",
+    "sql": "SELECT DISTINCT id
+FROM traces
+WHERE (traces.project_id = {param1:String})
+    AND (id IN ({param2:Array(String)}))
+    AND (timestamp < {param3:DateTime64(3)})
+UNION ALL
+SELECT DISTINCT e.trace_id AS id
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.trace_id IN ({param2:Array(String)}))
+    AND (e.start_time < {param4:DateTime64(6)})",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": [
+        "trace-1",
+        "trace-2",
+      ],
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "2026-01-01 00:00:00.000",
+    },
+    "route": "traces.getExpiredTraceIds",
+    "sql": "SELECT DISTINCT id
+FROM traces
+WHERE (traces.project_id = {param1:String})
+    AND (id IN ({param2:Array(String)}))
+    AND (timestamp >= {param3:DateTime64(3)})
+UNION ALL
+SELECT DISTINCT e.trace_id AS id
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.trace_id IN ({param2:Array(String)}))
+    AND (e.start_time >= {param4:DateTime64(6)})",
+  },
+]
+`;
