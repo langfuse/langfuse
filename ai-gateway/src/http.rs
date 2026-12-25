@@ -23,7 +23,10 @@ use crate::{
         resolution_origin,
     },
     observability::{ErrorOrigin, Wait},
-    providers::{ForwardError, ProviderError, RequestBody, Route, StreamOptions},
+    providers::{
+        ForwardError, ProviderError, RequestBody, Route, StreamOptions,
+        model_list::codex::CodexListRequest,
+    },
     resolution::{ApiFormat, GatewayRateLimitExceeded, ResolutionError, SpendLimitExceeded},
     server::GatewayLifecycleState,
 };
@@ -217,12 +220,14 @@ async fn handle_models(
     correlation
         .observation()
         .record_provider(api_format.provider().as_str());
+    let codex = codex_list_request(request.uri(), request.headers());
     let result = match prepare_request(&state, request.headers(), api_format) {
         Ok((inference, gateway_key, incoming_hops)) => {
             models(
                 &inference,
                 &gateway_key,
                 api_format,
+                codex.as_ref(),
                 incoming_hops.as_deref(),
                 &correlation,
             )
@@ -267,18 +272,45 @@ fn finish_response(
     response
 }
 
+/// Only Codex sends `client_version`, and it reads only its own model format. Users opt
+/// in to the full list with `catalog=full` in Codex's `model_catalog_url`.
+fn codex_list_request(uri: &axum::http::Uri, headers: &HeaderMap) -> Option<CodexListRequest> {
+    let query = || url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes());
+    let (_, client_version) = query().find(|(name, _)| name == "client_version")?;
+    // The full list is only sent compressed. Codex accepts that from 0.171.0, while
+    // versions before 0.166.0 would drop a list this large.
+    let accepts_gzip = headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|encoding| encoding.trim() == "gzip");
+    Some(CodexListRequest {
+        client_version: client_version.into_owned(),
+        full: accepts_gzip && query().any(|(name, value)| name == "catalog" && value == "full"),
+    })
+}
+
 async fn models(
     inference: &InferenceService,
     gateway_key: &str,
     api_format: ApiFormat,
+    codex: Option<&CodexListRequest>,
     incoming_hops: Option<&str>,
     correlation: &RequestCorrelation,
 ) -> Result<Response, InferenceHttpError> {
-    let body = inference
-        .fetch_model_catalog(gateway_key, api_format, incoming_hops, correlation)
+    let (body, is_gzipped) = inference
+        .fetch_model_catalog(gateway_key, api_format, codex, incoming_hops, correlation)
         .await
         .map_err(InferenceHttpError::Resolution)?;
-    Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+    let mut response = ([(header::CONTENT_TYPE, "application/json")], body).into_response();
+    if is_gzipped {
+        response.headers_mut().insert(
+            header::CONTENT_ENCODING,
+            header::HeaderValue::from_static("gzip"),
+        );
+    }
+    Ok(response)
 }
 
 async fn relay(

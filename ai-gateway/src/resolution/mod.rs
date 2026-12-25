@@ -680,7 +680,8 @@ async fn read_response(
     read_body(response, limit, reserve).await
 }
 
-async fn read_body(
+/// Reads at most `limit` bytes, asking `reserve` for memory before each growth.
+pub(crate) async fn read_body(
     mut response: reqwest::Response,
     limit: usize,
     reserve: &mut (dyn FnMut(usize) -> Result<(), ResolutionError> + Send),

@@ -6767,6 +6767,10 @@ describe("AI gateway control plane", () => {
       apiFormat: "openai.responses",
     });
 
+    const responses = (model: string) => ({
+      targets: [{ provider: "OPENAI", model }],
+      requestLimits: { allow_fast_mode: true, max_reasoning_level: null },
+    });
     expect(result).toEqual({
       data: [
         {
@@ -6775,6 +6779,7 @@ describe("AI gateway control plane", () => {
           canonicalSlug: "a-model",
           displayName: "a-model",
           createdAt: "1970-01-01T00:00:10.000Z",
+          responses: responses("a-model"),
         },
         {
           id: "OpenAI-backup:codex-auto-review",
@@ -6782,6 +6787,7 @@ describe("AI gateway control plane", () => {
           canonicalSlug: "codex-auto-review",
           displayName: "codex-auto-review",
           createdAt: "1970-01-01T00:00:00.000Z",
+          responses: responses("codex-auto-review"),
         },
         {
           id: "OpenAI-backup:shared-model",
@@ -6789,6 +6795,7 @@ describe("AI gateway control plane", () => {
           canonicalSlug: "shared-model",
           displayName: "shared-model",
           createdAt: "1970-01-01T00:00:15.000Z",
+          responses: responses("shared-model"),
         },
         {
           id: "OpenAI-primary:a-model",
@@ -6796,6 +6803,7 @@ describe("AI gateway control plane", () => {
           canonicalSlug: "a-model",
           displayName: "a-model",
           createdAt: "1970-01-01T00:00:10.000Z",
+          responses: responses("a-model"),
         },
         {
           id: "OpenAI-primary:codex-auto-review",
@@ -6803,6 +6811,7 @@ describe("AI gateway control plane", () => {
           canonicalSlug: "codex-auto-review",
           displayName: "codex-auto-review",
           createdAt: "1970-01-01T00:00:00.000Z",
+          responses: responses("codex-auto-review"),
         },
         {
           id: "OpenAI-primary:shared-model",
@@ -6810,6 +6819,7 @@ describe("AI gateway control plane", () => {
           canonicalSlug: "shared-model",
           displayName: "shared-model",
           createdAt: "1970-01-01T00:00:15.000Z",
+          responses: responses("shared-model"),
         },
       ],
     });
@@ -6861,18 +6871,36 @@ describe("AI gateway control plane", () => {
       name: "Test key",
       metadata: {},
     });
-    const model = (id: string, type: string) => ({
+    const { policies } = await caller.aiGateway.modelAccessPolicies.list({
+      orgId: org.id,
+    });
+    await caller.aiGateway.modelAccessPolicies.update({
+      orgId: org.id,
+      id: policies[0]!.id,
+      name: policies[0]!.name,
+      allowedModels: ["*"],
+      allowFastMode: false,
+      maxReasoningLevel: "medium",
+      assignments: [{ scope: "ORGANIZATION" }],
+    });
+    const model = (id: string, type: string, tags: string[]) => ({
       id,
       name: id,
       type,
+      tags,
       released: 10,
+      reasoning_options: [
+        { type: "adaptive" },
+        { type: "effort", values: ["low", "medium", "high"] },
+      ],
     });
     vi.mocked(getGatewayFetch).mockReturnValue(
       vi.fn<typeof fetch>().mockResolvedValue(
         Response.json({
           data: [
-            model("anthropic/claude-sonnet-5", "language"),
-            model("openai/gpt-6-luna-decisions", "decision"),
+            model("anthropic/claude-sonnet-5", "language", ["tool-use"]),
+            model("no/tools", "language", ["vision"]),
+            model("openai/gpt-6-luna-decisions", "decision", ["tool-use"]),
           ],
         }),
       ),
@@ -6896,6 +6924,26 @@ describe("AI gateway control plane", () => {
           provider: "OPENAI",
           canonicalSlug: "anthropic/claude-sonnet-5",
           displayName: "anthropic/claude-sonnet-5",
+          createdAt: "1970-01-01T00:00:10.000Z",
+          responses: {
+            targets: [
+              {
+                provider: "VERCEL",
+                model: "anthropic/claude-sonnet-5",
+                reasoningLevels: ["low", "medium", "high"],
+              },
+            ],
+            requestLimits: {
+              allow_fast_mode: false,
+              max_reasoning_level: "medium",
+            },
+          },
+        },
+        {
+          id: "Vercel:no/tools",
+          provider: "OPENAI",
+          canonicalSlug: "no/tools",
+          displayName: "no/tools",
           createdAt: "1970-01-01T00:00:10.000Z",
         },
         {
@@ -6943,13 +6991,13 @@ describe("AI gateway control plane", () => {
       prisma,
     ).authenticateModelsRequest({
       fastHashedSecretKey: createShaHash(key.secretKey, env.SALT),
-      apiFormat: "openai.chat-completions",
+      apiFormat: "openai.responses",
     });
     vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
     await expect(
       new GatewayModelsService(prisma, null).list({
         context,
-        apiFormat: "openai.chat-completions",
+        apiFormat: "openai.responses",
       }),
     ).resolves.toEqual({
       data: [
@@ -6959,6 +7007,7 @@ describe("AI gateway control plane", () => {
           canonicalSlug: "available-model",
           displayName: "available-model",
           createdAt: "1970-01-01T00:00:10.000Z",
+          responses: expect.anything(),
         },
         {
           id: "OpenAI-fallback:codex-auto-review",
@@ -6966,8 +7015,10 @@ describe("AI gateway control plane", () => {
           canonicalSlug: "codex-auto-review",
           displayName: "codex-auto-review",
           createdAt: "1970-01-01T00:00:00.000Z",
+          responses: expect.anything(),
         },
       ],
+      openAiListingIncomplete: true,
     });
 
     const unavailableFetcher = vi
@@ -6977,7 +7028,7 @@ describe("AI gateway control plane", () => {
     await expect(
       new GatewayModelsService(prisma, null).list({
         context,
-        apiFormat: "openai.chat-completions",
+        apiFormat: "openai.responses",
       }),
     ).rejects.toEqual(
       expect.objectContaining<Partial<GatewayResolveError>>({ status: 503 }),

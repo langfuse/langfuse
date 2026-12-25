@@ -455,6 +455,13 @@ export const gatewayResolveIngestionFields = {
     .nullable(),
 };
 
+const GatewayRequestLimitsSchema = z
+  .object({
+    allow_fast_mode: z.boolean(),
+    max_reasoning_level: GatewayReasoningLevelSchema.nullable(),
+  })
+  .strict();
+
 const gatewayResolveResponseBaseFields = {
   attribution: GatewayResolveBaseAttributionSchema.extend({
     provider_connection_id: z.string(),
@@ -474,12 +481,7 @@ const gatewayResolveResponseBaseFields = {
   response_guardrails: GatewayResolveGuardrailsSchema,
   // Checked by the gateway on incoming inference request bodies. Gateways
   // predating request_limits ignore this field, so deploy the gateway first.
-  request_limits: z
-    .object({
-      allow_fast_mode: z.boolean(),
-      max_reasoning_level: GatewayReasoningLevelSchema.nullable(),
-    })
-    .strict(),
+  request_limits: GatewayRequestLimitsSchema,
 };
 
 const GatewayResolveResponseV1Schema = z
@@ -538,9 +540,31 @@ export const GatewayModelsResponseSchema = z
           canonicalSlug: z.string(),
           displayName: z.string(),
           createdAt: z.iso.datetime(),
+          // Set when the model is usable by a client that needs the Responses
+          // API and tools, such as Codex. Gateways without a Codex model list
+          // ignore it, so either side can deploy first.
+          responses: z
+            .object({
+              // The provider models behind the entry, several for a virtual model.
+              targets: z.array(
+                z
+                  .object({
+                    provider: z.enum(GATEWAY_PROVIDER_NAMES),
+                    model: z.string(),
+                    reasoningLevels: z.array(z.string()).optional(),
+                    defaultReasoningLevel: z.string().optional(),
+                  })
+                  .strict(),
+              ),
+              requestLimits: GatewayRequestLimitsSchema,
+            })
+            .strict()
+            .optional(),
         })
         .strict(),
     ),
+    // Set when an OpenAI connection may serve more models than `data` lists.
+    openAiListingIncomplete: z.boolean().optional(),
   })
   .strict();
 

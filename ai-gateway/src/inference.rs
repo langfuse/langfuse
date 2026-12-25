@@ -19,6 +19,7 @@ use crate::{
     providers::{
         ForwardError, ForwardRequest, ProviderError, ProviderTransport, RequestBody, RequestPermit,
         Route,
+        model_list::codex::{CodexClientModels, CodexListRequest, CodexModelSource},
     },
     resolution::{
         ApiFormat, ControlPlaneClient, ControlPlaneConfig, IngestionMode, McpResolvedContext,
@@ -38,6 +39,7 @@ pub struct InferenceService {
     spend_limits: crate::spend::SpendLimits,
     mcp_protocol_cache: Option<Arc<crate::mcp::protocol_cache::McpProtocolCache>>,
     cpu: CpuWork,
+    codex_models: CodexModelSource,
 }
 
 /// `error.origin` and `error.reason` for a failed resolution or catalog fetch.
@@ -274,6 +276,7 @@ impl InferenceService {
             }),
             redis,
             cpu,
+            codex_models: CodexModelSource::new()?,
         })
     }
 
@@ -436,13 +439,16 @@ impl InferenceService {
         self.control_plane.mcp_session_key()
     }
 
+    /// `codex` is set when Codex asks for its own model format. Also returns whether the
+    /// body is compressed with gzip.
     pub(crate) async fn fetch_model_catalog(
         &self,
         gateway_key: &str,
         api_format: ApiFormat,
+        codex: Option<&CodexListRequest>,
         incoming_hops: Option<&str>,
         correlation: &RequestCorrelation,
-    ) -> Result<Body, ResolutionError> {
+    ) -> Result<(Body, bool), ResolutionError> {
         let mut reservation = self.try_reserve_memory("model_catalog")?;
         let _active = crate::observability::Active::new("model_catalog");
         let body = self
@@ -457,10 +463,35 @@ impl InferenceService {
             .await?;
         // Parsing holds the typed catalog and the provider-shaped output beside the body.
         reservation.try_reserve_body(body.len().saturating_mul(3), "model_catalog")?;
-        let catalog = crate::providers::model_list::provider_response(&body, api_format)?;
-        drop(body);
+        // Only an authenticated client gets here, so nobody else can cause a fetch.
+        let codex = codex.map(|request| self.codex_models.models_for(request));
+        if let Some(codex) = &codex {
+            reservation.try_reserve_additional(codex.max_response_bytes(), "model_catalog")?;
+        }
+        let work_bytes = codex
+            .as_ref()
+            .map_or(body.len(), CodexClientModels::max_response_bytes);
+        // The reservation travels with the work, so a client that disconnects cannot free
+        // budget while the list is still being built.
+        let (list, reservation) = self
+            .run_cpu(
+                CpuJob::BuildModelList,
+                CpuClass::Standard,
+                work_bytes,
+                move || {
+                    let list = crate::providers::model_list::provider_response(
+                        &body,
+                        api_format,
+                        codex.as_ref(),
+                    );
+                    (list, reservation)
+                },
+            )
+            .await?;
+        let list = list?;
         // The reservation is released once the client has read the catalog.
-        Ok(self.provider.relay_buffered(catalog, reservation))
+        let body = self.provider.relay_buffered(list.body, reservation);
+        Ok((body, list.is_gzipped))
     }
 
     /// Authenticate, then start the execution. The API format comes from the public route,
@@ -713,6 +744,8 @@ impl InferenceService {
             spend_limits: crate::spend::SpendLimits::default(),
             mcp_protocol_cache: None,
             cpu,
+            // Port 9 discards, so tests get the shipped models without internet access.
+            codex_models: CodexModelSource::with_origin("http://127.0.0.1:9").unwrap(),
         }
     }
 
@@ -722,6 +755,12 @@ impl InferenceService {
         external_guardrails: crate::guardrails::external::ExternalGuardrailClient,
     ) -> Self {
         self.guardrails = self.guardrails.with_external(external_guardrails);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_codex_models(mut self, codex_models: CodexModelSource) -> Self {
+        self.codex_models = codex_models;
         self
     }
 

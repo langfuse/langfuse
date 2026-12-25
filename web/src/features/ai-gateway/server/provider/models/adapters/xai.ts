@@ -11,6 +11,14 @@ const responseSchema = z.object({
       id: z.string(),
       created: z.number().int().nonnegative().max(253_402_300_799),
       aliases: z.array(z.string()).default([]),
+      // Effort levels are optional metadata: without them the model lists none.
+      capabilities: z
+        .object({
+          reasoning_effort: z.array(z.string()),
+          default_reasoning_effort: z.string().nullish(),
+        })
+        .nullish()
+        .catch(null),
     }),
   ),
 });
@@ -50,6 +58,12 @@ export const xaiModelDiscoveryAdapter: ModelDiscoveryAdapter = {
           canonicalSlug: model.id,
           displayName: id,
           createdAt: new Date(model.created * 1000).toISOString(),
+          reasoningLevels: model.capabilities?.reasoning_effort,
+          // An alias may have its own default, which xAI does not list.
+          defaultReasoningLevel:
+            id === model.id
+              ? (model.capabilities?.default_reasoning_effort ?? undefined)
+              : undefined,
         })),
       ),
     };

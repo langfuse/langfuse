@@ -321,13 +321,13 @@ describe("AI Gateway Virtual Models E2E", () => {
     try {
       await Promise.all([
         webRedis.set(
-          `ai-gateway:models:v3:${ORGANIZATION_ID}:${connectionIdA}`,
+          `ai-gateway:models:v4:${ORGANIZATION_ID}:${connectionIdA}`,
           cachedCatalogA,
           "EX",
           300,
         ),
         webRedis.set(
-          `ai-gateway:models:v3:${ORGANIZATION_ID}:${connectionIdB}`,
+          `ai-gateway:models:v4:${ORGANIZATION_ID}:${connectionIdB}`,
           cachedCatalogB,
           "EX",
           300,
