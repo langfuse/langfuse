@@ -10,7 +10,7 @@ export function createGatewayRoutesTableColumn<
     accessorFn: (row) => row.apiFormats,
     header: "Routes",
     size,
-    loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
+    loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-xs" />,
     renderCell: (apiFormats) => (
       <GatewayRoutesCell apiFormats={apiFormats ?? []} />
     ),

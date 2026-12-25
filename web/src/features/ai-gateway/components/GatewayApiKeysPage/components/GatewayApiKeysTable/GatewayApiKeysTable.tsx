@@ -217,7 +217,7 @@ export function GatewayApiKeysTable({
       sensitive: true,
       hideBelowMd: true,
       enableResizing: false,
-      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-xs" />,
       renderCell: (patterns) => (
         <GatewayApiKeyModelsCell patterns={patterns ?? null} />
       ),

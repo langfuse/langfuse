@@ -36,7 +36,7 @@ const toolsColumn = createTableColumn<
   size: 460,
   minSize: 240,
   enableResizing: false,
-  loadingCell: <div className="bg-skeleton h-5 w-20 shrink-0 rounded-sm" />,
+  loadingCell: <div className="bg-skeleton h-5 w-20 shrink-0 rounded-xs" />,
   renderCell: (badges) => {
     if (badges == null || badges.length === 0) return <EmptyValue />;
     return (

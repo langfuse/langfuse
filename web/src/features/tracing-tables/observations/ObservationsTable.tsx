@@ -869,7 +869,7 @@ export default function ObservationsTable({
       },
       enableHiding: true,
       enableSorting,
-      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-xs" />,
       renderCell: (level) =>
         level ? <ObservationLevelTag level={level} /> : <EmptyValue />,
     }),
