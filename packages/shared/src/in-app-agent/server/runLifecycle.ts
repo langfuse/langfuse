@@ -11,6 +11,11 @@ import { logger } from "../../server";
 import { recordRunTerminalOutcome } from "./runMetrics";
 import { buildInAppAgentApprovalDecisionEvent } from "../approvalEvents";
 import {
+  buildInAppAgentApprovalToolCallEvents,
+  getSupersededInAppAgentApprovalToolCall,
+} from "../approvalToolCall";
+import { parseInAppAgentInterruptEvent } from "../interrupts";
+import {
   buildInAppAgentQueuedMessageEvent,
   buildInAppAgentQueuedMessageRemovedEvent,
   getPendingInAppAgentQueuedMessages,
@@ -175,7 +180,7 @@ export async function createQueuedRun(params: {
       });
 
       // New input supersedes a parked approval.
-      const superseded = await tx.inAppAgentRun.updateMany({
+      const superseded = await tx.inAppAgentRun.updateManyAndReturn({
         where: {
           projectId: params.projectId,
           conversationId: params.conversationId,
@@ -186,6 +191,7 @@ export async function createQueuedRun(params: {
           errorCode: InAppAgentRunErrorCode.APPROVAL_SUPERSEDED,
           errorMessage: "Replaced by a newer message",
         },
+        select: { id: true },
       });
 
       const activeRun = await tx.inAppAgentRun.findFirst({
@@ -210,6 +216,12 @@ export async function createQueuedRun(params: {
         request: params.request,
       });
 
+      await appendSupersededToolCallsInTransaction({
+        tx,
+        projectId: params.projectId,
+        conversationId: params.conversationId,
+        runIds: superseded.map(({ id }) => id),
+      });
       await appendConversationEventInTransaction({
         tx,
         projectId: params.projectId,
@@ -218,7 +230,7 @@ export async function createQueuedRun(params: {
         event: params.runStartedEvent,
       });
 
-      return { run, reconciled, supersededCount: superseded.count };
+      return { run, reconciled, supersededCount: superseded.length };
     },
   );
 
@@ -231,6 +243,50 @@ export async function createQueuedRun(params: {
   }
 
   return run;
+}
+
+/**
+ * Record the tool calls of replaced approvals as cancelled, ahead of the new
+ * message. They would otherwise stay invisible to both the user and the model,
+ * because a waiting approval is only an interrupt event.
+ */
+async function appendSupersededToolCallsInTransaction(params: {
+  tx: InAppAgentTx;
+  projectId: string;
+  conversationId: string;
+  runIds: string[];
+}): Promise<void> {
+  if (params.runIds.length === 0) {
+    return;
+  }
+
+  const rows = await params.tx.inAppAgentEvent.findMany({
+    where: {
+      projectId: params.projectId,
+      conversationId: params.conversationId,
+      runId: { in: params.runIds },
+      type: String(EventType.CUSTOM),
+    },
+    orderBy: { sequenceNumber: "asc" },
+    select: { runId: true, event: true },
+  });
+
+  for (const row of rows) {
+    const approvalRequest = parseInAppAgentInterruptEvent(row.event);
+    if (!approvalRequest) continue;
+
+    for (const event of buildInAppAgentApprovalToolCallEvents(
+      getSupersededInAppAgentApprovalToolCall(approvalRequest),
+    )) {
+      await appendConversationEventInTransaction({
+        tx: params.tx,
+        projectId: params.projectId,
+        conversationId: params.conversationId,
+        runId: row.runId,
+        event,
+      });
+    }
+  }
 }
 
 async function getPendingQueuedMessagesInTransaction(

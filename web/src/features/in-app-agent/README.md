@@ -129,6 +129,11 @@ flowchart TB
 - Display pacing remains in `useSmoothStreamingMessages`; canonical AG-UI
   messages are never rewritten for animation.
 - Follow-ups queued during a turn are `CUSTOM` events in the conversation's event log. The worker starts the oldest pending one in the transaction that marks the previous run succeeded, so the queue drains without an open tab. A turn parked on a tool approval can't be queued behind.
+- A message sent while a turn is parked on a tool approval replaces the
+  approval. `createQueuedRun` cancels the parked run under the conversation
+  lock and records its tool call as cancelled before the new message, so the
+  transcript and the next model call both show that the action did not run. A
+  decision takes the same lock, so exactly one of the two wins.
 - Messages and their display state always come from the same source. The
   provider selects both together, so a live transcript can never be folded
   against persisted display state or the reverse.

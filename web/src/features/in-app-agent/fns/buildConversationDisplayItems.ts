@@ -3,6 +3,7 @@ import {
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
   type InAppAgentQuestionnaireResult,
 } from "@langfuse/shared/in-app-agent";
+import { partition } from "lodash";
 import type { InAppAgentMessageContent } from "@/src/features/in-app-agent/components/InAppAgentMessage";
 import type { InAppAgentWindowMessage } from "@/src/features/in-app-agent/components/InAppAgentWindow";
 import type { InAppAgentMessageSource } from "@/src/features/in-app-agent/schema";
@@ -59,6 +60,11 @@ export type ConversationDisplayItem =
       type: "report";
       key: string;
       report: InAppAgentReportLink;
+    }
+  | {
+      /** Actions a new message cancelled, shown outside the collapsed activity group. */
+      type: "cancelledTools";
+      message: InAppAgentWindowMessage;
     };
 
 type QuestionnaireDisplayItem = Extract<
@@ -123,7 +129,9 @@ export function buildConversationDisplayItems(
       index++;
     }
 
-    const turnMessages = visibleMessages.slice(turnStartIndex, index);
+    const { turnMessages, cancelledToolMessages } = splitOffCancelledTools(
+      visibleMessages.slice(turnStartIndex, index),
+    );
     const endsAtQuestionnaire = Boolean(
       getQuestionnaireBoundaryTool(visibleMessages[index]),
     );
@@ -221,6 +229,13 @@ export function buildConversationDisplayItems(
         isFinalAnswer: !isInProgress && !endsAtQuestionnaire,
       });
     }
+
+    items.push(
+      ...cancelledToolMessages.map((cancelledToolMessage) => ({
+        type: "cancelledTools" as const,
+        message: cancelledToolMessage,
+      })),
+    );
   }
 
   const lastItem = items.at(-1);
@@ -242,6 +257,37 @@ export function buildConversationDisplayItems(
   }
 
   return items;
+}
+
+function splitOffCancelledTools(messages: InAppAgentWindowMessage[]) {
+  const turnMessages: InAppAgentWindowMessage[] = [];
+  const cancelledToolMessages: InAppAgentWindowMessage[] = [];
+
+  for (const message of messages) {
+    if (message.content.type !== "toolGroup") {
+      turnMessages.push(message);
+      continue;
+    }
+    const [cancelled, others] = partition(
+      message.content.tools,
+      (tool) => tool.status === "cancelled",
+    );
+    if (cancelled.length > 0) {
+      cancelledToolMessages.push({
+        ...message,
+        id: `${message.id}-cancelled`,
+        content: { type: "toolGroup", tools: cancelled },
+      });
+    }
+    if (others.length > 0) {
+      turnMessages.push({
+        ...message,
+        content: { type: "toolGroup", tools: others },
+      });
+    }
+  }
+
+  return { turnMessages, cancelledToolMessages };
 }
 
 /** The turn's successful `renderWidget` results, as charts. */

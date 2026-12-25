@@ -6,6 +6,8 @@ import {
   type InAppAgentToolInputs,
   type InAppAgentToolApprovalRequest,
   AgUiMessageSchema,
+  buildInAppAgentApprovalToolCallMessages,
+  getSupersededInAppAgentApprovalToolCall,
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
   parseInAppAgentInterruptEvent,
@@ -73,7 +75,7 @@ export type BackgroundExecutionSession = {
   hydrateAndAttach(): Promise<void>;
   run(command: BackgroundExecutionRunCommand): Promise<void> | null;
   cancel(): Promise<void>;
-  decide(input: ApprovalDecision): Promise<void>;
+  decide(input: ApprovalDecision): Promise<boolean>;
   detach(): void;
   dispose(): void;
   getSnapshot(): BackgroundExecutionView;
@@ -83,7 +85,11 @@ export type BackgroundExecutionSession = {
 type BackgroundExecutionAgent = {
   threadId: string;
   messages: readonly unknown[];
-  addMessage(message: { id: string; role: "user"; content: string }): void;
+  addMessage(
+    message:
+      | { id: string; role: "user"; content: string }
+      | ReturnType<typeof buildInAppAgentApprovalToolCallMessages>[number],
+  ): void;
   setPersistedMessages(messages: AgUiMessage[]): void;
   subscribe(subscriber: AgentSubscriber): { unsubscribe(): void };
   runAgent(input: { context: AgUiContext }): Promise<unknown>;
@@ -265,12 +271,19 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
     }
   }
 
+  /**
+   * Start a turn. A run waiting for approval does not block it: the server
+   * cancels that run, unless a decision or a cancellation is already on its way.
+   */
   run(command: BackgroundExecutionRunCommand): Promise<void> | null {
     if (
       this.view.attachment.status === "attaching" ||
       this.view.attachment.status === "attached" ||
-      (this.view.currentRun &&
-        isCancellableBackgroundRun(this.view.currentRun.status))
+      this.view.cancelStatus === "submitting" ||
+      isExecutingRun(this.view.currentRun) ||
+      this.view.pendingToolApprovals.some(
+        (approval) => approval.status === "submitting",
+      )
     ) {
       return null;
     }
@@ -287,13 +300,26 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
       role: "user",
       content: command.message,
     } satisfies AgUiMessage;
-    this.agent.addMessage(userMessage);
-    if (!this.view.messages.some((message) => message.id === userMessage.id)) {
-      this.observeMessages([...this.view.messages, userMessage]);
+    const viewBeforeReplacement =
+      this.view.pendingToolApprovals.length > 0 ? this.view : null;
+    // The server appends the same cancelled tool calls before the new message.
+    // One at a time, because a tool call is placed after the latest message.
+    const cancelledToolCalls = this.view.pendingToolApprovals.flatMap(
+      ({ approvalRequest }) =>
+        buildInAppAgentApprovalToolCallMessages(
+          getSupersededInAppAgentApprovalToolCall(approvalRequest),
+        ),
+    );
+    for (const message of [...cancelledToolCalls, userMessage]) {
+      this.agent.addMessage(message);
+      if (!this.view.messages.some(({ id }) => id === message.id)) {
+        this.observeMessages([...this.view.messages, message]);
+      }
     }
     this.setView({
       ...this.view,
       currentRun: null,
+      pendingToolApprovals: [],
       attachment: { status: "attached" },
     });
 
@@ -306,6 +332,20 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
 
       if (error instanceof BackgroundExecutionConnectionError) {
         this.setAttachmentError(error);
+      } else if (viewBeforeReplacement) {
+        await this.restoreReplacedApproval(viewBeforeReplacement);
+        // Only the response was lost. The session already follows the new run.
+        // The server gives the message its own id, so compare the text.
+        const wasSent = this.view.messages.some(
+          (message) =>
+            message.role === "user" &&
+            message.content === userMessage.content &&
+            !viewBeforeReplacement.messages.some(({ id }) => id === message.id),
+        );
+        if (wasSent) {
+          this.onSettled?.();
+          return;
+        }
       } else {
         this.setView({
           ...this.view,
@@ -318,6 +358,23 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
     }
 
     await this.convergeAfterExecution(generation);
+  }
+
+  /**
+   * Starting a run for the new message failed. Show the approval again, then
+   * load what the server has: a decision may have won the race, or the message
+   * may have arrived after all.
+   */
+  private async restoreReplacedApproval(
+    view: BackgroundExecutionView,
+  ): Promise<void> {
+    this.replaceAgentMessages(view.messages);
+    this.setView({
+      ...view,
+      liveMessageRevision: this.view.liveMessageRevision,
+      attachment: { status: "detached" },
+    });
+    await this.hydrateAndAttach().catch(() => undefined);
   }
 
   async cancel(): Promise<void> {
@@ -348,7 +405,20 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
     await this.refreshAttachmentAfterCommand(attachmentGeneration);
   }
 
-  async decide(input: ApprovalDecision): Promise<void> {
+  /**
+   * Answer a waiting approval. Resolves to false, without sending the decision,
+   * when a message from this tab has already replaced the approval.
+   */
+  async decide(input: ApprovalDecision): Promise<boolean> {
+    if (
+      this.view.messages.some(
+        (message) =>
+          message.role === "tool" && message.toolCallId === input.toolCallId,
+      )
+    ) {
+      return false;
+    }
+
     const attachmentGeneration = this.attachGeneration;
     this.setApprovalStatus(input.toolCallId, "submitting");
     try {
@@ -359,6 +429,7 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
     }
     this.resolveApproval(input.toolCallId);
     await this.refreshAttachmentAfterCommand(attachmentGeneration);
+    return true;
   }
 
   detach(): void {
@@ -506,12 +577,7 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
       return false;
     }
 
-    this.isReplacingMessages = true;
-    try {
-      this.agent.setPersistedMessages(hydrated.messages);
-    } finally {
-      this.isReplacingMessages = false;
-    }
+    this.replaceAgentMessages(hydrated.messages);
     this.agent.setCursor(hydrated.eventCursor);
     this.setView({
       ...hydrated,
@@ -523,6 +589,15 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
     this.onHydratedSnapshot?.(hydrated);
 
     return true;
+  }
+
+  private replaceAgentMessages(messages: AgUiMessage[]): void {
+    this.isReplacingMessages = true;
+    try {
+      this.agent.setPersistedMessages(messages);
+    } finally {
+      this.isReplacingMessages = false;
+    }
   }
 
   private async refreshAttachmentAfterCommand(

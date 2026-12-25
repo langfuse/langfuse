@@ -120,8 +120,8 @@ export function ControlledInAppAgentWindow(
           }
         : null,
   };
-  // An assistant turn -- including one paused on an approval -- blocks
-  // submission but leaves the draft editable. Hydration is the only case that
+  // An assistant turn blocks submission but leaves the draft editable. One
+  // paused on an approval is the exception, see `canReplaceApproval`. Hydration is the only case that
   // disables the composer outright so a stale snapshot cannot be submitted.
   const isConversationInteractionDisabled = isSelectedConversationHydrating;
   const isAssistantTurnInProgress =
@@ -150,6 +150,14 @@ export function ControlledInAppAgentWindow(
     execution.run?.status === InAppAgentRunStatus.AWAITING_APPROVAL &&
     (pendingToolApprovals.length > 0 ||
       displayedPendingToolApprovals.length > 0);
+  const canReplaceApproval =
+    isAwaitingApproval &&
+    !isRunning &&
+    !isAnimating &&
+    !isSubmitting &&
+    !isCancellingRun &&
+    pendingToolApprovals.length > 0 &&
+    pendingToolApprovals.every((approval) => approval.status === "pending");
   const projectId =
     typeof router.query.projectId === "string"
       ? router.query.projectId
@@ -212,6 +220,7 @@ export function ControlledInAppAgentWindow(
       isAssistantTurnInProgress={isAssistantTurnInProgress}
       isRunUnsettled={isRunUnsettled}
       isAwaitingApproval={isAwaitingApproval}
+      canReplaceApproval={canReplaceApproval}
       isExpanded={props.isExpanded}
       showHeader={props.showHeader}
       showHeaderTitle={props.showHeaderTitle}

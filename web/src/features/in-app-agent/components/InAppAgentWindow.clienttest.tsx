@@ -46,7 +46,7 @@ const controlledAgent = vi.hoisted(() => ({
     liveMessageVersion: 0,
     loadMoreConversations: vi.fn(),
     messages: [],
-    pendingToolApprovals: [] as Array<{ id: string }>,
+    pendingToolApprovals: [] as Array<{ id: string; status?: "pending" }>,
     approveToolCall: vi.fn(),
     rejectToolCall: vi.fn(),
     selectedConversationId: undefined as string | undefined,
@@ -431,6 +431,45 @@ describe("ControlledInAppAgentWindow composer", () => {
 
     fireEvent.submit(form);
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("sends a message that replaces a waiting approval, and says so first", () => {
+    const onSubmit = vi.fn().mockResolvedValue(true);
+    controlledAgent.value.isRunning = false;
+    controlledAgent.value.pendingToolApprovals = [
+      { id: "approval-1", status: "pending" },
+    ];
+    controlledAgent.value.submit = onSubmit;
+    controlledAgent.value.execution = {
+      run: {
+        id: "run-1",
+        status: InAppAgentRunStatus.AWAITING_APPROVAL,
+        errorCode: null,
+        cancelRequested: false,
+      },
+      isCancelling: false,
+      cancel: vi.fn(),
+    };
+    render(
+      <LayerProvider>
+        <ControlledInAppAgentWindow
+          isExpanded={false}
+          onClose={vi.fn()}
+          onDeleteConversation={vi.fn()}
+          onExpandedChange={vi.fn()}
+        />
+      </LayerProvider>,
+      { wrapper: ClipboardProvider },
+    );
+
+    const input = screen.getByRole("textbox", { name: "Message Halo" });
+    expect(input).toHaveAccessibleDescription(
+      /Sending a message cancels the waiting action\./,
+    );
+    fireEvent.change(input, { target: { value: "Do this instead" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask Halo (↵)" }));
+
+    expect(onSubmit).toHaveBeenCalledWith("Do this instead", undefined);
   });
 
   it("blocks another turn here but still lets you leave", () => {
@@ -1197,6 +1236,15 @@ describe("InAppAgentWindow message actions", () => {
       }),
     );
     expect(textbox).toHaveValue("Create an evaluator");
+
+    fireEvent.change(textbox, { target: { value: "Typed since" } });
+    rerender(
+      windowElement({
+        composerDraft: { id: 3, text: "Refused message", keepsTypedText: true },
+        onSubmit,
+      }),
+    );
+    expect(textbox).toHaveValue("Refused message\n\nTyped since");
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });

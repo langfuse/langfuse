@@ -465,7 +465,7 @@ describe("BackgroundExecutionSessionController", () => {
         toolCallId: "tool-call-1",
         approved: true,
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(true);
 
     expect(session.getSnapshot()).toMatchObject({
       pendingToolApprovals: [],
@@ -522,6 +522,100 @@ describe("BackgroundExecutionSessionController", () => {
     expect(session.getSnapshot().pendingToolApprovals).toMatchObject([
       { status: "pending" },
     ]);
+  });
+
+  it("replaces a waiting approval, and restores it when the message is refused", async () => {
+    const parkedView = {
+      ...runningView,
+      currentRun: {
+        ...runningView.currentRun,
+        status: InAppAgentRunStatus.AWAITING_APPROVAL,
+      },
+      pendingToolApprovals: [
+        {
+          runId: "run-1",
+          status: "pending" as const,
+          approvalRequest: {
+            type: "tool_approval_request" as const,
+            toolCallId: "tool-call-1",
+            toolName: "dangerousTool",
+            runId: "run-1",
+          },
+        },
+      ],
+    };
+    let refuseMessage: (error: Error) => void = () => undefined;
+    const decideApproval = vi.fn();
+    const hydrate = vi.fn().mockResolvedValue(parkedView);
+    const session = new BackgroundExecutionSessionController({
+      agent: {
+        ...createAgent(),
+        runAgent: vi.fn(
+          () =>
+            new Promise<void>((_, reject) => {
+              refuseMessage = reject;
+            }),
+        ),
+      },
+      hydrate,
+      cancelRun: vi.fn(),
+      decideApproval,
+      initialView: parkedView,
+    });
+
+    const execution = session.run({ message: "do this instead", context: [] });
+
+    expect(session.getSnapshot()).toMatchObject({
+      pendingToolApprovals: [],
+      messages: [
+        message,
+        { role: "assistant", toolCalls: [{ id: "tool-call-1" }] },
+        { role: "tool", toolCallId: "tool-call-1" },
+        { role: "user", content: "do this instead" },
+      ],
+    });
+
+    await expect(
+      session.decide({
+        runId: "run-1",
+        toolCallId: "tool-call-1",
+        approved: true,
+        approvalScope: "once",
+      }),
+    ).resolves.toBe(false);
+    expect(decideApproval).not.toHaveBeenCalled();
+
+    const conflict = new Error("Halo is already responding");
+    refuseMessage(conflict);
+    await expect(execution).rejects.toBe(conflict);
+    expect(session.getSnapshot()).toMatchObject({
+      messages: [message],
+      pendingToolApprovals: parkedView.pendingToolApprovals,
+    });
+
+    // The server has the message, although its response was lost.
+    const sentMessage = {
+      id: "server-message-id",
+      role: "user" as const,
+      content: "do this instead",
+    };
+    hydrate.mockResolvedValue({
+      ...parkedView,
+      messages: [message, sentMessage],
+      currentRun: {
+        ...runningView.currentRun,
+        id: "run-2",
+        status: InAppAgentRunStatus.SUCCEEDED,
+      },
+      pendingToolApprovals: [],
+    });
+    const retry = session.run({ message: "do this instead", context: [] });
+    refuseMessage(new Error("Failed to fetch"));
+    await expect(retry).resolves.toBeUndefined();
+    expect(session.getSnapshot()).toMatchObject({
+      messages: [message, sentMessage],
+      pendingToolApprovals: [],
+    });
   });
 
   it("keeps run-start failures outside attachment state", async () => {
