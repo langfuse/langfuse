@@ -79,6 +79,9 @@ export function HaloHome() {
     });
   }, [aiFeaturesEnabled, capture, hasTracingConfigured, projectId]);
 
+  // One hover per banner slide for each project shown.
+  const hoveredSlidesRef = useRef(new Set<string>());
+
   return (
     <Page headerProps={{ title: "Home", hideTitleRow: true }}>
       <div className="bg-background h-full overflow-y-auto">
@@ -102,6 +105,18 @@ export function HaloHome() {
                 }
                 onBeforeSlideOpen={(slide) => {
                   capture("in_app_agent:home_banner_click", { slide });
+                }}
+                onSlideHover={(slide) => {
+                  const hoverKey = `${projectId}:${slide}`;
+                  if (hoveredSlidesRef.current.has(hoverKey)) {
+                    return;
+                  }
+
+                  hoveredSlidesRef.current.add(hoverKey);
+                  capture("in_app_agent:home_banner_hover", { slide });
+                }}
+                onAfterSlideSwitch={(slide) => {
+                  capture("in_app_agent:home_banner_slide_switch", { slide });
                 }}
               />
               <div className="flex flex-col gap-3">
