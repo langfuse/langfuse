@@ -14,7 +14,7 @@ import {
   GATEWAY_ADMIN_SET_BUDGET_CHANGE_REASON,
   GATEWAY_DEFAULT_BUDGET_CHANGE_REASON,
 } from "@/src/features/ai-gateway/constants/gatewayAdminSetBudgetReasons";
-import { localDateInputValue } from "@/src/features/apiKey/fns/localDateInputValue";
+import { localDateInputValue } from "@/src/features/apiKeys/fns/localDateInputValue";
 import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/useCaptureGatewayBudgetChange";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";

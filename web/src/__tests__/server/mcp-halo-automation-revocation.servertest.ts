@@ -17,7 +17,7 @@ import {
 } from "@langfuse/shared/rbac";
 import { assignRole } from "@langfuse/shared/rbac/server";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
-import { authenticator } from "@/src/features/apiKey/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
 import mcpHandler from "@/src/pages/api/public/mcp";
 
 it("rejects a revoked automation credential even when authentication is stale", async () => {

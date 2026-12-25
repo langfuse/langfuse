@@ -4,7 +4,7 @@ import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/Cust
 import { Form } from "@/src/components/design-system/Form/Form";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { localDateInputValue } from "@/src/features/apiKey/fns/localDateInputValue";
+import { localDateInputValue } from "@/src/features/apiKeys/fns/localDateInputValue";
 import { gatewayApiKeyExpirationOptions } from "@/src/features/ai-gateway/constants/gatewayApiKeyExpirationOptions";
 import type { GatewayApiKeyFormValues } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyDialog/types/gatewayApiKeyFormSchema";
 

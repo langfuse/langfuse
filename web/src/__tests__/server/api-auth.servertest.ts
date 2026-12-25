@@ -7,10 +7,10 @@ import {
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
 import { env } from "@/src/env.mjs";
-import { Authenticator } from "@/src/features/apiKey/authenticator";
-import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
+import { Authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
+import { AuthenticatorCache } from "@/src/features/apiKeys/server/auth/cache";
 import { ContextResolver } from "@/src/features/auth/policy/contextResolver";
-import { Verifier } from "@/src/features/apiKey/verifier";
+import { Verifier } from "@/src/features/apiKeys/server/auth/verifier";
 import { v4 } from "uuid";
 import {
   clearRedisKeysByPatternSafely,

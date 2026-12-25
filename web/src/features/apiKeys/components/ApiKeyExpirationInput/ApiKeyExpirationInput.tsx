@@ -7,17 +7,8 @@ import { Label } from "@/src/components/ui/label";
 import {
   apiKeyExpirationOptions,
   type ApiKeyExpirationPreset,
-} from "@/src/features/apiKey/constants/apiKeyExpirationOptions";
-import { localDateInputValue } from "@/src/features/apiKey/fns/localDateInputValue";
-
-type ApiKeyExpirationInputProps = {
-  id: string;
-  expiryPreset: ApiKeyExpirationPreset;
-  customExpiry: string;
-  error?: string | null;
-  onExpiryPresetChange: (value: ApiKeyExpirationPreset) => void;
-  onCustomExpiryChange: (value: string) => void;
-};
+} from "@/src/features/apiKeys/constants/apiKeyExpirationOptions";
+import { localDateInputValue } from "@/src/features/apiKeys/fns/localDateInputValue";
 
 export function ApiKeyExpirationInput({
   id,
@@ -66,3 +57,12 @@ export function ApiKeyExpirationInput({
     </div>
   );
 }
+
+type ApiKeyExpirationInputProps = {
+  id: string;
+  expiryPreset: ApiKeyExpirationPreset;
+  customExpiry: string;
+  error?: string | null;
+  onExpiryPresetChange: (value: ApiKeyExpirationPreset) => void;
+  onCustomExpiryChange: (value: string) => void;
+};

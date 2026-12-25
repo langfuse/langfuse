@@ -11,7 +11,7 @@ import { env } from "@/src/env.mjs";
 import { createMocks } from "node-mocks-http";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import * as auditLogs from "@/src/features/audit-logs/auditLog";
-import { authenticator } from "@/src/features/apiKey/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import * as sfdc from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import {

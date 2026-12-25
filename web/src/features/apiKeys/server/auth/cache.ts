@@ -8,12 +8,12 @@ import {
 } from "@langfuse/shared/src/server";
 
 import { env } from "@/src/env.mjs";
-import { type Credential } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
+import { type Credential } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
 import {
   type ApiKeyAuthResults,
   type Authenticated,
-} from "@/src/features/apiKey/authenticator";
-import { matchesAdminApiKey } from "@/src/features/apiKey/helpers/matchesAdminApiKey";
+} from "@/src/features/apiKeys/server/auth/authenticator";
+import { matchesAdminApiKey } from "@/src/features/apiKeys/fns/matchesAdminApiKey";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 
 /** AuthenticatorCache stores authorization contexts by credential. */
@@ -37,6 +37,24 @@ export class AuthenticatorCache {
       logger.error("authz context cache read failed, falling open", error);
       return null;
     }
+  }
+
+  /** keyFor derives credential cache keys, excluding environment admins. */
+  private keyFor(credential: Credential): string | null {
+    if (credential.kind === "basic") {
+      return createAuthzContextCacheKey(
+        "basic",
+        createShaHash(credential.secretKey, this.salt),
+      );
+    }
+    if (credential.kind === "bearer") {
+      if (matchesAdminApiKey(credential.token, this.adminApiKey)) return null;
+      return createAuthzContextCacheKey(
+        "bearer",
+        createShaHash(credential.token, this.salt),
+      );
+    }
+    return null;
   }
 
   /** set caches database-key successes until their TTL or expiry. */
@@ -69,24 +87,6 @@ export class AuthenticatorCache {
       return false;
     }
   }
-
-  /** keyFor derives credential cache keys, excluding environment admins. */
-  private keyFor(credential: Credential): string | null {
-    if (credential.kind === "basic") {
-      return createAuthzContextCacheKey(
-        "basic",
-        createShaHash(credential.secretKey, this.salt),
-      );
-    }
-    if (credential.kind === "bearer") {
-      if (matchesAdminApiKey(credential.token, this.adminApiKey)) return null;
-      return createAuthzContextCacheKey(
-        "bearer",
-        createShaHash(credential.token, this.salt),
-      );
-    }
-    return null;
-  }
 }
 
 /** cacheEnabled is the shared on/off switch for the context cache, reusing the legacy api-key cache flag. */
@@ -94,16 +94,16 @@ function cacheEnabled(redis: Redis | Cluster | null): redis is Redis | Cluster {
   return Boolean(redis) && env.LANGFUSE_CACHE_API_KEY_ENABLED === "true";
 }
 
+function deserialize(entry: CachedEntry): Authenticated | null {
+  if (!entry?.context) return null;
+  return { success: true, context: entry.context };
+}
+
 /** ttlFor is the cache TTL in seconds, floored to the key's remaining lifetime so an entry never outlives its key. */
 function ttlFor(expiresAt: Date | null): number {
   const ttl = env.LANGFUSE_CACHE_API_KEY_TTL_SECONDS;
   if (!expiresAt) return ttl;
   return Math.min(ttl, Math.floor((expiresAt.getTime() - Date.now()) / 1000));
-}
-
-function deserialize(entry: CachedEntry): Authenticated | null {
-  if (!entry?.context) return null;
-  return { success: true, context: entry.context };
 }
 
 type CachedEntry = { context: AuthorizationContext };
