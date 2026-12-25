@@ -26,9 +26,11 @@ import {
   ProtocolError,
   ProtocolErrorCode,
   type CallToolResult,
+  type ClientCapabilities,
   type ServerContext as McpRequestContext,
 } from "@modelcontextprotocol/server";
 import {
+  TASKS_EXTENSION_ID,
   TasksExtension,
   declaresTasksExtension,
   type CreateTaskParams,
@@ -90,6 +92,13 @@ export function createMcpTasksExtension(
     // clients, and the store authorizes the key on every request instead.
     principal: () => undefined,
   });
+}
+
+/** Whether a request's declared capabilities include the tasks extension. */
+export function clientDeclaresTasks(
+  capabilities: ClientCapabilities | undefined,
+): boolean {
+  return Object.hasOwn(capabilities?.extensions ?? {}, TASKS_EXTENSION_ID);
 }
 
 /**
