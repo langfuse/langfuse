@@ -874,7 +874,8 @@ async function reconcileConversationRunsInTransaction(params: {
       },
       data: {
         status: InAppAgentRunStatus.FAILED,
-        finishedAt: new Date(),
+        // A parked approval finished working when it asked, not when it expires.
+        finishedAt: run.finishedAt ?? new Date(),
         errorCode: failure.errorCode,
         errorMessage: failure.errorMessage,
       },

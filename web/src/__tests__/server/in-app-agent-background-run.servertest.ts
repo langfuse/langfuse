@@ -1339,6 +1339,11 @@ describe("in-app agent background runs", () => {
       status: InAppAgentRunStatus.FAILED,
       errorCode: testCase.expected,
     });
+
+    const { finishedAt } = await prisma.inAppAgentRun.findUniqueOrThrow({
+      where: { id_projectId: { id: runId, projectId } },
+    });
+    expect(finishedAt).toEqual(testCase.data.finishedAt ?? expect.any(Date));
   });
 
   it("continues a conversation after a timestamp-less run times out", async () => {
