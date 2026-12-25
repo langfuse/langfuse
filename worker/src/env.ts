@@ -1,7 +1,6 @@
 import { removeEmptyEnvVariables } from "@langfuse/shared";
 import { langfuseS3EventKeyMaxSegmentBytesSchema } from "@langfuse/shared/src/env";
 import { z } from "zod";
-import { isProjectSelected } from "./utils/projectSelection";
 
 /** A comma-separated list of project IDs. */
 const projectIdList = z
@@ -150,9 +149,7 @@ const EnvSchema = z.object({
   LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
-  LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: z.enum(["ts", "rust"]).default("ts"),
-  // Projects that use Rust while the deployment default is TypeScript.
-  LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: projectIdList,
+  LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: z.enum(["ts", "rust"]).default("rust"),
   LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
@@ -874,39 +871,6 @@ export const v4ForceDirectOtelWrite = (envValue: ParsedEnv): boolean =>
 const v4AllowPreviewOptIn = (envValue: ParsedEnv): boolean =>
   envValue.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true";
 
-const validateOtelDirectImplementationConfig = (parsed: ParsedEnv): void => {
-  const usesRust =
-    parsed.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION === "rust" ||
-    parsed.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS.length > 0;
-  if (
-    usesRust &&
-    parsed.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED !== "true"
-  ) {
-    throw new Error(
-      "Rust OTEL processing requires early media extraction to be enabled",
-    );
-  }
-  const rustProjects =
-    parsed.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS;
-  if (rustProjects.includes("*")) {
-    throw new Error(
-      "LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS takes project IDs; set LANGFUSE_OTEL_DIRECT_IMPLEMENTATION=rust to select every project",
-    );
-  }
-  // Rust reads the early-extracted batch, so a project outside the
-  // early-media selection would stay on TypeScript without a sign of it.
-  const earlyMediaProjects =
-    parsed.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS;
-  const withoutEarlyMedia = rustProjects.filter(
-    (id) => !isProjectSelected(earlyMediaProjects, id),
-  );
-  if (withoutEarlyMedia.length > 0) {
-    throw new Error(
-      `LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS lists projects that LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS does not select: ${withoutEarlyMedia.join(", ")}`,
-    );
-  }
-};
-
 const validateV4Flags = (parsed: ParsedEnv): void => {
   const mode = parsed.LANGFUSE_MIGRATION_V4_WRITE_MODE;
   const otel = parsed.LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR;
@@ -955,7 +919,6 @@ const validateInAppAgentSandboxConfig = (parsed: ParsedEnv): void => {
 const parseEnv = (): ParsedEnv => {
   const source = { ...removeEmptyEnvVariables(process.env) };
   const parsed = EnvSchema.parse(source);
-  validateOtelDirectImplementationConfig(parsed);
   validateV4Flags(parsed);
   validateInAppAgentSandboxConfig(parsed);
   return parsed;

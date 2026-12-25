@@ -54,6 +54,7 @@ import {
 } from "../otelIngestionQueue";
 
 vi.hoisted(() => {
+  vi.stubEnv("LANGFUSE_OTEL_DIRECT_IMPLEMENTATION", undefined);
   vi.stubEnv("LANGFUSE_OTEL_MEDIA_UPLOAD_CONCURRENCY", "5");
   vi.stubEnv("LANGFUSE_EVENTS_DISPATCH_ENABLED", undefined);
 });
@@ -108,28 +109,17 @@ vi.mock("../../features/otel-ingestion/processRustOtelEvents", () => ({
 
 describe("Rust OTEL events-only queue path", () => {
   it.each([
-    {
-      selection: "the deployment default is Rust",
-      implementation: "rust",
-      listed: [],
-    },
-    {
-      selection: "the project is listed and the default is TypeScript",
-      implementation: "ts",
-      listed: ["project"],
-    },
+    { uploads: "false", bucket: "media-bucket", extractMedia: false },
+    { uploads: "true", bucket: undefined, extractMedia: false },
+    { uploads: "true", bucket: "media-bucket", extractMedia: true },
   ])(
-    "skips legacy TypeScript conversion and sends the prepared batch to Rust when $selection",
-    async ({ implementation, listed }) => {
+    "uses Rust by default without early media opt-in (uploads=$uploads, bucket=$bucket)",
+    async ({ uploads, bucket, extractMedia }) => {
       const original = {
         LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED:
           env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED,
         LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS:
           env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS,
-        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION:
-          env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION,
-        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS:
-          env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS,
         LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED:
           env.LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED,
         LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET,
@@ -138,12 +128,10 @@ describe("Rust OTEL events-only queue path", () => {
           env.LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR,
       };
       Object.assign(env, {
-        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "true",
-        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: ["project"],
-        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: implementation,
-        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: listed,
-        LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED: "true",
-        LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: "media-bucket",
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "false",
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: [],
+        LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED: uploads,
+        LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: bucket,
         LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
         LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR: "direct",
       });
@@ -162,6 +150,7 @@ describe("Rust OTEL events-only queue path", () => {
 
       try {
         vi.mocked(getS3EventStorageClient).mockReturnValue({
+          download: vi.fn().mockResolvedValue("[]"),
           downloadBytes: vi.fn().mockResolvedValue(Uint8Array.from([91, 93])),
         } as unknown as ReturnType<typeof getS3EventStorageClient>);
         vi.mocked(prepareOtelBatch).mockResolvedValue({
@@ -198,7 +187,10 @@ describe("Rust OTEL events-only queue path", () => {
         expect(processToIngestionEvents).not.toHaveBeenCalled();
         expect(batch.copyJsonBuffer).not.toHaveBeenCalled();
         expect(prepareOtelBatch).toHaveBeenCalledWith(
-          expect.objectContaining({ retainNativeBatch: true }),
+          expect.objectContaining({
+            retainNativeBatch: true,
+            extractMedia,
+          }),
         );
         expect(processRust).toHaveBeenCalledOnce();
         expect(processRust).toHaveBeenCalledWith(
@@ -827,7 +819,7 @@ describe("trace-rule recording at the evaluation stage", () => {
   );
 });
 
-describe("early media extraction rollout", () => {
+describe("TypeScript early media extraction rollout", () => {
   const createJob = (projectId: string) =>
     ({
       data: {
@@ -850,11 +842,14 @@ describe("early media extraction rollout", () => {
 
   it("releases an unchanged media-free native document before JSON.parse", async () => {
     const original = {
+      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION:
+        env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION,
       LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED:
         env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED,
       LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS:
         env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS,
     };
+    env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION = "ts";
     env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED = "true";
     env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS = ["*"];
     const json = '[{"resource":{"attributes":[]},"scopeSpans":[]}]';
@@ -925,6 +920,8 @@ describe("early media extraction rollout", () => {
     "selects the %s path when %s",
     async (expectedPath, label, enabled, projectIds) => {
       const original = {
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION:
+          env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION,
         LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED:
           env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED,
         LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS:
@@ -937,6 +934,7 @@ describe("early media extraction rollout", () => {
         .fn()
         .mockRejectedValue(new Error("stop after early download"));
 
+      env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION = "ts";
       env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED = enabled
         ? "true"
         : "false";
@@ -1452,50 +1450,5 @@ describe("getSdkInfoFromResourceSpans (legacy fallback)", () => {
     },
   ])("$label", ({ input, expected }) => {
     expect(getSdkInfoFromResourceSpans(input)).toEqual(expected);
-  });
-});
-
-// Last in the file: each case loads the environment module afresh.
-describe("Rust writer project list at startup", () => {
-  const selection = {
-    LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "true",
-    LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: "demo",
-    LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: "demo",
-  };
-  const start = async (settings: Record<string, string>) => {
-    vi.resetModules();
-    for (const [name, value] of Object.entries(settings))
-      vi.stubEnv(name, value);
-    try {
-      await import("../../env");
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  };
-
-  it.each([
-    {
-      reason: "early media extraction is off",
-      settings: { LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "false" },
-      message: "requires early media extraction",
-    },
-    {
-      reason: "the list holds *",
-      settings: {
-        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: "*",
-        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: "*",
-      },
-      message: "takes project IDs",
-    },
-    {
-      reason: "a listed project is not selected for early media",
-      settings: {
-        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: "demo,missing",
-      },
-      message: "missing",
-    },
-  ])("refuses to start when $reason", async ({ settings, message }) => {
-    await expect(start(selection)).resolves.toBeUndefined();
-    await expect(start({ ...selection, ...settings })).rejects.toThrow(message);
   });
 });
