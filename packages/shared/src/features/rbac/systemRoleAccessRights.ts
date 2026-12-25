@@ -225,6 +225,13 @@ export function getSystemRoles(filter: SystemRoleFilter = {}): SystemRole[] {
   );
 }
 
+/** getSystemRolesGranting lists, in catalog order, the system roles whose policies allow the action */
+export function getSystemRolesGranting(action: Action): SystemRole[] {
+  return (Object.keys(systemRoleAccessRights) as SystemRole[]).filter((role) =>
+    grantsAction(systemRoleAccessRights[role].policies, action),
+  );
+}
+
 /** matchesFilter reports whether a role's tags satisfy every given filter. */
 function matchesFilter(
   tags: SystemRoleTag[],
@@ -234,6 +241,14 @@ function matchesFilter(
   if (principal && !tags.includes(`principal:${principal}`)) return false;
   if (legacy === undefined) return true;
   return tags.includes("legacy") === legacy;
+}
+
+/** grantsAction reports whether some policy allows the action and none denies it */
+function grantsAction(policies: SystemRolePolicy[], action: Action): boolean {
+  const effects = policies
+    .filter((policy) => (policy.actions as Action[]).includes(action))
+    .map((policy) => policy.effect);
+  return effects.includes("ALLOW") && !effects.includes("DENY");
 }
 
 /** SystemRoleFilter narrows getSystemRoles to roles an api key of an owner scope can hold, roles of a principal kind, or legacy or current roles. */
