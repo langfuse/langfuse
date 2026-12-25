@@ -1,5 +1,4 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
-/* eslint-disable @repo/no-null-render */
 import { IconOnlyButton } from "@/src/components/IconOnlyButton";
 import { DataTable } from "@/src/components/table/data-table";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
@@ -46,7 +45,8 @@ import {
 import { useDatasetsTableSelectionSync } from "@/src/features/datasets/hooks/useDatasetsTableSelectionSync";
 import { useStore } from "zustand";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
-import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { useTableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { TableActionMenuDialog } from "@/src/features/table/components/TableActionMenuDialog";
 import type { TableAction } from "@/src/features/table/types";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Pen, Trash } from "@langfuse/icons";
@@ -104,20 +104,27 @@ function createRow(
   };
 }
 
-function DatasetsMultiSelectActionMenu({
+function useDatasetsMultiSelect({
   currentFolderPath,
+  pageIndex,
+  pageSize,
   projectId,
   searchQuery,
   store,
+  totalCount,
   onBatchDeleteQueued,
 }: {
   currentFolderPath: string | undefined;
+  pageIndex: number;
+  pageSize: number;
   projectId: string;
   searchQuery: string | null;
   store: DatasetsTableStore;
+  totalCount: number | null;
   onBatchDeleteQueued: () => void;
 }) {
   const selectAll = useStore(store, (state) => state.selectAll);
+  const setSelectAll = useStore(store, (state) => state.actions.setSelectAll);
   const selectedCount = useStore(
     store,
     (state) => state.selectedPageRowIds.length,
@@ -143,8 +150,6 @@ function DatasetsMultiSelectActionMenu({
     },
   });
 
-  if (selectedCount === 0 && !selectAll) return null;
-
   const tableActions: TableAction[] = [
     {
       id: ActionId.DatasetDelete,
@@ -165,24 +170,32 @@ function DatasetsMultiSelectActionMenu({
     },
   ];
 
-  return (
-    <TableActionMenu
-      projectId={projectId}
-      actions={tableActions}
-      tableName={BatchExportTableName.Datasets}
-      selectedCount={selectedCount}
-      approximateCount={selectAll}
-      onClearSelection={clearSelection}
-    />
-  );
+  const menu = useTableActionMenu({
+    projectId,
+    actions: tableActions,
+    tableName: BatchExportTableName.Datasets,
+    selectionScope: "crossPage",
+    selection: {
+      selectAll,
+      onSelectAll: () => setSelectAll(true),
+      selectedCount,
+      pageSelectedCount: selectedCount,
+      pageSize,
+      pageIndex,
+      totalCount,
+      hasNextPage: false,
+      isApproximate: true,
+    },
+    onClearSelection: clearSelection,
+  });
+
+  return menu;
 }
 
 function DatasetsTableToolbar({
   columnOrder,
   columnVisibility,
   columns,
-  currentFolderPath,
-  paginationState,
   projectId,
   rowHeight,
   customRowHeight,
@@ -191,16 +204,11 @@ function DatasetsTableToolbar({
   setColumnVisibility,
   setRowHeight,
   setSearchQuery,
-  store,
-  totalCount,
   viewControllers,
-  onBatchDeleteQueued,
 }: {
   columnOrder: ReturnType<typeof useColumnOrder<DatasetTableRow>>[0];
   columnVisibility: ReturnType<typeof useColumnVisibility<DatasetTableRow>>[0];
   columns: LangfuseColumnDef<DatasetTableRow>[];
-  currentFolderPath: string | undefined;
-  paginationState: { pageIndex: number; pageSize: number };
   projectId: string;
   rowHeight: ReturnType<typeof useRowHeightLocalStorage>[0];
   customRowHeight: CustomRowHeightControl;
@@ -211,18 +219,8 @@ function DatasetsTableToolbar({
   >[1];
   setRowHeight: ReturnType<typeof useRowHeightLocalStorage>[1];
   setSearchQuery: (query: string | null) => void;
-  store: DatasetsTableStore;
-  totalCount: number | null;
   viewControllers: DatasetTableViewControllers;
-  onBatchDeleteQueued: () => void;
 }) {
-  const selectAll = useStore(store, (state) => state.selectAll);
-  const selectedPageRowIds = useStore(
-    store,
-    (state) => state.selectedPageRowIds,
-  );
-  const selectionActions = useStore(store, (state) => state.actions);
-
   return (
     <DataTableToolbar
       columns={columns}
@@ -248,27 +246,7 @@ function DatasetsTableToolbar({
         projectId,
         controllers: viewControllers,
       }}
-      actionButtons={[
-        <DatasetsMultiSelectActionMenu
-          key="datasets-multi-select-delete"
-          currentFolderPath={currentFolderPath}
-          projectId={projectId}
-          searchQuery={searchQuery}
-          store={store}
-          onBatchDeleteQueued={onBatchDeleteQueued}
-        />,
-      ]}
-      multiSelect={{
-        selectAll,
-        setSelectAll: selectionActions.setSelectAll,
-        selectedRowIds: selectedPageRowIds,
-        setRowSelection: selectionActions.setRowSelection,
-        totalCount,
-        // A folder row deletes every dataset under it, so the displayed row
-        // count understates the true deletion scope — keep the banner vague.
-        approximateCount: true,
-        ...paginationState,
-      }}
+      actionButtons={[]}
     />
   );
 }
@@ -617,8 +595,22 @@ export function DatasetsTable(props: { projectId: string }) {
     setColumnVisibility(value);
   };
 
+  const datasetActions = useDatasetsMultiSelect({
+    currentFolderPath,
+    pageIndex: paginationState.pageIndex,
+    pageSize: paginationState.pageSize,
+    projectId: props.projectId,
+    searchQuery,
+    store: datasetsTableStore,
+    totalCount: datasets.data?.totalDatasets ?? null,
+    onBatchDeleteQueued: () => setBatchDeleteQueuedBanner(true),
+  });
+
   return (
     <>
+      {datasetActions.dialogProps ? (
+        <TableActionMenuDialog {...datasetActions.dialogProps} />
+      ) : null}
       {currentFolderPath && (
         <FolderBreadcrumb
           currentFolderPath={currentFolderPath}
@@ -635,15 +627,10 @@ export function DatasetsTable(props: { projectId: string }) {
         rowHeight={rowHeight}
         setRowHeight={setRowHeight}
         customRowHeight={customRowHeightMenu(rowHeights)}
-        currentFolderPath={currentFolderPath}
-        paginationState={paginationState}
         projectId={props.projectId}
         searchQuery={searchQuery}
         setSearchQuery={handleSearchQueryChange}
-        store={datasetsTableStore}
-        totalCount={datasets.data?.totalDatasets ?? null}
         viewControllers={viewControllers}
-        onBatchDeleteQueued={() => setBatchDeleteQueuedBanner(true)}
       />
       {batchDeleteQueuedBanner ? (
         <div className="px-3 pb-2">
@@ -658,6 +645,7 @@ export function DatasetsTable(props: { projectId: string }) {
         </div>
       ) : null}
       <DataTable
+        selectionBar={datasetActions.selectionBar}
         tableName="datasets"
         columns={columns}
         selectionStore={datasetsTableStore}

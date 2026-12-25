@@ -1,54 +1,72 @@
-import { useEffect, useState } from "react";
-import { Button } from "@/src/components/ui/button";
-import { X, Trash, Plus } from "@langfuse/icons";
-import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
+import { isValidElement, useEffect, useState, type ReactElement } from "react";
+import { Trash, Plus, type IconComponent } from "@langfuse/icons";
 import {
   type TableAction,
   type CustomDialogTableAction,
 } from "@/src/features/table/types";
-import { TableActionDialog } from "@/src/features/table/components/TableActionDialog";
-import { type BatchExportTableName } from "@langfuse/shared";
-import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { BatchActionType, type BatchExportTableName } from "@langfuse/shared";
+import {
+  type SelectionBarAction,
+  type SelectionBarProps,
+} from "@/src/components/design-system/SelectionBar/SelectionBar";
+import {
+  resolveSelectionBarState,
+  type CrossPageSelection,
+} from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 
-type TableActionMenuProps = {
+type TableActionMenuInput = {
   projectId: string;
   actions: TableAction[];
   tableName: BatchExportTableName;
-  selectedCount: number | null;
-  // When the selected-row count is not the affected-entity count (e.g. datasets
-  // select-all, where folder rows expand on delete), render a non-numeric label
-  // instead of the count/loading spinner.
-  approximateCount?: boolean;
   onClearSelection: () => void;
   onCustomAction?: (actionType: CustomDialogTableAction["id"]) => void;
+} & (
+  | { selectionScope: "page"; selectedCount: number }
+  | { selectionScope: "crossPage"; selection: CrossPageSelection }
+);
+
+export type TableActionMenuDialogProps = {
+  projectId: string;
+  tableName: BatchExportTableName;
+  action: TableAction;
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess: () => void;
 };
 
-const getDefaultIcon = (type: TableAction["type"]) => {
-  if (type === "create") {
-    return <Plus size="base" __rawClassName="sm:mr-2" />;
+function actionIcon(action: TableAction): IconComponent {
+  const icon: ReactElement | undefined = action.icon;
+  if (icon && isValidElement(icon) && typeof icon.type === "function") {
+    return icon.type as IconComponent;
   }
-  return <Trash size="base" __rawClassName="sm:mr-2" />;
-};
+  if (action.type === "create") return Plus;
+  return Trash;
+}
 
-export function TableActionMenu({
-  projectId,
-  actions,
-  tableName,
-  selectedCount,
-  approximateCount = false,
-  onClearSelection,
-  onCustomAction,
-}: TableActionMenuProps) {
+function barSelection(
+  props: TableActionMenuInput,
+): Pick<SelectionBarProps, "selection"> | null {
+  if (props.selectionScope === "page") {
+    if (props.selectedCount === 0) return null;
+    return {
+      selection: { status: "partial", selectedCount: props.selectedCount },
+    };
+  }
+  return resolveSelectionBarState(props.selection);
+}
+
+/** Selection-bar props plus the dialog that stays mounted when the bar is hidden. */
+export function useTableActionMenu(props: TableActionMenuInput): {
+  selectionBar: SelectionBarProps | null;
+  dialogProps: TableActionMenuDialogProps | null;
+} {
+  const { projectId, actions, tableName, onClearSelection, onCustomAction } =
+    props;
   const [selectedActionId, setSelectedActionId] = useState<
     TableAction["id"] | null
   >(null);
   const [isDialogOpen, setDialogOpen] = useState(false);
 
-  // Derive the action from props on every render (ids are unique within one
-  // menu) so the dialog shows live data — e.g. descriptions embedding lazily
-  // resolved select-all counts — instead of a snapshot frozen at click time.
-  // If the action disappears from `actions` while open, the dialog unmounts.
   const selectedAction =
     selectedActionId !== null
       ? actions.find((action) => action.id === selectedActionId)
@@ -64,13 +82,9 @@ export function TableActionMenu({
   };
 
   const handleClose = () => {
-    setSelectedActionId(null);
     setDialogOpen(false);
   };
 
-  // If the selected action leaves `actions` while its dialog is open, the
-  // dialog unmounts without firing onClose; reset the open/selected state so
-  // the dialog cannot reappear without a click if the action returns.
   useEffect(() => {
     if (selectedActionId !== null && selectedAction === undefined) {
       setSelectedActionId(null);
@@ -78,78 +92,30 @@ export function TableActionMenu({
     }
   }, [selectedActionId, selectedAction]);
 
-  return (
-    <>
-      <div className="pointer-events-none fixed inset-x-0 bottom-16 z-50 flex justify-center">
-        <div className="ring-dark-blue/20 dark:border-dark-blue/30 dark:ring-dark-blue/30 bg-background pointer-events-auto flex items-center gap-2 rounded-lg border px-3 py-2 opacity-95 shadow-lg ring-2 backdrop-blur-md dark:shadow-none">
-          <div className="text-sm font-bold">
-            {approximateCount && <span> All matching selected</span>}
-            {!approximateCount && selectedCount !== null && (
-              <span>
-                {" "}
-                {`${formatNumber(selectedCount, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} selected`}
-              </span>
-            )}
-            {!approximateCount && selectedCount === null && (
-              <Spinner size="sm" />
-            )}
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            onClick={onClearSelection}
-          >
-            <X size="base" color="default" />
-          </Button>
-          <div className="bg-border h-5 w-px" />
-          <div className="flex items-center gap-2">
-            {actions.map((action) => {
-              const menuItem = (
-                <Button
-                  key={action.id}
-                  variant="outline"
-                  size="sm"
-                  className="h-7"
-                  title={action.label}
-                  disabled={action.disabled}
-                  onClick={() => handleActionSelect(action)}
-                >
-                  {action.icon || getDefaultIcon(action.type)}
-                  <span className="hidden sm:inline">{action.label}</span>
-                </Button>
-              );
+  const resolved = barSelection(props);
+  const barActions: SelectionBarAction[] = actions.map((action) => ({
+    id: action.id,
+    label: action.label,
+    icon: actionIcon(action),
+    isDisabled: Boolean(action.disabled),
+    disabledReason: action.disabledReason ?? null,
+    tone: action.type === BatchActionType.Delete ? "destructive" : "neutral",
+    onClick: () => handleActionSelect(action),
+  }));
 
-              if (action.disabled && action.disabledReason) {
-                return (
-                  <Tooltip
-                    key={action.id}
-                    label={action.disabledReason}
-                    placement="left"
-                  >
-                    {({ getTriggerProps }) => (
-                      <span {...getTriggerProps()}>{menuItem}</span>
-                    )}
-                  </Tooltip>
-                );
-              }
-
-              return menuItem;
-            })}
-          </div>
-        </div>
-      </div>
-
-      {selectedAction && (
-        <TableActionDialog
-          isOpen={isDialogOpen}
-          onClose={handleClose}
-          onSuccess={onClearSelection}
-          action={selectedAction}
-          projectId={projectId}
-          tableName={tableName}
-        />
-      )}
-    </>
-  );
+  return {
+    selectionBar: resolved
+      ? { ...resolved, actions: barActions, onClear: onClearSelection }
+      : null,
+    dialogProps: selectedAction
+      ? {
+          projectId,
+          tableName,
+          action: selectedAction,
+          isOpen: isDialogOpen,
+          onClose: handleClose,
+          onSuccess: onClearSelection,
+        }
+      : null,
+  };
 }

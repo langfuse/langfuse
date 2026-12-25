@@ -1,5 +1,4 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
-/* eslint-disable @repo/no-null-render */
 import { MAX_SELECTED_EXPERIMENTS } from "@/src/features/experiments/constants/comparison";
 import { DataTable } from "@/src/components/table/data-table";
 import {
@@ -11,7 +10,16 @@ import {
   DataTableControls,
 } from "@/src/components/table/data-table-controls";
 import { StickySearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
-import { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import {
+  cloneElement,
+  useEffect,
+  useMemo,
+  useState,
+  useRef,
+  useCallback,
+  type ReactElement,
+} from "react";
+import { type SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
 import { useSidebarFilterState } from "@/src/features/filters/hooks/useSidebarFilterState";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
@@ -52,7 +60,8 @@ import { createDateTableColumn } from "@/src/components/design-system/table/colu
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import Link from "next/link";
-import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { useTableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { TableActionMenuDialog } from "@/src/features/table/components/TableActionMenuDialog";
 import { type TableAction } from "@/src/features/table/types";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
@@ -131,10 +140,12 @@ function ExperimentsMultiSelectActionMenu({
   projectId,
   store,
   datasetIdByExperimentId,
+  children,
 }: {
   projectId: string;
   store: ExperimentsTableStore;
   datasetIdByExperimentId: Record<string, string>;
+  children: ReactElement<{ selectionBar: SelectionBarProps | null }>;
 }) {
   const router = useRouter();
   const capture = usePostHogClientCapture();
@@ -218,10 +229,6 @@ function ExperimentsMultiSelectActionMenu({
     );
   };
 
-  const hasQueuedEvaluation = queuedEvaluation.status.kind === "started";
-
-  if (selectedExperimentIds.length === 0 && !hasQueuedEvaluation) return null;
-
   // Build table actions - Compare is disabled (not hidden) when >MAX_SELECTED_EXPERIMENTS rows selected
   const tooManySelected =
     selectedExperimentIds.length > MAX_SELECTED_EXPERIMENTS;
@@ -258,6 +265,22 @@ function ExperimentsMultiSelectActionMenu({
       : []),
   ];
 
+  const menu = useTableActionMenu({
+    projectId,
+    actions: tableActions,
+    tableName: BatchExportTableName.Sessions,
+    selectionScope: "page",
+    selectedCount: selectedExperimentIds.length,
+    onClearSelection: clearSelection,
+    onCustomAction: (actionId) => {
+      if (actionId === ActionId.ExperimentCompare) {
+        handleCompareSelected();
+      } else if (actionId === ActionId.ObservationBatchEvaluation) {
+        setShowRunEvaluationDialog(true);
+      }
+    },
+  });
+
   return (
     <>
       {queuedEvaluation.status.kind === "started" ? (
@@ -270,22 +293,10 @@ function ExperimentsMultiSelectActionMenu({
           onResumeReset={queuedEvaluation.onResumeReset}
         />
       ) : null}
-      {selectedExperimentIds.length > 0 ? (
-        <TableActionMenu
-          projectId={projectId}
-          actions={tableActions}
-          tableName={BatchExportTableName.Sessions}
-          selectedCount={selectedExperimentIds.length}
-          onClearSelection={clearSelection}
-          onCustomAction={(actionId) => {
-            if (actionId === ActionId.ExperimentCompare) {
-              handleCompareSelected();
-            } else if (actionId === ActionId.ObservationBatchEvaluation) {
-              setShowRunEvaluationDialog(true);
-            }
-          }}
-        />
+      {menu.dialogProps ? (
+        <TableActionMenuDialog {...menu.dialogProps} />
       ) : null}
+      {cloneElement(children, { selectionBar: menu.selectionBar })}
       {showRunEvaluationDialog && (
         <RunEvaluationDialog
           projectId={projectId}
@@ -1038,14 +1049,7 @@ export default function ExperimentsTable({
               rowHeight={rowHeight}
               setRowHeight={setRowHeight}
               customRowHeight={customRowHeightMenu(rowHeights)}
-              actionButtons={[
-                <ExperimentsMultiSelectActionMenu
-                  key="experiments-multi-select-actions"
-                  projectId={projectId}
-                  store={experimentsTableStore}
-                  datasetIdByExperimentId={datasetIdByExperimentId}
-                />,
-              ]}
+              actionButtons={[]}
               hideMobileFilterControls
             />
           }
@@ -1111,73 +1115,79 @@ export default function ExperimentsTable({
                 refetchExperimentScoreOptions();
               }}
             >
-              <DataTable
-                key={`experiments-table-${dataUpdatedAt}`}
-                tableName="experiments"
-                columns={columns}
-                data={
-                  experiments.status === "loading" || isViewLoading
-                    ? { isLoading: true, isError: false }
-                    : experiments.status === "error"
-                      ? {
-                          isLoading: false,
-                          isError: true,
-                          error: "",
-                        }
-                      : {
-                          isLoading: false,
-                          isError: false,
-                          data: rows,
-                        }
-                }
-                pagination={{
-                  totalCount,
-                  onChange: (updater) => {
-                    const newState =
-                      typeof updater === "function"
-                        ? updater({
-                            pageIndex: paginationState.page - 1,
-                            pageSize: paginationState.limit,
-                          })
-                        : updater;
-                    setPaginationState({
-                      page: newState.pageIndex + 1,
-                      limit: newState.pageSize,
-                    });
-                  },
-                  state: {
-                    pageIndex: paginationState.page - 1,
-                    pageSize: paginationState.limit,
-                  },
-                }}
-                selectionStore={experimentsTableStore}
-                setOrderBy={handleOrderByChange}
-                orderBy={orderByState}
-                columnOrder={columnOrder}
-                onColumnOrderChange={handleColumnOrderChange}
-                columnVisibility={columnVisibility}
-                onColumnVisibilityChange={handleColumnVisibilityChange}
-                rowHeight={rowHeight}
-                customRowHeightPx={rowHeights.activeHeightPx}
-                onCustomRowHeightChange={rowHeights.setCustomPx}
-                onSelectRowHeight={setRowHeight}
-                onRowClick={(row, event) => {
-                  // Handle Command/Ctrl+click to open experiment in new tab
-                  if (event && (event.metaKey || event.ctrlKey)) {
-                    event.preventDefault();
-                    const experimentId = row.id;
-                    const experimentUrl = `/project/${projectId}/experiments/results?baseline=${encodeURIComponent(experimentId)}`;
-                    const fullUrl = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}${experimentUrl}`;
-                    window.open(fullUrl, "_blank");
+              <ExperimentsMultiSelectActionMenu
+                projectId={projectId}
+                store={experimentsTableStore}
+                datasetIdByExperimentId={datasetIdByExperimentId}
+              >
+                <DataTable
+                  key={`experiments-table-${dataUpdatedAt}`}
+                  tableName="experiments"
+                  columns={columns}
+                  data={
+                    experiments.status === "loading" || isViewLoading
+                      ? { isLoading: true, isError: false }
+                      : experiments.status === "error"
+                        ? {
+                            isLoading: false,
+                            isError: true,
+                            error: "",
+                          }
+                        : {
+                            isLoading: false,
+                            isError: false,
+                            data: rows,
+                          }
                   }
-                  // For normal clicks, navigate to experiment detail page
-                  else {
-                    router.push(
-                      `/project/${projectId}/experiments/results?baseline=${encodeURIComponent(row.id)}`,
-                    );
-                  }
-                }}
-              />
+                  pagination={{
+                    totalCount,
+                    onChange: (updater) => {
+                      const newState =
+                        typeof updater === "function"
+                          ? updater({
+                              pageIndex: paginationState.page - 1,
+                              pageSize: paginationState.limit,
+                            })
+                          : updater;
+                      setPaginationState({
+                        page: newState.pageIndex + 1,
+                        limit: newState.pageSize,
+                      });
+                    },
+                    state: {
+                      pageIndex: paginationState.page - 1,
+                      pageSize: paginationState.limit,
+                    },
+                  }}
+                  selectionStore={experimentsTableStore}
+                  setOrderBy={handleOrderByChange}
+                  orderBy={orderByState}
+                  columnOrder={columnOrder}
+                  onColumnOrderChange={handleColumnOrderChange}
+                  columnVisibility={columnVisibility}
+                  onColumnVisibilityChange={handleColumnVisibilityChange}
+                  rowHeight={rowHeight}
+                  customRowHeightPx={rowHeights.activeHeightPx}
+                  onCustomRowHeightChange={rowHeights.setCustomPx}
+                  onSelectRowHeight={setRowHeight}
+                  onRowClick={(row, event) => {
+                    // Handle Command/Ctrl+click to open experiment in new tab
+                    if (event && (event.metaKey || event.ctrlKey)) {
+                      event.preventDefault();
+                      const experimentId = row.id;
+                      const experimentUrl = `/project/${projectId}/experiments/results?baseline=${encodeURIComponent(experimentId)}`;
+                      const fullUrl = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}${experimentUrl}`;
+                      window.open(fullUrl, "_blank");
+                    }
+                    // For normal clicks, navigate to experiment detail page
+                    else {
+                      router.push(
+                        `/project/${projectId}/experiments/results?baseline=${encodeURIComponent(row.id)}`,
+                      );
+                    }
+                  }}
+                />
+              </ExperimentsMultiSelectActionMenu>
             </ExperimentChartsLayout>
           </div>
         </StickySearchableTableFilterLayout>

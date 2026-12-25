@@ -13,6 +13,7 @@ import { type RowHeight } from "@/src/components/table/data-table-row-height-swi
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { type ExperimentItemsTableRow } from "./types";
 import { type ReactNode } from "react";
+import type { SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 
 export const LIST_VIEW_ROW_HEIGHTS = {
   s: "h-24", // 96px - increased density
@@ -57,6 +58,7 @@ type ExperimentCompareTableProps = {
   peekView?: DataTablePeekViewProps;
   noResultsMessage?: ReactNode;
   highlightAllRows?: boolean;
+  selectionBar?: SelectionBarProps | null;
 };
 
 export const ExperimentCompareTable = ({
@@ -81,10 +83,12 @@ export const ExperimentCompareTable = ({
   peekView,
   noResultsMessage,
   highlightAllRows,
+  selectionBar,
 }: ExperimentCompareTableProps) => {
   return (
     <DataTable
       key={`experiment-items-table-${dataUpdatedAt}`}
+      selectionBar={selectionBar}
       tableName="experiment-items"
       columns={columns}
       peekView={peekView}

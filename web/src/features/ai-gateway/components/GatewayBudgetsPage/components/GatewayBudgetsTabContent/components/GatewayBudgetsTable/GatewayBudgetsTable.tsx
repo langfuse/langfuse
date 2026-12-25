@@ -1,3 +1,4 @@
+import type { SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import { Ban, ListTree, Pencil, RotateCcw, Users } from "@langfuse/icons";
 
 import {
@@ -11,7 +12,6 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { TableProps } from "@/src/components/design-system/table/Table";
-import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { RouterOutputs } from "@/src/utils/api";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import {
@@ -60,7 +60,6 @@ type GatewayBudgetsTableProps = Pick<TableProps<GatewayBudgetRow>, "data"> & {
   groupFilter?: GatewaySubjectFilterDropdownProps;
   /** Selects rows for the spend chart and bulk changes. */
   selectColumn: LangfuseColumnDef<GatewayBudgetRow>;
-  multiSelect: MultiSelect;
   onEditBudget: (
     row: GatewayBudgetRow,
     groupScope?: "GROUP" | "GROUP_MEMBER_DEFAULT",
@@ -75,6 +74,7 @@ type GatewayBudgetsTableProps = Pick<TableProps<GatewayBudgetRow>, "data"> & {
   getGroupHref?: (groupId: string) => string;
   /** Right of the search and filter, e.g. the default budget. */
   toolbarActions?: TableCardProps<GatewayBudgetRow>["toolbarActions"];
+  selectionBar?: SelectionBarProps | null;
 };
 
 const statusOptions: { value: GatewayBudgetStatus; label: string }[] = [
@@ -336,12 +336,12 @@ export function GatewayBudgetsTable({
   userFilter,
   groupFilter,
   selectColumn,
-  multiSelect,
   onEditBudget,
   onResetBudget,
   ingestionProjectId,
   getGroupHref,
   toolbarActions,
+  selectionBar,
 }: GatewayBudgetsTableProps) {
   const copy = copyByTab[tab];
   const isFiltered =
@@ -463,6 +463,7 @@ export function GatewayBudgetsTable({
 
   return (
     <TableCard
+      selectionBar={selectionBar}
       tableName={GATEWAY_SPEND_TABS[tab].tableName}
       height="fill"
       columns={[selectColumn, ...columnsByTab[tab]]}
@@ -471,7 +472,6 @@ export function GatewayBudgetsTable({
       isRowClickable={isRowClickable}
       actions={getRowActions}
       pagination={pagination}
-      multiSelect={multiSelect}
       search={{ ...search, placeholder: copy.searchPlaceholder }}
       filters={[
         {

@@ -62,7 +62,7 @@
 - ExpandToggle (added 2026-10-25): `cardMode: "column"` for `[GRID_OVERFLOW] wide` on Overview.
   - Play-state skips added 2026-11-12 (new upstream `(Test)` stories that leave an overlay open): ProjectDropdownMenu/OrganizationDropdownMenu `--test-search`, ProjectDropdownMenu `--test-actions-stay-in-view` (opens the menu, arrows to Project 15), SelectInput `--test-disabled-option-shows-reason`, ControlledSelectInput `--external-results`, Dialog `--disabled-action-with-reason`, DropdownMenu `--test-clears-the-search`, KeyValueFilterBuilder `--test-session-replay-block` (adds a condition and opens the key dropdown).
 - GroupedScoreBadges: `cardMode: "column"` (2026-11-12) for `[GRID_OVERFLOW]` on DetailsInsideBadge.
-- OverviewSelectionBar "Hidden" and QueryTokens "Empty" render nothing by design (both panels blank) - graded match.
+- QueryTokens "Empty" renders nothing by design (panel blank) - graded match.
 - HoverCard "(Test) Delayed" matches only because both captures land before its 700ms openDelay - skip it if a capture ever shows the card open.
 
   - More play-state skips added 2026-11-17 (new upstream `(Test)` stories whose play() opens a popover/menu/tooltip/dialog, clears an input or loads tabs): ControlledSelectInput `external-results`, Dialog `disabled-action-with-reason`, DropdownMenu `test-header-action-keyboard` + `test-clears-the-search`, SearchInput `test-clears-the-value`, ProjectDropdownMenu `test-search` + `test-actions-stay-in-view` (these two DO open the menu - the menu content is still unverified, since only skipped stories show it), SelectInput `test-disabled-option-shows-reason`, TabBar `selected-tab-revealed` + `compact`.

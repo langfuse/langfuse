@@ -1,3 +1,4 @@
+import type { SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import { ArrowUpRight, Pencil, Trash2 } from "@langfuse/icons";
 
 import { TableCard } from "@/src/components/TableCard/TableCard";
@@ -6,7 +7,6 @@ import { createLinkTableColumn } from "@/src/components/design-system/table/colu
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { TableProps } from "@/src/components/design-system/table/Table";
-import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import {
   GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS,
@@ -39,8 +39,8 @@ export type GatewayGuardrailsTableProps = Pick<
   tracesTarget?: GatewayTracesTarget;
   pagination: PaginationBarProps;
   search: { value: string; onChange: (value: string) => void };
+  selectionBar?: SelectionBarProps | null;
   selectColumn: LangfuseColumnDef<GatewayGuardrailRow>;
-  multiSelect: MultiSelect;
   onEditGuardrail: (row: GatewayGuardrailRow) => void;
   onDeleteGuardrail: (row: GatewayGuardrailRow) => void;
 };
@@ -117,7 +117,7 @@ export function GatewayGuardrailsTable({
   pagination,
   search,
   selectColumn,
-  multiSelect,
+  selectionBar,
   onEditGuardrail,
   onDeleteGuardrail,
 }: GatewayGuardrailsTableProps) {
@@ -128,6 +128,7 @@ export function GatewayGuardrailsTable({
 
   return (
     <TableCard
+      selectionBar={selectionBar}
       tableName="gateway-guardrails"
       height="fill"
       columns={[
@@ -159,7 +160,6 @@ export function GatewayGuardrailsTable({
           : undefined
       }
       pagination={pagination}
-      multiSelect={multiSelect}
       search={{ ...search, placeholder: "Search guardrails" }}
       noResultsMessage={
         isFiltered

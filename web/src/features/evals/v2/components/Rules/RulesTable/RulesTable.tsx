@@ -25,7 +25,8 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { CreateRuleDialog } from "@/src/features/evals/v2/components/Rules/CreateRuleDialog/CreateRuleDialog";
 import { EditRuleDialog } from "@/src/features/evals/v2/components/Rules/EditRuleDialog/EditRuleDialog";
-import { RulesOverviewSelectionBar } from "@/src/features/evals/v2/components/Rules/RulesTable/components/RulesOverviewSelectionBar/RulesOverviewSelectionBar";
+import { useRulesOverviewSelectionBar } from "@/src/features/evals/v2/components/Rules/RulesTable/components/RulesOverviewSelectionBar/RulesOverviewSelectionBar";
+import { RulesOverviewDeleteDialog } from "@/src/features/evals/v2/components/Rules/RulesTable/components/RulesOverviewSelectionBar/RulesOverviewDeleteDialog";
 import { RuleActiveSwitchCell } from "@/src/features/evals/v2/components/Rules/RulesTable/components/RuleActiveSwitchCell/RuleActiveSwitchCell";
 import { RuleNameCell } from "@/src/features/evals/v2/components/Rules/RulesTable/components/RuleNameCell/RuleNameCell";
 import { RulesTableToolbar } from "@/src/features/evals/v2/components/Rules/RulesTable/components/RulesTableToolbar/RulesTableToolbar";
@@ -564,6 +565,18 @@ function RulesTableContent({
     setColumnVisibility(next);
   };
 
+  const rulesSelection = useRulesOverviewSelectionBar({
+    projectId,
+    hasWriteAccess,
+    searchQuery: searchQuery ?? undefined,
+    totalCount: rules.data?.totalItems ?? null,
+    pageRowIds: rules.data?.rules.map(({ id }) => id) ?? [],
+    pageSize: pagination.limit,
+    pageIndex: pagination.page - 1,
+    selectionStore,
+    filterState,
+  });
+
   return (
     <DataTableControlsProvider
       tableName={evaluationRuleTableFilterConfig.tableName}
@@ -594,11 +607,6 @@ function RulesTableContent({
             <RulesTableToolbar
               columns={columns}
               currentQuery={searchQuery ?? ""}
-              pageRowIds={rules.data?.rules.map(({ id }) => id) ?? []}
-              pageSize={pagination.limit}
-              pageIndex={pagination.page - 1}
-              totalCount={rules.data?.totalItems ?? null}
-              selectionStore={selectionStore}
               columnVisibility={columnVisibility}
               setColumnVisibility={handleColumnVisibilityChange}
               columnOrder={columnOrder}
@@ -621,7 +629,9 @@ function RulesTableContent({
             queryFilter={queryFilter}
           />
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <RulesOverviewDeleteDialog {...rulesSelection.dialogProps} />
             <DataTable
+              selectionBar={rulesSelection.selectionBar}
               tableName="evaluation-rules-v2"
               columns={columns}
               data={
@@ -700,14 +710,6 @@ function RulesTableContent({
           {...legacyPeekConfig}
           projectId={projectId}
           readOnly
-        />
-        <RulesOverviewSelectionBar
-          projectId={projectId}
-          hasWriteAccess={hasWriteAccess}
-          searchQuery={searchQuery ?? undefined}
-          totalCount={rules.data?.totalItems ?? null}
-          selectionStore={selectionStore}
-          filterState={filterState}
         />
         {editRuleId ? (
           <EditRuleDialog

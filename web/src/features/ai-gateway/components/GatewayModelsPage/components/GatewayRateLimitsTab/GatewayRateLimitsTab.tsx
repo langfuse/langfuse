@@ -66,11 +66,11 @@ export function GatewayRateLimitsTab({
             })
           }
         >
-          {({ selectColumn, multiSelect, onDeleteRow }) => (
+          {({ selectColumn, onDeleteRow, selectionBar }) => (
             <GatewayRateLimitsTable
+              selectionBar={selectionBar}
               data={toAsyncTableData(rateLimits, rows)}
               selectColumn={selectColumn}
-              multiSelect={multiSelect}
               search={table.search}
               pagination={{
                 mode: "offset",

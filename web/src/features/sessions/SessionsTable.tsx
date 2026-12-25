@@ -74,7 +74,8 @@ import { useTableViewManager } from "@/src/components/table/table-view-presets/h
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { useSelectAll } from "@/src/features/table/hooks/useSelectAll";
 import type { TableAction } from "@/src/features/table/types";
-import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { useTableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { TableActionMenuDialog } from "@/src/features/table/components/TableActionMenuDialog";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import { type RowSelectionState } from "@tanstack/react-table";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
@@ -907,10 +908,6 @@ export default function SessionsTable({
     [selectedRows, sessions.data?.sessions],
   );
 
-  const selectedSessionCount = selectAll
-    ? totalCount
-    : selectedSessionIds.length;
-
   const { isLoading: isViewLoading, ...viewControllers } = useTableViewManager({
     tableName: TableViewPresetTableName.Sessions,
     projectId,
@@ -957,6 +954,28 @@ export default function SessionsTable({
     setColumnVisibility(next);
   };
 
+  const sessionActions = useTableActionMenu({
+    projectId,
+    actions: tableActions,
+    tableName: BatchExportTableName.Sessions,
+    selectionScope: "crossPage",
+    selection: {
+      selectAll,
+      onSelectAll: () => setSelectAll(true),
+      selectedCount: selectedSessionIds.length,
+      pageSelectedCount: selectedSessionIds.length,
+      pageSize: paginationState.pageSize,
+      pageIndex: paginationState.pageIndex,
+      totalCount,
+      hasNextPage: false,
+      isApproximate: false,
+    },
+    onClearSelection: () => {
+      setSelectedRows({});
+      setSelectAll(false);
+    },
+  });
+
   return (
     <DataTableControlsProvider tableName={sessionsFilterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
@@ -993,19 +1012,6 @@ export default function SessionsTable({
               rowClassName="my-1"
               filterState={queryFilter.explicitFilterState}
               actionButtons={[
-                selectedSessionIds.length > 0 || selectAll ? (
-                  <TableActionMenu
-                    key="sessions-multi-select-actions"
-                    projectId={projectId}
-                    actions={tableActions}
-                    tableName={BatchExportTableName.Sessions}
-                    selectedCount={selectedSessionCount}
-                    onClearSelection={() => {
-                      setSelectedRows({});
-                      setSelectAll(false);
-                    }}
-                  />
-                ) : null,
                 hasBatchExportAccess ? (
                   <BatchExportTableButton
                     {...{
@@ -1034,14 +1040,6 @@ export default function SessionsTable({
               rowHeight={rowHeight}
               setRowHeight={setRowHeight}
               customRowHeight={customRowHeightMenu(rowHeights)}
-              multiSelect={{
-                selectAll,
-                setSelectAll,
-                selectedRowIds: selectedSessionIds,
-                setRowSelection: setSelectedRows,
-                totalCount,
-                ...paginationState,
-              }}
             />
           }
         >
@@ -1052,7 +1050,11 @@ export default function SessionsTable({
           />
 
           <div className="flex flex-1 flex-col overflow-hidden">
+            {sessionActions.dialogProps ? (
+              <TableActionMenuDialog {...sessionActions.dialogProps} />
+            ) : null}
             <DataTable
+              selectionBar={sessionActions.selectionBar}
               tableName="sessions"
               columns={columns}
               data={
