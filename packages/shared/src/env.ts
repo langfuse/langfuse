@@ -50,6 +50,15 @@ const DEFAULT_LLM_COMPLETION_TIMEOUT_MS = 120_000;
 
 const EnvSchema = z.object({
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: z.string().optional(),
+  LANGFUSE_EXTERNAL_MEDIA_STORAGE_ORGANIZATION_ID_ALLOWLIST: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
   // Dev-only override: set to an ISO datetime string to shift the legacy blob
   // export cutoff for local testing (e.g. "2020-01-01T00:00:00.000Z" makes
   // every project post-cutoff; "2099-01-01T00:00:00.000Z" grandfathers all).

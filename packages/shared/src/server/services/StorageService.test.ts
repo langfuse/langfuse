@@ -20,6 +20,7 @@ import type { NodeHttpHandler } from "@smithy/node-http-handler";
 
 import { BLOB_STORAGE_REGION_INVALID_MESSAGE } from "../../utils/stringChecks";
 import { env } from "../../env";
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { logger } from "../logger";
 import type { OutboundUrlConnectionValidationOptions } from "../outbound-url/connection";
 import { resolveMediaStorageEndpoints } from "../s3";
@@ -972,6 +973,60 @@ describe("S3StorageService non-buffered upload part size", () => {
     // Caller's concurrency is honored instead of lib-storage's default of 4,
     // which would otherwise buffer partSize x 4 per concurrent upload.
     expect(s3UploadCtorOptions[0].queueSize).toBe(2);
+  });
+});
+
+describe("S3StorageService object reads", () => {
+  function objectReads() {
+    const service = StorageServiceFactory.getInstance({
+      credentials: storageKeys("test-access-key", "test-secret-key"),
+      bucketName: "media",
+      endpoint: undefined,
+      region: "us-east-1",
+      forcePathStyle: false,
+      useAzureBlob: false,
+      useGoogleCloudStorage: false,
+      useOCIObjectStorage: false,
+      awsSse: undefined,
+      awsSseKmsKeyId: undefined,
+    });
+    const client = (
+      service as unknown as { client: { send: () => Promise<unknown> } }
+    ).client;
+    return { service, send: vi.spyOn(client, "send") };
+  }
+
+  it("stops reading and closes an object that exceeds its download budget", async () => {
+    const { service, send } = objectReads();
+    let closed = false;
+    async function* chunks() {
+      try {
+        yield Buffer.from("ab");
+        yield Buffer.from("cd");
+        throw new Error("Read past the byte limit");
+      } finally {
+        closed = true;
+      }
+    }
+    send.mockResolvedValue({ Body: chunks() });
+    await expect(service.downloadBytes("media.png", 3)).rejects.toMatchObject({
+      cause: { message: "Storage object exceeds the download byte limit" },
+    });
+    expect(closed).toBe(true);
+  });
+
+  it("distinguishes missing objects from denied metadata reads", async () => {
+    const { service, send } = objectReads();
+    send.mockRejectedValueOnce({ $metadata: { httpStatusCode: 404 } });
+    send.mockRejectedValueOnce({ $metadata: { httpStatusCode: 403 } });
+    await expect(
+      service.getObjectContentLength("media.png"),
+    ).rejects.toBeInstanceOf(LangfuseNotFoundError);
+    await expect(
+      service.getObjectContentLength("media.png"),
+    ).rejects.toMatchObject({
+      cause: { $metadata: { httpStatusCode: 403 } },
+    });
   });
 });
 
