@@ -16,6 +16,10 @@
 - Managed dashboards: `src/scripts/upsertLangfuseDashboards.ts` registers the classic catalog and Home dashboard row. New curated chart/Markdown definitions are resolved directly from code by the shared DashboardService; the worker does not persist them. Project-owned copies are created on clone or edit.
 - Worker registration/lifecycle: `src/queues/workerManager.ts`
 - Queue processors: `src/queues/*`
+- Cloud exports: `src/queues/coreDataS3ExportQueue.ts` lists the tables read by
+  the daily S3 export. Retire a reader across all workers before dropping its
+  table. A failed table read fails the export job. Live Stripe metering runs
+  independently in `src/ee/cloudUsageMetering/handleCloudUsageMeteringJob.ts`.
 - Feature processors: `src/features/*`
 - Topics: `src/features/topics/processTopicsExecution.ts` and `src/features/topics/nightlyRefit.ts`, which fits each rule's continuous map daily at `LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC` plus a per-project offset. A published rule refit queues `src/features/topics/windowAssignment.ts` on `topic-assignment-queue`, which assigns the rest of its window to the new map in day slices and resumes from the job's saved progress. Before changing extraction, model configuration, fitting, scheduling, persistence, costs or retries, read `src/features/topics/README.md` for lifecycle and recovery contracts.
   - A project pause stops automatic intake and scheduled fits. Explicit snapshots and manual refits still require configured, unblocked models and must never turn intake back on.
