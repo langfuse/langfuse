@@ -62,6 +62,7 @@ export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
         <h3 className="font-bold">Usage instructions</h3>
         <GatewaySecretKeyContext value={{ value: secretKey }}>
           <UsageTabs
+            scope={scope}
             showSetupTabs={showSetupTabs}
             envCode={envCode}
             clients={buildMcpHarnessCommands(`${baseUrl}/api/public/mcp`)}
@@ -93,16 +94,31 @@ function ApiKeyRoleSection({ role }: { role: SystemRole }) {
 
 /** UsageTabs shows the SDK setup steps and a tab per MCP client, or only the .env snippet. */
 function UsageTabs(props: {
+  scope: ApiKeyDetailContentProps["scope"];
   showSetupTabs: boolean;
   envCode: string;
   clients: McpHarnessCommand[];
 }) {
-  if (!props.showSetupTabs) return <EnvTabs envCode={props.envCode} />;
-  return <SetupTabs envCode={props.envCode} clients={props.clients} />;
+  if (!props.showSetupTabs) {
+    return <EnvTabs scope={props.scope} envCode={props.envCode} />;
+  }
+  return (
+    <SetupTabs
+      scope={props.scope}
+      envCode={props.envCode}
+      clients={props.clients}
+    />
+  );
 }
 
 /** EnvTabs shows the environment variables that send traces to Langfuse. */
-function EnvTabs({ envCode }: { envCode: string }) {
+function EnvTabs({
+  scope,
+  envCode,
+}: {
+  scope: ApiKeyDetailContentProps["scope"];
+  envCode: string;
+}) {
   return (
     <Tabs defaultValue="sdk">
       <Tabs.List variant="underline" aria-label="Usage instructions">
@@ -112,7 +128,27 @@ function EnvTabs({ envCode }: { envCode: string }) {
         <div className="flex flex-col gap-2 pt-4">
           <p className="text-muted-foreground text-sm">
             Add these environment variables to your application to send traces
-            to Langfuse.
+            to Langfuse.{" "}
+            {scope === "project" ? (
+              <>
+                <code className="bg-muted rounded-md px-1 py-px font-mono text-xs">
+                  LANGFUSE_PUBLIC_KEY
+                </code>{" "}
+                uses this project&apos;s ID.
+              </>
+            ) : (
+              <>
+                Replace{" "}
+                <code className="bg-muted rounded-md px-1 py-px font-mono text-xs">
+                  {projectIdPlaceholder}
+                </code>{" "}
+                in{" "}
+                <code className="bg-muted rounded-md px-1 py-px font-mono text-xs">
+                  LANGFUSE_PUBLIC_KEY
+                </code>{" "}
+                with the target project&apos;s ID.
+              </>
+            )}
           </p>
           <StepCodeSection code={envCode} language="sh" />
         </div>
@@ -122,7 +158,11 @@ function EnvTabs({ envCode }: { envCode: string }) {
 }
 
 /** SetupTabs shows the SDK setup steps and each MCP client's setup in one tab bar. */
-function SetupTabs(props: { envCode: string; clients: McpHarnessCommand[] }) {
+function SetupTabs(props: {
+  scope: ApiKeyDetailContentProps["scope"];
+  envCode: string;
+  clients: McpHarnessCommand[];
+}) {
   const [activeTab, setActiveTab] = useState<string>("sdk");
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -144,7 +184,7 @@ function SetupTabs(props: { envCode: string; clients: McpHarnessCommand[] }) {
         </Tabs.List>
       </div>
       <Tabs.Content value="sdk">
-        <SdkSetupSteps envCode={props.envCode} />
+        <SdkSetupSteps scope={props.scope} envCode={props.envCode} />
       </Tabs.Content>
       {props.clients.map((client) => (
         <Tabs.Content key={client.id} value={client.id}>
@@ -156,13 +196,40 @@ function SetupTabs(props: { envCode: string; clients: McpHarnessCommand[] }) {
 }
 
 /** SdkSetupSteps walks through configuring the SDK and adding tracing with a coding agent. */
-function SdkSetupSteps({ envCode }: { envCode: string }) {
+function SdkSetupSteps({
+  scope,
+  envCode,
+}: {
+  scope: ApiKeyDetailContentProps["scope"];
+  envCode: string;
+}) {
+  const envDescription =
+    scope === "project"
+      ? ([
+          {
+            type: "text",
+            text: "Add these to your application's environment to send traces to Langfuse. ",
+          },
+          { type: "code", text: "LANGFUSE_PUBLIC_KEY" },
+          { type: "text", text: " uses this project's ID." },
+        ] as const)
+      : ([
+          {
+            type: "text",
+            text: "Add these to your application's environment to send traces to Langfuse. Replace ",
+          },
+          { type: "code", text: projectIdPlaceholder },
+          { type: "text", text: " in " },
+          { type: "code", text: "LANGFUSE_PUBLIC_KEY" },
+          { type: "text", text: " with the target project's ID." },
+        ] as const);
+
   return (
     <div className="flex flex-col pt-4">
       <Stepper
         number={1}
         title="Set your environment variables"
-        description="Add these to your application's environment to send traces to Langfuse."
+        description={envDescription}
         variant="outline"
         size="sm"
         isCollapsible={false}
