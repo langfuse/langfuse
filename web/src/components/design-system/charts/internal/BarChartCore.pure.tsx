@@ -51,6 +51,10 @@ export type SingleBarChartCoreProps = {
   legend?: { items: ChartLegendItem[] };
   tooltipHeading?: (label: string) => string;
   tooltipValueLabel?: string;
+  /** Opens the records behind the bar at this index. Absent bars keep copy-on-click. */
+  onSelect?: (index: number) => void;
+  /** Bars this rejects keep copy-on-click even when `onSelect` is set. */
+  canSelect?: (index: number) => boolean;
   barSpacing: "default" | "histogram";
 };
 
@@ -74,6 +78,10 @@ export type MultiSeriesBarChartCoreProps = {
    * ignore it.
    */
   onTimeRangeSelect?: (range: { from: Date; to: Date }) => void;
+  /** Opens the records behind one segment. A drag-to-zoom still wins over the click. */
+  onSelect?: (selection: { key: string; seriesId: string }) => void;
+  /** Segments this rejects keep their ordinary click. */
+  canSelect?: (selection: { key: string; seriesId: string }) => boolean;
   /** In-progress window shared by charts that receive the same object. */
   timeRangeSync?: ChartTimeRangeSync;
   /** A line drawn over the bars on the same value axis, one value per data key. */
@@ -134,6 +142,8 @@ function SingleBarChart({
   legend,
   tooltipHeading,
   tooltipValueLabel,
+  onSelect,
+  canSelect,
   barSpacing,
 }: SingleBarChartCoreProps) {
   const firstColor = data[0]?.color ?? color;
@@ -300,6 +310,8 @@ function SingleBarChart({
                             nextX === undefined
                               ? plot.left + plot.width
                               : (centerX + nextX + xScale.bandwidth() / 2) / 2;
+                          const opens =
+                            Boolean(onSelect) && (canSelect?.(index) ?? true);
                           const tooltipData = {
                             type: "primary" as const,
                             anchor: {
@@ -312,8 +324,12 @@ function SingleBarChart({
                             value: valueFormatter(datum.value ?? 0),
                             heading: tooltipHeading?.(datum.label),
                             color: hasDistinctColors ? barColor : undefined,
-                            hint: "Click to copy",
-                            copyLabel: datum.label,
+                            hint: opens ? "Click to view" : "Click to copy",
+                            copyLabel: opens ? undefined : datum.label,
+                            onActivate:
+                              opens && onSelect
+                                ? () => onSelect(index)
+                                : undefined,
                           };
                           const { onPointerLeave, ...referenceProps } =
                             getReferenceProps(tooltipData);
@@ -322,8 +338,9 @@ function SingleBarChart({
                             role: "graphics-symbol" as const,
                             tabIndex: 0,
                             "aria-label": `${datum.label}: ${valueFormatter(datum.value ?? 0)}`,
-                            className:
-                              "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
+                            className: opens
+                              ? "cursor-pointer outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2"
+                              : "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
                             style: {
                               transitionDuration: CHART_TRANSITION_DURATION,
                             },
@@ -344,6 +361,9 @@ function SingleBarChart({
                                       height={plot.height}
                                       fill="transparent"
                                       aria-hidden="true"
+                                      className={
+                                        opens ? "cursor-pointer" : undefined
+                                      }
                                       {...referenceProps}
                                     />
                                   ) : null}
@@ -402,6 +422,8 @@ function MultiSeriesBarChart({
   hideXAxisLabels = false,
   sync,
   onTimeRangeSelect,
+  onSelect,
+  canSelect,
   timeRangeSync,
   legend,
   line,
@@ -409,10 +431,15 @@ function MultiSeriesBarChart({
 }: MultiSeriesBarChartCoreProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number>();
   const hideTooltipRef = useRef<() => void>(() => {});
+  // Set once a press becomes a horizontal zoom, and cleared on the next press.
+  // pointerup clears the zoom hook's own flag before click, so this one is
+  // what stops that click from also opening the records.
+  const barSelectDraggedRef = useRef(false);
   const timeRangeSelection = useChartTimeRangeSelect(
     onTimeRangeSelect,
     timeRangeSync,
     () => {
+      barSelectDraggedRef.current = true;
       hideTooltipRef.current();
       setHoveredIndex(undefined);
       sync?.onActiveKeyChange(undefined);
@@ -589,6 +616,13 @@ function MultiSeriesBarChart({
                 );
                 const activeIndex = hoveredIndex ?? syncedIndex;
                 let previousTickRight = -Infinity;
+                let previousLabel: string | undefined;
+                // Where the current label's run of bars starts, and the run
+                // the last tick stands for.
+                let runStart = 0;
+                let labelledRunStart: number | undefined;
+                // Bars that share the first label.
+                let firstRunLength: number | undefined;
                 const xTicks: {
                   key: string;
                   x: number;
@@ -598,6 +632,9 @@ function MultiSeriesBarChart({
                 }[] = [];
                 data.forEach((datum, index) => {
                   const label = tickFormatter(datum.key);
+                  const repeatsLabel = label === previousLabel;
+                  previousLabel = label;
+                  if (!repeatsLabel) runStart = index;
                   const center = (x(index) ?? plot.left) + x.bandwidth() / 2;
                   if (layout === "grouped") {
                     const maxWidth = Math.max(0, x.bandwidth() - 16);
@@ -633,6 +670,15 @@ function MultiSeriesBarChart({
                     }
                     return;
                   }
+                  // Bars finer than their label, such as hours under a date,
+                  // are labelled once, where the label changes. A last run
+                  // whose start had no room is labelled at the last bar.
+                  const lastRunNeedsLabel =
+                    index === data.length - 1 && labelledRunStart !== runStart;
+                  if (repeatsLabel && !lastRunNeedsLabel) return;
+                  if (index > 0 && firstRunLength === undefined) {
+                    firstRunLength = index;
+                  }
                   if (index === data.length - 1) {
                     const right = Math.min(width - 8, center + labelWidth / 2);
                     const left = right - labelWidth;
@@ -654,13 +700,28 @@ function MultiSeriesBarChart({
                     return;
                   }
                   const left = center - labelWidth / 2;
-                  if (
-                    left < previousTickRight + 16 ||
-                    center + labelWidth / 2 > width - 8
-                  ) {
-                    return;
+                  if (center + labelWidth / 2 > width - 8) return;
+                  if (left < previousTickRight + 16) {
+                    // A first label that stands for a cut-off run, one shorter
+                    // than the run after it, gives way to that run's label
+                    // when the two would crowd.
+                    let runEnd = index + 1;
+                    while (
+                      runEnd < data.length &&
+                      tickFormatter(data[runEnd]?.key ?? "") === label
+                    ) {
+                      runEnd += 1;
+                    }
+                    const crowdsCutOffFirst =
+                      xTicks.length === 1 &&
+                      xTicks[0]?.key === data[0]?.key &&
+                      index === firstRunLength &&
+                      firstRunLength < runEnd - index;
+                    if (!crowdsCutOffFirst) return;
+                    xTicks.pop();
                   }
                   previousTickRight = center + labelWidth / 2;
+                  labelledRunStart = runStart;
                   xTicks.push({ key: datum.key, x: center, label });
                 });
                 if (!hideXAxisLabels && xTicks.length === 0) {
@@ -781,12 +842,31 @@ function MultiSeriesBarChart({
                                 value: valueFormatter(lineValue),
                                 color: line.color,
                               });
+                            const columnOpens =
+                              Boolean(onSelect) &&
+                              visibleSeries.some((item) => {
+                                const value = datum.values[item.id];
+                                if (
+                                  typeof value !== "number" ||
+                                  !Number.isFinite(value)
+                                )
+                                  return false;
+                                return (
+                                  canSelect?.({
+                                    key: datum.key,
+                                    seriesId: item.id,
+                                  }) ?? true
+                                );
+                              });
                             const referenceProps = getReferenceProps(
                               items.length > 0
                                 ? {
                                     type: "items",
                                     index,
                                     heading: tooltipFormatter(datum.key),
+                                    hint: columnOpens
+                                      ? "Click to view"
+                                      : undefined,
                                     anchor: {
                                       type: "point",
                                       x: left + x.bandwidth() / 2,
@@ -957,25 +1037,88 @@ function MultiSeriesBarChart({
                                     colorStrength === 100
                                       ? item.color
                                       : `color-mix(in srgb, ${item.color} ${colorStrength}%, hsl(var(--background)))`;
+                                  const opens =
+                                    Boolean(onSelect) &&
+                                    (canSelect?.({
+                                      key: datum.key,
+                                      seriesId: item.id,
+                                    }) ??
+                                      true);
+                                  let segmentCursor: string | undefined;
+                                  if (opens) segmentCursor = "cursor-pointer";
+                                  else if (canSelectTime)
+                                    segmentCursor = "cursor-crosshair";
+                                  let segmentPointerStyle:
+                                    | {
+                                        cursor: "pointer";
+                                        touchAction?: "pan-y";
+                                      }
+                                    | typeof timeRangeSelectionPointerStyle
+                                    | undefined;
+                                  if (opens && canSelectTime)
+                                    segmentPointerStyle = {
+                                      cursor: "pointer",
+                                      touchAction: "pan-y",
+                                    };
+                                  else if (opens)
+                                    segmentPointerStyle = { cursor: "pointer" };
+                                  else if (canSelectTime)
+                                    segmentPointerStyle =
+                                      timeRangeSelectionPointerStyle;
                                   const sharedBarProps = {
                                     fill,
                                     role: "graphics-symbol" as const,
                                     tabIndex: 0,
                                     "aria-label": `${item.label}: ${valueFormatter(value)}`,
-                                    className: canSelectTime
-                                      ? "cursor-crosshair outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2"
-                                      : "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
+                                    className: [
+                                      segmentCursor,
+                                      "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" "),
                                     style: {
                                       transitionDuration:
                                         CHART_TRANSITION_DURATION,
-                                      ...(canSelectTime
-                                        ? timeRangeSelectionPointerStyle
-                                        : {}),
+                                      ...segmentPointerStyle,
                                     },
                                     ...referenceProps,
-                                    onPointerDown: canSelectTime
-                                      ? timeRangeSelection.onPointerDown
-                                      : undefined,
+                                    onPointerDown: (
+                                      event: React.PointerEvent<SVGElement>,
+                                    ) => {
+                                      barSelectDraggedRef.current = false;
+                                      if (canSelectTime)
+                                        timeRangeSelection.onPointerDown(event);
+                                    },
+                                    onClick:
+                                      opens && onSelect
+                                        ? () => {
+                                            if (barSelectDraggedRef.current)
+                                              return;
+                                            if (item.id === LINE_ID) return;
+                                            onSelect({
+                                              key: datum.key,
+                                              seriesId: item.id,
+                                            });
+                                          }
+                                        : undefined,
+                                    onKeyDown:
+                                      opens && onSelect
+                                        ? (
+                                            event: React.KeyboardEvent<SVGElement>,
+                                          ) => {
+                                            if (
+                                              event.key !== "Enter" &&
+                                              event.key !== " "
+                                            )
+                                              return;
+                                            event.preventDefault();
+                                            if (item.id === LINE_ID) return;
+                                            onSelect({
+                                              key: datum.key,
+                                              seriesId: item.id,
+                                            });
+                                          }
+                                        : undefined,
                                     onPointerEnter: (
                                       event: React.PointerEvent<SVGElement>,
                                     ) => {

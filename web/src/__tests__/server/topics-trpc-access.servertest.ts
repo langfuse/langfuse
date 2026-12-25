@@ -336,6 +336,25 @@ describe("Topics tRPC access", () => {
           }),
         ).rejects.toMatchObject(notFound);
       },
+      facetFlows: async () => {
+        await expect(
+          admin.facetFlows({ projectId, facetIds: [b.facetId] }),
+        ).resolves.toEqual({ columns: [], links: [] });
+        await expect(
+          admin.facetFlows({
+            projectId,
+            facetIds: [a.facetId],
+            ruleId: b.ruleId,
+          }),
+        ).rejects.toMatchObject(ruleNotInProject);
+        await expect(
+          admin.facetFlows({
+            projectId,
+            facetIds: [a.facetId],
+            analysisId: b.executionId,
+          }),
+        ).rejects.toMatchObject(notFound);
+      },
       forTraces: async () =>
         expect(
           JSON.stringify(
@@ -529,7 +548,6 @@ describe("Topics tRPC access", () => {
           admin.applyFacetUpdates({
             projectId,
             facetIds: [b.facetId],
-            mode: "going_forward",
           }),
         ).rejects.toThrow(
           "Only built-in facets with an available update can be updated.",

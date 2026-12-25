@@ -75,6 +75,7 @@ vi.mock("../../features/evaluation/fetchEvalRules", () => ({
   fetchEvalRules: vi.fn().mockResolvedValue({
     observationRules: [],
     traceTranscriptRules: [],
+    sessionTranscriptRules: [],
   }),
 }));
 vi.mock(
@@ -247,6 +248,7 @@ describe("native Rust trace activity", () => {
     vi.mocked(fetchEvalRules).mockResolvedValue({
       observationRules: [],
       traceTranscriptRules: [],
+      sessionTranscriptRules: [],
     });
     let recordedActivity: unknown;
     vi.mocked(recordTraceActivity).mockImplementation(
@@ -293,6 +295,7 @@ describe("native Rust trace activity", () => {
             mediaRequests: [],
             lookupRequests: [],
             traceIds,
+            sessionIds: [],
           }),
         } as never,
         context: {
@@ -312,6 +315,7 @@ describe("native Rust trace activity", () => {
         undefined,
         undefined,
         traceIds,
+        undefined,
       );
       expect(addToQueue).toHaveBeenCalledTimes(records.length);
       expect(recordDistribution).toHaveBeenCalledWith(
@@ -360,6 +364,7 @@ describe("native Rust trace activity", () => {
     vi.mocked(fetchEvalRules).mockResolvedValue({
       observationRules: [],
       traceTranscriptRules: [],
+      sessionTranscriptRules: [],
     });
 
     const uploads = Array.from({ length: 6 }, () =>
@@ -412,6 +417,7 @@ describe("native Rust trace activity", () => {
         mediaRequests: [],
         lookupRequests: [],
         traceIds: [],
+        sessionIds: [],
       });
       const replay = processNative({
         batch: {
@@ -461,6 +467,7 @@ describe("native Rust trace activity", () => {
           index,
           reference: `@@@langfuseMedia:type=text/plain|id=media-${index}|source=field_size_limit@@@`,
         })),
+        undefined,
         undefined,
         undefined,
       );
@@ -628,6 +635,7 @@ describe("trace-rule recording at the evaluation stage", () => {
               ],
             },
           ],
+          sessionTranscriptRules: [],
         });
         vi.mocked(createObservationEvalSchedulerDeps).mockReturnValue(
           createMockSchedulerDeps(),
@@ -711,6 +719,7 @@ describe("trace-rule recording at the evaluation stage", () => {
         );
         expect(fetchEvalRules).toHaveBeenCalledExactlyOnceWith(projectId, {
           includeTraceTranscriptRules,
+          includeSessionTranscriptRules: false,
         });
       } finally {
         Object.assign(env, original);
@@ -758,6 +767,7 @@ describe("trace-rule recording at the evaluation stage", () => {
         vi.mocked(fetchEvalRules).mockResolvedValue({
           observationRules: [],
           traceTranscriptRules: [],
+          sessionTranscriptRules: [],
         });
         vi.mocked(createObservationEvalSchedulerDeps).mockReturnValue(
           createMockSchedulerDeps(),

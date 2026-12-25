@@ -66,7 +66,7 @@ describe("EvaluatorSavedDialog", () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
-  it("blocks rule names from session replay, including the portaled rule list", () => {
+  it("blocks rule names from session replay, including the portaled rule list", async () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -110,7 +110,7 @@ describe("EvaluatorSavedDialog", () => {
       screen.getByText("Selected rule name").closest(".ph-no-capture"),
     ).not.toBeNull();
     expect(
-      screen.getByText("Listed rule name").closest(".ph-no-capture"),
+      (await screen.findByText("Listed rule name")).closest(".ph-no-capture"),
     ).not.toBeNull();
   });
 });
