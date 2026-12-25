@@ -110,7 +110,9 @@ export default async function chatCompletionHandler(req: NextRequest) {
         timeout: getClientInitiatedNonStreamingLlmTimeoutMs(),
       };
 
-      if (structuredOutputSchema) {
+      const hasTools = Boolean(tools && tools.length > 0);
+
+      if (structuredOutputSchema && !hasTools) {
         const result = await generateLLMText({
           ...nonStreamingCompletionParams,
           output: createLLMOutput(structuredOutputSchema),
@@ -118,30 +120,41 @@ export default async function chatCompletionHandler(req: NextRequest) {
         return NextResponse.json(result.output);
       }
 
-      if ((tools && tools.length > 0) || hasToolResults) {
+      if (hasTools || hasToolResults) {
         const result = await generateLLMText({
           ...nonStreamingCompletionParams,
           tools: {
             ...completionParams.tools,
             ...createLLMToolSet(tools ?? []),
           },
+          output: structuredOutputSchema
+            ? createLLMOutput(structuredOutputSchema)
+            : undefined,
         });
+        // Provider-executed calls (e.g. web search) are already resolved and
+        // need no tool result from the user.
+        const pendingToolCalls = result.toolCalls.filter(
+          (toolCall) => !toolCall.providerExecuted,
+        );
+        // The schema only applies to the final answer. While tool calls are
+        // pending there is no output yet and reading `result.output` throws.
+        const isStructuredAnswer =
+          structuredOutputSchema && pendingToolCalls.length === 0;
+
         return NextResponse.json({
-          content: result.text,
-          // Provider-executed calls (e.g. web search) are already resolved and
-          // need no tool result from the user.
-          tool_calls: result.toolCalls
-            .filter((toolCall) => !toolCall.providerExecuted)
-            .map((toolCall) => ({
-              name: toolCall.toolName,
-              id: toolCall.toolCallId,
-              args:
-                typeof toolCall.input === "object" &&
-                toolCall.input !== null &&
-                !Array.isArray(toolCall.input)
-                  ? toolCall.input
-                  : {},
-            })),
+          content: isStructuredAnswer
+            ? JSON.stringify(result.output, null, 2)
+            : result.text,
+          tool_calls: pendingToolCalls.map((toolCall) => ({
+            name: toolCall.toolName,
+            id: toolCall.toolCallId,
+            args:
+              typeof toolCall.input === "object" &&
+              toolCall.input !== null &&
+              !Array.isArray(toolCall.input)
+                ? toolCall.input
+                : {},
+          })),
           ...(result.finalStep.reasoningText
             ? { reasoning: result.finalStep.reasoningText }
             : {}),
