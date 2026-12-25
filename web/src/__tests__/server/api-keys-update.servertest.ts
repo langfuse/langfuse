@@ -10,9 +10,19 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 
+import { cacheResolvedGatewayKey } from "@/src/__tests__/fixtures/gatewayResolveCache";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
+
+vi.mock("@/src/env.mjs", async (importOriginal) => {
+  const actual = await importOriginal<{ env: typeof env }>();
+  return { ...actual, env: { ...actual.env } };
+});
+
+const originalGatewayCacheEnabled =
+  env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED;
 
 describe("apiKeys.update", () => {
   let orgId: string;
@@ -44,6 +54,9 @@ describe("apiKeys.update", () => {
   });
 
   afterEach(async () => {
+    Object.assign(env, {
+      LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: originalGatewayCacheEnabled,
+    });
     await prisma.organization.delete({ where: { id: orgId } });
     await prisma.user.deleteMany({
       where: { id: { in: [owner, member, otherMember] } },
@@ -80,18 +93,54 @@ describe("apiKeys.update", () => {
       await expect(nameOf(key.id)).resolves.toBe("original");
     });
 
-    it("rejects a blank name on a gateway key", async () => {
-      const key = await createOrgKey("AI_GATEWAY_INFERENCE");
+    it.each(["AI_GATEWAY_INFERENCE", "AI_GATEWAY"] as const)(
+      "rejects a blank name on a %s gateway key",
+      async (role) => {
+        const key = await createOrgKey(role);
 
-      await expect(
-        callerFor(owner, "OWNER").apiKeys.update({
-          scope: "ORGANIZATION",
-          orgId,
-          id: key.id,
-          name: "  ",
-        }),
-      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-      await expect(nameOf(key.id)).resolves.toBe("original");
+        await expect(
+          callerFor(owner, "OWNER").apiKeys.update({
+            scope: "ORGANIZATION",
+            orgId,
+            id: key.id,
+            name: "  ",
+          }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+        await expect(nameOf(key.id)).resolves.toBe("original");
+      },
+    );
+
+    it("accepts a blank name on a non-gateway key", async () => {
+      const key = await createOrgKey();
+
+      await callerFor(owner, "OWNER").apiKeys.update({
+        scope: "ORGANIZATION",
+        orgId,
+        id: key.id,
+        name: "",
+      });
+
+      await expect(nameOf(key.id)).resolves.toBe("");
+    });
+
+    it("evicts a renamed gateway key from the gateway cache", async () => {
+      Object.assign(env, { LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "true" });
+      const key = await createOrgKey("AI_GATEWAY_INFERENCE");
+      const isCached = await cacheResolvedGatewayKey({
+        orgId,
+        apiKeyId: key.id,
+        name: "original",
+      });
+      await expect(isCached()).resolves.toBe(true);
+
+      await callerFor(owner, "OWNER").apiKeys.update({
+        scope: "ORGANIZATION",
+        orgId,
+        id: key.id,
+        name: "renamed",
+      });
+
+      await expect(isCached()).resolves.toBe(false);
     });
   });
 
@@ -291,16 +340,18 @@ describe("apiKeys.update", () => {
       await expect(nameOf(key.id)).resolves.toBe("renamed");
     });
 
-    it("renames a member's user key through organizationApiKeys.updateName", async () => {
+    it("forbids renaming a member's user key through organizationApiKeys.updateName", async () => {
       const key = await createUserKey(member);
 
-      await callerFor(owner, "OWNER").organizationApiKeys.updateName({
-        orgId,
-        keyId: key.id,
-        name: "renamed",
-      });
+      await expect(
+        callerFor(owner, "OWNER").organizationApiKeys.updateName({
+          orgId,
+          keyId: key.id,
+          name: "renamed",
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-      await expect(nameOf(key.id)).resolves.toBe("renamed");
+      await expect(nameOf(key.id)).resolves.toBe("original");
     });
   });
 
