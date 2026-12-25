@@ -4,7 +4,7 @@ import {
   recordIncrement,
 } from "@langfuse/shared/src/server";
 import { getTopicsProcessingSampling } from "@langfuse/shared/topics/server";
-import { isEventsDispatchEnabled } from "../eventsDispatch/config";
+import { isEventsDispatchEnabled } from "../config";
 
 /**
  * A trace is admitted when it passes its project's Topics rule sampling or its

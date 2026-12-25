@@ -17,19 +17,19 @@ import type { TranscriptDispatchRule } from "./transcriptDispatchRules";
 import {
   getMatchingTraceDispatchRuleIds,
   prepareTraceDispatchRules,
-} from "../traceDispatch/traceDispatchRules";
+} from "../eventsDispatch/trace/rules";
 import {
   recordTraceActivity,
   type TraceSpanActivity,
-} from "../traceDispatch/traceRuleRecording";
+} from "../eventsDispatch/trace/recording";
 import {
   getMatchingSessionDispatchRuleIds,
   prepareSessionDispatchRules,
-} from "../sessionDispatch/sessionDispatchRules";
+} from "../eventsDispatch/session/rules";
 import {
   recordSessionActivity,
   type SessionSpanActivity,
-} from "../sessionDispatch/sessionRecording";
+} from "../eventsDispatch/session/recording";
 
 /** Prepare rules and own the trace and session activity buffers for one ingestion batch. */
 export function createEvalSchedulerDeps(projectId: string, rules: EvalRules) {

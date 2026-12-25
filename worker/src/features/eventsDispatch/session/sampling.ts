@@ -3,9 +3,9 @@ import {
   logger,
   recordIncrement,
 } from "@langfuse/shared/src/server";
-import { isDispatchSampled } from "../evaluation/deterministicSampling";
-import { isEventsDispatchEnabled } from "../eventsDispatch/config";
-import type { SessionSpanActivity } from "./sessionRecording";
+import { isDispatchSampled } from "../../evaluation/deterministicSampling";
+import { isEventsDispatchEnabled } from "../config";
+import type { SessionSpanActivity } from "./recording";
 
 const MAX_SESSION_ID_LENGTH = 200;
 

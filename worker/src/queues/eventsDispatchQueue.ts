@@ -11,8 +11,8 @@ import {
   type QueueName,
   type TQueueJobTypes,
 } from "@langfuse/shared/src/server";
-import { JOB_MAX_AGE_MS } from "../features/eventsDispatch/consumers";
-import { processEventsDispatchJob } from "../features/eventsDispatch/eventsDispatch";
+import { JOB_MAX_AGE_MS } from "../features/eventsDispatch/trace/routing";
+import { processEventsDispatchJob } from "../features/eventsDispatch/trace/consumer";
 import { isEventsDispatchEnabled } from "../features/eventsDispatch/config";
 import { isFinalBullmqAttempt } from "../features/integrations/bullmqAttempts";
 

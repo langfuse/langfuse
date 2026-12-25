@@ -21,14 +21,14 @@ import {
 } from "@langfuse/shared/topics/server";
 import type { TopicExecution } from "@langfuse/shared/topics";
 import { env } from "../../env";
-import { traceKey } from "../eventsDispatch/traceEvents";
-import { resolveTraceIdleMs } from "../traceDispatch/traceReadiness";
+import { traceKey } from "../eventsDispatch/trace/events";
+import { resolveTraceIdleMs } from "../eventsDispatch/trace/recording";
 import {
   getTraceExclusionReason,
   selectDispatchBatches,
   toLimit,
   type PendingTrace,
-} from "../traceDispatch/dispatchBatchSelection";
+} from "../eventsDispatch/trace/batchSelection";
 import { eventsDispatchConfig } from "../eventsDispatch/config";
 
 const DAY_MS = 86_400_000;

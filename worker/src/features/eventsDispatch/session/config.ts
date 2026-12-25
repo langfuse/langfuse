@@ -1,7 +1,7 @@
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { hasSessionEvalsProjects } from "@langfuse/shared/src/server";
-import { env } from "../../env";
-import { isEventsDispatchEnabled } from "../eventsDispatch/config";
+import { env } from "../../../env";
+import { isEventsDispatchEnabled } from "../config";
 
 /** The session dispatcher runs only while events dispatch is on and a project is on the session evals allowlist. */
 export function isSessionDispatchEnabled(): boolean {

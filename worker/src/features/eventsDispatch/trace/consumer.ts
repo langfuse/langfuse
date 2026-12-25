@@ -15,14 +15,13 @@ import {
   traceException,
   type EventsDispatchEventSchema,
 } from "@langfuse/shared/src/server";
-import { getTraceDispatchShard } from "../traceDispatch/traceReadiness";
+import { evalScript, RESTORE_RECORDING_SCRIPT } from "../readiness";
 import {
-  evalRecording,
   getRecordingBoundsKey,
   getRecordingKeys,
-  RESTORE_RECORDING_SCRIPT,
-} from "../traceDispatch/traceRuleRecording";
-import { routeRules, SNAPSHOT_JOBS } from "./consumers";
+  getTraceDispatchShard,
+} from "./recording";
+import { routeRules, SNAPSHOT_JOBS } from "./routing";
 import {
   newestEvent,
   newestSessionId,
@@ -31,8 +30,8 @@ import {
   traceEventPayloadBytes,
   traceKey,
   type TraceEventObservation,
-} from "./traceEvents";
-import { traceDispatchConfig } from "./config";
+} from "./events";
+import { traceDispatchConfig } from "../config";
 
 type DispatchTrace = z.infer<
   typeof EventsDispatchEventSchema
@@ -394,7 +393,7 @@ async function restoreFailedTraces(
       const members = chunk.map(({ trace }) =>
         traceKey(trace.projectId, trace.traceId),
       );
-      const codes = (await evalRecording(
+      const codes = (await evalScript(
         RESTORE_RECORDING_SCRIPT,
         [
           pending,

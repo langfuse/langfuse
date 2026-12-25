@@ -14,7 +14,7 @@ import {
 import {
   TRACE_TRANSCRIPT_EVAL_CONSUMER,
   enqueueTraceTranscriptEvals,
-} from "./traceTranscriptEval";
+} from "./transcriptEval";
 
 export const JOB_MAX_AGE_MS = 2 * 60 * 60_000;
 

@@ -34,8 +34,8 @@ import type {
   TopicRule,
   TopicRun,
 } from "@langfuse/shared/topics";
-import { resolveTraceIdleMs } from "../traceDispatch/traceReadiness";
-import { seedTraceDispatch } from "../traceDispatch/traceRuleRecording";
+import { resolveTraceIdleMs } from "../eventsDispatch/trace/recording";
+import { seedTraceDispatch } from "../eventsDispatch/trace/recording";
 import { currentRuleMap } from "./nightlyRefit";
 
 export const TOPIC_RULE_SETUP_TICK_MS = 15_000;

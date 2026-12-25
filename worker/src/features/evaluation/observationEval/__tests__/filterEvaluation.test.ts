@@ -17,7 +17,7 @@ import {
 import {
   prepareTraceDispatchRules,
   getMatchingTraceDispatchRuleIds,
-} from "../../../traceDispatch/traceDispatchRules";
+} from "../../../eventsDispatch/trace/rules";
 import { isTraceEvalsProcessingActive } from "@langfuse/shared/src/server";
 
 // Mock logger to avoid noise in tests. Judge transcript rules are admitted

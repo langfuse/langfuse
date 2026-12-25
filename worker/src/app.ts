@@ -67,11 +67,11 @@ import { experimentCreateQueueProcessor } from "./queues/experimentQueue";
 import { traceDeleteProcessor } from "./queues/traceDelete";
 import { topicsTraceQueueProcessorBuilder } from "./queues/topicsTraceQueue";
 import { eventsDispatchQueueProcessor } from "./queues/eventsDispatchQueue";
-import { TraceDispatcher } from "./features/traceDispatch/traceDispatcher";
-import { TraceDispatchMetricsRunner } from "./features/traceDispatch/TraceDispatchMetricsRunner";
-import { SessionDispatcher } from "./features/sessionDispatch/sessionDispatcher";
-import { SessionDispatchMetricsRunner } from "./features/sessionDispatch/SessionDispatchMetricsRunner";
-import { isSessionDispatchEnabled } from "./features/sessionDispatch/config";
+import { TraceDispatcher } from "./features/eventsDispatch/trace/dispatcher";
+import { TraceDispatchMetricsRunner } from "./features/eventsDispatch/trace/metricsRunner";
+import { SessionDispatcher } from "./features/eventsDispatch/session/dispatcher";
+import { SessionDispatchMetricsRunner } from "./features/eventsDispatch/session/metricsRunner";
+import { isSessionDispatchEnabled } from "./features/eventsDispatch/session/config";
 import { projectDeleteProcessor } from "./queues/projectDelete";
 import {
   postHogIntegrationProcessingProcessor,
