@@ -260,6 +260,32 @@ export function getInAppAgentToolSearchTool(config: InAppAgentModelConfig) {
   return undefined;
 }
 
+/**
+ * Whether the provider honours `toolChoice: "none"` while keeping the tool
+ * definitions and the turn's tool history in the request. Bedrock Converse
+ * drops both, removing every tool result gathered so far; the Anthropic
+ * Messages client used directly and on Vertex drops the definitions but
+ * keeps the tool blocks.
+ */
+export function supportsInAppAgentToolChoiceNone(
+  config: InAppAgentModelConfig,
+): boolean {
+  switch (config.provider) {
+    case "bedrock":
+      return config.modelId.includes(BEDROCK_CLAUDE_MODEL_ID_PART);
+    case "openai":
+      return true;
+    case "vertex":
+      return !isClaudeModel(config.modelId);
+    case "anthropic":
+      return false;
+    default: {
+      const _exhaustive: never = config;
+      return _exhaustive;
+    }
+  }
+}
+
 export function getInAppAgentReasoningProviderOptions(
   config: InAppAgentModelConfig,
 ) {
