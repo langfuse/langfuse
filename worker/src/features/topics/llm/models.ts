@@ -37,6 +37,7 @@ import {
   recordTopicRequestBytes,
   recordTopicTokenUsage,
   type TopicModelCallKind,
+  type TopicSummaryTags,
 } from "../metrics";
 import {
   llmRequestEgressBytes,
@@ -139,6 +140,7 @@ async function topicModelCall<T>(
   metadata: TopicCallMetadata | undefined,
   call: (maxRetries: number) => Promise<T>,
   kind: TopicModelCallKind = stage,
+  summaryTags?: TopicSummaryTags,
 ): Promise<T> {
   // A summary 429 waits for the trace queue's backoff; other stages keep the SDK's retries.
   const ownRetries = stage === "summary";
@@ -164,9 +166,15 @@ async function topicModelCall<T>(
       span.setAttributes(fields);
       recordTopicRequestBytes(stage, model.adapter, requestBytes, kind);
       for (let attempt = 0; ; attempt++) {
+        const tags =
+          summaryTags &&
+          ({
+            ...summaryTags,
+            provider_attempt: attempt === 0 ? "first" : "retry",
+          } as const);
         try {
           const result = await call(ownRetries ? 0 : 2);
-          recordTopicModelCall(stage, model.adapter, {}, kind);
+          recordTopicModelCall(stage, model.adapter, {}, kind, tags);
           // Shared egress metric; like llmaj, counted after a successful send.
           recordExportVolume({
             integration: "topics",
@@ -182,6 +190,7 @@ async function topicModelCall<T>(
             model.adapter,
             { httpStatus, reason: failure.reason },
             kind,
+            tags,
           );
           const responseMetadata = getTopicTextResponseMetadata(error);
           const failed = {
@@ -234,8 +243,15 @@ async function structuredCall<T>(
   model: TopicsModel,
   projectId: string,
   metadata?: TopicCallMetadata,
-  traceName = `topics-${stage}`,
-  onCost?: (costDetails: Record<string, number>) => void,
+  {
+    traceName = `topics-${stage}`,
+    onCost,
+    summaryTags,
+  }: {
+    traceName?: string;
+    onCost?: (costDetails: Record<string, number>) => void;
+    summaryTags?: TopicSummaryTags;
+  } = {},
 ): Promise<ModelResult<T>> {
   async function priceResponse(response: TopicTextUsageDetails) {
     const priced = await priceTopicUsage(
@@ -275,11 +291,13 @@ async function structuredCall<T>(
           : undefined,
       }),
     kind,
+    summaryTags,
   );
   recordTopicTokenUsage(
     stage,
     { input: result.usage.inputTokens, output: result.usage.outputTokens },
     kind,
+    summaryTags,
   );
   // A paid response can fail local validation during a naming retry.
   const priced = await priceResponse(result);
@@ -336,6 +354,7 @@ export async function summarizeTopicTraceFacets(
   text: string,
   config: TopicProcessingConfig,
   metadata?: TopicCallMetadata,
+  summaryTags?: TopicSummaryTags,
 ) {
   const { system, input, schema, maxOutputTokens } = buildTopicSummaryRequest(
     facets,
@@ -363,6 +382,7 @@ export async function summarizeTopicTraceFacets(
         facet_version: facet.version,
       })),
     },
+    { summaryTags },
   );
 }
 
@@ -690,8 +710,7 @@ export async function mergeJudgeCall<T>(
     models.clustering,
     models.projectId,
     undefined,
-    "topics-merge-judge",
-    onCost,
+    { traceName: "topics-merge-judge", onCost },
   );
 }
 
@@ -713,8 +732,7 @@ export async function hierarchyCall<T>(
     models.clustering,
     models.projectId,
     undefined,
-    "topics-hierarchy",
-    onCost,
+    { traceName: "topics-hierarchy", onCost },
   );
 }
 
@@ -788,8 +806,7 @@ export async function nameTopicGroup(
       naming_sampled: group.sampled,
       naming_input_tokens_estimated: inputLimit,
     },
-    conflict ? "topics-naming-conflict" : undefined,
-    onCost,
+    { traceName: conflict ? "topics-naming-conflict" : undefined, onCost },
   );
 }
 

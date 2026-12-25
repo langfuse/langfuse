@@ -28,10 +28,15 @@ const TOPIC_SETUP_MIN_PAST_TRACES = 100;
 export type TopicSetupStep = "questions" | "traces" | "review";
 export type TopicSetupWaitMinutes = (typeof TOPIC_SETUP_WAIT_MINUTES)[number];
 export type TopicSetupQuestion = {
-  name: (typeof TOPIC_SETUP_QUESTIONS)[number]["name"];
   description: string;
   enabled: boolean;
-};
+} & (
+  | {
+      name: (typeof TOPIC_SETUP_QUESTIONS)[number]["name"];
+      customFacetId?: never;
+    }
+  | { name: string; customFacetId: string }
+);
 
 export type TopicSetupConnection = {
   id: string;
@@ -316,23 +321,34 @@ export function initialTopicSetupDraft(input: {
     "chat",
     input.stored.clustering,
   );
+  const customQuestions = input.facets
+    .filter((facet) => !facet.isBuiltIn && input.enabledFacetIds?.has(facet.id))
+    .map((facet) => ({
+      customFacetId: facet.id,
+      name: facet.name,
+      description: facet.description ?? "",
+      enabled: true,
+    }));
   return {
     step: "questions",
-    questions: TOPIC_SETUP_QUESTIONS.map((question) => {
-      const existing = input.facets.find(
-        (facet) => facet.isBuiltIn && facet.name === question.name,
-      );
-      return {
-        name: question.name,
-        description: topicQuestionDescription(
-          question.name,
-          existing?.description,
-        ),
-        enabled: input.enabledFacetIds
-          ? Boolean(existing && input.enabledFacetIds.has(existing.id))
-          : true,
-      };
-    }),
+    questions: [
+      ...TOPIC_SETUP_QUESTIONS.map((question) => {
+        const existing = input.facets.find(
+          (facet) => facet.isBuiltIn && facet.name === question.name,
+        );
+        return {
+          name: question.name,
+          description: topicQuestionDescription(
+            question.name,
+            existing?.description,
+          ),
+          enabled: input.enabledFacetIds
+            ? Boolean(existing && input.enabledFacetIds.has(existing.id))
+            : true,
+        };
+      }),
+      ...customQuestions,
+    ],
     summary:
       input.stored.summary ??
       pickRecommendedTopicModel("summary", summaryGroups),

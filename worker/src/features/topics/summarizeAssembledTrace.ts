@@ -334,7 +334,7 @@ async function summarizeTraceFacets(params: {
   transcript: Transcript | null;
   executionIssues: ExecutionIssue[];
   config: TopicProcessingConfig;
-  metadata: Record<string, unknown>;
+  metadata: { rule_ids?: string[]; execution_id?: string };
   metrics: TopicMetrics;
 }): Promise<
   | {
@@ -363,17 +363,25 @@ async function summarizeTraceFacets(params: {
   // What runs respond with, per project via the span and overall via the counter.
   getCurrentSpan()?.setAttribute("langfuse.topics.response", response);
   recordIncrement("langfuse.topics.response", 1, { response });
-  metrics.summaryInputCharacters(
-    "text",
-    text.length,
-    text.length > workerEnv.LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS,
-  );
+  const overLimit =
+    text.length > workerEnv.LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS;
+  metrics.summaryInputCharacters("text", text.length, overLimit);
   metrics.summaryInputEstimatedTokens(
     Math.ceil(text.length / charsPerToken(models.summary.model)),
   );
   metrics.summaryInputCharacters("json", projection.text.length);
   // The caller lists built-in facets first, so the cached prompt prefix stays stable.
   const keyed = keyTopicTraceFacets(facets);
+  // The queue selects each pending facet once; only its contributing rules appear in call metadata.
+  const summaryTags = overLimit
+    ? undefined
+    : metrics.summaryRequest(
+        facets.length,
+        facets.filter((facet) => !facet.builtIn).length,
+        params.metadata.execution_id
+          ? 1
+          : (params.metadata.rule_ids?.length ?? 0),
+      );
   const errors = new Map<string, TopicsProviderUnavailable>();
   const withoutSummary = new Set<string>();
   let outputs: Record<string, FacetOutput> = {};
@@ -388,6 +396,7 @@ async function summarizeTraceFacets(params: {
         text,
         config,
         params.metadata,
+        summaryTags,
       );
       // An applicable status without a description says nothing; keep it as insufficient input.
       outputs = Object.fromEntries(

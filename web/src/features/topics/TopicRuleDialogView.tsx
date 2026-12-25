@@ -19,6 +19,7 @@ export function TopicRuleDialogView({
   traceFilter,
   filterError,
   facetIds,
+  savedFacetIds,
   onFacetIdsChange,
   onCreateFacet,
   paused,
@@ -60,6 +61,7 @@ export function TopicRuleDialogView({
           <TopicSliceFields.Facets
             facets={facets}
             selectedIds={facetIds}
+            savedIds={savedFacetIds}
             onChange={onFacetIdsChange}
             onCreateFacet={onCreateFacet}
           />
@@ -103,6 +105,7 @@ type TopicRuleDialogViewProps = {
   traceFilter: TopicTraceFilterModel;
   filterError: string | null;
   facetIds: string[];
+  savedFacetIds?: string[];
   onFacetIdsChange: (facetIds: string[]) => void;
   onCreateFacet?: () => void;
   paused: boolean;

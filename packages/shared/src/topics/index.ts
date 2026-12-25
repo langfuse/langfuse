@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { InvalidRequestError } from "../errors/InvalidRequestError";
 import { singleFilterList } from "../interfaces/filters";
 import { EvalTargetObject } from "../features/evals/types";
 import { validateEvaluatorFiltersForTarget } from "../features/evals/validateEvaluatorFilters";
@@ -230,6 +231,8 @@ export const topicRuleSettingsSchema = topicRuleConfigSchema.extend({
 
 /** A project runs at most this many continuous Topics rules. */
 export const TOPICS_MAX_RULES = 5;
+/** Limits saved selections, not the union of matching maps on a trace. */
+export const TOPICS_MAX_FACETS_PER_MAP = 8;
 /** Name of the map the first Topics setup creates. */
 export const DEFAULT_TOPIC_RULE_NAME = "Default";
 /** Largest cohort a fit selects; larger fits cannot finish within the fit deadline yet. */
@@ -246,6 +249,22 @@ export const TOPICS_ANALYSIS_MIN_TRACES = 100;
 export const TOPICS_ANALYSIS_SMALL_SAMPLE_MIN_TRACES = 10;
 /** Seeds an analysis's sample, so its preview counts the traces its run clusters. */
 export const TOPICS_ANALYSIS_SAMPLING_SEED = "topics-analysis";
+
+/** Existing larger maps can keep or remove facets, but cannot swap in new ones. */
+export function assertTopicMapFacetSelection(
+  facetIds: string[],
+  savedFacetIds: string[] = [],
+) {
+  const selected = new Set(facetIds);
+  if (!selected.size)
+    throw new InvalidRequestError("Turn on at least one facet.");
+  if (selected.size <= TOPICS_MAX_FACETS_PER_MAP) return;
+  const saved = new Set(savedFacetIds);
+  if (facetIds.some((id) => !saved.has(id)))
+    throw new InvalidRequestError(
+      `Select at most ${TOPICS_MAX_FACETS_PER_MAP} facets per map or snapshot. Larger maps can keep or remove existing facets.`,
+    );
+}
 
 export const TOPICS_RULE_FILTER_HINT =
   "Topics matches new traces at ingestion, so filters take trace, session, user, tags, metadata, observation and experiment fields with positive operators. Scores, cost, latency and 'is not' filters aren't supported.";
@@ -292,7 +311,7 @@ export const topicAnalysisConfigSchema = z.object({
 });
 export type TopicAnalysisConfig = z.infer<typeof topicAnalysisConfigSchema>;
 
-export const topicsSetupSchema = topicsModelSettingsSchema.extend({
+const topicsSetupFields = topicsModelSettingsSchema.extend({
   traceIdleMs: z
     .number()
     .int()
@@ -323,15 +342,8 @@ export const topicsSetupSchema = topicsModelSettingsSchema.extend({
           message: "Include each built-in facet once.",
         });
       }
-      if (!facets.some((facet) => facet.enabled)) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Turn on at least one facet.",
-        });
-      }
     })
     .optional(),
-  // Enabled custom facets keep their rule assignment; they are edited elsewhere.
   customFacetIds: z.array(topicIdSchema).optional(),
   // Omitted by Configure Topics, so the rule keeps the filter chosen in setup.
   filter: topicRuleConfigSchema.shape.filter
@@ -341,6 +353,13 @@ export const topicsSetupSchema = topicsModelSettingsSchema.extend({
     })
     .optional(),
 });
+export const topicsSetupSchema = topicsSetupFields.refine(
+  ({ facets, customFacetIds }) =>
+    !facets ||
+    facets.some((facet) => facet.enabled) ||
+    (customFacetIds?.length ?? 0) > 0,
+  { message: "Turn on at least one facet.", path: ["facets"] },
+);
 export type TopicsSetup = z.infer<typeof topicsSetupSchema>;
 
 /**

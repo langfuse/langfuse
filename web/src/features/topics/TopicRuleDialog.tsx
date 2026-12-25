@@ -125,6 +125,7 @@ export function TopicRuleDialog({
       traceFilter={traceFilter}
       filterError={filterError}
       facetIds={facetIds}
+      savedFacetIds={rule.facetIds}
       onFacetIdsChange={(next) => form.setValue("facetIds", next)}
       onCreateFacet={onCreateFacet}
       paused={paused}
