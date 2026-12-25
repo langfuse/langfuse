@@ -24,6 +24,13 @@ describe("default Bedrock Topics model prices", () => {
     { modelName: "eu.cohere.embed-v4:0", hasOutput: false },
     { modelName: "us.anthropic.claude-opus-4-7", hasOutput: true },
     { modelName: "ca.anthropic.claude-haiku-5-5", hasOutput: true },
+    {
+      modelName: "in.anthropic.claude-haiku-4-5-20251001-v1:0",
+      hasOutput: true,
+    },
+    { modelName: "in.anthropic.claude-haiku-5-5", hasOutput: true },
+    { modelName: "in.anthropic.claude-sonnet-5", hasOutput: true },
+    { modelName: "ca.anthropic.claude-sonnet-5-5", hasOutput: true },
   ])("matches and prices $modelName", ({ modelName, hasOutput }) => {
     const matches = defaultModelPrices.filter(({ matchPattern }) =>
       // Both catalogue patterns and model names are checked-in test fixtures.
