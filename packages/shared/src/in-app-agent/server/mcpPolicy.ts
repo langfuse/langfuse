@@ -321,6 +321,31 @@ export function filterInAppAgentAvailableLangfuseMcpTools<TTool>(params: {
 
 type InAppAgentTool = object;
 
+/**
+ * Tools without side effects, which one model step may run at the same time.
+ * Not the same as auto-approved: grants, auto mode, and the sandbox let tools
+ * write without asking.
+ */
+export function isInAppAgentReadOnlyToolName(toolName: string): boolean {
+  const registryToolName = getInAppAgentRegistryToolName(toolName);
+
+  if (registryToolName) {
+    return (
+      IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[registryToolName].approval ===
+        "none" && !canCallWithoutWriteApproval(registryToolName)
+    );
+  }
+
+  return (
+    toolName === IN_APP_AGENT_PRODUCT_URL_TOOL_NAME ||
+    IN_APP_AGENT_AUTO_APPROVED_DOCS_TOOL_NAMES.some((name) => name === toolName)
+  );
+}
+
+// Mastra runs a step one call at a time when it includes a tool that can
+// suspend, so this keeps a tool that may write from overlapping another call.
+const EXCLUSIVE_TOOL_OPTIONS = { suspendSchema: z.any() };
+
 export function withInAppAgentToolApproval<TTool extends InAppAgentTool>(
   tools: Record<string, TTool>,
   policy: InAppAgentToolPolicy,
@@ -328,10 +353,16 @@ export function withInAppAgentToolApproval<TTool extends InAppAgentTool>(
   return Object.fromEntries(
     Object.entries(tools).map(([toolName, tool]) => [
       toolName,
-      isInAppAgentAutoApprovedToolName(toolName, policy) ||
-      hasConditionalApproval(tool)
-        ? tool
-        : { ...tool, requireApproval: true },
+      {
+        ...tool,
+        ...(isInAppAgentReadOnlyToolName(toolName)
+          ? {}
+          : EXCLUSIVE_TOOL_OPTIONS),
+        ...(isInAppAgentAutoApprovedToolName(toolName, policy) ||
+        hasConditionalApproval(tool)
+          ? {}
+          : { requireApproval: true }),
+      },
     ]),
   ) as Record<string, TTool | (TTool & { requireApproval: true })>;
 }

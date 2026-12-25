@@ -30,7 +30,10 @@ import {
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
   type InAppAgentMcpToolPolicy,
 } from "@langfuse/shared/in-app-agent";
-import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
+import {
+  IN_APP_AGENT_MAX_STEPS,
+  IN_APP_AGENT_TOOL_CALL_CONCURRENCY,
+} from "@langfuse/shared/in-app-agent/server/tunables";
 import { IN_APP_AGENT_SANDBOX_COMMANDS } from "@langfuse/shared/in-app-agent/server/sandboxEnvironment";
 import type { AgUiRunAgentInput, ResumeForwardedProps } from "./types";
 import {
@@ -1485,6 +1488,7 @@ async function createMastraAdapter(params: {
       defaultOptions: {
         abortSignal: params.signal,
         maxSteps: IN_APP_AGENT_MAX_STEPS,
+        toolCallConcurrency: IN_APP_AGENT_TOOL_CALL_CONCURRENCY,
         // Mastra's logical step counter — not provider doStream/finish parts,
         // which retry and inflate independently of maxSteps.
         onIterationComplete: ({ iteration, finishReason }) => {

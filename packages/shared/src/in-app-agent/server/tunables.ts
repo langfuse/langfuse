@@ -26,3 +26,15 @@ export const IN_APP_AGENT_APPROVAL_TTL_MS = 24 * 60 * 60_000;
  * runs, so raise them together if steps get slower.
  */
 export const IN_APP_AGENT_MAX_STEPS = 40;
+
+/**
+ * How one model step runs its tool calls. Each data tool holds a ClickHouse
+ * connection on a web pod, and those are shared with all other traffic, so one
+ * step stays well below `CLICKHOUSE_MAX_OPEN_CONNECTIONS`.
+ * With `called`, the tools a step calls decide whether it runs in sequence;
+ * Mastra's default decides by every registered tool, called or not.
+ */
+export const IN_APP_AGENT_TOOL_CALL_CONCURRENCY = {
+  limit: 4,
+  strategy: "called",
+} as const;
