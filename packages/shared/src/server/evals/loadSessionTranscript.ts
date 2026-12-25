@@ -1,7 +1,10 @@
 import { serializeTranscriptInputs } from "../eventsDispatch/storage";
 import { normalizeIO } from "../normalized-io/parser";
 import type { FullEventsObservation } from "../queries/createGenerationsQuery";
-import { getObservationsWithIOForSessionFromEvents } from "../repositories/events";
+import {
+  getObservationsWithIOForSessionFromEvents,
+  type SessionReadCaps,
+} from "../repositories/events";
 import { orderObservations } from "../transcript/ordering";
 import { assembleTranscript } from "../transcript/transcript";
 import type { Transcript } from "../transcript/types";
@@ -36,15 +39,18 @@ const unavailable = (
 
 /**
  * Assemble one transcript from every observation of a session, the way a
- * session evaluation reads it. Sessions the repository refuses to read, or
- * whose stored envelope would exceed the transcript character limit, return
- * an unavailable reason instead of a partial transcript.
+ * session evaluation reads it. Sessions the repository refuses to read within
+ * `caps` (web's limits when omitted), or whose stored envelope would exceed
+ * the transcript character limit, return an unavailable reason instead of a
+ * partial transcript. The returned transcript and trace context are the
+ * envelope that was measured.
  */
 export async function loadSessionTranscript(session: {
   projectId: string;
   sessionId: string;
   /** Session anchor; observations from one day before it onwards are read. */
   timestamp: Date;
+  caps?: SessionReadCaps;
 }) {
   const read = await getObservationsWithIOForSessionFromEvents(session);
   if ("unavailableReason" in read) return unavailable(read.unavailableReason);
@@ -53,7 +59,10 @@ export async function loadSessionTranscript(session: {
   const observations = orderObservations(
     read.observations.map(withStatusOnlyToolResult),
   );
-  const transcript = assembleTranscript(observations);
+  const transcript = withToolObservationStatus(
+    assembleTranscript(observations),
+    observations,
+  );
   if (
     !transcript?.threads.some(
       (thread) =>
@@ -62,21 +71,19 @@ export async function loadSessionTranscript(session: {
     )
   )
     return unavailable("no_messages");
+  const traceContext = {
+    sessionId: session.sessionId,
+    traceTimestamp: session.timestamp.toISOString(),
+    environment: observations[0]?.environment ?? "default",
+    traceName: null,
+  };
   const { tooLarge } = serializeTranscriptInputs({
     transcript,
     executionIssues: [],
-    traceContext: {
-      sessionId: session.sessionId,
-      traceTimestamp: session.timestamp.toISOString(),
-      environment: observations[0]?.environment ?? "default",
-      traceName: null,
-    },
+    traceContext,
   });
   if (tooLarge) return unavailable("too_large");
-  return {
-    transcript: withToolObservationStatus(transcript, observations),
-    unavailableReason: null,
-  };
+  return { transcript, traceContext, unavailableReason: null };
 }
 
 /**

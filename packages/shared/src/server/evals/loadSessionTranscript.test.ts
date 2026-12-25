@@ -169,6 +169,17 @@ it.each([
     },
     reason: "too_large",
   },
+  {
+    name: "a transcript over the character limit only with its tool status",
+    read: {
+      observations: turn("trace", 0, {
+        output: null,
+        level: "ERROR",
+        statusMessage: "x".repeat(TRANSCRIPT_MAX_CHARACTERS),
+      }),
+    },
+    reason: "too_large",
+  },
 ])("returns no transcript for $name", async ({ read, reason }) => {
   mocks.read.mockResolvedValue(read);
   await expect(loadSessionTranscript(session)).resolves.toEqual({
