@@ -170,6 +170,36 @@ describe("toIOPreview", () => {
     ]);
   });
 
+  it.each(["text", "content"])(
+    "keeps fields next to `%s` in a record without a role",
+    (textKey) => {
+      const preview = (input: unknown) =>
+        toIOPreview(
+          normalizeSpanIO({ input, output: undefined, metadata: undefined }),
+        ).allMessages;
+
+      expect(preview({ [textKey]: "Hello", score: 0.9 })).toEqual([
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Hello" },
+            { type: "text", text: '```json\n{\n  "score": 0.9\n}\n```' },
+          ],
+        },
+      ]);
+      expect(preview({ [textKey]: "Hello" })).toEqual([
+        { role: "user", content: "Hello" },
+      ]);
+      // The conversation is shown instead of the text, so nothing is appended.
+      expect(
+        preview({ [textKey]: "Hello", messages: [{ content: "Hi" }] }),
+      ).toEqual([{ role: "user", content: "Hi" }]);
+      expect(
+        preview({ [textKey]: "Say Hi", messages: [{ content: "Hi" }] }),
+      ).toEqual([{ role: "user", content: "Hi" }]);
+    },
+  );
+
   describe("data parts", () => {
     const userMessage = (
       parts: NormalizedIO["messages"][number]["parts"],
