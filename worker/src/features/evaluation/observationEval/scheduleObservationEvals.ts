@@ -277,7 +277,7 @@ async function processMatchingConfig(
   const jobExecutionId = createW3CTraceId(JSON.stringify(jobIdentity));
 
   // Create job execution
-  await schedulerDeps.upsertJobExecution({
+  const { created } = await schedulerDeps.upsertJobExecution({
     id: jobExecutionId,
     projectId: observation.project_id,
     jobConfigurationId: matchingConfig.id,
@@ -292,26 +292,49 @@ async function processMatchingConfig(
 
   // Enqueue eval job. The evaluator identity travels with the payload so the
   // executor never has to re-derive it from ids the legacy backfill reuses.
-  await schedulerDeps.enqueueEvalJob({
-    jobExecutionId,
-    projectId: observation.project_id,
-    observationS3Path,
-    delay: 0,
-    evalTemplateType: assignment.evaluatorType,
-    ...(executionMode ? { executionMode } : {}),
-    ...(assignment.evaluatorId
-      ? {
-          evaluatorId: assignment.evaluatorId,
-          ...(assignment.evaluationRuleId
-            ? { evaluationRuleId: assignment.evaluationRuleId }
-            : {}),
-        }
-      : {}),
-    ...(assignment.variableMapping != null
-      ? { variableMapping: assignment.variableMapping }
-      : {}),
-    ...(batchActionId ? { batchActionId } : {}),
-  });
+  try {
+    await schedulerDeps.enqueueEvalJob({
+      jobExecutionId,
+      projectId: observation.project_id,
+      observationS3Path,
+      delay: 0,
+      evalTemplateType: assignment.evaluatorType,
+      ...(executionMode ? { executionMode } : {}),
+      ...(assignment.evaluatorId
+        ? {
+            evaluatorId: assignment.evaluatorId,
+            ...(assignment.evaluationRuleId
+              ? { evaluationRuleId: assignment.evaluationRuleId }
+              : {}),
+          }
+        : {}),
+      ...(assignment.variableMapping != null
+        ? { variableMapping: assignment.variableMapping }
+        : {}),
+      ...(batchActionId ? { batchActionId } : {}),
+    });
+  } catch (error) {
+    // Only the attempt that inserted the row may delete it. A later delivery
+    // or concurrent worker can fail enqueue against a row an earlier
+    // successful enqueue still owns, including one upsert reset from a
+    // terminal status.
+    if (created) {
+      logger.warn(
+        `Failed to enqueue observation eval execution ${jobExecutionId}, removing the orphaned job execution so a later delivery can recreate it`,
+        error,
+      );
+      await schedulerDeps.deletePendingJobExecution({
+        id: jobExecutionId,
+        projectId: observation.project_id,
+      });
+    } else {
+      logger.warn(
+        `Failed to enqueue observation eval execution ${jobExecutionId} for a pre-existing execution; leaving the row in place`,
+        error,
+      );
+    }
+    throw error;
+  }
 
   logger.debug("Scheduled observation eval job", {
     configId: matchingConfig.id,

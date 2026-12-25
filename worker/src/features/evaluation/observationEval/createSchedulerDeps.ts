@@ -1,4 +1,8 @@
-import { EvalTemplateType, prisma } from "@langfuse/shared/src/db";
+import {
+  EvalTemplateType,
+  JobExecutionStatus,
+  prisma,
+} from "@langfuse/shared/src/db";
 import {
   CodeEvalExecutionQueue,
   LLMAsJudgeExecutionQueue,
@@ -28,27 +32,38 @@ export function createObservationEvalSchedulerDeps(): ObservationEvalSchedulerDe
         status,
       } = params;
 
-      const jobExecution = await prisma.jobExecution.upsert({
-        where: {
-          id,
-          projectId,
-        },
-        create: {
-          id,
-          projectId,
-          jobConfigurationId,
-          jobInputTraceId,
-          jobInputObservationId,
-          jobTemplateId,
-          status,
-          startTime: new Date(),
-        },
-        update: {
-          status,
-        },
+      // Insert-only create so a duplicate delivery can tell a brand-new row
+      // from one an earlier enqueue already owns.
+      const { count } = await prisma.jobExecution.createMany({
+        data: [
+          {
+            id,
+            projectId,
+            jobConfigurationId,
+            jobInputTraceId,
+            jobInputObservationId,
+            jobTemplateId,
+            status,
+            startTime: new Date(),
+          },
+        ],
+        skipDuplicates: true,
       });
 
-      return { id: jobExecution.id };
+      if (count === 0) {
+        await prisma.jobExecution.update({
+          where: {
+            id,
+            projectId,
+          },
+          data: {
+            status,
+          },
+        });
+        return { id, created: false };
+      }
+
+      return { id, created: true };
     },
 
     uploadObservationToS3: async (params) => {
@@ -132,6 +147,16 @@ export function createObservationEvalSchedulerDeps(): ObservationEvalSchedulerDe
         },
         { delay: params.delay },
       );
+    },
+
+    deletePendingJobExecution: async ({ id, projectId }) => {
+      await prisma.jobExecution.deleteMany({
+        where: {
+          id,
+          projectId,
+          status: JobExecutionStatus.PENDING,
+        },
+      });
     },
   };
 }
