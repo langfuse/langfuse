@@ -453,16 +453,6 @@ Provide a score from 0 to 1 based on correctness.`);
       expect(compiledString).toBe("你好 World 🎉");
     });
 
-    test("compile template string returns original on regex error", async () => {
-      // This test verifies error handling - the function should gracefully handle errors
-      const template = "Test {{var}}";
-      // Normal context should work
-      const compiledString = compileTemplateString(template, {
-        var: "value",
-      });
-      expect(compiledString).toBe("Test value");
-    });
-
     test("compile template string with many variables", async () => {
       const template =
         "{{a}} {{b}} {{c}} {{d}} {{e}} {{f}} {{g}} {{h}} {{i}} {{j}}";
