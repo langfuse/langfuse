@@ -13673,7 +13673,11 @@ exports[`golden: events simple aggregates family > getSessionMetricsFromEvents f
     groupUniqArrayArrayIf(e.tags, notEmpty(e.tags)) AS trace_tags,
     argMaxIf(e.environment, e.event_ts, e.environment != '') AS environment,
     uniqIf(e.span_id, e.parent_span_id != '') AS total_observations,
-    dateDiff('second', min(e.start_time), max(if(isNull(e.end_time), e.start_time, e.end_time))) AS duration,
+    dateDiff(
+        'millisecond',
+        min(e.start_time),
+        max(if(isNull(e.end_time), e.start_time, e.end_time))
+    ) / 1000 AS duration,
     sumMap(e.usage_details) AS session_usage_details,
     sumMap(e.cost_details) AS session_cost_details,
     arraySum(

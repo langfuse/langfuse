@@ -442,16 +442,20 @@ function sessionAggregationSelectMap(eb: EventsExpressionBuilder) {
       eb.ref("e.span_id"),
       eb("e.parent_span_id", "!=", literal("")),
     ).as("total_observations"),
-    duration: dateDiff(
-      "second",
-      eb.fn.min("e.start_time"),
-      eb.fn.max(
-        ifElse(
-          isNull(eb.ref("e.end_time")),
-          eb.ref("e.start_time"),
-          eb.ref("e.end_time"),
+    duration: eb(
+      dateDiff(
+        "millisecond",
+        eb.fn.min("e.start_time"),
+        eb.fn.max(
+          ifElse(
+            isNull(eb.ref("e.end_time")),
+            eb.ref("e.start_time"),
+            eb.ref("e.end_time"),
+          ),
         ),
       ),
+      "/",
+      literal(1000),
     ).as("duration"),
     session_usage_details: sumMap(eb.ref("e.usage_details")).as(
       "session_usage_details",
