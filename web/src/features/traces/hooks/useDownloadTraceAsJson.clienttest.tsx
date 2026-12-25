@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
   downloadServerTraceAsJson: vi.fn(),
   downloadLegacyTraceAsJson: vi.fn(),
+  copyServerTraceJson: vi.fn(),
 }));
 
 vi.mock("use-query-params", () => ({
@@ -34,6 +35,13 @@ vi.mock("@/src/features/traces/fns/downloadTrace", () => ({
     mocks.downloadServerTraceAsJson(...args),
   downloadLegacyTraceAsJson: (...args: unknown[]) =>
     mocks.downloadLegacyTraceAsJson(...args),
+  copyServerTraceJson: (...args: unknown[]) =>
+    mocks.copyServerTraceJson(...args),
+  copyLegacyTraceJson: vi.fn(),
+  TRACE_JSON_COPY_FAILED_MESSAGE: "Couldn't copy. Download JSON instead.",
+  TRACE_JSON_COPY_TOO_LARGE_MESSAGE:
+    "Larger than 10 MB. Download JSON instead.",
+  TraceJsonClipboardTooLargeError: class extends Error {},
 }));
 
 vi.mock("@/src/features/traces/hooks/useSelectedObservation", () => ({
@@ -129,5 +137,104 @@ describe("useDownloadTraceAsJson", () => {
         title: "Download failed",
       }),
     );
+  });
+
+  it("returns to idle when a newer copy aborts this one", async () => {
+    const aborted = new Error("The operation was aborted.");
+    aborted.name = "AbortError";
+    mocks.copyServerTraceJson.mockRejectedValue(aborted);
+
+    const { result } = renderHook(() =>
+      useDownloadTraceAsJson({
+        trace: { id: "trace-1", projectId: "proj-1" },
+        observations: makeObservations(1),
+        traceContext: "fullscreen",
+      }),
+    );
+
+    await act(async () => {
+      result.current.handleCopyJson();
+      await Promise.resolve();
+    });
+
+    expect(result.current.copyStatus).toEqual({ kind: "idle" });
+  });
+
+  it("does not leave Copy JSON stuck copying after the trace changes", async () => {
+    let resolveCopy: (() => void) | undefined;
+    mocks.copyServerTraceJson.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCopy = resolve;
+        }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ traceId }: { traceId: string }) =>
+        useDownloadTraceAsJson({
+          trace: { id: traceId, projectId: "proj-1" },
+          observations: makeObservations(1),
+          traceContext: "peek",
+        }),
+      { initialProps: { traceId: "trace-a" } },
+    );
+
+    act(() => {
+      result.current.handleCopyJson();
+    });
+    expect(result.current.copyStatus).toEqual({ kind: "copying" });
+
+    rerender({ traceId: "trace-b" });
+    expect(result.current.copyStatus).toEqual({ kind: "idle" });
+
+    await act(async () => {
+      resolveCopy?.();
+    });
+
+    rerender({ traceId: "trace-a" });
+    expect(result.current.copyStatus.kind).not.toBe("copying");
+  });
+
+  it("does not let an older copy clear a newer copy of the same trace", async () => {
+    const resolvers: Array<() => void> = [];
+    mocks.copyServerTraceJson.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ traceId }: { traceId: string }) =>
+        useDownloadTraceAsJson({
+          trace: { id: traceId, projectId: "proj-1" },
+          observations: makeObservations(1),
+          traceContext: "peek",
+        }),
+      { initialProps: { traceId: "trace-a" } },
+    );
+
+    act(() => {
+      result.current.handleCopyJson();
+    });
+    rerender({ traceId: "trace-b" });
+    act(() => {
+      result.current.handleCopyJson();
+    });
+    rerender({ traceId: "trace-a" });
+    act(() => {
+      result.current.handleCopyJson();
+    });
+    expect(result.current.copyStatus).toEqual({ kind: "copying" });
+
+    await act(async () => {
+      resolvers[0]?.();
+    });
+
+    expect(result.current.copyStatus).toEqual({ kind: "copying" });
+    act(() => {
+      result.current.handleCopyJson();
+    });
+    expect(mocks.copyServerTraceJson).toHaveBeenCalledTimes(3);
   });
 });

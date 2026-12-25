@@ -52,6 +52,9 @@ const events = {
     "test_in_playground_button_click",
     "display_mode_switch",
     "download_button_click",
+    // Same JSON as the download action, usually pasted into a coding agent.
+    // `outcome` is copied, too_large, or failed — never the payload.
+    "copy_json",
     "view_mode_switch",
     "tree_panel_toggle",
     "graph_view_toggle",

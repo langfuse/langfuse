@@ -1,4 +1,11 @@
-import { Download, FileText, MoreVertical, TrashIcon } from "@langfuse/icons";
+import {
+  Check,
+  Copy,
+  Download,
+  FileText,
+  MoreVertical,
+  TrashIcon,
+} from "@langfuse/icons";
 import type { EntityDetailHeaderAction } from "@/src/components/ObservabilityEntityDetailHeader/ObservabilityEntityDetailHeader";
 import type { DropdownMenuItemDefinition } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { useShareMenuItems } from "@/src/components/useShareMenuItems";
@@ -11,7 +18,10 @@ import {
 } from "@/src/features/sharing/components/PublicShareDialogController";
 import { TopicsTranscriptDialogController } from "@/src/features/traces/components/TopicsTranscriptDialogController";
 import { TraceTranscriptDialogController } from "@/src/features/traces/components/TraceTranscriptDialogController";
-import { useDownloadTraceAsJson } from "@/src/features/traces/hooks/useDownloadTraceAsJson";
+import {
+  useDownloadTraceAsJson,
+  type TraceJsonCopyStatus,
+} from "@/src/features/traces/hooks/useDownloadTraceAsJson";
 import { type useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
 import { useRouter } from "next/router";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
@@ -59,13 +69,13 @@ export function TraceDetailActions({
   if (!trace)
     return children([
       {
-        id: "download-json",
-        type: "button",
-        label: "Download JSON",
+        id: "download",
+        type: "dropdown",
+        label: "Download",
         icon: Download,
         iconOnly: true,
         disabled: true,
-        onClick: () => {},
+        items: [],
       },
       {
         id: "trace-options",
@@ -121,6 +131,17 @@ export function TraceDetailActions({
 const LARGE_TRACE_DOWNLOAD_DESCRIPTION =
   "Large trace: inputs, outputs and metadata aren't included";
 
+function copyJsonItemDescription(
+  copyStatus: TraceJsonCopyStatus,
+  omitsLargeFields: boolean,
+): string | undefined {
+  if (copyStatus.kind === "failed") return copyStatus.message;
+  if (omitsLargeFields && copyStatus.kind !== "copied") {
+    return LARGE_TRACE_DOWNLOAD_DESCRIPTION;
+  }
+  return undefined;
+}
+
 function LoadedTraceDetailActions({
   trace,
   isSessionScope,
@@ -159,12 +180,21 @@ function LoadedTraceDetailActions({
     timestamp,
     openShareDialog,
   });
-  const { handleDownload, isDownloading, omitsLargeFields } =
-    useDownloadTraceAsJson({
-      trace,
-      observations: trace.observations,
-      traceContext,
-    });
+  const {
+    handleDownload,
+    isDownloading,
+    omitsLargeFields,
+    handleCopyJson,
+    copyStatus,
+  } = useDownloadTraceAsJson({
+    trace,
+    observations: trace.observations,
+    traceContext,
+  });
+  const copyItemDescription = copyJsonItemDescription(
+    copyStatus,
+    omitsLargeFields,
+  );
   return (
     <DeleteTraceDialogController
       projectId={trace.projectId}
@@ -224,19 +254,45 @@ function LoadedTraceDetailActions({
                 ? sessionActions
                 : [
                     {
-                      id: "download-json",
-                      type: "button",
-                      label: "Download JSON",
-                      description: omitsLargeFields
-                        ? LARGE_TRACE_DOWNLOAD_DESCRIPTION
-                        : undefined,
+                      id: "download",
+                      type: "dropdown",
+                      label: "Download",
                       icon: Download,
-                      isLoading: isDownloading,
                       iconOnly: true,
+                      isLoading: isDownloading,
                       disabled: Boolean(isDownloading || isPlaceholderData),
-                      onClick: () => {
-                        handleDownload();
-                      },
+                      items: [
+                        {
+                          type: "item",
+                          id: "download-json",
+                          title: "Download JSON",
+                          description: omitsLargeFields
+                            ? LARGE_TRACE_DOWNLOAD_DESCRIPTION
+                            : undefined,
+                          icon: Download,
+                          onClick: () => {
+                            handleDownload();
+                          },
+                        },
+                        {
+                          type: "item",
+                          id: "copy-json",
+                          title:
+                            copyStatus.kind === "copied"
+                              ? "Copied"
+                              : "Copy JSON",
+                          description: copyItemDescription,
+                          icon: copyStatus.kind === "copied" ? Check : Copy,
+                          disabled:
+                            copyStatus.kind === "copying"
+                              ? { reason: "Copying JSON" }
+                              : undefined,
+                          onClick: () => {
+                            handleCopyJson();
+                            return false;
+                          },
+                        },
+                      ],
                     },
                     {
                       id: JSON.stringify([
