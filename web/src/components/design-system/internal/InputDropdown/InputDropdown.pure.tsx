@@ -25,6 +25,7 @@ const contentVariants = cva(
     variants: {
       width: {
         "popover-trigger": "min-w-32 w-(--radix-popover-trigger-width)",
+        "popover-medium": "min-w-56 w-(--radix-popover-trigger-width)",
         "popover-wide":
           "min-w-0 w-[min(max(24rem,var(--radix-popover-trigger-width)),var(--radix-popover-content-available-width))]",
         "popover-extra-wide":
@@ -33,6 +34,8 @@ const contentVariants = cva(
           "min-w-32 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 w-(--radix-select-trigger-width)",
         "select-wide":
           "min-w-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 w-[min(max(24rem,var(--radix-select-trigger-width)),var(--radix-select-content-available-width))]",
+        "select-medium":
+          "min-w-56 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 w-(--radix-select-trigger-width)",
       },
     },
   },

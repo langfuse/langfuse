@@ -1,11 +1,14 @@
+import { type IconComponent } from "@langfuse/icons";
 import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 import { InputControl } from "../internal/InputControl/InputControl.pure";
 
 type FilterValueInputProps = {
   value: string;
   onChange: (value: string) => void;
-  /** Receives the value when Enter is pressed. */
+  /** Receives the value when Enter is pressed or the submit action is clicked. */
   onSubmit: (value: string) => void;
+  /** A button inside the field that submits the value; disabled while it is empty. */
+  submitAction?: { label: string; icon: IconComponent };
   placeholder: string;
   "aria-label"?: string;
 };
@@ -15,11 +18,23 @@ export function FilterValueInput({
   value,
   onChange,
   onSubmit,
+  submitAction,
   placeholder,
   "aria-label": ariaLabel,
 }: FilterValueInputProps) {
   return (
-    <InputControl contentLayout="none" focusTarget="within">
+    <InputControl
+      contentLayout="none"
+      focusTarget="within"
+      trailingAction={
+        submitAction && {
+          ...submitAction,
+          appearance: "inline",
+          disabled: value.length === 0,
+          onClick: () => onSubmit(value),
+        }
+      }
+    >
       <div className="flex min-w-0 items-center overflow-hidden">
         <input
           data-1p-ignore
