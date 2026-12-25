@@ -136,6 +136,8 @@ const nextConfig = {
     "@opentelemetry/instrumentation-winston",
     "piscina",
     "@langfuse/ai-gateway-guardrail-rules",
+    "pdfkit",
+    "sharp",
   ],
   poweredByHeader: false,
   basePath: env.NEXT_PUBLIC_BASE_PATH,
@@ -227,6 +229,11 @@ const nextConfig = {
     // worker URL keeps resolving across a deploy. See
     // pages/api/workers/elk-worker.ts.
     "/api/workers/elk-worker": ["./node_modules/elkjs/lib/elk-worker.min.js"],
+    // Report PDF export rasterizes chart SVGs via sharp/librsvg using bundled
+    // IBM Plex Sans TTF faces (the ubi9-micro runtime image ships no system fonts).
+    "/api/reports/[reportId]/export": [
+      "./src/features/reports/server/assets/fonts/*.ttf",
+    ],
   },
 
   async redirects() {
