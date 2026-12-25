@@ -647,8 +647,9 @@ describe("BackgroundExecutionSessionController", () => {
       decideApproval: vi.fn(),
     });
 
-    // React aborts after 50 nested updates; a burst of AG-UI events must
-    // reach store listeners as one notification per turn.
+    // React aborts after 50 nested updates. AG-UI apply() uses concatMap(async),
+    // so a watch replay is one event per microtask; the store must still notify
+    // listeners once for the whole burst.
     const nestedUpdateLimit = 50;
     let notifications = 0;
     session.subscribe(() => {
@@ -660,8 +661,6 @@ describe("BackgroundExecutionSessionController", () => {
 
     const burst = nestedUpdateLimit + 5;
     for (let index = 0; index < burst; index++) {
-      // Fire the burst on one turn, matching a synchronous AG-UI apply.
-      // Awaiting here would flush the batched notification between events.
       subscriber?.onMessagesChanged?.({
         messages: [
           {
@@ -671,11 +670,14 @@ describe("BackgroundExecutionSessionController", () => {
           },
         ],
       } as never);
+      await Promise.resolve();
     }
 
     expect(notifications).toBe(0);
     expect(session.getSnapshot().liveMessageRevision).toBe(burst);
-    await Promise.resolve();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
     expect(notifications).toBe(1);
     expect(session.getSnapshot()).toMatchObject({
       liveMessageRevision: burst,
