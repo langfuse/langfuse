@@ -11,6 +11,8 @@ import {
   handleCreateApiKey,
 } from "@/src/ee/features/admin-api/server/organizations/apiKeys";
 import { prisma } from "@langfuse/shared/src/db";
+import { adminContext } from "@/src/features/auth/policy/contextResolver";
+import { withPrisma } from "@/src/features/context/withPrisma";
 
 export default async function handler(
   req: NextApiRequest,
@@ -55,7 +57,11 @@ export default async function handler(
     // Handle different HTTP methods
     switch (req.method) {
       case "GET":
-        return await handleGetApiKeys(req, res, organizationId);
+        return await handleGetApiKeys(
+          res,
+          withPrisma(adminContext()),
+          organizationId,
+        );
       case "POST":
         return await handleCreateApiKey(req, res, organizationId);
       default:

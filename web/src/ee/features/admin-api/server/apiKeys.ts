@@ -1,8 +1,7 @@
 import { isoDateTime } from "@langfuse/shared";
 import { z } from "zod/v4";
 
-import { type SystemRole } from "@langfuse/shared/src/db";
-
+import { type ApiKeyListRow } from "@/src/features/apiKeys/server/listApiKeys";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
 
 export const predefinedKeysPairMessage =
@@ -53,19 +52,26 @@ function withNoteAlias<T extends { name?: string; note?: string }>(
     }));
 }
 
-/** apiKeyToResponse exposes the name alias and a role when exactly one is assigned. */
-export function apiKeyToResponse<
-  T extends {
-    note: string | null;
-    roleAssignments: { systemRole: SystemRole }[];
-  },
->({ roleAssignments, ...apiKey }: T) {
+/** apiKeyToResponse is a listed key in the public API's response shape, with name aliasing note */
+export function apiKeyToResponse({
+  id,
+  createdAt,
+  expiresAt,
+  lastUsedAt,
+  name,
+  publicKey,
+  displaySecretKey,
+  role,
+}: ApiKeyListRow) {
   return {
-    ...apiKey,
-    name: apiKey.note,
-    role:
-      roleAssignments.length === 1
-        ? (roleAssignments[0]?.systemRole ?? null)
-        : null,
+    id,
+    createdAt,
+    expiresAt,
+    lastUsedAt,
+    note: name,
+    publicKey,
+    displaySecretKey,
+    name,
+    role,
   };
 }
