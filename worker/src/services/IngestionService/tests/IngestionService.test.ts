@@ -644,6 +644,79 @@ describe("IngestionService unit tests", () => {
     expect(sortedEventList).not.toBe(records); // Ensure that the original array is not mutated
   });
 
+  it("takes the prompt reference from the latest event by timestamp when an update arrives first", async () => {
+    const addToQueue = vi.fn();
+    const ingestionService = new IngestionService(
+      {} as any,
+      {} as any,
+      { addToQueue } as any,
+      {} as any,
+    );
+    const getPrompt = vi
+      .fn()
+      .mockResolvedValue({ id: "beta-2", name: "beta", version: 2 });
+    (ingestionService as any).promptService = { getPrompt };
+
+    const createdAt = "2026-01-01T00:00:00.000Z";
+    const observationEventList = [
+      {
+        id: "update-event-id",
+        timestamp: "2026-01-01T00:00:01.000Z",
+        type: "generation-update",
+        body: {
+          id: "observation-id",
+          traceId: "trace-id",
+          output: "final",
+          promptName: "beta",
+          promptVersion: 2,
+        },
+      },
+      {
+        id: "event-id",
+        timestamp: createdAt,
+        type: "generation-create",
+        body: {
+          id: "observation-id",
+          traceId: "trace-id",
+          startTime: createdAt,
+          output: "initial",
+          promptName: "alpha",
+          promptVersion: 1,
+          environment: "default",
+        },
+      },
+    ] as unknown as ObservationEvent[];
+
+    vi.spyOn(ingestionService as any, "getClickhouseRecord").mockResolvedValue(
+      null,
+    );
+    vi.spyOn(ingestionService as any, "getGenerationUsage").mockResolvedValue(
+      {},
+    );
+
+    await (ingestionService as any).processObservationEventList({
+      projectId: "project-id",
+      entityId: "observation-id",
+      createdAtTimestamp: new Date(createdAt),
+      observationEventList,
+      writeToStagingTables: true,
+      attribution: {
+        ingestionApiKey: "api-key",
+        ingestionSdkName: "sdk",
+        ingestionSdkVersion: "1.0.0",
+      },
+    });
+
+    expect(getPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: "project-id",
+        promptName: "beta",
+        version: 2,
+      }),
+    );
+    expect(addToQueue).toHaveBeenCalled();
+  });
+
   it("puts the first-arriving of tied create events last so it wins the merge", () => {
     // OTel stamps a root span's trace-create and a child span's trace update
     // with the same start time; the child arrives first and must win.
