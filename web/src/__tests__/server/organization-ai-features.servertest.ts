@@ -6,9 +6,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@langfuse/shared/src/db";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { env } from "@/src/env.mjs";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { organizationsRouter } from "@/src/features/organizations/server/organizationRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ organizations: organizationsRouter });
 
 describe("organization AI feature settings", () => {
   const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
@@ -196,6 +201,6 @@ async function createCaller() {
 
   return {
     orgId,
-    caller: appRouter.createCaller({ ...ctx, prisma }),
+    caller: testRouter.createCaller({ ...ctx, prisma }),
   };
 }

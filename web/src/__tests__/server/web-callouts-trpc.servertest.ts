@@ -3,8 +3,11 @@ import type { Mock } from "vitest";
 import { TRPCError } from "@trpc/server";
 
 import { env } from "@/src/env.mjs";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { webCalloutsRouter } from "@/src/features/web-callouts/server/router";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import {
   enforceWebCalloutRateLimit,
   recordWebCalloutInvokeMetric,
@@ -22,6 +25,8 @@ import {
   validateWebhookURL,
 } from "@langfuse/shared/src/server";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ webCallouts: webCalloutsRouter });
 
 vi.mock("@langfuse/shared/encryption", async () => {
   const actual = await vi.importActual("@langfuse/shared/encryption");
@@ -95,7 +100,7 @@ type StoredEndpoint = {
 type StoredEndpointWhere = Partial<
   Pick<StoredEndpoint, "enabled" | "id" | "projectId">
 >;
-type AppRouterCaller = ReturnType<typeof appRouter.createCaller>;
+type AppRouterCaller = ReturnType<typeof testRouter.createCaller>;
 type WebCalloutUpsertInput = Parameters<
   AppRouterCaller["webCallouts"]["upsert"]
 >[0];
@@ -254,7 +259,7 @@ const prepare = async ({
   });
 
   return {
-    caller: appRouter.createCaller({
+    caller: testRouter.createCaller({
       ...ctx,
       prisma: prismaStub.prisma as any,
     }),
@@ -485,7 +490,7 @@ describe("webCallouts router", () => {
       session: buildSession({ orgId, projectId, projectRole: "VIEWER" }),
       headers: {},
     });
-    const viewerCaller = appRouter.createCaller({
+    const viewerCaller = testRouter.createCaller({
       ...viewerCtx,
       prisma: prismaStub.prisma as any,
     });
@@ -514,7 +519,7 @@ describe("webCallouts router", () => {
       session: buildSession({ orgId, projectId, projectRole: "VIEWER" }),
       headers: {},
     });
-    const viewerCaller = appRouter.createCaller({
+    const viewerCaller = testRouter.createCaller({
       ...viewerCtx,
       prisma: prismaStub.prisma as any,
     });
@@ -552,7 +557,7 @@ describe("webCallouts router", () => {
       session: buildSession({ orgId, projectId, projectRole: "NONE" }),
       headers: {},
     });
-    const noneCaller = appRouter.createCaller({
+    const noneCaller = testRouter.createCaller({
       ...noneCtx,
       prisma: prismaStub.prisma as any,
     });

@@ -6,14 +6,19 @@ import {
   getDatasetItemForApi,
   listDatasetItemsForApi,
 } from "@/src/features/datasets/server/publicDatasetService";
-import { getItemMediaUploadHeaders } from "@/src/features/datasets/server/dataset-router";
+import {
+  datasetRouter,
+  getItemMediaUploadHeaders,
+} from "@/src/features/datasets/server/dataset-router";
 import {
   GetDatasetV1Response,
   GetDatasetItemsV1Response,
   GetDatasetItemV1Response,
 } from "@/src/features/public-api/types/datasets";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   createDatasetItem,
@@ -25,6 +30,8 @@ import { env } from "@/src/env.mjs";
 import { MediaContentType } from "@/src/features/media/validation";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import type * as MediaStorageClient from "@/src/features/media/server/getMediaStorageClient";
+
+const testRouter = createTRPCRouter({ datasets: datasetRouter });
 
 const storage = vi.hoisted(() => ({ canOverrideResponseHeaders: true }));
 vi.mock(
@@ -56,7 +63,7 @@ const session: Session = createSession({
     },
   ],
 });
-const caller = appRouter.createCaller({
+const caller = testRouter.createCaller({
   ...createInnerTRPCContext({ session, headers: {} }),
   prisma,
 });

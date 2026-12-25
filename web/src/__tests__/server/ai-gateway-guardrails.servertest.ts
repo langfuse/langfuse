@@ -20,8 +20,13 @@ import {
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import { decodeBedrockApiKey } from "@/src/features/ai-gateway/server/provider/bedrock";
 import { GATEWAY_GUARDRAIL_PRESETS } from "@/src/features/ai-gateway/types/gatewayGuardrail";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { aiGatewayRouter } from "@/src/features/ai-gateway/server/router";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
+
+const testRouter = createTRPCRouter({ aiGateway: aiGatewayRouter });
 
 const organizationIds: string[] = [];
 const userIds: string[] = [];
@@ -88,7 +93,7 @@ const createCaller = (params: {
       },
     ],
   });
-  return appRouter.createCaller(
+  return testRouter.createCaller(
     createInnerTRPCContext({ session, headers: {} }),
   );
 };
