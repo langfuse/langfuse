@@ -1,67 +1,56 @@
 import { useCallback, useMemo, useState } from "react";
 
-import { type FilterState, type OrderByState } from "@langfuse/shared";
+import { type FilterState } from "@langfuse/shared";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
-import useSessionStorage from "@/src/components/useSessionStorage";
-import { ApiKeysEmptyState } from "@/src/features/apiKeys/components/ApiKeysEmptyState/ApiKeysEmptyState";
+import { apiKeysEmptyState } from "@/src/features/apiKeys/fns/apiKeysEmptyState";
 import {
   ApiKeyNameDialogController,
   type ApiKeyTarget,
 } from "@/src/features/apiKeys/components/ApiKeyNameDialogController";
+import { ApiKeyPermissionsPopup } from "@/src/features/apiKeys/components/ApiKeyPermissionsPopup";
+import { type ViewedPermissions } from "@/src/features/apiKeys/components/ApiKeyPermissionsCell";
 import { canChangeServiceApiKey } from "@/src/features/apiKeys/fns/canChangeServiceApiKey";
+import { useApiKeyListPage } from "@/src/features/apiKeys/hooks/useApiKeyListPage";
 import { useSessionAuthorizationContext } from "@/src/features/apiKeys/hooks/useSessionAuthorizationContext";
-import { apiKeyPermissionPopupDisplay } from "@/src/features/apiKeys/fns/apiKeyPermissionPopupDisplay";
-import { apiKeyResourceKinds } from "@/src/features/apiKeys/fns/apiKeyResourceKinds";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { RolePermissionPopup } from "@/src/features/rbac/components/RolePermissionPopup";
 import { api, reportNonTrpcError } from "@/src/utils/api";
 import { type RouterOutput } from "@/src/utils/types";
 import {
   ServiceAccountApiKeyTable,
   type ServiceAccountApiKeyRow,
-  type ViewedPermissions,
 } from "./ServiceAccountApiKeyTable";
-
-const sortableColumns = ["name", "createdAt", "expiresAt"] as const;
 
 const serviceAccountScopes: ("ORGANIZATION" | "PROJECT")[] = [
   "ORGANIZATION",
   "PROJECT",
 ];
 
-/** ConnectedServiceAccountApiKeyTable loads, filters, renames and deletes the service account API keys the viewer may see */
+/** ConnectedServiceAccountApiKeyTable loads, renames and deletes the service account API keys the viewer may see that match the page's search and filter */
 export function ConnectedServiceAccountApiKeyTable({
   orgId,
   orgName,
-  filter,
   searchQuery,
+  filter,
 }: {
   orgId: string;
   orgName: string;
-  filter: FilterState;
   searchQuery: string | null;
+  filter: FilterState;
 }) {
   const capture = usePostHogClientCapture();
   const utils = api.useUtils();
-  const [orderBy, setOrderBy] = useState<OrderByState>(null);
-  const pagination = usePagination(
-    orgId,
-    `${searchQuery}\0${JSON.stringify(filter)}`,
-  );
   const [viewedPermissions, setViewedPermissions] =
     useState<ViewedPermissions | null>(null);
 
-  const apiKeys = api.apiKeys.list.useQuery({
+  const { apiKeys, orderBy, setOrderBy, pagination } = useApiKeyListPage({
     orgId,
     scopes: serviceAccountScopes,
-    filter,
     searchQuery,
-    orderBy: toListOrderBy(orderBy),
-    page: pagination.state.pageIndex,
-    limit: pagination.state.pageSize,
+    filter,
+    pageSizeKey: "serviceAccountApiKeys",
   });
   const tableData = useTableData(apiKeys, orgId, orgName);
 
@@ -102,11 +91,9 @@ export function ConnectedServiceAccountApiKeyTable({
               <ServiceAccountApiKeyTable
                 data={tableData}
                 loadingRowCount={pagination.state.pageSize}
-                emptyState={
-                  <ServiceAccountApiKeysEmptyState
-                    isFiltered={isFiltered(searchQuery, filter)}
-                  />
-                }
+                tableEmptyState={serviceAccountApiKeysEmptyState(
+                  isFiltered(searchQuery, filter),
+                )}
                 orderBy={orderBy}
                 setOrderBy={setOrderBy}
                 pagination={{
@@ -128,63 +115,12 @@ export function ConnectedServiceAccountApiKeyTable({
           </ConfirmationDialogController>
         )}
       </ApiKeyNameDialogController>
-      <RolePermissionPopup
-        open={viewedPermissions !== null}
-        onOpenChange={(open) => {
-          if (!open) setViewedPermissions(null);
-        }}
-        role={viewedPermissions?.role ?? null}
-        display={(role) =>
-          apiKeyPermissionPopupDisplay(role, viewedScope(viewedPermissions))
-        }
-        resourceKinds={apiKeyResourceKinds(viewedScope(viewedPermissions))}
+      <ApiKeyPermissionsPopup
+        viewed={viewedPermissions}
+        onClose={() => setViewedPermissions(null)}
       />
     </>
   );
-}
-
-/** ServiceAccountApiKeysEmptyState is the placeholder card for an empty or filtered-out list */
-function ServiceAccountApiKeysEmptyState({
-  isFiltered,
-}: {
-  isFiltered: boolean;
-}) {
-  if (isFiltered) {
-    return (
-      <ApiKeysEmptyState
-        title="No matching API keys"
-        description="No service account API keys match the current search or filters."
-      />
-    );
-  }
-  return (
-    <ApiKeysEmptyState
-      title="No service account API keys"
-      description="Create one for services and integrations, scoped to the organization or a project."
-    />
-  );
-}
-
-/** usePagination keeps the page size per organization and returns to the first page when the filter changes */
-function usePagination(orgId: string, filterKey: string) {
-  const [pageSize, setPageSize] = useSessionStorage(
-    `serviceAccountApiKeys_${orgId}_pageSize`,
-    10,
-  );
-  const [pageIndex, setPageIndex] = useState(0);
-  const [pageIndexFilterKey, setPageIndexFilterKey] = useState(filterKey);
-  if (pageIndexFilterKey !== filterKey) {
-    setPageIndexFilterKey(filterKey);
-    setPageIndex(0);
-  }
-
-  return {
-    state: { pageIndex, pageSize },
-    onChange: (state: { pageIndex: number; pageSize: number }) => {
-      setPageIndex(state.pageIndex);
-      setPageSize(state.pageSize);
-    },
-  };
 }
 
 /** useTableData maps the list query onto the table's rows, marking those the viewer may change */
@@ -202,17 +138,6 @@ function useTableData(apiKeys: ListQuery, orgId: string, orgName: string) {
       ),
     };
   }, [apiKeys.data, apiKeys.isError, ctx, orgId, orgName]);
-}
-
-/** toListOrderBy keeps a sort on a column the list can sort by */
-function toListOrderBy(orderBy: OrderByState) {
-  if (!orderBy || !isSortableColumn(orderBy.column)) return null;
-  return { column: orderBy.column, order: orderBy.order };
-}
-
-/** isSortableColumn reports whether the list can sort by the column */
-function isSortableColumn(column: string): column is SortableColumn {
-  return sortableColumns.some((sortable) => sortable === column);
 }
 
 /** toRow maps a listed key onto a table row */
@@ -256,7 +181,7 @@ function toResource(
       name: apiKey.project.name,
     };
   }
-  return { type: "organization", name: orgName };
+  return { type: "organization", name: `${orgName} (all projects)` };
 }
 
 /** toCreator names the user or admin API key that created a listed key */
@@ -285,16 +210,25 @@ function apiKeyTarget(
   return { scope: "ORGANIZATION", orgId };
 }
 
+/** serviceAccountApiKeysEmptyState is the placeholder for an empty or filtered-out list */
+function serviceAccountApiKeysEmptyState(isFiltered: boolean) {
+  if (isFiltered) {
+    return apiKeysEmptyState({
+      title: "No matching API keys",
+      description:
+        "No service account API keys match the current search or filters.",
+    });
+  }
+  return apiKeysEmptyState({
+    title: "No service account API keys",
+    description:
+      "Create one for services and integrations, scoped to the organization or a project.",
+  });
+}
+
 /** isFiltered reports whether a search or filter narrows the list */
 function isFiltered(searchQuery: string | null, filter: FilterState) {
   return Boolean(searchQuery?.trim()) || filter.length > 0;
-}
-
-/** viewedScope is the scope whose permissions the popup lists */
-function viewedScope(
-  permissions: ViewedPermissions | null,
-): ViewedPermissions["scope"] {
-  return permissions?.scope ?? "organization";
 }
 
 type ListedApiKey = RouterOutput["apiKeys"]["list"]["apiKeys"][number];
@@ -304,5 +238,3 @@ type ListQuery = {
   data?: RouterOutput["apiKeys"]["list"];
   isError: boolean;
 };
-
-type SortableColumn = (typeof sortableColumns)[number];

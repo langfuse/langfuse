@@ -91,6 +91,7 @@ function EventsSearchBarRowContent({
   registry = EVENTS_FIELD_REGISTRY,
   size = "default",
   spacing = "table",
+  searchIcon,
 }: {
   aiFeaturesEnabled: boolean;
   /** The project's organization; undefined until the session knows it. */
@@ -154,6 +155,7 @@ function EventsSearchBarRowContent({
   registry?: FieldRegistry;
   /** `large` on full-page lists; embedded toolbars keep the default. */
   size?: React.ComponentProps<typeof QueryInput>["size"];
+  searchIcon?: boolean;
 }) {
   const [aiOpen, setAiOpen] = React.useState(false);
   // Mirror the legacy wand gate: org-level AI features. The server
@@ -233,6 +235,7 @@ function EventsSearchBarRowContent({
                 onQueryPresetPick={onQueryPresetPick}
                 registry={registry}
                 size={size}
+                searchIcon={searchIcon}
               />
             </div>
             {hiddenFilters.length > 0 && (

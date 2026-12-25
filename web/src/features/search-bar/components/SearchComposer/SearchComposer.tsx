@@ -108,10 +108,12 @@ export function SearchComposer({
   locked,
   registry = EVENTS_FIELD_REGISTRY,
   size = "default",
+  searchIcon,
 }: {
   inputId?: string;
   projectId?: string;
   size?: React.ComponentProps<typeof QueryInput>["size"];
+  searchIcon?: boolean;
   /** Filters the host applies itself, shown before the query. See `lockedQuery`. */
   locked?: React.ComponentProps<typeof QueryInput>["locked"];
   observed: ObservedOptions | undefined;
@@ -391,6 +393,7 @@ export function SearchComposer({
             inputId={inputId}
             label="Search"
             size={size}
+            searchIcon={searchIcon}
             value={draft}
             diagnostics={showDiagnostics ? diagnostics : []}
             tokens={tokens}

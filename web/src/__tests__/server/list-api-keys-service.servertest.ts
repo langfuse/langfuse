@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from "uuid";
 
 import { type Role } from "@langfuse/shared";
 import { prisma, type SystemRole } from "@langfuse/shared/src/db";
+import { createOrgMembership } from "@langfuse/shared/memberships";
 import { createApiKey } from "@langfuse/shared/src/server";
 import {
   OrganizationId,
@@ -278,6 +279,47 @@ describe("apiKeys.list", () => {
       org.keys.org,
       org.keys.alpha,
     ]);
+  });
+
+  it("caps each user key by the permissions its owner holds", async () => {
+    const org = await createOrgWithKeys();
+    await createOrgMembership(prisma, {
+      orgId: org.id,
+      userId: org.bob.id,
+      role: "VIEWER",
+    });
+    const adminKey = await createKey(org.id, UserId(org.bob.id), {
+      role: "ADMIN",
+    });
+    const caller = callerFor(org.alice.id, org, { orgRole: "OWNER" });
+
+    const { apiKeys } = await caller.apiKeys.list({
+      orgId: org.id,
+      scopes: ["USER"],
+    });
+    const ownerActions = apiKeys.find(
+      (key) => key.id === adminKey,
+    )?.ownerActions;
+
+    expect(ownerActions).toContain("organizationSettings:read");
+    expect(ownerActions).not.toContain("organizationMembers:CUD");
+  });
+
+  it("caps a user key to nothing once its owner has left and leaves service keys uncapped", async () => {
+    const org = await createOrgWithKeys();
+    const caller = callerFor(org.alice.id, org, { orgRole: "OWNER" });
+
+    const { apiKeys } = await caller.apiKeys.list({
+      orgId: org.id,
+      scopes: ["ORGANIZATION", "USER"],
+    });
+
+    expect(
+      apiKeys.find((key) => key.id === org.keys.bob)?.ownerActions,
+    ).toEqual([]);
+    expect(apiKeys.find((key) => key.id === org.keys.org)?.ownerActions).toBe(
+      null,
+    );
   });
 
   it("rejects a caller outside the organization", async () => {

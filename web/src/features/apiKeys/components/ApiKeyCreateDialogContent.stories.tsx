@@ -168,6 +168,51 @@ export const ProjectPreselected = meta.story({
   },
 });
 
+export const UserKey = meta.story({
+  name: "(Test) Issues A User Key Without Resources",
+  args: {
+    type: "form",
+    resources,
+    defaultResource: { projectId: "project-checkout" },
+    userKeyOrgId: ORG_ID,
+    permissionLimit: {
+      label: "Limited by your permissions",
+      isHeld: (permission) => permission.resourceKind === "project",
+    },
+    onSubmit: fn(),
+    isPending: false,
+  },
+  play: async ({ args, canvasElement }) => {
+    if (args.type !== "form") return;
+    const screen = within(canvasElement.ownerDocument.body);
+
+    await expect(
+      screen.getByRole("tab", { name: "My user", selected: true }),
+    ).toBeInTheDocument();
+    await expect(
+      screen.queryByRole("combobox", { name: "Resources" }),
+    ).not.toBeInTheDocument();
+    await expect(screen.getByText(/ of \d+ permissions/)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("Name"), "Laptop");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create API key" }),
+    );
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        issuedAs: "user",
+        resource: { orgId: ORG_ID },
+        name: "Laptop",
+      }),
+    );
+
+    await userEvent.click(screen.getByRole("tab", { name: "Service account" }));
+    await expect(
+      screen.getByRole("combobox", { name: "Resources" }),
+    ).toHaveTextContent("Checkout");
+  },
+});
+
 const SECRET_KEY = "sk-lf-4d164bc4-3275-43dd-8b18-150e006da4e7";
 const PROJECT_ID = "cm1demoproject00000000001";
 

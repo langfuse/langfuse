@@ -156,6 +156,7 @@ describe("createApiKey", () => {
   it.each([
     { scope: "PROJECT", role: "AI_GATEWAY_INFERENCE" },
     { scope: "USER", role: "LEGACY_ORGANIZATION_API_KEY" },
+    { scope: "USER", role: "OWNER" },
   ] as const)(
     "rejects the $role role on a $scope key without creating it",
     async ({ scope, role }) => {

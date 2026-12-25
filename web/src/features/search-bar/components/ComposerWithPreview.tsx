@@ -69,6 +69,7 @@ export function ComposerWithPreview(
           <QueryInput
             mode="preview"
             size={props.size}
+            searchIcon={props.searchIcon}
             locked={props.locked}
             value={previewText}
             tokens={deriveQueryTokens({

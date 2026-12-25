@@ -5,6 +5,7 @@ import { ArrowUpRight } from "@langfuse/icons";
 import { type SystemRole } from "@langfuse/shared/src/db";
 
 import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Button } from "@/src/components/ui/button";
 import {
   DialogBody,
@@ -40,6 +41,11 @@ import { type ApiKeyResourceOptions } from "@/src/features/apiKeys/fns/apiKeyRes
 import { type ApiKeyResource } from "@/src/features/apiKeys/fns/apiKeyRoleDisabledReason";
 
 const DEFAULT_ROLE: SystemRole = "MEMBER";
+
+const issuedAsHelp: Record<ApiKeyIssuedAs, string> = {
+  user: "Acts with your permissions and resources. Stops working if you leave the organization.",
+  service: "Keeps working when people leave the organization.",
+};
 
 export function ApiKeyCreateDialogContent(
   props: ApiKeyCreateDialogContentProps,
@@ -78,11 +84,17 @@ function ApiKeyCreateForm({
   onClearErrors,
   roleDisabledReason,
   permissionLimit,
+  userKeyOrgId,
 }: Extract<ApiKeyCreateDialogContentProps, { type: "form" }>) {
-  const [resource, setResource] = useState<ApiKeyResource>(defaultResource);
+  const [issuedAs, setIssuedAs] = useState<ApiKeyIssuedAs>(
+    defaultIssuedAs(userKeyOrgId),
+  );
+  const [serviceResource, setServiceResource] = useState(defaultResource);
+  const resource = issuedResource(issuedAs, userKeyOrgId, serviceResource);
   const scope = resourceScope(resource);
-  const roles = apiKeyRolesOfferedForScope(scope);
+  const roles = apiKeyRolesOfferedForScope(roleScope(issuedAs, scope));
   const resourceKinds = apiKeyResourceKinds(scope);
+  const limit = issuedAs === "user" ? permissionLimit : undefined;
 
   const [name, setName] = useState("");
   const [role, setRole] = useState<SystemRole>(DEFAULT_ROLE);
@@ -114,9 +126,16 @@ function ApiKeyCreateForm({
     onClearErrors?.();
   };
 
+  const handleIssuedAsChange = (value: ApiKeyIssuedAs) => {
+    setIssuedAs(value);
+    const next = issuedResource(value, userKeyOrgId, serviceResource);
+    setRole(roleOfferedFor(role, roleScope(value, resourceScope(next))));
+    onClearErrors?.();
+  };
+
   const handleResourceChange = (value: ApiKeyResource) => {
-    setResource(value);
-    setRole(roleOfferedFor(role, resourceScope(value)));
+    setServiceResource(value);
+    setRole(roleOfferedFor(role, roleScope(issuedAs, resourceScope(value))));
     onClearErrors?.();
   };
 
@@ -146,7 +165,7 @@ function ApiKeyCreateForm({
     }
 
     setLocalExpirationError(null);
-    onSubmit({ resource, name: name.trim(), role, expiresAt });
+    onSubmit({ issuedAs, resource, name: name.trim(), role, expiresAt });
   };
 
   const selectedRole = apiKeyRoleDisplay(role);
@@ -164,6 +183,14 @@ function ApiKeyCreateForm({
       </DialogHeader>
       <DialogBody>
         <div className="flex flex-col gap-5">
+          {userKeyOrgId && (
+            <IssuedAsField
+              value={issuedAs}
+              onChange={handleIssuedAsChange}
+              serviceDisabledReason={serviceDisabledReason(defaultResource)}
+            />
+          )}
+
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="apiKeyName">Name</Label>
             <Input
@@ -180,15 +207,17 @@ function ApiKeyCreateForm({
             <FormError id="apiKeyName-error" message={nameError} announce />
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="apiKeyResource">Resources</Label>
-            <ApiKeyResourceSelect
-              id="apiKeyResource"
-              options={resources}
-              value={resource}
-              onChange={handleResourceChange}
-            />
-          </div>
+          {issuedAs === "service" && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="apiKeyResource">Resources</Label>
+              <ApiKeyResourceSelect
+                id="apiKeyResource"
+                options={resources}
+                value={resource}
+                onChange={handleResourceChange}
+              />
+            </div>
+          )}
 
           <ApiKeyExpirationInput
             id="apiKeyExpiry"
@@ -249,7 +278,7 @@ function ApiKeyCreateForm({
                   <ApiKeyPermissionCount
                     role={role}
                     resourceKinds={resourceKinds}
-                    limit={permissionLimit}
+                    limit={limit}
                   />
                   <ArrowUpRight size="sm" />
                 </span>
@@ -266,7 +295,7 @@ function ApiKeyCreateForm({
           role={permissionsRole}
           display={(target) => apiKeyPermissionPopupDisplay(target, scope)}
           resourceKinds={resourceKinds}
-          limit={permissionLimit}
+          limit={limit}
         />
       </DialogBody>
       <DialogFooter>
@@ -278,23 +307,100 @@ function ApiKeyCreateForm({
   );
 }
 
+/** IssuedAsField picks whether the key acts as the caller or as a service account. */
+function IssuedAsField({
+  value,
+  onChange,
+  serviceDisabledReason,
+}: {
+  value: ApiKeyIssuedAs;
+  onChange: (value: ApiKeyIssuedAs) => void;
+  serviceDisabledReason?: string;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label>Issued as</Label>
+      <div className="w-fit">
+        <Tabs
+          value={value}
+          activationMode="manual"
+          onValueChange={(next) => onChange(next as ApiKeyIssuedAs)}
+        >
+          <Tabs.List variant="inset" size="sm">
+            <Tabs.Trigger value="user" label="My user" />
+            <Tabs.Trigger
+              value="service"
+              label="Service account"
+              disabled={disabledTrigger(serviceDisabledReason)}
+            />
+          </Tabs.List>
+        </Tabs>
+      </div>
+      <p className="text-muted-foreground text-xs">{issuedAsHelp[value]}</p>
+    </div>
+  );
+}
+
+/** defaultIssuedAs starts on a user key when one is offered. */
+function defaultIssuedAs(userKeyOrgId: string | undefined): ApiKeyIssuedAs {
+  if (userKeyOrgId) return "user";
+  return "service";
+}
+
+/** issuedResource is the org for a user key, else the picked service resource. */
+function issuedResource(
+  issuedAs: ApiKeyIssuedAs,
+  userKeyOrgId: string | undefined,
+  serviceResource: ApiKeyResource | undefined,
+): ApiKeyResource {
+  if (issuedAs === "user" && userKeyOrgId) return { orgId: userKeyOrgId };
+  if (serviceResource) return serviceResource;
+  if (userKeyOrgId) return { orgId: userKeyOrgId };
+  throw new Error("ApiKeyCreateForm needs a service resource or a user key");
+}
+
 /** resourceScope is the key scope a resource issues: a project key or an organization key. */
 function resourceScope(resource: ApiKeyResource): "project" | "organization" {
   if ("projectId" in resource) return "project";
   return "organization";
 }
 
+/** roleScope is the scope whose roles a key may take: user keys get their own, narrower set */
+function roleScope(
+  issuedAs: ApiKeyIssuedAs,
+  scope: "project" | "organization",
+): "project" | "organization" | "user" {
+  if (issuedAs === "user") return "user";
+  return scope;
+}
+
 /** roleOfferedFor keeps the role when the scope offers it, else falls back to the default role. */
 function roleOfferedFor(
   role: SystemRole,
-  scope: "project" | "organization",
+  scope: "project" | "organization" | "user",
 ): SystemRole {
   if (apiKeyRolesOfferedForScope(scope).includes(role)) return role;
   return DEFAULT_ROLE;
 }
 
+/** serviceDisabledReason explains why no service key can be issued. */
+function serviceDisabledReason(
+  defaultResource: ApiKeyResource | undefined,
+): string | undefined {
+  if (defaultResource) return undefined;
+  return "Requires project or org admin";
+}
+
+/** disabledTrigger disables a tab with its reason, if it has one. */
+function disabledTrigger(reason: string | undefined) {
+  if (!reason) return undefined;
+  return { disabledReason: reason };
+}
+
 /** ApiKeyCreateValues is the resolved create-form payload the button forwards to the create mutation. */
 export type ApiKeyCreateValues = {
+  issuedAs: ApiKeyIssuedAs;
+  /** resource is the org for a user key, else the org or project the service key acts on. */
   resource: ApiKeyResource;
   name: string;
   role: SystemRole;
@@ -306,7 +412,10 @@ export type ApiKeyCreateDialogContentProps =
       type: "form";
       /** resources are the org and projects the key can be issued on. */
       resources: ApiKeyResourceOptions;
-      defaultResource: ApiKeyResource;
+      /** defaultResource is the preselected service key resource; without one, service keys can't be issued. */
+      defaultResource?: ApiKeyResource;
+      /** userKeyOrgId offers issuing the key as the caller's own user key in this org. */
+      userKeyOrgId?: string;
       onSubmit: (values: ApiKeyCreateValues) => void;
       isPending?: boolean;
       expirationError?: string | null;
@@ -318,7 +427,7 @@ export type ApiKeyCreateDialogContentProps =
         role: SystemRole,
         resource: ApiKeyResource,
       ) => string | undefined;
-      /** permissionLimit shows the roles' permissions as "N of M" under the limit. */
+      /** permissionLimit shows a user key's permissions as "N of M" under the limit. */
       permissionLimit?: PermissionLimit;
     }
   | (DistributiveOmit<
@@ -332,3 +441,6 @@ export type ApiKeyCreateDialogContentProps =
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
   : never;
+
+/** ApiKeyIssuedAs is whether a key acts as the caller's user or as a service account. */
+export type ApiKeyIssuedAs = "user" | "service";

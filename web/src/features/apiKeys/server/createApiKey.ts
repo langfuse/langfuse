@@ -42,6 +42,7 @@ const settings = {
 
 const projectRole = z.enum(apiKeyRolesOfferedForScope("project"));
 const organizationRole = z.enum(apiKeyRolesOfferedForScope("organization"));
+const userRole = z.enum(apiKeyRolesOfferedForScope("user"));
 
 /** CreateApiKeySchema names the project, organization, or user a new api key belongs to, its role, and its settings */
 export const CreateApiKeySchema = z.discriminatedUnion("scope", [
@@ -62,7 +63,7 @@ export const CreateApiKeySchema = z.discriminatedUnion("scope", [
     scope: z.literal("USER"),
     orgId: z.string(),
     userId: z.string(),
-    role: organizationRole,
+    role: userRole,
     ...settings,
   }),
 ]);
@@ -122,7 +123,7 @@ function rolesForScope(scope: CreateApiKeyInput["scope"]): SystemRole[] {
         owner: "organization",
         principal: "apiKey",
         legacy: false,
-      });
+      }).filter((role) => role !== "OWNER");
   }
 }
 
