@@ -989,12 +989,11 @@ export const hasAnyTraceOlderThan = async (
 };
 
 /**
- * Given a set of candidate trace ids, returns the subset whose trace timestamp is
- * older than `beforeDate`. Used by data retention to find annotation queue items
- * that reference traces about to be removed, so those items can be cleaned up
- * instead of being left as orphans. See langfuse/langfuse#12852.
+ * Returns the trace ids that have data older than `beforeDate` and none since.
+ * Reads the traces and the events table in every write mode: a deployment that
+ * switched modes holds data in both.
  */
-export const getTraceIdsOlderThan = async (
+export const getExpiredTraceIds = async (
   projectId: string,
   traceIds: string[],
   beforeDate: Date,
@@ -1003,16 +1002,29 @@ export const getTraceIdsOlderThan = async (
 
   const rows = await queryClickhouse<{ id: string }>({
     query: `
-      SELECT DISTINCT id
-      FROM traces
-      WHERE project_id = {projectId: String}
-      AND id IN ({traceIds: Array(String)})
-      AND timestamp < {cutoffDate: DateTime64(3)}
+      SELECT id
+      FROM (
+        SELECT id, timestamp AS ts
+        FROM traces
+        WHERE project_id = {projectId: String}
+        AND id IN ({traceIds: Array(String)})
+        UNION ALL
+        SELECT trace_id AS id, start_time AS ts
+        FROM events_core
+        WHERE project_id = {projectId: String}
+        AND trace_id IN ({traceIds: Array(String)})
+      )
+      GROUP BY id
+      HAVING max(ts) < {cutoffDate: DateTime64(3)}
     `,
     params: {
       projectId,
       traceIds,
       cutoffDate: convertDateToClickhouseDateTime(beforeDate),
+    },
+    useMultipartParamsAuto: true,
+    clickhouseConfigs: {
+      request_timeout: env.LANGFUSE_CLICKHOUSE_DELETION_TIMEOUT_MS,
     },
     tags: { projectId },
   });

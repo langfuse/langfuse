@@ -675,7 +675,7 @@ export { createOrFetchDatasetRun } from "./repositories/dataset-runs";
 export { listScoreConfigs } from "./repositories/score-configs";
 export { getScoreConfig } from "./repositories/score-configs";
 export { deleteAnnotationQueueItemsByObjectIds } from "./repositories/annotation-queue-items";
-export { getExpiredAnnotationQueueTraceIds } from "./repositories/annotation-queue-items";
+export { deleteExpiredTraceAnnotationQueueItems } from "./repositories/annotation-queue-items";
 export { type StageAuditLogEventInput } from "./repositories/auditLogs";
 export { stageAuditLogEvents } from "./repositories/auditLogs";
 export { deriveAuditLogEventId } from "./repositories/auditLogs";

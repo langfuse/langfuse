@@ -1,13 +1,12 @@
 import { createHash } from "crypto";
 import pLimit from "p-limit";
 
-import { AnnotationQueueObjectType, prisma } from "@langfuse/shared/src/db";
+import { prisma } from "@langfuse/shared/src/db";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   convertDateToClickhouseDateTime,
-  deleteAnnotationQueueItemsByObjectIds,
-  getExpiredAnnotationQueueTraceIds,
+  deleteExpiredTraceAnnotationQueueItems,
   logger,
   parseClickhouseUTCDateTimeFormat,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -315,24 +314,10 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
             },
           );
 
-          // Annotation queue items reference traces by objectId with no foreign
-          // key to ClickHouse. Resolve which referenced traces are expiring for
-          // each project BEFORE the bulk delete removes them, so we can clean up
-          // the now-orphaned queue items afterwards (only relevant for the traces
-          // table). Scoped to selectedWorkloads because only those projects have
-          // their rows deleted in this pass. See langfuse/langfuse#12852.
-          const expiredAnnotationTraceIds =
-            this.tableName === "traces"
-              ? await Promise.all(
-                  selectedWorkloads.map(async (w) => ({
-                    projectId: w.projectId,
-                    traceIds: await getExpiredAnnotationQueueTraceIds(
-                      w.projectId,
-                      w.cutoffDate,
-                    ),
-                  })),
-                )
-              : [];
+          // Before the delete from either table the expiry lookup reads.
+          if (this.tableName === "traces" || this.tableName === "events_core") {
+            await this.deleteExpiredAnnotationQueueItems(selectedWorkloads);
+          }
 
           await this.executeBatchDelete(timestampColumn, selectedWorkloads);
 
@@ -340,10 +325,6 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
             table: this.tableName,
             projectsProcessed: selectedWorkloads.length,
           });
-
-          await this.cleanupOrphanedAnnotationQueueItems(
-            expiredAnnotationTraceIds,
-          );
         } else {
           logger.info(
             `${this.instanceName}: No projects with retention and data to delete`,
@@ -772,28 +753,39 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
   }
 
   /**
-   * Remove annotation queue items that referenced the traces we just deleted, so
-   * they don't become orphans that render "Trace not found" in the review UI.
-   * The expiring trace ids are resolved before the bulk delete (while the traces
-   * still exist); this runs after it, once the trace data is gone. Only TRACE-type
-   * items are handled — OBSERVATION- and SESSION-type items are a documented
-   * follow-up. See langfuse/langfuse#12852.
+   * Remove the annotation queue items of traces that are about to expire. A
+   * failure aborts the run before the ClickHouse delete.
    */
-  private async cleanupOrphanedAnnotationQueueItems(
-    expiredByProject: Array<{ projectId: string; traceIds: string[] }>,
+  private async deleteExpiredAnnotationQueueItems(
+    workloads: ProjectWorkload[],
   ): Promise<void> {
-    for (const { projectId, traceIds } of expiredByProject) {
-      const deletedQueueItems = await deleteAnnotationQueueItemsByObjectIds({
-        projectId,
-        objectType: AnnotationQueueObjectType.TRACE,
-        objectIds: traceIds,
-      });
-      if (deletedQueueItems > 0) {
-        logger.info(
-          `${this.instanceName}: Deleted ${deletedQueueItems} annotation queue items referencing expired traces`,
-          { table: this.tableName, projectId },
-        );
-      }
+    const limit = pLimit(
+      env.LANGFUSE_BATCH_DATA_RETENTION_CLEANER_QUERY_CONCURRENCY,
+    );
+    // Wait for every project so no query outlives the lock.
+    const results = await Promise.allSettled(
+      workloads.map(({ projectId, cutoffDate }) =>
+        limit(async () => {
+          const count = await deleteExpiredTraceAnnotationQueueItems(
+            projectId,
+            cutoffDate,
+          );
+          if (count > 0) {
+            logger.info(
+              `${this.instanceName}: Deleted ${count} annotation queue items referencing expired traces`,
+              { table: this.tableName, projectId },
+            );
+          }
+          await this.extendLockOnProgress();
+        }),
+      ),
+    );
+
+    const failed = results.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    if (failed) {
+      throw failed.reason;
     }
   }
 
