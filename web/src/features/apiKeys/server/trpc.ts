@@ -3,6 +3,10 @@ import {
   deleteApiKey,
 } from "@/src/features/apiKeys/server/deleteApiKey";
 import {
+  UpdateApiKeySchema,
+  updateApiKey,
+} from "@/src/features/apiKeys/server/updateApiKey";
+import {
   authenticatedProcedure,
   createTRPCRouter,
 } from "@/src/server/api/trpc";
@@ -12,4 +16,7 @@ export const apiKeysRouter = createTRPCRouter({
   delete: authenticatedProcedure
     .input(DeleteApiKeySchema)
     .mutation(deleteApiKey),
+  update: authenticatedProcedure
+    .input(UpdateApiKeySchema)
+    .mutation(updateApiKey),
 });

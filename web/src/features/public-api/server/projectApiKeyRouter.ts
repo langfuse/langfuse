@@ -6,7 +6,7 @@ import {
 } from "@/src/server/api/trpc";
 import * as z from "zod";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
-import { LangfuseNotFoundError, StringNoHTML } from "@langfuse/shared";
+import { StringNoHTML } from "@langfuse/shared";
 import {
   OrganizationId,
   ProjectId,
@@ -15,6 +15,7 @@ import {
 } from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
 import { deleteApiKey } from "@/src/features/apiKeys/server/deleteApiKey";
+import { updateApiKey } from "@/src/features/apiKeys/server/updateApiKey";
 
 export const projectApiKeysRouter = createTRPCRouter({
   byProjectId: protectedProjectProcedure
@@ -123,44 +124,15 @@ export const projectApiKeysRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      throwIfNoProjectAccess({
-        session: ctx.session,
-        projectId: input.projectId,
-        scope: "apiKeys:CUD",
-      });
-
-      const apiKey = await ctx.prisma.apiKey.findFirst({
-        where: {
-          id: input.keyId,
+      await updateApiKey({
+        ctx,
+        input: {
+          scope: "PROJECT",
           projectId: input.projectId,
-          isInAppAgentKey: false,
-        },
-      });
-
-      if (!apiKey) {
-        throw new LangfuseNotFoundError("API key not found");
-      }
-
-      await auditLog({
-        session: ctx.session,
-        resourceType: "apiKey",
-        resourceId: input.keyId,
-        action: "update",
-      });
-
-      await ctx.prisma.apiKey.update({
-        where: {
           id: input.keyId,
-          projectId: input.projectId,
-          isInAppAgentKey: false,
-        },
-        data: {
-          note: input.name,
+          name: input.name,
         },
       });
-
-      // do not return the api key
-      return;
     }),
   delete: protectedProjectProcedure
     .input(
