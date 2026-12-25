@@ -92,6 +92,28 @@ export const InAppAgentRunQueueEventSchema = z.object({
   runId: z.string(),
   automationRunId: z.string().optional(),
 });
+// One poll of an MCP task a Halo run started. The job carries everything the
+// poll needs: the conversation's events record the task and its report, and a
+// poll re-enqueues itself until the task has ended and been reported.
+export const InAppAgentTaskPollQueueEventSchema = z.object({
+  projectId: z.string(),
+  conversationId: z.string(),
+  taskId: z.string(),
+  toolName: z.string(),
+  triggeredByUserId: z.string(),
+  /** Sanitized AG-UI context of the starting run, reused by the report. */
+  context: z.array(z.unknown()),
+  pollIntervalMs: z.number().int().positive(),
+  expiresAt: z.string(),
+  attempt: z.number().int().nonnegative(),
+  /** The outcome of an ended task, kept while its conversation is busy. */
+  outcome: z
+    .object({
+      status: z.enum(["completed", "failed", "cancelled", "expired"]),
+      body: z.string(),
+    })
+    .optional(),
+});
 export const CloudSpendAlertJobSchema = z.object({
   orgId: z.string(),
 });
@@ -474,6 +496,9 @@ export type CreateEvalQueueEventType = z.infer<
   typeof CreateEvalQueueEventSchema
 >;
 export type BatchExportJobType = z.infer<typeof BatchExportJobSchema>;
+export type InAppAgentTaskPollQueueEventType = z.infer<
+  typeof InAppAgentTaskPollQueueEventSchema
+>;
 export type InAppAgentRunQueueEventType = z.infer<
   typeof InAppAgentRunQueueEventSchema
 >;
@@ -567,6 +592,7 @@ export enum QueueName {
   NotificationQueue = "notification-queue",
   MonitorQueue = "monitor-queue",
   InAppAgentRunQueue = "in-app-agent-run-queue",
+  InAppAgentTaskPollQueue = "in-app-agent-task-poll-queue",
   V4LegacyApiUsageQueue = "v4-legacy-api-usage-queue",
   TopicsTrace = "topics-trace-queue",
   EventsDispatch = "events-dispatch-queue",
@@ -614,6 +640,7 @@ export enum QueueJobs {
   NotificationJob = "notification-job",
   MonitorJob = "monitor-job",
   InAppAgentRunJob = "in-app-agent-run-job",
+  InAppAgentTaskPollJob = "in-app-agent-task-poll-job",
   V4LegacyApiUsageJob = "v4-legacy-api-usage-job",
   TopicsTraceJob = "topics-trace-job",
   EventsDispatchJob = "events-dispatch-job",
@@ -939,5 +966,11 @@ export type TQueueJobTypes = {
     id: string;
     payload: InAppAgentRunQueueEventType;
     name: QueueJobs.InAppAgentRunJob;
+  };
+  [QueueName.InAppAgentTaskPollQueue]: {
+    timestamp: Date;
+    id: string;
+    payload: InAppAgentTaskPollQueueEventType;
+    name: QueueJobs.InAppAgentTaskPollJob;
   };
 };

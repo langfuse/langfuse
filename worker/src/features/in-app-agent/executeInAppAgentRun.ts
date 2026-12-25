@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { hasProjectAccessByRole, type Role } from "@langfuse/shared";
+import { type Role } from "@langfuse/shared";
 import { EventType } from "@ag-ui/core";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -14,6 +14,9 @@ import {
 } from "@langfuse/shared/src/server";
 import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { createTemporaryMcpKey } from "./createTemporaryMcpKey";
+import { startInAppAgentTaskPolling } from "./backgroundTasks";
+import { resolveUserProjectAccess } from "./userProjectAccess";
+import { isInAppAgentWorkerSurfaceEnabled } from "./enablement";
 import {
   InAppAgentRunErrorCode,
   InAppAgentRunRequestSchema,
@@ -533,13 +536,13 @@ export async function executeInAppAgentRun(
 
     // ---- Run the loop; persistence via onEvent, no consumer for the SSE text. ----
     const pendingPersistedEvents: AgUiEvent[] = [];
-    const flushPersistedRunEvents = (
+    // The next queued follow-up starts in the transaction that settles this
+    // run, so a watching browser never sees the conversation idle.
+    const flushPersistedRunEvents = async (
       finish?: Parameters<typeof flushPendingRunEvents>[0]["finish"],
-      onSucceededInTransaction?: Parameters<
-        typeof flushPendingRunEvents
-      >[0]["onSucceededInTransaction"],
-    ) =>
-      flushPendingRunEvents({
+    ) => {
+      let queuedRunId: string | null = null;
+      await flushPendingRunEvents({
         prisma,
         projectId,
         conversationId: conversation.id,
@@ -547,8 +550,21 @@ export async function executeInAppAgentRun(
         automationRunId,
         pendingEvents: pendingPersistedEvents,
         finish,
-        onSucceededInTransaction,
+        onSettledInTransaction: automationRunId
+          ? undefined
+          : async (tx) => {
+              queuedRunId = await startNextQueuedMessageInTransaction({
+                tx,
+                projectId,
+                conversationId: conversation.id,
+                finishedRunId: runId,
+              });
+            },
       });
+      if (queuedRunId) {
+        await enqueueQueuedFollowUpRun(projectId, queuedRunId);
+      }
+    };
 
     let interruptRequest: InAppAgentToolApprovalRequest | undefined;
     let turnTail: TurnTail = {
@@ -678,27 +694,11 @@ export async function executeInAppAgentRun(
             });
           }
 
-          // The next queued follow-up starts in the transaction that settles
-          // this run, so a watching browser never sees the conversation idle.
-          const queued: { runId: string | null } = { runId: null };
           await flushPersistedRunEvents(
             interruptRequest
               ? { status: InAppAgentRunStatus.AWAITING_APPROVAL }
               : resolveCompletedRunFinish(outcome),
-            automationRunId
-              ? undefined
-              : async (tx) => {
-                  queued.runId = await startNextQueuedMessageInTransaction({
-                    tx,
-                    projectId,
-                    conversationId: conversation.id,
-                    finishedRunId: runId,
-                  });
-                },
           );
-          if (queued.runId) {
-            await enqueueQueuedFollowUpRun(projectId, queued.runId);
-          }
         },
         onAbort: async () => {
           const reason = abortController.signal.reason as AbortReason;
@@ -764,6 +764,24 @@ export async function executeInAppAgentRun(
           secretKey: mcpApiKey.secretKey,
           toolPolicy,
           runOverride,
+          // Automations have no conversation to report a task's outcome to.
+          // Only a worker that consumes task polls starts tasks in the
+          // background, so turning that off keeps tool calls waiting.
+          ...(automation ||
+          !isInAppAgentWorkerSurfaceEnabled(
+            env.QUEUE_CONSUMER_IN_APP_AGENT_TASK_POLL_QUEUE_IS_ENABLED,
+          )
+            ? {}
+            : {
+                onTaskStarted: (task) =>
+                  startInAppAgentTaskPolling({
+                    projectId,
+                    conversationId: conversation.id,
+                    triggeredByUserId,
+                    context: request.context,
+                    task,
+                  }),
+              }),
         },
         productUrl: {
           projectId,
@@ -847,53 +865,10 @@ export async function executeInAppAgentRun(
   }
 }
 
-async function resolveUserProjectAccess(params: {
-  userId: string;
-  projectId: string;
-  orgId: string;
-  authorizedByAutomation: boolean;
-}): Promise<{
-  projectRole: Role;
-  email: string | null;
-  v4BetaEnabled: boolean;
-} | null> {
-  const user = await prisma.user.findUnique({
-    where: { id: params.userId },
-    select: { id: true, email: true, v4BetaEnabled: true },
-  });
-
-  if (!user) return null;
-
-  const orgMembership = await prisma.organizationMembership.findFirst({
-    where: { userId: params.userId, orgId: params.orgId },
-  });
-
-  if (!orgMembership) return null;
-
-  const projectMembership = await prisma.projectMembership.findFirst({
-    where: {
-      userId: params.userId,
-      projectId: params.projectId,
-      orgMembershipId: orgMembership.id,
-    },
-  });
-
-  const projectRole = projectMembership?.role ?? orgMembership.role;
-
-  if (
-    !params.authorizedByAutomation &&
-    !hasProjectAccessByRole({ role: projectRole, scope: "project:read" })
-  )
-    return null;
-
-  return {
-    projectRole,
-    email: user.email,
-    v4BetaEnabled: user.v4BetaEnabled,
-  };
-}
-
-async function enqueueQueuedFollowUpRun(projectId: string, runId: string) {
+export async function enqueueQueuedFollowUpRun(
+  projectId: string,
+  runId: string,
+) {
   try {
     const queue = InAppAgentRunQueue.getInstance();
     if (!queue) {
@@ -1007,7 +982,7 @@ function findPersistedApprovalRequest(
   return undefined;
 }
 
-function getLangfuseMcpUrl(): string {
+export function getLangfuseMcpUrl(): string {
   const url = resolveLangfuseMcpUrl({
     mcpBaseUrl: env.LANGFUSE_MCP_BASE_URL,
     nextAuthUrl: env.NEXTAUTH_URL,

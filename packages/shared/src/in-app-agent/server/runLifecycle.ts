@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { EventType } from "@ag-ui/core";
-import { LangfuseConflictError } from "../../index";
+import { LangfuseConflictError, LangfuseNotFoundError } from "../../index";
 import {
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
@@ -17,6 +17,10 @@ import {
   type InAppAgentQueuedMessage,
 } from "../queuedMessageEvents";
 import type { AgUiEvent } from "../schema";
+import {
+  getInAppAgentTaskNotificationMarker,
+  parseInAppAgentTaskNotification,
+} from "../taskNotifications";
 import type { InAppAgentToolInputs } from "../toolInputs";
 import {
   IN_APP_AGENT_AUTO_MODE_GRANT,
@@ -289,6 +293,97 @@ export async function queueMessageBehindActiveRun(params: {
   });
 }
 
+/**
+ * Queue a message behind a run that Halo started to report a background task.
+ * The sender could not have seen that run start, so the message waits for it
+ * instead of being rejected, and the caller gets that run's id. Any other
+ * active run, such as the run of a retried send, returns `otherRun` and stays a
+ * conflict for the caller.
+ */
+export async function queueMessageBehindTaskReportRun(params: {
+  prisma: PrismaClient;
+  projectId: string;
+  conversationId: string;
+  message: InAppAgentQueuedMessage;
+}): Promise<
+  { status: "queued"; runId: string } | { status: "noActiveRun" | "otherRun" }
+> {
+  return params.prisma.$transaction(async (tx) => {
+    await lockConversation(tx, params.projectId, params.conversationId);
+
+    const activeRun = await tx.inAppAgentRun.findFirst({
+      where: {
+        projectId: params.projectId,
+        conversationId: params.conversationId,
+        finishedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!activeRun) {
+      return { status: "noActiveRun" };
+    }
+
+    if (
+      !(await isTaskReportRun(tx, {
+        projectId: params.projectId,
+        conversationId: params.conversationId,
+        runId: activeRun.id,
+      }))
+    ) {
+      return { status: "otherRun" };
+    }
+
+    await appendConversationEventInTransaction({
+      tx,
+      projectId: params.projectId,
+      conversationId: params.conversationId,
+      runId: activeRun.id,
+      event: buildInAppAgentQueuedMessageEvent(params.message),
+    });
+    return { status: "queued", runId: activeRun.id };
+  });
+}
+
+/**
+ * Whether Halo started this run, or the approval chain it continues, to report
+ * a background task.
+ */
+async function isTaskReportRun(
+  tx: InAppAgentTx,
+  run: { projectId: string; conversationId: string; runId: string },
+): Promise<boolean> {
+  const row = await tx.inAppAgentRun.findUnique({
+    where: { id_projectId: { id: run.runId, projectId: run.projectId } },
+    select: { request: true },
+  });
+  const rootRunId = row
+    ? resolveInAppAgentRootRunId(row.request, run.runId)
+    : run.runId;
+  const runStarted = await tx.inAppAgentEvent.findFirst({
+    where: {
+      projectId: run.projectId,
+      conversationId: run.conversationId,
+      runId: rootRunId,
+      type: EventType.RUN_STARTED,
+    },
+    orderBy: { sequenceNumber: "asc" },
+    select: { event: true },
+  });
+  const input = (
+    runStarted?.event as { input?: { messages?: unknown } } | undefined
+  )?.input;
+  if (!Array.isArray(input?.messages)) {
+    return false;
+  }
+  return input.messages.some((message: unknown) => {
+    const content = (message as { content?: unknown } | null)?.content;
+    return (
+      typeof content === "string" &&
+      parseInAppAgentTaskNotification(content) !== null
+    );
+  });
+}
+
 /** Remove a follow-up that has not started yet; a started one stays. */
 export async function removeQueuedMessage(params: {
   prisma: PrismaClient;
@@ -334,8 +429,11 @@ export async function removeQueuedMessage(params: {
 
 /**
  * Turn the oldest queued follow-up into the next run. Call under the
- * conversation lock in the transaction that marked `finishedRunId` SUCCEEDED,
- * and enqueue the returned run after it commits.
+ * conversation lock in the transaction that settled `finishedRunId`, and
+ * enqueue the returned run after it commits. Only a cleanly succeeded run
+ * starts the queue, except a run Halo started to report a background task:
+ * the user did not start that turn, so stopping or failing it must not hold
+ * their messages back.
  */
 export async function startNextQueuedMessageInTransaction(params: {
   tx: InAppAgentTx;
@@ -349,16 +447,26 @@ export async function startNextQueuedMessageInTransaction(params: {
     },
     select: {
       model: true,
+      status: true,
       triggeredByUserId: true,
       errorCode: true,
       conversation: { select: { deletedAt: true } },
     },
   });
-  // A truncated turn keeps the queue waiting, like a stopped one.
+  if (!finishedRun?.triggeredByUserId || finishedRun.conversation.deletedAt) {
+    return null;
+  }
+  const succeededCleanly =
+    finishedRun.status === InAppAgentRunStatus.SUCCEEDED &&
+    !finishedRun.errorCode;
+  // A truncated, stopped or failed turn keeps the queue waiting.
   if (
-    !finishedRun?.triggeredByUserId ||
-    finishedRun.errorCode ||
-    finishedRun.conversation.deletedAt
+    !succeededCleanly &&
+    !(await isTaskReportRun(params.tx, {
+      projectId: params.projectId,
+      conversationId: params.conversationId,
+      runId: params.finishedRunId,
+    }))
   ) {
     return null;
   }
@@ -404,6 +512,110 @@ export async function startNextQueuedMessageInTransaction(params: {
   });
 
   return runId;
+}
+
+/**
+ * Start a run that reports a background task's outcome to its conversation,
+ * which the caller enqueues after the transaction commits. While a run is
+ * unfinished or parked for approval nothing is started and the caller retries
+ * later; the outcome never waits in the user's queue, which a stopped or
+ * failed turn would leave undrained. A task is reported at most once: its
+ * notification in the conversation's events is the record that it was.
+ */
+export async function deliverTaskNotificationInTransaction(params: {
+  tx: InAppAgentTx;
+  projectId: string;
+  conversationId: string;
+  triggeredByUserId: string;
+  taskId: string;
+  message: InAppAgentQueuedMessage;
+}): Promise<
+  | { status: "started"; runId: string }
+  | { status: "busy" }
+  | { status: "alreadyReported" }
+  | { status: "conversationGone" }
+> {
+  const { tx, projectId, conversationId } = params;
+  try {
+    await lockConversation(tx, projectId, conversationId);
+  } catch (error) {
+    if (error instanceof LangfuseNotFoundError) {
+      return { status: "conversationGone" };
+    }
+    throw error;
+  }
+
+  const [reported] = await tx.$queryRaw<Array<{ found: number }>>`
+    SELECT 1 AS found
+    FROM "in_app_agent_events"
+    WHERE "project_id" = ${projectId}
+      AND "conversation_id" = ${conversationId}
+      AND "type" = ${EventType.RUN_STARTED}
+      AND strpos("event"::text, ${getInAppAgentTaskNotificationMarker(params.taskId)}) > 0
+    LIMIT 1
+  `;
+  if (reported) {
+    return { status: "alreadyReported" };
+  }
+
+  recordReconciledOutcomes(
+    await reconcileConversationRunsInTransaction({
+      tx,
+      projectId,
+      conversationId,
+    }),
+  );
+
+  const latestRun = await tx.inAppAgentRun.findFirst({
+    where: { projectId, conversationId },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, status: true, finishedAt: true, model: true },
+  });
+
+  if (
+    latestRun &&
+    (latestRun.finishedAt === null ||
+      latestRun.status === InAppAgentRunStatus.AWAITING_APPROVAL)
+  ) {
+    return { status: "busy" };
+  }
+
+  const runId = `arun_${randomUUID()}`;
+  await createRunRow(tx, {
+    runId,
+    projectId,
+    conversationId,
+    triggeredByUserId: params.triggeredByUserId,
+    model: latestRun?.model ?? undefined,
+    request: { kind: "userMessage", context: params.message.context },
+  });
+  await appendConversationEventInTransaction({
+    tx,
+    projectId,
+    conversationId,
+    runId,
+    event: {
+      type: EventType.RUN_STARTED,
+      threadId: conversationId,
+      runId,
+      input: {
+        threadId: conversationId,
+        runId,
+        state: null,
+        messages: [
+          {
+            id: params.message.id,
+            role: "user",
+            content: params.message.content,
+          },
+        ],
+        tools: [],
+        context: params.message.context,
+        forwardedProps: {},
+      },
+    },
+  });
+  return { status: "started", runId };
 }
 
 /** Record one approval decision and create its continuation under the lock. */
@@ -600,6 +812,8 @@ export type CancelRunResult = {
   cancelledImmediately: boolean;
   status: InAppAgentRunStatus | null;
   errorCode?: InAppAgentRunErrorCode;
+  /** A queued follow-up the cancel started; enqueue it after this returns. */
+  followUpRunId?: string | null;
 };
 
 export type ImmediateCancel = {
@@ -685,13 +899,26 @@ export async function requestRunCancellation(params: {
       return { cancelledImmediately: false, status: null };
     }
 
-    return cancelRunInTransaction({
+    const cancelled = await cancelRunInTransaction({
       tx,
       projectId: params.projectId,
       conversationId: params.conversationId,
       runId: params.runId,
       runStatus: parsedStatus.data,
     });
+    if (!cancelled.cancelledImmediately) {
+      return cancelled;
+    }
+    // A RUNNING run hands its queue on when its worker settles it.
+    return {
+      ...cancelled,
+      followUpRunId: await startNextQueuedMessageInTransaction({
+        tx,
+        projectId: params.projectId,
+        conversationId: params.conversationId,
+        finishedRunId: params.runId,
+      }),
+    };
   });
 
   // A RUNNING run is only signalled here; the worker writes its own terminal

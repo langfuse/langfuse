@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import {
   BaseError,
   InvalidRequestError,
+  LangfuseConflictError,
   LangfuseNotFoundError,
   type Plan,
 } from "@langfuse/shared";
@@ -26,6 +27,7 @@ import {
   type AgUiContext,
   type InAppAgentApprovalMode,
   type InAppAgentToolInputs,
+  getPendingInAppAgentTasks,
 } from "@langfuse/shared/in-app-agent";
 import {
   getInAppAgentApprovalMode,
@@ -34,6 +36,7 @@ import {
 } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { createInAppAgentMessageId, createInAppAgentRunId } from "../ids";
 import {
+  ACTIVE_RUN_CONFLICT_MESSAGE,
   deserializeConversationEvents,
   ensureOwnedConversation,
   getConversationEvents,
@@ -50,6 +53,7 @@ import {
   createQueuedRun,
   decideToolApproval,
   queueMessageBehindActiveRun,
+  queueMessageBehindTaskReportRun,
   reconcileConversationRuns,
   recordImmediateCancelOutcomes,
   removeQueuedMessage,
@@ -147,6 +151,7 @@ export async function getBackgroundConversationSnapshot(params: {
     queuedMessages: getPendingInAppAgentQueuedMessages(
       events.map(({ event }) => event),
     ).map(({ id, content }) => ({ id, content })),
+    backgroundTasks: getPendingInAppAgentTasks(messages),
     state: {
       type: "existingConversation" as const,
       projectId: params.projectId,
@@ -305,32 +310,62 @@ export async function startBackgroundRun(params: {
     role: "user" as const,
     content: params.message,
   };
-  const run = await createQueuedRun({
-    prisma: params.prisma,
-    runId,
-    projectId: params.projectId,
-    conversationId: conversation.id,
-    triggeredByUserId: params.userId,
-    model: params.model,
-    request: {
-      kind: "userMessage",
-      context,
-    },
-    runStartedEvent: {
-      type: EventType.RUN_STARTED,
-      threadId: conversation.id,
+  const createRun = () =>
+    createQueuedRun({
+      prisma: params.prisma,
       runId,
-      input: {
+      projectId: params.projectId,
+      conversationId: conversation.id,
+      triggeredByUserId: params.userId,
+      model: params.model,
+      request: {
+        kind: "userMessage",
+        context,
+      },
+      runStartedEvent: {
+        type: EventType.RUN_STARTED,
         threadId: conversation.id,
         runId,
-        state: null,
-        messages: [userMessage],
-        tools: [],
-        context,
-        forwardedProps: {},
+        input: {
+          threadId: conversation.id,
+          runId,
+          state: null,
+          messages: [userMessage],
+          tools: [],
+          context,
+          forwardedProps: {},
+        },
       },
-    },
-  });
+    });
+
+  let run: Awaited<ReturnType<typeof createRun>>;
+  try {
+    run = await createRun();
+  } catch (error) {
+    if (!isActiveRunConflict(error)) {
+      throw error;
+    }
+    // Halo started a run to report a background task after the client last
+    // looked. The message waits behind that run instead of being rejected.
+    const outcome = await queueMessageBehindTaskReportRun({
+      prisma: params.prisma,
+      projectId: params.projectId,
+      conversationId: conversation.id,
+      message: { id: userMessage.id, content: params.message, context },
+    });
+    if (outcome.status === "queued") {
+      return {
+        conversationId: conversation.id,
+        runId: outcome.runId,
+        queued: true,
+      };
+    }
+    if (outcome.status === "otherRun") {
+      throw error;
+    }
+    // That run ended before the message could be queued behind it.
+    run = await createRun();
+  }
 
   await enqueueInAppAgentRun({
     prisma: params.prisma,
@@ -346,7 +381,14 @@ export async function startBackgroundRun(params: {
     aiTelemetryEnabled: params.aiTelemetryEnabled,
   });
 
-  return { conversationId: conversation.id, runId: run.id };
+  return { conversationId: conversation.id, runId: run.id, queued: false };
+}
+
+function isActiveRunConflict(error: unknown): boolean {
+  return (
+    error instanceof LangfuseConflictError &&
+    error.message === ACTIVE_RUN_CONFLICT_MESSAGE
+  );
 }
 
 /** Soft-delete a conversation and cancel its unsettled runs atomically. */
@@ -419,6 +461,13 @@ export async function cancelBackgroundRun(params: {
 
   if (result.cancelledImmediately) {
     await removeInAppAgentRunJob(params.runId);
+  }
+  if (result.followUpRunId) {
+    await enqueueInAppAgentRun({
+      prisma: params.prisma,
+      projectId: params.projectId,
+      runId: result.followUpRunId,
+    });
   }
 
   return result;

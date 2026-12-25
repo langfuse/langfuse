@@ -24,6 +24,7 @@ import { isChbConfigured } from "./ee/cloudSpendAlerts/chbApiClient";
 import { cloudFreeTierUsageThresholdQueueProcessor } from "./queues/cloudFreeTierUsageThresholdQueue";
 import { monitorQueueProcessor } from "./queues/monitorQueue";
 import { inAppAgentRunQueueProcessor } from "./queues/inAppAgentRunQueue";
+import { inAppAgentTaskPollQueueProcessor } from "./queues/inAppAgentTaskPollQueue";
 import { WorkerManager } from "./queues/workerManager";
 import {
   CoreDataS3ExportQueue,
@@ -555,6 +556,22 @@ if (
 
   inAppAgentDlqRetryRunner = new InAppAgentDlqRetryRunner();
   inAppAgentDlqRetryRunner.start();
+}
+
+// Polls MCP tasks Halo runs started and reports each one once it has ended.
+if (
+  isInAppAgentWorkerSurfaceEnabled(
+    env.QUEUE_CONSUMER_IN_APP_AGENT_TASK_POLL_QUEUE_IS_ENABLED,
+  )
+) {
+  WorkerManager.register(
+    QueueName.InAppAgentTaskPollQueue,
+    inAppAgentTaskPollQueueProcessor,
+    {
+      concurrency:
+        env.LANGFUSE_IN_APP_AGENT_TASK_POLL_QUEUE_PROCESSING_CONCURRENCY,
+    },
+  );
 }
 
 // Cloud Spend Alert Queue: cloud only, and only where at least one billing
