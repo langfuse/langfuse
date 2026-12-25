@@ -138,6 +138,7 @@ import {
   detailPageListKeys,
   useDetailPageLists,
 } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
+import { stepsBetweenTraces } from "@/src/features/navigate-detail-pages/detailNavigationNeighbors";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import {
   demoteViewOnUserFilterEdit,
@@ -1212,6 +1213,9 @@ export default function ObservationsEventsTable({
   // === Auto-switch to observation mode when trace view is empty ===
   // (commented out along with view mode toggle)
 
+  // Embedded tables pass their own filters and keep one-row steps.
+  const navigateBetweenTraces =
+    externalFilterState === undefined && stepsBetweenTraces(filterState);
   useEffect(() => {
     if (observations.status === "success") {
       setDetailPageList(
@@ -1222,11 +1226,13 @@ export default function ObservationsEventsTable({
             traceId: o?.traceId || "",
             ...(o?.startTime ? { timestamp: o?.startTime.toISOString() } : {}),
           },
+          navigationGroup:
+            navigateBetweenTraces && o?.traceId ? o.traceId : undefined,
         })) ?? [],
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [observations.status, observations.rows]);
+  }, [observations.status, observations.rows, navigateBetweenTraces]);
 
   // Record the visible rows' metadata paths into the persisted per-project
   // suggestions map (read above into observedMetadataPaths). Same sampling as

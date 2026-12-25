@@ -103,6 +103,7 @@ import {
   detailPageListKeys,
   useDetailPageLists,
 } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
+import { stepsBetweenTraces } from "@/src/features/navigate-detail-pages/detailNavigationNeighbors";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
@@ -699,6 +700,9 @@ export default function ObservationsTable({
     },
   });
 
+  // Embedded tables pass their own filters and keep one-row steps.
+  const navigateBetweenTraces =
+    externalFilterState === undefined && stepsBetweenTraces(filterState);
   useEffect(() => {
     if (generations.isSuccess) {
       setDetailPageList(
@@ -712,11 +716,13 @@ export default function ObservationsTable({
               : {}),
             startTime: g.startTime.toISOString(),
           },
+          navigationGroup:
+            navigateBetweenTraces && g.traceId ? g.traceId : undefined,
         })),
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generations.isSuccess, generations.data]);
+  }, [generations.isSuccess, generations.data, navigateBetweenTraces]);
 
   const { scoreColumns, isLoading: isColumnLoading } =
     useScoreColumns<ObservationsTableRow>({
