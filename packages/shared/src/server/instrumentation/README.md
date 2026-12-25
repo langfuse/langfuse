@@ -10,5 +10,5 @@ Throughout our applications we want to use as much Otel as possible. This helps 
 ## Configuration options
 
 - `web` and `worker` have an instrumentation.ts file, which configures otel for the application.
-- For trpc, we use `@baselime/trpc-opentelemetry-middleware` to enrich spans with trpc inputs and outputs.
+- For trpc, an in-house middleware in `web/src/server/api/trpc.ts` opens one span per procedure with `path`, `type` and `ok` only. Procedure inputs and results are never recorded.
 - When building adding new infrastructure, we should search for auto instumentations for our code base.

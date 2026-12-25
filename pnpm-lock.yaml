@@ -563,9 +563,6 @@ importers:
       '@aws-sdk/client-eventbridge':
         specifier: 'catalog:'
         version: 3.1074.0
-      '@baselime/trpc-opentelemetry-middleware':
-        specifier: ^0.1.2
-        version: 0.1.2(@opentelemetry/api@1.9.1)(@trpc/server@11.13.4(typescript@7.0.2))
       '@codemirror/autocomplete':
         specifier: ^6.17.0
         version: 6.20.3
@@ -1970,12 +1967,6 @@ packages:
 
   '@balena/dockerignore@1.0.2':
     resolution: {integrity: sha512-wMue2Sy4GAVTk6Ic4tJVcnfdau+gx2EnG7S+uAEe+TWJFqE4YoWN4/H8MSLj4eYJKxGg26lZwboEniNiNwZQ6Q==}
-
-  '@baselime/trpc-opentelemetry-middleware@0.1.2':
-    resolution: {integrity: sha512-CSI0ELi3PKnTa7ujdz59sfoRSNAxDGIYNgGfOfnQK2/JpKUKyfGwY87oAetMsfFQWH39dBQM89Lbf7knpTdgOA==}
-    peerDependencies:
-      '@opentelemetry/api': ^1.5.0
-      '@trpc/server': ^10.0.0
 
   '@bcoe/v8-coverage@1.0.2':
     resolution: {integrity: sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA==}
@@ -9013,11 +9004,6 @@ packages:
     resolution: {integrity: sha512-b6suED+5/3rTpUBdG1gupIl8MPFCAMA0QXwmljLhvCUKcUvdE4gWky9zpuGCcXHOsz4J9wPGNWq6OKpmIzz3hQ==}
     hasBin: true
 
-  flat@6.0.1:
-    resolution: {integrity: sha512-/3FfIa8mbrg3xE7+wAhWeV+bd7L2Mof+xtZb5dRDKZ+wDvYJK4WDYeIOuOhre5Yv5aQObZrlbRmk3RTSiuQBtw==}
-    engines: {node: '>=18'}
-    hasBin: true
-
   flatted@3.4.2:
     resolution: {integrity: sha512-PjDse7RzhcPkIJwy5t7KPWQSZ9cAbzQXcafsetQoD7sOJRQlGikNbx7yZp2OotDnJyrDcbyRq3Ttb18iYOqkxA==}
 
@@ -13622,12 +13608,6 @@ snapshots:
       '@babel/helper-validator-identifier': 7.29.7
 
   '@balena/dockerignore@1.0.2': {}
-
-  '@baselime/trpc-opentelemetry-middleware@0.1.2(@opentelemetry/api@1.9.1)(@trpc/server@11.13.4(typescript@7.0.2))':
-    dependencies:
-      '@opentelemetry/api': 1.9.1
-      '@trpc/server': 11.13.4(typescript@7.0.2)
-      flat: 6.0.1
 
   '@bcoe/v8-coverage@1.0.2': {}
 
@@ -20631,8 +20611,6 @@ snapshots:
       keyv: 4.5.4
 
   flat@5.0.2: {}
-
-  flat@6.0.1: {}
 
   flatted@3.4.2: {}
 
