@@ -21,6 +21,9 @@ const BASE_OAUTH_FORM_FIELDS = {
 };
 
 const GITHUB_TEMPLATE = GATEWAY_MCP_SERVER_TEMPLATES[0]!;
+const DATADOG_TEMPLATE = GATEWAY_MCP_SERVER_TEMPLATES.find(
+  (template) => template.id === "datadog",
+)!;
 
 function StoryMcpServerFormDialog({
   title = "Add MCP server",
@@ -200,6 +203,17 @@ export const PerUserCustomHeaderApiKey = meta.story({
       ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
+  },
+});
+
+export const PerUserOAuthAutomatic = meta.story({
+  args: {
+    title: DATADOG_TEMPLATE.name,
+    description: DATADOG_TEMPLATE.description,
+    setupNote: DATADOG_TEMPLATE.setupNote,
+    docsUrl: DATADOG_TEMPLATE.docsUrl,
+    onBack: fn(),
+    initialValues: toGatewayMcpServerTemplateFormValues(DATADOG_TEMPLATE),
   },
 });
 
