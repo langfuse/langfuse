@@ -119,6 +119,7 @@ export type InAppAgentEntryPoint =
   | "new_dashboard"
   | "v4_migration"
   | "evaluators_empty_state"
+  | "evaluator_gallery"
   | "skill_editor"
   | "topic_facet"
   | "home_composer"
