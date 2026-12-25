@@ -104,8 +104,13 @@ function parseEventModelParameters(
   }
 }
 
+type TracePatch = Omit<TraceRecordInsertType, "public" | "bookmarked"> & {
+  public?: boolean;
+  bookmarked?: boolean;
+};
+
 type InsertRecord =
-  | TraceRecordInsertType
+  | TracePatch
   | ScoreRecordInsertType
   | ObservationRecordInsertType
   | DatasetRunItemRecordInsertType;
@@ -1165,7 +1170,7 @@ export class IngestionService {
   }
 
   private async mergeTraceRecords(params: {
-    traceRecords: TraceRecordInsertType[];
+    traceRecords: TracePatch[];
     clickhouseTraceRecord?: TraceRecordInsertType | null;
   }): Promise<TraceRecordInsertType> {
     const { traceRecords, clickhouseTraceRecord } = params;
@@ -1173,7 +1178,7 @@ export class IngestionService {
     // Set clickhouse first as this is the baseline for immutable fields
     const recordsToMerge = [clickhouseTraceRecord, ...traceRecords].filter(
       Boolean,
-    ) as TraceRecordInsertType[];
+    ) as TracePatch[];
 
     const mergedRecord = this.mergeRecords(
       recordsToMerge,
@@ -1184,6 +1189,9 @@ export class IngestionService {
     mergedRecord.metadata = convertRecordValuesToString(
       (mergedRecord.metadata as Record<string, unknown>) ?? {},
     );
+
+    mergedRecord.public ??= false;
+    mergedRecord.bookmarked ??= false;
 
     return traceRecordInsertSchema.parse(mergedRecord);
   }
@@ -1607,7 +1615,7 @@ export class IngestionService {
     const { traceEventList, projectId, entityId } = params;
 
     return traceEventList.map((trace) => {
-      const traceRecord: TraceRecordInsertType = {
+      const traceRecord: TracePatch = {
         id: entityId,
         timestamp: toClickhouseDateTime(
           trace.body.timestamp ?? trace.timestamp,
@@ -1625,8 +1633,7 @@ export class IngestionService {
         version: trace.body.version,
         project_id: projectId,
         environment: trace.body.environment,
-        public: trace.body.public ?? false,
-        bookmarked: false,
+        public: trace.body.public ?? undefined,
         tags: trace.body.tags ?? [],
         // We skip the processing here as stringifying is an expensive operation on large objects.
         // Instead, we only take the last truthy value and apply it on the merge step.
