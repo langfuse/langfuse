@@ -83,18 +83,27 @@ const dashboardWriteDefinition = PostUnstableDashboardBody.shape.definition
   .unwrap()
   .strict()
   .optional();
+const defaultDateRangeInput = z
+  .string()
+  .nullable()
+  .optional()
+  .describe(
+    'The time range the dashboard opens on for everyone, unless the URL carries a dateRange. A rolling preset: 5m, 30m, 1h, 3h, 1d, 7d, 30d, 90d or 1y; or a fixed "<fromMs>-<toMs>" in Unix milliseconds. null: no saved range, viewers keep the last range they picked.',
+  );
 const dashboardPatchBaseSchema = z.object({
   dashboardId: z.string(),
   name: z.string().min(1).optional(),
   description: z.string().optional(),
   filters: z.array(z.object({}).loose()).optional(),
   definition: dashboardDefinitionBaseSchema.optional(),
+  defaultDateRange: defaultDateRangeInput,
 });
 const dashboardCreateBaseSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
   filters: z.array(z.object({}).loose()).optional(),
   definition: dashboardDefinitionBaseSchema.optional(),
+  defaultDateRange: defaultDateRangeInput,
 });
 // NOTE: object-level refinements do not survive `.shape` spreads, so every
 // schema built via `.extend(x.shape)` below must re-apply them explicitly.
@@ -384,7 +393,7 @@ export const [getDashboardTool, handleGetDashboard] = defineTool({
 export const [createDashboardTool, handleCreateDashboard] = defineTool({
   name: "createDashboard",
   description:
-    "Create a dashboard with saved widget placements. Create charts or Markdown with createDashboardWidget/saveDashboardWidget first. New legacy preset cards are not supported.",
+    "Create a dashboard with saved widget placements and an optional default time range (defaultDateRange). Create charts or Markdown with createDashboardWidget/saveDashboardWidget first. New legacy preset cards are not supported.",
   action: "dashboards:CUD",
   baseSchema: dashboardCreateBaseSchema.extend({
     definition: z
@@ -425,7 +434,7 @@ export const [createDashboardTool, handleCreateDashboard] = defineTool({
 export const [updateDashboardTool, handleUpdateDashboard] = defineTool({
   name: "updateDashboard",
   description:
-    "Update dashboard metadata, filters, or the complete definition.widgets placement list.",
+    "Update dashboard metadata, filters, the default time range (defaultDateRange), or the complete definition.widgets placement list.",
   action: "dashboards:CUD",
   baseSchema: dashboardPatchBaseSchema,
   inputSchema: DashboardIdQuery.extend({

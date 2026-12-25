@@ -336,6 +336,7 @@ const events = {
     "widget_added",
     "chart_tab_switch",
     "date_range_changed",
+    "default_date_range_saved",
     "new_widget_form_open",
     "new_dashboard_form_open",
     // Fired from the New dashboard dialog; `source` is blank | template | halo.

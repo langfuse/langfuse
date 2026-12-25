@@ -66,10 +66,12 @@ describe("multi-query ordinary query composition", () => {
         )!.definition;
         if (definition.kind !== "multiQuery")
           throw new Error("Expected a single-chart Home widget");
-        const plan = buildMultiQueryPlan(
-          { ...definition.config, id: "main", label: definition.config.title },
-          { ...context, readPath },
-        );
+        const tab = {
+          ...definition.config,
+          id: "main",
+          label: definition.config.title,
+        };
+        const plan = buildMultiQueryPlan(tab, { ...context, readPath });
         expect(plan.queries).toHaveLength(1);
         expect(plan.queries[0]!.homeCategory?.queryName).toBe(
           readPath === "v3" ? queryName : undefined,
@@ -77,9 +79,48 @@ describe("multi-query ordinary query composition", () => {
         expect(plan.queries[0]!.query.timeDimension?.granularity).toBe(
           readPath === "v3" ? "auto" : "hour",
         );
+        const weekly = buildMultiQueryPlan(
+          { ...tab, display: { ...tab.display, timeBuckets: "week" } },
+          { ...context, readPath },
+        );
+        expect(weekly.queries[0]!.query.timeDimension?.granularity).toBe(
+          readPath === "v3" ? "auto" : "week",
+        );
       }
     },
   );
+  it("keeps a fixed bucket size across ranges, coarsening only past the bucket limit", () => {
+    const granularity = (
+      timeBuckets: MultiQueryTab["display"]["timeBuckets"],
+      days: number,
+    ) => {
+      const to = new Date("2026-11-01T00:00:00Z");
+      const plan = buildMultiQueryPlan(
+        { ...config, display: { chartType: "LINE_TIME_SERIES", timeBuckets } },
+        {
+          ...context,
+          dateRange: { from: new Date(to.getTime() - days * 86_400_000), to },
+        },
+      );
+      return {
+        granularity: plan.queries[0]!.query.timeDimension?.granularity,
+        coarsened: plan.coarsenedTimeBuckets,
+      };
+    };
+    expect(granularity(undefined, 7)).toEqual({ granularity: "auto" });
+    expect(granularity("week", 7)).toEqual({ granularity: "week" });
+    expect(granularity("week", 90)).toEqual({ granularity: "week" });
+    expect(granularity("hour", 14)).toEqual({ granularity: "hour" });
+    expect(granularity("day", 365)).toEqual({ granularity: "day" });
+    expect(granularity("hour", 365)).toEqual({
+      granularity: "day",
+      coarsened: { requested: "hour", applied: "day" },
+    });
+    expect(granularity("day", 730)).toEqual({
+      granularity: "week",
+      coarsened: { requested: "day", applied: "week" },
+    });
+  });
   it("keeps source queries running while a formula is incomplete, but rejects invalid queries and saves", () => {
     const draft: MultiQueryTab = {
       ...config,
