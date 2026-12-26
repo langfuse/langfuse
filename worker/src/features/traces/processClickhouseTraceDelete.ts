@@ -181,19 +181,21 @@ const deleteMediaItemsForTraces = async (
     if (s3DeletedMediaIds.length > 0) {
       // Sweep leftover pending rows for the deleted media (claimed rows can't
       // exist for deletable media), matching deleteMediaFiles.
-      await tx.datasetItemMedia.deleteMany({
-        where: {
-          projectId,
-          mediaId: { in: s3DeletedMediaIds },
-          datasetItemValidFrom: null,
-        },
-      });
+      // The ids are bound as one array because Postgres limits bind variables
+      // per statement and a trace batch can reference any number of media.
+      await tx.$executeRaw`
+        DELETE FROM dataset_item_media
+        WHERE
+          project_id = ${projectId}
+          AND media_id = ANY(${s3DeletedMediaIds}::text[])
+          AND dataset_item_valid_from IS NULL
+      `;
 
       await tx.$executeRaw`
         DELETE FROM media m
         WHERE
           m.project_id = ${projectId}
-          AND m.id IN (${Prisma.join(s3DeletedMediaIds)})
+          AND m.id = ANY(${s3DeletedMediaIds}::text[])
           AND NOT EXISTS (
             SELECT 1
             FROM trace_media tm
