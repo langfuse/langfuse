@@ -111,4 +111,4 @@ types:
         type: optional<nullable<ModelTokenizerId>>
       tokenizerConfig:
         docs: Legacy tokenizer configuration retained for API compatibility. Ingestion no longer uses it to infer observation usage.
-        type: optional<nullable<unknown>>
+        type: optional<nullable<map<string, unknown>>>
