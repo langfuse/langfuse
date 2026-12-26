@@ -201,6 +201,7 @@ export default {
         "no-param-reassign": "warn",
         "no-multi-assign": "warn",
         "unicorn/no-useless-length-check": "warn",
+        "unicorn/prefer-includes": "warn",
         "no-throw-literal": "warn",
         "no-use-before-define": [
           "warn",
