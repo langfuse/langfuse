@@ -581,6 +581,8 @@ const events = {
     "feedback_submitted",
   ],
   cmd_k_menu: ["opened", "search_entered", "navigated"],
+  // Leaving for another ClickHouse app from the sidebar; `app` is the app id.
+  app_switcher: ["app_clicked"],
   // Sidebar presentation, using state flags and static sources.
   app_shell: ["sidebar_pin_toggled", "sidebar_expansion_toggled"],
   spend_alert: ["created", "updated", "deleted"],

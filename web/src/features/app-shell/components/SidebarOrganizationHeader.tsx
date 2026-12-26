@@ -5,6 +5,8 @@ import { X } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { LangfuseIcon } from "@/src/components/design-system/LangfuseIcon/LangfuseIcon";
 import { AppSidebar } from "@/src/components/nav/AppSidebar/AppSidebar";
+import { AppSwitcher } from "@/src/features/app-switcher/components/AppSwitcher";
+import { useIsAppSwitcherEnabled } from "@/src/features/app-switcher/useIsAppSwitcherEnabled";
 import { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
 import {
   useAppShellSidebar,
@@ -33,6 +35,7 @@ export function SidebarOrganizationHeader() {
   const { onOpenChange } = createSidebarMenuControls(store, "organization");
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
   const isCollapsed = surface === "collapsed";
+  const isAppSwitcherEnabled = useIsAppSwitcherEnabled();
 
   return (
     <SidebarPanel.Header>
@@ -88,6 +91,7 @@ export function SidebarOrganizationHeader() {
             onActiveItemChange={setActiveItemId}
           />
         )}
+        {isAppSwitcherEnabled && <AppSwitcher />}
       </div>
     </SidebarPanel.Header>
   );
