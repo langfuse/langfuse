@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Button } from "@/src/components/ui/button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -6,6 +7,7 @@ import { usePlaygroundContext } from "@/src/features/playground/page/context/Pla
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Settings } from "@langfuse/icons";
 import useLocalStorage from "@/src/components/useLocalStorage";
+import { useGlobalRunCount } from "@/src/features/playground/page/hooks/useWindowCoordination";
 import { env } from "@/src/env.mjs";
 import { STREAMING_PREF_KEY } from "@/src/features/playground/page/storage/keys";
 import { captureUnknownError } from "@/src/utils/captureUnknownError";
@@ -17,6 +19,7 @@ import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
+  usePanelRef,
 } from "@/src/components/ui/resizable";
 
 function getSubmitDisabledReason({
@@ -42,6 +45,7 @@ const SubmitButton = () => {
     projectId,
     scope: "playground:execute",
   });
+  const runCount = useGlobalRunCount();
   const defaultStreamingEnabled =
     env.NEXT_PUBLIC_LANGFUSE_PLAYGROUND_STREAMING_ENABLED_DEFAULT === "true";
   const [streamingEnabled, setStreamingEnabled] = useLocalStorage(
@@ -61,7 +65,7 @@ const SubmitButton = () => {
       }}
       loading={isStreaming}
     >
-      <p>Submit</p>
+      <p>{runCount > 1 ? `Submit \u00d7${runCount}` : "Submit"}</p>
     </Button>
   );
 
@@ -113,6 +117,19 @@ const SubmitButton = () => {
 };
 
 export const Messages: React.FC<MessagesContext> = (props) => {
+  const outputPanelRef = usePanelRef();
+  const { runs } = usePlaygroundContext();
+  const isMultiRun = runs.length > 1;
+
+  // Repeated runs render a stats bar plus a run carousel; the default 20%
+  // output panel forces a manual resize every submission, so grow it once
+  // per multi-run batch.
+  useEffect(() => {
+    if (isMultiRun) {
+      outputPanelRef.current?.resize("40%");
+    }
+  }, [isMultiRun, outputPanelRef]);
+
   return (
     <div className="flex h-full flex-col space-y-4 pt-2">
       <ResizablePanelGroup orientation="vertical">
@@ -121,6 +138,7 @@ export const Messages: React.FC<MessagesContext> = (props) => {
         </ResizablePanel>
         <ResizableHandle variant="gap" />
         <ResizablePanel
+          panelRef={outputPanelRef}
           minSize="20%"
           defaultSize="20%"
           className="flex flex-col space-y-4"
