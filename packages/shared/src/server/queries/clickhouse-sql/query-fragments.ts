@@ -20,25 +20,30 @@ import {
   SCORE_TO_TRACE_OBSERVATIONS_INTERVAL,
 } from "../../repositories/constants";
 import type { ClickhouseFilter } from "./clickhouse-filter";
-import { eventsTableTraceNameSql } from "../../../eventsTable";
+import {
+  EVENTS_FIELD_LOWERINGS,
+  eventsLoweringSql,
+} from "../../repositories/events-predicate-fields";
 
 /**
  * Lightweight trace metadata query: one row per trace with name, user_id, tags.
  * Picks one row with a resolved trace name via LIMIT 1 BY trace_id.
  */
 // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
-export const eventsTraceMetadata = (projectId: string): EventsQueryBuilder =>
+export const eventsTraceMetadata = (projectId: string): EventsQueryBuilder => {
+  const traceName = eventsLoweringSql(EVENTS_FIELD_LOWERINGS.traceName);
   // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
-  new EventsQueryBuilder({ projectId })
+  return new EventsQueryBuilder({ projectId })
     .selectRaw(
       "e.trace_id AS id",
-      `${eventsTableTraceNameSql} AS name`,
+      `${traceName} AS name`,
       "e.user_id AS user_id",
       "e.tags AS tags",
     )
-    .whereRaw(`${eventsTableTraceNameSql} IS NOT NULL`)
+    .whereRaw(`${traceName} IS NOT NULL`)
     .whereRaw("e.is_deleted = 0")
     .limitBy("e.trace_id");
+};
 
 interface EventsTracesAggregationParams {
   projectId: string;

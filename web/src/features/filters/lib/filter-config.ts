@@ -1,5 +1,5 @@
 import type React from "react";
-import type { ColumnDefinition, FilterState } from "@langfuse/shared";
+import type { UiColumnDefinition, FilterState } from "@langfuse/shared";
 import { isNumericMetadataFilter } from "@langfuse/shared/query";
 
 interface BaseFacet {
@@ -93,7 +93,7 @@ export const dropNumericMetadataFilters: FilterStateMigration = (filters) =>
 
 export interface FilterConfig {
   tableName: string;
-  columnDefinitions: ColumnDefinition[];
+  columnDefinitions: UiColumnDefinition[];
   defaultExpanded?: string[];
   defaultSidebarCollapsed?: boolean;
   facets: Facet[];

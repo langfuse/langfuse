@@ -17,7 +17,7 @@ import {
   type FilterState,
   singleFilter,
   type SingleValueOption,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   computeSelectedValues,
   encodeFiltersGeneric,
   decodeFiltersGeneric,
@@ -77,7 +77,7 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
  */
 export function decodeAndNormalizeFilters(
   filtersQuery: string,
-  columnDefinitions: ColumnDefinition[],
+  columnDefinitions: UiColumnDefinition[],
   migrateFilterState?: FilterStateMigration,
 ): FilterState {
   try {
