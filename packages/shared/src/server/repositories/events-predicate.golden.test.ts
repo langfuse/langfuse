@@ -243,9 +243,12 @@ const NUMERIC_METADATA_CASES = [
   ["<", 1e10, ["dup", "float", "num"]],
 ] as const;
 
-const loweredFields = eventsPredicateSource.fields.filter(
-  (field) => eventsFieldLowering(field.id) !== undefined,
-);
+// Trace-level fields have no `FilterList` counterpart; "trace-level
+// conditions" below pins their SQL.
+const loweredFields = eventsPredicateSource.fields.filter((field) => {
+  const lowering = eventsFieldLowering(field.id);
+  return lowering !== undefined && lowering.kind !== "traceMembership";
+});
 
 // Every lowered field × accepted condition type × operator × sample value,
 // plus `null` on every field. `numberObject` on metadata is tested below.
@@ -457,6 +460,16 @@ describe("events predicate lowering", () => {
       },
       "QueryCompileError",
     ],
+    [
+      "a null condition on a trace-level field",
+      {
+        kind: "condition",
+        type: "null",
+        field: { id: "traceIsPublic" },
+        op: "is null",
+      },
+      "InvalidRequestError",
+    ],
   ] as [string, Predicate, string][])(
     "rejects %s",
     (_name, predicate, error) => {
@@ -613,6 +626,82 @@ describeGolden("events predicate structure", () => {
       WHERE false AND (NOT (true))",
       }
     `);
+  });
+});
+
+type BooleanCondition = Extract<PredicateCondition, { type: "boolean" }>;
+
+const traceIsPublic = (
+  op: BooleanCondition["op"],
+  value: boolean,
+  bounded: boolean,
+): Predicate => ({
+  kind: "and",
+  children: [
+    ...(bounded
+      ? [
+          {
+            kind: "condition",
+            type: "datetime",
+            field: { id: "startTime" },
+            op: ">=",
+            value: DATE,
+          } satisfies PredicateCondition,
+        ]
+      : []),
+    {
+      kind: "condition",
+      type: "boolean",
+      field: { id: "traceIsPublic" },
+      op,
+      value,
+    },
+  ],
+});
+
+// One case per membership (IN, NOT IN) × subquery bound (the predicate's
+// `startTime` lower bound minus two days, or none), each operator and value
+// once.
+const TRACE_MEMBERSHIP_CASES = [
+  ["= true, bounded: IN", "=", true, true],
+  ["<> false, unbounded: IN", "<>", false, false],
+  ["= false, bounded: NOT IN", "=", false, true],
+  ["<> true, unbounded: NOT IN", "<>", true, false],
+] as const;
+
+describe("trace-level conditions", () => {
+  it("covers every operator and value of every trace-level field", () => {
+    const traceLevel = eventsPredicateSource.fields.filter(
+      (field) => eventsFieldLowering(field.id)?.kind === "traceMembership",
+    );
+    expect(traceLevel.map((field) => field.id)).toEqual(["traceIsPublic"]);
+    expect(
+      traceLevel[0].operators.boolean?.flatMap((op) =>
+        [true, false].filter(
+          (value) =>
+            !TRACE_MEMBERSHIP_CASES.some(
+              ([, caseOp, caseValue]) => caseOp === op && caseValue === value,
+            ),
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describeGolden("trace-level conditions", () => {
+  // With the project condition: the tenancy pass scopes the subquery too, to
+  // the same project bind.
+  it.each(TRACE_MEMBERSHIP_CASES)("%s", (_name, op, value, bounded) => {
+    const { sql, params } = compileEventsPredicate(
+      traceIsPublic(op, value, bounded),
+      PROJECT_ID,
+    );
+    expect(
+      normalizeParams(
+        formatSql(`SELECT 1 FROM events AS e WHERE ${sql}`),
+        params,
+      ),
+    ).toMatchSnapshot();
   });
 });
 

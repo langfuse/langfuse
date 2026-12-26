@@ -4050,6 +4050,17 @@ paths:
 
             - `tags` (arrayOptions) - Alias for traceTags
 
+            - `traceIsPublic` (boolean) - Whether the trace is shared via a
+            public link: true when any observation of the trace is public. With
+            `= true` or `<> false`, results are not limited to your plan's data
+            access window; this exception may change. With a start time lower
+            bound, a public observation of the trace must start at most two days
+            before it. With `= false` or `<> true`, your plan's data access
+            window still applies and counts as that lower bound, so a trace
+            whose public observations all started more than two days before the
+            window matches `= false`. Combine with `isRootObservation` to list
+            shared traces.
+
 
             ### Performance Metrics
 
@@ -4151,6 +4162,12 @@ paths:
               {
                 "type": "boolean",
                 "column": "isRootObservation",
+                "operator": "=",
+                "value": true
+              },
+              {
+                "type": "boolean",
+                "column": "traceIsPublic",
                 "operator": "=",
                 "value": true
               }
@@ -11537,7 +11554,11 @@ components:
         public:
           type: boolean
           nullable: true
-          description: Whether the observation is public
+          description: >-
+            Whether this observation's own public flag is set. A trace is shared
+            when any of its observations has it set; observations added after
+            sharing keep `false`. Filter with `traceIsPublic` to find shared
+            traces.
         userId:
           type: string
           nullable: true
