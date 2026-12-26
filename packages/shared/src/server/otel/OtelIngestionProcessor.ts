@@ -55,6 +55,7 @@ import {
 import { isNullOrUndefined } from "../../utils/isNullOrUndefined";
 import { defineOwnValue } from "../../utils/objects";
 import { stringifyWithSizeHint } from "../utils/stringifyWithSizeHint";
+import { splitModalityUsage } from "./splitModalityUsage";
 
 const STANDARD_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const URL_SAFE_BASE64_RE = /^[A-Za-z0-9\-_]+={0,2}$/;
@@ -3605,8 +3606,12 @@ export class OtelIngestionProcessor {
       totalTokens !== undefined &&
       Number.isFinite(totalTokens) &&
       inputTokens + outputTokens + outputReasoningTokens === totalTokens;
+    const modalityUsage = splitModalityUsage(rawUsageDetails, {
+      input: inputTokens,
+      output: outputTokens,
+    });
 
-    const normalizedUsageDetails = Object.entries(rawUsageDetails).reduce(
+    const normalizedUsageDetails = Object.entries(modalityUsage.rest).reduce(
       (acc: Record<string, number>, [key, value]) => {
         if (
           [
@@ -3660,7 +3665,8 @@ export class OtelIngestionProcessor {
         inputTokens -
           (cacheReadTokens ?? 0) -
           (cacheCreationRemainderTokens ?? 0) -
-          cacheCreationBreakdownTokens,
+          cacheCreationBreakdownTokens -
+          modalityUsage.covered.input,
         0,
       );
     }
@@ -3669,7 +3675,8 @@ export class OtelIngestionProcessor {
       normalizedUsageDetails.output = Math.max(
         outputTokens -
           (reasoningCountedApart ? 0 : (outputReasoningTokens ?? 0)) -
-          (outputAudioTokens ?? 0),
+          (outputAudioTokens ?? 0) -
+          modalityUsage.covered.output,
         0,
       );
     }
@@ -3679,7 +3686,10 @@ export class OtelIngestionProcessor {
     }
 
     if (cacheReadTokens !== undefined) {
-      normalizedUsageDetails.input_cached_tokens = cacheReadTokens;
+      normalizedUsageDetails.input_cached_tokens = Math.max(
+        cacheReadTokens - modalityUsage.covered.cachedInput,
+        0,
+      );
     }
 
     if (cacheCreationRemainderTokens !== undefined) {
@@ -3703,7 +3713,7 @@ export class OtelIngestionProcessor {
       normalizedUsageDetails.output_audio_tokens = outputAudioTokens;
     }
 
-    return normalizedUsageDetails;
+    return { ...normalizedUsageDetails, ...modalityUsage.buckets };
   }
 
   private extractCostDetails(
