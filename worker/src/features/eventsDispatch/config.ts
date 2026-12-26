@@ -24,6 +24,6 @@ export const traceDispatchConfig = {
 export const eventsDispatchConfig = {
   /** 0 disables a budget. */
   maxBatchBytes: 64 * 1024 * 1024,
-  maxTraceBytes: 50 * 1024 * 1024,
+  maxTraceBytes: env.LANGFUSE_EVENTS_DISPATCH_MAX_TRACE_BYTES,
   consumerConcurrency: 1,
 };
