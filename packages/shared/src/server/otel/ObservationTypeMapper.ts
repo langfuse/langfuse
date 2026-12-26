@@ -272,6 +272,8 @@ export class ObservationTypeMapperRegistry {
         invoke_agent: "AGENT",
         create_agent: "AGENT",
         execute_tool: "TOOL",
+        invoke_workflow: "CHAIN",
+        retrieval: "RETRIEVER",
       },
     ),
 
