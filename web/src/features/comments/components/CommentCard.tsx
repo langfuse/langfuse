@@ -77,6 +77,7 @@ export function CommentCard({
         <div className={commentCardVariants({ highlighted, isOwnComment })}>
           <MarkdownView
             markdown={content}
+            enableMentions
             className="text-foreground p-0 text-sm leading-6 wrap-anywhere [&_h1]:text-base [&_h2]:text-base [&_h3]:text-sm [&_h4]:text-sm [&_h5]:text-sm [&_h6]:text-sm"
           />
           {location ? (

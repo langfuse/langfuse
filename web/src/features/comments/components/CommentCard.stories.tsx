@@ -1,6 +1,6 @@
 import { type ComponentProps } from "react";
 import { Trash2 } from "@langfuse/icons";
-import { fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -109,4 +109,24 @@ export const WithLocationAndReactions = meta.story({
 
 export const ReadOnly = meta.story({
   args: { ...comment, actions: null },
+});
+
+// Comment views opt into mention badges; the stored mention carries a literal
+// `@` in front of the link (`@[Name](user:id)`) that must not double up
+// against the badge's own `@`.
+export const MentionBadgeRendering = meta.story({
+  name: "(Test) Renders a mention as a badge",
+  args: {
+    ...comment,
+    content: "@[Maya Chen](user:user-123) please review",
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const badge = canvas.getByText("@Maya Chen");
+    expect(badge.getAttribute("data-user-id")).toBe("user-123");
+    // The stored `@` is consumed by the badge, not shown next to it.
+    expect(canvas.queryByText("@@Maya Chen")).toBeNull();
+    expect(canvasElement.textContent).not.toContain("@@Maya Chen");
+  },
 });
