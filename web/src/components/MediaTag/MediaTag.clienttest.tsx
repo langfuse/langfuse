@@ -128,6 +128,17 @@ describe("MediaTag", () => {
     ).toBeInTheDocument();
   });
 
+  it.each(["constructor", "__proto__"])(
+    "renders prototype-named content type %s as a plain file chip",
+    (contentType) => {
+      render(<MediaTag contentType={contentType} />);
+
+      expect(
+        screen.getByRole("button", { name: "FILE media" }),
+      ).toBeInTheDocument();
+    },
+  );
+
   it("caps generated MIME labels at ten characters", () => {
     const contentType =
       "application/vnd.example.intentionally-verbose-archive-format";

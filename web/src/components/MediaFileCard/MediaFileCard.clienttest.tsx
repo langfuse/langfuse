@@ -43,4 +43,16 @@ describe("MediaFileCard", () => {
 
     expect(screen.getByText("FILE")).toHaveAttribute("title", "text/");
   });
+
+  it("renders a prototype-named content type as a file", () => {
+    render(
+      <MediaFileCard
+        contentType="constructor"
+        fileName="attachment"
+        onClick={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("FILE")).toHaveAttribute("title", "constructor");
+  });
 });
