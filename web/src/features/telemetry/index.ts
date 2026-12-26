@@ -1,5 +1,8 @@
 import { VERSION } from "@/src/constants/VERSION";
-import { ServerPosthog } from "@/src/features/posthog-analytics/ServerPosthog";
+import {
+  SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG,
+  ServerPosthog,
+} from "@/src/features/posthog-analytics/ServerPosthog";
 import {
   Prisma,
   prisma,
@@ -35,19 +38,44 @@ export const TELEMETRY_CRON_JOB_NAME = "telemetry";
  */
 export function isSelfHostedTelemetryEnabled() {
   if (env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION !== undefined) return false;
+  const plan = getSelfHostedInstancePlanServerSide();
   // Plans with the telemetry opt-out entitlement never send telemetry
   if (
     hasEntitlementBasedOnPlan({
-      plan: getSelfHostedInstancePlanServerSide(),
+      plan,
       entitlement: "self-host-telemetry-opt-out",
     })
   )
     return false;
-  // TELEMETRY_ENABLED=false is ignored when an EE license key is set
-  return !(
-    env.TELEMETRY_ENABLED === "false" &&
-    env.LANGFUSE_EE_LICENSE_KEY === undefined
-  );
+  // TELEMETRY_ENABLED=false is ignored only for a recognized license key
+  return !(env.TELEMETRY_ENABLED === "false" && plan === null);
+}
+
+// How often each web process checks whether the job is due. The job itself
+// runs at most once per JOB_INTERVAL_MINUTES across all replicas.
+const CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+const FIRST_CHECK_DELAY_MS = 60 * 1000; // 1 minute
+
+let schedulerStarted = false;
+
+/**
+ * Checks for a due telemetry job on a timer, so telemetry does not depend on
+ * which routes a deployment's traffic or probes happen to hit.
+ */
+export function startTelemetryScheduler() {
+  if (
+    schedulerStarted ||
+    process.env.NODE_ENV !== "production" ||
+    !isSelfHostedTelemetryEnabled()
+  )
+    return;
+  schedulerStarted = true;
+
+  const check = () => {
+    telemetry().catch(() => undefined);
+  };
+  setTimeout(check, FIRST_CHECK_DELAY_MS).unref();
+  setInterval(check, CHECK_INTERVAL_MS).unref();
 }
 
 export async function telemetry() {
@@ -226,7 +254,10 @@ async function posthogTelemetry({
   clientId: string;
 }) {
   try {
-    const posthog = new ServerPosthog();
+    // Always Langfuse's telemetry project: neither TELEMETRY_ENABLED nor a
+    // deployment's own NEXT_PUBLIC_POSTHOG_* decides where, or whether,
+    // telemetry is sent; `isSelfHostedTelemetryEnabled` alone gates the job.
+    const posthog = new ServerPosthog(SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG);
     // Count projects
     const totalProjects = await prisma.project.count({
       where: {

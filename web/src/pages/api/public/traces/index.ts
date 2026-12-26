@@ -24,7 +24,6 @@ import {
   getTracesCountFromEventsTableForPublicApi,
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
-import { telemetry } from "@/src/features/telemetry";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import {
   generateTracesForPublicApi,
@@ -56,7 +55,6 @@ export default withMiddlewares(
       isLegacyTraceWrite: true,
       deprecation: LEGACY_WRITES_DEPRECATION,
       fn: async ({ body, auth, req, res }) => {
-        await telemetry();
         const event = {
           id: v4(),
           type: eventTypes.TRACE_CREATE,

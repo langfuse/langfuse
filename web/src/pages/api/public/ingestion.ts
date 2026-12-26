@@ -12,7 +12,6 @@ import {
   processEventBatch,
   redactLangfuseSecretKeys,
 } from "@langfuse/shared/src/server";
-import { telemetry } from "@/src/features/telemetry";
 import { clickHouseRouteForRequest } from "@/src/features/public-api/server/clickHouseRequestTags";
 import {
   jsonSchema,
@@ -183,8 +182,6 @@ export default async function handler(
             errors: parsedSchema.error.issues.map((issue) => issue.message),
           });
         }
-
-        await telemetry();
 
         // V4 events_only mode: refuse every non-score event because trace and
         // observation writes target legacy ClickHouse tables this deployment
