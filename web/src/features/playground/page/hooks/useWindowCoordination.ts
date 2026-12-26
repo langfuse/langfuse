@@ -18,19 +18,20 @@ const playgroundWindowRegistry = new Map<string, PlaygroundHandle>();
  */
 const playgroundEventBus = new EventTarget();
 
-const WINDOW_CAPABILITY_EVENTS = [
+const WINDOW_REGISTRY_EVENTS = [
   PLAYGROUND_EVENTS.WINDOW_REGISTERED,
   PLAYGROUND_EVENTS.WINDOW_UNREGISTERED,
   PLAYGROUND_EVENTS.WINDOW_MODEL_CONFIG_CHANGE,
+  PLAYGROUND_EVENTS.WINDOW_EXECUTION_STATE_CHANGE,
 ] as const;
 
 const subscribeToWindowRegistry = (onStoreChange: () => void) => {
-  for (const eventName of WINDOW_CAPABILITY_EVENTS) {
+  for (const eventName of WINDOW_REGISTRY_EVENTS) {
     playgroundEventBus.addEventListener(eventName, onStoreChange);
   }
 
   return () => {
-    for (const eventName of WINDOW_CAPABILITY_EVENTS) {
+    for (const eventName of WINDOW_REGISTRY_EVENTS) {
       playgroundEventBus.removeEventListener(eventName, onStoreChange);
     }
   };
@@ -48,6 +49,26 @@ const getHasAnyContentSnapshot = () =>
 
 const getServerSnapshotFalse = () => false;
 
+const getExecutionStatusSnapshot = () => {
+  const total = playgroundWindowRegistry.size;
+  const active = Array.from(playgroundWindowRegistry.values()).filter(
+    (handle) => handle.getIsStreaming(),
+  ).length;
+
+  if (!active) return null;
+  return active === total
+    ? `Executing all ${total} windows`
+    : `Executing ${active} of ${total} windows`;
+};
+
+// Only the page header needs to re-render when the number of streams changes.
+export const useWindowExecutionStatus = () =>
+  useSyncExternalStore(
+    subscribeToWindowRegistry,
+    getExecutionStatusSnapshot,
+    () => null,
+  );
+
 /**
  * Hook for managing global coordination between multiple playground windows
  * Provides functions to register/unregister windows and execute global actions
@@ -56,8 +77,7 @@ const getServerSnapshotFalse = () => false;
  * - Window registration/unregistration
  * - Parallel execution of all windows
  * - Global stop functionality
- * - Execution status tracking
- * - Event-based coordination (no React re-renders)
+ * - Event-based coordination
  *
  * @returns WindowCoordinationReturn interface with coordination functions
  */
@@ -219,41 +239,11 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
     );
   }, []);
 
-  /**
-   * Get current execution status across all registered windows
-   * Provides a summary of the execution state for display purposes
-   *
-   * @returns String describing current execution status or null if no windows
-   */
-  const getExecutionStatus = useCallback((): string | null => {
-    const registeredWindows = Array.from(playgroundWindowRegistry.values());
-
-    if (registeredWindows.length === 0) {
-      return null;
-    }
-
-    const executingCount = registeredWindows.filter((handle) =>
-      handle.getIsStreaming(),
-    ).length;
-    const totalCount = registeredWindows.length;
-
-    if (executingCount === 0) {
-      return null;
-    }
-
-    if (executingCount === totalCount) {
-      return `Executing all ${totalCount} windows`;
-    }
-
-    return `Executing ${executingCount} of ${totalCount} windows`;
-  }, []);
-
   return {
     registerWindow,
     unregisterWindow,
     executeAllWindows,
     stopAllWindows,
-    getExecutionStatus,
     isExecutingAll,
     hasAnyModelConfigured,
     hasAnyContent,
