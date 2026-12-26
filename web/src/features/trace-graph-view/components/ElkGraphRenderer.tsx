@@ -50,6 +50,11 @@ type ElkGraphRendererProps = {
    * no view switch is available (or the view is already expanded).
    */
   onShowExpanded?: (() => void) | null;
+  /**
+   * Called once a layout attempt for `graph` settles: `drawsNodes` is false
+   * when it ended in the too-large notice or an error instead of nodes.
+   */
+  onLayoutSettled?: (graph: GraphCanvasData, drawsNodes: boolean) => void;
 };
 
 type Transform = { x: number; y: number; k: number };
@@ -99,6 +104,7 @@ export const ElkGraphRenderer: React.FC<ElkGraphRendererProps> = ({
   matchedNodeNames = null,
   layoutDirection = "DOWN",
   onShowExpanded = null,
+  onLayoutSettled,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -186,11 +192,14 @@ export const ElkGraphRenderer: React.FC<ElkGraphRendererProps> = ({
     )
       .then((result) => {
         clearTimeout(slowTimer); // a landed layout is not a slow one
-        if (!cancelled) setLayout(result);
+        if (cancelled) return;
+        setLayout(result);
+        onLayoutSettled?.(graph, !result.tooLarge);
       })
       .catch((error) => {
         clearTimeout(slowTimer);
         if (cancelled) return; // superseded — the rejection IS the cancellation
+        onLayoutSettled?.(graph, false);
         // Stack overflow is converted to `tooLarge` inside runGraphLayout.
         // If a wrapper still rejects with that signature, treat it as the
         // same expected "cannot lay out" state — do not page Sentry.
@@ -211,7 +220,13 @@ export const ElkGraphRenderer: React.FC<ElkGraphRendererProps> = ({
       clearTimeout(slowTimer);
       controller.abort();
     };
-  }, [graph, nodeToObservationsMap, layoutDirection, layoutAttempt]);
+  }, [
+    graph,
+    nodeToObservationsMap,
+    layoutDirection,
+    layoutAttempt,
+    onLayoutSettled,
+  ]);
 
   // Track container size.
   useEffect(() => {
