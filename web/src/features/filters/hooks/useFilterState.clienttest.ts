@@ -51,6 +51,24 @@ describe("legacy prompt filter decoding", () => {
   );
 });
 
+describe("legacy filter value decoding", () => {
+  it.each([
+    ["100%", "100%"],
+    ["%E0%A4", "%E0%A4"],
+    ["100%25", "100%"],
+    ["%2541", "%41"],
+  ])("reads %s without dropping the next filter", (value, expected) => {
+    url.filter = `metadata;stringObject;tag;=;${value},metadata;stringObject;source;=;web`;
+    const { result } = renderHook(() =>
+      useQueryFilterState([], "traces", "project"),
+    );
+    expect(result.current[0]).toEqual([
+      expect.objectContaining({ key: "tag", value: expected }),
+      expect.objectContaining({ key: "source", value: "web" }),
+    ]);
+  });
+});
+
 describe("legacy object key decoding", () => {
   it.each(["deployment region", "key;name", "%41"])(
     "decodes object key %s from a shared filter link",
