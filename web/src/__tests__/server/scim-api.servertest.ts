@@ -443,6 +443,48 @@ describe("SCIM API", () => {
         expect(response.body.Resources[0].userName).toBe(uniqueEmail);
       });
 
+      it("clamps startIndex below 1 and count of 0 or less", async () => {
+        const uniqueEmail = `test.user.${randomUUID().substring(0, 8)}@example.com`;
+        const created = await makeAPICall<{ id: string }>(
+          "POST",
+          "/api/public/scim/Users",
+          {
+            userName: uniqueEmail,
+            name: { formatted: "Test User" },
+            emails: [{ primary: true, value: uniqueEmail, type: "work" }],
+            active: true,
+          },
+          createBasicAuthHeader(orgApiKey, orgSecretKey),
+        );
+        expect(created.status).toBe(201);
+        testUserId = created.body.id;
+
+        const auth = createBasicAuthHeader(orgApiKey, orgSecretKey);
+        const belowOne = await makeZodVerifiedAPICall(
+          ScimUsersListSchema,
+          "GET",
+          "/api/public/scim/Users?startIndex=-1",
+          undefined,
+          auth,
+          200,
+        );
+        expect(belowOne.body.startIndex).toBe(1);
+        expect(belowOne.body.Resources.length).toBeGreaterThan(0);
+
+        for (const count of ["0", "-5"]) {
+          const empty = await makeZodVerifiedAPICall(
+            ScimUsersListSchema,
+            "GET",
+            `/api/public/scim/Users?count=${count}`,
+            undefined,
+            auth,
+            200,
+          );
+          expect(empty.body.totalResults).toBeGreaterThan(0);
+          expect(empty.body.Resources).toHaveLength(0);
+        }
+      });
+
       it("should return 401 when invalid API keys are provided", async () => {
         const result = await makeAPICall<{ detail: string }>(
           "GET",
