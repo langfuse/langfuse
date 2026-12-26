@@ -68,10 +68,6 @@ export interface DefineToolOptions<TInput, TName extends string = string> {
   /** Other actions required in the same project, both for discovery and calls. */
   additionalActions?: readonly ProjectAction[];
 
-  /**
-   * MCP tool annotations (a display title and behavior hints such as
-   * `readOnlyHint`), published as given in `tools/list`.
-   */
   annotations?: ToolAnnotations;
 
   /** Renders results with an MCP App UI resource in hosts that support it. */
@@ -172,8 +168,7 @@ export function defineTool<TInput, const TName extends string>(
 ): [ToolDefinition<TName>, ToolHandler<TInput>];
 export function defineTool<TInput, const TName extends string>(
   options:
-    | DefineAuditedToolOptions<TInput, TName>
-    | DefineToolOptions<TInput, TName>,
+    DefineAuditedToolOptions<TInput, TName> | DefineToolOptions<TInput, TName>,
 ): [ToolDefinition<TName>, ToolHandler<TInput>] {
   const {
     name,
@@ -220,7 +215,10 @@ export function defineTool<TInput, const TName extends string>(
     action,
     ...(additionalActions ? { additionalActions } : {}),
     inputSchema: jsonSchemaObject,
-    ...(annotations ? { annotations } : {}),
+    annotations: {
+      ...annotations,
+      openWorldHint: annotations?.openWorldHint ?? false,
+    },
     ...(ui ? { _meta: toMcpAppToolMeta(ui) } : {}),
   };
 

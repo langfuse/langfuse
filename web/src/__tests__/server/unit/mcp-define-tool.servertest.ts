@@ -149,26 +149,51 @@ describe("defineTool", () => {
     expect(tool.inputSchema.type).toBe("object");
   });
 
-  it("publishes annotations as given, including hints set to false", () => {
-    const schema = z.object({});
-    const annotations = {
-      title: "Closed world tool",
-      idempotentHint: true,
-      openWorldHint: false,
-    };
+  it.each([undefined, { readOnlyHint: true, openWorldHint: undefined }])(
+    "defaults openWorldHint to false for annotations %j",
+    (annotations) => {
+      const schema = z.object({});
 
-    const [tool] = defineTool({
-      name: "closedWorldTool",
-      description: "",
-      action: __dangerouslySkipAuthz,
-      baseSchema: schema,
-      inputSchema: schema,
-      handler: async (input) => input,
-      annotations,
-    });
+      const [tool] = defineTool({
+        name: "defaultAnnotationsTool",
+        description: "",
+        annotations,
+        action: __dangerouslySkipAuthz,
+        baseSchema: schema,
+        inputSchema: schema,
+        handler: async (input) => input,
+      });
 
-    expect(tool.annotations).toEqual(annotations);
-  });
+      expect(tool.annotations).toEqual({
+        ...annotations,
+        openWorldHint: false,
+      });
+    },
+  );
+
+  it.each([true, false])(
+    "preserves an explicit openWorldHint of %s",
+    (openWorldHint) => {
+      const schema = z.object({});
+      const annotations = {
+        title: "Annotated tool",
+        idempotentHint: true,
+        openWorldHint,
+      };
+
+      const [tool] = defineTool({
+        name: "annotatedTool",
+        description: "",
+        action: __dangerouslySkipAuthz,
+        baseSchema: schema,
+        inputSchema: schema,
+        handler: async (input) => input,
+        annotations,
+      });
+
+      expect(tool.annotations).toEqual(annotations);
+    },
+  );
 
   it("allows plain object fields named like JSON Schema combinators", () => {
     const schema = z.object({
