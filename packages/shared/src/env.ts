@@ -176,6 +176,11 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(3600), // 1h
+  // `password` connects with the credentials in DATABASE_URL. `aws-iam` signs
+  // an RDS IAM authentication token for every new connection with the AWS SDK
+  // default credential chain; DATABASE_URL then carries no password, and TLS
+  // with certificate verification is always on.
+  DATABASE_AUTH_MODE: z.enum(["password", "aws-iam"]).default("password"),
   CLICKHOUSE_URL: z.url(),
   CLICKHOUSE_READ_ONLY_URL: z.url().optional(),
   CLICKHOUSE_EVENTS_READ_ONLY_URL: z.url().optional(),
