@@ -116,6 +116,19 @@ describe("parseIoOffThread", () => {
     delete urlStatics.revokeObjectURL;
   });
 
+  it("requests preview-only parsing and does not retry it on the main thread", async () => {
+    const client = await loadClient();
+    const output = JSON.stringify({ content: "x".repeat(300_001) });
+    const preview = client.parsePreviewEnvelope(output, "envelope");
+    const worker = FakeWorker.instances[0]!;
+    expect(worker.posted[0]).toMatchObject({ output, previewMode: "envelope" });
+    worker.fail();
+    await expect(preview).resolves.toBeUndefined();
+    await expect(
+      client.parsePreviewEnvelope(output, "full"),
+    ).resolves.toBeUndefined();
+  });
+
   it("parses small payloads on this thread without starting a worker", async () => {
     const client = await loadClient();
 

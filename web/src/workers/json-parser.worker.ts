@@ -12,12 +12,28 @@
  */
 
 import { deepParseJsonIterative } from "@langfuse/shared/src/utils/json";
+import { getTextEnvelope } from "./textEnvelope";
 
 import {
   WORKER_PARSE_LIMITS,
   type ParseRequest,
   type ParseResponse,
 } from "./json-parser.protocol";
+
+function parseOutput({ output, previewMode }: ParseRequest): unknown {
+  if (!previewMode) return deepParseJsonIterative(output, WORKER_PARSE_LIMITS);
+  // The deep parser exempts root strings from its traversal budget. A preview
+  // must not retry a skipped envelope through that unbounded path.
+  if (
+    typeof output === "string" &&
+    output.length > WORKER_PARSE_LIMITS.maxSize
+  ) {
+    return output;
+  }
+  const envelope = getTextEnvelope(output, WORKER_PARSE_LIMITS.maxSize);
+  if (envelope !== undefined || previewMode === "envelope") return envelope;
+  return deepParseJsonIterative(output, WORKER_PARSE_LIMITS);
+}
 
 self.onmessage = function (e: MessageEvent<ParseRequest>) {
   const { id, input, output, metadata } = e.data;
@@ -28,7 +44,7 @@ self.onmessage = function (e: MessageEvent<ParseRequest>) {
     const response: ParseResponse = {
       id,
       parsedInput: deepParseJsonIterative(input, WORKER_PARSE_LIMITS),
-      parsedOutput: deepParseJsonIterative(output, WORKER_PARSE_LIMITS),
+      parsedOutput: parseOutput(e.data),
       parsedMetadata: deepParseJsonIterative(metadata, WORKER_PARSE_LIMITS),
       parseTime: performance.now() - startTime,
     };

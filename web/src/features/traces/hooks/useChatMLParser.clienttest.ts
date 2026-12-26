@@ -1,5 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import { normalizeSpanIO } from "@langfuse/shared/src/utils/normalized-io";
+import { deepParseJsonIterative } from "@langfuse/shared/src/utils/json";
+import { WORKER_PARSE_LIMITS } from "@/src/workers/json-parser.protocol";
 import { toIOPreview } from "../parsers/toIOPreview";
 import { hasThinkingContent } from "../fns/chatMessageUtils";
 import { getSkillLoadRequests } from "../fns/getSkillLoadRequests";
@@ -8,6 +10,7 @@ import {
   type ChatMLParserResult,
   useChatMLParser,
 } from "./useChatMLParser";
+import { useIOPreviewParser } from "./useIOPreviewParser";
 
 const parserImplementations = [
   {
@@ -28,6 +31,116 @@ const parserImplementations = [
 ] as const;
 
 describe("useChatMLParser", () => {
+  it("shows OTel text-part JSON strings as assistant content after background parsing", () => {
+    const reply = '{"response":"Hello","justification":"Because."}';
+    const output = JSON.stringify([
+      { role: "assistant", parts: [{ type: "text", content: reply }] },
+    ]);
+    const parsedOutput = deepParseJsonIterative(output, {
+      maxDepth: Infinity,
+    });
+
+    const { result } = renderHook(() =>
+      useIOPreviewParser(undefined, output, undefined, undefined, parsedOutput),
+    );
+
+    expect(result.current.allMessages[0]?.content).toBe(reply);
+  });
+
+  it("falls back to the raw view above the worker preview limit", () => {
+    const prepared = [{ role: "assistant", content: "already parsed" }];
+    const output = JSON.stringify(prepared).padEnd(
+      WORKER_PARSE_LIMITS.maxSize + 1,
+    );
+    const { result } = renderHook(() =>
+      useIOPreviewParser(undefined, output, undefined, undefined, prepared),
+    );
+    expect(result.current.canDisplayAsChat).toBe(false);
+  });
+
+  it("shows OTel text parts when the output is already a JSON array", () => {
+    const reply = '{"response":"Hello"}';
+    const output = [
+      { role: "assistant", parts: [{ type: "text", content: reply }] },
+    ];
+    const parsedOutput = deepParseJsonIterative(output, {
+      maxDepth: Infinity,
+    });
+
+    const { result } = renderHook(() =>
+      useIOPreviewParser(undefined, output, undefined, undefined, parsedOutput),
+    );
+
+    expect(result.current.allMessages[0]?.content).toBe(reply);
+  });
+
+  it.each(["array", "object"])(
+    "preserves OTel assistant JSON text in a raw %s without background parsing",
+    (shape) => {
+      const reply = '{"response":"Hello"}';
+      const message = {
+        role: "assistant",
+        parts: [{ type: "text", content: reply }],
+      };
+      const output = shape === "array" ? [message] : message;
+
+      const { result } = renderHook(() =>
+        useIOPreviewParser(undefined, output, undefined),
+      );
+
+      expect(result.current.allMessages[0]?.content).toBe(reply);
+      expect(message.parts[0]?.content).toBe(reply);
+    },
+  );
+
+  it("decodes a Python-style message envelope", () => {
+    const output = "[{'role': 'assistant', 'content': 'Hello'}]";
+    const { result } = renderHook(() =>
+      useIOPreviewParser(undefined, output, undefined),
+    );
+
+    expect(result.current.allMessages[0]).toMatchObject({
+      role: "assistant",
+      content: "Hello",
+    });
+  });
+
+  it("keeps large IDs exact in structured output", () => {
+    const output = '{"record_id":9007199254740993}';
+    const { result } = renderHook(() =>
+      useIOPreviewParser(undefined, output, undefined),
+    );
+
+    expect(result.current.allMessages[0]).toMatchObject({
+      json: { record_id: "9007199254740993" },
+    });
+  });
+
+  it("uses the prepared output for ordinary messages", () => {
+    const output = '[{"role":"assistant","content":"raw"}]';
+    const prepared = [{ role: "assistant", content: "prepared" }];
+    const { result } = renderHook(() =>
+      useIOPreviewParser(undefined, output, undefined, undefined, prepared),
+    );
+
+    expect(result.current.allMessages[0]?.content).toBe("prepared");
+  });
+
+  it("shows assistant content from a double encoded output envelope", () => {
+    const output = JSON.stringify(
+      JSON.stringify([{ role: "assistant", content: "Hello" }]),
+    );
+    const parsedOutput = deepParseJsonIterative(output, {
+      maxDepth: Infinity,
+    });
+
+    const { result } = renderHook(() =>
+      useIOPreviewParser(undefined, output, undefined, undefined, parsedOutput),
+    );
+
+    expect(result.current.allMessages[0]?.content).toBe("Hello");
+  });
+
   it.each(parserImplementations)(
     "$name parser highlights only skills requested by the current generation",
     ({ parse }) => {

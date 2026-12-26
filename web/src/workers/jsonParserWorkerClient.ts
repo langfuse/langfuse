@@ -151,6 +151,17 @@ function disposeWorker() {
 }
 
 function settleHere(entry: QueuedParse) {
+  // Preview callers can fall back to the prepared result or raw view.
+  // Never retry decoding a large envelope on the rendering thread.
+  if (entry.request.previewMode) {
+    entry.resolve({
+      input: undefined,
+      output: undefined,
+      metadata: undefined,
+      parseTime: 0,
+    });
+    return;
+  }
   const { input, output, metadata } = entry.request;
   parseHere(input, output, metadata).then(entry.resolve, entry.reject);
 }
@@ -325,4 +336,29 @@ export function parseIoOffThread({
     });
     pump();
   });
+}
+
+/** Request the outer OTel envelope separately so the JSON tab keeps its deep parse. */
+export function parsePreviewEnvelope(
+  output: string,
+  previewMode: "envelope" | "full",
+): Promise<unknown> {
+  if (workerUnavailable) return Promise.resolve(undefined);
+  return new Promise<ParsedIo>((resolve, reject) => {
+    const id = `${Date.now()}-${++requestCounter}`;
+    queue.push({
+      request: {
+        id,
+        input: undefined,
+        output,
+        metadata: undefined,
+        previewMode,
+      },
+      source: "useIOPreviewParser",
+      payloadChars: output.length,
+      resolve,
+      reject,
+    });
+    pump();
+  }).then((result) => result.output);
 }
