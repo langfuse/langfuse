@@ -181,6 +181,7 @@ export { metadataValue } from "./extensions/metadata";
 export { firstMetadataValue } from "./extensions/metadata";
 export { metadataTokenPrefilter } from "./extensions/metadata";
 export { metadataSubstringPrefilter } from "./extensions/metadata";
+export { columnsOf } from "./extensions/columns";
 
 type ArrayJoinItem = {
   expression: OperationNodeSource;

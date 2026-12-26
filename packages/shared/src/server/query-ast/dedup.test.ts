@@ -12,7 +12,7 @@ import {
   type ClickHouseSelectQueryNode,
 } from "./nodes";
 import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
-import { DEDUP_SPECS } from "./schema";
+import { DEDUP_SPECS, TABLE_COLUMN_TYPES } from "./schema";
 import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 const db = () => getClickhouseKysely();
@@ -22,12 +22,19 @@ function lowered(query: ClickhouseCompilable): string {
   return renderPassOutput(applyPassOnly(query, new DedupLoweringPlugin())).sql;
 }
 
-/** `select * from <from> where <key> in (<seek>) order by … limit 1 by <key>`. */
+/** `<q>.<column>, …` over every column `schema.ts` declares for `table`. */
+function columns(q: string, table: string): string {
+  return Object.keys(TABLE_COLUMN_TYPES[table])
+    .map((name) => `${q}.${name}`)
+    .join(", ");
+}
+
+/** `select <q>.<column>, … from <from> where <key> in (<seek>) order by … limit 1 by <key>`. */
 function scoresLatest(q: string, seekWhere: string): string {
   const key = `toDate(${q}.timestamp), ${q}.name, ${q}.id`;
   const where = seekWhere === "" ? "" : ` where ${seekWhere}`;
   const from = q === "scores" ? "scores" : `scores as ${q}`;
-  return `(select * from ${from} where (${key}) in (select distinct toDate(${q}.timestamp) as key_1, ${q}.name, ${q}.id from ${from}${where}) order by ${q}.event_ts desc limit 1 by ${key}) as ${q}`;
+  return `(select ${columns(q, "scores")} from ${from} where (${key}) in (select distinct toDate(${q}.timestamp) as key_1, ${q}.name, ${q}.id from ${from}${where}) order by ${q}.event_ts desc limit 1 by ${key}) as ${q}`;
 }
 
 describe("dedup lowering alone", () => {
@@ -69,7 +76,7 @@ describe("dedup lowering alone", () => {
           .select("t.id"),
       ),
     ).toBe(
-      "select t.id from (select * from traces as t where (toDate(t.timestamp), t.id) in (select distinct toDate(t.timestamp) as key_1, t.id from traces as t) order by t.event_ts desc limit 1 by toDate(t.timestamp), t.id) as t",
+      `select t.id from (select ${columns("t", "traces")} from traces as t where (toDate(t.timestamp), t.id) in (select distinct toDate(t.timestamp) as key_1, t.id from traces as t) order by t.event_ts desc limit 1 by toDate(t.timestamp), t.id) as t`,
     );
   });
 
@@ -312,7 +319,7 @@ describe("dedup lowering with every compile pass", () => {
         "proj-1",
       ).sql,
     ).toBe(
-      "select s.id from (select * from scores as s where s.project_id = {p1:String} and (toDate(s.timestamp), s.name, s.id) in (select distinct toDate(s.timestamp) as key_1, s.name, s.id from scores as s where s.project_id = {p1:String} and s.value > {p2:Float64}) order by s.event_ts desc limit 1 by toDate(s.timestamp), s.name, s.id) as s where s.value > {p2:Float64}",
+      `select s.id from (select ${columns("s", "scores")} from scores as s where s.project_id = {p1:String} and (toDate(s.timestamp), s.name, s.id) in (select distinct toDate(s.timestamp) as key_1, s.name, s.id from scores as s where s.project_id = {p1:String} and s.value > {p2:Float64}) order by s.event_ts desc limit 1 by toDate(s.timestamp), s.name, s.id) as s where s.value > {p2:Float64}`,
     );
   });
 

@@ -17,8 +17,15 @@ import {
   limitBy,
   withoutDedup,
 } from "./extensions";
-import type { LatestDedupTable } from "./schema";
+import { TABLE_COLUMN_TYPES, type LatestDedupTable } from "./schema";
 import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
+
+/** `name type, …` for every column `schema.ts` declares for `table`. */
+function registryColumns(table: string): string {
+  return Object.entries(TABLE_COLUMN_TYPES[table])
+    .map(([name, type]) => `${name} ${type}`)
+    .join(", ");
+}
 
 // One INSERT per version, merges stopped, so every version stays in its own
 // part and only FINAL or the lowering collapses them. Project `q` writes a
@@ -26,8 +33,8 @@ import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 //   t1: name a → b, tags [x] → [x, y];  t2: c;  t3: d, no tags, no scores.
 //   s1 (t1): 10 → 20;  s2 (t1): 5;  s3 (t2): 30 → 1.
 const FIXTURE = [
-  "CREATE TABLE traces (project_id String, timestamp DateTime64(3), id String, name String, tags Array(String), event_ts DateTime64(3)) ENGINE = ReplacingMergeTree(event_ts) ORDER BY (project_id, toDate(timestamp), id)",
-  "CREATE TABLE scores (project_id String, timestamp DateTime64(3), id String, name String, value Float64, trace_id Nullable(String), event_ts DateTime64(3)) ENGINE = ReplacingMergeTree(event_ts) ORDER BY (project_id, toDate(timestamp), name, id)",
+  `CREATE TABLE traces (${registryColumns("traces")}) ENGINE = ReplacingMergeTree(event_ts) ORDER BY (project_id, toDate(timestamp), id)`,
+  `CREATE TABLE scores (${registryColumns("scores")}) ENGINE = ReplacingMergeTree(event_ts) ORDER BY (project_id, toDate(timestamp), name, id)`,
   "SYSTEM STOP MERGES traces",
   "SYSTEM STOP MERGES scores",
   ...[
@@ -36,7 +43,10 @@ const FIXTURE = [
     "('p', '2024-01-01 10:00:00', 't2', 'c', ['z'], '2024-01-01 00:00:01')",
     "('p', '2024-01-01 10:00:00', 't3', 'd', [], '2024-01-01 00:00:01')",
     "('q', '2024-01-01 10:00:00', 't1', 'q', ['q'], '2024-01-01 00:00:03')",
-  ].map((row) => `INSERT INTO traces VALUES ${row}`),
+  ].map(
+    (row) =>
+      `INSERT INTO traces (project_id, timestamp, id, name, tags, event_ts) VALUES ${row}`,
+  ),
   ...[
     "('p', '2024-01-01 10:00:00', 's1', 'acc', 10, 't1', '2024-01-01 00:00:01')",
     "('p', '2024-01-01 10:00:00', 's1', 'acc', 20, 't1', '2024-01-01 00:00:02')",
@@ -44,7 +54,10 @@ const FIXTURE = [
     "('p', '2024-01-01 10:00:00', 's3', 'acc', 30, 't2', '2024-01-01 00:00:01')",
     "('p', '2024-01-01 10:00:00', 's3', 'acc', 1, 't2', '2024-01-01 00:00:02')",
     "('q', '2024-01-01 10:00:00', 's1', 'acc', 99, 't1', '2024-01-01 00:00:03')",
-  ].map((row) => `INSERT INTO scores VALUES ${row}`),
+  ].map(
+    (row) =>
+      `INSERT INTO scores (project_id, timestamp, id, name, value, trace_id, event_ts) VALUES ${row}`,
+  ),
 ]
   .map((statement) => `${statement};`)
   .join("\n");
