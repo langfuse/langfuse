@@ -857,7 +857,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             <div className="flex min-w-0 flex-1 items-center gap-2">
               {conversationTitle ? (
                 <p
-                  className="min-w-0 truncate text-base font-bold"
+                  className="ph-no-capture min-w-0 truncate text-base font-bold"
                   title={conversationTitle}
                 >
                   {conversationTitle}
@@ -904,6 +904,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             {showConversationHistory ? (
               <ControlledDropdownMenu
                 title="Recent conversations"
+                noCapture
                 emptyText="No conversations yet"
                 placement="bottom-end"
                 width="wide"
