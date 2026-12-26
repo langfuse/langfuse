@@ -21,4 +21,12 @@ describe("buildChartDataCsv", () => {
       'a,b,c\n"x,y","has ""quote""","carriage\rreturn"',
     );
   });
+
+  it("neutralizes leading formula prefixes while keeping finite negative numbers", () => {
+    const data = [{ "=header": "=SUM(A1)", normal: "-1+1", count: -5 }];
+
+    expect(buildChartDataCsv(data)).toBe(
+      "'=header,normal,count\n'=SUM(A1),'-1+1,-5",
+    );
+  });
 });
