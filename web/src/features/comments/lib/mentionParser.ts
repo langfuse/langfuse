@@ -28,6 +28,22 @@ const MENTION_REGEX = new RegExp(
 );
 
 /**
+ * Replaces mention markup with the "@Display Name" text the UI shows, so
+ * the hidden `user:<id>` part doesn't match searches. Unlike MENTION_REGEX
+ * there are no length limits: the UI hides every `user:` link target.
+ */
+export function mentionsToDisplayText(content: string): string {
+  // The name stops at the first `](user:`, so long comments stay fast
+  return content.replace(
+    new RegExp(
+      `@\\[((?:(?!\\]\\(${MENTION_USER_PREFIX})[\\s\\S])*)\\]\\(${MENTION_USER_PREFIX}[^)\\s]*\\)`,
+      "gi",
+    ),
+    "@$1",
+  );
+}
+
+/**
  * Extract unique mentioned user IDs from markdown content
  * @param content - Markdown string with embedded mentions in format @[Display Name](user:userId)
  * @returns Array of unique user IDs (deduplicated, order preserved, max 50 mentions)
