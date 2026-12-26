@@ -325,6 +325,7 @@ export const llmAsJudgeExecutionQueueProcessorBuilder =
       const outcome = await processEval({
         event: job.data.payload,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
+        isRetry: retryAttempt > 0,
       });
 
       if (outcome === "completed") {

@@ -233,7 +233,6 @@ describe("Observation Eval E2E Pipeline", () => {
           jobConfigurationId: config.id,
           jobInputTraceId: observation.trace_id,
           jobInputObservationId: observation.span_id,
-          status: JobExecutionStatus.PENDING,
         }),
       );
       expect(pipeline.schedulerDeps.enqueueEvalJob).toHaveBeenCalled();

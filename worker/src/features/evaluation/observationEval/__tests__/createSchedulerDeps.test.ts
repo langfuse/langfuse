@@ -25,32 +25,35 @@ describe("createObservationEvalSchedulerDeps", () => {
     vi.clearAllMocks();
   });
 
-  it("routes LLM-as-judge observation eval jobs to the LLM queue", async () => {
-    const { createObservationEvalSchedulerDeps } =
-      await import("../createSchedulerDeps");
+  it.each([EvalTemplateType.LLM_AS_JUDGE, EvalTemplateType.DECISION_MODEL])(
+    "routes %s observation eval jobs to the LLM queue",
+    async (evalTemplateType) => {
+      const { createObservationEvalSchedulerDeps } =
+        await import("../createSchedulerDeps");
 
-    await createObservationEvalSchedulerDeps().enqueueEvalJob({
-      projectId: "project-1",
-      jobExecutionId: "job-1",
-      observationS3Path: "evals/project-1/observations/obs-1.json",
-      delay: 10,
-      evalTemplateType: EvalTemplateType.LLM_AS_JUDGE,
-    });
+      await createObservationEvalSchedulerDeps().enqueueEvalJob({
+        projectId: "project-1",
+        jobExecutionId: "job-1",
+        observationS3Path: "evals/project-1/observations/obs-1.json",
+        delay: 10,
+        evalTemplateType,
+      });
 
-    expect(getLLMQueueInstance).toHaveBeenCalledWith({
-      shardingKey: "project-1-job-1",
-    });
-    expect(addToLLMQueue).toHaveBeenCalledWith(
-      "llm-as-a-judge-execution-queue",
-      expect.objectContaining({
-        name: "llm-as-a-judge-execution-job",
-        id: "job-1",
-        payload: expect.objectContaining({ projectId: "project-1" }),
-      }),
-      { delay: 10 },
-    );
-    expect(getCodeQueueInstance).not.toHaveBeenCalled();
-  });
+      expect(getLLMQueueInstance).toHaveBeenCalledWith({
+        shardingKey: "project-1-job-1",
+      });
+      expect(addToLLMQueue).toHaveBeenCalledWith(
+        "llm-as-a-judge-execution-queue",
+        expect.objectContaining({
+          name: "llm-as-a-judge-execution-job",
+          id: "job-1",
+          payload: expect.objectContaining({ projectId: "project-1" }),
+        }),
+        { delay: 10, deduplication: { id: "job-1" } },
+      );
+      expect(getCodeQueueInstance).not.toHaveBeenCalled();
+    },
+  );
 
   it("routes code observation eval jobs to the code eval queue", async () => {
     const { createObservationEvalSchedulerDeps } =
@@ -74,7 +77,7 @@ describe("createObservationEvalSchedulerDeps", () => {
         id: "job-2",
         payload: expect.objectContaining({ projectId: "project-1" }),
       }),
-      { delay: 20 },
+      { delay: 20, deduplication: { id: "job-2" } },
     );
     expect(getLLMQueueInstance).not.toHaveBeenCalled();
   });
@@ -106,7 +109,7 @@ describe("createObservationEvalSchedulerDeps", () => {
           batchActionId: "batch-action-1",
         }),
       }),
-      { delay: 0 },
+      { delay: 0, deduplication: { id: "job-3" } },
     );
   });
 });
