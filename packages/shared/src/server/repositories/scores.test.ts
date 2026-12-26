@@ -141,4 +141,12 @@ describe("public score lists without dedup", () => {
       "toDate(s.timestamp) desc",
     );
   });
+
+  it("keeps skip-dedup pagination on the bounded day-ordered table scan", async () => {
+    const query = await listV1V2(true, false);
+    expect(query).not.toMatch(/SELECT\s+\*\s+FROM\s*\(/);
+    expect(query).toMatch(
+      /s\.is_deleted = 0[\s\S]*ORDER BY\s+toDate\(s\.timestamp\) desc, s\.timestamp desc, s\.event_ts desc\s+LIMIT \{limit: Int32\} OFFSET \{offset: Int32\}/,
+    );
+  });
 });
