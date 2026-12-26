@@ -15,6 +15,24 @@ import {
   requireCreateRole,
   toScimUser,
 } from "@/src/ee/features/scim/server/scimUserPayload";
+const SCIM_USERS_MAX_RESULTS = 100;
+
+export function parseScimUsersPagination(query: {
+  startIndex?: unknown;
+  count?: unknown;
+}): { startIndex: number; count: number } {
+  const startIndex = Math.max(
+    parseInt(String(query.startIndex ?? "1"), 10) || 1,
+    1,
+  );
+  const rawCount = parseInt(String(query.count ?? ""), 10);
+  const count = Math.min(
+    Math.max(Number.isNaN(rawCount) ? SCIM_USERS_MAX_RESULTS : rawCount, 0),
+    SCIM_USERS_MAX_RESULTS,
+  );
+  return { startIndex, count };
+}
+
 export async function handleScimUsersCollection(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -26,11 +44,9 @@ export async function handleScimUsersCollection(
 
   if (req.method === "GET") {
     try {
-      const { filter, startIndex = 1, count = 100 } = req.query;
-
-      // Parse startIndex and count to integers
-      const parsedStartIndex = parseInt(startIndex as string, 10) || 1;
-      const parsedCount = parseInt(count as string, 10) || 100;
+      const { filter } = req.query;
+      const { startIndex: parsedStartIndex, count: parsedCount } =
+        parseScimUsersPagination(req.query);
 
       let whereClause = {};
       if (filter && typeof filter === "string") {
@@ -52,19 +68,22 @@ export async function handleScimUsersCollection(
         },
       });
 
-      // Get users with pagination
-      const userMapping = await prisma.organizationMembership.findMany({
-        where: {
-          user: whereClause,
-          orgId: actor.orgId,
-        },
-        skip: parsedStartIndex - 1, // SCIM uses 1-based indexing
-        take: parsedCount,
-        select: {
-          id: true,
-          user: true,
-        },
-      });
+      // Get users with pagination (RFC 7644 §3.4.2.4: count=0 returns totalResults only)
+      const userMapping =
+        parsedCount === 0
+          ? []
+          : await prisma.organizationMembership.findMany({
+              where: {
+                user: whereClause,
+                orgId: actor.orgId,
+              },
+              skip: parsedStartIndex - 1, // SCIM uses 1-based indexing
+              take: parsedCount,
+              select: {
+                id: true,
+                user: true,
+              },
+            });
 
       // Transform to SCIM format
       const scimUsers = userMapping.map((userMap) => toScimUser(userMap.user));
