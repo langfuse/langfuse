@@ -52,13 +52,13 @@ const setup = (
   ...overrides,
 });
 
-const READY: ProjectKeys = {
+const READY = {
   status: "ready",
   keys: {
     publicKey: PROJECT_ID,
     secretKey: "sk-lf-e53b07a1-4c2b-6a09",
   },
-};
+} satisfies ProjectKeys;
 
 const meta = preview.meta({ component: TracingSetup });
 
@@ -194,6 +194,27 @@ export const BackOnAppAfterASwitch = meta.story({
 
 export const CodingAgentClaudeCode = meta.story({
   args: { ...base, state: setup({ path: "codingAgent" }), keys: READY },
+});
+
+export const CodingAgentLangdockCode = meta.story({
+  name: "(Test) Langdock Code offers separate keys without exposing the secret",
+  args: {
+    ...base,
+    state: setup({ path: "codingAgent", agent: "langdockCode" }),
+    keys: READY,
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvas.getByRole("button", { name: "Copy Public key" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Copy Secret key" }),
+    ).toBeVisible();
+    await expect(canvasElement).not.toHaveTextContent(READY.keys.secretKey);
+    await expect(
+      canvas.queryByRole("button", { name: "Copy command" }),
+    ).not.toBeInTheDocument();
+  },
 });
 
 export const CodingAgentCodex = meta.story({

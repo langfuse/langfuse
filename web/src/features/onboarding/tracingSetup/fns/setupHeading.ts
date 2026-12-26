@@ -15,7 +15,10 @@ export function setupHeading(state: TracingSetupState): {
   if (state.path === "codingAgent") {
     return {
       title: `Trace your ${CODING_AGENTS[state.agent].name} sessions`,
-      line: "Install its plugin and add your keys. Your next session shows up here.",
+      line:
+        CODING_AGENTS[state.agent].keysTarget.kind === "form"
+          ? "Connect a cloud environment to trace every session that runs there. No plugin required."
+          : "Install its plugin and add your keys. Your next session shows up here.",
     };
   }
   return {
