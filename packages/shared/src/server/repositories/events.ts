@@ -4821,6 +4821,41 @@ export const getGatewayApiKeysLastUsedAtFromEvents = async (params: {
   }));
 };
 
+export const getModelsLastUsedAtFromEvents = async (params: {
+  projectId: string;
+  modelIds: string[];
+  since: Date;
+}) => {
+  if (params.modelIds.length === 0) return [];
+
+  const builder = getClickhouseKysely()
+    .selectFrom("events as e")
+    .select((eb) => [
+      eb.ref("e.model_id").as("model_id"),
+      eb.fn.max("e.start_time").as("last_used_at"),
+    ])
+    .where("e.start_time", ">=", params.since)
+    .where("e.type", "=", literal("GENERATION"))
+    .where("e.model_id", "in", params.modelIds)
+    .where("e.is_deleted", "=", 0)
+    .groupBy("e.model_id");
+
+  const rows = await queryClickhouseAst(builder, {
+    projectId: params.projectId,
+    preferredClickhouseService: "EventsReadOnly",
+  });
+
+  return rows.flatMap((row) => {
+    if (!row.model_id) return [];
+    return [
+      {
+        modelId: row.model_id,
+        lastUsedAt: parseClickhouseUTCDateTimeFormat(row.last_used_at),
+      },
+    ];
+  });
+};
+
 const GATEWAY_GUARDRAIL_TIME_BUCKETS = {
   day: { bucket: toDate, step: () => interval(1, "day") },
   week: { bucket: toMonday, step: () => interval(1, "week") },

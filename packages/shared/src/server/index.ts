@@ -450,6 +450,7 @@ export { hasAnyTraceFromEventsTable } from "./repositories/events";
 export { hasAnyTracingData } from "./repositories/events";
 export { getLastTraceTimestampsByProjectsFromEventsTable } from "./repositories/events";
 export { getLastTraceTimestampsByProjects } from "./repositories/events";
+export { getModelsLastUsedAtFromEvents } from "./repositories/events";
 export { getObservationsFromEventsTableForPublicApi } from "./repositories/events";
 export { getObservationsV2FromEventsTableForPublicApi } from "./repositories/events";
 export { getObservationsV2PageFromEventsTableForPublicApi } from "./repositories/events";

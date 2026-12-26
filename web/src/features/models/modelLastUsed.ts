@@ -1,0 +1,1 @@
+export const MODEL_LAST_USED_WINDOW_DAYS = 7;
