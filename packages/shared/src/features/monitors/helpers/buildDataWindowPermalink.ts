@@ -1,6 +1,7 @@
 import { type ScoreDataTypeType } from "../../../domain/scores";
 import { env } from "../../../env";
 import { logger } from "../../../server/logger";
+import { getProductBaseUrl } from "../../../server/utils/baseUrl";
 import type { FilterCondition, FilterState } from "../../../types";
 import { encodeFiltersGeneric } from "../../filters/filterQueryEncoding";
 import { isNumericMetadataFilter } from "../../query/dataModel";
@@ -69,7 +70,7 @@ function linkToScoresTable(
 /** toProjectURL returns the absolute project URL, or undefined when NEXTAUTH_URL is unset */
 function toProjectURL(projectId: string): string | undefined {
   if (!env.NEXTAUTH_URL) return undefined;
-  return `${env.NEXTAUTH_URL.replace(/\/$/, "")}/project/${projectId}`;
+  return `${getProductBaseUrl().href}project/${projectId}`;
 }
 
 /** toDateRange encodes the evaluation window as the table's `<fromMs>-<toMs>` dateRange param */
