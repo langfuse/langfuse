@@ -1396,6 +1396,7 @@ async function captureRowSelection(
     orderBy?: OrderByState;
     searchQuery?: string;
     searchType?: TracingSearchType[];
+    extraEventsConditions?: ReturnType<typeof agentScopeConditions>;
   } = {},
 ) {
   await getObservationsWithModelDataFromEventsTable({
@@ -1688,6 +1689,23 @@ describeGolden("golden: events row-selection planner family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  // The agent scope narrows the events `qualifying_obs` ranks as well as the
+  // outer read.
+  it("planner filter=positionInTrace first agentScope=set", async () => {
+    await captureRowSelection(
+      [
+        {
+          column: "positionInTrace",
+          type: "positionInTrace",
+          operator: "=",
+          key: "first",
+        },
+      ],
+      { extraEventsConditions: agentScopeConditions({ name: "Researcher" }) },
+    );
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
   it("planner filter=positionInTrace last search=content", async () => {
     await captureRowSelection(
       [
@@ -1907,7 +1925,9 @@ describeGolden("golden: events row-selection planner family", () => {
       },
     );
 
-    // Two topic filters get distinct parameter prefixes in one query.
+    // Two topic filters get distinct parameter prefixes in one query. The
+    // second value is a topic name, not an id: it resolves through the
+    // legacy name fallback.
     it("planner filter=topic x2", async () => {
       await captureRowSelection([
         ...WINDOW,
@@ -1916,12 +1936,27 @@ describeGolden("golden: events row-selection planner family", () => {
       ]);
       expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
     });
+
+    // The `qualifying_obs` CTE ranks over the other row filters only; the
+    // topic subquery stays in the outer WHERE.
+    it("planner filter=positionInTrace first+topic any of", async () => {
+      await captureRowSelection([
+        ...WINDOW,
+        topic("Intent", "any of", ["golden-topic"]),
+        {
+          column: "positionInTrace",
+          type: "positionInTrace",
+          operator: "=",
+          key: "first",
+        },
+      ]);
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    });
   });
 
-  // A null score filter turns the name pushdown off and renders
-  // `IS [NOT] NULL` on the left-joined aggregate, whose columns default to
-  // empty arrays rather than NULL: legacy behavior pinned until the null
-  // semantics change.
+  // A null score filter turns the name pushdown off and renders `empty` /
+  // `notEmpty` on its own level's left-joined aggregate, whose columns
+  // default to empty arrays rather than NULL.
   it("planner filter=obsScore is null", async () => {
     await captureRowSelection([
       { column: "scores_avg", type: "null", operator: "is null", value: "" },
@@ -1955,6 +1990,27 @@ describeGolden("golden: events row-selection planner family", () => {
       getObservationsCountFromEventsTable({
         projectId: FIXED_PROJECT_ID,
         filter: OBSERVATION_SCORE_FILTER,
+      }),
+    ).rejects.toThrow(TypeError);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // Batch-action counts on a position-filtered list reach the count select
+  // with the position CTE. The TypeError is the harness's empty result, as in
+  // `planner select=count`, not the count's behavior.
+  it("planner select=count filter=positionInTrace", async () => {
+    await expect(
+      getObservationsCountFromEventsTable({
+        projectId: FIXED_PROJECT_ID,
+        filter: [
+          ...NATIVE_FILTER,
+          {
+            column: "positionInTrace",
+            type: "positionInTrace",
+            operator: "=",
+            key: "first",
+          },
+        ],
       }),
     ).rejects.toThrow(TypeError);
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
@@ -1994,7 +2050,7 @@ describeGolden("golden: events row-selection planner family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
-  // No caller passes `renderingProps.truncated` to the list today.
+  // No caller selects IO with truncated rendering today.
   it("planner io=truncated", async () => {
     await getObservationsWithModelDataFromEventsTable({
       projectId: FIXED_PROJECT_ID,
@@ -2419,6 +2475,11 @@ describeGolden("golden: events filtered streams family", () => {
           value: "",
         },
       ],
+      {},
+    ],
+    [
+      "obsScore is null",
+      [{ column: "scores_avg", type: "null", operator: "is null", value: "" }],
       {},
     ],
     ["startTime>=", START_TIME_FROM_FILTER, {}],
