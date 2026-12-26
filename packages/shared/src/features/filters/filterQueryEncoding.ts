@@ -169,13 +169,21 @@ export function decodeFiltersGeneric(query: string): FilterState {
       continue;
     }
 
-    const decodedOperator = decodeURIComponent(operator);
-    const decodedKey = key ? decodeURIComponent(key) : "";
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+    const decodedOperator = safeDecodeURIComponent(operator);
+    const decodedKey = key ? safeDecodeURIComponent(key) : "";
     const normalizedKey =
       type === "positionInTrace"
         ? normalizeLegacySessionPositionInTraceKey(decodedKey)
         : decodedKey;
-    const decodedValue = decodeURIComponent(encodedValue);
+    const decodedValue = safeDecodeURIComponent(encodedValue);
 
     // Parse value based on type
     let parsedValue: any;
