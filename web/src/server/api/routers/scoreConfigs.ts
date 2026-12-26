@@ -33,8 +33,8 @@ const ScoreConfigCreateInput = z.object({
   projectId: z.string(),
   name: ScoreConfigNameSchema,
   dataType: z.enum(ScoreConfigDataType),
-  minValue: z.number().optional(),
-  maxValue: z.number().optional(),
+  minValue: z.number().nullish(),
+  maxValue: z.number().nullish(),
   categories: z.array(ScoreConfigCategory).optional(),
   description: z.string().nullish(),
 });
@@ -46,8 +46,8 @@ const ScoreConfigUpdateInput = z.object({
   isArchived: z.boolean().optional(),
   name: ScoreConfigNameSchema.optional(),
   description: z.string().nullish(),
-  minValue: z.number().optional(),
-  maxValue: z.number().optional(),
+  minValue: z.number().nullish(),
+  maxValue: z.number().nullish(),
   categories: z.array(ScoreConfigCategory).optional(),
 });
 
@@ -131,8 +131,26 @@ export const scoreConfigsRouter = createTRPCRouter({
         );
       }
 
+      // An omitted bound keeps its stored value. Writing it as undefined would
+      // let Prisma skip the column, so validation could pass on a range the
+      // row never gets, e.g. a new minimum above the old maximum.
+      const updates = {
+        ...input,
+        minValue:
+          input.minValue === undefined
+            ? existingConfig.minValue
+            : input.minValue,
+        maxValue:
+          input.maxValue === undefined
+            ? existingConfig.maxValue
+            : input.maxValue,
+      };
+
       // Merge the input with the existing config and verify schema compliance
-      const result = validateDbScoreConfigSafe({ ...existingConfig, ...input });
+      const result = validateDbScoreConfigSafe({
+        ...existingConfig,
+        ...updates,
+      });
 
       if (!result.success) {
         throw new InvalidRequestError(
@@ -145,7 +163,7 @@ export const scoreConfigsRouter = createTRPCRouter({
           id: input.id,
           projectId: input.projectId,
         },
-        data: { ...input },
+        data: updates,
       });
 
       await auditLog({
