@@ -280,6 +280,9 @@ export async function getEventList(params: GetObservationsListParams) {
     orderBy: params.orderBy,
     limit: params.limit + 1,
     offset: (params.page - 1) * params.limit, // Page is 1-indexed (page 1 = offset 0)
+    // Each page is a separate query, so ties in the sort column must be
+    // broken deterministically or rows repeat and go missing across pages.
+    stablePagination: true,
     selectIOAndMetadata: false, // Exclude I/O for performance - fetched separately via batchIO endpoint
     toolData: params.toolData,
     renderingProps: { truncated: true, shouldJsonParse: false },

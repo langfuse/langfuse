@@ -2053,6 +2053,51 @@ describeGolden("golden: events row-selection planner family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  // Each page is its own LIMIT/OFFSET query, so equal sort keys must be
+  // ordered by something unique or rows repeat across pages and others are
+  // never returned.
+  it("planner stablePagination closes order ties", async () => {
+    const capture = async (stablePagination: boolean) => {
+      const before = capturedQueries.length;
+      await getObservationsWithModelDataFromEventsTable({
+        projectId: FIXED_PROJECT_ID,
+        filter: NATIVE_FILTER,
+        orderBy: { column: "startTime", order: "DESC" },
+        limit: 50,
+        offset: 50,
+        stablePagination,
+      });
+      return capturedQueries
+        .slice(before)
+        .map((query) => query.query)
+        .join("\n");
+    };
+
+    const base = await capture(false);
+    const stable = await capture(true);
+
+    const orderEntries = (sql: string) =>
+      sql
+        .slice(sql.indexOf("ORDER BY"), sql.indexOf("LIMIT"))
+        .replace(/^ORDER BY\s*/, "")
+        .trim()
+        .split(/,\s*/);
+
+    // The tiebreakers are appended after the caller's order, including the
+    // primary-key prefix the start-time sort brings in, so every base entry
+    // must survive unchanged and in order.
+    expect(orderEntries(stable)).toEqual([
+      ...orderEntries(base),
+      "xxHash32(e.trace_id) DESC",
+      "e.span_id DESC",
+      "e.event_ts DESC",
+    ]);
+    // Paging must not change.
+    expect(stable.slice(stable.indexOf("LIMIT"))).toBe(
+      base.slice(base.indexOf("LIMIT")),
+    );
+  });
+
   it("planner limit=unset", async () => {
     await getObservationsWithModelDataFromEventsTable({
       projectId: FIXED_PROJECT_ID,
