@@ -228,10 +228,11 @@ export async function executeInAppAgentRun(
     );
 
   let heartbeatInFlight = false;
+  let heartbeatStopped = false;
   let lastAutomationHeartbeatAt = run.heartbeatAt?.getTime() ?? 0;
   const heartbeatTimer = setInterval(
     () => {
-      if (abortController.signal.aborted) return;
+      if (heartbeatStopped || abortController.signal.aborted) return;
       const heartbeatStartedAt = Date.now();
       if (
         automation &&
@@ -257,6 +258,7 @@ export async function executeInAppAgentRun(
         : heartbeatClaimedRun({ prisma, projectId, runId })
       )
         .then((result) => {
+          if (heartbeatStopped) return;
           if (result.fenced) {
             abortController.abort("fenced" satisfies AbortReason);
           } else if (result.cancelRequestedAt) {
@@ -278,6 +280,12 @@ export async function executeInAppAgentRun(
     },
     automation ? 1_000 : IN_APP_AGENT_HEARTBEAT_INTERVAL_MS,
   );
+  // Once this worker writes its own terminal status, a heartbeat would see
+  // the non-RUNNING row and fence the run it just finished.
+  const stopHeartbeat = () => {
+    heartbeatStopped = true;
+    clearInterval(heartbeatTimer);
+  };
 
   try {
     // ---- Revalidate at claim; nothing from enqueue time is trusted. ----
@@ -549,6 +557,13 @@ export async function executeInAppAgentRun(
         finish,
         onSucceededInTransaction,
       });
+    const finishRun = (
+      finish: NonNullable<Parameters<typeof flushPersistedRunEvents>[0]>,
+      onSucceededInTransaction?: Parameters<typeof flushPersistedRunEvents>[1],
+    ) => {
+      stopHeartbeat();
+      return flushPersistedRunEvents(finish, onSucceededInTransaction);
+    };
 
     let interruptRequest: InAppAgentToolApprovalRequest | undefined;
     let turnTail: TurnTail = {
@@ -681,7 +696,7 @@ export async function executeInAppAgentRun(
           // The next queued follow-up starts in the transaction that settles
           // this run, so a watching browser never sees the conversation idle.
           const queued: { runId: string | null } = { runId: null };
-          await flushPersistedRunEvents(
+          await finishRun(
             interruptRequest
               ? { status: InAppAgentRunStatus.AWAITING_APPROVAL }
               : resolveCompletedRunFinish(outcome),
@@ -715,7 +730,7 @@ export async function executeInAppAgentRun(
             // and recording plain CANCELLED would read as "nothing happened".
             const unknownOutcome = failureCode();
 
-            await flushPersistedRunEvents(
+            await finishRun(
               unknownOutcome
                 ? { status: InAppAgentRunStatus.FAILED, ...unknownOutcome }
                 : {
@@ -727,7 +742,7 @@ export async function executeInAppAgentRun(
             return;
           }
 
-          await flushPersistedRunEvents({
+          await finishRun({
             status: InAppAgentRunStatus.FAILED,
             ...(failureCode() ?? {
               errorCode: InAppAgentRunErrorCode.WORKER_SHUTDOWN,
@@ -743,7 +758,7 @@ export async function executeInAppAgentRun(
           if (isContextLengthExceededError(error)) {
             recordIncrement("langfuse.in_app_agent.context_length_exceeded", 1);
           }
-          await flushPersistedRunEvents({
+          await finishRun({
             status: InAppAgentRunStatus.FAILED,
             ...(failureCode() ?? {
               errorCode: InAppAgentRunErrorCode.AGENT_ERROR,
@@ -819,6 +834,7 @@ export async function executeInAppAgentRun(
             : "Agent initialization failed",
       }),
     };
+    stopHeartbeat();
     if (automation && abortController.signal.reason !== "fenced") {
       await flushPendingRunEvents({
         prisma,
@@ -841,7 +857,7 @@ export async function executeInAppAgentRun(
       traceException(error);
     }
   } finally {
-    clearInterval(heartbeatTimer);
+    stopHeartbeat();
     if (deadlineTimer) clearTimeout(deadlineTimer);
     activeRunAborts.delete(abortController);
   }
