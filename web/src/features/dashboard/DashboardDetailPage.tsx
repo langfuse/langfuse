@@ -128,6 +128,8 @@ import { DashboardBlocksProvider } from "@/src/features/dashboard-blocks/Dashboa
 import { DashboardBlocksAddMenu } from "@/src/features/dashboard-blocks/DashboardBlocksAddMenu";
 import { DashboardWidgetsGrid } from "@/src/features/dashboard-blocks/DashboardWidgetsGrid";
 
+const WIDGET_FILTER_DEBOUNCE_MS = 600;
+
 // Position for a tile inserted "next to" an anchor tile: same size,
 // immediately to the right when that fits the 12-column grid, otherwise
 // directly below the anchor. Collisions are resolved by the grid layout.
@@ -283,6 +285,18 @@ function DashboardDetailView({
   // Filter state - use persistent filters from dashboard
   const [savedFilters, setSavedFilters] = useState<FilterState>([]);
   const [currentFilters, setCurrentFilters] = useState<FilterState>([]);
+  // The filters the widgets query with. They follow the input after a pause, so
+  // typing a value does not query every widget once per character.
+  const [widgetFilters, setWidgetFilters] = useState<FilterState>([]);
+  const setWidgetFiltersDebounced = useDebounce(
+    setWidgetFilters,
+    WIDGET_FILTER_DEBOUNCE_MS,
+    false,
+  );
+  const handleFiltersChange = (filters: FilterState) => {
+    setCurrentFilters(filters);
+    setWidgetFiltersDebounced(filters);
+  };
 
   // Date range state - use the hook for all date range logic
   const { timeRange, setTimeRange } = useDashboardDateRange();
@@ -317,8 +331,8 @@ function DashboardDetailView({
     [selectedEnvironments],
   );
   const gridFilterState: FilterState = useMemo(
-    () => [...currentFilters, ...environmentFilter],
-    [currentFilters, environmentFilter],
+    () => [...widgetFilters, ...environmentFilter],
+    [widgetFilters, environmentFilter],
   );
 
   // Check if current filters differ from saved filters
@@ -1371,8 +1385,10 @@ function DashboardDetailView({
     if (dashboard.data?.filters) {
       setSavedFilters(dashboard.data.filters);
       setCurrentFilters(dashboard.data.filters);
+      setWidgetFiltersDebounced.cancel();
+      setWidgetFilters(dashboard.data.filters);
     }
-  }, [dashboard.data?.filters]);
+  }, [dashboard.data?.filters, setWidgetFiltersDebounced]);
 
   useEffect(() => {
     if (dashboardDefinition && widgetToAdd.data && addWidgetId) {
@@ -1464,16 +1480,16 @@ function DashboardDetailView({
         dashboardId,
         fromIso: absoluteTimeRange?.from?.toISOString() ?? "",
         toIso: absoluteTimeRange?.to?.toISOString() ?? "",
-        filters: currentFilters,
+        filters: widgetFilters,
         environments: selectedEnvironments,
       }),
     [
       absoluteTimeRange?.from,
       absoluteTimeRange?.to,
-      currentFilters,
       dashboardId,
       projectId,
       selectedEnvironments,
+      widgetFilters,
     ],
   );
 
@@ -1652,7 +1668,7 @@ function DashboardDetailView({
                           <FilterInput
                             columns={filterColumns}
                             value={currentFilters}
-                            onChange={setCurrentFilters}
+                            onChange={handleFiltersChange}
                             onAnalyticsEvent={onFilterAnalyticsEvent}
                           />
                         </>
