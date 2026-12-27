@@ -911,14 +911,7 @@ export class IngestionService {
     finalTraceRecord.output = finalIO.output ?? clickhouseTraceRecord?.output;
 
     const pendingWrites: Promise<void>[] = [];
-    if (waitForFlush) {
-      pendingWrites.push(
-        this.clickHouseWriter.addToQueueAndWait(
-          TableName.Traces,
-          finalTraceRecord,
-        ),
-      );
-    } else {
+    if (!waitForFlush) {
       this.clickHouseWriter.addToQueue(TableName.Traces, finalTraceRecord);
     }
 
@@ -944,31 +937,49 @@ export class IngestionService {
       }
     }
 
-    // Dual-write to staging table for batch propagation to events table
-    // We pretend the trace is a "span" where span_id = trace_id
-    if (createEventTraceRecord) {
-      const traceAsStagingObservation = convertTraceToStagingObservation(
-        finalTraceRecord,
-        this.getPartitionAwareTimestamp(createdAtTimestamp),
-        attribution,
-      );
+    try {
+      // Enqueue waitable trace writes only after session upsert succeeds so a
+      // Postgres failure never leaves a detached ClickHouse waiter behind.
       if (waitForFlush) {
         pendingWrites.push(
           this.clickHouseWriter.addToQueueAndWait(
-            TableName.ObservationsBatchStaging,
-            traceAsStagingObservation,
+            TableName.Traces,
+            finalTraceRecord,
           ),
         );
-      } else {
-        this.clickHouseWriter.addToQueue(
-          TableName.ObservationsBatchStaging,
-          traceAsStagingObservation,
-        );
       }
-    }
 
-    if (pendingWrites.length > 0) {
-      await Promise.all(pendingWrites);
+      // Dual-write to staging table for batch propagation to events table
+      // We pretend the trace is a "span" where span_id = trace_id
+      if (createEventTraceRecord) {
+        const traceAsStagingObservation = convertTraceToStagingObservation(
+          finalTraceRecord,
+          this.getPartitionAwareTimestamp(createdAtTimestamp),
+          attribution,
+        );
+        if (waitForFlush) {
+          pendingWrites.push(
+            this.clickHouseWriter.addToQueueAndWait(
+              TableName.ObservationsBatchStaging,
+              traceAsStagingObservation,
+            ),
+          );
+        } else {
+          this.clickHouseWriter.addToQueue(
+            TableName.ObservationsBatchStaging,
+            traceAsStagingObservation,
+          );
+        }
+      }
+
+      if (pendingWrites.length > 0) {
+        await Promise.all(pendingWrites);
+      }
+    } catch (err) {
+      for (const write of pendingWrites) {
+        void write.catch(() => undefined);
+      }
+      throw err;
     }
 
     // Add trace into trace upsert queue for eval processing
@@ -1158,81 +1169,91 @@ export class IngestionService {
 
     // Backward compat: create wrapper trace for SDK < 2.0.0 events that do not have a traceId
     const pendingWrites: Promise<void>[] = [];
-    if (!finalObservationRecord.trace_id) {
-      const wrapperTraceRecord: TraceRecordInsertType = {
-        id: finalObservationRecord.id,
-        timestamp: finalObservationRecord.start_time,
-        project_id: projectId,
-        environment: finalObservationRecord.environment,
-        created_at: toClickhouseDateTime(),
-        updated_at: toClickhouseDateTime(),
-        metadata: {},
-        tags: [],
-        bookmarked: false,
-        public: false,
-        event_ts: toClickhouseDateTime(),
-        is_deleted: 0,
-      };
+    try {
+      if (!finalObservationRecord.trace_id) {
+        const wrapperTraceRecord: TraceRecordInsertType = {
+          id: finalObservationRecord.id,
+          timestamp: finalObservationRecord.start_time,
+          project_id: projectId,
+          environment: finalObservationRecord.environment,
+          created_at: toClickhouseDateTime(),
+          updated_at: toClickhouseDateTime(),
+          metadata: {},
+          tags: [],
+          bookmarked: false,
+          public: false,
+          event_ts: toClickhouseDateTime(),
+          is_deleted: 0,
+        };
 
-      if (waitForFlush) {
-        pendingWrites.push(
-          this.clickHouseWriter.addToQueueAndWait(
+        if (waitForFlush) {
+          pendingWrites.push(
+            this.clickHouseWriter.addToQueueAndWait(
+              TableName.Traces,
+              wrapperTraceRecord,
+            ),
+          );
+        } else {
+          this.clickHouseWriter.addToQueue(
             TableName.Traces,
             wrapperTraceRecord,
-          ),
-        );
-      } else {
-        this.clickHouseWriter.addToQueue(TableName.Traces, wrapperTraceRecord);
+          );
+        }
+        finalObservationRecord.trace_id = finalObservationRecord.id;
       }
-      finalObservationRecord.trace_id = finalObservationRecord.id;
-    }
 
-    if (waitForFlush) {
-      pendingWrites.push(
-        this.clickHouseWriter.addToQueueAndWait(
-          TableName.Observations,
-          finalObservationRecord,
-        ),
-      );
-    } else {
-      this.clickHouseWriter.addToQueue(
-        TableName.Observations,
-        finalObservationRecord,
-      );
-    }
-
-    // Dual-write to staging table for batch propagation to events table
-    // Here, we add some additional logic around the first seen timestamp.
-    // We "lock" partitions 4min after their creation, i.e. the 15:00:00 partition
-    // should stop receiving updates at 15:04:00.
-    // This means that we keep the createdAtTimestamp as-is if it is within the last
-    // 3.5 minutes (incl. a 30s buffer around writes) and otherwise,
-    // we set the current timestamp for the event.
-    if (writeToStagingTables) {
-      const stagingRecord = {
-        ...finalObservationRecord,
-        ingestion_api_key: attribution.ingestionApiKey,
-        ingestion_sdk_name: attribution.ingestionSdkName,
-        ingestion_sdk_version: attribution.ingestionSdkVersion,
-        s3_first_seen_timestamp:
-          this.getPartitionAwareTimestamp(createdAtTimestamp),
-      };
       if (waitForFlush) {
         pendingWrites.push(
           this.clickHouseWriter.addToQueueAndWait(
-            TableName.ObservationsBatchStaging,
-            stagingRecord,
+            TableName.Observations,
+            finalObservationRecord,
           ),
         );
       } else {
         this.clickHouseWriter.addToQueue(
-          TableName.ObservationsBatchStaging,
-          stagingRecord,
+          TableName.Observations,
+          finalObservationRecord,
         );
       }
-    }
-    if (pendingWrites.length > 0) {
-      await Promise.all(pendingWrites);
+
+      // Dual-write to staging table for batch propagation to events table
+      // Here, we add some additional logic around the first seen timestamp.
+      // We "lock" partitions 4min after their creation, i.e. the 15:00:00 partition
+      // should stop receiving updates at 15:04:00.
+      // This means that we keep the createdAtTimestamp as-is if it is within the last
+      // 3.5 minutes (incl. a 30s buffer around writes) and otherwise,
+      // we set the current timestamp for the event.
+      if (writeToStagingTables) {
+        const stagingRecord = {
+          ...finalObservationRecord,
+          ingestion_api_key: attribution.ingestionApiKey,
+          ingestion_sdk_name: attribution.ingestionSdkName,
+          ingestion_sdk_version: attribution.ingestionSdkVersion,
+          s3_first_seen_timestamp:
+            this.getPartitionAwareTimestamp(createdAtTimestamp),
+        };
+        if (waitForFlush) {
+          pendingWrites.push(
+            this.clickHouseWriter.addToQueueAndWait(
+              TableName.ObservationsBatchStaging,
+              stagingRecord,
+            ),
+          );
+        } else {
+          this.clickHouseWriter.addToQueue(
+            TableName.ObservationsBatchStaging,
+            stagingRecord,
+          );
+        }
+      }
+      if (pendingWrites.length > 0) {
+        await Promise.all(pendingWrites);
+      }
+    } catch (err) {
+      for (const write of pendingWrites) {
+        void write.catch(() => undefined);
+      }
+      throw err;
     }
   }
 
