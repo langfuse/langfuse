@@ -15,6 +15,7 @@ import { type SsoConfig, prisma } from "@langfuse/shared/src/db";
 import { decrypt } from "@langfuse/shared/encryption";
 import { SsoProviderSchema } from "./types";
 import { getDiscoveryUrl, resolveOneLoginIssuer } from "./oidcDiscovery";
+import { withSignInSsrfGuard } from "./signInSsrfGuard";
 import {
   CustomSSOProvider,
   GitHubEnterpriseProvider,
@@ -346,7 +347,7 @@ export async function loadSsoProviders(): Promise<Provider[]> {
 
   for (const dbSsoConfig of ssoConfigs) {
     const provider = dbToNextAuthProvider(dbSsoConfig);
-    if (provider !== null) providers.push(provider);
+    if (provider !== null) providers.push(withSignInSsrfGuard(provider));
   }
 
   return providers;

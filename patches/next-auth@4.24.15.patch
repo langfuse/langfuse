@@ -1,17 +1,16 @@
 diff --git a/core/lib/oauth/client.js b/core/lib/oauth/client.js
-index 52c51eb6ff422dc0899ccec31baf3fa39e42eeae..cb46651ecc4ed8000e57377de378a5d89b29d565 100644
+index 52c51eb6ff422dc0899ccec31baf3fa39e42eeae..c12180153c91ab9fbbbfb1ee97d5677c0d243eeb 100644
 --- a/core/lib/oauth/client.js
 +++ b/core/lib/oauth/client.js
 @@ -1,5 +1,7 @@
  "use strict";
--
-+
+ 
 +var HttpsProxyAgent = require('https-proxy-agent').HttpsProxyAgent;
 +
  Object.defineProperty(exports, "__esModule", {
    value: true
  });
-@@ -7,7 +9,24 @@ exports.openidClient = openidClient;
+@@ -7,10 +9,36 @@ exports.openidClient = openidClient;
  var _openidClient = require("openid-client");
  async function openidClient(options) {
    const provider = options.provider;
@@ -34,6 +33,31 @@ index 52c51eb6ff422dc0899ccec31baf3fa39e42eeae..cb46651ecc4ed8000e57377de378a5d8
 +  }
 +
 +  _openidClient.custom.setHttpOptionsDefaults(httpOptions);
++  // A per-provider hook runs on every openid-client request (discovery, JWKS,
++  // token, userinfo). Bound to this provider's Issuer and Client instances, it
++  // leaves the process-wide defaults, and therefore other providers, untouched.
++  const httpOptionsHook = provider.httpOptionsHook;
++  let IssuerClass = _openidClient.Issuer;
++  if (httpOptionsHook) {
++    IssuerClass = class extends _openidClient.Issuer {};
++    IssuerClass[_openidClient.custom.http_options] = httpOptionsHook;
++  }
    let issuer;
    if (provider.wellKnown) {
-     issuer = await _openidClient.Issuer.discover(provider.wellKnown);
+-    issuer = await _openidClient.Issuer.discover(provider.wellKnown);
++    issuer = await IssuerClass.discover(provider.wellKnown);
+   } else {
+     var _provider$authorizati, _provider$token, _provider$userinfo;
+     issuer = new _openidClient.Issuer({
+@@ -27,6 +55,10 @@ async function openidClient(options) {
+     redirect_uris: [provider.callbackUrl],
+     ...provider.client
+   }, provider.jwks);
++  if (httpOptionsHook) {
++    issuer[_openidClient.custom.http_options] = httpOptionsHook;
++    client[_openidClient.custom.http_options] = httpOptionsHook;
++  }
+   client[_openidClient.custom.clock_tolerance] = 10;
+   return client;
+ }
+\ No newline at end of file
