@@ -17,9 +17,11 @@ async function handleDeleteBlobStorageIntegration(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
-  const scope = await authorizeBlobStorageRequest(req, {
+  const scope = await authorizeBlobStorageRequest(req, res, {
+    action: "organization:update",
     requireEntitlement: false,
   });
+  if (!scope) return;
 
   const { id } = req.query;
 
@@ -62,9 +64,11 @@ async function handleGetBlobStorageIntegrationStatus(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
-  const scope = await authorizeBlobStorageRequest(req, {
+  const scope = await authorizeBlobStorageRequest(req, res, {
+    action: "projects:read",
     requireEntitlement: false,
   });
+  if (!scope) return;
 
   const { id } = req.query;
   if (!id || typeof id !== "string") {

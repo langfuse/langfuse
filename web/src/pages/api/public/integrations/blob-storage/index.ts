@@ -55,9 +55,11 @@ async function handleGetBlobStorageIntegrations(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
-  const scope = await authorizeBlobStorageRequest(req, {
+  const scope = await authorizeBlobStorageRequest(req, res, {
+    action: "projects:read",
     requireEntitlement: false,
   });
+  if (!scope) return;
 
   // Get all projects for the organization
   const projects = await prisma.project.findMany({
@@ -95,7 +97,10 @@ async function handleUpsertBlobStorageIntegration(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
-  const scope = await authorizeBlobStorageRequest(req);
+  const scope = await authorizeBlobStorageRequest(req, res, {
+    action: "organization:update",
+  });
+  if (!scope) return;
 
   // Validate request body
   const validatedData = CreateBlobStorageIntegrationRequest.parse(req.body);

@@ -9,6 +9,7 @@ import {
   enforceAuth,
   type AccessResult,
 } from "@/src/features/public-api/server/enforceAuth";
+import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
 import { checkAccess, hasAccess } from "@/src/features/rbac/utils/checkAccess";
 
@@ -97,6 +98,15 @@ export default async function handler(
       return res.status(403).json({
         error: "This feature is not available on your current plan.",
       });
+    }
+
+    const rateLimitCheck =
+      await RateLimitService.getInstance().rateLimitRequest(
+        authCheck.scope,
+        "public-api",
+      );
+    if (rateLimitCheck.isRateLimited()) {
+      return rateLimitCheck.sendRestResponseIfLimited(res);
     }
 
     return handleCreateProject(req, res, authCheck.scope);
