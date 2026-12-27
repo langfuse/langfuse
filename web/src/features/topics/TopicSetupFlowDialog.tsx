@@ -1,5 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import type { FilterState } from "@langfuse/shared";
+import type { TopicsModelSettings } from "@langfuse/shared/topics";
+import { ManagedTopicModels } from "./ManagedTopicModels";
+import { TOPIC_MODEL_ROWS, TopicModelRows } from "./TopicModelRows";
 import { TopicTraceFilterSection } from "./TopicTraceFilterSection";
 import { TopicSliceFields } from "./TopicSliceFields";
 import type { TopicTraceFilterModel } from "./useTopicTraceFilter";
@@ -8,27 +11,21 @@ import {
   ChevronRight,
   Clock,
   Copy,
-  Info,
   Lock,
   RefreshCw,
 } from "@langfuse/icons";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
-import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
-import { PopoverTrigger } from "@/src/components/ui/popover";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { JudgeModelPicker } from "@/src/features/evals/v2/components/Evaluators/JudgeModelPicker/JudgeModelPicker";
 import { type JudgeModel } from "@/src/features/evals/v2/judgeModel";
 import {
   TOPIC_SETUP_BACKFILL_LIMIT,
   TOPIC_SETUP_WAIT_MINUTES,
   canLeaveTopicQuestions,
-  isRecommendedTopicModel,
   backfillNotice,
   type TopicSetupQuestion,
   type TopicSetupStep,
@@ -47,28 +44,6 @@ const STEP_NUMBERS: Record<TopicSetupStep, string> = {
   review: "3 / 3",
 };
 
-const MODEL_ROWS = [
-  {
-    slot: "summary",
-    label: "Summaries",
-    hint: "Reads each finished trace and writes one summary per facet. It runs once per trace, so choose a fast, cost-efficient model such as GPT-6 Luna or Claude Haiku 5.5.",
-  },
-  {
-    slot: "embedding",
-    label: "Embeddings",
-    hint: "Embeddings turn each summary into a vector, so similar summaries group into topics. The model and dimensions are fixed once the first summaries are embedded, because vectors from different models can't be compared.",
-  },
-  {
-    slot: "clustering",
-    label: "Grouping",
-    hint: "Names and describes each topic. Runs when topics change (usually once a day), so a stronger model such as GPT-6.1 Terra or Claude Sonnet 5.5 gives clear names & descriptions.",
-  },
-] as const satisfies ReadonlyArray<{
-  slot: string;
-  label: string;
-  hint?: string;
-}>;
-
 export type TopicSetupPastCount =
   | { status: "loading" }
   | { status: "ready"; matched: number; dailyTraces: number }
@@ -78,6 +53,7 @@ export type TopicSetupFlowDialogProps = {
   advancedOpen: boolean;
   busy: boolean;
   canWrite: boolean;
+  managedModels?: TopicsModelSettings;
   clustering: JudgeModel | null;
   /** Shown in the Review step below the trace summary. */
   costEstimate?: ReactNode;
@@ -114,6 +90,7 @@ export type TopicSetupFlowDialogProps = {
   providerGroups: Array<[string, string[]]>;
   questions: TopicSetupQuestion[];
   samplePercent: number;
+  maxSamplePercent?: number;
   /** The first rule's observation filter; empty means every trace. */
   projectId: string;
   filter: FilterState;
@@ -128,6 +105,7 @@ export function TopicSetupFlowDialog({
   advancedOpen,
   busy,
   canWrite,
+  managedModels,
   clustering,
   costEstimate,
   connectionCaption,
@@ -155,6 +133,7 @@ export function TopicSetupFlowDialog({
   providerGroups,
   questions,
   samplePercent,
+  maxSamplePercent,
   filter,
   projectId,
   onFilterChange,
@@ -189,9 +168,10 @@ export function TopicSetupFlowDialog({
     pastCount.status !== "loading" &&
     name.trim().length > 0;
   // Without a connection, people who cannot add one only get a link to share and Close.
-  const viewerBlocked = !hasConnection && !canAddConnection;
+  const viewerBlocked = !managedModels && !hasConnection && !canAddConnection;
   // Without a connection Next stays clickable and opens the connection settings instead.
-  const needsConnection = step === "questions" && !hasConnection;
+  const needsConnection =
+    step === "questions" && !managedModels && !hasConnection;
   const nextDisabled = needsConnection
     ? false
     : nextStepDisabled({
@@ -199,8 +179,8 @@ export function TopicSetupFlowDialog({
         busy,
         canWrite,
         canLeaveQuestions,
-        canStart,
-        filterValid,
+        canStart: canStart && canLeaveQuestions,
+        filterValid: filterValid && canLeaveQuestions,
       });
   const notice =
     pastCount.status === "ready" ? backfillNotice(pastCount.matched) : null;
@@ -233,81 +213,67 @@ export function TopicSetupFlowDialog({
                   })
                 }
               />
-              <section className="flex flex-col gap-2">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <h2 className="text-sm font-bold">
-                    Select models for analysis
-                  </h2>
-                  {hasConnection && (
-                    <span className="text-muted-foreground text-xs">
-                      {connectionCaption}
-                    </span>
+              {managedModels ? (
+                <ManagedTopicModels models={managedModels} />
+              ) : (
+                <section className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <h2 className="text-sm font-bold">
+                      Select models for analysis
+                    </h2>
+                    {hasConnection && (
+                      <span className="text-muted-foreground text-xs">
+                        {connectionCaption}
+                      </span>
+                    )}
+                  </div>
+                  {viewerBlocked && (
+                    <AskAdminForConnection url={connectionSettingsUrl} />
                   )}
-                </div>
-                {viewerBlocked && (
-                  <AskAdminForConnection url={connectionSettingsUrl} />
-                )}
-                {!hasConnection && canAddConnection && (
-                  <AddConnectionCallout onAdd={onConfigureProviders} />
-                )}
-                {!viewerBlocked && !hasConnection && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none divide-y rounded-lg border text-sm opacity-45"
-                  >
-                    {MODEL_ROWS.map((row) => (
-                      <div
-                        key={row.slot}
-                        className="grid gap-1 px-3.5 py-2.75 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center sm:gap-3"
-                      >
-                        <span>{row.label}</span>
-                        <span className="text-muted-foreground">
-                          No models yet
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {hasConnection && (
-                  <div className="divide-y rounded-md border">
-                    {MODEL_ROWS.map((row) => {
-                      const model = models[row.slot];
-                      return (
-                        <ModelRow
+                  {!hasConnection && canAddConnection && (
+                    <AddConnectionCallout onAdd={onConfigureProviders} />
+                  )}
+                  {!viewerBlocked && !hasConnection && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none divide-y rounded-lg border text-sm opacity-45"
+                    >
+                      {TOPIC_MODEL_ROWS.map((row) => (
+                        <div
                           key={row.slot}
-                          label={row.label}
-                          hint={"hint" in row ? row.hint : undefined}
-                          model={model}
-                          recommended={
-                            model
-                              ? isRecommendedTopicModel(row.slot, model.model)
-                              : false
-                          }
-                          // A check in flight would report on a replaced model.
-                          disabled={!canWrite || busy}
-                          providerGroups={groups[row.slot]}
-                          onConfigureProviders={onConfigureProviders}
-                          onSelect={onModelChange[row.slot]}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-                {MODEL_ROWS.map((row) => (
-                  <FormError
-                    key={row.slot}
-                    announce
-                    message={
-                      slotErrors[row.slot]
-                        ? `${row.label}: ${slotErrors[row.slot]}`
-                        : null
-                    }
-                  />
-                ))}
-                {error ? (
-                  <p className="text-destructive text-sm">{error}</p>
-                ) : null}
-              </section>
+                          className="grid gap-1 px-3.5 py-2.75 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center sm:gap-3"
+                        >
+                          <span>{row.label}</span>
+                          <span className="text-muted-foreground">
+                            No models yet
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {hasConnection && (
+                    <TopicModelRows
+                      models={models}
+                      // A check in flight would report on a replaced model.
+                      disabled={!canWrite || busy}
+                      providerGroups={groups}
+                      onConfigureProviders={onConfigureProviders}
+                      onSelect={(slot, model) => onModelChange[slot](model)}
+                    />
+                  )}
+                  {TOPIC_MODEL_ROWS.map((row) => (
+                    <FormError
+                      key={row.slot}
+                      announce
+                      message={
+                        slotErrors[row.slot]
+                          ? `${row.label}: ${slotErrors[row.slot]}`
+                          : null
+                      }
+                    />
+                  ))}
+                </section>
+              )}
               <div className="flex flex-col gap-3">
                 <button
                   type="button"
@@ -367,6 +333,7 @@ export function TopicSetupFlowDialog({
               />
               <TopicSliceFields.Sampling
                 value={samplePercent}
+                maxPercent={maxSamplePercent}
                 onChange={onSamplePercentChange}
                 dailyTraces={
                   pastCount.status === "ready" ? pastCount.dailyTraces : null
@@ -404,7 +371,7 @@ export function TopicSetupFlowDialog({
               />
               <ReviewRow
                 label="Models"
-                onEdit={() => onEdit("questions")}
+                onEdit={managedModels ? undefined : () => onEdit("questions")}
                 lines={[
                   {
                     key: "Summaries",
@@ -452,9 +419,7 @@ export function TopicSetupFlowDialog({
               {costEstimate}
             </div>
           ) : null}
-          {step !== "questions" && error ? (
-            <p className="text-destructive text-sm">{error}</p>
-          ) : null}
+          {error ? <p className="text-destructive text-sm">{error}</p> : null}
         </div>
         {!viewerBlocked && (
           <div className="flex shrink-0 items-center justify-between border-t px-4 py-3">
@@ -517,87 +482,6 @@ function nextStepDisabled({
   return busy || !canWrite || !filterValid;
 }
 
-function ModelRow({
-  disabled,
-  hint,
-  label,
-  model,
-  onConfigureProviders,
-  onSelect,
-  providerGroups,
-  recommended,
-}: {
-  disabled: boolean;
-  hint?: string;
-  label: string;
-  model: JudgeModel | null;
-  onConfigureProviders: () => void;
-  onSelect: (model: JudgeModel) => void;
-  providerGroups: Array<[string, string[]]>;
-  recommended: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="grid gap-1 px-3 py-2 sm:grid-cols-[112px_minmax(0,1fr)] sm:items-center sm:gap-2 sm:py-1.5 sm:pr-1.5">
-      <span className="flex items-center gap-1.5 text-sm">
-        {label}
-        {hint ? (
-          <Tooltip label={hint}>
-            {({ getTriggerProps }) => (
-              <button
-                type="button"
-                {...getTriggerProps()}
-                aria-label={`About ${label}`}
-              >
-                <Info aria-hidden size="sm" color="muted" />
-              </button>
-            )}
-          </Tooltip>
-        ) : null}
-      </span>
-      <JudgeModelPicker
-        purpose="decision"
-        open={open && !disabled}
-        onOpenChange={setOpen}
-        providerGroups={providerGroups}
-        selectedModel={model}
-        onSelect={onSelect}
-        onConfigureProviders={onConfigureProviders}
-      >
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            disabled={disabled}
-            aria-label={`${label} model`}
-            title={model ? `${model.provider} / ${model.model}` : undefined}
-            className="hover:bg-muted data-[state=open]:bg-muted flex h-8 min-w-0 items-center justify-between gap-2 rounded-md px-2.5 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <span
-                title={model?.model}
-                className={
-                  model
-                    ? "truncate font-mono text-xs"
-                    : "text-muted-foreground truncate text-sm"
-                }
-              >
-                {model?.model ?? "Select a model"}
-              </span>
-              {recommended ? (
-                <Badge text="Recommended" color="success" size="sm" />
-              ) : null}
-            </span>
-            <ChevronDown
-              size="base"
-              __rawClassName="text-muted-foreground shrink-0"
-            />
-          </button>
-        </PopoverTrigger>
-      </JudgeModelPicker>
-    </div>
-  );
-}
-
 function ReviewRow({
   label,
   lines,
@@ -605,7 +489,7 @@ function ReviewRow({
 }: {
   label: string;
   lines: Array<{ key?: string; value: string; mono?: boolean }>;
-  onEdit: () => void;
+  onEdit?: () => void;
 }) {
   return (
     <div className="flex flex-col items-start gap-2 rounded-md border px-3.5 py-3 sm:grid sm:grid-cols-[120px_minmax(0,1fr)_auto] sm:items-center sm:gap-3">
@@ -634,7 +518,9 @@ function ReviewRow({
           </div>
         ))}
       </div>
-      <Button text="Edit" variant="ghost" size="sm" onClick={onEdit} />
+      {onEdit && (
+        <Button text="Edit" variant="ghost" size="sm" onClick={onEdit} />
+      )}
     </div>
   );
 }

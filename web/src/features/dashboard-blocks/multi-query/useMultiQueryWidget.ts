@@ -2,7 +2,9 @@ import { useState } from "react";
 import { type FilterState } from "@langfuse/shared";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { applyMultiQueryFormulas } from "./multiQueryFormulas";
+import { type useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
+import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
 import { buildMultiQueryPlan, type MultiQueryPlan } from "./multiQueryModel";
 import { useMultiQueryResults } from "./useMultiQueryResults";
 
@@ -13,6 +15,10 @@ export type MultiQueryWidgetContext = {
   dateRange: { from: Date; to: Date } | undefined;
   filterState: FilterState;
   readPath: ResolvedReadPath;
+  fetchQuery?: NonNullable<
+    Parameters<typeof useScheduledDashboardExecuteQuery>[1]["fetchQuery"]
+  >;
+  sync?: ChartProps["sync"];
 };
 
 export function useMultiQueryWidget(
@@ -43,6 +49,7 @@ export function useMultiQueryWidget(
     readPath: context.readPath,
     refreshKey,
     enabled: enabled && !validationError,
+    fetchQuery: context.fetchQuery,
   });
   const result = applyMultiQueryFormulas(tab, rawResult, context.readPath);
   const hasVisibleMetrics =
@@ -65,6 +72,7 @@ export function useMultiQueryWidget(
     plan,
     validationError,
     result,
+    loadingProgress: rawResult.loadingProgress,
     config,
     refresh: () => setRefreshKey((key) => key + 1),
   };

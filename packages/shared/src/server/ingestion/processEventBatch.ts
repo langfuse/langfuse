@@ -43,6 +43,7 @@ import {
   markProjectS3Slowdown,
 } from "../redis/s3SlowdownTracking";
 import { markProjectIngestFailure } from "../redis/ingestionFailureTracking";
+import { maxJsonStringLength } from "../utils/stringifyWithSizeHint";
 
 let s3StorageServiceClient: StorageService;
 
@@ -95,6 +96,7 @@ const getDelay = (
  * @property isLangfuseInternal - Whether the events are being ingested by Langfuse internally (e.g. traces created for prompt experiments).
  * @property forwardToEventsTable - Whether to forward events to the staging events table for batch propagation. If undefined, falls back to environment flags.
  * @property attribution - Request-level ingestion attribution to persist on generated records.
+ * @property maxInputBytes - Upper bound on the decoded request size, if known.
  */
 type ProcessEventBatchOptions = {
   delay?: number | null;
@@ -102,6 +104,7 @@ type ProcessEventBatchOptions = {
   isLangfuseInternal?: boolean;
   forwardToEventsTable?: boolean;
   attribution: IngestionAttribution;
+  maxInputBytes?: number;
 };
 
 /** processEventBatch validates and queues authorized ingestion events, returning per-event results. */
@@ -273,9 +276,14 @@ export const processEventBatch = async (
         // write operations on S3.
         const { data, key, bucketPrefix } = sortedBatchByEventBodyId[id];
         const bucketPath = `${bucketPrefix}${key}.json`;
+        // Media counters include observations and repeated references. Inspect
+        // the final trace group when the original size cannot bound its strings.
+        const maxStringLength =
+          options.maxInputBytes ??
+          (source === "otel" ? maxJsonStringLength(data) : undefined);
         return getS3StorageServiceClient(
           env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
-        ).uploadJson(bucketPath, data);
+        ).uploadJson(bucketPath, data, maxStringLength);
       }),
     );
     results.forEach((result) => {

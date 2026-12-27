@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import {
   extractTimeSeriesData,
@@ -18,12 +17,13 @@ import type { DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { timeSeriesToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { useMemo } from "react";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
+import { useMemo, useState } from "react";
 
 export const GenerationLatencyCard = ({
   actions,
   actionsForSelection,
-  className,
+  fillHeight = false,
   projectId,
   globalFilterState,
   agg,
@@ -37,7 +37,8 @@ export const GenerationLatencyCard = ({
 }: {
   actions?: DataCardActions;
   actionsForSelection?: PresetSelectionActions;
-  className?: string;
+  /** When true, the card fills the grid cell height (home preset `h-full` layout). */
+  fillHeight?: boolean;
   projectId: string;
   globalFilterState: FilterState;
   agg: DashboardDateRangeAggregationOption;
@@ -52,11 +53,15 @@ export const GenerationLatencyCard = ({
     onActiveKeyChange: (key: string | undefined) => void;
   };
 }) => {
+  const [retryCount, setRetryCount] = useState(0);
   const {
     allModels,
+    hasModelsData,
     selectedModels,
     setSelectedModels,
     isPending: modelsPending,
+    isError: modelsError,
+    error: modelsErrorValue,
   } = useModelSelection(
     projectId,
     globalFilterState,
@@ -66,6 +71,7 @@ export const GenerationLatencyCard = ({
     {
       enabled: !isLoading,
       queryId: `${schedulerId ?? "home:generation-latency"}:all-models`,
+      refreshKey: retryCount,
     },
   );
   const hasModelSelection = selectedModels.length > 0 && allModels.length > 0;
@@ -112,6 +118,8 @@ export const GenerationLatencyCard = ({
     },
     {
       enabled: isLatencyEnabled,
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       trpc: {
         context: {
           skipBatch: true,
@@ -160,7 +168,7 @@ export const GenerationLatencyCard = ({
   );
 
   return (
-    <div className={className}>
+    <div className={fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
         chartType="LINE_TIME_SERIES"
         actions={
@@ -172,13 +180,28 @@ export const GenerationLatencyCard = ({
         title="Model latencies"
         description="Latencies (seconds) per LLM generation"
         tabs={tabs}
-        content={
-          isLoading ||
-          modelsPending ||
-          (latencies.isPending && selectedModels.length > 0)
-            ? { type: "loading", progress: { type: "spinner" } }
-            : undefined
-        }
+        content={(() => {
+          if (
+            isLoading ||
+            modelsPending ||
+            (latencies.isPending && selectedModels.length > 0)
+          )
+            return { type: "loading", progress: { type: "spinner" } };
+          const hasModelsError = modelsError && !hasModelsData;
+          const hasLatenciesError = latencies.isError && !latencies.data;
+          if (hasModelsError || hasLatenciesError)
+            return {
+              type: "error",
+              title: "Couldn't load model latencies",
+              message: formatDashboardQueryError(
+                hasModelsError
+                  ? modelsErrorValue
+                  : (latencies.errorCause ?? latencies.error),
+              ),
+              onRetry: () => setRetryCount((c) => c + 1),
+            };
+          return undefined;
+        })()}
         controls={[
           {
             type: "multiselect",

@@ -15,7 +15,6 @@ export const DeleteAnnotationQueueButton = ({
 
   return (
     <DeleteButton
-      itemId={queueId}
       projectId={projectId}
       scope="annotationQueues:CUD"
       invalidateFunc={() => utils.annotationQueues.invalidate()}

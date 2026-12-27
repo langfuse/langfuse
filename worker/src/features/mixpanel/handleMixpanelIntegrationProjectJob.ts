@@ -10,9 +10,13 @@ import {
   getEventsForAnalyticsIntegrations,
   getCurrentSpan,
   recordIncrement,
+  classifyCustomerFault,
+  dispatchProjectNotification,
+  buildIntegrationSettingsUrl,
+  type CustomerFaultReason,
 } from "@langfuse/shared/src/server";
 import { decrypt } from "@langfuse/shared/encryption";
-import { MixpanelClient } from "./mixpanelClient";
+import { MixpanelApiError, MixpanelClient } from "./mixpanelClient";
 import { recordExportVolume } from "../../services/exportVolumeMetric";
 import { isExportCaughtUp } from "../../services/exportStalenessMetric";
 import {
@@ -23,10 +27,6 @@ import {
 } from "./transformers";
 import { env, v4WritesToLegacyTables } from "../../env";
 import { assertExportSourceWritable } from "../exportWriteModeGuard";
-import {
-  classifyCustomerFault,
-  type CustomerFaultReason,
-} from "../integrations/customerFaultClassification";
 
 /** @internal */
 export const MIXPANEL_INTEGRATION_CUSTOMER_FAULT_METRIC =
@@ -212,21 +212,34 @@ const processMixpanelEvents = async (
   );
 };
 
-// A customer fault (e.g. a rejected project token) cannot clear on retry, so
-// disable the integration and resolve instead of failing every run. The
-// token/region predicate keeps a run with stale config from disabling
-// credentials the customer corrected mid-run; a failed write rethrows so
-// BullMQ retries and reclassifies.
+// Stored in lastError and sent to the customer. Includes Mixpanel's own
+// explanation (e.g. the region hint on a 403), which the thrown message omits.
+// Bounded because persisted error text should not grow with a provider body.
+function persistedErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const detail = error instanceof MixpanelApiError ? error.detail : undefined;
+  return (detail ? `${message}: ${detail}` : message).slice(0, 1000);
+}
+
+// A customer fault (a rejected project token, a project in another region)
+// cannot clear on retry, so disable the integration, persist the error, notify
+// once, and resolve instead of failing every run. The token/region predicate
+// keeps a run with stale config from disabling credentials the customer
+// corrected mid-run, and count === 1 means this run made the enabled
+// true→false change, so the notification fires exactly once. A failed write
+// rethrows so BullMQ retries and reclassifies.
 const disableMixpanelIntegrationOnCustomerFault = async (
   mixpanelIntegration: {
     projectId: string;
     encryptedMixpanelProjectToken: string;
     mixpanelRegion: string;
+    project: { name: string };
   },
   reason: CustomerFaultReason,
   error: unknown,
 ) => {
   const { projectId } = mixpanelIntegration;
+  const message = persistedErrorMessage(error);
   const { count } = await prisma.mixpanelIntegration.updateMany({
     where: {
       projectId,
@@ -235,19 +248,60 @@ const disableMixpanelIntegrationOnCustomerFault = async (
         mixpanelIntegration.encryptedMixpanelProjectToken,
       mixpanelRegion: mixpanelIntegration.mixpanelRegion,
     },
-    data: { enabled: false },
+    data: { enabled: false, lastError: message, lastErrorAt: new Date() },
   });
   if (count === 0) {
     logger.info(
-      `[MIXPANEL] Skipped disabling Mixpanel integration for project ${projectId}: already disabled or config changed mid-run`,
+      `[MIXPANEL] Skipped disabling Mixpanel integration for project ${projectId}: already disabled, deleted, or config changed mid-run`,
     );
     return;
   }
   logger.warn(
-    `[MIXPANEL] Disabled Mixpanel integration for project ${projectId} after a customer fault (reason=${reason}): ${error instanceof Error ? error.message : String(error)}`,
+    `[MIXPANEL] Disabled Mixpanel integration for project ${projectId} after a customer fault (reason=${reason}): ${message}`,
     { mixpanelFaultReason: reason, projectId },
   );
+  // Awaited: the job resolves right after this and the scheduler only enqueues
+  // enabled integrations, so an interrupted dispatch would never be retried.
+  await notifyMixpanelExportFailed(
+    projectId,
+    mixpanelIntegration.project.name,
+    message,
+  );
 };
+
+// Terminal "export disabled" notification, sent at most once per broken
+// integration (guarded by the atomic disable above). Swallows every failure so
+// notification trouble cannot turn the deliberate resolve into a job failure.
+async function notifyMixpanelExportFailed(
+  projectId: string,
+  projectName: string,
+  errorMessage: string,
+): Promise<void> {
+  try {
+    await dispatchProjectNotification({
+      projectId,
+      event: {
+        eventType: "mixpanel-export-failed",
+        severity: "ALERT",
+        projectId,
+        projectName,
+        // The integration is keyed by projectId (1:1).
+        resourceId: projectId,
+        resourceName: "Mixpanel integration",
+        message: `The Mixpanel export for project "${projectName}" has been disabled after a configuration fault. This usually means the selected Mixpanel region does not match where your Mixpanel project stores its data, or Mixpanel rejected the project token. Error from Mixpanel: "${errorMessage}" Once you have fixed it, simply re-enable the export in the integration settings and it will pick up right where it left off.`,
+        url: env.NEXTAUTH_URL
+          ? buildIntegrationSettingsUrl({ projectId, integration: "mixpanel" })
+          : undefined,
+        disabled: true,
+      },
+    });
+  } catch (error) {
+    logger.error(
+      `[MIXPANEL] Failed to send failure notification for project ${projectId}`,
+      error,
+    );
+  }
+}
 
 export const handleMixpanelIntegrationProjectJob = async (
   job: Job<TQueueJobTypes[QueueName.MixpanelIntegrationProcessingQueue]>,
@@ -376,12 +430,16 @@ export const handleMixpanelIntegrationProjectJob = async (
     }
 
     // Update the last run information for the mixpanelIntegration record.
+    // Clear any prior error so a fixed and re-enabled integration reads as
+    // healthy.
     await prisma.mixpanelIntegration.update({
       where: {
         projectId,
       },
       data: {
         lastSyncAt: executionConfig.maxTimestamp,
+        lastError: null,
+        lastErrorAt: null,
         ...(isExportCaughtUp({
           lastSyncAt: executionConfig.maxTimestamp,
           runStartTime,

@@ -6,6 +6,7 @@ import {
 import { RefreshCcw } from "@langfuse/icons";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 
 const DEFAULT_BLOCK_MESSAGE =
   "This evaluator is paused until its configuration is fixed.";
@@ -43,6 +44,8 @@ export function EvaluatorBlockedBanner({
   blockMessage,
   canReactivate,
   reactivationPending,
+  reactivationDisabledReason,
+  reactivationError,
   onReactivate,
 }: {
   projectId: string;
@@ -51,6 +54,8 @@ export function EvaluatorBlockedBanner({
   blockMessage: string | null;
   canReactivate: boolean;
   reactivationPending: boolean;
+  reactivationDisabledReason?: string | null;
+  reactivationError?: string | null;
   onReactivate: () => void;
 }) {
   const reason = blockReason ?? "EVAL_MODEL_CONFIG_INVALID";
@@ -60,6 +65,8 @@ export function EvaluatorBlockedBanner({
     projectId,
     blockReason: reason,
   });
+  const showReactivateAction =
+    canReactivate || Boolean(reactivationDisabledReason);
 
   return (
     <Banner
@@ -70,12 +77,15 @@ export function EvaluatorBlockedBanner({
           text: resolutionAction.label,
           href: resolutionAction.href,
         },
-        ...(canReactivate
+        ...(showReactivateAction
           ? [
               {
                 text: "Reactivate",
                 icon: RefreshCcw,
-                disabled: reactivationPending,
+                disabled:
+                  reactivationPending || Boolean(reactivationDisabledReason),
+                disabledReason: reactivationDisabledReason ?? undefined,
+                isLoading: reactivationPending,
                 onClick: onReactivate,
               },
             ]
@@ -89,6 +99,9 @@ export function EvaluatorBlockedBanner({
       </div>
 
       <p className="mt-2 max-w-3xl">{blockMessage ?? DEFAULT_BLOCK_MESSAGE}</p>
+      <div className={reactivationError ? "mt-2 max-w-3xl" : undefined}>
+        <FormError announce message={reactivationError} />
+      </div>
     </Banner>
   );
 }

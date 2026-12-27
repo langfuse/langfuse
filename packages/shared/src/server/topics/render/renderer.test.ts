@@ -396,7 +396,7 @@ describe("Topics transcript renderer", () => {
       topicsTranscriptConfig,
     );
     expect(pendingRender.text).toContain(
-      "last action: assistant tool call, no result in this run\n</end_of_run>",
+      "last action: assistant tool call\n</end_of_run>",
     );
     expect(pendingRender.response).toBe("pending_tool_call");
 
@@ -460,7 +460,7 @@ describe("Topics transcript renderer", () => {
     // A trailing blank text part does not decide how the run ended.
     const blankText = { type: "text", text: "  " };
     expect(ending([...call.parts, blankText] as never)).toContain(
-      "last action: assistant tool call, no result in this run\n</end_of_run>",
+      "last action: assistant tool call\n</end_of_run>",
     );
     expect(
       ending([

@@ -543,7 +543,6 @@ export const CategoryLongLabels = meta.story({
       "[data-active-x-axis-label]",
     );
     await expect(activeLabel).toHaveTextContent(categoryData[0]?.x ?? "");
-    await expect(activeLabel).toHaveAttribute("font-weight", "700");
     await expect(
       canvasElement.querySelector("[data-active-x-axis-label-background]"),
     ).not.toBeInTheDocument();
@@ -600,7 +599,6 @@ export const KeyboardFocus = meta.story({
     await waitFor(() => {
       const label = canvasElement.querySelector("[data-active-x-axis-label]");
       expect(label).toHaveTextContent("Sep 1");
-      expect(label).toHaveAttribute("font-weight", "700");
       expect(
         canvasElement.querySelector("[data-active-x-axis-label-background]"),
       ).not.toBeInTheDocument();

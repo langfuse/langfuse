@@ -3,8 +3,8 @@ import { type ComponentProps } from "react";
 import preview from "../../../../../../.storybook/preview";
 import { expect, spyOn, userEvent, within } from "storybook/test";
 
-import { ChartTooltip } from "./ChartTooltip";
-import { chartFillColors } from "../../constants";
+import { ChartTooltip } from "./ChartTooltip.pure";
+import { chartFillColors } from "../../constants.pure";
 
 import { chartColors } from "../../__tests__/chartStoryColors";
 

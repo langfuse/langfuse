@@ -118,9 +118,10 @@ export function useEvalConfigFilterOptions({
     };
   }, [traceFilterOptionsResponse.data, environmentFilterOptionsResponse.data]);
 
-  const datasets = api.datasets.allDatasetMeta.useQuery(
+  const datasets = api.datasets.allNamesAndIds.useQuery(
     {
       projectId,
+      recentFirst: false,
     },
     {
       trpc: {

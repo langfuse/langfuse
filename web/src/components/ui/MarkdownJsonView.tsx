@@ -1,13 +1,8 @@
-/* eslint-disable @repo/no-style-props, @repo/component-file-structure, @typescript-eslint/no-use-before-define */
-import {
-  OpenAIContentParts,
-  OpenAIContentSchema,
-  type OpenAIOutputAudioType,
-} from "@langfuse/shared";
+/* eslint-disable @repo/component-file-structure, @typescript-eslint/no-use-before-define */
+import { OpenAIContentParts, OpenAIContentSchema } from "@langfuse/shared";
 import { Button } from "@/src/components/ui/button";
 import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
 import { MarkdownView } from "@/src/components/ui/MarkdownView";
-import { type MediaReturnType } from "@/src/features/media/validation";
 import { Check, Copy } from "@langfuse/icons";
 import { useMemo, useState } from "react";
 import { type z } from "zod";
@@ -105,17 +100,7 @@ const isOpenAIContentWithExternalS3Image = (content: unknown) => {
   return hasExternalS3Image && hasOnlyRenderableParts;
 };
 
-export function MarkdownJsonView({
-  content,
-  className,
-  audio,
-  media,
-}: {
-  content?: unknown;
-  className?: string;
-  audio?: OpenAIOutputAudioType;
-  media?: MediaReturnType[];
-}) {
+export function MarkdownJsonView({ content }: { content?: unknown }) {
   const characterLimit = useMarkdownRenderCharacterLimit();
   // Boxed so a renderable `null` content stays distinguishable from
   // "not renderable as markdown", without re-widening the narrowed type.
@@ -128,18 +113,10 @@ export function MarkdownJsonView({
   );
 
   return markdownContent ? (
-    <MarkdownView
-      markdown={markdownContent.value}
-      audio={audio}
-      media={media}
-    />
+    <MarkdownView markdown={markdownContent.value} />
   ) : (
-    <div className={className}>
-      <PrettyJsonView
-        json={content ?? (audio ? { audio } : null)}
-        media={media}
-        currentView="pretty"
-      />
+    <div>
+      <PrettyJsonView json={content ?? null} currentView="pretty" />
     </div>
   );
 }

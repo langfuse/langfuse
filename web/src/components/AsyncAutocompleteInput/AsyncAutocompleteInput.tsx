@@ -11,11 +11,13 @@ import {
   type Ref,
 } from "react";
 import { Command as CommandPrimitive } from "cmdk";
-import { LoaderCircle, X, type IconComponent } from "@langfuse/icons";
+import { LoaderCircle, type IconComponent } from "@langfuse/icons";
 
 import { AsyncAutocompleteChip } from "@/src/components/AsyncAutocompleteInput/components/AsyncAutocompleteChip/AsyncAutocompleteChip";
 import { AsyncAutocompleteOptionItem } from "@/src/components/AsyncAutocompleteInput/components/AsyncAutocompleteOptionItem/AsyncAutocompleteOptionItem";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/types/asyncAutocompleteOption";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Command, CommandList } from "@/src/components/ui/command";
 import {
@@ -27,6 +29,12 @@ import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import { cn } from "@/src/utils/tailwind";
 
 export type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/types/asyncAutocompleteOption";
+
+export type AsyncAutocompleteNotice = {
+  variant: "neutral" | "info" | "success" | "warning" | "error";
+  title?: string;
+  description: string;
+};
 
 export type AsyncAutocompleteInputProps<V extends string = string> = {
   /** The selected options, kept with their labels while the list shows others. */
@@ -46,7 +54,6 @@ export type AsyncAutocompleteInputProps<V extends string = string> = {
     onValueChange: (value: string) => void;
   };
   emptyMessage: string;
-  disabled?: boolean;
   error?: boolean;
   id?: string;
   name?: string;
@@ -59,9 +66,10 @@ export type AsyncAutocompleteInputProps<V extends string = string> = {
     icon?: IconComponent;
     onRemove?: () => void;
   };
+  /** Optional notice banner rendered above options inside the dropdown popover. */
+  notice?: AsyncAutocompleteNotice;
   /** Enables clicking or pressing Enter on a chip to edit it inline. */
   onEditItem?: (item: AsyncAutocompleteOption<V>) => void;
-  clearLabel?: string;
   onBlur?: (query: string) => void;
   inputRef?: Ref<HTMLInputElement>;
 };
@@ -78,7 +86,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
   placeholder,
   search,
   emptyMessage,
-  disabled = false,
   error = false,
   id,
   name,
@@ -86,8 +93,8 @@ export function AsyncAutocompleteInput<V extends string = string>({
   "aria-describedby": ariaDescribedBy,
   loading,
   emptyTag,
+  notice,
   onEditItem,
-  clearLabel = "Clear selection",
   onBlur,
   inputRef,
 }: AsyncAutocompleteInputProps<V>) {
@@ -106,7 +113,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleSelectOption = (option: AsyncAutocompleteOption<V>) => {
-    if (disabled || option.disabled) return;
+    if (option.disabled) return;
     if (onOptionSelect) {
       onOptionSelect(option);
       return;
@@ -120,14 +127,13 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleQueryChange = (nextValue: string) => {
-    if (disabled) return;
     setOpen(true);
     setActiveIndex(null);
     search.onValueChange(nextValue);
   };
 
   const handleEdit = (item: AsyncAutocompleteOption<V>) => {
-    if (disabled || item.disabled || !onEditItem) return;
+    if (item.disabled || !onEditItem) return;
     onEditItem(item);
     setActiveIndex(null);
     setOpen(true);
@@ -135,7 +141,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleRemove = (removedValue: V) => {
-    if (disabled) return;
     onValueChange(
       selected.filter(
         (item) => item.value !== removedValue || Boolean(item.disabled),
@@ -189,7 +194,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (disabled) return;
     if (activeIndex !== null) {
       handleActiveChipKeyDown(event, activeIndex);
       return;
@@ -224,7 +228,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleFocus = () => {
-    if (!disabled) setOpen(true);
+    setOpen(true);
   };
 
   const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
@@ -235,14 +239,16 @@ export function AsyncAutocompleteInput<V extends string = string>({
     onBlur?.(currentQuery);
   };
 
-  const handleClear = () => {
-    if (disabled) return;
-    onValueChange(selected.filter((item) => Boolean(item.disabled)));
-    search.onValueChange("");
+  const handleToggleOpen = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    focusInput();
   };
 
   const handleContainerMouseDown = (event: MouseEvent<HTMLDivElement>) => {
-    if (disabled) return;
     if (event.target instanceof Element && event.target.closest("button")) {
       return;
     }
@@ -267,14 +273,9 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (disabled) return;
     setOpen(nextOpen);
   };
 
-  const allSelectedDisabled =
-    selected.length > 0 && selected.every((item) => Boolean(item.disabled));
-  const showClearButton =
-    !disabled && (selected.length > 0 || emptyTag !== undefined);
   const showEmpty = !loading && options.length === 0;
 
   return (
@@ -284,17 +285,16 @@ export function AsyncAutocompleteInput<V extends string = string>({
       loop
       className="h-auto overflow-visible rounded-none bg-transparent"
     >
-      <Popover open={!disabled && open} onOpenChange={handleOpenChange}>
+      <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverAnchor asChild>
           <div
             ref={anchorRef}
             data-async-autocomplete-input
             onMouseDown={handleContainerMouseDown}
             className={cn(
-              "ph-no-capture bg-background border-input flex min-h-8 w-full items-center gap-1 rounded-md border py-1 pr-1 pl-1.5 text-sm focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
+              "ph-no-capture bg-background border-input flex min-h-8 w-full cursor-pointer items-center gap-1 rounded-sm border py-1 pr-1 pl-1.5 text-sm focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
               error &&
                 "border-destructive focus-within:border-destructive focus-within:ring-destructive/40",
-              disabled && "cursor-not-allowed opacity-50",
             )}
           >
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
@@ -304,7 +304,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
                   icon={emptyTag.icon}
                   remove={
                     emptyTag.onRemove
-                      ? { onRemove: emptyTag.onRemove, disabled }
+                      ? { onRemove: emptyTag.onRemove }
                       : undefined
                   }
                 />
@@ -314,7 +314,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
                     key={item.value}
                     item={item}
                     isActive={index === activeIndex}
-                    disabled={disabled}
                     onEdit={onEditItem ? handleEdit : undefined}
                     onRemove={handleRemove}
                   />
@@ -324,13 +323,12 @@ export function AsyncAutocompleteInput<V extends string = string>({
                 ref={inputRef}
                 id={id}
                 name={name}
-                disabled={disabled}
                 aria-label={ariaLabel}
                 aria-controls={listId}
-                aria-expanded={!disabled && open}
+                aria-expanded={open}
                 aria-describedby={ariaDescribedBy}
                 aria-invalid={error || undefined}
-                className="placeholder:text-muted-foreground h-6 min-w-28 flex-1 border-0 bg-transparent p-0 px-1 text-sm shadow-none outline-hidden focus:ring-0 disabled:cursor-not-allowed"
+                className="placeholder:text-muted-foreground h-6 min-w-28 flex-1 cursor-pointer border-0 bg-transparent p-0 px-1 text-sm shadow-none outline-hidden focus:cursor-text focus:ring-0 disabled:cursor-not-allowed"
                 placeholder={placeholder}
                 value={search.value}
                 onValueChange={handleQueryChange}
@@ -339,20 +337,16 @@ export function AsyncAutocompleteInput<V extends string = string>({
                 onBlur={handleBlur}
               />
             </div>
-            {showClearButton ? (
-              <button
-                type="button"
-                disabled={allSelectedDisabled}
-                data-clear-selection
-                aria-label={clearLabel}
-                tabIndex={-1}
-                className="text-muted-foreground hover:text-foreground flex size-6 shrink-0 items-center justify-center self-start rounded-sm disabled:cursor-not-allowed disabled:opacity-50"
-                onMouseDown={handleKeepInputFocused}
-                onClick={handleClear}
-              >
-                <X size="base" aria-hidden />
-              </button>
-            ) : null}
+            <button
+              type="button"
+              aria-label={open ? "Close options" : "Open options"}
+              tabIndex={-1}
+              className="enabled:hover:bg-accent flex size-6 shrink-0 cursor-pointer items-center justify-center self-start rounded-sm disabled:cursor-not-allowed"
+              onMouseDown={handleKeepInputFocused}
+              onClick={handleToggleOpen}
+            >
+              <DropdownIndicator color={error ? "destructive" : "tertiary"} />
+            </button>
           </div>
         </PopoverAnchor>
         <PopoverContent
@@ -370,6 +364,13 @@ export function AsyncAutocompleteInput<V extends string = string>({
             aria-busy={Boolean(loading)}
             className="ph-no-capture max-h-96 p-1.5"
           >
+            {notice ? (
+              <div className="mb-1.5">
+                <Banner variant={notice.variant} title={notice.title}>
+                  {notice.description}
+                </Banner>
+              </div>
+            ) : null}
             {options.map((option) => (
               <AsyncAutocompleteOptionItem
                 key={option.value}

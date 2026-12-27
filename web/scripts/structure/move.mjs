@@ -90,7 +90,7 @@ if (positional.length < 2) {
       "  --dry-run      show the plan and the importer rewrites, change nothing",
       "  --no-siblings  do not carry <name>.{clienttest,stories,fixtures,...} along",
       "                 (flat next to the file, and under its __tests__/)",
-      "  --no-verify    skip the closing tsc + structure:stats --diff",
+      "  --no-verify    skip the closing tsc",
     ].join("\n"),
   );
   process.exit(1);
@@ -802,7 +802,6 @@ for (const m of pending) {
         "-nF",
         needle,
         "--",
-        ":(exclude)web/.structure-baseline.json",
         ":(exclude)*.lock",
         ":(exclude)pnpm-lock.yaml",
       ],
@@ -847,8 +846,3 @@ try {
   );
   process.exit(1);
 }
-console.log(bold("\nstructure:stats --diff"));
-execFileSync("node", ["scripts/structure/stats.mjs", "--diff"], {
-  cwd: webRoot,
-  stdio: "inherit",
-});

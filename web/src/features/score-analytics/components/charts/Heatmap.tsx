@@ -1,6 +1,6 @@
 import { useMemo, useLayoutEffect, useState, useRef } from "react";
 import { type HeatmapCell } from "@/src/features/score-analytics/lib/heatmap-utils";
-import { HeatmapCellComponent } from "./HeatmapCell";
+import { HeatmapCell as HeatmapCellView } from "./HeatmapCell";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { cn } from "@/src/utils/tailwind";
 
@@ -20,13 +20,9 @@ export interface HeatmapProps {
 
   // Styling
   cellHeight?: number; // Dynamic cell height in pixels
-  height?: number | string;
 
   // Colors
   getColor: (cell: HeatmapCell) => string; // Function to compute cell color
-
-  // Display options
-  showValues?: boolean; // Whether to show numbers in cells (default: true)
 
   // Tooltip
   renderTooltip?: (cell: HeatmapCell) => React.ReactNode;
@@ -41,9 +37,7 @@ export function Heatmap({
   xAxisLabel,
   yAxisLabel,
   cellHeight: cellHeightProp,
-  height,
   getColor,
-  showValues = true,
   renderTooltip,
 }: HeatmapProps) {
   // Create a 2D lookup map for fast cell access
@@ -117,7 +111,7 @@ export function Heatmap({
   return (
     <div
       className="flex w-full flex-1 flex-col gap-4"
-      style={{ width: "100%", height }}
+      style={{ width: "100%", height: "100%" }}
       role="img"
       aria-label="Score comparison heatmap"
     >
@@ -211,7 +205,7 @@ export function Heatmap({
           style={{
             gridTemplateColumns: `repeat(${cols}, ${cellWidth})`,
             gridTemplateRows: `repeat(${rows}, ${cellHeight})`,
-            height: height || "auto",
+            height: "100%",
           }}
           role="grid"
         >
@@ -221,12 +215,11 @@ export function Heatmap({
             const cell = cellMap.get(`${row}-${col}`);
 
             return (
-              <HeatmapCellComponent
+              <HeatmapCellView
                 key={idx}
                 cell={cell}
                 color={cell ? getColor(cell) : undefined}
                 renderTooltip={renderTooltip}
-                showValues={showValues}
               />
             );
           })}

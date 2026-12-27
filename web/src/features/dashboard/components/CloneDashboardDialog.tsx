@@ -1,5 +1,6 @@
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 
 export function CloneDashboardDialog({
   dashboardName,
@@ -8,6 +9,7 @@ export function CloneDashboardDialog({
   continuesCardEdit = false,
   existingCloneName,
   isPending,
+  error,
   onConfirm,
   onOpenExisting,
 }: {
@@ -17,6 +19,7 @@ export function CloneDashboardDialog({
   continuesCardEdit?: boolean;
   existingCloneName?: string;
   isPending: boolean;
+  error?: string | null;
   onConfirm: () => void;
   onOpenExisting: () => void;
 }) {
@@ -65,6 +68,7 @@ export function CloneDashboardDialog({
               : ""}
           </Banner>
         )}
+        <FormError announce message={error} />
       </Dialog.Body>
     </Dialog>
   );

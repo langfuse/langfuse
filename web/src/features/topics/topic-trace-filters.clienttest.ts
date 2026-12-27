@@ -11,6 +11,7 @@ import { runSearchBarInvariants } from "@/src/features/search-bar/__tests__/sear
 import {
   createTopicTraceRegistry,
   filterTopicTraces,
+  unavailableTopicValues,
   partitionTopicTraceFilters,
   topicTraceQuery,
   topicTracingFilters,
@@ -84,6 +85,31 @@ const ids = (result: readonly { traceId: string }[]) =>
   result.map((row) => row.traceId);
 
 describe("topic trace filtering", () => {
+  it("flags only unresolved values on published maps, including sibling exclusions", () => {
+    const issues = {
+      facetId: "issues",
+      name: "Issues",
+      topics: [],
+      map: { topics: [{ id: "delivery", name: "Delivery" }] },
+    };
+    const facets = [{ ...facet, map: { topics } }, issues];
+    const filters = [
+      topicFilter("any of", ["Billing questions"]),
+      topicFilter("any of", ["retired"], "Issues"),
+      topicFilter("none of", ["delivery", "missing"], "Issues"),
+    ];
+    expect(
+      topicTraceQuery(filters, null, facet, { allFacets: facets }),
+    ).toBeNull();
+    expect(unavailableTopicValues(filters, facets)).toMatchObject([
+      { key: "Issues", value: "retired" },
+      { key: "Issues", value: "missing" },
+    ]);
+    expect(
+      unavailableTopicValues(filters, [facet, { ...issues, map: null }]),
+    ).toEqual([]);
+  });
+
   it("turns map and card selections into canonical stable-ID filters and back", () => {
     const billing = pickedTopicFilters("Intent", "billing");
     expect(billing).toEqual([topicFilter("any of", ["billing"])]);

@@ -36,7 +36,7 @@ export const Wide = meta.story({
 });
 
 export const Compact = meta.story({
-  name: "(Test) Compact header keeps Edit map, History and Settings",
+  name: "(Test) Compact header keeps Edit map, Snapshot history and Settings",
   render: (args) => (
     <div className="@container/topics-header w-80 p-3">
       <TopicsHeaderActions {...args} />
@@ -52,7 +52,9 @@ export const Compact = meta.story({
     );
     const body = within(canvasElement.ownerDocument.body);
     await waitFor(() =>
-      expect(body.getByRole("menuitem", { name: "History" })).toBeVisible(),
+      expect(
+        body.getByRole("menuitem", { name: "Snapshot history" }),
+      ).toBeVisible(),
     );
     await expect(
       body.getByRole("menuitem", { name: "Settings" }),

@@ -7,11 +7,13 @@ const SKILL_TOOL_NAMES = new Set([
   "skill",
   "Skill",
   "loadSkill",
+  "load_skill",
   "langfuse_loadSkill",
   "skill_read",
   "loadSkillResource",
   "langfuse_loadSkillResource",
   "readFile",
+  "read_file",
   "Read",
 ]);
 
@@ -78,7 +80,11 @@ export function getSkillLoadRequestsFromArguments(
   }
   if (typeof args === "string") return [];
 
-  if (toolName === "readFile" || toolName === "Read") {
+  if (
+    toolName === "readFile" ||
+    toolName === "read_file" ||
+    toolName === "Read"
+  ) {
     const path = args.path ?? args.file_path;
     if (typeof path !== "string") return [];
     const resource = getSkillResourceFromPath(path, availableNames);
@@ -90,8 +96,13 @@ export function getSkillLoadRequestsFromArguments(
   let filePath: unknown;
   switch (toolName) {
     case "skill":
+      // OpenCode 2 identifies the skill as `id`.
+      skillName = args.name ?? args.skill ?? args.id;
+      filePath = "SKILL.md";
+      break;
     case "Skill":
     case "loadSkill":
+    case "load_skill":
     case "langfuse_loadSkill":
       skillName = args.name ?? args.skill;
       filePath = "SKILL.md";

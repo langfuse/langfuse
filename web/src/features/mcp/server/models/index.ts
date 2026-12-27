@@ -6,6 +6,7 @@ import { handleListModels, listModelsTool } from "./tools/listModels";
 
 export const modelsFeature = {
   name: "models",
+  toolset: "models",
   description: "Manage model definitions",
   tools: [
     {

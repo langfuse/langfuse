@@ -37,11 +37,9 @@ import { toDatasetSchema } from "@/src/features/datasets/utils/datasetItemUtils"
 
 export const DatasetItemDetailPage = ({
   activeTab,
-  withPadding = true,
   children,
 }: {
   activeTab: DatasetItemTab;
-  withPadding?: boolean;
   children: ReactNode;
 }) => {
   const router = useRouter();
@@ -156,7 +154,7 @@ export const DatasetItemDetailPage = ({
 
   return (
     <Page
-      withPadding={withPadding}
+      withPadding={false}
       headerProps={{
         title: itemId,
         itemType: "DATASET_ITEM",

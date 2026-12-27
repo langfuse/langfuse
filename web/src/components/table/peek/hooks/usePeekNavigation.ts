@@ -214,8 +214,10 @@ export function usePeekNavigation(config: PeekConfig | PeekConfigWithExpand) {
       });
 
       if (entry.params) {
+        // URLSearchParams encodes once, which is what a row click does.
+        // Encoding first leaves the timestamp percent-escaped in router.query.
         Object.entries(entry.params).forEach(([key, value]) => {
-          params.set(key, encodeURIComponent(value));
+          params.set(key, value);
         });
       }
 

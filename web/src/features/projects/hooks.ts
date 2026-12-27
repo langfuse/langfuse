@@ -43,6 +43,21 @@ export const useQueryProjectOrOrganization = () => {
 };
 
 /**
+ * Org AI Features for the page's project or organization.
+ * Undefined until the session can answer. A refresh that still has the
+ * organization keeps the previous value.
+ */
+export function useOrgAiFeaturesEnabled(): boolean | undefined {
+  const session = useSession();
+  const router = useRouter();
+  const { organization } = useQueryProjectOrOrganization();
+
+  if (organization) return organization.aiFeaturesEnabled;
+  if (session.status === "loading" || !router.isReady) return undefined;
+  return false;
+}
+
+/**
  * Builds the target path for switching the current page to a different
  * organization/project, preserving the page the user is on where possible
  * (e.g. staying on `.../traces` when switching projects). Shared by every

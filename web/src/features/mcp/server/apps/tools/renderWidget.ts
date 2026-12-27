@@ -10,6 +10,7 @@ import {
 import {
   getResultUnit,
   getViewDeclaration,
+  measureLabelOverride,
   validateQuery,
   type QueryType,
 } from "@langfuse/shared/query";
@@ -42,7 +43,7 @@ import {
   convertSelectedEnvironmentsToFilter,
   isEnvironmentVisibleByDefault,
 } from "@/src/utils/environmentFilter";
-import type { ServerContext } from "../../../types";
+import type { AuthorizedServerContext } from "../../../types";
 import {
   RENDER_WIDGET_TOOL_NAME,
   type WidgetDefinition,
@@ -191,9 +192,12 @@ const aggregationLabel = (aggregation: string) =>
 const metricLabel = (m: WidgetDefinition["metrics"][number]) =>
   m.agg === "count" && m.measure === "count"
     ? "Count"
-    : `${aggregationLabel(m.agg)} ${startCase(m.measure).toLowerCase()}`;
+    : `${aggregationLabel(m.agg)} ${startCase(measureLabelOverride(m.measure) ?? m.measure).toLowerCase()}`;
 
-const loadSavedWidget = async (widgetId: string, context: ServerContext) => {
+const loadSavedWidget = async (
+  widgetId: string,
+  context: AuthorizedServerContext,
+) => {
   const widget = await DashboardService.getWidget(widgetId, context.projectId);
   if (!widget) {
     throw new LangfuseNotFoundError(`Dashboard widget ${widgetId} not found`);
@@ -272,7 +276,7 @@ const windowLabel = (params: {
  */
 const resolveTimeWindow = (
   input: Pick<RenderWidgetInput, "timeRange" | "fromTimestamp" | "toTimestamp">,
-  context: ServerContext,
+  context: AuthorizedServerContext,
 ): TimeWindow => {
   const custom =
     input.fromTimestamp && input.toTimestamp
@@ -455,7 +459,7 @@ export const [renderWidgetTool, handleRenderWidget] = defineTool({
   name: RENDER_WIDGET_TOOL_NAME,
   action: "metrics:read",
   description: [
-    "Render a saved Langfuse widget, including multiple queries, computed formulas and Markdown, inline in the chat. Also supports ad-hoc big numbers, time series, breakdowns, tables and histograms.",
+    "Render a chart or saved Langfuse widget, including multiple queries, computed formulas and Markdown, inline in the chat. Also supports ad-hoc big numbers, time series, breakdowns, tables and histograms.",
     "Use it whenever a metrics question is better answered visually, e.g. 'what is our average cost?', 'latency by model this week', or to show a saved dashboard widget (pass widgetId).",
     "For an unsaved multi-query chart or Markdown, pass definition with schemaVersion, kind and config; it is rendered without saving. Read getDashboardWidgetGuide for examples, named formula-only tenant comparisons and query limits. Use saveDashboardWidget to save the same definition.",
     "Legacy ad-hoc inputs (view, metrics with agg, dimensions, filters, chartType, chartConfig) remain supported for rendering only. To save, express the chart as a schemaVersion: 1 multiQuery definition and call createDashboardWidget or saveDashboardWidget; classic create/update inputs are no longer accepted by MCP.",

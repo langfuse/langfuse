@@ -15,7 +15,6 @@ import {
   applyIngestionMasking,
   isIngestionMaskingEnabled,
 } from "@langfuse/shared/src/server/ee/ingestionMasking";
-import { threadCpuMsSince } from "./shadow/threadCpu";
 
 /** Limits synchronous marker scanning so small marker-free inputs avoid a native task and copy. */
 const MAX_SYNC_MEDIA_CHECK_BYTES = 128 * 1024;
@@ -26,6 +25,8 @@ type PreparedInput =
       batch?: EarlyOtelBatch;
       /** Neither masking nor UTF-8 normalization replaced the caller's bytes. */
       sourceUnchanged: boolean;
+      /** Size of the selected JSON before inline media can be replaced. */
+      postMaskingBytes: number;
       error?: never;
     }
   | { batch?: never; sourceUnchanged?: never; error: string | undefined };
@@ -60,7 +61,11 @@ export async function prepareOtelBatch(params: {
           { retain_native_batch: retainNativeBatch.toString() },
         );
         outcome = "native";
-        return { batch, sourceUnchanged: false };
+        return {
+          batch,
+          sourceUnchanged: false,
+          postMaskingBytes: bytes.byteLength,
+        };
       }
       codepath = extractMedia ? "inline_check" : "disabled";
       const inputStartedAt = performance.now();
@@ -81,7 +86,11 @@ export async function prepareOtelBatch(params: {
       );
       const batch = needsExtraction ? await extraction : null;
       outcome = batch ? "native" : "unchanged";
-      return { batch: batch ?? undefined, sourceUnchanged: !batch };
+      return {
+        batch: batch ?? undefined,
+        sourceUnchanged: !batch,
+        postMaskingBytes: bytes.byteLength,
+      };
     }
     codepath = "uv_dispatch";
     originalInput = await validateOtelJson(bytes);
@@ -113,9 +122,7 @@ export async function prepareOtelBatch(params: {
         read: async (response) => {
           const disposal = Promise.allSettled([maskedInput?.dispose()]);
           try {
-            const json = stripResponseJsonBoms(
-              Buffer.from(await response.arrayBuffer()),
-            );
+            const json = await readMaskingResponseBytes(response);
             maskedInput = await validateOtelJson(json);
             return {
               bytes:
@@ -142,11 +149,13 @@ export async function prepareOtelBatch(params: {
     } else {
       await originalInput.dispose();
     }
+    const postMaskingBytes = masking.data.bytes.byteLength;
     const batch = await masking.data.validated.extract(extractMedia);
     outcome = "native";
     return {
       batch,
       sourceUnchanged: masking.data.bytes === bytes,
+      postMaskingBytes,
     };
   } catch (error) {
     outcome = "error";
@@ -182,11 +191,9 @@ export async function prepareOtelBatch(params: {
 export async function parsePreparedOtelBatch(
   prepared: { batch?: EarlyOtelBatch; sourceUnchanged: boolean },
   downloadedBytes: Uint8Array,
-  measureShadowCpu = false,
 ): Promise<{
   resourceSpans: ResourceSpan[];
   batch?: EarlyOtelBatch;
-  parseMs?: number;
 }> {
   let batch: EarlyOtelBatch | undefined = prepared.batch;
   try {
@@ -206,15 +213,10 @@ export async function parsePreparedOtelBatch(
         batch!.takeJsonBuffer(),
       );
     }
-    return measureOtelMainThread("input_json", () => {
-      const start = measureShadowCpu ? process.threadCpuUsage() : undefined;
-      const resourceSpans = JSON.parse(json.toString("utf8"));
-      return {
-        resourceSpans,
-        batch,
-        parseMs: start && threadCpuMsSince(start),
-      };
-    });
+    return measureOtelMainThread("input_json", () => ({
+      resourceSpans: JSON.parse(json.toString("utf8")),
+      batch,
+    }));
   } catch (error) {
     await batch?.dispose();
     throw error;
@@ -241,7 +243,10 @@ function measureOtelMainThread<T>(
 
 // Match Node's Response.json(): accept up to two leading UTF-8 BOMs and leave
 // a third for the JSON parser to reject.
-function stripResponseJsonBoms(bytes: Buffer): Buffer {
+export async function readMaskingResponseBytes(
+  response: Response,
+): Promise<Buffer> {
+  const bytes = Buffer.from(await response.arrayBuffer());
   let offset = 0;
   while (
     offset < 6 &&

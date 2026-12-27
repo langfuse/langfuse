@@ -45,12 +45,11 @@ export function TraceDetailActions({
   const projectId = trace?.projectId ?? "";
   const { isV4 } = useReadPath();
   const isProjectMember = useIsAuthenticatedAndProjectMember(projectId);
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const { isSessionScope } = resolveTraceScope({
-    unifiedTraceSessionViewEnabled,
+    sessionTimelineEnabled,
     isV4,
     isProjectMember,
     sessionId: trace?.sessionId,
@@ -119,6 +118,9 @@ export function TraceDetailActions({
   );
 }
 
+const LARGE_TRACE_DOWNLOAD_DESCRIPTION =
+  "Large trace: inputs, outputs and metadata aren't included";
+
 function LoadedTraceDetailActions({
   trace,
   isSessionScope,
@@ -157,11 +159,12 @@ function LoadedTraceDetailActions({
     timestamp,
     openShareDialog,
   });
-  const [handleDownload, isDownloading] = useDownloadTraceAsJson({
-    trace,
-    observations: trace.observations,
-    traceContext,
-  });
+  const { handleDownload, isDownloading, omitsLargeFields } =
+    useDownloadTraceAsJson({
+      trace,
+      observations: trace.observations,
+      traceContext,
+    });
   return (
     <DeleteTraceDialogController
       projectId={trace.projectId}
@@ -224,10 +227,13 @@ function LoadedTraceDetailActions({
                       id: "download-json",
                       type: "button",
                       label: "Download JSON",
+                      description: omitsLargeFields
+                        ? LARGE_TRACE_DOWNLOAD_DESCRIPTION
+                        : undefined,
                       icon: Download,
                       isLoading: isDownloading,
                       iconOnly: true,
-                      disabled: isDownloading || isPlaceholderData,
+                      disabled: Boolean(isDownloading || isPlaceholderData),
                       onClick: () => {
                         handleDownload();
                       },

@@ -27,6 +27,12 @@ export function getActiveSidebarNotifications(
 ): SidebarNotification[] {
   return SIDEBAR_NOTIFICATIONS.filter((notification) => {
     if (dismissedIds.includes(notification.id)) return false;
+    if (
+      notification.hiddenInDevelopment &&
+      process.env.NODE_ENV === "development"
+    ) {
+      return false;
+    }
     if (!notification.createdAt) return true;
 
     const createdAt = new Date(notification.createdAt).getTime();

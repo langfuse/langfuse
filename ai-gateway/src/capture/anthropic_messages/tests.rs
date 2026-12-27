@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     capture::{
         ExecutionCapture, InputOmission, InputOmissionReason, MAX_INPUT_CAPTURE_BYTES,
-        ProtocolCapture, ProviderFacts, RequestInput,
+        ProtocolCapture, ProviderFacts, RelayOutcome, RequestInput, TokenEstimate,
     },
     providers::{ProviderLimits, ProviderTransport, Route},
     resolution::ApiFormat,
@@ -776,4 +776,63 @@ fn the_system_prompt_counts_only_on_the_first_turn() {
         ),
         ["result a", "result b"]
     );
+}
+
+#[tokio::test]
+async fn cut_off_stream_keeps_reported_input_and_estimates_output() {
+    let mut observer = new_observer("usage").await;
+    record_response(&mut observer, 200, "text/event-stream");
+    for piece in [
+        message_start(),
+        event(
+            "content_block_delta",
+            json!({"index":0,"delta":{"type":"text_delta","text":"Twelve bytes"}}),
+        ),
+    ] {
+        observer.push_bytes(piece.as_bytes());
+    }
+
+    let facts = observer.take_facts(RelayOutcome::Cancelled).unwrap();
+    assert!(facts.usage_estimated);
+    let usage = facts.inference.usage_details.unwrap();
+    assert_eq!(usage["input_tokens"], 7);
+    assert_eq!(usage["cache_read_input_tokens"], 16399);
+    assert_eq!(usage["output_tokens"], 3);
+}
+
+#[tokio::test]
+async fn cut_off_stream_estimates_input_only_when_all_reported_counts_are_zero() {
+    let context =
+        resolved_request_context_for(ApiFormat::AnthropicMessages, "provider-secret", "usage")
+            .await;
+    // A plain-text document's `data` is billed text; a base64 image's is not.
+    let request = br#"{"model":"claude","stream":true,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"text","media_type":"text/plain","data":"Quarterly report"}},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}},{"type":"text","text":"Hi"}]}]}"#;
+    // Vercel's placeholder zeros, then a prompt served entirely from cache.
+    for (reported, expected) in [
+        (json!({"input_tokens": 0, "output_tokens": 0}), 42),
+        (
+            json!({"input_tokens": 0, "output_tokens": 1, "cache_read_input_tokens": 500}),
+            0,
+        ),
+    ] {
+        let mut input = RequestInput::from_body(request);
+        input.text = TokenEstimate::from_request(ApiFormat::AnthropicMessages, request);
+        let mut observer = ExecutionCapture::for_request(
+            ApiFormat::AnthropicMessages,
+            &context,
+            &HeaderMap::new(),
+            input,
+        );
+        record_response(&mut observer, 200, "text/event-stream");
+        let message = json!({"message": {"id": "msg_1", "model": "claude", "content": [], "usage": reported}});
+        observer.push_bytes(event("message_start", message).as_bytes());
+
+        let usage = observer
+            .take_facts(RelayOutcome::Cancelled)
+            .unwrap()
+            .inference
+            .usage_details
+            .unwrap();
+        assert_eq!(usage["input_tokens"], expected);
+    }
 }

@@ -1,4 +1,5 @@
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { assertValidPricingTierPatterns } from "@/src/features/models/server/assertValidPricingTierPatterns";
 import { isValidPostgresRegex } from "@/src/features/models/server/isValidPostgresRegex";
 import {
   type DeleteModelV1Query,
@@ -174,8 +175,13 @@ export const listModelsForApi = async ({
   projectId,
   page,
   limit,
+  scope,
 }: ListModelsInput) => {
-  const where = visibleModelsWhere(projectId);
+  const where: Prisma.ModelWhereInput = scope
+    ? {
+        AND: [visibleModelsWhere(projectId), { scope }],
+      }
+    : visibleModelsWhere(projectId);
 
   const [models, totalItems] = await Promise.all([
     prisma.model.findMany({
@@ -236,6 +242,7 @@ export const createModelForApi = async ({
       "matchPattern is not a valid regex pattern (Postgres)",
     );
   }
+  assertValidPricingTierPatterns(input.pricingTiers);
 
   const { tokenizerConfig, pricingTiers: _pricingTiers, ...rest } = input;
 
@@ -306,6 +313,7 @@ export const upsertModelForApi = async ({
       "matchPattern is not a valid regex pattern (Postgres)",
     );
   }
+  assertValidPricingTierPatterns(input.pricingTiers);
 
   const modelWithTiers = await prisma.$transaction(async (tx) => {
     const existingModel = await tx.model.findUnique({

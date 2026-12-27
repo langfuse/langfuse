@@ -1,22 +1,26 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+import { type ComponentProps, useState } from "react";
 import preview from "../../../../.storybook/preview";
 import { Dialog } from "@/src/components/ui/dialog";
-import { type Session } from "next-auth";
 import { SessionProvider } from "next-auth/react";
-import { expect, fn, spyOn, userEvent, within } from "storybook/test";
+import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { FUTURE_EXPIRATION_ERROR } from "@/src/features/public-api/constants/apiKeyCreateErrors";
 import { ApiKeyCreateDialogContent } from "./ApiKeyCreateDialogContent";
 
 const sessionWithRoleSelection = {
-  expires: "2999-01-01T00:00:00.000Z",
+  ...createSession({
+    expires: "2999-01-01T00:00:00.000Z",
+    environment: {
+      apiKeyProjectRoleSelectionEnabled: true,
+      apiKeyOrgRoleSelectionEnabled: true,
+    },
+  }),
   user: null,
-  environment: {
-    enableExperimentalFeatures: false,
-    selfHostedInstancePlan: null,
-    apiKeyProjectRoleSelectionEnabled: true,
-    apiKeyOrgRoleSelectionEnabled: true,
-  },
-} as unknown as Session;
+  principal: undefined,
+  policies: [],
+};
 
 const meta = preview.meta({
   component: ApiKeyCreateDialogContent,
@@ -40,6 +44,74 @@ export const Default = meta.story({
     scope: "project",
     onSubmit: fn(),
     isPending: false,
+  },
+});
+
+function ExpirationErrorStory(
+  args: ComponentProps<typeof ApiKeyCreateDialogContent>,
+) {
+  const [expirationError, setExpirationError] = useState<string | null>(
+    args.type === "form" ? (args.expirationError ?? null) : null,
+  );
+
+  if (args.type !== "form") {
+    return <ApiKeyCreateDialogContent {...args} />;
+  }
+
+  return (
+    <ApiKeyCreateDialogContent
+      {...args}
+      expirationError={expirationError}
+      onClearErrors={() => {
+        setExpirationError(null);
+        args.onClearErrors?.();
+      }}
+    />
+  );
+}
+
+export const ExpirationValidationAndServerErrors = meta.story({
+  name: "(Test) Past Custom Expiration Shows Inline Error And Clears Server Error",
+  args: {
+    type: "form",
+    scope: "project",
+    onSubmit: fn(),
+    onClearErrors: fn(),
+    expirationError: FUTURE_EXPIRATION_ERROR,
+    isPending: false,
+  },
+  render: (args) => <ExpirationErrorStory {...args} />,
+  play: async ({ args, canvasElement }) => {
+    if (args.type !== "form") return;
+    const screen = within(canvasElement.ownerDocument.body);
+
+    await waitFor(async () => {
+      await expect(screen.getByText(FUTURE_EXPIRATION_ERROR)).toBeVisible();
+    });
+
+    await userEvent.type(screen.getByLabelText("Name"), "CI key");
+    await expect(args.onClearErrors).toHaveBeenCalled();
+    await expect(
+      screen.queryByText(FUTURE_EXPIRATION_ERROR),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Expiration" }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Custom date…", hidden: true }),
+    );
+
+    const dateInput = screen.getByLabelText("Custom expiration date");
+    await userEvent.clear(dateInput);
+    await userEvent.type(dateInput, "2020-01-01");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create API key" }),
+    );
+
+    await expect(args.onSubmit).not.toHaveBeenCalled();
+    await waitFor(async () => {
+      await expect(screen.getByText(FUTURE_EXPIRATION_ERROR)).toBeVisible();
+    });
   },
 });
 
@@ -71,6 +143,7 @@ export const WithoutRoleSelection = meta.story({
 });
 
 const SECRET_KEY = "sk-lf-4d164bc4-3275-43dd-8b18-150e006da4e7";
+const PROJECT_ID = "cm1demoproject00000000001";
 
 export const Created = meta.story({
   name: "(Test) Created Masks Secret Key",
@@ -78,7 +151,7 @@ export const Created = meta.story({
     type: "detail",
     scope: "project",
     secretKey: SECRET_KEY,
-    publicKey: "pk-lf-779bffdd-3973-4881-8cb0-06fd83d40ccc",
+    projectId: PROJECT_ID,
     baseUrl: "https://cloud.langfuse.com",
   },
   play: async ({ canvasElement }) => {
@@ -89,6 +162,10 @@ export const Created = meta.story({
       "writeText",
     ).mockResolvedValue();
     try {
+      await expect(body.textContent).toContain(
+        `LANGFUSE_PUBLIC_KEY="${PROJECT_ID}"`,
+      );
+      await expect(body.textContent).not.toContain("pk-lf-");
       await expect(body.textContent).not.toContain(SECRET_KEY);
 
       await userEvent.click(screen.getByRole("button", { name: "Copy key" }));
@@ -104,3 +181,84 @@ export const Created = meta.story({
     }
   },
 });
+
+export const CreatedOrganizationKey = meta.story({
+  name: "(Test) Created Organization Key Uses Project Id Placeholder",
+  args: {
+    type: "detail",
+    scope: "organization",
+    secretKey: SECRET_KEY,
+    baseUrl: "https://cloud.langfuse.com",
+  },
+  play: async ({ canvasElement }) => {
+    const body = canvasElement.ownerDocument.body;
+    const screen = within(body);
+    await expect(body.textContent).toContain(
+      'LANGFUSE_PUBLIC_KEY="<your-project-id>"',
+    );
+    await expect(body.textContent).not.toContain("pk-lf-");
+    await expect(
+      screen.getByRole("link", { name: "follow the tracing quickstart" }),
+    ).toHaveAttribute(
+      "href",
+      "https://langfuse.com/docs/observability/get-started",
+    );
+    await expect(body.textContent).toContain(
+      'npx skills add langfuse/skills --skill "langfuse"',
+    );
+
+    await selectMcpClient(screen, "Claude");
+    await expect(body.textContent).toContain("Authorization: Bearer");
+    await expect(body.textContent).not.toContain("Authorization: Basic");
+
+    await expect(body.textContent).toContain("claude mcp add langfuse");
+    await selectMcpClient(screen, "Codex");
+    await expect(body.textContent).toContain(
+      "--bearer-token-env-var LANGFUSE_MCP_TOKEN",
+    );
+    await expect(body.textContent).toContain(
+      "Add the export to your shell profile",
+    );
+    await expect(body.textContent).not.toContain("# Add");
+    await expect(body.textContent).not.toContain(SECRET_KEY);
+
+    await selectMcpClient(screen, "Cursor");
+    await expect(
+      screen.getByRole("button", { name: "Add to Cursor" }),
+    ).toBeInTheDocument();
+    // The install link carries the key, so it is built on click and never rendered.
+    await expect(body.innerHTML).not.toContain("cursor-deeplink");
+    await expect(body.innerHTML).not.toContain(SECRET_KEY);
+
+    await selectMcpClient(screen, "Pi");
+    await expect(body.textContent).toContain("pi mcp add langfuse");
+  },
+});
+
+export const CreatedWithRole = meta.story({
+  args: {
+    type: "detail",
+    scope: "project",
+    secretKey: SECRET_KEY,
+    projectId: PROJECT_ID,
+    baseUrl: "https://cloud.langfuse.com",
+    role: "MEMBER",
+  },
+});
+
+/** selectMcpClient picks an MCP client tab, opening the overflow menu when the tab does not fit. */
+async function selectMcpClient(
+  screen: ReturnType<typeof within>,
+  name: string,
+) {
+  const tab = screen.queryByRole("tab", { name });
+  if (tab) {
+    await userEvent.click(tab);
+    return;
+  }
+  await userEvent.click(screen.getByRole("button", { name: "More tabs" }));
+  // The open dialog marks the shared popover layer aria-hidden.
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name, hidden: true }),
+  );
+}

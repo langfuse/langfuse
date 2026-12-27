@@ -190,8 +190,8 @@ function Empty() {
   return (
     <TopicsCenteredState
       icon={<History size="lg" color="muted" />}
-      title="No runs yet"
-      body="Runs show up here as Topics processes your traces."
+      title="No snapshots yet"
+      body="Snapshots you create show up here. Live maps update on their own and aren’t listed."
     />
   );
 }
@@ -206,7 +206,7 @@ function LoadError({
   return (
     <TopicsCenteredState
       icon={<CircleAlert size="lg" color="destructive" />}
-      title="Couldn’t load run history"
+      title="Couldn’t load snapshot history"
       body={message}
     >
       <Button

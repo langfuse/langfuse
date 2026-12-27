@@ -83,12 +83,16 @@ function SidebarOrganizationSwitcher({
   canCreateOrganizations,
   open,
   onOpenChange,
+  activeItemId,
+  onActiveItemChange,
 }: {
   organization: { id: string; name: string };
   organizations: OrganizationOption[] | null;
   canCreateOrganizations: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  activeItemId: string | null;
+  onActiveItemChange: (itemId: string | null) => void;
 }) {
   const { getOrgPath } = useOrgProjectSwitchPaths();
   const plan = organizations?.find((org) => org.id === organization.id)?.plan;
@@ -113,6 +117,8 @@ function SidebarOrganizationSwitcher({
         currentOrganizationId={organization.id}
         open={open}
         onOpenChange={onOpenChange}
+        activeItemId={activeItemId}
+        onActiveItemChange={onActiveItemChange}
       >
         {({ getTriggerProps }) => (
           <button

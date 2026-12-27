@@ -1,6 +1,6 @@
 // Persisted per-project map of observed metadata paths → types, feeding the
 // `metadata.<path>` key/value suggestions of every filter surface
-// (fns/observedMetadata/metadataPaths.ts owns the analysis;
+// (fns/observedMetadata/collectMetadataPathTypes.ts owns the analysis;
 // hooks/useObservedMetadata.ts is the bridge).
 //
 // Same shape rationale as globalDateRangeStore: one global store holding a
@@ -25,9 +25,9 @@ import {
   MAX_PATHS_PER_PROJECT,
   MAX_VALUES_PER_KEY,
   MAX_VALUES_PER_PROJECT,
-  mergePathType,
-  type StoredKeyInfo,
-} from "@/src/fns/observedMetadata/metadataPaths";
+} from "@/src/constants/observedMetadata";
+import { mergePathType } from "@/src/fns/observedMetadata/mergePathType";
+import { type StoredKeyInfo } from "@/src/fns/observedMetadata/collectMetadataPathTypes";
 
 const OBSERVED_METADATA_STORAGE_KEY = "langfuse-observed-metadata";
 

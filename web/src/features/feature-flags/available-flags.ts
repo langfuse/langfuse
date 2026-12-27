@@ -3,8 +3,6 @@ import { assertUnreachable } from "@langfuse/shared";
 export const userFeaturePreviewFlags = [
   "sessionViewV2",
   "sessionViewV2Timeline",
-  "unifiedTraceSessionView",
-  "dashboardWidgets",
 ] as const;
 
 export type UserFeaturePreviewFlag = (typeof userFeaturePreviewFlags)[number];
@@ -12,14 +10,17 @@ export type UserFeaturePreviewFlag = (typeof userFeaturePreviewFlags)[number];
 export const defaultOnFeaturePreviewFlags = [
   "sessionViewV2",
   "sessionViewV2Timeline",
-  "unifiedTraceSessionView",
 ] as const;
 
 export const featurePreviewFlags = [...userFeaturePreviewFlags] as const;
 
 export type FeaturePreviewFlag = (typeof featurePreviewFlags)[number];
 
-const internalFeaturePreviewFlags = [] as const;
+const internalFeaturePreviewFlags = [
+  "reports",
+  "haloAutomations",
+  "sessionTranscriptEvals",
+] as const;
 
 export const personalFeaturePreviewFlags = [
   ...userFeaturePreviewFlags,
@@ -65,10 +66,11 @@ export const filterFeaturePreviewFlags = (
 ): FeaturePreviewFlag[] => flags.filter(isFeaturePreviewFlag);
 
 export const featurePreviewLabels = {
+  reports: "Reports",
+  haloAutomations: "Halo automations",
   sessionViewV2: "Redesigned Session View",
   sessionViewV2Timeline: "Session Timeline",
-  unifiedTraceSessionView: "Unified Trace and Session View",
-  dashboardWidgets: "New dashboards",
+  sessionTranscriptEvals: "Session evals",
 } satisfies Record<FeaturePreviewFlag | PersonalFeaturePreviewFlag, string>;
 
 export type FeaturePreviewAvailabilityContext = {
@@ -79,13 +81,7 @@ export const isFeaturePreviewAvailable = (
   flag: FeaturePreviewFlag,
   context: FeaturePreviewAvailabilityContext,
 ) => {
-  if (flag === "dashboardWidgets") return true;
-
-  if (
-    flag === "sessionViewV2" ||
-    flag === "sessionViewV2Timeline" ||
-    flag === "unifiedTraceSessionView"
-  ) {
+  if (flag === "sessionViewV2" || flag === "sessionViewV2Timeline") {
     return context.v4BetaEnabled;
   }
 

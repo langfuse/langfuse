@@ -33,6 +33,7 @@ export function GatewayNoGuardrailsEmptyState(
           },
         ]}
         optionsHeading="Guardrails"
+        requestNew="guardrail"
         options={GUARDRAIL_TEMPLATE_OPTIONS}
       >
         <NoGuardrailsDiagram />
@@ -57,6 +58,7 @@ export function GatewayNoGuardrailsEmptyState(
         },
       ]}
       optionsHeading="Guardrails"
+      requestNew="guardrail"
       options={GUARDRAIL_TEMPLATE_OPTIONS.map((template) => ({
         ...template,
         actionLabel: "Configure",

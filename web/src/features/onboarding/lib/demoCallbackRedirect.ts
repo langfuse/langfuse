@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { env } from "@/src/env.mjs";
 import { getSafeRedirectPath, stripBasePath } from "@/src/utils/redirect";
 
@@ -22,6 +21,19 @@ const getDemoTargetPath = (value: unknown): string | undefined => {
   return pathname === "/demo" || pathname.startsWith("/demo/")
     ? redirectPath
     : undefined;
+};
+
+/** "/", the auth pages and the step itself say where a sign-in started, not where the user was headed. */
+const isDeepLinkPathname = (pathname: string) =>
+  pathname !== "/" &&
+  pathname !== "/onboarding" &&
+  !pathname.startsWith("/auth/");
+
+const getDeepLinkTargetPath = (value: unknown): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const redirectPath = stripBasePath(getSafeRedirectPath(value));
+  const pathname = new URL(redirectPath, "https://langfuse.invalid").pathname;
+  return isDeepLinkPathname(pathname) ? redirectPath : undefined;
 };
 
 export const getDemoCallbackRedirectPath = (
@@ -74,16 +86,3 @@ export const getSignupCallbackUrl = ({
   if (isLangfuseCloud) return targetPath ?? onboardingPath;
   return onboardingPath;
 };
-
-const getDeepLinkTargetPath = (value: unknown): string | undefined => {
-  if (typeof value !== "string") return undefined;
-  const redirectPath = stripBasePath(getSafeRedirectPath(value));
-  const pathname = new URL(redirectPath, "https://langfuse.invalid").pathname;
-  return isDeepLinkPathname(pathname) ? redirectPath : undefined;
-};
-
-/** "/", the auth pages and the step itself say where a sign-in started, not where the user was headed. */
-const isDeepLinkPathname = (pathname: string) =>
-  pathname !== "/" &&
-  pathname !== "/onboarding" &&
-  !pathname.startsWith("/auth/");

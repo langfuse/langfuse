@@ -6,9 +6,13 @@ import {
 } from "./processing-gate";
 
 const mocks = vi.hoisted(() => ({
+  policy: vi.fn(),
   configFind: vi.fn(),
   ruleFind: vi.fn(),
   redis: { get: vi.fn(), set: vi.fn(), del: vi.fn() },
+}));
+vi.mock("./organization-settings", () => ({
+  getProjectTopicsPolicy: mocks.policy,
 }));
 vi.mock("../redis/redis", () => ({ redis: mocks.redis }));
 vi.mock("../../db", () => ({
@@ -24,8 +28,19 @@ const key = "langfuse:topics:processing-active:project-a";
 describe("isTopicsProcessingActive", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.policy.mockResolvedValue({
+      managedByOrganization: false,
+      maxSamplingRate: null,
+    });
     mocks.redis.get.mockResolvedValue(null);
-    mocks.configFind.mockResolvedValue({ id: "config-a" });
+    mocks.configFind.mockResolvedValue({
+      summaryLlmApiKeyId: "key",
+      summaryModel: "model",
+      embeddingLlmApiKeyId: "key",
+      embeddingModel: "model",
+      clusteringLlmApiKeyId: "key",
+      clusteringModel: "model",
+    });
     mocks.ruleFind.mockResolvedValue([{ id: "rule-a", sampling: 1 }]);
   });
 
@@ -46,9 +61,7 @@ describe("isTopicsProcessingActive", () => {
     expect(mocks.configFind.mock.calls[0][0].where).toMatchObject({
       projectId: "project-a",
       enabled: true,
-      summaryModel: { not: null },
-      embeddingLlmApiKeyId: { not: null },
-      clusteringModel: { not: null },
+      blockedAt: null,
     });
     expect(mocks.ruleFind.mock.calls[0][0].where.AND[1]).toEqual({
       status: "ACTIVE",
@@ -57,6 +70,8 @@ describe("isTopicsProcessingActive", () => {
       },
     });
     expect(mocks.redis.set).toHaveBeenCalledWith(key, "1", "EX", 300);
+    mocks.configFind.mockResolvedValue({ summaryModel: null });
+    await expect(isTopicsProcessingActive("project-a")).resolves.toBe(false);
   });
 
   it.each([
@@ -86,6 +101,21 @@ describe("isTopicsProcessingActive", () => {
     expect(mocks.ruleFind).toHaveBeenCalledTimes(1);
   });
 
+  it("uses available organization models and caps the sampling rate", async () => {
+    const policy = {
+      managedByOrganization: true,
+      modelsAvailable: true,
+      maxSamplingRate: 0.2,
+    };
+    mocks.policy.mockResolvedValue(policy);
+    mocks.configFind.mockResolvedValue({ summaryModel: null });
+    mocks.ruleFind.mockResolvedValue([{ sampling: 1 }, { sampling: 0.3 }]);
+    await expect(getTopicsProcessingSampling("project-a")).resolves.toBe(0.2);
+
+    mocks.policy.mockResolvedValue({ ...policy, modelsAvailable: false });
+    await expect(isTopicsProcessingActive("project-a")).resolves.toBe(false);
+  });
+
   it("propagates a Postgres error and briefly caches that nothing is admitted", async () => {
     mocks.ruleFind.mockRejectedValue(new Error("postgres down"));
 
@@ -93,6 +123,24 @@ describe("isTopicsProcessingActive", () => {
       "postgres down",
     );
     expect(mocks.redis.set).toHaveBeenCalledWith(key, "0", "EX", 30);
+  });
+
+  it("keeps the last known sampling rate when the lookup fails, and forgets it on invalidation", async () => {
+    await expect(getTopicsProcessingSampling("project-a")).resolves.toBe(1);
+    const lastKnown = "langfuse:topics:processing-active:last-known:project-a";
+    expect(mocks.redis.set).toHaveBeenCalledWith(lastKnown, "1", "EX", 14_400);
+    mocks.redis.get.mockImplementation(async (k: string) =>
+      k === lastKnown ? "1" : null,
+    );
+    mocks.ruleFind.mockRejectedValue(new Error("postgres down"));
+
+    await expect(getTopicsProcessingSampling("project-a")).resolves.toBe(1);
+    expect(mocks.redis.set).toHaveBeenCalledWith(key, "1", "EX", 30);
+
+    // A failed delete of the cached answer must not keep the last known rate.
+    mocks.redis.del.mockRejectedValueOnce(new Error("redis down"));
+    await invalidateTopicsProcessingActive("project-a");
+    expect(mocks.redis.del).toHaveBeenCalledWith(lastKnown);
   });
 
   it("stops waiting on a hung Postgres lookup after the deadline", async () => {

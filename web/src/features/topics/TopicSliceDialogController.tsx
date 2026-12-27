@@ -1,19 +1,20 @@
 import { type ReactNode } from "react";
 import type { TopicFacet, TopicRule } from "@langfuse/shared/topics";
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { NewMapDialog } from "./NewMapDialog";
-import { TopicFacetUpdateDialog } from "./TopicFacetUpdateDialog";
 import { SnapshotDialog } from "./SnapshotDialog";
 import { TopicRefreshMapDialog } from "./TopicRefreshMapDialog";
 import { TopicRuleDialog } from "./TopicRuleDialog";
 import { type TopicRuleMap } from "./topic-maps";
+import { topicModelsReady } from "./topic-setup-flow";
+import type { ConfigureTopicsSettingsInput } from "./useTopicSettings";
 
 export type TopicSliceDialog =
   | { kind: "map" }
   | { kind: "snapshot" }
   | { kind: "rule"; rule: TopicRule }
-  | { kind: "refresh"; rule: TopicRuleMap }
-  | { kind: "facet-update" };
+  | { kind: "refresh"; rule: TopicRuleMap };
 
 /**
  * Owns the New map, New snapshot, Edit map and Refresh map dialogs, which open
@@ -21,18 +22,25 @@ export type TopicSliceDialog =
  */
 export function TopicSliceDialogController({
   projectId,
+  settings,
+  settingsError,
   facets,
   mapDisabledReason,
   onAnalysisStarted,
   onRuleCreated,
+  onCreateFacet,
   children,
 }: {
   projectId: string;
+  settings: ConfigureTopicsSettingsInput["stored"] | undefined;
+  settingsError: string | null;
   facets: TopicFacet[];
   /** Why no further map can be created; absent when it can. */
   mapDisabledReason?: string;
   onAnalysisStarted: (executionId: string) => void;
   onRuleCreated: (ruleId: string) => void;
+  /** Opens the new facet page; absent when the project cannot create facets. */
+  onCreateFacet?: () => void;
   children: (control: {
     openSliceDialog: (dialog: TopicSliceDialog) => void;
   }) => ReactNode;
@@ -40,20 +48,11 @@ export function TopicSliceDialogController({
   return (
     <DialogController<TopicSliceDialog>
       renderDialog={({ state, closeDialog }) => {
-        if (state.kind === "facet-update")
+        if (state.kind === "refresh")
           return (
-            <TopicFacetUpdateDialog
+            <TopicRefreshMapDialog
               projectId={projectId}
-              closeDialog={closeDialog}
-            />
-          );
-        if (state.kind === "map")
-          return (
-            <NewMapDialog
-              projectId={projectId}
-              facets={facets}
-              disabledReason={mapDisabledReason}
-              onCreated={onRuleCreated}
+              rule={state.rule}
               closeDialog={closeDialog}
             />
           );
@@ -63,22 +62,41 @@ export function TopicSliceDialogController({
               projectId={projectId}
               facets={facets}
               onStarted={onAnalysisStarted}
+              onCreateFacet={onCreateFacet}
               closeDialog={closeDialog}
             />
           );
-        if (state.kind === "refresh")
+        if (!settings)
           return (
-            <TopicRefreshMapDialog
+            <Dialog title="Topics" size="md">
+              <Dialog.Body>
+                {settingsError ?? "Loading Topics settings…"}
+              </Dialog.Body>
+            </Dialog>
+          );
+        if (state.kind === "map")
+          return (
+            <NewMapDialog
               projectId={projectId}
-              rule={state.rule}
+              policy={settings}
+              facets={facets}
+              disabledReason={mapDisabledReason}
+              onCreated={onRuleCreated}
+              onCreateFacet={onCreateFacet}
               closeDialog={closeDialog}
             />
           );
         return (
           <TopicRuleDialog
             projectId={projectId}
+            policy={settings}
+            topicsOff={
+              settings.enabled === false ||
+              (settings.managedByOrganization && !topicModelsReady(settings))
+            }
             facets={facets}
             rule={state.rule}
+            onCreateFacet={onCreateFacet}
             closeDialog={closeDialog}
           />
         );

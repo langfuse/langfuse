@@ -8,6 +8,8 @@ import {
 } from "../query/types";
 import { getResultUnit, getViewDeclaration } from "../query/dataModel";
 import { compileMultiQueryFormula } from "./multiQueryFormula";
+import { chartThresholdListSchema } from "./chartThreshold";
+import { MAX_PIVOT_TABLE_DIMENSIONS } from "./pivotTableLimits";
 
 export const widgetQueryViewSchema = z.enum([...views.options, "scores"]);
 type WidgetQueryView = z.infer<typeof widgetQueryViewSchema>;
@@ -76,6 +78,10 @@ const displaySchema = z.object({
     .optional(),
   hideUnattributedRows: z.boolean().optional(),
   timeBuckets: z.enum(["auto", "dashboard"]).optional(),
+  /** Absent means a linear axis. Log is offered only for charts that can draw it. */
+  yScale: z.enum(["linear", "log"]).optional(),
+  /** Number tiles compare the raw metric against these chart thresholds. */
+  thresholds: chartThresholdListSchema.optional(),
 });
 
 const formulaSchema = z.object({
@@ -170,7 +176,6 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
         });
       }
     }
-
     const metricIds = new Set<string>();
     const metricPairs = new Set<string>();
     for (const [index, m] of q.metrics.entries()) {
@@ -286,6 +291,27 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
 export const multiQueryTabSaveSchema =
   multiQueryTabSchema.superRefine(validateTab);
 
+function validateSavedPivotDimensions(
+  tab: MultiQueryTab,
+  ctx: z.RefinementCtx,
+) {
+  if (tab.display.chartType !== "PIVOT_TABLE") return;
+  for (const [queryIndex, query] of tab.queries.entries()) {
+    if (query.dimensions.length <= MAX_PIVOT_TABLE_DIMENSIONS) continue;
+    ctx.addIssue({
+      code: "custom",
+      path: ["queries", queryIndex, "dimensions"],
+      message: `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`,
+    });
+  }
+}
+
 export const multiQueryConfigSaveSchema = multiQueryConfigSchema
   .extend({ title: z.string().min(1), description: z.string().max(10_000) })
-  .superRefine((config, ctx) => validateTab(singleChart(config), ctx));
+  .superRefine((config, ctx) => {
+    const tab = singleChart(config);
+    validateTab(tab, ctx);
+    // The chart planner uses multiQueryTabSaveSchema, so a pivot saved with
+    // three breakdowns still draws. Only a new save is rejected.
+    validateSavedPivotDimensions(tab, ctx);
+  });

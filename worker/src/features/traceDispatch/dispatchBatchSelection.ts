@@ -1,8 +1,6 @@
 import { xxh32 } from "@node-rs/xxhash";
-import {
-  type QueueName,
-  type TQueueJobTypes,
-} from "@langfuse/shared/src/server";
+import type { z } from "zod";
+import { type EventsDispatchTraceSchema } from "@langfuse/shared/src/server";
 
 export const QUERY_BUFFER_MS = 2 * 60_000;
 const MINUTE_MS = 60_000;
@@ -13,7 +11,7 @@ export type PendingTrace = {
   member: string;
   due: number;
   estimates?: { serializedEventBytes: number };
-  trace: TQueueJobTypes[QueueName.EventsDispatch]["payload"]["traces"][number];
+  trace: z.infer<typeof EventsDispatchTraceSchema>;
 };
 
 /**

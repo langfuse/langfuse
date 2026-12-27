@@ -1,4 +1,5 @@
 /* eslint-disable @repo/no-length-as-boolean */
+import { CountChip } from "@/src/components/design-system/CountChip/CountChip";
 import React, {
   useCallback,
   useMemo,
@@ -674,9 +675,14 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
     >
       {({ Trigger }) => (
         <Trigger asChild>
-          <Button variant="ghost" size={triggerSize} title="Show/hide columns">
+          <Button
+            variant="ghost"
+            size={triggerSize}
+            title="Show/hide columns"
+            className="gap-1"
+          >
             <span>Columns</span>
-            <div className="bg-input ml-1 rounded-sm px-1 text-xs">{`${count}/${total}`}</div>
+            <CountChip value={`${count}/${total}`} />
           </Button>
         </Trigger>
       )}

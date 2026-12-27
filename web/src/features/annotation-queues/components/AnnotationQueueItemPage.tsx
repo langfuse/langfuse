@@ -435,6 +435,7 @@ function AnnotationQueueRunContent({
           <TraceAnnotationProcessor
             item={relevantItem}
             data={objectData.data}
+            rootIOStatus={objectData.rootIOStatus}
             configs={configs}
             projectId={projectId}
             commentFlushRef={commentFlushRef}
@@ -624,7 +625,10 @@ function AnnotationQueueRunContent({
                 <KeyboardShortcut size="sm" keys={["ArrowUp"]} />
                 <KeyboardShortcut size="sm" keys={["ArrowDown"]} />
               </ShortcutRow>
-              <ShortcutRow label="Select an option on the focused field">
+              <ShortcutRow label="Select a score field">
+                <KeyboardShortcut size="sm" keys={["S"]} />
+              </ShortcutRow>
+              <ShortcutRow label="Select an option">
                 <KeyboardShortcut size="sm" keys={["1"]} />
                 <span className="text-muted-foreground text-xs">–</span>
                 <KeyboardShortcut size="sm" keys={["9"]} />

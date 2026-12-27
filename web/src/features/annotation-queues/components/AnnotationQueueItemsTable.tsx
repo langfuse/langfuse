@@ -235,7 +235,9 @@ export function AnnotationQueueItemsTable({
     {
       id: "select",
       accessorKey: "select",
-      size: 30,
+      size: 36,
+      headerClassName: "first:pl-3",
+      cellClassName: "first:pl-3",
       isPinnedLeft: true,
       isFixedPosition: true,
       header: ({ table }) => {

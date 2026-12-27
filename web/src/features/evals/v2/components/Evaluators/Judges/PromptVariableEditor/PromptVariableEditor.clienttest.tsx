@@ -1,9 +1,12 @@
 /* eslint-disable @repo/prefer-stories-over-client-tests */
 import { fireEvent, render, waitFor } from "@testing-library/react";
+import { mockRangeClientRects } from "@/src/__tests__/mocks/rangeClientRects";
 
 import { PromptVariableEditor } from "./PromptVariableEditor";
 
 describe("PromptVariableEditor", () => {
+  beforeAll(mockRangeClientRects);
+
   it("opens the search panel above the prompt editor", async () => {
     const { container } = render(
       <PromptVariableEditor

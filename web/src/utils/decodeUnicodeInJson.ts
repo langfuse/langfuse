@@ -19,7 +19,7 @@ const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
  * Iteratively decode \uXXXX escape sequences in all string values of a parsed JSON
  * structure. Used so that traces ingested via Python SDK's json.dumps(ensure_ascii=True)
  * display non-ASCII characters (e.g. Japanese, Chinese) correctly in the trace detail
- * view. Mirrors the approach used in IOTableCell and batch export (see PR #12882).
+ * view. Mirrors the approach used in IOTableCell.
  *
  * Uses greedy mode to handle both \uXXXX (single-escaped) and \\uXXXX (double-escaped)
  * forms that can appear depending on the ingest path.

@@ -11,6 +11,7 @@ import { createTextTableColumn } from "./createTextTableColumn";
 
 type Row = {
   name: string | null;
+  slug: string | null;
   count: number | null;
   isCountLoading?: boolean;
   isSuperseded?: boolean;
@@ -22,6 +23,17 @@ const columns = [
     accessorFn: (row) => row.name,
     header: "Copyable text",
     trailingAction: { type: "copy-to-clipboard" },
+  }),
+  createTextTableColumn<Row>({
+    id: "slug",
+    accessorFn: (row) => row.slug,
+    header: "Copyable code",
+    variant: "code",
+    trailingAction: {
+      type: "copy-to-clipboard",
+      tooltipLabel: "Copy model ID",
+      getCopyValue: (value) => `route:${value}`,
+    },
   }),
   createTextTableColumn<Row>({
     id: "name-with-tooltip",
@@ -74,8 +86,13 @@ export const Default = meta.story({
     data: {
       status: "success",
       data: [
-        { name: "Production generation", count: 1200 },
-        { name: "Staging generation", count: 40, isSuperseded: true },
+        { name: "Production generation", slug: "coding-v2", count: 1200 },
+        {
+          name: "Staging generation",
+          slug: "staging-default",
+          count: 40,
+          isSuperseded: true,
+        },
       ],
     },
   },
@@ -86,7 +103,7 @@ export const EmptyValue = meta.story({
   args: {
     data: {
       status: "success",
-      data: [{ name: null, count: null }],
+      data: [{ name: null, slug: null, count: null }],
     },
   },
 });
@@ -97,7 +114,12 @@ export const MappedValueLoading = meta.story({
     data: {
       status: "success",
       data: [
-        { name: "Production generation", count: null, isCountLoading: true },
+        {
+          name: "Production generation",
+          slug: "coding-v2",
+          count: null,
+          isCountLoading: true,
+        },
       ],
     },
   },

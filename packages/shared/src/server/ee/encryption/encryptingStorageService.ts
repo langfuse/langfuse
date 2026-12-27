@@ -1,5 +1,9 @@
 import { Readable } from "node:stream";
-import { type StorageService } from "../../services/StorageService";
+import type {
+  JsonUploadBody,
+  StorageService,
+} from "../../services/StorageService";
+import { stringifyWithSizeHint } from "../../utils/stringifyWithSizeHint";
 import { isEnvelope } from "./envelope";
 import { DecryptionError } from "./errors";
 import { type Keyring } from "./keyring";
@@ -36,11 +40,15 @@ export class EncryptingStorageService implements StorageService {
 
   async uploadJson(
     path: string,
-    body: Record<string, unknown>[] | Record<string, unknown>,
+    body: JsonUploadBody,
+    maxStringLength?: number,
   ): Promise<void> {
     await this.uploadEncrypted({
       fileName: path,
-      plaintext: Buffer.from(JSON.stringify(body), "utf8"),
+      plaintext: Buffer.from(
+        stringifyWithSizeHint(body, maxStringLength),
+        "utf8",
+      ),
     });
   }
 

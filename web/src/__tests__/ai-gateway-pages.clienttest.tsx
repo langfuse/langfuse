@@ -53,6 +53,14 @@ vi.mock(
   () => ({ GatewayModelsPage: () => null }),
 );
 vi.mock(
+  "@/src/features/ai-gateway/components/GatewayMcpPage/GatewayMcpPage",
+  () => ({ GatewayMcpPage: () => null }),
+);
+vi.mock(
+  "@/src/features/ai-gateway/components/GatewayMcpHeaderActions/GatewayMcpHeaderActions",
+  () => ({ GatewayMcpHeaderActions: () => null }),
+);
+vi.mock(
   "@/src/features/ai-gateway/components/GatewayBudgetsPage/GatewayBudgetsPage",
   () => ({ GatewayBudgetsPage: () => null }),
 );
@@ -91,11 +99,12 @@ describe("useGatewayPages", () => {
     listModelConnectionsQuery.mockReturnValue({ data: undefined });
   });
 
-  it("shows only Models with read access", () => {
+  it("shows only Models, MCP and Guardrails with read access", () => {
     grantScopes("gateway:read");
 
     expect(visiblePages()).toEqual([
       ["models", false],
+      ["mcp", false],
       ["guardrails", false],
     ]);
   });
@@ -134,6 +143,7 @@ describe("useGatewayPages", () => {
       ["index", false],
       ["api-keys", false],
       ["models", false],
+      ["mcp", false],
       ["budgets", false],
       ["guardrails", false],
     ]);
@@ -163,6 +173,7 @@ describe("useGatewayPages", () => {
       ["index", false],
       ["api-keys", true],
       ["models", true],
+      ["mcp", true],
       ["budgets", true],
       ["guardrails", true],
     ]);
@@ -204,6 +215,7 @@ describe("useGatewayPages", () => {
 
     expect(visiblePages()).toEqual([
       ["models", false],
+      ["mcp", false],
       ["guardrails", false],
     ]);
   });
@@ -219,6 +231,7 @@ describe("useGatewayPages", () => {
       ["index", false],
       ["api-keys", false],
       ["models", false],
+      ["mcp", false],
       ["budgets", false],
       ["guardrails", false],
     ]);
@@ -275,6 +288,7 @@ describe("useGatewayPages", () => {
       "index",
       "api-keys",
       "models",
+      "mcp",
       "budgets",
       "guardrails",
     ]);

@@ -1,8 +1,9 @@
-/* eslint-disable @repo/no-style-props */
+import { useState } from "react";
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
-import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
@@ -11,7 +12,7 @@ import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCa
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import { traceViewQuery } from "@/src/features/dashboard/lib/dashboard-utils";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { cn } from "@/src/utils/tailwind";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 // Cap on bars fetched and rendered; matches TracesBarListCard. The top list
 // scrolls within the tile when they don't all fit.
@@ -20,7 +21,7 @@ const MAX_BARS = 20;
 export const UserConsumptionCard = ({
   actions,
   actionsForSelection,
-  className,
+  fillHeight = false,
   projectId,
   globalFilterState,
   fromTimestamp,
@@ -31,7 +32,7 @@ export const UserConsumptionCard = ({
 }: {
   actions?: DataCardActions;
   actionsForSelection?: PresetSelectionActions;
-  className?: string;
+  fillHeight?: boolean;
   projectId: string;
   globalFilterState: FilterState;
   fromTimestamp: Date;
@@ -65,6 +66,8 @@ export const UserConsumptionCard = ({
     },
   });
 
+  const [retryCount, setRetryCount] = useState(0);
+
   const user = useScheduledDashboardExecuteQuery(
     {
       projectId,
@@ -77,6 +80,8 @@ export const UserConsumptionCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:users"}:cost`,
       enabled: !isLoading,
     },
@@ -113,6 +118,8 @@ export const UserConsumptionCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:users"}:traces`,
       enabled: !isLoading,
     },
@@ -156,7 +163,7 @@ export const UserConsumptionCard = ({
     {
       tabTitle: "Token cost",
       data: transformedCost,
-      totalMetric: costFormatter(totalCost),
+      totalMetric: formatUsd(totalCost, { style: "adaptive" }),
       metricDescription: "Total cost",
       chartMetricLabel: "USD",
       chartUnit: "USD",
@@ -165,8 +172,8 @@ export const UserConsumptionCard = ({
       tabTitle: "Count of Traces",
       data: transformedNumberOfTraces,
       totalMetric: totalTraces
-        ? compactNumberFormatter(totalTraces)
-        : compactNumberFormatter(0),
+        ? formatNumber(totalTraces, { notation: "compact" })
+        : formatNumber(0, { notation: "compact" }),
       metricDescription: "Total traces",
       chartMetricLabel: "Traces",
       chartUnit: "traces",
@@ -181,18 +188,25 @@ export const UserConsumptionCard = ({
   const chartData = item.data;
 
   return (
-    <div className={cn(className, "h-full")}>
+    <div className={fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
         chartType="HORIZONTAL_BAR"
         actions={actionsForSelection?.({ activeTab: tabs.value }) ?? actions}
         title="User consumption"
         tabs={tabs}
         content={(() => {
-          if (
-            isLoading ||
-            (selectedIndex === 0 ? user.isPending : traces.isPending)
-          )
+          const activeQuery = selectedIndex === 0 ? user : traces;
+          if (isLoading || activeQuery.isPending)
             return { type: "loading", progress: { type: "spinner" } };
+          if (activeQuery.isError && !activeQuery.data)
+            return {
+              type: "error",
+              title: "Couldn't load user consumption",
+              message: formatDashboardQueryError(
+                activeQuery.errorCause ?? activeQuery.error,
+              ),
+              onRetry: () => setRetryCount((c) => c + 1),
+            };
           if (isChartDataEmpty(chartData))
             return {
               type: "empty",

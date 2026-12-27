@@ -1,9 +1,11 @@
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { env } from "@/src/env.mjs";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { api } from "@/src/utils/api";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import {
+  formatReactivationError,
+  shouldReportReactivationError,
+} from "@/src/features/evals/utils/formatReactivationError";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { formatDistanceToNow } from "date-fns";
 import {
   type EvalTemplate,
@@ -13,7 +15,7 @@ import {
   getEvaluatorBlockMetadata,
   getEvaluatorBlockResolutionPath,
 } from "@langfuse/shared";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 
 type EvaluatorPausedCalloutProps = {
   projectId: string;
@@ -55,22 +57,20 @@ export function EvaluatorPausedCallout({
 }: EvaluatorPausedCalloutProps) {
   const utils = api.useUtils();
   const calloutId = `eval-config-paused-${evalConfig.id}`;
+  const [reactivationError, setReactivationError] = useState<string | null>(
+    null,
+  );
 
   const reactivateEvaluator = api.evals.updateEvalJob.useMutation({
     onSuccess: async () => {
+      setReactivationError(null);
       await utils.evals.invalidate();
-      showSuccessToast({
-        operation: "evaluator.reactivate",
-        title: "Evaluator reactivated",
-        description: "The evaluator is active again.",
-      });
     },
     onError: (error) => {
-      showErrorToast(
-        "Reactivation failed",
-        error.message,
-        classifyTrpcToastError(error, "evaluator.reactivate"),
-      );
+      setReactivationError(formatReactivationError(error));
+      if (shouldReportReactivationError(error)) {
+        reportTrpcErrorWithoutToast(error, "evals");
+      }
     },
   });
 
@@ -113,14 +113,17 @@ export function EvaluatorPausedCallout({
                 {
                   text: "Reactivate",
                   disabled: reactivateEvaluator.isPending,
-                  onClick: () =>
+                  isLoading: reactivateEvaluator.isPending,
+                  onClick: () => {
+                    setReactivationError(null);
                     reactivateEvaluator.mutate({
                       projectId,
                       evalConfigId: evalConfig.id,
                       config: {
                         status: JobConfigState.ACTIVE,
                       },
-                    }),
+                    });
+                  },
                 },
               ]
             : []),
@@ -139,6 +142,9 @@ export function EvaluatorPausedCallout({
         </div>
 
         <p className="mt-2 max-w-3xl">{blockMessage}</p>
+        <div className={reactivationError ? "mt-2 max-w-3xl" : undefined}>
+          <FormError announce message={reactivationError} />
+        </div>
       </Banner>
     </div>
   );

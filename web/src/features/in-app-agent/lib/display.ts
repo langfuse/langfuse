@@ -1,10 +1,7 @@
 /* eslint-disable @repo/no-length-as-boolean */
 import { z } from "zod";
 
-import {
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
-  type AgUiMessage,
-} from "@langfuse/shared/in-app-agent";
+import type { AgUiMessage } from "@langfuse/shared/in-app-agent";
 import type { InAppAgentUiMessage } from "../schema";
 
 /**
@@ -296,10 +293,7 @@ export function projectInAppAgentMessagesForDisplay(
     }
 
     for (const toolCall of message.toolCalls ?? []) {
-      if (
-        toolCall.function.name !== IN_APP_AGENT_REDIRECT_TOOL_NAME &&
-        !firstToolCallMessageIds.has(toolCall.id)
-      ) {
+      if (!firstToolCallMessageIds.has(toolCall.id)) {
         firstToolCallMessageIds.set(toolCall.id, message.id);
       }
     }
@@ -335,7 +329,6 @@ export function projectInAppAgentMessagesForDisplay(
       const placement = state.toolCallPlacements[toolCall.id];
       if (
         !placement ||
-        toolCall.function.name === IN_APP_AGENT_REDIRECT_TOOL_NAME ||
         firstToolCallMessageIds.get(toolCall.id) !== message.id
       ) {
         continue;
@@ -378,9 +371,7 @@ export function projectInAppAgentMessagesForDisplay(
   const isDuplicateToolCallForMessage = (
     toolCall: InAppAgentToolCall,
     messageId: string,
-  ) =>
-    toolCall.function.name !== IN_APP_AGENT_REDIRECT_TOOL_NAME &&
-    firstToolCallMessageIds.get(toolCall.id) !== messageId;
+  ) => firstToolCallMessageIds.get(toolCall.id) !== messageId;
 
   return messages.flatMap<InAppAgentDisplayMessage>((message) => {
     const projectedMessage: InAppAgentDisplayMessage =
@@ -394,10 +385,6 @@ export function projectInAppAgentMessagesForDisplay(
             toolCalls: message.toolCalls?.filter((toolCall) => {
               if (isDuplicateToolCallForMessage(toolCall, message.id)) {
                 return false;
-              }
-
-              if (toolCall.function.name === IN_APP_AGENT_REDIRECT_TOOL_NAME) {
-                return true;
               }
 
               const placement = state.toolCallPlacements[toolCall.id];

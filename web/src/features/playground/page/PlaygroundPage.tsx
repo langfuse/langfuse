@@ -1,5 +1,6 @@
 import React, { useCallback } from "react";
 import { Button } from "@/src/components/ui/button";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { KeyboardShortcut } from "@/src/components/design-system/KeyboardShortcut/KeyboardShortcut";
 import { Play } from "@langfuse/icons";
 import { ResetPlaygroundButton } from "@/src/features/playground/page/components/ResetPlaygroundButton";
@@ -13,6 +14,7 @@ import { NoModelConfiguredAlert } from "@/src/features/playground/page/component
 import { MessageSearchProvider } from "@/src/components/ChatMessages/messageSearch/MessageSearchProvider";
 import { MessageSearchToolbar } from "@/src/components/ChatMessages/messageSearch/toolbar";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 
 /**
@@ -36,8 +38,33 @@ import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
  * - Global coordination through useWindowCoordination hook
  * - Clean single-header design
  */
+function getRunAllDisabledReason({
+  canExecute,
+  hasAnyModelConfigured,
+  hasAnyContent,
+}: {
+  canExecute: boolean;
+  hasAnyModelConfigured: boolean;
+  hasAnyContent: boolean;
+}): string | undefined {
+  if (!canExecute) {
+    return "You don't have permission to run the playground";
+  }
+  if (!hasAnyModelConfigured) {
+    return "Configure a model in project settings first";
+  }
+  if (!hasAnyContent) {
+    return "Add a message with content to run";
+  }
+  return undefined;
+}
+
 export default function PlaygroundPage() {
   const projectId = useProjectIdFromURL();
+  const canExecute = useHasProjectAccess({
+    projectId,
+    scope: "playground:execute",
+  });
   const { windowIds, isLoaded, addWindowWithCopy, removeWindowId } =
     usePersistedWindowIds();
 
@@ -47,6 +74,7 @@ export default function PlaygroundPage() {
     getExecutionStatus,
     isExecutingAll: globalIsExecutingAll,
     hasAnyModelConfigured,
+    hasAnyContent,
   } = useWindowCoordination();
 
   /**
@@ -78,14 +106,19 @@ export default function PlaygroundPage() {
   /**
    * Handle global execution of all windows
    */
-  const handleExecuteAll = useCallback(() => {
-    executeAllWindows();
-  }, [executeAllWindows]);
+  const runAllDisabledReason = getRunAllDisabledReason({
+    canExecute,
+    hasAnyModelConfigured,
+    hasAnyContent,
+  });
+  const isRunAllDisabled =
+    Boolean(runAllDisabledReason) || globalIsExecutingAll;
+  const handleExecuteAll = useCallback(async () => {
+    if (!isRunAllDisabled) executeAllWindows();
+  }, [executeAllWindows, isRunAllDisabled]);
 
   // Handle command+enter for "Run All" button
-  useCommandEnter(!globalIsExecutingAll, async () => {
-    executeAllWindows();
-  });
+  useCommandEnter(!globalIsExecutingAll, handleExecuteAll);
 
   const getMessageSearchPageLabel = useCallback(
     (_pageId: string, pageIndex: number) =>
@@ -119,7 +152,30 @@ export default function PlaygroundPage() {
     ? getExecutionStatus() ||
       `Executing ${windowIds.length} window${windowIds.length === 1 ? "" : "s"}`
     : getExecutionStatus();
-  const isRunAllDisabled = globalIsExecutingAll || !hasAnyModelConfigured;
+
+  const runAllButton = (
+    <Button
+      variant="outline"
+      onClick={handleExecuteAll}
+      disabled={isRunAllDisabled}
+      className="gap-1"
+      title={
+        runAllDisabledReason
+          ? undefined
+          : "Run all playground windows simultaneously"
+      }
+    >
+      {globalIsExecutingAll ? (
+        <Spinner size="xxs" />
+      ) : (
+        <Play size="base" color="default" />
+      )}
+      <span className="hidden items-center gap-1 lg:inline-flex">
+        <span>Run All</span>
+        <KeyboardShortcut keys={["Mod", "Enter"]} />
+      </span>
+    </Button>
+  );
 
   const windowState: MultiWindowState = {
     windowIds,
@@ -165,27 +221,15 @@ export default function PlaygroundPage() {
               </div>
 
               {/* Multi-Window Controls - Hidden on mobile */}
-              <Button
-                variant="outline"
-                onClick={handleExecuteAll}
-                disabled={isRunAllDisabled}
-                className="hidden shrink-0 gap-1 md:flex"
-                title={
-                  !hasAnyModelConfigured
-                    ? "Please configure a model in Project Settings first"
-                    : "Execute all playground windows simultaneously"
-                }
-              >
-                {globalIsExecutingAll ? (
-                  <Spinner size="xxs" />
+              <div className="hidden shrink-0 md:flex">
+                {runAllDisabledReason ? (
+                  <DisabledActionTooltip label={runAllDisabledReason}>
+                    {runAllButton}
+                  </DisabledActionTooltip>
                 ) : (
-                  <Play size="base" color="default" />
+                  runAllButton
                 )}
-                <span className="hidden items-center gap-1 lg:inline-flex">
-                  <span>Run All</span>
-                  <KeyboardShortcut keys={["Mod", "Enter"]} />
-                </span>
-              </Button>
+              </div>
 
               {/* Reset Playground Button */}
               <ResetPlaygroundButton />

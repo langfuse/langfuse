@@ -9,6 +9,7 @@ import { type ReactNode } from "react";
 import { SessionProvider } from "next-auth/react";
 import { type NextRouter } from "next/router";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
+import { CodeHighlightingProvider } from "../../web/src/context/CodeHighlightingContext/CodeHighlightingProvider";
 import { LayerProvider } from "../../web/src/context/LayerContext/LayerContext";
 import { ThemeProvider } from "../../web/src/features/theming/ThemeProvider";
 
@@ -57,7 +58,9 @@ export function LangfuseProvider({
             style={{ height: nextHeight(fullHeight) }}
           >
             <div>
-              <SessionProvider session={null}>{children}</SessionProvider>
+              <SessionProvider session={null}>
+                <CodeHighlightingProvider>{children}</CodeHighlightingProvider>
+              </SessionProvider>
             </div>
           </div>
         </ThemeProvider>

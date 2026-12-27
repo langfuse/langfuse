@@ -17,6 +17,7 @@ const upsertMutateAsync = vi.fn().mockResolvedValue({
 });
 
 vi.mock("@/src/utils/api", () => ({
+  reportTrpcErrorWithoutToast: vi.fn(),
   api: {
     useUtils: () => ({
       models: { invalidate: vi.fn() },
@@ -44,10 +45,6 @@ vi.mock("next/router", () => ({
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => vi.fn(),
-}));
-
-vi.mock("@/src/features/notifications/showSuccessToast", () => ({
-  showSuccessToast: vi.fn(),
 }));
 
 vi.mock("@/src/components/editor/CodeMirrorEditor", () => ({
@@ -276,6 +273,7 @@ describe("UpsertModelFormDialogController price editor", () => {
     openEditDialog([defaultTier]);
     retype(priceInputs()[0], "0.000009");
     await act(async () => submit());
+    expect(screen.getByRole("button", { name: "Saved" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByText("Discard unsaved changes?")).toBeNull();
     expect(document.querySelector('div[role="dialog"]')).toBeNull();

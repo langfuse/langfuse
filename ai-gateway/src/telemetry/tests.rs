@@ -33,7 +33,10 @@ fn facts(project: &str) -> InferenceFacts {
         response_body_bytes: 0,
         metadata: json!({"key_id": project, "ingestion_mode": "usage"}),
         outcome: RelayOutcome::Eof,
+        client_disconnected: false,
+        usage_estimated: false,
         charged_cost_details: None,
+        spend_uncharged_reason: None,
         rejection: None,
         inference: crate::capture::ProviderFacts::default(),
     }
@@ -79,25 +82,41 @@ async fn upload_uses_prefixed_path_signed_grant_and_gateway_sdk_headers() {
         let headers = request.headers();
         let token = ingestion_token("org-1", "project-1");
         assert_eq!(headers["authorization"], format!("Bearer {token}").as_str());
-        let signature = headers["langfuse-gateway-authorization"].to_str().unwrap();
-        let timestamp = signature
-            .strip_prefix("HMAC timestamp=")
+        let signature = headers["langfuse-gateway-authorization"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let timestamp: u64 = signature
+            .strip_prefix("HMAC v=2,timestamp=")
             .unwrap()
             .split_once(',')
             .unwrap()
             .0
             .parse()
             .unwrap();
-        assert_eq!(
-            signature,
-            signing::authorization("test-service-key", &token, timestamp)
-        );
         assert_eq!(headers["content-type"], "application/json");
         assert_eq!(headers["content-encoding"], "gzip");
         assert_eq!(headers["x-langfuse-sdk-name"], "langfuse-ai-gateway");
         assert_eq!(headers["x-langfuse-sdk-version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(headers["x-langfuse-ingestion-version"], "4");
         let bytes = to_bytes(request.into_body(), 64 * 1024).await.unwrap();
+        assert_eq!(
+            signature.as_str(),
+            signing::authorization_header(
+                "test-service-key",
+                &signing::RequestSignatureInput {
+                    method: &reqwest::Method::POST,
+                    path: "/api/public/otel/v1/traces",
+                    query: None,
+                    credential: &token,
+                    body: &[],
+                    timestamp,
+                },
+            )
+            .unwrap()
+            .to_str()
+            .unwrap()
+        );
         let payload = upload_json(&bytes);
         // No `service.version`: ingestion would use it as the generation's
         // user-facing version. Langfuse takes the gateway version from the scope.

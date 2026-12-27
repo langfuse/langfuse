@@ -13,7 +13,7 @@ import { api, type RouterOutputs } from "@/src/utils/api";
 import { downloadJsonFile } from "@/src/features/sessions/actions/downloadSessionAsJson";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import {
   decodeUnicodeEscapesOnly,
   parseJsonIfString,
@@ -72,9 +72,15 @@ const TruncatedIOSection = ({
         <span className="font-bold">{label}</span>
         {(truncated || rawShown.length < text.length) && (
           <span>
-            {compactNumberFormatter(Math.max(fullLength, text.length), 1)}{" "}
+            {formatNumber(Math.max(fullLength, text.length), {
+              notation: "compact",
+              maximumFractionDigits: 1,
+            })}{" "}
             characters — showing the first{" "}
-            {compactNumberFormatter(rawShown.length, 1)}
+            {formatNumber(rawShown.length, {
+              notation: "compact",
+              maximumFractionDigits: 1,
+            })}
           </span>
         )}
       </div>

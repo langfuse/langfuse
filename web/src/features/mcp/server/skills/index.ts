@@ -21,6 +21,7 @@ import {
 
 export const skillsFeature = {
   name: "skills",
+  toolset: "skills",
   description:
     "Create skill versions, update labels and tags, list skills, retrieve manifests, and load text resources",
   tools: [

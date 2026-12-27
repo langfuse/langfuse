@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { GatewayFanOutDiagram } from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/GatewayFanOutDiagram";
 import diagramStyles from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/gatewayFanOutDiagram.module.css";
 import { GATEWAY_SETUP } from "@/src/features/ai-gateway/components/GatewaySetupPage/constants/gatewaySetup";
@@ -34,9 +34,8 @@ export function GatewaySetupHero({ providers }: GatewaySetupHeroProps) {
             Langfuse. Each call becomes a full trace, along with who made it and
             what it cost.
           </p>
-          <div>
-            <Button
-              variant="text"
+          <div className="text-sm">
+            <InlineButton
               text="How to set up the gateway"
               href={GATEWAY_SETUP.docsUrl}
             />

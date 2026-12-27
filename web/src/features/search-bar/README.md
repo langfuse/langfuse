@@ -122,16 +122,17 @@ column rewrites, with host-specific descriptions. SQL search remains one
 fast IO search also applies its token prefilter. Search operators are not
 silently translated between these backend search lanes and column filters.
 
-Operator-looking tokens that aren't supported yet are **reserved** — they emit
-an explicit "not supported yet" diagnostic instead of silently becoming free
-text: `!`, lowercase `not`/`or`/`and` (use `-field:value` to exclude;
-`field:(A OR B)` for one field's values). Quote a reserved word (`"or"`) to
-search for it as literal text. (Top-level grouping with `(` `)` is tracked as a
-follow-up.)
+`and`, `or`, and `not` match in any case between filters and inside a value
+group (`name:foo or name:bar`, `tags:(a and b)`, `not name:foo`). Canonical
+text still writes those operators in uppercase. An `and` that is not the
+exact word `AND` stays in a phrase between plain words (`terms and
+conditions`, `Terms And Conditions`). Exact `AND` remains the operator.
+Quote a word (`"or"`, `"and"`, `"not"`) to search for it as text. A
+leading `!` is reserved — use `-field:value` to exclude.
 
 ## Value collections
 
-Complete two-value groups stay fully written inline and open the same checkbox picker as larger lists. Lists with more than two values show the first value and remaining count; OR matching is implicit in the compact presentation, while all-of and exclusion remain explicit. The interaction metadata is independent of compaction. Only the values are an editing atom. Keys, negation, and experiment targets stay editable in the bar. Canonical token text and source spans remain complete, and selecting the entire query copies its complete expression. An unknown or temporarily empty key retains its value collection while typing, with the value picker disabled until the field resolves. Scalar values, incomplete groups, and invalid value syntax remain ordinary editable text.
+A complete list of two or more values shows the first value and a remaining count (`abc +1`); OR matching is implicit in that compact pill, while all-of and exclusion stay explicit (`all` / `none`). The same checkbox picker opens from the pill. `name:(abc or bbc)` and `name:abc or name:bbc` are valid while typing, and a finished two-value list uses that same pill. The interaction metadata is independent of compaction. Only the values are an editing atom. Keys, negation, and experiment targets stay editable in the bar. Canonical token text and source spans remain complete, and selecting the entire query copies its complete expression. An unknown or temporarily empty key retains its value collection while typing, with the value picker disabled until the field resolves. Scalar values, incomplete groups, and invalid value syntax remain ordinary editable text.
 
 `SearchComposer` opens a value-anchored popup with the same `CategoricalFilterSelect` used by the sidebar: checkboxes, observed values and counts, search, Only/All gestures, and array matching modes. Every selection applies immediately. The popup edits only its condition, preserving companion conditions and experiment targets, and remains open when the collection shrinks below the collapse threshold. Stored values remain available when absent from current observations, and newly loaded choices join the list without replacing its focused row. Picker edits use the facet commit trigger and leave recent searches intact; explicit submissions still record them. All query editing stays in the bar; key autocomplete replaces the key without consuming its values. Queries may contain up to 65,536 characters; URL-backed search phrases retain a 2,048-character limit and structured filters use the bounded-URL storage fallback.
 
@@ -293,6 +294,13 @@ encode/decode round-trip. The flat URL contract (`FilterState` + `searchQuery`
   interleave is preserved only in the recent-searches entry (`planCommit`'s
   `canonical`), not in the live bar.
 
+On authorized Tracing and Observations pages, `withAgentSearchField` exposes
+`agentName:` (alias `agent:`) and `isAgentRun:true`. `splitAgentSearchFilters`
+validates the single name and separates the selection from ordinary filters.
+The search bar and the filter sidebar's two agent facets share one name lookup
+and the same URL selection. Both send `agentScope` on the request. Clearing the
+run filter removes `requireRun`. Clearing both omits the scope.
+
 ## Host-provided query presets
 
 Views can inject complete-query sections through `EventsSearchBarRow`'s
@@ -321,8 +329,8 @@ traces table). Self-hosted uses Ask AI on this bar only.
   to autocomplete navigation, so forward-tab just moves focus from the field
   onto the button. `EventsSearchBarRow` owns the `'grammar' | 'ai'` mode and
   gates availability on `organization.aiFeaturesEnabled` (the server enforces it
-  too). `SearchComposer` only takes an `onActivateAi` callback
-  - renders the affordance; it stays grammar-only.
+  too). `SearchComposer` takes an `onActivateAi` callback
+  - renders the affordance; it stays grammar-only. It also takes `aiFeaturesOffOrganizationId`: when only that organization setting is off, the button shows disabled inside `AiFeaturesOffHint`.
 - **The component.** `components/SearchBarAiPrompt.tsx` — a plain NL input (not
   the contenteditable). Enter generates; Esc or the back arrow exits (no
   blur-to-exit — leaving is explicit so a stray click never loses your prompt).
@@ -535,7 +543,7 @@ real consumer and validate it against that view's backend filter contract.
 
 - **Round-trip property test — implemented as a reusable harness**
   (`lib/searchBarInvariants.ts`, wired per view in
-  `lib/searchBarInvariants.clienttest.ts`). The `FilterState ⇄ text` boundary
+  `lib/searchBarInvariants.unit.test.ts`). The `FilterState ⇄ text` boundary
   (reverse adapter ↔ parse/lower) is where almost every correctness bug landed,
   so this is a deterministic matrix (fields × operators × adversarial values ×
   scoreTypes contexts, no new dep) checking three invariants that have each

@@ -4,6 +4,7 @@ import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayPro
 export type GatewayModelPatternSuggestion =
   | { kind: "all-models"; pattern: null }
   | { kind: "connection"; pattern: string }
+  | { kind: "virtual-model"; pattern: string }
   | { kind: "pattern"; pattern: string }
   | { kind: "model"; pattern: string; provider: GatewayProvider }
   | { kind: "typed-pattern"; pattern: string };

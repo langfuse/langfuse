@@ -6,11 +6,18 @@ import {
   prependBasePathToInternalHref,
 } from "./MarkdownViewContent";
 import { MarkdownJsonView } from "@/src/components/ui/MarkdownJsonView";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
+import { CodeHighlightingProvider } from "@/src/context/CodeHighlightingContext/CodeHighlightingProvider";
+import { type PropsWithChildren } from "react";
 import { MarkdownViewController } from "./MarkdownViewController";
 import { IOSection } from "./IOSection";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
+import type * as ClipboardUtils from "@/src/utils/clipboard";
 
-vi.mock("@/src/utils/clipboard", () => ({ copyTextToClipboard: vi.fn() }));
+vi.mock("@/src/utils/clipboard", async (importOriginal) => ({
+  ...(await importOriginal<typeof ClipboardUtils>()),
+  copyTextToClipboard: vi.fn(),
+}));
 
 vi.mock("next/router", () => ({
   useRouter: () => ({ query: { projectId: "project-1" } }),
@@ -47,8 +54,18 @@ vi.mock(
   () => ({ useHasExternalMediaStorageAccess: () => true }),
 );
 
+function MarkdownTestProviders({ children }: PropsWithChildren) {
+  return (
+    <ClipboardProvider>
+      <CodeHighlightingProvider>{children}</CodeHighlightingProvider>
+    </ClipboardProvider>
+  );
+}
+
 const renderMarkdown = (markdown: string) =>
-  render(<MarkdownView markdown={markdown} />);
+  render(<MarkdownView markdown={markdown} />, {
+    wrapper: MarkdownTestProviders,
+  });
 
 describe("MarkdownView composition", () => {
   it("renders content without a section header", () => {
@@ -290,6 +307,43 @@ describe("MarkdownView list item layout", () => {
   });
 });
 
+describe("MarkdownView checklists", () => {
+  it("hangs the checkbox in the gutter only where the list has no marker", () => {
+    const { container } = renderMarkdown(
+      "- [x] Only item\n\n1. [x] Numbered\n\n- [x] Loose one\n\n- [ ] Loose two",
+    );
+    const [single, numbered, loose] = Array.from(
+      container.querySelectorAll("ul, ol"),
+    );
+
+    // A one-item checklist drops its bullet for the hanging checkbox.
+    expect(single).toHaveClass("list-none");
+    expect(single!.querySelector("input")).toHaveClass("absolute");
+
+    // A numbered checklist keeps the number, so the checkbox stays inline.
+    expect(numbered).toHaveClass("list-decimal");
+    expect(numbered!.querySelector("input")).not.toHaveClass("absolute");
+
+    // A loose item's label starts at the text column, with no leading space.
+    expect(loose!.querySelector("p")!.textContent).toBe("Loose one");
+  });
+
+  it("shows task markers as typed where task lists render as text", () => {
+    const { container } = render(
+      <MarkdownView markdown={"- [x] Done\n- [ ] Open"} taskLists="text" />,
+    );
+    const list = container.querySelector("ul");
+
+    expect(container.querySelector("input")).toBeNull();
+    expect(list).toHaveClass("list-disc");
+    expect(
+      Array.from(list!.querySelectorAll("li"), (item) =>
+        item.textContent!.trim(),
+      ),
+    ).toEqual(["[x] Done", "[ ] Open"]);
+  });
+});
+
 describe("MarkdownView code blocks", () => {
   // A random React key (and an inline `code` renderer, which is a new
   // component type every parent render) remounted CodeBlock and dropped
@@ -298,6 +352,7 @@ describe("MarkdownView code blocks", () => {
     const markdown = "```js\nconst x = 1;\n```";
     const { container, rerender } = render(
       <MarkdownView markdown={markdown} />,
+      { wrapper: MarkdownTestProviders },
     );
 
     const codeblock = container.querySelector(".codeblock");

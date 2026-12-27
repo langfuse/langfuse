@@ -53,13 +53,16 @@ pub(crate) fn provider_status_reason(status: u16) -> &'static str {
     }
 }
 
-/// Time spent waiting on the caller or the provider, which is never gateway overhead.
+/// Time spent waiting on the caller, the provider, or a login provider, which is never
+/// gateway overhead.
 #[derive(Clone, Copy)]
 pub(crate) enum Wait {
     /// Buffering the caller's upload.
     RequestBody,
-    /// The provider send through response headers.
+    /// Waiting on the upstream provider (headers, and buffered body/teardown when applicable).
     ProviderHeaders,
+    /// Web waiting on the customer's login provider while resolving an MCP server.
+    LoginProvider,
 }
 
 #[derive(Debug, Default)]
@@ -68,6 +71,7 @@ struct State {
     provider: Option<&'static str>,
     request_body: Option<Duration>,
     provider_headers: Option<Duration>,
+    login_provider: Option<Duration>,
     request_bytes: Option<u64>,
     has_guardrails: bool,
 }
@@ -81,8 +85,22 @@ pub(super) struct Summary {
     pub provider: &'static str,
     pub request_body: Option<Duration>,
     pub provider_headers: Option<Duration>,
+    pub login_provider: Option<Duration>,
     pub request_bytes: Option<u64>,
     pub has_guardrails: bool,
+}
+
+impl Summary {
+    /// Only defined for requests that waited on a provider.
+    pub(super) fn overhead(&self, elapsed: Duration) -> Option<Duration> {
+        let provider_headers = self.provider_headers?;
+        Some(
+            elapsed
+                .saturating_sub(self.request_body.unwrap_or_default())
+                .saturating_sub(self.login_provider.unwrap_or_default())
+                .saturating_sub(provider_headers),
+        )
+    }
 }
 
 impl RequestObservation {
@@ -104,7 +122,15 @@ impl RequestObservation {
     pub(crate) fn record_wait(&self, wait: Wait, duration: Duration) {
         self.with_state(|state| match wait {
             Wait::RequestBody => state.request_body = Some(duration),
-            Wait::ProviderHeaders => state.provider_headers = Some(duration),
+            Wait::LoginProvider => state.login_provider = Some(duration),
+            Wait::ProviderHeaders => {
+                state.provider_headers = Some(
+                    state
+                        .provider_headers
+                        .unwrap_or_default()
+                        .saturating_add(duration),
+                );
+            }
         });
     }
 
@@ -124,6 +150,7 @@ impl RequestObservation {
             provider: state.provider.unwrap_or("none"),
             request_body: state.request_body,
             provider_headers: state.provider_headers,
+            login_provider: state.login_provider,
             request_bytes: state.request_bytes,
             has_guardrails: state.has_guardrails,
         })

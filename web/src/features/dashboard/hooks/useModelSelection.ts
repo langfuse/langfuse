@@ -12,9 +12,16 @@ export const useModelSelection = (
   options?: {
     enabled?: boolean;
     queryId: string;
+    refreshKey?: number;
   },
 ) => {
-  const { data: allModels, isPending } = useAllModels(
+  const {
+    data: allModels,
+    hasData,
+    isPending,
+    isError,
+    error,
+  } = useAllModels(
     projectId,
     globalFilterState,
     fromTimestamp,
@@ -29,8 +36,11 @@ export const useModelSelection = (
 
   return {
     allModels,
+    hasModelsData: hasData,
     selectedModels,
     setSelectedModels,
     isPending,
+    isError,
+    error,
   };
 };

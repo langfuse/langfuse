@@ -10,8 +10,8 @@ import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/pro
 import { GatewayModelsService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelsService";
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
+import { GATEWAY_PROVIDER_NAMES } from "@/src/features/ai-gateway/constants/gatewayProviders";
 import {
-  gatewayProviders,
   getGatewayProviderDefinition,
   getGatewayUpstream,
   providerSupportsApiFormat,
@@ -57,11 +57,12 @@ describe("AI gateway provider registry", () => {
     expect(getGatewayProviderDefinition("OPENAI")).toMatchObject({
       baseUrl: "https://api.openai.com/v1",
       authType: "bearer",
+      credentialCheck: { path: "/models" },
     });
     expect(getGatewayProviderDefinition("ANTHROPIC")).toMatchObject({
       baseUrl: "https://api.anthropic.com/v1",
       authType: "x-api-key",
-      credentialCheck: { model: "claude-haiku-4-5-20251001" },
+      credentialCheck: { path: "/models" },
     });
     expect(providerSupportsApiFormat("OPENAI", "openai.responses")).toBe(true);
     expect(providerSupportsApiFormat("ANTHROPIC", "anthropic.messages")).toBe(
@@ -71,7 +72,7 @@ describe("AI gateway provider registry", () => {
 
   it("routes Decisions only to OpenAI and Vercel", () => {
     expect(
-      gatewayProviders.filter((provider) =>
+      GATEWAY_PROVIDER_NAMES.filter((provider) =>
         providerSupportsApiFormat(provider, "openai.decisions"),
       ),
     ).toEqual(["OPENAI", "VERCEL"]);
@@ -79,7 +80,7 @@ describe("AI gateway provider registry", () => {
 
   it("routes Embeddings to OpenAI, Azure, aggregators, Google AI Studio and Alibaba Cloud", () => {
     expect(
-      gatewayProviders.filter((provider) =>
+      GATEWAY_PROVIDER_NAMES.filter((provider) =>
         providerSupportsApiFormat(provider, "openai.embeddings"),
       ),
     ).toEqual([
@@ -351,7 +352,7 @@ describe("AI gateway provider registry", () => {
           };
         }),
       },
-      gatewayModelAccessPolicy: {
+      gatewayPolicy: {
         count: vi.fn().mockResolvedValue(0),
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: "pol-default" }),
@@ -542,6 +543,9 @@ describe("AI gateway provider registry", () => {
             { id: "connection-1", name: "bedrock", allowedModels: null },
           ]),
       },
+      gatewayVirtualModel: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
     } as unknown as PrismaClient;
     const service = new GatewayModelsService(prisma, redis);
     const context = {
@@ -600,6 +604,9 @@ describe("AI gateway provider registry", () => {
           customModels: [],
           updatedAt: new Date(0),
         }),
+      },
+      gatewayVirtualModel: {
+        findMany: vi.fn().mockResolvedValue([]),
       },
     } as unknown as PrismaClient;
 
@@ -1092,7 +1099,12 @@ describe("AI gateway provider registry", () => {
       success: false,
       error: "provider_error",
     });
-    expect(redis.setex).not.toHaveBeenCalled();
+    expect(redis.setex).toHaveBeenCalledTimes(1);
+    expect(redis.setex).toHaveBeenCalledWith(
+      "ai-gateway:models:v3-failure:org-1:connection-1",
+      30,
+      "provider_error",
+    );
   });
 
   it("bypasses and refreshes the cache during an explicit sync", async () => {
@@ -1140,6 +1152,7 @@ describe("AI gateway provider registry", () => {
     expect(redis.get).not.toHaveBeenCalled();
     expect(vi.mocked(redis.del).mock.calls.flat(2)).toEqual([
       "ai-gateway:models:v3:org-1:connection-1",
+      "ai-gateway:models:v3-failure:org-1:connection-1",
       "ai-gateway:models:v2:org-1:connection-1",
       "ai-gateway:models:org-1:connection-1",
     ]);
@@ -1199,6 +1212,69 @@ describe("AI gateway provider registry", () => {
       }),
     ).resolves.toMatchObject({
       models: ["codex-auto-review", "gpt-5", "ft:gpt-4o:acme::abc"],
+    });
+  });
+
+  it("includes built-in OpenAI custom models only for official OpenAI endpoints while keeping connection custom models", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
+      Response.json({
+        data: [{ id: "Qwen/Qwen4-35B-A3B-FP8", created: 10 }],
+      }),
+    );
+    const connectionsById = {
+      "connection-vllm": {
+        id: "connection-vllm",
+        organizationId: "org-1",
+        provider: "OPENAI",
+        baseURL: "https://vllm.example.com/v1",
+        encryptedCredential: encrypt("sk-test"),
+        status: "ENABLED",
+        allowedModels: null,
+        customModels: [{ id: "custom-vllm-model" }],
+      },
+      "connection-regional": {
+        id: "connection-regional",
+        organizationId: "org-1",
+        provider: "OPENAI",
+        baseURL: "https://CA.api.openai.com/v1",
+        encryptedCredential: encrypt("sk-test"),
+        status: "ENABLED",
+        allowedModels: null,
+        customModels: [],
+      },
+    } as const;
+    const prisma = {
+      gatewayAiConnection: {
+        findFirst: vi
+          .fn()
+          .mockImplementation(
+            async ({
+              where,
+            }: {
+              where: { id: keyof typeof connectionsById };
+            }) => connectionsById[where.id] ?? null,
+          ),
+      },
+    } as unknown as PrismaClient;
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+    const service = new GatewayModelCatalogService(prisma, null);
+
+    await expect(
+      service.refreshModels({
+        organizationId: "org-1",
+        connectionId: "connection-vllm",
+      }),
+    ).resolves.toMatchObject({
+      models: ["Qwen/Qwen4-35B-A3B-FP8", "custom-vllm-model"],
+    });
+
+    await expect(
+      service.refreshModels({
+        organizationId: "org-1",
+        connectionId: "connection-regional",
+      }),
+    ).resolves.toMatchObject({
+      models: ["Qwen/Qwen4-35B-A3B-FP8", "codex-auto-review"],
     });
   });
 

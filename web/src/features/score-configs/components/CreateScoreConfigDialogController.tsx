@@ -7,7 +7,11 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { UpsertScoreConfigDialogContent } from "@/src/features/score-configs/components/UpsertScoreConfigDialogContent";
 import { type CreateConfig } from "@/src/features/score-configs/lib/upsertFormTypes";
-import { api, type RouterOutputs } from "@/src/utils/api";
+import {
+  api,
+  reportTrpcErrorWithoutToast,
+  type RouterOutputs,
+} from "@/src/utils/api";
 
 const createDefaultValues: CreateConfig = {
   dataType: ScoreDataTypeEnum.NUMERIC,
@@ -37,6 +41,7 @@ export function CreateScoreConfigDialogController({
   const utils = api.useUtils();
   const mutation = api.scoreConfigs.create.useMutation({
     onSuccess: () => utils.scoreConfigs.invalidate(),
+    onError: (error) => reportTrpcErrorWithoutToast(error, "score-configs"),
   });
   const disabled = hasAccess
     ? undefined
@@ -63,7 +68,6 @@ export function CreateScoreConfigDialogController({
             onAfterCreate?.(config);
           }}
           onFormSuccess={closeDialog}
-          isSubmitting={mutation.isPending}
         />
       )}
     >

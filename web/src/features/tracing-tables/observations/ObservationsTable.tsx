@@ -54,12 +54,13 @@ import {
   buildTracePath,
 } from "@langfuse/shared";
 
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { ObservationLevelTag } from "@/src/components/ObservationLevelTag";
-import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
   formatObservationCost,
   isObservationCostDisplayable,
@@ -91,7 +92,7 @@ import { createDateTableColumn } from "@/src/components/design-system/table/colu
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
 import { createDurationTableColumn } from "@/src/components/design-system/table/columns/createDurationTableColumn";
-import { createItemBadgeTableColumn } from "@/src/components/design-system/table/columns/createItemBadgeTableColumn";
+import { createLangfuseEntityBadgeTableColumn } from "@/src/components/design-system/table/columns/createLangfuseEntityBadgeTableColumn.pure";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTagsTableColumn } from "@/src/components/design-system/table/columns/createTagsTableColumn";
@@ -685,6 +686,7 @@ export default function ObservationsTable({
           ...(variables.isBatchAction ? {} : { itemCount: data.createdCount }),
         });
       }
+      // oxlint-disable-next-line typescript/no-deprecated -- Queued off-screen annotation queue job with destination link.
       showSuccessToast({
         operation: "observation.add_to_annotation_queue",
         title: "Observations added to queue",
@@ -794,7 +796,7 @@ export default function ObservationsTable({
       enableHiding: true,
       enableSorting,
     }),
-    createItemBadgeTableColumn<ObservationsTableRow>({
+    createLangfuseEntityBadgeTableColumn<ObservationsTableRow>({
       accessorKey: "type",
       header: "Type",
       size: 50,
@@ -910,7 +912,7 @@ export default function ObservationsTable({
             pricingTierName={row.original.usagePricingTierName ?? undefined}
           >
             <div className="flex items-center gap-1">
-              <span>{usdFormatter(value)}</span>
+              <span>{formatUsd(value)}</span>
               <InfoIcon size="sm" />
             </div>
           </BreakdownTooltip>
@@ -926,7 +928,11 @@ export default function ObservationsTable({
       enableHiding: true,
       enableSorting,
       defaultHidden: true,
-      formatter: (value) => numberFormatter(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     createNumberTableColumn<ObservationsTableRow>({
       accessorKey: "toolCalls",
@@ -935,7 +941,11 @@ export default function ObservationsTable({
       enableHiding: true,
       enableSorting,
       defaultHidden: true,
-      formatter: (value) => numberFormatter(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     {
       accessorKey: "timeToFirstToken",
@@ -1124,7 +1134,7 @@ export default function ObservationsTable({
       size: 100,
       headerTooltip: {
         description: "Track changes via the version tag.",
-        href: "https://langfuse.com/docs/experimentation",
+        href: "https://langfuse.com/docs/observability/features/releases-and-versioning",
       },
       enableHiding: true,
       enableSorting,
@@ -1145,12 +1155,17 @@ export default function ObservationsTable({
         createNumberTableColumn<ObservationsTableRow>({
           id: "tokensPerSecond",
           accessorFn: (row) => {
-            if (!row.latency || !row.usage.outputUsage) return null;
+            if (!row.latency || row.latency <= 0 || !row.usage.outputUsage)
+              return null;
             return row.usage.outputUsage / row.latency;
           },
-          header: "Tokens per second",
+          header: "Output tokens per second",
           size: 200,
-          formatter: (value) => numberFormatter(value, 0, 1),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 1,
+            }),
           defaultHidden: true,
           enableHiding: true,
           enableSorting,
@@ -1163,7 +1178,11 @@ export default function ObservationsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => numberFormatter(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
         createNumberTableColumn<ObservationsTableRow>({
           accessorFn: (row) => row.usage.outputUsage,
@@ -1173,7 +1192,11 @@ export default function ObservationsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => numberFormatter(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
         createNumberTableColumn<ObservationsTableRow>({
           accessorFn: (row) => row.usage.totalUsage,
@@ -1183,7 +1206,11 @@ export default function ObservationsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => numberFormatter(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
       ] satisfies LangfuseColumnDef<ObservationsTableRow>[],
     },

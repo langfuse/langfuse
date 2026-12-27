@@ -30,7 +30,10 @@ vi.mock("next/router", () => ({
   }),
 }));
 vi.mock("../contexts/SelectionProvider", () => ({
-  useSelection: () => ({ selectedNodeId: state.selectedNodeId }),
+  useSelection: () => ({
+    selectedNodeId: state.selectedNodeId,
+    registerCommentsSelection: () => {},
+  }),
 }));
 vi.mock("../contexts/TraceDataProvider", () => ({
   useTraceData: () => ({

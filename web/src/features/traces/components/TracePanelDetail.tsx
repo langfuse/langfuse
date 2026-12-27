@@ -51,6 +51,7 @@ function TracePanelDetailContent() {
     serverScores: scores,
     corrections,
     isPlaceholderData,
+    rootIOStatus,
   } = useTraceData();
   const sessionTraces = scope.type === "session" ? scope.traces : undefined;
   const sessionMessageTraces = useSessionMessageTraces({
@@ -160,6 +161,7 @@ function TracePanelDetailContent() {
             (score) => score.traceId === trace.id,
           )}
           projectId={trace.projectId}
+          rootIOStatus={rootIOStatus}
         />
       );
   }
@@ -201,6 +203,7 @@ function ConnectedSessionTraceDetail({
       scores={result.data.scores}
       corrections={result.data.corrections}
       projectId={projectId}
+      rootIOStatus={result.rootIOStatus}
     />
   );
 }

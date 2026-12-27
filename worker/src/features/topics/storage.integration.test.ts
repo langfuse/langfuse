@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type {
   TopicAssignment,
   TopicDefinition,
@@ -28,6 +28,10 @@ import {
   listTopicRules,
   saveTopicRule,
   saveTopicRuleAndModels,
+  startTopicRuleRefresh,
+  clearTopicRuleRefreshCooldown,
+  pauseTopicsModels,
+  TopicsUpdateQueue,
   createTopicExecution,
   readTopicExecution,
   writeTopicExecution,
@@ -79,6 +83,7 @@ describe("Topics eval-backed configuration", () => {
   const ruleProjectId = randomUUID();
   const rollbackProjectId = randomUUID();
   const auditProjectId = randomUUID();
+  const refreshProjectId = randomUUID();
   const userIds = [randomUUID(), randomUUID()];
 
   beforeAll(async () => {
@@ -93,6 +98,7 @@ describe("Topics eval-backed configuration", () => {
             { id: ruleProjectId, name: "Topics rule" },
             { id: rollbackProjectId, name: "Topics rollback" },
             { id: auditProjectId, name: "Topics audit" },
+            { id: refreshProjectId, name: "Manual refresh" },
           ],
         },
       },
@@ -147,6 +153,82 @@ describe("Topics eval-backed configuration", () => {
     ).rejects.toThrow(/built-in/i);
   });
 
+  it("keeps a facet's output config across versions in the facet output config", async () => {
+    const options = (...values: string[]) => ({
+      labels: {
+        options: values.map((value) => ({ value })),
+        shouldAllowMultipleMatches: false as const,
+      },
+    });
+    const prompt = "Describe how likely the run needs a human.";
+    const facet = await createTopicFacet({
+      projectId,
+      name: "Escalation risk",
+      description: "",
+      prompt,
+      outputDefinition: options("Low", "Medium", "High"),
+      outputConfig: {
+        clustering: { mode: "per_label" },
+        display: { hiddenLabels: ["Low", "Medium"] },
+      },
+    });
+    await createTopicFacetVersion({
+      projectId,
+      facetId: facet.id,
+      prompt,
+      outputDefinition: options("Medium", "High"),
+    });
+    const stored = (await listTopicFacets(projectId)).find(
+      ({ id }) => id === facet.id,
+    );
+    expect(stored?.versions).toHaveLength(2);
+    expect(stored?.outputConfig).toEqual({
+      clustering: { mode: "per_label" },
+      display: { hiddenLabels: ["Low", "Medium"] },
+    });
+    expect(
+      await prisma.facetEvaluatorOutputConfig.findUnique({
+        where: { evaluatorId: facet.id },
+        select: { display: true },
+      }),
+    ).toEqual({ display: { hiddenLabels: ["Low", "Medium"] } });
+  });
+
+  it("reads a stored label color it does not know as no color", async () => {
+    const facet = await createTopicFacet({
+      projectId,
+      name: "Urgency",
+      description: "",
+      prompt: "Describe how urgent the request is.",
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Low" }, { value: "High" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+      outputConfig: {
+        clustering: { mode: "global" },
+        display: { hiddenLabels: ["Low"], labelColors: { High: "pink" } },
+      },
+    });
+    await prisma.facetEvaluatorOutputConfig.update({
+      where: { evaluatorId: facet.id },
+      data: {
+        display: {
+          hiddenLabels: ["Low"],
+          labelColors: { High: "pink", Low: "magenta" },
+        },
+      },
+    });
+    const stored = (await listTopicFacets(projectId)).find(
+      ({ id }) => id === facet.id,
+    );
+    expect(stored?.outputConfig.display).toEqual({
+      hiddenLabels: ["Low"],
+      labelColors: { High: "pink" },
+    });
+  });
+
   it("keeps at most five Topics rules per project when creates race", async () => {
     const facets = await ensureDefaultTopicFacets(ruleProjectId);
     const facetIds = facets.slice(0, 2).map((facet) => facet.id);
@@ -170,6 +252,72 @@ describe("Topics eval-backed configuration", () => {
     expect(rules).toHaveLength(5);
     for (const rule of rules)
       expect(rule.facetIds.sort()).toEqual([...facetIds].sort());
+  });
+
+  it("returns each accepted refresh run without enabling processing and enforces busy, cooldown and provider blocks", async () => {
+    const projectId = refreshProjectId;
+    const facets = (await ensureDefaultTopicFacets(projectId)).slice(0, 2);
+    const { id } = await prisma.llmApiKeys.create({
+      data: {
+        projectId,
+        provider: "test",
+        adapter: "openai",
+        displaySecretKey: "unused",
+        secretKey: "unused",
+      },
+    });
+    const rule = await saveTopicRuleAndModels(
+      { projectId, facetIds: facets.map((facet) => facet.id), filter: [] },
+      {
+        summaryLlmApiKeyId: id,
+        summaryModel: "summary",
+        embeddingLlmApiKeyId: id,
+        embeddingModel: "embed",
+        embeddingDimensions: 256,
+        clusteringLlmApiKeyId: id,
+        clusteringModel: "name",
+      },
+      120_000,
+    );
+    const start = () => startTopicRuleRefresh({ projectId, ruleId: rule.id });
+    const queue = vi.spyOn(TopicsUpdateQueue, "getInstance").mockReturnValue({
+      add: vi.fn(),
+    } as unknown as NonNullable<
+      ReturnType<typeof TopicsUpdateQueue.getInstance>
+    >);
+    try {
+      const receipt = await start();
+      const pending = await prisma.topicClusteringRun.findMany({
+        where: { projectId, ruleId: rule.id, status: "pending" },
+      });
+      expect(pending).toHaveLength(2);
+      expect(receipt.runs).toHaveLength(pending.length);
+      for (const { id: runId, facetId, config } of pending) {
+        expect(receipt.runs).toContainEqual({ facetId, runId });
+        expect(config).toMatchObject({ manualRefresh: true });
+      }
+      expect(receipt.availableAt).toBeTruthy();
+      await expect(start()).rejects.toMatchObject({ httpCode: 409 });
+      await prisma.topicClusteringRun.updateMany({
+        where: { projectId, ruleId: rule.id },
+        data: { status: "skipped" },
+      });
+      await expect(start()).rejects.toMatchObject({
+        httpCode: 429,
+        availableAt: expect.any(String),
+      });
+      expect(
+        await prisma.topicConfig.findUnique({ where: { projectId } }),
+      ).toMatchObject({ enabled: false });
+      await pauseTopicsModels(projectId, {
+        blockReason: "LLM_CONNECTION_AUTH_INVALID",
+        blockMessage: "Connection rejected",
+      });
+      await expect(start()).rejects.toMatchObject({ httpCode: 409 });
+    } finally {
+      queue.mockRestore();
+      await clearTopicRuleRefreshCooldown(projectId, rule.id);
+    }
   });
 
   it("leaves no rule behind when the model settings cannot be written", async () => {
@@ -478,6 +626,12 @@ describe("Topics eval-backed configuration", () => {
       ...run,
       batchActionId: "snapshot",
     });
+    // A run that judged merges without creating a topic version still adds the judge's cost.
+    await createTopicRun({
+      ...run,
+      ruleId: rule.id,
+      config: { merge: { costDetails: { total: 0.03 } } },
+    });
     const rename = await createTopicRun({ ...run, batchActionId: "snapshot" });
     const free = await createTopicRun({ ...run, batchActionId: "free" });
 
@@ -501,9 +655,14 @@ describe("Topics eval-backed configuration", () => {
       topics: [topic],
       status: "completed",
     });
+    // Reusing a definition with explicit default tree fields is no change.
     await saveTopicRun({
       ...snapshot,
-      topics: published.topics,
+      topics: published.topics.map((saved) => ({
+        ...saved,
+        parentTopicId: "",
+        type: undefined,
+      })),
       status: "completed",
     });
     expect(await getTopicExecutionNamingCosts(projectId, ["snapshot"])).toEqual(
@@ -542,7 +701,7 @@ describe("Topics eval-backed configuration", () => {
     ]);
 
     expect(await getTopicRuleMapCosts(projectId)).toMatchObject({
-      [rule.id]: 0.09,
+      [rule.id]: 0.12,
       [unpriced.id]: null,
     });
     expect(
@@ -616,6 +775,7 @@ describe("Topics definition persistence", () => {
   const projectId = randomUUID();
   const otherProjectId = randomUUID();
   const telemetryProjectId = randomUUID();
+  const analyticsProjectId = randomUUID();
 
   const summary = exampleSummary(projectId);
 
@@ -628,7 +788,12 @@ describe("Topics definition persistence", () => {
       await clickhouseClient().command({
         query: `DELETE FROM ${table} WHERE project_id IN {projectIds:Array(String)}`,
         query_params: {
-          projectIds: [projectId, otherProjectId, telemetryProjectId],
+          projectIds: [
+            projectId,
+            otherProjectId,
+            telemetryProjectId,
+            analyticsProjectId,
+          ],
         },
         clickhouse_settings: { mutations_sync: "1" },
       });
@@ -697,6 +862,94 @@ describe("Topics definition persistence", () => {
     expect(
       counts.find((count) => count.projectId === telemetryProjectId)?.count,
     ).toBe(4);
+  });
+
+  it("counts distinct facet summaries within each closed processing hour and state", async () => {
+    const row = {
+      ...summary,
+      projectId: analyticsProjectId,
+      traceId: randomUUID(),
+      unitStartTime: "2025-01-01T00:00:00.000Z",
+      createdAt: "2025-06-01T12:15:00.000Z",
+    };
+    await writeTopicSummaries([
+      row,
+      { ...row, facetId: "other-facet" },
+      { ...row, facetVersion: 2 },
+      { ...row, traceId: randomUUID() },
+      // A corrected source hour gives the same summary a different storage key.
+      // Both rows survive merges but count once in the same processing group.
+      {
+        ...row,
+        unitStartTime: "2025-01-01T01:00:00.000Z",
+        createdAt: "2025-06-01T12:45:00.000Z",
+      },
+      {
+        ...row,
+        traceId: null,
+        sessionId: row.traceId,
+        triggerType: "snapshot",
+      },
+      { ...row, traceId: randomUUID(), state: "insufficient_input" },
+      { ...row, traceId: randomUUID(), state: "not_applicable" },
+      { ...row, traceId: randomUUID(), state: "input_too_large" },
+      {
+        ...row,
+        unitStartTime: "2025-01-01T02:00:00.000Z",
+        createdAt: "2025-06-01T13:00:00.000Z",
+        state: "empty_input",
+      },
+      {
+        ...row,
+        traceId: randomUUID(),
+        // Allow the test to cross an hour boundary.
+        createdAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+    ]);
+
+    const read = async (until: string) => {
+      const result = await clickhouseClient().query({
+        query: `SELECT * FROM analytics_topic_facet_summaries
+          WHERE project_id = {projectId:String}
+            AND hour >= toDateTime('2025-06-01 12:00:00', 'UTC')
+            AND hour < {until:DateTime('UTC')}
+          ORDER BY hour, unit_type, processing_state`,
+        query_params: { projectId: analyticsProjectId, until },
+        clickhouse_settings: { output_format_json_quote_64bit_integers: 0 },
+        format: "JSONEachRow",
+      });
+      return result.json();
+    };
+    const base = {
+      project_id: analyticsProjectId,
+      hour: "2025-06-01 12:00:00",
+      unit_type: "trace",
+      trigger_type: "rule",
+      processing_state: "complete",
+      summary_count: 1,
+      billable_summary_count: 1,
+    };
+    const firstHour = [
+      { ...base, unit_type: "session", trigger_type: "snapshot" },
+      { ...base, summary_count: 4, billable_summary_count: 4 },
+      {
+        ...base,
+        processing_state: "input_too_large",
+        billable_summary_count: 0,
+      },
+      { ...base, processing_state: "insufficient_input" },
+      { ...base, processing_state: "not_applicable" },
+    ];
+    expect(await read("2025-06-01 13:00:00")).toEqual(firstHour);
+    expect(await read("2100-01-01 00:00:00")).toEqual([
+      ...firstHour,
+      {
+        ...base,
+        hour: "2025-06-01 13:00:00",
+        processing_state: "empty_input",
+        billable_summary_count: 0,
+      },
+    ]);
   });
 
   it("partitions by source time while preserving replacement and published map identities", async () => {
@@ -833,6 +1086,7 @@ describe("Topics definition persistence", () => {
       sessionId: summary.sessionId,
       state: summary.state,
       summary: summary.summary,
+      labels: [],
       unitStartTime: summary.unitStartTime,
       createdAt: summary.createdAt,
     };
@@ -1105,7 +1359,7 @@ describe("Topics definition persistence", () => {
     });
   });
 
-  it("round-trips every definition field, Float64 geometry and normalized source references through ClickHouse", async () => {
+  it("round-trips every definition field, tree position, Float64 geometry and normalized source references through ClickHouse", async () => {
     const topic: TopicDefinition = {
       projectId,
       topicVersionId: randomUUID(),
@@ -1146,7 +1400,10 @@ describe("Topics definition persistence", () => {
         output: 0.5,
         total: 0.500123456789,
       },
+      parentTopicId: randomUUID(),
+      type: "parent",
     };
+    // A top-level leaf: both tree fields read back absent.
     const other: TopicDefinition = {
       ...topic,
       topicVersionId: randomUUID(),
@@ -1158,6 +1415,8 @@ describe("Topics definition persistence", () => {
       representativeSummaries: [],
       metadata: {},
       costDetails: undefined,
+      parentTopicId: undefined,
+      type: undefined,
     };
 
     await writeTopicDefinitions([

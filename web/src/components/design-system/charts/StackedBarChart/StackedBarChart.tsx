@@ -1,12 +1,1 @@
-"use client";
-
-import {
-  BarChartCore,
-  type MultiSeriesBarChartCoreProps,
-} from "@/src/components/design-system/charts/internal/BarChartCore";
-
-export function StackedBarChart(
-  props: Omit<MultiSeriesBarChartCoreProps, "layout">,
-) {
-  return <BarChartCore {...props} layout="stacked" />;
-}
+export { StackedBarChart } from "./StackedBarChart.pure";

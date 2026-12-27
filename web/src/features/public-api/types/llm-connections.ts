@@ -1,3 +1,4 @@
+/* oxlint-disable no-lonely-if -- baseline before rule enablement */
 import { z } from "zod";
 import {
   publicApiPaginationZod,

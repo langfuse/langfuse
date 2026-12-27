@@ -10,7 +10,6 @@ import { hasEntitlementBasedOnPlan, CloudConfigSchema } from "@langfuse/shared";
 import {
   getOrganizationPlanServerSide,
   getSelfHostedInstancePlanServerSide,
-  initializeClickhouseCompatibility,
   logger,
 } from "@langfuse/shared/src/server";
 import { isPublicSharingDisabledByInstance } from "@/src/ee/features/public-sharing/server/publicSharing";
@@ -20,8 +19,6 @@ import {
   SystemRoleId,
   UserId,
 } from "@langfuse/shared/rbac";
-
-await initializeClickhouseCompatibility();
 
 // Warn if LANGFUSE_INIT_* variables are set but LANGFUSE_INIT_ORG_ID is missing
 if (!env.LANGFUSE_INIT_ORG_ID) {

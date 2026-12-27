@@ -1,4 +1,4 @@
-import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 
 import preview from "../../../../../../../../../.storybook/preview";
 import { RuleNameCell } from "./RuleNameCell";
@@ -17,7 +17,15 @@ export const TraceTranscript = meta.story({
   args: {
     name: "Support conversations",
     legacy: false,
-    targetObject: TopicsTargetObject,
+    targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+  },
+});
+
+export const SessionTranscript = meta.story({
+  args: {
+    name: "Multi-turn support sessions",
+    legacy: false,
+    targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
   },
 });
 

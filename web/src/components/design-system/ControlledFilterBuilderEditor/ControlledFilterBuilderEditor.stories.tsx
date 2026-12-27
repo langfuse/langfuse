@@ -67,3 +67,55 @@ export const ExternalDraft = meta.story({
     await expect(canvas.getByRole("textbox", { name: "Value" })).toBeDisabled();
   },
 });
+
+export const MultiValueInForm = meta.story({
+  name: "(Test) Select a multi-value option inside a form",
+  args: {
+    ...defaultArgs,
+    columns: [
+      {
+        id: "tags",
+        name: "Tags",
+        type: "arrayOptions",
+        internal: "tags",
+        options: [{ value: "chat" }, { value: "evaluation" }],
+      },
+    ],
+    draft: [
+      { column: "Tags", type: "arrayOptions", operator: "any of", value: [] },
+    ],
+  },
+  render: function Render(args) {
+    const [draft, setDraft] = useState(args.draft);
+    const [pickerState, setPickerState] = useState(args.pickerState);
+
+    return (
+      <form>
+        <ControlledFilterBuilderEditor
+          {...args}
+          draft={draft}
+          pickerState={pickerState}
+          onPickerStateChange={setPickerState}
+          onDraftChange={(next, result) => {
+            setDraft(next);
+            args.onDraftChange(next, result);
+          }}
+        />
+      </form>
+    );
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("combobox", { name: "Values" }));
+    await userEvent.click(await page.findByRole("option", { name: "chat" }));
+
+    await expect(
+      await canvas.findByRole("button", { name: "Remove chat" }),
+    ).toBeVisible();
+    await expect(args.onDraftChange).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ value: ["chat"] })],
+      { validFilters: [expect.objectContaining({ value: ["chat"] })] },
+    );
+  },
+});

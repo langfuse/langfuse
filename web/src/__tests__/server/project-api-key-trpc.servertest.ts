@@ -1,7 +1,10 @@
 import type { Session } from "next-auth";
 import { prisma } from "@langfuse/shared/src/db";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { projectApiKeysRouter } from "@/src/features/public-api/server/projectApiKeyRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import {
   createApiKey,
   createOrgProjectAndApiKey,
@@ -18,6 +21,8 @@ import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
 import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
+
+const testRouter = createTRPCRouter({ projectApiKeys: projectApiKeysRouter });
 
 vi.mock("@/src/env.mjs", async (importOriginal) => {
   const actual = await importOriginal<{ env: typeof env }>();
@@ -75,7 +80,7 @@ describe("project API keys trpc", () => {
     });
 
     const ctx = createInnerTRPCContext({ session, headers: {} });
-    const caller = appRouter.createCaller({ ...ctx, prisma });
+    const caller = testRouter.createCaller({ ...ctx, prisma });
 
     return { caller, projectId, orgId, publicKey };
   }
@@ -110,6 +115,24 @@ describe("project API keys trpc", () => {
       const apiKeys = await caller.projectApiKeys.byProjectId({ projectId });
 
       expect(apiKeys.map((key) => key.publicKey)).toContain(publicKey);
+    });
+
+    it("returns each key's stored role", async () => {
+      const { caller, projectId, orgId } = await createProjectCaller();
+
+      const viewerKey = await createApiKey(prisma, {
+        tenant: OrganizationId(orgId),
+        scope: ProjectId(projectId),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId("user-1"),
+        name: "Viewer key",
+      });
+
+      const apiKeys = await caller.projectApiKeys.byProjectId({ projectId });
+
+      expect(apiKeys.find((key) => key.id === viewerKey.id)?.role).toBe(
+        "VIEWER",
+      );
     });
   });
 
@@ -376,6 +399,23 @@ describe("project API keys trpc", () => {
       const apiKey = JSON.parse(audit.before!);
       expect(apiKey.fastHashedSecretKey).toBe(fastHashedSecretKey);
       expect(apiKey).not.toHaveProperty("hashedSecretKey");
+    });
+
+    it("records the signed-in user's org role in the delete audit log", async () => {
+      const { caller, projectId, orgId } = await createProjectCaller();
+      const key = await createApiKey(prisma, {
+        tenant: OrganizationId(orgId),
+        scope: ProjectId(projectId),
+        role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+        createdBy: UserId("user-1"),
+      });
+
+      await caller.projectApiKeys.delete({ projectId, id: key.id });
+
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: { resourceType: "apiKey", resourceId: key.id, action: "delete" },
+      });
+      expect(audit.userOrgRole).toBe(SystemRoleId("OWNER"));
     });
 
     it("keeps a deleted key rejected when a request that read it before the delete caches it afterwards", async () => {

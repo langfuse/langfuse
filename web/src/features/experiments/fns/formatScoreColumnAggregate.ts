@@ -1,7 +1,5 @@
-/* eslint-disable @repo/export-rules */
 import { type ScoreColumnAggregate } from "./summariseScoreColumn";
-
-export const formatScoreValue = (value: number) => value.toFixed(2);
+import { formatScoreValue } from "./formatScoreValue";
 
 /** How a score column's aggregate reads, which depends on the score's type. */
 export const formatScoreColumnAggregate = (aggregate: ScoreColumnAggregate) => {

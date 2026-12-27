@@ -11,7 +11,7 @@ import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.
 import {
   DialogExitContext,
   useDialogExit,
-} from "@/src/context/DialogExitContext/DialogExitContext";
+} from "@/src/context/DialogExitContext/DialogExitContext.pure";
 import { DialogController as DesignSystemDialogController } from "@/src/components/design-system/DialogController/DialogController";
 import motionStyles from "./dialog-motion.module.css";
 
@@ -302,7 +302,7 @@ const DialogHeader = ({
           content it would take Radix's initial focus away from the dialog's
           first field or primary action. Escape and the mouse still close. */}
       <DialogPrimitive.Close
-        className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground hover:bg-accent z-20 -my-2 -mr-2 ml-2 inline-flex size-9 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
+        className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground hover:bg-accent z-20 -my-1 -mr-1 ml-2 inline-flex size-7 shrink-0 items-center justify-center rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
         tabIndex={-1}
       >
         <X size="base" />

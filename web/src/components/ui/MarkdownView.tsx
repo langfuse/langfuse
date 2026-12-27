@@ -11,6 +11,7 @@ export function MarkdownView({
   media,
   className,
   variant = "default",
+  taskLists,
 }: Pick<
   ComponentProps<typeof MarkdownViewController>,
   "markdown" | "audio" | "media"
@@ -18,6 +19,8 @@ export function MarkdownView({
   className?: string;
   /** `muted`: body text in the muted colour, headings in the foreground colour, text closer under a heading. */
   variant?: "default" | "muted";
+  /** `text`: task items show `[x]` / `[ ]` as typed, not a checkbox. */
+  taskLists?: ComponentProps<typeof MarkdownViewContent>["taskLists"];
 }) {
   const { forcedTheme, resolvedTheme } = useTheme();
   const theme = forcedTheme ?? resolvedTheme;
@@ -32,7 +35,11 @@ export function MarkdownView({
           )}
           key={theme}
         >
-          <MarkdownViewContent state={state} muted={variant === "muted"} />
+          <MarkdownViewContent
+            state={state}
+            muted={variant === "muted"}
+            taskLists={taskLists}
+          />
         </div>
       )}
     </MarkdownViewController>

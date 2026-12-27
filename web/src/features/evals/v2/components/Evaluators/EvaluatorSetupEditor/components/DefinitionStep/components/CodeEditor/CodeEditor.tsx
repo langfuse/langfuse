@@ -1,9 +1,6 @@
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
-import {
-  TopicsTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
-} from "@langfuse/shared";
+import { EvalTargetObject, TRANSCRIPT_EVAL_COLUMN } from "@langfuse/shared";
 
 import { CodeEvalTemplateFormBody } from "@/src/features/evals/components/CodeEvalTemplateFormBody";
 import { buildCodeEvalContextSnippet } from "@/src/features/evals/v2/fns/evaluatorTesting/buildCodeEvalContextSnippet";
@@ -27,7 +24,7 @@ export function CodeEditor({
       sourceCode: state.sourceCode,
       sourceCodeLanguage: state.sourceCodeLanguage,
       setSourceCode: state.actions.setSourceCode,
-      isTraceTarget: state.targetObject === TopicsTargetObject,
+      isTraceTarget: state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
     })),
   );
   // The ctx hover shows what evaluate() receives for the selected sample:
@@ -36,7 +33,7 @@ export function CodeEditor({
     if (state.isTraceTarget) {
       return traceSample.sourceObject
         ? buildTraceCodeEvalContextSnippet(
-            traceSample.sourceObject[TRACE_TRANSCRIPT_EVAL_COLUMN],
+            traceSample.sourceObject[TRANSCRIPT_EVAL_COLUMN],
             state.sourceCodeLanguage,
           )
         : null;

@@ -1,3 +1,4 @@
+import { PlanLockedPage } from "@/src/features/plan-locks/components/PlanLockedPage/PlanLockedPage";
 import Header from "@/src/components/layouts/header";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ConnectedAuditLogsTable } from "@/src/ee/features/audit-log-viewer/AuditLogsTable/ConnectedAuditLogsTable";
@@ -12,19 +13,21 @@ export function AuditLogsSettingsPage(props: { projectId: string }) {
   const hasEntitlement = useHasEntitlement("audit-logs");
 
   const body = (() => {
-    if (!hasEntitlement) {
-      return (
-        <p className="text-muted-foreground text-sm">
-          Audit logs are an Enterprise feature. Upgrade your plan to track all
-          changes made to your project.
-        </p>
-      );
-    }
     if (!hasAccess) {
       return (
         <Banner title="Access denied">
           Contact your project administrator to request access.
         </Banner>
+      );
+    }
+    if (!hasEntitlement) {
+      return (
+        <PlanLockedPage lock="audit-logs">
+          <p className="text-muted-foreground text-sm">
+            Audit logs are an Enterprise feature. Upgrade your plan to track all
+            changes made to your project.
+          </p>
+        </PlanLockedPage>
       );
     }
     return <ConnectedAuditLogsTable.Project projectId={props.projectId} />;

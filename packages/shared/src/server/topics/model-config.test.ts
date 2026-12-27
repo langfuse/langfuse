@@ -1,7 +1,9 @@
+import { APICallError } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LLMAdapter } from "../llm/types";
 import { logger } from "../logger";
 import {
+  checkUnsetTopicModelParams,
   getEnabledTopicsModels,
   prepareTopicsModelSettings,
   reconcileTopicsConnectionsForProject,
@@ -16,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   current: vi.fn(),
   update: vi.fn(),
   upsert: vi.fn(),
+  updateMany: vi.fn(),
   transaction: vi.fn(),
   invalidate: vi.fn(),
   hasEmbeddings: vi.fn(),
@@ -23,8 +26,12 @@ const mocks = vi.hoisted(() => ({
   embed: vi.fn(),
 }));
 vi.mock("./clickhouse", () => ({ hasTopicEmbeddings: mocks.hasEmbeddings }));
-vi.mock("./text", () => ({ generateTopicText: mocks.generateText }));
+vi.mock("./text", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./text")>()),
+  generateTopicText: mocks.generateText,
+}));
 vi.mock("./embeddings", () => ({ generateTopicEmbeddings: mocks.embed }));
+vi.mock("../redis/redis", () => ({ redis: null }));
 vi.mock("./processing-gate", () => ({
   invalidateTopicsProcessingActive: mocks.invalidate,
 }));
@@ -37,6 +44,7 @@ vi.mock("../../db", () => {
       findUnique: mocks.current,
       update: mocks.update,
       upsert: mocks.upsert,
+      updateMany: mocks.updateMany,
     },
   };
   return {
@@ -215,6 +223,64 @@ describe("prepareTopicsModelSettings", () => {
     expect(mocks.upsert).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["rejects", { reject: true, reasoned: false }],
+    ["accepts but still reasons with", { reject: false, reasoned: true }],
+  ])("stores low when the model %s reasoning effort none", async (_, none) => {
+    mocks.candidates.mockResolvedValue({
+      LlmApiKeys: [
+        {
+          ...connection("mistral", LLMAdapter.OpenAI),
+          baseURL: "https://api.eu.mistral.ai/v1/",
+          config: { useResponsesApi: false },
+        },
+      ],
+      organization: { organizationLlmApiKeys: [] },
+    });
+    mocks.generateText.mockImplementation(
+      async ({ model, maxOutputTokens }) => {
+        const isNone = model.modelParams.reasoning_effort === "none";
+        // A model still reasoning under none needs the reasoning budget to finish its JSON.
+        if (isNone && none.reasoned && maxOutputTokens < 8192)
+          throw new Error("No object generated: finish reason length");
+        if (isNone && none.reject)
+          throw new APICallError({
+            message: "reasoning_effort none is not supported",
+            url: "https://api.eu.mistral.ai/v1/chat/completions",
+            requestBodyValues: {},
+            statusCode: 400,
+          });
+        return {
+          output: { summary: "Sign in", status: "applicable" },
+          reasoned: isNone && none.reasoned,
+        };
+      },
+    );
+
+    await saveTopicsModelSettings("project", {
+      summary: slot("mistral", "mistral-large-latest"),
+      embedding: null,
+      embeddingDimensions: 1024,
+      clustering: null,
+    });
+
+    expect(mocks.generateText).toHaveBeenCalledTimes(2);
+    expect(mocks.upsert.mock.calls[0][0].create).toMatchObject({
+      summaryModelParams: { reasoning_effort: "low" },
+    });
+  });
+
+  it("leaves OpenAI models it has no reasoning setting for at the provider default", async () => {
+    await saveTopicsModelSettings("project", {
+      ...settings,
+      summary: slot("openai", "o3"),
+      clustering: null,
+    });
+
+    expect(mocks.generateText).toHaveBeenCalledOnce();
+    expect(mocks.generateText.mock.calls[0][0].model.modelParams).toEqual({});
+  });
+
   it("logs failed model checks without the provider's message, which can echo credentials", async () => {
     const error = vi.spyOn(logger, "error");
     mocks.current.mockResolvedValue({ enabled: true });
@@ -344,7 +410,7 @@ describe("getEnabledTopicsModels", () => {
     };
     const row = {
       projectId: "complete",
-      project: { orgId: "organization" },
+      project: { orgId: "organization", organization: { topicConfig: null } },
       enabled: true,
       summaryLlmApiKey: { provider: "openai" },
       summaryModel: "gpt-6-luna",
@@ -368,6 +434,7 @@ describe("getEnabledTopicsModels", () => {
         where: {
           projectId: { in: ["complete", "missing-slot"] },
           enabled: true,
+          blockedAt: null,
         },
       }),
     );
@@ -378,5 +445,85 @@ describe("getEnabledTopicsModels", () => {
       dimensions: 512,
       connection: { projectId: "complete" },
     });
+  });
+});
+
+describe("checkUnsetTopicModelParams", () => {
+  it("stores what the check finds for slots saved before params existed", async () => {
+    const mistral = {
+      provider: "mistral",
+      adapter: LLMAdapter.OpenAI,
+      model: "mistral-large-latest",
+      connection: {
+        secretKey: "encrypted",
+        baseURL: "https://api.eu.mistral.ai/v1/",
+        config: { useResponsesApi: false },
+      },
+    };
+    mocks.generateText.mockImplementation(async ({ model }) => {
+      if (model.modelParams.reasoning_effort === "none")
+        throw new APICallError({
+          message: "reasoning_effort none is not supported",
+          url: "https://api.eu.mistral.ai/v1/chat/completions",
+          requestBodyValues: {},
+          statusCode: 400,
+        });
+      return {
+        output: {
+          summary: "Sign in",
+          status: "applicable",
+          name: "Access",
+          description: "Sign-in help",
+        },
+      };
+    });
+
+    const models = await checkUnsetTopicModelParams({
+      projectId: "project",
+      enabled: true,
+      summary: { ...mistral, slot: "summary" },
+      embedding: { ...mistral, slot: "embedding", dimensions: 1024 },
+      clustering: { ...mistral, slot: "clustering", modelParams: {} },
+    });
+
+    expect(models.summary.modelParams).toEqual({ reasoning_effort: "low" });
+    expect(mocks.updateMany).toHaveBeenCalledOnce();
+    expect(mocks.updateMany.mock.calls[0][0].data).toEqual({
+      summaryModelParams: { reasoning_effort: "low" },
+    });
+  });
+
+  it("treats stored params this version can't read as checked", async () => {
+    mocks.keys.mockResolvedValue([
+      {
+        ...connection("mistral", LLMAdapter.OpenAI),
+        projectId: "project",
+        baseURL: "https://api.eu.mistral.ai/v1/",
+        config: { useResponsesApi: false },
+      },
+    ]);
+    mocks.configs.mockResolvedValue([
+      {
+        projectId: "project",
+        project: { orgId: "organization", organization: { topicConfig: null } },
+        enabled: true,
+        summaryLlmApiKey: { provider: "mistral" },
+        summaryModel: "mistral-large-latest",
+        // Written by a newer version before a rollback.
+        summaryModelParams: { reasoning_effort: "medium" },
+        embeddingLlmApiKey: { provider: "mistral" },
+        embeddingModel: "mistral-embed",
+        embeddingDimensions: 1024,
+        clusteringLlmApiKey: { provider: "mistral" },
+        clusteringModel: "mistral-large-latest",
+        clusteringModelParams: {},
+      },
+    ]);
+
+    const models = (await getEnabledTopicsModels(["project"])).get("project");
+    await checkUnsetTopicModelParams(models!);
+
+    expect(models?.summary.modelParams).toEqual({});
+    expect(mocks.generateText).not.toHaveBeenCalled();
   });
 });

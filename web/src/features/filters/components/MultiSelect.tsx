@@ -1,6 +1,7 @@
 /* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger */
 import * as React from "react";
-import { Check, Plus } from "@langfuse/icons";
+import { Plus } from "@langfuse/icons";
+import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 
 import { cn } from "@/src/utils/tailwind";
@@ -205,16 +206,18 @@ export function MultiSelect({
                     className={itemClassName}
                     onSelect={handleSelectAll}
                   >
-                    <div
+                    <span
                       className={cn(
-                        "border-control-border mr-2 flex h-4 w-4 items-center justify-center rounded-sm border",
-                        allSelectedState
-                          ? "bg-control-fill border-control-fill text-primary-foreground"
-                          : "opacity-50 [&_svg]:invisible",
+                        "mr-2 flex",
+                        !allSelectedState && "opacity-50",
                       )}
                     >
-                      <Check size="base" />
-                    </div>
+                      <Checkbox
+                        checked={allSelectedState}
+                        tabIndex={-1}
+                        aria-hidden="true"
+                      />
+                    </span>
                     <div className="font-bold">
                       {allSelectedState ? "Deselect All" : "Select All"}
                     </div>
@@ -244,16 +247,15 @@ export function MultiSelect({
                       );
                     }}
                   >
-                    <div
-                      className={cn(
-                        "border-control-border mr-2 flex h-4 w-4 items-center justify-center rounded-sm border",
-                        isSelected
-                          ? "bg-control-fill border-control-fill text-primary-foreground"
-                          : "opacity-50 [&_svg]:invisible",
-                      )}
+                    <span
+                      className={cn("mr-2 flex", !isSelected && "opacity-50")}
                     >
-                      <Check size="base" />
-                    </div>
+                      <Checkbox
+                        checked={isSelected}
+                        tabIndex={-1}
+                        aria-hidden="true"
+                      />
+                    </span>
                     <div
                       className="overflow-x-hidden text-ellipsis whitespace-nowrap"
                       title={displayValue}

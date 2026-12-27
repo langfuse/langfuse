@@ -1,8 +1,5 @@
 import { TraceSinkParams } from "./types";
-import {
-  INTERNAL_TRACE_EVENT_SOURCE,
-  type InternalTraceEventInput,
-} from "./internalTraceEvents";
+import { INTERNAL_TRACE_EVENT_SOURCE } from "./internalTraceEvents";
 import type { ObservationType } from "../../domain/observations";
 import type { SkillsAvailableInput } from "../../features/skills/trace";
 import { stringifyValue } from "../../utils/stringChecks";
@@ -13,7 +10,10 @@ import {
 } from "../ingestion/extractToolsBackend";
 import { logger } from "../logger";
 import { traceException } from "../instrumentation";
-import { publishAiFeatureTraceViaOtelIngestion } from "../otel/internalAiFeatureOtelWriter";
+import {
+  type AiFeatureTraceEventInput,
+  publishAiFeatureTraceViaOtelIngestion,
+} from "../otel/internalAiFeatureOtelWriter";
 
 export type InternalObservation = {
   id: string;
@@ -36,6 +36,7 @@ export type InternalObservation = {
   sessionId?: string;
   tags?: string[];
   skillsAvailable?: SkillsAvailableInput;
+  agentName?: string;
 };
 
 export function getInternalTracingHandler(
@@ -51,7 +52,7 @@ export function getInternalTracingHandler(
     | "prompt"
   >,
 ) {
-  const observations = new Map<string, InternalTraceEventInput>();
+  const observations = new Map<string, AiFeatureTraceEventInput>();
 
   const recordObservation = (
     type: ObservationType,
@@ -101,6 +102,7 @@ export function getInternalTracingHandler(
       toolCalls: toolCalls.tool_calls,
       toolCallNames: toolCalls.tool_call_names,
       skillsAvailable: observation.skillsAvailable,
+      agentName: observation.agentName,
       source: INTERNAL_TRACE_EVENT_SOURCE,
     });
   };

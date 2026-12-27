@@ -4,7 +4,7 @@ import { expressionBuilder, type Expression, type SqlBool } from "kysely";
 import { describe, expect, it } from "vitest";
 
 import {
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
   substituteNamedParams,
 } from "../repositories/__tests__/goldenHarness";
@@ -47,14 +47,19 @@ const SHAPES = JOIN_TYPES.flatMap((join) =>
 );
 
 /**
- * Whether the pass compiles the shape. A cross join has no ON to scope, and a
- * right or full join keeps the joined table's unmatched rows past its ON, so
- * both need the caller's WHERE scope, and a cross join is refused even then.
+ * Whether the pass compiles the shape:
+ * - a cross join has no ON to scope, so it is refused;
+ * - a full join's ON filters neither side, and the joined table is plain,
+ *   so it is refused;
+ * - a right join takes the FROM table's scope in its ON and the joined
+ *   table's in WHERE, under any caller WHERE.
  */
-function isAccepted(join: JoinType, scope: JoinScope): boolean {
-  if (join === "cross") return false;
-  return isCallerScoped(scope) || join === "inner" || join === "left";
+function isAccepted(join: JoinType): boolean {
+  return join !== "cross" && join !== "full";
 }
+
+const accepted = SHAPES.filter(({ join }) => isAccepted(join));
+const rejected = SHAPES.filter(({ join }) => !isAccepted(join));
 
 /** `traces as t`, or the same columns read through `(select … from traces) as t`. */
 function tracesFrom(from: FromItem) {
@@ -67,6 +72,14 @@ function tracesFrom(from: FromItem) {
           .select(["id", "project_id", "environment", "timestamp"])
           .as("t"),
       );
+}
+
+/** `(select id, project_id from traces) as <alias>`. */
+function tracesSubquery<A extends string>(alias: A) {
+  return getClickhouseKysely()
+    .selectFrom("traces")
+    .select(["id", "project_id"])
+    .as(alias);
 }
 
 /**
@@ -154,7 +167,7 @@ const tenancyOnly = (query: ClickhouseCompilable) =>
   applyPassOnly(query, new TenancyInjectionPlugin(projectId));
 
 describe("tenancy pass alone: join shapes", () => {
-  it.each(SHAPES.filter(({ join, scope }) => !isAccepted(join, scope)))(
+  it.each(rejected)(
     "rejects a $join join, FROM $from, joined table under $scope",
     ({ join, from, scope }) => {
       expect(() => tenancyOnly(joinedRead(from, join, scope))).toThrow(
@@ -163,12 +176,20 @@ describe("tenancy pass alone: join shapes", () => {
     },
   );
 
-  it.each(SHAPES.filter(({ join, scope }) => isAccepted(join, scope)))(
+  it.each(accepted)(
     "accepts a $join join, FROM $from, joined table under $scope",
     ({ join, from, scope }) => {
       expect(() => tenancyOnly(joinedRead(from, join, scope))).not.toThrow();
     },
   );
+
+  // A full join's ON filters neither side, so no clause can scope `t`.
+  it("rejects a FROM table under a full join", () => {
+    const read = tracesFrom("table")
+      .fullJoin(tracesSubquery("t2"), "t2.id", "t.id")
+      .select("t.project_id");
+    expect(() => tenancyOnly(read)).toThrow(UnscopedRelationError);
+  });
 });
 
 describe("tenancy pass alone: what it does not scope", () => {
@@ -187,16 +208,6 @@ describe("tenancy pass alone: what it does not scope", () => {
     expect(sql).toContain("observations.project_id = {p1:String}");
   });
 });
-
-const describeWithClickhouseLocal = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseLocalAvailable()) {
-  console.warn(
-    "[tenancy] `clickhouse local` unavailable — skipping row-level tenancy checks.",
-  );
-}
 
 // Both projects hold trace `t1`, so a join on the trace id pairs rows across
 // projects unless each side is scoped; `t2` and `t3` exist in the other
@@ -302,8 +313,9 @@ function projectsRead(compiled: {
   return output === "" ? [] : output.split("\n").map((row) => row.split("\t"));
 }
 
-describeWithClickhouseLocal(
+describeGolden(
   "tenancy pass alone: rows of other projects",
+  { needs: "local" },
   () => {
     it("are read by the unscoped fixture query", () => {
       // Without the pass the fixture pairs rows across projects, so the checks
@@ -314,7 +326,7 @@ describeWithClickhouseLocal(
       expect(rows.flat()).toContain(otherProject);
     });
 
-    it.each(SHAPES.filter(({ join, scope }) => isAccepted(join, scope)))(
+    it.each(accepted)(
       "do not survive a $join join, FROM $from, joined table under $scope",
       ({ join, from, scope }) => {
         const rows = projectsRead(
@@ -331,6 +343,53 @@ describeWithClickhouseLocal(
         }
       },
     );
+
+    // Plain tables `t`, `o`, `t2` with no caller WHERE; each row holds their
+    // project ids, '' where a join null-extends the table. `t` and `o` are
+    // scoped in a later join's ON, which keeps the rows the last right join
+    // null-extends; the left join in the second chain is skipped, as its ON
+    // filters only `o`.
+    it.each([
+      [
+        "t right join o right join t2 on t2.id = o.trace_id",
+        () =>
+          tracesFrom("table")
+            .rightJoin("observations as o", "o.trace_id", "t.id")
+            .rightJoin("traces as t2", "t2.id", "o.trace_id")
+            .select(["t.project_id", "o.project_id", "t2.project_id"]),
+        [
+          ["", "", projectId],
+          [projectId, projectId, projectId],
+        ],
+      ],
+      [
+        "t left join o right join t2 on t2.id = t.id",
+        () =>
+          tracesFrom("table")
+            .leftJoin("observations as o", "o.trace_id", "t.id")
+            .rightJoin("traces as t2", "t2.id", "t.id")
+            .select(["t.project_id", "o.project_id", "t2.project_id"]),
+        [
+          [projectId, "", projectId],
+          [projectId, projectId, projectId],
+        ],
+      ],
+      [
+        "t inner join o right join t2 on t2.id = t.id",
+        () =>
+          tracesFrom("table")
+            .innerJoin("observations as o", "o.trace_id", "t.id")
+            .rightJoin("traces as t2", "t2.id", "t.id")
+            .select(["t.project_id", "o.project_id", "t2.project_id"]),
+        [
+          ["", "", projectId],
+          [projectId, projectId, projectId],
+        ],
+      ],
+    ])("keep the null-extended rows of %s", (_chain, read, scopedRows) => {
+      const rows = projectsRead(renderPassOutput(tenancyOnly(read())));
+      expect(rows.sort()).toEqual(scopedRows);
+    });
 
     it.each(NESTED_READS)(
       "do not survive a read of observations in %s",

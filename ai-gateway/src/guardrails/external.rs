@@ -163,6 +163,11 @@ impl<'a> ExternalBlock<'a> {
     }
 }
 
+/// Tool output is untrusted input to the model, also when it is checked as a response.
+pub(super) fn is_tool_output(blocks: &[ExternalBlock<'_>]) -> bool {
+    blocks.iter().all(|block| block.speaker == Speaker::Tool)
+}
+
 /// An external guardrail provider together with its resolved configuration.
 /// Adding a provider means adding a variant here and arms in this impl.
 #[derive(Clone, Debug)]
@@ -295,13 +300,12 @@ impl ExternalGuardrail {
     fn serialize(
         &self,
         blocks: &[ExternalBlock<'_>],
-        texts: &[&str],
         location: GuardrailLocation,
     ) -> Option<Bytes> {
         match self {
-            Self::Bedrock(_) => bedrock::serialize_blocks(texts, location),
-            Self::OpenAiModeration(_) => openai_moderation::serialize_blocks(texts),
-            Self::Lakera(_) => lakera::serialize_blocks(blocks),
+            Self::Bedrock(_) => bedrock::serialize_blocks(blocks, location),
+            Self::OpenAiModeration(_) => openai_moderation::serialize_blocks(blocks),
+            Self::Lakera(_) => lakera::serialize_blocks(blocks, location),
             Self::DecisionModel(_) => decision_model::serialize_blocks(blocks),
         }
     }
@@ -378,7 +382,6 @@ impl ExternalPayloads {
         blocks: &[ExternalBlock<'_>],
         location: GuardrailLocation,
     ) -> Self {
-        let texts: Vec<&str> = blocks.iter().map(|block| block.text).collect();
         let mut payloads = Vec::new();
         for external in guardrails
             .iter()
@@ -391,13 +394,12 @@ impl ExternalPayloads {
             {
                 continue;
             }
-            let payload =
-                external
-                    .serialize(blocks, &texts, location)
-                    .map(|body| ExternalPayload {
-                        body,
-                        blocks: blocks.len(),
-                    });
+            let payload = external
+                .serialize(blocks, location)
+                .map(|body| ExternalPayload {
+                    body,
+                    blocks: blocks.len(),
+                });
             payloads.push((provider, payload));
         }
         Self(payloads)
@@ -454,6 +456,8 @@ pub(crate) struct ExternalGuardrailClient {
     custom_base_url_http: ClientWithMiddleware,
     pub(super) policy: Arc<OutboundPolicy>,
     pub(super) timeout: Duration,
+    hop_token: Arc<str>,
+    hop_header: Option<HeaderValue>,
     #[cfg(test)]
     pub(super) origin_override: Option<String>,
 }
@@ -476,9 +480,25 @@ impl ExternalGuardrailClient {
             ),
             policy,
             timeout,
+            hop_token: Arc::from("0000000000000000"),
+            hop_header: None,
             #[cfg(test)]
             origin_override: None,
         })
+    }
+
+    pub(crate) fn with_hop_token(mut self, hop_token: &str) -> Self {
+        self.hop_token = Arc::from(hop_token);
+        self
+    }
+
+    pub(crate) fn with_incoming_headers(&self, incoming: &HeaderMap) -> Self {
+        let mut cloned = self.clone();
+        cloned.hop_header = Some(crate::http::next_gateway_hop_header(
+            incoming,
+            &self.hop_token,
+        ));
+        cloned
     }
 
     /// Evaluates every external guardrail concurrently using its pre-serialized
@@ -608,6 +628,18 @@ impl ExternalGuardrailClient {
                 .map_err(|_| ExternalCallFailure::InvalidCredential)?;
             header_value.set_sensitive(true);
             request = request.header(header_name, header_value);
+        }
+        if matches!(destination, DestinationKind::Custom) {
+            let hop_value = self
+                .hop_header
+                .clone()
+                .or_else(|| HeaderValue::from_str(&self.hop_token).ok());
+            if let Some(hop_value) = hop_value {
+                request = request.header(
+                    HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+                    hop_value,
+                );
+            }
         }
         let request = request
             .header(AUTHORIZATION, authorization)

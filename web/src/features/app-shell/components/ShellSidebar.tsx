@@ -1,4 +1,10 @@
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   FloatingFocusManager,
   FloatingOverlay,
@@ -7,7 +13,7 @@ import {
 } from "@floating-ui/react";
 import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { LayerContainerProvider } from "@/src/context/LayerContext/LayerContext";
-import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider.pure";
 import { SidebarBorderToggle } from "@/src/features/app-shell/components/SidebarBorderToggle";
 import { APP_SIDEBAR_ID } from "@/src/features/app-shell/constants/sidebarDom";
 import {
@@ -20,6 +26,26 @@ import {
 } from "@/src/features/app-shell/contexts/SidebarSurfaceProvider";
 import { cn } from "@/src/utils/tailwind";
 import motion from "./sidebarMotion.module.css";
+
+/**
+ * The scrollbar width the collapsed rail needs once its expanded-only sections
+ * have folded away. While they fold they still take up height, and squeezed to
+ * the rail's width they can briefly overflow; sizing for that would widen the
+ * rail and the page for a moment, then narrow them again.
+ */
+function settledRailScrollbarInlineSize(scrollport: HTMLElement): number {
+  let foldingBlockSize = 0;
+  for (const section of scrollport.querySelectorAll(
+    "[data-sidebar-expanded-only]",
+  )) {
+    foldingBlockSize += section.getBoundingClientRect().height;
+  }
+  const overflowsWhenSettled =
+    scrollport.scrollHeight - foldingBlockSize > scrollport.clientHeight;
+  return overflowsWhenSettled
+    ? scrollport.offsetWidth - scrollport.clientWidth
+    : 0;
+}
 
 /** One persistent navigation surface changes its layout and mobile modality. */
 export function ShellSidebar({
@@ -43,6 +69,8 @@ export function ShellSidebar({
   );
   const [popoverContainer, setPopoverContainer] =
     useState<HTMLDivElement | null>(null);
+  const [scrollport, setScrollport] = useState<HTMLDivElement | null>(null);
+  const [scrollbarInlineSize, setScrollbarInlineSize] = useState(0);
   const { refs, elements, context } = useFloating({
     open: isModal,
     onOpenChange: setMobileOpen,
@@ -73,13 +101,37 @@ export function ShellSidebar({
     };
   }, [elements.floating, isModal, modalContainer, popoverContainer]);
 
+  // A space-taking scrollbar narrows the scrollport's content box when it
+  // appears; the collapsed rail widens by it so the icons never scroll sideways.
+  // A finished fold changes what overflows without resizing the scrollport.
+  useEffect(() => {
+    if (!scrollport || typeof ResizeObserver === "undefined") return;
+    const measure = () =>
+      setScrollbarInlineSize(settledRailScrollbarInlineSize(scrollport));
+    const handleTransitionEnd = (event: TransitionEvent) => {
+      if (event.propertyName === "grid-template-rows") measure();
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(scrollport);
+    scrollport.addEventListener("transitionend", handleTransitionEnd);
+    return () => {
+      observer.disconnect();
+      scrollport.removeEventListener("transitionend", handleTransitionEnd);
+    };
+  }, [scrollport]);
+
+  const railStyle = {
+    "--sidebar-scrollbar-inline-size": `${scrollbarInlineSize}px`,
+  } as CSSProperties;
+
   return (
-    <SidebarSurfaceProvider surface={mode}>
+    <SidebarSurfaceProvider surface={mode} scrollportRef={setScrollport}>
       <div
         aria-hidden="true"
         data-sidebar="sidebar"
         data-sidebar-mode={mode}
         className={motion.gutter}
+        style={railStyle}
       />
       <Layer name="panel">
         {isModal && <FloatingOverlay lockScroll aria-hidden="true" />}
@@ -103,8 +155,9 @@ export function ShellSidebar({
             tabIndex={-1}
             data-sidebar-mode={mode}
             data-mobile-open={isMobileOpen}
+            style={railStyle}
             className={cn(
-              "bg-sidebar text-sidebar-foreground border-sidebar-border top-banner-offset fixed bottom-0 left-0 flex flex-col border-r",
+              "bg-sidebar text-sidebar-foreground border-sidebar-border top-banner-offset border-section fixed bottom-0 left-0 flex flex-col border-r",
               motion.surface,
             )}
           >

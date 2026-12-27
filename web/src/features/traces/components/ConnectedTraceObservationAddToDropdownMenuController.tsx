@@ -13,6 +13,7 @@ import {
   type JumpToPlaygroundSourceProps,
   useJumpToPlayground,
 } from "@/src/features/playground/page/components/JumpToPlaygroundDropdownMenuController";
+import { getJumpToPlaygroundMenuItems } from "@/src/features/playground/page/components/JumpToPlaygroundMenu";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { type AnalyticsData } from "@/src/features/scores/types";
@@ -129,7 +130,10 @@ function ConnectedTraceObservationAddToDropdownMenuControllerContent({
   >[0]["openDialog"];
 }) {
   const capture = usePostHogClientCapture();
-  const datasets = api.datasets.allDatasetMeta.useQuery({ projectId });
+  const datasets = api.datasets.allNamesAndIds.useQuery({
+    projectId,
+    recentFirst: false,
+  });
   const hasDatasetAccess = useHasProjectAccess({
     projectId,
     scope: "datasets:CUD",
@@ -218,31 +222,12 @@ function ConnectedTraceObservationAddToDropdownMenuControllerContent({
         title: "Playground",
         icon: Terminal,
         disabled: playgroundDisabled ? { reason: playgroundTitle } : undefined,
-        items: [
-          {
-            type: "item",
-            id: "fresh-playground",
-            title: "Fresh playground",
-            onClick: () => handlePlaygroundAction("fresh"),
-          },
-          {
-            type: "item",
-            id: "existing-playground",
-            title: "Add to existing",
-            onClick: () => handlePlaygroundAction("existing"),
-          },
-          {
-            type: "separator",
-            id: "playground-separator",
-          },
-          {
-            type: "checkbox",
-            id: "include-output",
-            title: "Include output",
-            checked: includeOutput,
-            onCheckedChange: setIncludeOutput,
-          },
-        ],
+        items: getJumpToPlaygroundMenuItems({
+          source: "generation",
+          onPlaygroundAction: handlePlaygroundAction,
+          includeOutput,
+          onIncludeOutputChange: setIncludeOutput,
+        }),
       });
     }
 

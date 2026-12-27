@@ -30,7 +30,7 @@ export function FilterToggleButton({
       variant="outline"
       size="sm"
       onClick={() => setOpen(!open)}
-      className={cn("flex h-8 items-center gap-2 text-sm", className)}
+      className={cn("flex h-7 items-center gap-2 text-sm", className)}
     >
       <Filter size="base" color="default" />
       <span>Filters</span>

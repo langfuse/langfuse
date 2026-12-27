@@ -107,16 +107,24 @@ impl Uploader {
             .filter(|duration| !duration.is_zero())
             .ok_or(ExportError::Expired)?;
         let mut authorization =
-            HeaderValue::from_str(&format!("Bearer {}", grant.access_token.expose_secret()))
+            HeaderValue::try_from(format!("Bearer {}", grant.access_token.expose_secret()))
                 .map_err(|_| ExportError::Payload)?;
         authorization.set_sensitive(true);
-        let mut signature = HeaderValue::from_str(&signing::authorization(
+        // OTLP uploads can be up to 20 MiB and are already authenticated by a
+        // short-lived project-scoped ES256 JWT, so the v2 signature binds method,
+        // route path, and JWT hash without hashing the compressed payload bytes.
+        let signature = signing::authorization_header(
             self.service_key.expose_secret(),
-            grant.access_token.expose_secret(),
-            now.as_secs(),
-        ))
+            &signing::RequestSignatureInput {
+                method: &reqwest::Method::POST,
+                path: INGESTION_PATH,
+                query: None,
+                credential: grant.access_token.expose_secret(),
+                body: &[],
+                timestamp: now.as_secs(),
+            },
+        )
         .map_err(|_| ExportError::Payload)?;
-        signature.set_sensitive(true);
         let mut response = self
             .client
             .post(self.endpoint.clone())

@@ -49,7 +49,9 @@ const meta = preview.meta({
 });
 export default meta;
 
-export const Default = meta.story({ args: { onSetDefaultPin: fn() } });
+export const Default = meta.story({
+  args: { onSetDefaultPin: fn(), onCreate: fn() },
+});
 
 export const DefaultPinWithPersonalOptOut = meta.story({
   name: "(Test) Default pin remains visible after personal unpin",
@@ -198,11 +200,24 @@ export const EditAndDelete = meta.story({
   },
 });
 
+export const CreateView = meta.story({
+  name: "(Test) Create view",
+  args: { onCreate: fn() },
+  play: async ({ args }) => {
+    const body = within(document.body);
+    await userEvent.click(body.getByRole("button", { name: "Create view" }));
+    await expect(args.onCreate).toHaveBeenCalledOnce();
+  },
+});
+
 export const ReadOnly = meta.story({
   name: "(Test) Read only",
   args: { canEdit: false },
   play: async ({ args }) => {
     const body = within(document.body);
+    await expect(
+      body.queryByRole("button", { name: "Create view" }),
+    ).not.toBeInTheDocument();
     await expect(
       body.queryByRole("button", { name: "Edit Generations" }),
     ).not.toBeInTheDocument();

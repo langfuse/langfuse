@@ -44,6 +44,7 @@ import {
   GatewayGuardrailRepository,
   type GatewayGuardrailRecord,
 } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailRepository";
+import { isGatewayGuardrailNameUniqueConstraint } from "@/src/features/ai-gateway/server/guardrails/isGatewayGuardrailNameUniqueConstraint";
 import {
   EXTERNAL_GUARDRAIL_PROVIDERS,
   type ResolvedGuardrailConnection,
@@ -59,7 +60,6 @@ import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGa
 import {
   getGatewayUpstream,
   providerSupportsApiFormat,
-  type GatewayCachedGuardrailScope,
   type GatewayCachedGuardrails,
   type GatewayProviderName,
   type GatewayResolveGuardrailAction,
@@ -67,7 +67,7 @@ import {
 import { normalizeAndValidateGatewayTargetAssignments } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { GATEWAY_USER_SCOPE } from "@/src/features/ai-gateway/server/team/gatewayTeamService";
-import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatting/formatDecisionModelPredicateInstructions";
 import {
   compileGuardrailConfigPatterns,
   deduplicateContainsWords,
@@ -80,14 +80,16 @@ import {
   isExternalGuardrailType,
   isKnownGuardrailPreset,
   measureDecisionModelQuestionsBytes,
+  resolveGuardrailTargets,
   resolveSupportedGuardrailAction,
-  resolveSupportedGuardrailScope,
+  resolveSupportedGuardrailTargets,
   type DecisionModelGuardrailTestQuestionResult,
   type GatewayDecisionModelGuardrailConfig,
   type GatewayExternalGuardrailType,
   type GatewayGuardrailActionForType,
   type GatewayGuardrailAssignmentInput,
   type GatewayGuardrailPreset,
+  type GatewayGuardrailTarget,
   type GatewayLakeraGuardrailConfig,
   type GatewayOpenAiModerationGuardrailConfig,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
@@ -102,17 +104,6 @@ const RESOLVE_GUARDRAIL_ACTION = {
 } as const satisfies Record<
   GatewayGuardrailRecord["action"],
   GatewayResolveGuardrailAction
->;
-
-const RESOLVE_GUARDRAIL_SCOPE = {
-  LAST_TURN: "last_turn",
-  ENTIRE_INPUT: "entire_input",
-  OUTPUT: "output",
-  LAST_TURN_AND_OUTPUT: "last_turn_and_output",
-  ENTIRE_INPUT_AND_OUTPUT: "entire_input_and_output",
-} as const satisfies Record<
-  GatewayGuardrailRecord["scope"],
-  GatewayCachedGuardrailScope
 >;
 
 const GATEWAY_MEMBER_ROLES = Object.values(Role).filter((role) =>
@@ -185,13 +176,10 @@ export class GatewayGuardrailService {
         guardrail.action,
       );
       const action = RESOLVE_GUARDRAIL_ACTION[supportedAction];
-      const scope =
-        RESOLVE_GUARDRAIL_SCOPE[
-          resolveSupportedGuardrailScope(
-            supportedAction,
-            guardrail.scope ?? "LAST_TURN",
-          )
-        ];
+      const targets = resolveSupportedGuardrailTargets(
+        supportedAction,
+        resolveGuardrailTargets(guardrail),
+      );
       switch (guardrail.type) {
         case "REGEX": {
           const config = GatewayRegexGuardrailConfigSchema.safeParse(
@@ -214,7 +202,7 @@ export class GatewayGuardrailService {
               name: guardrail.name,
               type: "regex" as const,
               action,
-              scope,
+              targets,
               patterns,
               ...(action === "redact"
                 ? {
@@ -247,7 +235,7 @@ export class GatewayGuardrailService {
                 name: guardrail.name,
                 type: "fail_closed" as const,
                 action,
-                scope,
+                targets,
                 patterns: [] as [],
               },
             ];
@@ -257,7 +245,7 @@ export class GatewayGuardrailService {
               id: guardrail.id,
               name: guardrail.name,
               action,
-              scope,
+              targets,
               ...fields,
               encrypted_credential: guardrail.encryptedCredential,
             },
@@ -288,7 +276,7 @@ export class GatewayGuardrailService {
                 name: guardrail.name,
                 type: "fail_closed" as const,
                 action,
-                scope,
+                targets,
                 patterns: [] as [],
               },
             ];
@@ -298,7 +286,7 @@ export class GatewayGuardrailService {
               id: guardrail.id,
               name: guardrail.name,
               action,
-              scope,
+              targets,
               ...fields,
               encrypted_credential: connection.encryptedCredential,
             },
@@ -579,7 +567,7 @@ export class GatewayGuardrailService {
     params: {
       organizationId: string;
       name: string;
-      scope?: GatewayGuardrailRecord["scope"];
+      targets: GatewayGuardrailTarget[];
       assignments: GatewayGuardrailAssignmentInput[];
       session: OrgAuthedContext["session"];
     } & (
@@ -680,16 +668,16 @@ export class GatewayGuardrailService {
       if (compiledPatterns !== null) {
         await assertOrgSizeLimit(repo, params.organizationId, compiledPatterns);
       }
-      const resolvedScope = resolveSupportedGuardrailScope(
+      const resolvedTargets = resolveSupportedGuardrailTargets(
         params.action,
-        params.scope ?? "LAST_TURN",
+        params.targets,
       );
       if (decisionModelConfig !== null) {
         await assertOrgDecisionModelSizeLimit(
           repo,
           params.organizationId,
           decisionModelConfig,
-          resolvedScope,
+          resolvedTargets,
         );
       }
       const record = await repo.create({
@@ -697,7 +685,7 @@ export class GatewayGuardrailService {
         name: params.name,
         type: params.type,
         action: params.action,
-        scope: resolvedScope,
+        targets: resolvedTargets,
         redactionLabel,
         config,
         encryptedCredential,
@@ -725,7 +713,7 @@ export class GatewayGuardrailService {
       organizationId: string;
       id: string;
       name: string;
-      scope?: GatewayGuardrailRecord["scope"];
+      targets: GatewayGuardrailTarget[];
       assignments: GatewayGuardrailAssignmentInput[];
       session: OrgAuthedContext["session"];
     } & (
@@ -811,35 +799,18 @@ export class GatewayGuardrailService {
         throw new InvalidRequestError("Guardrail type cannot be changed");
       }
 
-      const existingApiKeyIds = new Set(
-        existing.assignments.flatMap((assignment) =>
-          assignment.apiKeyId ? [assignment.apiKeyId] : [],
-        ),
-      );
-      const existingUserIds = new Set(
-        existing.assignments.flatMap((assignment) =>
-          assignment.userId ? [assignment.userId] : [],
-        ),
-      );
-      const existingGroupIds = new Set(
-        existing.assignments.flatMap((assignment) =>
-          assignment.groupId ? [assignment.groupId] : [],
-        ),
-      );
       const assignments = await this.normalizeAndValidateAssignments(
         params.organizationId,
         params.assignments,
         {
-          existingApiKeyIds,
-          existingUserIds,
-          existingGroupIds,
+          existingAssignments: existing.assignments,
           prismaClient: tx,
         },
       );
 
-      const resolvedScope = resolveSupportedGuardrailScope(
+      const resolvedTargets = resolveSupportedGuardrailTargets(
         params.action,
-        params.scope ?? existing.scope,
+        params.targets,
       );
       let config: Prisma.InputJsonValue;
       let encryptedCredential: string | undefined;
@@ -853,7 +824,7 @@ export class GatewayGuardrailService {
             repo,
             params.organizationId,
             parsedConfig,
-            resolvedScope,
+            resolvedTargets,
             existing.id,
           );
           config = parsedConfig;
@@ -906,7 +877,7 @@ export class GatewayGuardrailService {
         id: existing.id,
         name: params.name,
         action: params.action,
-        scope: resolvedScope,
+        targets: resolvedTargets,
         redactionLabel,
         config,
         encryptedCredential,
@@ -1096,20 +1067,18 @@ export class GatewayGuardrailService {
   private normalizeAndValidateAssignments(
     organizationId: string,
     assignments: GatewayGuardrailAssignmentInput[],
-    existing?: {
-      existingApiKeyIds: ReadonlySet<string>;
-      existingUserIds: ReadonlySet<string>;
-      existingGroupIds: ReadonlySet<string>;
+    options?: {
+      existingAssignments?: GatewayGuardrailRecord["assignments"];
       prismaClient?: Prisma.TransactionClient;
     },
-  ): Promise<GatewayGuardrailAssignmentInput[]> {
+  ) {
     return normalizeAndValidateGatewayTargetAssignments(
-      existing?.prismaClient ?? this.prisma,
+      options?.prismaClient ?? this.prisma,
       {
         organizationId,
         assignments,
         emptyMessage: "Select who this guardrail applies to",
-        existing,
+        existingAssignments: options?.existingAssignments,
       },
     );
   }
@@ -1122,7 +1091,8 @@ export class GatewayGuardrailService {
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
+        error.code === "P2002" &&
+        isGatewayGuardrailNameUniqueConstraint(error)
       ) {
         throw new LangfuseConflictError(DUPLICATE_NAME_MESSAGE);
       }
@@ -1327,39 +1297,45 @@ async function assertOrgSizeLimit(
   }
 }
 
-function decisionModelResolveBytes(
-  config: GatewayDecisionModelGuardrailConfig,
-  scope: GatewayGuardrailRecord["scope"],
-): number {
-  const singleCopyBytes = measureDecisionModelQuestionsBytes(config.questions);
-  // Input-and-output scopes emit the guardrail into both `guardrails` and `response_guardrails`.
-  const copies =
-    scope === "LAST_TURN_AND_OUTPUT" || scope === "ENTIRE_INPUT_AND_OUTPUT"
-      ? 2
-      : 1;
-  return singleCopyBytes * copies;
-}
-
 async function assertOrgDecisionModelSizeLimit(
   repo: GatewayGuardrailRepository,
   organizationId: string,
   nextConfig: GatewayDecisionModelGuardrailConfig,
-  nextScope: GatewayGuardrailRecord["scope"],
+  nextTargets: readonly GatewayGuardrailTarget[],
   excludeId?: string,
 ) {
   const existing = await repo.listDecisionModelConfigsByOrganization({
     organizationId,
     excludeId,
   });
-  let totalBytes = decisionModelResolveBytes(nextConfig, nextScope);
+  // Model calls and MCP calls get separate resolve payloads. Only the one for
+  // model calls repeats a guardrail that runs on both input and output.
+  let modelBytes = 0;
+  let mcpBytes = 0;
+  const addGuardrail = (
+    config: GatewayDecisionModelGuardrailConfig,
+    targets: readonly GatewayGuardrailTarget[],
+  ) => {
+    const bytes = measureDecisionModelQuestionsBytes(config.questions);
+    if (targets.includes("LAST_TURN") || targets.includes("ENTIRE_INPUT"))
+      modelBytes += bytes;
+    if (targets.includes("OUTPUT")) modelBytes += bytes;
+    if (
+      targets.includes("TOOL_CALL_ARGUMENTS") ||
+      targets.includes("TOOL_CALL_RESULTS")
+    )
+      mcpBytes += bytes;
+  };
+
+  addGuardrail(nextConfig, nextTargets);
   for (const row of existing) {
     const parsed = EXTERNAL_GUARDRAIL_PROVIDERS.DECISION_MODEL.parseConfig(
       row.config,
     );
     if (!parsed) continue;
-    totalBytes += decisionModelResolveBytes(parsed, row.scope);
+    addGuardrail(parsed, resolveGuardrailTargets(row));
   }
-  if (totalBytes > GATEWAY_DECISION_MODEL_MAX_ORG_BYTES) {
+  if (Math.max(modelBytes, mcpBytes) > GATEWAY_DECISION_MODEL_MAX_ORG_BYTES) {
     throw new InvalidRequestError(
       GATEWAY_DECISION_MODEL_ORG_SIZE_LIMIT_ERROR_MESSAGE,
     );
@@ -1413,13 +1389,17 @@ function toGuardrailDto(
     : null;
 
   const action = resolveSupportedGuardrailAction(record.type, record.action);
+  const targets = resolveSupportedGuardrailTargets(
+    action,
+    resolveGuardrailTargets(record),
+  );
 
   return {
     id: record.id,
     name: record.name,
     type: record.type,
     action,
-    scope: resolveSupportedGuardrailScope(action, record.scope),
+    targets,
     redactionLabel: record.redactionLabel,
     presets,
     secretPrefixes,

@@ -8,6 +8,7 @@ import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/aut
 import {
   type GatewayApiFormat,
   GatewayResolveResponseSchema,
+  type GatewayResolveVersion,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { GatewayResolveService } from "./resolveService";
 
@@ -99,118 +100,200 @@ vi.mock("@langfuse/shared/encryption", () => ({
   }),
 }));
 
-const serviceWith = (
-  findFirst: () => Promise<unknown>,
-  keyOrgId = "org-1",
-  guardrails: unknown[] = [],
-  guardrailConnections: unknown[] = [],
-) => {
-  const prisma = {
-    apiKey: { findFirst },
-    gatewayGuardrail: { findMany: () => Promise.resolve(guardrails) },
-    gatewayModelAccessPolicy: {
-      findMany: () =>
-        Promise.resolve([
-          {
-            id: "default",
-            allowedModels: ["*"],
-            onlyPricedModels: false,
-            assignments: [{ scope: "ORGANIZATION" }],
-          },
-        ]),
-    },
-    gatewayAiConnection: {
-      findMany: () => Promise.resolve(guardrailConnections),
-    },
-    groupMembership: { findMany: () => Promise.resolve([]) },
-    roleAssignment: {
-      findMany: () =>
-        Promise.resolve([
-          {
-            systemRole: "AI_GATEWAY_INFERENCE",
-            orgId: keyOrgId,
-            projectId: null,
-          },
-        ]),
-    },
-  } as unknown as PrismaClient;
-  const contextResolver = new GatewayApiKeyAuthenticator(prisma);
+type ResolvePrismaOverrides = {
+  apiKey?: unknown;
+  roleAssignments?: unknown[];
+  policies?: unknown[];
+  guardrails?: object[];
+  guardrailConnections?: unknown[];
+  groupMemberships?: unknown[];
+  virtualModels?: unknown[];
+};
+
+function serviceWith(overrides: ResolvePrismaOverrides = {}) {
+  const contextResolver = new GatewayApiKeyAuthenticator(
+    createResolvePrisma(overrides),
+  );
   const service = new GatewayResolveService();
 
   return {
     resolve: async (params: {
       fastHashedSecretKey: string;
       apiFormat: GatewayApiFormat;
+      resolveVersion?: GatewayResolveVersion;
     }) => {
+      const { resolveVersion = 1, ...request } = params;
       const context = await contextResolver.authenticateRequest({
-        ...params,
+        ...request,
         model: "Production OpenAI:gpt-4o",
       });
       return service.resolve({
         context,
         apiFormat: params.apiFormat,
         pricing: service.findPricing(context),
+        resolveVersion,
       });
     },
   };
-};
+}
 
-const row = (overrides: {
-  ingestionMode?: string;
-  projectOrgId?: string;
-  withoutProject?: boolean;
-  metadata?: unknown;
-  userId?: string | null;
-  note?: string | null;
-  user?: { name: string | null; email: string | null } | null;
-}) => ({
-  id: "key-1",
-  orgId: "org-1",
-  userId: overrides.userId === undefined ? "user-1" : overrides.userId,
-  expiresAt: null,
-  note: overrides.note === undefined ? "CI key" : overrides.note,
-  user:
-    overrides.user === null
-      ? null
-      : {
-          ...(overrides.user ?? { name: "Alice", email: "alice@example.com" }),
-          organizationMemberships: [{ orgId: "org-1", role: "MEMBER" }],
-        },
-  gatewayAssociation:
-    overrides.metadata === undefined ? null : { metadata: overrides.metadata },
-  gatewaySpendLimits: [],
-  organization: {
-    gatewaySpendLimits: [],
-    gatewayConfig: {
-      defaultIngestionProjectId: overrides.withoutProject ? null : "project-1",
-      ingestionMode: overrides.ingestionMode ?? "USAGE",
-      defaultIngestionProject: overrides.withoutProject
+function createResolvePrisma(overrides: ResolvePrismaOverrides = {}) {
+  const {
+    apiKey,
+    roleAssignments,
+    policies,
+    guardrails,
+    guardrailConnections,
+    groupMemberships,
+    virtualModels,
+  } = overrides;
+
+  return {
+    apiKey: {
+      findFirst: () => Promise.resolve(apiKey === undefined ? row() : apiKey),
+    },
+    gatewayGuardrail: {
+      findMany: () =>
+        Promise.resolve(
+          (guardrails ?? []).map((guardrail) => ({
+            scope: "LAST_TURN",
+            targets: [],
+            ...guardrail,
+          })),
+        ),
+    },
+    gatewayPolicy: {
+      findMany: () =>
+        Promise.resolve(
+          policies !== undefined ? [...policies] : [defaultModelAccessPolicy()],
+        ),
+    },
+    groupMembership: {
+      findMany: () => Promise.resolve([...(groupMemberships ?? [])]),
+    },
+    roleAssignment: {
+      findMany: () =>
+        Promise.resolve(
+          roleAssignments !== undefined
+            ? [...roleAssignments]
+            : [defaultInferenceRoleAssignment()],
+        ),
+    },
+    ...(guardrailConnections !== undefined
+      ? {
+          gatewayAiConnection: {
+            findMany: () => Promise.resolve([...guardrailConnections]),
+          },
+        }
+      : {}),
+    ...(virtualModels !== undefined
+      ? {
+          gatewayVirtualModel: {
+            findMany: () => Promise.resolve([...virtualModels]),
+          },
+        }
+      : {}),
+  } as unknown as PrismaClient;
+}
+
+function defaultModelAccessPolicy() {
+  return {
+    id: "default",
+    type: "MODEL_ACCESS",
+    name: "Default",
+    config: {
+      modelPatterns: ["*"],
+      onlyPricedModels: false,
+      allowFastMode: true,
+      maxReasoningLevel: null,
+    },
+    assignments: [{ scope: "ORGANIZATION", groupId: null }],
+  };
+}
+
+function defaultInferenceRoleAssignment(orgId = "org-1") {
+  return {
+    systemRole: "AI_GATEWAY_INFERENCE",
+    orgId,
+    projectId: null,
+  };
+}
+
+function row(
+  overrides: {
+    id?: string;
+    ingestionMode?: string;
+    projectOrgId?: string;
+    withoutProject?: boolean;
+    metadata?: unknown;
+    userId?: string | null;
+    note?: string | null;
+    user?: { name: string | null; email: string | null } | null;
+    cloudConfig?: unknown;
+    connections?: unknown[];
+  } = {},
+) {
+  return {
+    id: overrides.id ?? "key-1",
+    orgId: "org-1",
+    scope: "ORGANIZATION",
+    userId: overrides.userId === undefined ? "user-1" : overrides.userId,
+    createdAt: new Date(0),
+    expiresAt: null,
+    note: overrides.note === undefined ? "CI key" : overrides.note,
+    user:
+      overrides.user === null
         ? null
         : {
-            id: "project-1",
-            orgId: overrides.projectOrgId ?? "org-1",
-            deletedAt: null,
+            ...(overrides.user ?? {
+              name: "Alice",
+              email: "alice@example.com",
+            }),
+            createdAt: new Date(0),
+            gatewaySpendLimits: [],
+            organizationMemberships: [{ orgId: "org-1", role: "MEMBER" }],
           },
-    },
-    gatewayAiConnections: [
-      {
-        id: "connection-1",
-        name: "Production OpenAI",
-        provider: "OPENAI",
-        encryptedCredential: "encrypted-credential",
-        allowedModels: null,
+    gatewayAssociation:
+      overrides.metadata === undefined
+        ? null
+        : { metadata: overrides.metadata },
+    gatewaySpendLimits: [],
+    organization: {
+      cloudConfig: overrides.cloudConfig ?? null,
+      gatewaySpendLimits: [],
+      gatewayConfig: {
+        defaultIngestionProjectId: overrides.withoutProject
+          ? null
+          : "project-1",
+        ingestionMode: overrides.ingestionMode ?? "USAGE",
+        defaultIngestionProject: overrides.withoutProject
+          ? null
+          : {
+              id: "project-1",
+              orgId: overrides.projectOrgId ?? "org-1",
+              deletedAt: null,
+            },
       },
-    ],
-  },
-});
+      gatewayAiConnections: overrides.connections ?? [
+        {
+          id: "connection-1",
+          name: "Production OpenAI",
+          provider: "OPENAI",
+          encryptedCredential: "encrypted-credential",
+          allowedModels: null,
+        },
+      ],
+    },
+  };
+}
 
 describe("GatewayResolveService", () => {
   it("hands over the provider credential and cannot be told to attribute elsewhere", async () => {
-    const service = serviceWith(() =>
-      Promise.resolve(
-        row({ metadata: { team: "platform", project_id: "spoofed-project" } }),
-      ),
-    );
+    const service = serviceWith({
+      apiKey: row({
+        metadata: { team: "platform", project_id: "spoofed-project" },
+      }),
+    });
 
     await expect(
       service.resolve({
@@ -239,6 +322,7 @@ describe("GatewayResolveService", () => {
         key_name: "CI key",
         user_name: "Alice",
         user_email: "alice@example.com",
+        user_groups: [],
         key_metadata: { team: "platform", project_id: "spoofed-project" },
         provider_connection_id: "connection-1",
       },
@@ -249,8 +333,13 @@ describe("GatewayResolveService", () => {
         expires_at: expect.any(Number),
       },
       spend_limits: [],
+      rate_limits: [],
       guardrails: [],
       response_guardrails: [],
+      request_limits: {
+        allow_fast_mode: true,
+        max_reasoning_level: null,
+      },
       pricing: null,
     });
   });
@@ -262,9 +351,7 @@ describe("GatewayResolveService", () => {
   ])(
     "sends absent key snapshots as null (%o)",
     async ({ note, userId, user }) => {
-      const service = serviceWith(() =>
-        Promise.resolve(row({ note, userId, user })),
-      );
+      const service = serviceWith({ apiKey: row({ note, userId, user }) });
 
       await expect(
         service.resolve({
@@ -277,15 +364,64 @@ describe("GatewayResolveService", () => {
           user_id: userId,
           user_name: null,
           user_email: null,
+          user_groups: [],
         },
       });
     },
   );
 
+  it("includes the key owner's organization groups on attribution only when entitled", async () => {
+    const memberships = [
+      {
+        organizationMembership: { userId: "user-1" },
+        group: {
+          id: "grp-eng",
+          displayName: "Engineering",
+          gatewaySpendLimits: [],
+        },
+      },
+      {
+        organizationMembership: { userId: "user-1" },
+        group: {
+          id: "grp-ml",
+          displayName: "ML Platform",
+          gatewaySpendLimits: [],
+        },
+      },
+    ];
+
+    const entitledService = serviceWith({
+      apiKey: row({ cloudConfig: { plan: "Enterprise" } }),
+      groupMemberships: memberships,
+    });
+    const entitled = await entitledService.resolve({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+    });
+    expect(
+      GatewayResolveResponseSchema.parse(entitled).attribution.user_groups,
+    ).toEqual([
+      { id: "grp-eng", name: "Engineering" },
+      { id: "grp-ml", name: "ML Platform" },
+    ]);
+
+    const unentitledService = serviceWith({
+      apiKey: row({ cloudConfig: { plan: "Hobby" } }),
+      groupMemberships: memberships,
+    });
+    const unentitled = await unentitledService.resolve({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+    });
+    expect(
+      GatewayResolveResponseSchema.parse(unentitled).attribution.user_groups,
+    ).toEqual([]);
+  });
+
   it("drops key metadata that is not a flat object of scalars", async () => {
-    const service = serviceWith(() =>
-      Promise.resolve(row({ metadata: [{ team: "platform" }] })),
-    );
+    const service = serviceWith({
+      apiKey: row({ metadata: [{ team: "platform" }] }),
+    });
 
     await expect(
       service.resolve({
@@ -304,7 +440,7 @@ describe("GatewayResolveService", () => {
   });
 
   it("resolves a key without a gateway association with empty metadata", async () => {
-    const service = serviceWith(() => Promise.resolve(row({})));
+    const service = serviceWith();
 
     await expect(
       service.resolve({
@@ -317,7 +453,7 @@ describe("GatewayResolveService", () => {
   });
 
   it("attributes a key that is not bound to a user to no user", async () => {
-    const service = serviceWith(() => Promise.resolve(row({ userId: null })));
+    const service = serviceWith({ apiKey: row({ userId: null }) });
 
     await expect(
       service.resolve({
@@ -330,9 +466,7 @@ describe("GatewayResolveService", () => {
   });
 
   it("refuses to resolve when the ingestion project belongs to another organization", async () => {
-    const service = serviceWith(() =>
-      Promise.resolve(row({ projectOrgId: "org-other" })),
-    );
+    const service = serviceWith({ apiKey: row({ projectOrgId: "org-other" }) });
 
     await expect(
       service.resolve({
@@ -343,9 +477,7 @@ describe("GatewayResolveService", () => {
   });
 
   it("refuses to resolve USAGE mode without an ingestion project", async () => {
-    const service = serviceWith(() =>
-      Promise.resolve(row({ withoutProject: true })),
-    );
+    const service = serviceWith({ apiKey: row({ withoutProject: true }) });
 
     await expect(
       service.resolve({
@@ -374,9 +506,9 @@ describe("GatewayResolveService", () => {
         LANGFUSE_AI_GATEWAY_JWT_KEY_ID: undefined,
       });
       try {
-        const service = serviceWith(() =>
-          Promise.resolve(row({ ingestionMode: "NONE", withoutProject })),
-        );
+        const service = serviceWith({
+          apiKey: row({ ingestionMode: "NONE", withoutProject }),
+        });
 
         await expect(
           service.resolve({
@@ -404,9 +536,7 @@ describe("GatewayResolveService", () => {
     });
 
     it("resolves a stored NONE mode as USAGE with an ingestion grant", async () => {
-      const service = serviceWith(() =>
-        Promise.resolve(row({ ingestionMode: "NONE" })),
-      );
+      const service = serviceWith({ apiKey: row({ ingestionMode: "NONE" }) });
 
       await expect(
         service.resolve({
@@ -421,9 +551,9 @@ describe("GatewayResolveService", () => {
     });
 
     it("refuses to resolve a stored NONE mode without an ingestion project", async () => {
-      const service = serviceWith(() =>
-        Promise.resolve(row({ ingestionMode: "NONE", withoutProject: true })),
-      );
+      const service = serviceWith({
+        apiKey: row({ ingestionMode: "NONE", withoutProject: true }),
+      });
 
       await expect(
         service.resolve({
@@ -435,7 +565,7 @@ describe("GatewayResolveService", () => {
   });
 
   it("rejects an unknown or expired gateway key", async () => {
-    const service = serviceWith(() => Promise.resolve(null));
+    const service = serviceWith({ apiKey: null });
 
     await expect(
       service.resolve({
@@ -446,22 +576,21 @@ describe("GatewayResolveService", () => {
   });
 
   it("rejects gateway keys from organizations outside the allowlist", async () => {
-    const service = serviceWith(
-      () =>
-        Promise.resolve({
-          id: "key-1",
-          orgId: "org-not-allowed",
-          expiresAt: null,
-          gatewayAssociation: null,
+    const service = serviceWith({
+      apiKey: {
+        id: "key-1",
+        orgId: "org-not-allowed",
+        expiresAt: null,
+        gatewayAssociation: null,
+        gatewaySpendLimits: [],
+        organization: {
           gatewaySpendLimits: [],
-          organization: {
-            gatewaySpendLimits: [],
-            gatewayConfig: null,
-            gatewayAiConnections: [],
-          },
-        }),
-      "org-not-allowed",
-    );
+          gatewayConfig: null,
+          gatewayAiConnections: [],
+        },
+      },
+      roleAssignments: [defaultInferenceRoleAssignment("org-not-allowed")],
+    });
 
     await expect(
       service.resolve({
@@ -475,34 +604,36 @@ describe("GatewayResolveService", () => {
   });
 
   it("decrypts Bedrock guardrail API keys in the resolve response", async () => {
-    const service = serviceWith(() => Promise.resolve(row({})), "org-1", [
-      {
-        id: "gr-bedrock",
-        name: "Bedrock filter",
-        type: "BEDROCK",
-        action: "BLOCK",
-        redactionLabel: null,
-        config: {
-          guardrailId: "abc123def",
-          guardrailVersion: "1",
-          region: "us-east-1",
+    const service = serviceWith({
+      guardrails: [
+        {
+          id: "gr-bedrock",
+          name: "Bedrock filter",
+          type: "BEDROCK",
+          action: "BLOCK",
+          redactionLabel: null,
+          config: {
+            guardrailId: "abc123def",
+            guardrailVersion: "1",
+            region: "us-east-1",
+          },
+          encryptedCredential: "encrypted-bedrock-guardrail",
         },
-        encryptedCredential: "encrypted-bedrock-guardrail",
-      },
-      {
-        id: "gr-bedrock-enforce",
-        name: "Bedrock enforce",
-        type: "BEDROCK",
-        action: "ENFORCE",
-        redactionLabel: null,
-        config: {
-          guardrailId: "abc123def",
-          guardrailVersion: "2",
-          region: "us-east-1",
+        {
+          id: "gr-bedrock-enforce",
+          name: "Bedrock enforce",
+          type: "BEDROCK",
+          action: "ENFORCE",
+          redactionLabel: null,
+          config: {
+            guardrailId: "abc123def",
+            guardrailVersion: "2",
+            region: "us-east-1",
+          },
+          encryptedCredential: "encrypted-bedrock-guardrail",
         },
-        encryptedCredential: "encrypted-bedrock-guardrail",
-      },
-    ]);
+      ],
+    });
 
     await expect(
       service.resolve({
@@ -538,28 +669,30 @@ describe("GatewayResolveService", () => {
   });
 
   it("decrypts Lakera guardrail API keys and forwards the project in the resolve response", async () => {
-    const service = serviceWith(() => Promise.resolve(row({})), "org-1", [
-      {
-        id: "gr-lakera",
-        name: "Lakera project",
-        type: "LAKERA",
-        action: "BLOCK",
-        scope: "LAST_TURN",
-        redactionLabel: null,
-        config: { region: "eu", projectId: "project-123" },
-        encryptedCredential: "encrypted-lakera-guardrail",
-      },
-      {
-        id: "gr-lakera-default",
-        name: "Lakera default policy",
-        type: "LAKERA",
-        action: "LOG",
-        scope: "LAST_TURN",
-        redactionLabel: null,
-        config: { region: "ap-southeast-1" },
-        encryptedCredential: "encrypted-lakera-guardrail",
-      },
-    ]);
+    const service = serviceWith({
+      guardrails: [
+        {
+          id: "gr-lakera",
+          name: "Lakera project",
+          type: "LAKERA",
+          action: "BLOCK",
+          scope: "LAST_TURN",
+          redactionLabel: null,
+          config: { region: "eu", projectId: "project-123" },
+          encryptedCredential: "encrypted-lakera-guardrail",
+        },
+        {
+          id: "gr-lakera-default",
+          name: "Lakera default policy",
+          type: "LAKERA",
+          action: "LOG",
+          scope: "LAST_TURN",
+          redactionLabel: null,
+          config: { region: "ap-southeast-1" },
+          encryptedCredential: "encrypted-lakera-guardrail",
+        },
+      ],
+    });
 
     const response = await service.resolve({
       fastHashedSecretKey: "hashed-secret-key",
@@ -591,26 +724,28 @@ describe("GatewayResolveService", () => {
   });
 
   it("resolves OpenAI moderation guardrails with a decrypted key and fails closed on invalid config", async () => {
-    const service = serviceWith(() => Promise.resolve(row({})), "org-1", [
-      {
-        id: "gr-moderation",
-        name: "Moderation",
-        type: "OPENAI_MODERATION",
-        action: "ENFORCE",
-        redactionLabel: null,
-        config: { region: "eu" },
-        encryptedCredential: "encrypted-openai-key",
-      },
-      {
-        id: "gr-moderation-invalid",
-        name: "Moderation invalid",
-        type: "OPENAI_MODERATION",
-        action: "LOG",
-        redactionLabel: null,
-        config: { region: "eu.evil.example" },
-        encryptedCredential: "encrypted-openai-key",
-      },
-    ]);
+    const service = serviceWith({
+      guardrails: [
+        {
+          id: "gr-moderation",
+          name: "Moderation",
+          type: "OPENAI_MODERATION",
+          action: "ENFORCE",
+          redactionLabel: null,
+          config: { region: "eu" },
+          encryptedCredential: "encrypted-openai-key",
+        },
+        {
+          id: "gr-moderation-invalid",
+          name: "Moderation invalid",
+          type: "OPENAI_MODERATION",
+          action: "LOG",
+          redactionLabel: null,
+          config: { region: "eu.evil.example" },
+          encryptedCredential: "encrypted-openai-key",
+        },
+      ],
+    });
 
     const response = await service.resolve({
       fastHashedSecretKey: "hashed-secret-key",
@@ -639,53 +774,55 @@ describe("GatewayResolveService", () => {
   });
 
   it("emits fail_closed when a Bedrock guardrail credential cannot be decrypted or config is invalid", async () => {
-    const service = serviceWith(() => Promise.resolve(row({})), "org-1", [
-      {
-        id: "gr-corrupt-secret",
-        name: "Corrupt secret",
-        type: "BEDROCK",
-        action: "ENFORCE",
-        config: {
-          guardrailId: "abc123def",
-          guardrailVersion: "1",
-          region: "us-east-1",
+    const service = serviceWith({
+      guardrails: [
+        {
+          id: "gr-corrupt-secret",
+          name: "Corrupt secret",
+          type: "BEDROCK",
+          action: "ENFORCE",
+          config: {
+            guardrailId: "abc123def",
+            guardrailVersion: "1",
+            region: "us-east-1",
+          },
+          encryptedCredential: "corrupt-bedrock-guardrail",
         },
-        encryptedCredential: "corrupt-bedrock-guardrail",
-      },
-      {
-        id: "gr-missing-secret",
-        name: "Missing secret",
-        type: "BEDROCK",
-        action: "BLOCK",
-        config: {
-          guardrailId: "abc123def",
-          guardrailVersion: "1",
-          region: "us-east-1",
+        {
+          id: "gr-missing-secret",
+          name: "Missing secret",
+          type: "BEDROCK",
+          action: "BLOCK",
+          config: {
+            guardrailId: "abc123def",
+            guardrailVersion: "1",
+            region: "us-east-1",
+          },
+          encryptedCredential: null,
         },
-        encryptedCredential: null,
-      },
-      {
-        id: "gr-corrupt-enforce",
-        name: "Corrupt enforce",
-        type: "BEDROCK",
-        action: "ENFORCE",
-        redactionLabel: null,
-        config: {
-          guardrailId: "abc123def",
-          guardrailVersion: "1",
-          region: "us-east-1",
+        {
+          id: "gr-corrupt-enforce",
+          name: "Corrupt enforce",
+          type: "BEDROCK",
+          action: "ENFORCE",
+          redactionLabel: null,
+          config: {
+            guardrailId: "abc123def",
+            guardrailVersion: "1",
+            region: "us-east-1",
+          },
+          encryptedCredential: "corrupt-bedrock-guardrail",
         },
-        encryptedCredential: "corrupt-bedrock-guardrail",
-      },
-      {
-        id: "gr-invalid-config",
-        name: "Invalid config",
-        type: "BEDROCK",
-        action: "LOG",
-        config: { region: "not-a-region" },
-        encryptedCredential: "encrypted-bedrock-guardrail",
-      },
-    ]);
+        {
+          id: "gr-invalid-config",
+          name: "Invalid config",
+          type: "BEDROCK",
+          action: "LOG",
+          config: { region: "not-a-region" },
+          encryptedCredential: "encrypted-bedrock-guardrail",
+        },
+      ],
+    });
 
     const resolved = await service.resolve({
       fastHashedSecretKey: "hashed-secret-key",
@@ -726,43 +863,45 @@ describe("GatewayResolveService", () => {
     });
   });
 
-  it("partitions input, output, and combined scopes into guardrails and response_guardrails", async () => {
-    const service = serviceWith(() => Promise.resolve(row({})), "org-1", [
-      {
-        id: "gr-regex-in",
-        name: "Block input SSN",
-        type: "REGEX",
-        action: "BLOCK",
-        scope: "LAST_TURN",
-        redactionLabel: null,
-        config: { presets: ["us_ssn"] },
-        encryptedCredential: null,
-      },
-      {
-        id: "gr-regex-out",
-        name: "Redact output email",
-        type: "REGEX",
-        action: "REDACT",
-        scope: "OUTPUT",
-        redactionLabel: "[EMAIL]",
-        config: { presets: ["email"] },
-        encryptedCredential: null,
-      },
-      {
-        id: "gr-bedrock-both",
-        name: "Bedrock both",
-        type: "BEDROCK",
-        action: "ENFORCE",
-        scope: "ENTIRE_INPUT_AND_OUTPUT",
-        redactionLabel: null,
-        config: {
-          guardrailId: "abc123def",
-          guardrailVersion: "1",
-          region: "us-east-1",
+  it("lists guardrails per side before resolve version 3 and once with runs_on from then on", async () => {
+    const service = serviceWith({
+      guardrails: [
+        {
+          id: "gr-regex-in",
+          name: "Block input SSN",
+          type: "REGEX",
+          action: "BLOCK",
+          scope: "LAST_TURN",
+          redactionLabel: null,
+          config: { presets: ["us_ssn"] },
+          encryptedCredential: null,
         },
-        encryptedCredential: "encrypted-bedrock-guardrail",
-      },
-    ]);
+        {
+          id: "gr-regex-out",
+          name: "Redact output email",
+          type: "REGEX",
+          action: "REDACT",
+          scope: "OUTPUT",
+          redactionLabel: "[EMAIL]",
+          config: { presets: ["email"] },
+          encryptedCredential: null,
+        },
+        {
+          id: "gr-bedrock-both",
+          name: "Bedrock both",
+          type: "BEDROCK",
+          action: "ENFORCE",
+          scope: "ENTIRE_INPUT_AND_OUTPUT",
+          redactionLabel: null,
+          config: {
+            guardrailId: "abc123def",
+            guardrailVersion: "1",
+            region: "us-east-1",
+          },
+          encryptedCredential: "encrypted-bedrock-guardrail",
+        },
+      ],
+    });
 
     const resolved = await service.resolve({
       fastHashedSecretKey: "hashed-secret-key",
@@ -799,6 +938,27 @@ describe("GatewayResolveService", () => {
         },
       ],
     });
+
+    const singleList = await service.resolve({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+      resolveVersion: 3,
+    });
+    const { guardrails, ...rest } =
+      GatewayResolveResponseSchema.parse(singleList);
+    expect(rest).toMatchObject({ version: 3 });
+    expect(rest).not.toHaveProperty("response_guardrails");
+    expect(
+      guardrails.map(({ id, scope, runs_on }) => ({ id, scope, runs_on })),
+    ).toEqual([
+      { id: "gr-regex-in", scope: "last_turn", runs_on: ["request"] },
+      { id: "gr-regex-out", scope: undefined, runs_on: ["response"] },
+      {
+        id: "gr-bedrock-both",
+        scope: "entire_input",
+        runs_on: ["request", "response"],
+      },
+    ]);
   });
 
   it("resolves Bedrock IAM role connections and guardrails to aws-sigv4 and fails closed on STS errors", async () => {
@@ -808,25 +968,21 @@ describe("GatewayResolveService", () => {
       sessionToken: "bedrock-role-session",
     });
 
-    const bedrockRow = {
-      ...row({}),
-      organization: {
-        ...row({}).organization,
-        gatewayAiConnections: [
-          {
-            id: "conn-bedrock-role",
-            name: "Bedrock Role",
-            provider: "BEDROCK",
-            encryptedCredential: "encrypted-bedrock-role",
-            externalId: "encrypted-external-id",
-            allowedModels: null,
-            config: { region: "us-east-1" },
-            baseURL: null,
-            extraHeaders: null,
-          },
-        ],
-      },
-    };
+    const bedrockRow = row({
+      connections: [
+        {
+          id: "conn-bedrock-role",
+          name: "Bedrock Role",
+          provider: "BEDROCK",
+          encryptedCredential: "encrypted-bedrock-role",
+          externalId: "encrypted-external-id",
+          allowedModels: null,
+          config: { region: "us-east-1" },
+          baseURL: null,
+          extraHeaders: null,
+        },
+      ],
+    });
     const roleGuardrails = [
       {
         id: "gr-bedrock-role",
@@ -845,32 +1001,10 @@ describe("GatewayResolveService", () => {
       },
     ];
 
-    const prisma = {
-      apiKey: { findFirst: () => Promise.resolve(bedrockRow) },
-      gatewayGuardrail: { findMany: () => Promise.resolve(roleGuardrails) },
-      gatewayModelAccessPolicy: {
-        findMany: () =>
-          Promise.resolve([
-            {
-              id: "default",
-              allowedModels: ["*"],
-              onlyPricedModels: false,
-              assignments: [{ scope: "ORGANIZATION" }],
-            },
-          ]),
-      },
-      groupMembership: { findMany: () => Promise.resolve([]) },
-      roleAssignment: {
-        findMany: () =>
-          Promise.resolve([
-            {
-              systemRole: "AI_GATEWAY_INFERENCE",
-              orgId: "org-1",
-              projectId: null,
-            },
-          ]),
-      },
-    } as unknown as PrismaClient;
+    const prisma = createResolvePrisma({
+      apiKey: bedrockRow,
+      guardrails: roleGuardrails,
+    });
     const authenticator = new GatewayApiKeyAuthenticator(prisma);
     const service = new GatewayResolveService();
 
@@ -927,11 +1061,9 @@ describe("GatewayResolveService", () => {
       }),
     ).rejects.toMatchObject({ status: 503 });
 
-    const openAiWithRoleGuardrail = serviceWith(
-      () => Promise.resolve(row({})),
-      "org-1",
-      roleGuardrails,
-    );
+    const openAiWithRoleGuardrail = serviceWith({
+      guardrails: roleGuardrails,
+    });
     assumeGatewayBedrockRole.mockRejectedValueOnce(new Error("AccessDenied"));
     const failedGuardrail = await openAiWithRoleGuardrail.resolve({
       fastHashedSecretKey: "hashed-secret-key",
@@ -953,52 +1085,22 @@ describe("GatewayResolveService", () => {
     getAzureEntraAccessToken.mockResolvedValue("entra-access-token");
 
     const makeAzureService = (encryptedCredential: string) => {
-      const azureRow = {
-        ...row({}),
-        organization: {
-          ...row({}).organization,
-          gatewayAiConnections: [
-            {
-              id: "conn-azure-entra",
-              name: "Azure Foundry",
-              provider: "AZURE",
-              encryptedCredential,
-              externalId: null,
-              allowedModels: null,
-              config: null,
-              baseURL:
-                "https://contoso.services.ai.azure.com/api/projects/prod",
-              extraHeaders: null,
-            },
-          ],
-        },
-      };
-      const prisma = {
-        apiKey: { findFirst: () => Promise.resolve(azureRow) },
-        gatewayGuardrail: { findMany: () => Promise.resolve([]) },
-        gatewayModelAccessPolicy: {
-          findMany: () =>
-            Promise.resolve([
-              {
-                id: "default",
-                allowedModels: ["*"],
-                onlyPricedModels: false,
-                assignments: [{ scope: "ORGANIZATION" }],
-              },
-            ]),
-        },
-        groupMembership: { findMany: () => Promise.resolve([]) },
-        roleAssignment: {
-          findMany: () =>
-            Promise.resolve([
-              {
-                systemRole: "AI_GATEWAY_INFERENCE",
-                orgId: "org-1",
-                projectId: null,
-              },
-            ]),
-        },
-      } as unknown as PrismaClient;
+      const azureRow = row({
+        connections: [
+          {
+            id: "conn-azure-entra",
+            name: "Azure Foundry",
+            provider: "AZURE",
+            encryptedCredential,
+            externalId: null,
+            allowedModels: null,
+            config: null,
+            baseURL: "https://contoso.services.ai.azure.com/api/projects/prod",
+            extraHeaders: null,
+          },
+        ],
+      });
+      const prisma = createResolvePrisma({ apiKey: azureRow });
       const authenticator = new GatewayApiKeyAuthenticator(prisma);
       const service = new GatewayResolveService();
       return async (apiFormat: GatewayApiFormat) => {
@@ -1071,10 +1173,8 @@ describe("GatewayResolveService", () => {
   });
 
   it("resolves decision-model guardrails from gateway connections and fails closed when unavailable", async () => {
-    const service = serviceWith(
-      () => Promise.resolve(row({})),
-      "org-1",
-      [
+    const service = serviceWith({
+      guardrails: [
         {
           id: "gr-decision-ok",
           name: "Prompt injection",
@@ -1137,7 +1237,7 @@ describe("GatewayResolveService", () => {
           encryptedCredential: null,
         },
       ],
-      [
+      guardrailConnections: [
         {
           id: "conn-vercel",
           organizationId: "org-1",
@@ -1175,7 +1275,7 @@ describe("GatewayResolveService", () => {
           updatedAt: new Date(0),
         },
       ],
-    );
+    });
 
     const resolved = await service.resolve({
       fastHashedSecretKey: "hashed-secret-key",
@@ -1225,5 +1325,260 @@ describe("GatewayResolveService", () => {
         patterns: [],
       },
     ]);
+  });
+
+  it("merges matching policy request_limits onto the resolve response", async () => {
+    const prisma = createResolvePrisma({
+      apiKey: row({
+        note: "dev-key",
+        connections: [
+          {
+            id: "conn-1",
+            name: "openai-prod",
+            provider: "OPENAI",
+            encryptedCredential: "encrypted",
+            externalId: null,
+            config: null,
+            baseURL: null,
+            extraHeaders: null,
+          },
+        ],
+      }),
+      policies: [
+        {
+          id: "pol-org",
+          type: "MODEL_ACCESS",
+          name: "Default",
+          config: {
+            modelPatterns: ["*"],
+            onlyPricedModels: false,
+            allowFastMode: true,
+            maxReasoningLevel: null,
+          },
+          assignments: [{ scope: "ORGANIZATION", groupId: null }],
+        },
+        {
+          id: "pol-group-base",
+          type: "MODEL_ACCESS",
+          name: "Group base",
+          config: {
+            modelPatterns: ["*"],
+            onlyPricedModels: false,
+            allowFastMode: false,
+            maxReasoningLevel: "low",
+          },
+          assignments: [{ scope: "GROUP", groupId: "grp-1" }],
+        },
+        {
+          id: "pol-group-extra",
+          type: "MODEL_ACCESS",
+          name: "Group extra",
+          config: {
+            modelPatterns: ["openai-prod:*"],
+            onlyPricedModels: false,
+            allowFastMode: true,
+            maxReasoningLevel: "medium",
+          },
+          assignments: [{ scope: "GROUP", groupId: "grp-2" }],
+        },
+      ],
+    });
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const service = new GatewayResolveService();
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+      model: "openai-prod:gpt-5",
+    });
+    const resolved = await service.resolve({
+      context,
+      apiFormat: "openai.responses",
+      pricing: Promise.resolve(null),
+    });
+
+    expect(GatewayResolveResponseSchema.parse(resolved).request_limits).toEqual(
+      {
+        allow_fast_mode: true,
+        max_reasoning_level: "medium",
+      },
+    );
+  });
+
+  it("falls back to an existing connection named route when no virtual model matches", async () => {
+    const prisma = createResolvePrisma({
+      apiKey: row({
+        id: "key-route-legacy",
+        userId: null,
+        note: "legacy-route-key",
+        user: null,
+        connections: [
+          {
+            id: "conn-route",
+            name: "route",
+            provider: "OPENAI",
+            encryptedCredential: "encrypted",
+            externalId: null,
+            config: null,
+            baseURL: null,
+            extraHeaders: null,
+          },
+        ],
+      }),
+      virtualModels: [],
+    });
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+      model: "route:gpt-4o",
+    });
+
+    expect(context.virtualModelRoute).toBeNull();
+    expect(context.connection?.id).toBe("conn-route");
+    expect(context.providerModel).toBe("gpt-4o");
+  });
+
+  it("routes virtual models targeting Vercel embedding models on openai.embeddings", async () => {
+    const prisma = createResolvePrisma({
+      apiKey: row({
+        id: "key-vercel-embed",
+        userId: null,
+        note: "vercel-embed-key",
+        user: null,
+        connections: [
+          {
+            id: "conn-vercel",
+            name: "vercel",
+            provider: "VERCEL",
+            encryptedCredential: "encrypted",
+            externalId: null,
+            config: null,
+            baseURL: null,
+            extraHeaders: null,
+          },
+        ],
+      }),
+      virtualModels: [
+        {
+          id: "vm-embed",
+          slug: "embed",
+          steps: [
+            {
+              strategy: "weighted",
+              targets: [
+                {
+                  connectionId: "conn-vercel",
+                  model: "openai/text-embedding-3-small",
+                  weight: 100,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.embeddings",
+      model: "route:embed",
+    });
+
+    expect(context.connection?.id).toBe("conn-vercel");
+    expect(context.providerModel).toBe("openai/text-embedding-3-small");
+    expect(context.virtualModelRoute?.steps).toHaveLength(1);
+    expect(context.virtualModelRoute?.steps[0]?.targets[0]?.providerModel).toBe(
+      "openai/text-embedding-3-small",
+    );
+
+    const service = new GatewayResolveService();
+    const v1 = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        context,
+        apiFormat: "openai.embeddings",
+        pricing: Promise.resolve(null),
+        resolveVersion: 1,
+      }),
+    );
+    expect(v1.version).toBe(1);
+    expect("connection" in v1).toBe(true);
+    expect("steps" in v1).toBe(false);
+
+    const v2 = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        context,
+        apiFormat: "openai.embeddings",
+        pricing: Promise.resolve(null),
+        resolveVersion: 2,
+      }),
+    );
+    expect(v2.version).toBe(2);
+    expect("connection" in v2).toBe(false);
+    expect("pricing" in v2).toBe(false);
+    if (v2.version === 2) {
+      expect(v2.virtual_model).toEqual({ id: "vm-embed", slug: "embed" });
+      expect(v2.steps).toHaveLength(1);
+      expect(v2.steps[0]?.targets[0]?.connection.provider_model).toBe(
+        "openai/text-embedding-3-small",
+      );
+      expect("request_config" in (v2.steps[0]?.targets[0] ?? {})).toBe(false);
+    }
+
+    const v2WithConfig = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        context: {
+          ...context,
+          virtualModelRoute: {
+            ...context.virtualModelRoute!,
+            steps: [
+              {
+                strategy: "weighted",
+                targets: [
+                  {
+                    ...context.virtualModelRoute!.steps[0]!.targets[0]!,
+                    requestConfig: {
+                      overrideParams: { dimensions: 512 },
+                      timeoutMs: 15_000,
+                      retries: 1,
+                      headers: {
+                        set: {
+                          "x-region": { secret: false, value: "eu" },
+                          "x-secret-tag": {
+                            secret: true,
+                            value: realEncrypt("resolved-secret"),
+                          },
+                        },
+                        remove: ["anthropic-beta"],
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        apiFormat: "openai.embeddings",
+        pricing: Promise.resolve(null),
+        resolveVersion: 2,
+      }),
+    );
+    expect(v2WithConfig.version).toBe(2);
+    if (v2WithConfig.version === 2) {
+      expect(v2WithConfig.steps[0]?.targets[0]?.request_config).toEqual({
+        override_params: { dimensions: 512 },
+        timeout_ms: 15_000,
+        retries: 1,
+        headers: {
+          set: {
+            "x-region": "eu",
+            "x-secret-tag": "resolved-secret",
+          },
+          remove: ["anthropic-beta"],
+        },
+      });
+    }
   });
 });

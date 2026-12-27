@@ -64,13 +64,8 @@ type ProjectDefaultJudgeModelPickerProps = JudgeModelPickerCommonProps & {
   hasModelConfiguration?: boolean;
 };
 
-/** On the model name's baseline; the negative margin keeps the row's height. */
 function ProjectDefaultBadge() {
-  return (
-    <span className="-my-1 flex shrink-0 self-baseline">
-      <Badge color="filled" text="Project default" />
-    </span>
-  );
+  return <Badge color="filled" size="md" text="Project default" />;
 }
 
 export type JudgeModelPickerProps =

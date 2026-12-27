@@ -21,9 +21,7 @@ Internal view is available to users with an account email ending exactly in `@la
 
 Internal personal previews are registered in `internalFeaturePreviewFlags`; the personal modal and self-toggle mutation use `personalFeaturePreviewFlags`. Keep `featurePreviewFlags` limited to previews organizations may manage.
 
-New dashboards (`dashboardWidgets`) is a public, default-off feature preview on both read paths and on Cloud and self-hosted installations. Customers and employees use the same personal toggle or organization defaults; Internal view does not enable it. The deployment-wide experimental-features override applies as it does to other ordinary previews. Authoring still requires project edit permission. Anyone with dashboard read access can view saved widgets. Managed dashboards select their classic or new code-defined layout using the effective preview flag for the active project; customer-owned copies keep their stored layout. Halo resolves the same preview from its key creator's current personal and organization preferences and rechecks edit policies before offering or executing authoring tools.
-
-Unified Trace and Session View uses the same Internal view or existing personal grant access for its preview toggle. It remains an explicit opt-in, including in Internal view and experimental deployments, and requires the events-backed read path.
+`sessionTranscriptEvals` (Session evals) is an internal personal preview listed only for users who belong to at least one project on the session evals allowlist (`LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS`, Langfuse Cloud only; see `belongsToSessionEvalsProject`). Those users can turn it on and off themselves. Internal view shows it as enabled and disables editing. The self-toggle mutation refuses it to everyone else without Internal view or an existing personal grant.
 
 Organization defaults are evaluated only for the active project or
 organization. They are never copied into users and never unioned across all of

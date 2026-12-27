@@ -1,5 +1,6 @@
 /* eslint-disable @repo/no-style-props */
-import { ItemBadge, type LangfuseItemType } from "@/src/components/ItemBadge";
+import { LangfuseEntityBadge } from "@/src/components/design-system/LangfuseEntityBadge/LangfuseEntityBadge.pure";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import { useExtractVariables } from "@/src/features/evals/hooks/useExtractVariables";
 import { type VariableMapping } from "@/src/features/evals/utils/evaluator-form-utils";
 import { cn } from "@/src/utils/tailwind";
@@ -79,7 +80,6 @@ const ColoredVariable = ({
 // Custom wrapper for prompt that renders fragments with colored variables
 const ColoredPromptView = ({
   fragments,
-  className,
 }: {
   fragments: Array<{
     type: "text" | "variable";
@@ -88,10 +88,9 @@ const ColoredPromptView = ({
     value?: unknown;
     colorIndex?: number;
   }>;
-  className?: string;
 }) => {
   return (
-    <div className={cn("flex flex-col", className)}>
+    <div className="flex flex-col">
       <div className="relative flex flex-col gap-2">
         <pre className="flex-1 p-3 font-mono text-xs wrap-break-word whitespace-pre-wrap">
           {fragments.map((fragment, idx) => (
@@ -118,7 +117,6 @@ export const EvaluationPromptPreview = ({
   evalTemplate,
   variableMapping,
   isLoading,
-  showControls = true,
   showTargetBadge = true,
   className,
   controlButtons,
@@ -128,7 +126,6 @@ export const EvaluationPromptPreview = ({
   evalTemplate: EvalTemplate;
   variableMapping: VariableMapping[];
   isLoading: boolean;
-  showControls?: boolean;
   showTargetBadge?: boolean;
   className?: string;
   controlButtons?: React.ReactNode;
@@ -211,10 +208,6 @@ export const EvaluationPromptPreview = ({
     </div>
   );
 
-  if (!showControls) {
-    return content;
-  }
-
   // Get target URL and badge type based on target type
   const getTargetLink = () => {
     if (isTraceTarget(previewData.type)) {
@@ -244,7 +237,7 @@ export const EvaluationPromptPreview = ({
               target="_blank"
               rel="noopener noreferrer"
             >
-              <ItemBadge
+              <LangfuseEntityBadge
                 type={targetLink.badgeType as LangfuseItemType}
                 showLabel
               />

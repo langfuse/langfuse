@@ -302,10 +302,6 @@ export class BatchProjectCleaner extends PeriodicExclusiveRunner {
     const results = await queryClickhouse<ProjectCount>({
       query,
       params: { projectIds },
-      tags: {
-        surface: "worker",
-        route: `batch-project-cleaner/${this.tableName}/count`,
-      },
     });
 
     const counts = new Map<string, number>();

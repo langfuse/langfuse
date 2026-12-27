@@ -119,14 +119,14 @@ describe("nightly Topics refits against storage", () => {
         ),
       ),
     );
-    const schedule = (at: Date) => {
+    const schedule = (at: Date, model = "embed") => {
       vi.mocked(getAllEnabledTopicsModels).mockResolvedValueOnce(
         new Map([
           [
             projectId,
             {
               projectId,
-              embedding: { model: "embed", dimensions: DIMENSIONS },
+              embedding: { model, dimensions: DIMENSIONS },
             },
           ],
         ]) as Awaited<ReturnType<typeof getAllEnabledTopicsModels>>,
@@ -173,15 +173,27 @@ describe("nightly Topics refits against storage", () => {
       expect.objectContaining({ ruleId: rule.id, batchActionId: null }),
     ]);
 
-    // After a facet update, the map is refit with small samples so a quiet map keeps placing traces.
+    // After an embedding or facet change, the map is refit with small samples so a quiet map keeps placing traces.
     expect((first.config as { refresh?: boolean }).refresh).toBeUndefined();
+    await expect(
+      schedule(new Date(later.getTime() + 2 * 86_400_000), "embed-2"),
+    ).resolves.toBe(1);
+    expect(await runs("pending")).toEqual([
+      expect.objectContaining({
+        facetVersion: 1,
+        config: expect.objectContaining({
+          embeddingModel: "embed-2",
+          refresh: true,
+        }),
+      }),
+    ]);
     await createTopicFacetVersion({
       projectId,
       facetId: facet.id,
       prompt: "Describe the request in one sentence.",
     });
     await expect(
-      schedule(new Date(later.getTime() + 2 * 86_400_000)),
+      schedule(new Date(later.getTime() + 3 * 86_400_000)),
     ).resolves.toBe(1);
     expect(await runs("pending")).toEqual([
       expect.objectContaining({
@@ -234,7 +246,7 @@ describe("nightly Topics refits against storage", () => {
       }),
     ).toEqual([{ id: refresh.id, status: "pending" }]);
   });
-  it("fails a fit left open by an earlier slot and counts it as interrupted", async () => {
+  it("counts an interrupted small-sample nightly fit as automatic", async () => {
     const facet = await createTopicFacet({
       projectId,
       name: "Interrupted",
@@ -287,7 +299,7 @@ describe("nightly Topics refits against storage", () => {
       1,
       {
         outcome: "interrupted",
-        trigger: "manual",
+        trigger: "automatic",
         owner: "platform",
       },
     );

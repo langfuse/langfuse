@@ -1,4 +1,5 @@
 /* eslint-disable react/no-unstable-nested-components */
+import { shareLabel } from "./topic-value-display";
 import {
   type PointerEvent,
   type ComponentProps,
@@ -15,11 +16,12 @@ import {
   isCompactRowHeight,
   useRowHeightLocalStorage,
 } from "@/src/components/table/data-table-row-height-switch";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { TopicTraceLoadMore } from "./TopicTraceLoadMore";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { type DataTablePeekViewProps } from "@/src/components/table/peek";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { cn } from "@/src/utils/tailwind";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
@@ -31,6 +33,8 @@ import {
 import { FacetTraceSource } from "./useFacetTopicTraces";
 import { UNASSIGNED_TOPIC_ID } from "./prepare-topic-display";
 import { TopicsTraceToolbar } from "./TopicsTraceToolbar";
+import { TopicSummaryBadge } from "./TopicSummaryBadge";
+import { type LabelColors, topicSummary } from "./topic-status-badges";
 
 /** With the table's own 4px (8px on the first column), cells end up 16px from each edge. */
 const CELL = "block px-3";
@@ -80,16 +84,18 @@ export function TopicTraceList({
   title,
   description,
   swatchColor,
+  titleBadge,
   traces,
   rowHeightKey = "topicTraces",
   totalCount,
+  shareOf,
   matchCount,
   tracingTopic,
   peekView,
   tracePanelRef,
-  divider,
   search,
   topicColors,
+  labelColors,
   emptyMessage = "No trace summaries.",
 }: TopicTraceListProps) {
   const { rows } = traces;
@@ -167,12 +173,21 @@ export function TopicTraceList({
             size: topicWidth,
             minSize: TOPIC_MIN_WIDTH,
             cell: ({ row }) => {
-              // Outliers read Unassigned, as in the topic rows and on the map.
               const name =
                 row.original.topicName ??
-                (row.original.outcome === "outlier"
-                  ? "Unassigned"
-                  : row.original.outcome.replaceAll("_", " "));
+                (row.original.outcome === "outlier" ? "Unassigned" : null);
+              if (!name) {
+                return (
+                  <span
+                    className={cn(
+                      CELL,
+                      "text-muted-foreground font-mono text-xs",
+                    )}
+                  >
+                    —
+                  </span>
+                );
+              }
               return (
                 <span
                   className={cn(
@@ -219,17 +234,40 @@ export function TopicTraceList({
       size: summaryWidth,
       minSize: 180,
       cell: ({ row }) => {
-        const summary = row.original.summary || "No applicable summary.";
+        const { badge, summary } = topicSummary(row.original, labelColors);
+        const stackInSummary = wrapsSummary && summaryWidth < 420;
+        let summaryLayoutClass = "items-center gap-2";
+        if (stackInSummary) summaryLayoutClass = "flex-col items-start gap-1";
+        else if (wrapsSummary) summaryLayoutClass = "items-start gap-2";
+        let badgeWidthClass = "max-w-48";
+        if (stackInSummary) badgeWidthClass = "max-w-full";
+        else if (summary) badgeWidthClass = "max-w-[min(12rem,45%)]";
         return (
-          <p
-            className={cn(
-              wrapsSummary ? "break-words whitespace-pre-wrap" : "truncate",
-              CELL,
+          <div className={cn("flex min-w-0 px-3", summaryLayoutClass)}>
+            {badge && (
+              <span
+                className={cn(
+                  "inline-flex min-w-0 shrink-0 items-center",
+                  badgeWidthClass,
+                  !stackInSummary && wrapsSummary && "mt-0.5",
+                )}
+              >
+                <TopicSummaryBadge badge={badge} />
+              </span>
             )}
-            title={summary}
-          >
-            {summary}
-          </p>
+            {summary && (
+              <p
+                className={cn(
+                  "min-w-0",
+                  !stackInSummary && "flex-1",
+                  wrapsSummary ? "break-words whitespace-pre-wrap" : "truncate",
+                )}
+                title={summary}
+              >
+                {summary}
+              </p>
+            )}
+          </div>
         );
       },
     },
@@ -239,11 +277,7 @@ export function TopicTraceList({
       aria-label="Topic traces"
       ref={tracePanelRef}
       onScrollCapture={onScrollCapture}
-      className={cn(
-        "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-        divider === "side" && "border-t lg:border-t-0 lg:border-l",
-        !divider && "rounded-md border",
-      )}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       {search && <TopicsTraceToolbar {...search} divider={false} />}
       <div className="flex shrink-0 flex-col gap-1 px-4 py-3">
@@ -265,6 +299,15 @@ export function TopicTraceList({
                 {title}
               </span>
             </h3>
+            {titleBadge && !titleBadge.ownLine && (
+              <span className="flex self-center">
+                <Badge
+                  text={titleBadge.text}
+                  color={titleBadge.color}
+                  size="sm"
+                />
+              </span>
+            )}
             {matchCount ? (
               <span
                 className="text-muted-foreground shrink-0 font-mono text-xs"
@@ -276,7 +319,7 @@ export function TopicTraceList({
             ) : (
               totalCount !== null && (
                 <span className="text-muted-foreground shrink-0 font-mono text-xs">
-                  · {traceCountLabel(totalCount)}
+                  · {countLabel(totalCount, shareOf)}
                 </span>
               )
             )}
@@ -299,6 +342,9 @@ export function TopicTraceList({
             )}
           </div>
         </div>
+        {titleBadge?.ownLine && (
+          <Badge text={titleBadge.text} color={titleBadge.color} size="sm" />
+        )}
         {description && (
           <p
             className="text-muted-foreground line-clamp-2 text-sm"
@@ -348,26 +394,40 @@ type TopicTraceListProps = {
   title: string;
   description?: string;
   swatchColor?: string;
+  /** The selected topic's group, e.g. its label. */
+  titleBadge?: {
+    text: string;
+    color: ComponentProps<typeof Badge>["color"];
+    /** Below the title: beside a map the list is narrow, and a long group name would shorten the topic name. */
+    ownLine?: boolean;
+  };
   traces: TopicTracesResult;
   /** Each view keeps its own row height: the list sits beside the map in Scatter, full width elsewhere. */
   rowHeightKey?: string;
   /** Count of the listed traces; null when only the loaded rows are known. */
   totalCount: number | null;
+  /** All traces on the map; given, the count also shows as its share. */
+  shareOf?: number;
   /** While filters are on, how many of the map's traces in this list match. */
   matchCount?: { matched: number; mapped: number };
   /** Topic filters for the listed traces; Open in Tracing is hidden without them. */
   tracingTopic?: TopicTracingTarget;
   peekView: DataTablePeekViewProps;
   tracePanelRef?: (element: HTMLElement | null) => void;
-  /** `none` when the parent draws the divider, e.g. a resize handle. */
-  divider?: "side" | "none";
   /** Search and filters above the header. */
   search?: Omit<ComponentProps<typeof TopicsTraceToolbar>, "divider">;
   /** Shown when the list is empty, e.g. for a search that matches nothing. */
   emptyMessage?: string;
   /** Adds a Topic column, colored per topic ID. */
   topicColors?: ReadonlyMap<string, string>;
+  /** Maps categorical facet label names to their group badge hues. */
+  labelColors?: LabelColors;
 };
+
+function countLabel(count: number, shareOf: number | undefined) {
+  const traces = traceCountLabel(count);
+  return shareOf ? `${shareLabel(count, shareOf)} · ${traces}` : traces;
+}
 
 function traceCountLabel(count: number) {
   return `${count.toLocaleString()} traces`;

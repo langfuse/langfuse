@@ -55,7 +55,11 @@ export type CreateMonitor = z.infer<typeof CreateMonitorSchema>;
 /** UpdateMonitorSchema is the input for MonitorService.update. */
 export const UpdateMonitorSchema = MonitorSchema.omit(omitOnWrite)
   // status has no default: a default would un-pause a monitor on a form save.
-  .extend({ status: MonitorWriteStatusSchema.optional() })
+  .extend({
+    status: MonitorWriteStatusSchema.optional(),
+    // No default: a client that omits it would turn recovery notifications back on.
+    notifyOnRecovery: z.boolean().optional(),
+  })
   .superRefine(validateMonitorQuery)
   .superRefine(validateThresholdOrder)
   .superRefine(validateAtLeastOneTrigger);

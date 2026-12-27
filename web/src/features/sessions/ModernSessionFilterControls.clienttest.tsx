@@ -4,8 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FilterState } from "@langfuse/shared";
 import { ModernSessionFilterControls } from "./ModernSessionFilterControls";
 
-const { updateConfig, savedViews } = vi.hoisted(() => ({
+const { updateConfig, mutationState, savedViews } = vi.hoisted(() => ({
   updateConfig: vi.fn(),
+  mutationState: {
+    createPending: false,
+    updatePending: false,
+  },
   savedViews: [
     {
       id: "saved-view",
@@ -24,8 +28,14 @@ vi.mock(
   "@/src/components/table/table-view-presets/hooks/useViewMutations",
   () => ({
     useViewMutations: () => ({
-      createMutation: { mutate: vi.fn(), isPending: false },
-      updateConfigMutation: { mutate: updateConfig, isPending: false },
+      createMutation: {
+        mutate: vi.fn(),
+        isPending: mutationState.createPending,
+      },
+      updateConfigMutation: {
+        mutate: updateConfig,
+        isPending: mutationState.updatePending,
+      },
     }),
   }),
 );
@@ -44,12 +54,27 @@ vi.mock(
   }),
 );
 vi.mock("@/src/components/ui/dialog", () => ({
-  Dialog: ({ children }: { children: ReactNode }) => children,
+  Dialog: ({
+    open,
+    onOpenChange,
+    children,
+  }: {
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+    children: ReactNode;
+  }) =>
+    open ? (
+      <>
+        <button onClick={() => onOpenChange?.(false)}>Dismiss dialog</button>
+        {children}
+      </>
+    ) : null,
 }));
 vi.mock("./ModernSessionFilterDialogContent", () => ({
   ModernSessionFilterDialogContent: ({
     initialFilters,
     viewActions,
+    onCancel,
   }: {
     initialFilters: FilterState;
     viewActions: {
@@ -57,12 +82,16 @@ vi.mock("./ModernSessionFilterDialogContent", () => ({
       viewName?: string;
       onUpdate?: (filters: FilterState) => void;
     };
+    onCancel: () => void;
   }) => (
-    <button onClick={() => viewActions.onUpdate?.(initialFilters)}>
-      {viewActions.type === "update"
-        ? `Update ${viewActions.viewName}`
-        : "Create view"}
-    </button>
+    <>
+      <button onClick={onCancel}>Cancel filter dialog</button>
+      <button onClick={() => viewActions.onUpdate?.(initialFilters)}>
+        {viewActions.type === "update"
+          ? `Update ${viewActions.viewName}`
+          : "Create view"}
+      </button>
+    </>
   ),
 }));
 vi.mock("./ModernSessionSaveViewDialogContent", () => ({
@@ -103,6 +132,8 @@ const makeProps = (): Props => ({
 describe("session detail saved-view controls", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mutationState.createPending = false;
+    mutationState.updatePending = false;
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       callback(0);
       return 0;
@@ -165,4 +196,28 @@ describe("session detail saved-view controls", () => {
       );
     },
   );
+  it("blocks dismissing the filter dialog while an update is pending so success applies filters", () => {
+    const props = makeProps();
+    const { rerender } = render(<ModernSessionFilterControls {...props} />);
+    act(() => {
+      fireEvent.click(screen.getByText("Edit filters"));
+    });
+    fireEvent.click(screen.getByText("Update Saved session"));
+    const options = updateConfig.mock.calls[0]?.[1] as {
+      onSuccess?: () => void;
+    };
+
+    mutationState.updatePending = true;
+    rerender(<ModernSessionFilterControls {...props} />);
+
+    fireEvent.click(screen.getByText("Dismiss dialog"));
+    fireEvent.click(screen.getByText("Cancel filter dialog"));
+    expect(screen.getByText("Update Saved session")).toBeInTheDocument();
+
+    act(() => {
+      options.onSuccess?.();
+    });
+    expect(props.onChange).toHaveBeenCalledWith([]);
+    expect(screen.queryByText("Update Saved session")).not.toBeInTheDocument();
+  });
 });

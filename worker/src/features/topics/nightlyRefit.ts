@@ -175,7 +175,7 @@ async function refitRuleFacet({
   for (const { config } of interrupted)
     new TopicMetrics().ruleFit(
       "interrupted",
-      (config as { refresh?: unknown }).refresh === true
+      (config as { manualRefresh?: unknown }).manualRefresh === true
         ? "manual"
         : "automatic",
     );
@@ -208,7 +208,7 @@ async function refitRuleFacet({
     });
     return false;
   }
-  // After a facet update, a quiet map would never reach the usual minimum and stop placing new traces.
+  // After a facet or embedding change, a quiet map would never reach the usual minimum and stop placing new traces.
   const published = previous
     ? null
     : await getTopicRuleMap(projectId, ruleId, facet.facetId);
@@ -220,7 +220,7 @@ async function refitRuleFacet({
     embeddingConfig,
     now,
     priority: NIGHTLY_REFIT_PRIORITY,
-    smallSample: !!published && published.facetVersion < facet.version,
+    smallSample: published !== null,
   });
   recordIncrement("langfuse.topics.nightly_refits", 1, { outcome: "started" });
   logger.info("Started nightly Topics refit", {

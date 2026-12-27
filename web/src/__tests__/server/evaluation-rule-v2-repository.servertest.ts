@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
   EvalTargetObject,
   EvalTemplateType,
-  TopicsTargetObject,
   type FilterState,
 } from "@langfuse/shared";
 import { Prisma, prisma } from "@langfuse/shared/src/db";
@@ -540,7 +539,7 @@ describe("evaluation rule v2 repository", () => {
         data: {
           projectId,
           name: `trace-rule-${randomUUID()}`,
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           status: "ACTIVE",
           filter: [],
           sampling: 1,
@@ -579,7 +578,7 @@ describe("evaluation rule v2 repository", () => {
         data: {
           projectId,
           name: `facet-rule-${randomUUID()}`,
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           status: "ACTIVE",
           filter: [],
           sampling: 1,
@@ -616,7 +615,7 @@ describe("evaluation rule v2 repository", () => {
         data: {
           projectId,
           name: `trace-rule-${randomUUID()}`,
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           status: "ACTIVE",
           filter: [],
           sampling: 1,
@@ -635,7 +634,7 @@ describe("evaluation rule v2 repository", () => {
         data: {
           projectId,
           name: `topics-rule-${randomUUID()}`,
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           status: "ACTIVE",
           filter: [],
           sampling: 1,

@@ -21,8 +21,8 @@ use crate::{
         Route,
     },
     resolution::{
-        ApiFormat, ControlPlaneClient, ControlPlaneConfig, IngestionMode, RateLimitKind,
-        ResolutionError, ResolvedRequestContext,
+        ApiFormat, ControlPlaneClient, ControlPlaneConfig, IngestionMode, McpResolvedContext,
+        RateLimitKind, ResolutionError, ResolvedRequestContext,
     },
 };
 
@@ -33,7 +33,10 @@ pub struct InferenceService {
     request_limits: RequestLimits,
     memory_budget: Arc<Semaphore>,
     telemetry: Option<crate::telemetry::Telemetry>,
+    redis: Option<Arc<crate::redis_store::GatewayRedis>>,
+    rate_limits: crate::rate_limits::RateLimits,
     spend_limits: crate::spend::SpendLimits,
+    mcp_protocol_cache: Option<Arc<crate::mcp::protocol_cache::McpProtocolCache>>,
     cpu: CpuWork,
 }
 
@@ -47,12 +50,21 @@ pub(crate) fn resolution_origin(error: &ResolutionError) -> (ErrorOrigin, &'stat
         R::InvalidRequest => (ErrorOrigin::Client, "invalid_request"),
         R::Forbidden => (ErrorOrigin::Client, "forbidden"),
         R::ModelNotAllowed => (ErrorOrigin::Client, "model_not_allowed"),
+        R::ReasoningLevelNotAllowed => (ErrorOrigin::Client, "reasoning_level_not_allowed"),
+        R::FastModeNotAllowed => (ErrorOrigin::Client, "fast_mode_not_allowed"),
         R::NoRoute => (ErrorOrigin::Client, "no_route"),
+        R::McpServerNotAllowed => (ErrorOrigin::Client, "mcp_server_not_allowed"),
+        R::McpServerNotFound => (ErrorOrigin::Client, "mcp_server_not_found"),
         R::RateLimited(limit) => (ErrorOrigin::Client, rate_limited_reason(limit.kind())),
+        R::GatewayRateLimited(_) => (ErrorOrigin::Client, "gateway_rate_limited"),
         R::SpendLimitExceeded(_) => (ErrorOrigin::Client, "spend_limit_exceeded"),
         R::SpendLimitUnavailable => (ErrorOrigin::Gateway, "spend_limit_unavailable"),
         R::SpendLimitUnpricedModel => (ErrorOrigin::Client, "spend_limit_unpriced_model"),
         R::GuardrailBlocked(rejection) => (rejection.error_origin(), rejection.error_code()),
+        R::ModelDiscoveryUnavailable => (
+            ErrorOrigin::ProviderTransport,
+            "model_discovery_unavailable",
+        ),
         R::Unavailable => (ErrorOrigin::ControlPlane, "unavailable"),
         R::Timeout => (ErrorOrigin::ControlPlane, "timeout"),
         R::Transport => (ErrorOrigin::ControlPlane, "transport"),
@@ -160,6 +172,27 @@ impl MemoryReservation {
         })
     }
 
+    /// Splits `bytes` already-held permits out into an independent reservation
+    /// so a blocking task can own them across cancellation and return them via
+    /// [`Self::absorb`].
+    pub(crate) fn split_off(&mut self, bytes: usize) -> Option<Self> {
+        let split = self.bytes.split(bytes)?;
+        Some(Self {
+            bytes: split,
+            overhead: 0,
+            budget: Arc::clone(&self.budget),
+        })
+    }
+
+    /// Transfers all already-held memory permits from `other` into `self`
+    /// without acquiring additional budget or double-counting.
+    pub(crate) fn absorb(&mut self, mut other: Self) {
+        let permits = other.bytes.num_permits();
+        if let Some(transferred) = other.bytes.split(permits) {
+            self.bytes.merge(transferred);
+        }
+    }
+
     fn try_acquire(&mut self, bytes: usize, phase: &'static str) -> Result<(), ResolutionError> {
         let reserved = u32::try_from(bytes)
             .ok()
@@ -212,7 +245,12 @@ impl InferenceService {
             config.guardrail_max_scan_bytes,
             cpu.clone(),
             Arc::clone(&memory_budget),
-        )?;
+        )?
+        .with_hop_token(control_plane.hop_token());
+        let redis = config
+            .spend_counters
+            .clone()
+            .map(|counters| Arc::new(crate::redis_store::GatewayRedis::new(counters)));
         Ok(Self {
             control_plane: Arc::clone(&control_plane),
             provider: ProviderTransport::new(
@@ -221,25 +259,30 @@ impl InferenceService {
             )
             .map_err(|_| ResolutionError::Configuration)?
             .with_telemetry(telemetry.clone())
-            .with_cpu(cpu.clone()),
+            .with_cpu(cpu.clone())
+            .with_hop_token(control_plane.hop_token()),
             guardrails,
             request_limits: config.request_limits,
             memory_budget,
             telemetry: Some(telemetry),
-            spend_limits: crate::spend::SpendLimits::new(
-                config.spend_counters.clone(),
-                control_plane,
-            ),
+            rate_limits: crate::rate_limits::RateLimits::new(redis.clone()),
+            spend_limits: crate::spend::SpendLimits::new(redis.clone(), control_plane),
+            mcp_protocol_cache: redis.as_ref().map(|redis| {
+                Arc::new(crate::mcp::protocol_cache::McpProtocolCache::new(
+                    Arc::clone(redis),
+                ))
+            }),
+            redis,
             cpu,
         })
     }
 
-    /// Pre-connect the resolver and telemetry clients to Web, and the spend counters to
+    /// Pre-connect the resolver and telemetry clients to Web, and the gateway counter
     /// Redis, so the first request on a new gateway skips connection setup. Best-effort:
     /// a slow or unavailable Web or Redis is only logged.
     pub async fn open_connections(&self) {
         let deadline = tokio::time::Instant::now() + CONNECTION_WARMUP_TIMEOUT;
-        let (resolver, ingestion, spend_counters) = tokio::join!(
+        let (resolver, ingestion, redis_connected) = tokio::join!(
             tokio::time::timeout_at(deadline, self.control_plane.open_connection()),
             async {
                 match &self.telemetry {
@@ -249,12 +292,19 @@ impl InferenceService {
                     None => Ok(true),
                 }
             },
-            tokio::time::timeout_at(deadline, self.spend_limits.open_connection()),
+            async {
+                match &self.redis {
+                    Some(redis) => tokio::time::timeout_at(deadline, redis.open_connection())
+                        .await
+                        .map(Some),
+                    None => Ok(None),
+                }
+            },
         );
-        match spend_counters {
+        match redis_connected {
             Ok(Some(true) | None) => {}
             Ok(Some(false)) | Err(_) => {
-                tracing::warn!("gateway could not pre-connect to the spend counter redis");
+                tracing::warn!("gateway could not pre-connect to the counter redis");
             }
         }
         let resolver = resolver.unwrap_or(false);
@@ -268,6 +318,34 @@ impl InferenceService {
 
     pub fn telemetry(&self) -> Option<crate::telemetry::Telemetry> {
         self.telemetry.clone()
+    }
+
+    pub(crate) fn guardrails(&self) -> &crate::guardrails::Guardrails {
+        &self.guardrails
+    }
+
+    pub(crate) fn mcp_client(&self) -> &reqwest_middleware::ClientWithMiddleware {
+        self.provider.mcp_client()
+    }
+
+    pub(crate) fn mcp_outbound_policy(&self) -> &crate::providers::OutboundPolicy {
+        self.provider.outbound_policy()
+    }
+
+    pub(crate) fn mcp_execution_limits(&self) -> crate::config::ExecutionLimits {
+        self.provider.execution_limits()
+    }
+
+    pub(crate) async fn resolve_mcp(
+        &self,
+        gateway_key: &str,
+        server_name: &str,
+        request_bytes: usize,
+        correlation: &RequestCorrelation,
+    ) -> Result<McpResolvedContext, ResolutionError> {
+        self.control_plane
+            .resolve_mcp(gateway_key, server_name, request_bytes, correlation.id())
+            .await
     }
 
     /// Pending spend counter writes and limit reports, to drain on shutdown.
@@ -321,6 +399,20 @@ impl InferenceService {
             .ok_or(ResolutionError::Busy)
     }
 
+    pub(crate) fn memory_budget(&self) -> Arc<Semaphore> {
+        Arc::clone(&self.memory_budget)
+    }
+
+    pub(crate) fn mcp_protocol_cache(
+        &self,
+    ) -> Option<&Arc<crate::mcp::protocol_cache::McpProtocolCache>> {
+        self.mcp_protocol_cache.as_ref()
+    }
+
+    pub(crate) fn cpu(&self) -> CpuWork {
+        self.cpu.clone()
+    }
+
     pub(crate) fn max_request_bytes(&self) -> usize {
         self.request_limits.max_request_bytes
     }
@@ -336,19 +428,32 @@ impl InferenceService {
             .max(MIN_REQUEST_READ_TIMEOUT)
     }
 
+    pub(crate) fn hop_token(&self) -> &str {
+        self.control_plane.hop_token()
+    }
+
+    pub(crate) fn mcp_session_key(&self) -> &[u8; 32] {
+        self.control_plane.mcp_session_key()
+    }
+
     pub(crate) async fn fetch_model_catalog(
         &self,
         gateway_key: &str,
         api_format: ApiFormat,
+        incoming_hops: Option<&str>,
         correlation: &RequestCorrelation,
     ) -> Result<Body, ResolutionError> {
         let mut reservation = self.try_reserve_memory("model_catalog")?;
         let _active = crate::observability::Active::new("model_catalog");
         let body = self
             .control_plane
-            .models(gateway_key, api_format, correlation.id(), &mut |capacity| {
-                reservation.try_reserve_body(capacity, "model_catalog")
-            })
+            .models_with_hop(
+                gateway_key,
+                api_format,
+                incoming_hops,
+                correlation.id(),
+                &mut |capacity| reservation.try_reserve_body(capacity, "model_catalog"),
+            )
             .await?;
         // Parsing holds the typed catalog and the provider-shaped output beside the body.
         reservation.try_reserve_body(body.len().saturating_mul(3), "model_catalog")?;
@@ -416,34 +521,26 @@ impl InferenceService {
             }
             let context = resolved?;
             correlation.record_resolution(&context);
-            let spend_limits = if route.captures_generation() {
-                match self
-                    .spend_limits
-                    .check(&context, gateway_key, correlation.id())
-                    .await
-                {
-                    Ok(spend_limits) => spend_limits,
-                    Err(error) => {
-                        self.refuse(
-                            &context,
-                            route,
-                            headers,
-                            request,
-                            reservation.take(),
-                            correlation,
-                            &error,
-                            &[],
-                        )
-                        .await;
-                        return Err(error);
-                    }
-                }
-            } else {
-                None
-            };
+            let spend_limits = self
+                .check_admission_limits(
+                    &context,
+                    gateway_key,
+                    route,
+                    headers,
+                    request,
+                    reservation,
+                    correlation,
+                )
+                .await?;
             let guardrails = self
                 .guardrails
-                .check(api_format, &context, request, correlation.observation())
+                .check(
+                    api_format,
+                    &context,
+                    request,
+                    headers,
+                    correlation.observation(),
+                )
                 .await?;
             if let Some(rejection) = guardrails.rejection() {
                 let error = ResolutionError::GuardrailBlocked(rejection);
@@ -470,6 +567,48 @@ impl InferenceService {
         }
         .instrument(span)
         .await
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "forwards request context from resolve_and_admit to limit checks and refusal capture"
+    )]
+    async fn check_admission_limits(
+        &self,
+        context: &ResolvedRequestContext,
+        gateway_key: &str,
+        route: Route,
+        headers: &HeaderMap,
+        request: &ParsedRequest,
+        reservation: &mut Option<MemoryReservation>,
+        correlation: &mut RequestCorrelation,
+    ) -> Result<Option<crate::spend::SpendRecording>, ResolutionError> {
+        let outcome = async {
+            crate::policy_limits::check_request(route, context.request_limits(), request.body())?;
+            if route.captures_generation() {
+                self.rate_limits.check(context).await?;
+                self.spend_limits
+                    .check(context, gateway_key, correlation.id())
+                    .await
+            } else {
+                Ok(None)
+            }
+        }
+        .await;
+        if let Err(error) = &outcome {
+            self.refuse(
+                context,
+                route,
+                headers,
+                request,
+                reservation.take(),
+                correlation,
+                error,
+                &[],
+            )
+            .await;
+        }
+        outcome
     }
 
     /// Records a refusal on the resolution span and, for a generation, as a
@@ -506,6 +645,7 @@ impl InferenceService {
             &self.cpu,
             CpuClass::for_context(context),
             request.body().clone(),
+            None,
             reservation,
         )
         .await
@@ -558,7 +698,9 @@ impl InferenceService {
             cpu.clone(),
             Arc::clone(&memory_budget),
         )
-        .unwrap();
+        .unwrap()
+        .with_hop_token(control_plane.hop_token());
+        let provider = provider.with_hop_token(control_plane.hop_token());
         Self {
             control_plane: Arc::new(control_plane),
             provider,
@@ -566,7 +708,10 @@ impl InferenceService {
             request_limits: RequestLimits::default(),
             memory_budget,
             telemetry: None,
+            redis: None,
+            rate_limits: crate::rate_limits::RateLimits::default(),
             spend_limits: crate::spend::SpendLimits::default(),
+            mcp_protocol_cache: None,
             cpu,
         }
     }

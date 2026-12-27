@@ -109,12 +109,21 @@ export const PublicEvaluatorOutputDefinitionRead = z.discriminatedUnion(
   ],
 );
 
-const PublicEvaluationRuleTarget = z.enum(["observation", "experiment"]);
-const PublicEvaluationRuleLegacyTarget = z.enum(["trace", "dataset"]);
-const _PublicEvaluationRuleReadTarget = z.union([
-  PublicEvaluationRuleTarget,
-  PublicEvaluationRuleLegacyTarget,
+// Fern types the response field as a string so a target added later does not
+// break SDKs that parse enums strictly.
+export const PublicEvaluationRuleTarget = z.enum([
+  "observation",
+  "trace",
+  "legacy_trace",
+  "legacy_dataset",
 ]);
+export type PublicEvaluationRuleTargetType = z.infer<
+  typeof PublicEvaluationRuleTarget
+>;
+
+// Legacy targets are read-only, so new rules can only target these.
+export const PublicEvaluationRuleCreateTarget =
+  PublicEvaluationRuleTarget.extract(["observation", "trace"]);
 
 const _PublicEvaluationRuleStatus = z.enum(["active", "inactive", "paused"]);
 
@@ -152,15 +161,15 @@ const ExperimentPromptVariableMappingSource = z.enum([
   "experiment_item_metadata",
 ]);
 
+const TracePromptVariableMappingSource = z.enum(["threads"]);
+
+export const PromptVariableMappingSource = z.enum([
+  ...ExperimentPromptVariableMappingSource.options,
+  ...TracePromptVariableMappingSource.options,
+]);
+
 function createMappingSchema<
-  TSource extends z.ZodType<
-    | "input"
-    | "output"
-    | "metadata"
-    | "tool_calls"
-    | "expected_output"
-    | "experiment_item_metadata"
-  >,
+  TSource extends z.ZodType<z.infer<typeof PromptVariableMappingSource>>,
 >(sourceSchema: TSource) {
   return z.object({
     variable: z.string().min(1),
@@ -177,9 +186,14 @@ const ExperimentPromptVariableMappingInput = createMappingSchema(
   ExperimentPromptVariableMappingSource,
 );
 
+const TracePromptVariableMappingInput = createMappingSchema(
+  TracePromptVariableMappingSource,
+);
+
 export const PromptVariableMappingInput = z.union([
   ObservationPromptVariableMappingInput,
   ExperimentPromptVariableMappingInput,
+  TracePromptVariableMappingInput,
 ]);
 
 export const DecisionModelStateMappingInput = z.union([
@@ -187,6 +201,9 @@ export const DecisionModelStateMappingInput = z.union([
     variable: DecisionModelStateKeySchema,
   }),
   ExperimentPromptVariableMappingInput.extend({
+    variable: DecisionModelStateKeySchema,
+  }),
+  TracePromptVariableMappingInput.extend({
     variable: DecisionModelStateKeySchema,
   }),
 ]);
@@ -298,7 +315,7 @@ export const PublicDecisionModelQuestionsInput = z
 // Mapping inputs remain strict and require a concrete source.
 export const PromptVariableMappingRead = z.object({
   variable: z.string().min(1),
-  source: ExperimentPromptVariableMappingSource.nullable(),
+  source: PromptVariableMappingSource.nullable(),
   jsonPath: z.string().min(1).optional(),
 });
 

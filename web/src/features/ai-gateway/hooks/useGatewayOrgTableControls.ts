@@ -4,6 +4,21 @@ import type { StoreApi } from "zustand/vanilla";
 
 import type { GatewayOrgTableStoreState } from "@/src/features/ai-gateway/stores/createGatewayOrgTableStoreRegistry";
 
+/** Keeps prior page data across search/page changes only while staying in the same organization. */
+export function keepPreviousOrgTableData<T>(organizationId: string) {
+  return (
+    previousData: T | undefined,
+    previousQuery: { queryKey: readonly unknown[] } | undefined,
+  ): T | undefined => {
+    const previousInput = previousQuery?.queryKey[1] as
+      | { input?: { orgId?: string } }
+      | undefined;
+    return previousInput?.input?.orgId === organizationId
+      ? previousData
+      : undefined;
+  };
+}
+
 /** Shared search, pagination, row-selection, and post-delete page clamping for org-scoped gateway tables. */
 export function useGatewayOrgTableControls(
   store: StoreApi<GatewayOrgTableStoreState>,

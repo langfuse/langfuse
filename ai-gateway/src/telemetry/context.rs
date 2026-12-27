@@ -1,26 +1,26 @@
 //! Caller tracing context belongs only to the recorded generation.
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use axum::http::HeaderMap;
 use opentelemetry::{Context, propagation::TextMapPropagator, trace::TraceContextExt};
 use opentelemetry_http::HeaderExtractor;
-use opentelemetry_sdk::{
-    propagation::TraceContextPropagator,
-    trace::{IdGenerator, RandomIdGenerator},
-};
+use opentelemetry_sdk::{propagation::TraceContextPropagator, trace::IdGenerator};
 use serde::Serialize;
 use serde_json::{Map, Value, value::RawValue};
-use sha2::{Digest, Sha256};
+
+use crate::crypto::{AwsLcIdGenerator, sha256_parts};
 
 const MAX_HEADER_BYTES: usize = 8 * 1024;
 const MAX_FIELD_BYTES: usize = 1024;
 const MAX_USER_AGENT_BYTES: usize = 256;
 const MAX_ENTRIES: usize = 64;
+const SPAN_ID_HEX_LEN: usize = 16;
 const MAX_AGENT_HEADER_BYTES: usize = 8 * 1024;
 const MAX_AGENT_METADATA_BYTES: usize = 4 * 1024;
 /// Codex's body blob additionally carries its tool inventory, so it is bounded separately.
 const MAX_CLIENT_METADATA_BYTES: usize = 64 * 1024;
-const CODEX_TURN_METADATA_KEY: &str = "x-codex-turn-metadata";
+pub(crate) const CODEX_TURN_METADATA_KEY: &str = "x-codex-turn-metadata";
 /// Codex turn metadata retained as `agent.*`. Nested objects such as the tool inventory
 /// and workspaces are not copied; the tool inventory already lives in the captured input.
 const CODEX_STRING_FIELDS: [(&str, &str); 18] = [
@@ -93,11 +93,12 @@ const SCALARS: [(&str, &str, &str); 4] = [
 const ENVIRONMENT_ATTRIBUTE: &str = "langfuse.environment";
 /// Matches the SDKs' environment rule; ingestion stores `default` when none is set.
 const MAX_ENVIRONMENT_BYTES: usize = 40;
-const AGENT_HEADERS: [&str; 13] = [
+const AGENT_HEADERS: [&str; 14] = [
     "user-agent",
     "x-claude-code-session-id",
     "x-claude-code-agent-id",
     "x-claude-code-parent-agent-id",
+    "x-claude-code-prompt-id",
     "x-codex-turn-metadata",
     "x-opencode-project",
     "x-opencode-session",
@@ -109,11 +110,29 @@ const AGENT_HEADERS: [&str; 13] = [
     "x-parent-session-id",
 ];
 
-#[derive(Serialize)]
+/// Extracts the caller's session ID using the same header, baggage, and agent
+/// precedence as Langfuse generation telemetry, including body `client_metadata`.
+pub(crate) fn session_id_from_request(
+    headers: &HeaderMap,
+    client_metadata: Option<&Map<String, Value>>,
+) -> Option<String> {
+    GenerationContext::from_request(headers, client_metadata)
+        .attributes
+        .get("session.id")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+#[derive(Clone, Serialize)]
 pub(super) struct GenerationContext {
     pub trace_id: String,
     pub observation_id: String,
     pub parent_span_id: Option<String>,
+    /// A stable ID no span has, set when an agent turn selects the trace. Ingestion copies input
+    /// and output from parentless spans to the trace, so only the main agent's generations may
+    /// omit a parent.
+    pub turn_parent_id: Option<String>,
+    pub is_subagent: bool,
     pub trace_state: String,
     pub attributes: Map<String, Value>,
     pub metadata: Map<String, Value>,
@@ -121,6 +140,17 @@ pub(super) struct GenerationContext {
 }
 
 impl GenerationContext {
+    pub(super) fn generation_parent_id(&self) -> Option<&str> {
+        self.parent_span_id
+            .as_deref()
+            .or_else(|| self.turn_parent_id.as_deref().filter(|_| self.is_subagent))
+    }
+
+    pub(super) fn with_new_observation_id(&self) -> Self {
+        let mut next = self.clone();
+        next.observation_id = AwsLcIdGenerator.new_span_id().to_string();
+        next
+    }
     #[cfg(test)]
     pub(super) fn from_headers(headers: &HeaderMap) -> Self {
         Self::from_request(headers, None)
@@ -132,11 +162,12 @@ impl GenerationContext {
         headers: &HeaderMap,
         client_metadata: Option<&Map<String, Value>>,
     ) -> Self {
-        let ids = RandomIdGenerator::default();
         let mut result = Self {
-            trace_id: ids.new_trace_id().to_string(),
-            observation_id: ids.new_span_id().to_string(),
+            trace_id: AwsLcIdGenerator.new_trace_id().to_string(),
+            observation_id: AwsLcIdGenerator.new_span_id().to_string(),
             parent_span_id: None,
+            turn_parent_id: None,
+            is_subagent: false,
             trace_state: String::new(),
             attributes: Map::new(),
             metadata: Map::new(),
@@ -267,6 +298,8 @@ impl GenerationContext {
             && let Some(turn_id) = &agent.turn_id
         {
             self.trace_id = agent_trace_id(agent.name, agent.session_id.as_deref(), turn_id);
+            self.turn_parent_id = Some(self.trace_id[..SPAN_ID_HEX_LEN].to_owned());
+            self.is_subagent = agent.is_subagent;
         }
     }
 }
@@ -275,6 +308,7 @@ struct AgentContext {
     name: &'static str,
     session_id: Option<String>,
     turn_id: Option<String>,
+    is_subagent: bool,
     metadata: Vec<(String, Value)>,
 }
 
@@ -301,24 +335,31 @@ impl AgentContext {
         let session_id = agent_header(headers, "x-claude-code-session-id");
         let agent_id = agent_header(headers, "x-claude-code-agent-id");
         let parent_agent_id = agent_header(headers, "x-claude-code-parent-agent-id");
-        if session_id.is_none() && agent_id.is_none() && parent_agent_id.is_none() {
+        let turn_id = agent_header(headers, "x-claude-code-prompt-id");
+        if session_id.is_none()
+            && agent_id.is_none()
+            && parent_agent_id.is_none()
+            && turn_id.is_none()
+        {
             return None;
         }
         let mut metadata = Vec::new();
         push_metadata(&mut metadata, "agent.session_id", session_id.as_ref());
         push_metadata(&mut metadata, "agent.id", agent_id.as_ref());
         push_metadata(&mut metadata, "agent.parent_id", parent_agent_id.as_ref());
+        push_metadata(&mut metadata, "agent.turn_id", turn_id.as_ref());
         Some(Self {
             name: "claude-code",
             session_id,
-            turn_id: None,
+            turn_id,
+            is_subagent: agent_id.is_some(),
             metadata,
         })
     }
 
     /// Codex sends its turn snapshot canonically as `client_metadata["x-codex-turn-metadata"]`
     /// in the request body; the same-named header and the flat `client_metadata` keys are
-    /// compatibility projections of that snapshot.
+    /// compatibility projections of that snapshot. MCP requests carry it as an object in `_meta`.
     fn parse_codex(
         headers: &HeaderMap,
         client_metadata: Option<&Map<String, Value>>,
@@ -329,21 +370,31 @@ impl AgentContext {
             return None;
         }
         let mut fields = client_metadata
-            .and_then(|metadata| metadata.get(CODEX_TURN_METADATA_KEY)?.as_str())
-            .and_then(|blob| parse_turn_metadata(blob, MAX_CLIENT_METADATA_BYTES))
-            .or_else(|| header.and_then(|blob| parse_turn_metadata(blob, MAX_AGENT_METADATA_BYTES)))
+            .and_then(|metadata| match metadata.get(CODEX_TURN_METADATA_KEY)? {
+                Value::String(blob) => {
+                    parse_turn_metadata(blob, MAX_CLIENT_METADATA_BYTES).map(Cow::Owned)
+                }
+                Value::Object(fields) => Some(Cow::Borrowed(fields)),
+                _ => None,
+            })
+            .or_else(|| {
+                header
+                    .and_then(|blob| parse_turn_metadata(blob, MAX_AGENT_METADATA_BYTES))
+                    .map(Cow::Owned)
+            })
             .unwrap_or_default();
         for (source, target) in CODEX_FLAT_FIELDS {
             if let Some(value) = client_metadata.and_then(|metadata| metadata.get(source))
                 && value.is_string()
                 && !fields.contains_key(target)
             {
-                fields.insert(target.to_owned(), value.clone());
+                fields.to_mut().insert(target.to_owned(), value.clone());
             }
         }
         let session_id = agent_json_field(&fields, "session_id");
         let thread_id = agent_json_field(&fields, "thread_id");
         let turn_id = agent_json_field(&fields, "turn_id");
+        let root_turn_id = agent_json_field(&fields, "root_turn_id");
         if session_id.is_none() && thread_id.is_none() && turn_id.is_none() {
             return None;
         }
@@ -370,8 +421,14 @@ impl AgentContext {
         }
         Some(Self {
             name: "codex",
-            session_id: thread_id,
-            turn_id,
+            // A subagent has its own thread and turn but shares the main agent's session and
+            // root turn.
+            is_subagent: session_id.is_some()
+                && session_id != thread_id
+                && root_turn_id.is_some()
+                && root_turn_id != turn_id,
+            session_id: session_id.or(thread_id),
+            turn_id: root_turn_id.or(turn_id),
             metadata,
         })
     }
@@ -404,6 +461,7 @@ impl AgentContext {
             name: "opencode",
             session_id,
             turn_id,
+            is_subagent: false,
             metadata,
         })
     }
@@ -424,6 +482,7 @@ impl AgentContext {
             name: "pi",
             session_id,
             turn_id: None,
+            is_subagent: false,
             metadata,
         })
     }
@@ -491,18 +550,16 @@ fn client_user_agent(headers: &HeaderMap) -> Option<String> {
 }
 
 fn agent_trace_id(name: &str, session_id: Option<&str>, turn_id: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"langfuse-agent-turn-v1\0");
-    hasher.update(name.as_bytes());
-    hasher.update(b"\0");
-    if let Some(session_id) = session_id {
-        hasher.update(session_id.as_bytes());
-    }
-    hasher.update(b"\0");
-    hasher.update(turn_id.as_bytes());
-    let digest = hasher.finalize();
+    let digest = sha256_parts(&[
+        b"langfuse-agent-turn-v1\0",
+        name.as_bytes(),
+        b"\0",
+        session_id.unwrap_or_default().as_bytes(),
+        b"\0",
+        turn_id.as_bytes(),
+    ]);
     let mut trace_id = [0; 16];
-    for (dst, &src) in trace_id.iter_mut().zip(digest.iter()) {
+    for (dst, &src) in trace_id.iter_mut().zip(digest.as_ref().iter()) {
         *dst = src;
     }
     if trace_id.iter().all(|byte| *byte == 0) {

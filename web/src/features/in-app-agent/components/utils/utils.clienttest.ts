@@ -1,5 +1,5 @@
 import {
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   type AgUiMessage,
 } from "@langfuse/shared/in-app-agent";
 import {
@@ -33,7 +33,6 @@ const KNOWN_IN_APP_AGENT_PROGRESS_TOOLS = [
     (toolName) => `langfuse_${toolName}`,
   ),
   ...IN_APP_AGENT_SANDBOX_TOOL_NAMES,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
   "langfuseDocs_search",
   "langfuseDocs_fetch",
   "skill",
@@ -51,6 +50,9 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_createModel: "Creating model",
   langfuse_createScore: "Creating score",
   langfuse_createScoreConfig: "Creating score config",
+  langfuse_createTopicFacet: "Creating topic facet",
+  langfuse_createLiveTopicMap: "Creating live topic map",
+  langfuse_createTopicSnapshot: "Creating topic snapshot",
   langfuse_deleteAnnotationQueueItem: "Deleting annotation queue item",
   langfuse_deleteDashboard: "Deleting dashboard",
   langfuse_deleteDatasetItem: "Deleting dataset item",
@@ -60,6 +62,7 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_deleteEvaluator: "Deleting evaluator",
   langfuse_deleteModel: "Deleting model",
   langfuse_deleteScoreConfig: "Deleting score config",
+  langfuse_deleteTopicMap: "Deleting topic map",
   langfuse_getAlert: "Inspecting alert",
   langfuse_getAnnotationQueue: "Inspecting annotation queue",
   langfuse_getAnnotationQueueItem: "Inspecting annotation queue item",
@@ -77,6 +80,8 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_getPrompt: "Inspecting prompt",
   langfuse_getScore: "Inspecting score",
   langfuse_getScoreConfig: "Inspecting score config",
+  langfuse_getTopicFacet: "Inspecting topic facet",
+  langfuse_getTopicMap: "Inspecting topic map",
   langfuse_getV4MigrationData: "Inspecting v4 migration data",
   langfuse_listAlerts: "Browsing alerts",
   langfuse_listAnnotationQueueItems: "Browsing annotation queue items",
@@ -89,8 +94,7 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_listDatasets: "Browsing datasets",
   langfuse_listEvaluationRules: "Browsing evaluation rules",
   langfuse_listEvaluators: "Browsing evaluators",
-  langfuse_listManagedEvaluatorTemplates:
-    "Browsing managed evaluator templates",
+  langfuse_listEvaluatorTemplates: "Browsing evaluator templates",
   langfuse_listExperimentItems: "Browsing experiment items",
   langfuse_listExperiments: "Browsing experiments",
   langfuse_listModels: "Browsing models",
@@ -107,14 +111,14 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_updateDashboard: "Updating dashboard",
   langfuse_updateEvaluationRule: "Updating evaluation rule",
   langfuse_updateScoreConfig: "Updating score config",
+  langfuse_updateTopicFacet: "Updating topic facet",
+  langfuse_updateTopicMap: "Updating topic map",
   langfuse_upsertDataset: "Saving dataset",
   langfuse_upsertDatasetItem: "Saving dataset item",
   langfuse_createEvaluator: "Creating evaluator",
   langfuse_updateEvaluator: "Updating evaluator",
-  langfuse_attachEvaluatorToEvaluationRule:
-    "Attach Evaluator To Evaluation Rule",
-  langfuse_detachEvaluatorFromEvaluationRule:
-    "Detach Evaluator From Evaluation Rule",
+  langfuse_attachEvaluatorToRule: "Attach Evaluator To Rule",
+  langfuse_detachEvaluatorFromRule: "Detach Evaluator From Rule",
 };
 
 describe("getInAppAgentToolProgressLabel", () => {
@@ -197,8 +201,17 @@ describe("getInAppAgentToolProgressLabel", () => {
     ).toBe("Looking up observation filters");
   });
 
+  it("keeps the previous headline while a page link is built", () => {
+    expect(
+      getInAppAgentActivityProgressLabel([
+        "langfuse_createDashboard",
+        IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+      ]),
+    ).toBe(getInAppAgentActivityProgressLabel(["langfuse_createDashboard"]));
+  });
+
   it("keeps a readable headline for every known tool", () => {
-    const awkward = /Looking at up\b|Propose Redirect/;
+    const awkward = /Looking at up\b/;
     const labels = KNOWN_IN_APP_AGENT_PROGRESS_TOOLS.flatMap((toolName) => [
       `${toolName} → ${getInAppAgentActivityProgressLabel([toolName])}`,
       `${toolName}×2 → ${getInAppAgentActivityProgressLabel([toolName, toolName])}`,

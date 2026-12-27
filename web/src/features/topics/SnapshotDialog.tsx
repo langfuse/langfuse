@@ -31,11 +31,14 @@ export function SnapshotDialog({
   facets,
   onStarted,
   closeDialog,
+  onCreateFacet,
 }: {
   projectId: string;
   facets: TopicFacet[];
   onStarted: (executionId: string) => void;
   closeDialog: () => void;
+  /** Opens the new facet page; absent when the project cannot create facets. */
+  onCreateFacet?: () => void;
 }) {
   const [now] = useState(Date.now);
   const form = useForm<SnapshotForm>({
@@ -167,6 +170,7 @@ export function SnapshotDialog({
         form.setValue("facetIds", next);
         schedulePreview(previewFields());
       }}
+      onCreateFacet={onCreateFacet}
       preview={preview}
       summarize={summarize}
       onSummarizeChange={(next) => form.setValue("summarize", next)}

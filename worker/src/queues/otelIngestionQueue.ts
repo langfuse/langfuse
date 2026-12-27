@@ -54,15 +54,13 @@ import { processOtelEvents } from "../features/otel-ingestion/processOtelEvents"
 import {
   parsePreparedOtelBatch,
   prepareOtelBatch,
+  readMaskingResponseBytes,
 } from "../features/otel-ingestion/prepareOtelBatch";
 import { otelDirectImplementation } from "../features/otel-ingestion/directImplementation";
 import { processRustOtelEvents } from "../features/otel-ingestion/processRustOtelEvents";
-import { productionRustOtelWrites } from "../features/otel-ingestion/otelWrites";
-import {
-  admitOtelShadowBatch,
-  withOtelShadow,
-} from "../features/otel-ingestion/shadow/run";
-import { productionEvalWrites } from "../features/evaluation/scheduleEvals";
+
+// Small, media-free batches can skip the per-trace string length check.
+const SKIP_TRACE_SIZE_CHECK_BELOW_BYTES = 16_000_000;
 
 /**
  * Legacy media processing follows legacy persistence, independently of
@@ -563,9 +561,6 @@ export const otelIngestionQueueProcessorBuilder = (
     let mediaPresence: OtelMediaPresence | undefined;
     let inputByteLength: number | undefined;
     let inputPreparationDurationMs: number | undefined;
-    // The downloaded input, kept only for batches the Rust shadow also processes.
-    let shadowInput: Buffer | undefined;
-    let shadowParseMs: number | undefined;
     const span = getCurrentSpan();
     try {
       const projectId = job.data.payload.authCheck.scope.projectId;
@@ -649,6 +644,7 @@ export const otelIngestionQueueProcessorBuilder = (
       const needsTypeScriptSpans =
         !retainNativeBatch || writesToLegacyTables || !envForcesDirect;
       let parsedSpans: ResourceSpan[] | undefined;
+      let postMaskingBytes: number;
       const extractMedia =
         env.LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED === "true" &&
         Boolean(env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET);
@@ -684,9 +680,7 @@ export const otelIngestionQueueProcessorBuilder = (
           });
           return;
         }
-        if (admitOtelShadowBatch(projectId, fileKey)) {
-          shadowInput = input;
-        }
+        postMaskingBytes = prepared.postMaskingBytes;
         if (retainNativeBatch) {
           earlyBatch = prepared.batch;
           if (!earlyBatch) {
@@ -702,15 +696,8 @@ export const otelIngestionQueueProcessorBuilder = (
         } else {
           // Parse the prepared JSON, or reuse unchanged download bytes, for
           // TypeScript processing.
-          ({
-            batch: earlyBatch,
-            resourceSpans: parsedSpans,
-            parseMs: shadowParseMs,
-          } = await parsePreparedOtelBatch(
-            prepared,
-            bytes,
-            shadowInput !== undefined,
-          ));
+          ({ batch: earlyBatch, resourceSpans: parsedSpans } =
+            await parsePreparedOtelBatch(prepared, bytes));
         }
         inputPreparationDurationMs = performance.now() - preparationStartedAt;
       } else {
@@ -730,15 +717,30 @@ export const otelIngestionQueueProcessorBuilder = (
 
         // Parse spans from S3 download
         parsedSpans = JSON.parse(resourceSpans);
+        postMaskingBytes = inputByteLength;
 
         // Apply ingestion masking if enabled (EE feature)
         if (isIngestionMaskingEnabled()) {
-          const maskingResult = await applyIngestionMasking({
-            data: parsedSpans,
-            projectId,
-            orgId: job.data.payload.authCheck.scope.orgId,
-            propagatedHeaders: job.data.payload.propagatedHeaders,
-          });
+          const maskingResult = await applyIngestionMasking(
+            {
+              data: { spans: parsedSpans, byteLength: inputByteLength },
+              projectId,
+              orgId: job.data.payload.authCheck.scope.orgId,
+              propagatedHeaders: job.data.payload.propagatedHeaders,
+            },
+            undefined,
+            {
+              // The downloaded JSON was already parsed above. Reuse it on retries.
+              body: () => resourceSpans,
+              read: async (response) => {
+                const bytes = await readMaskingResponseBytes(response);
+                return {
+                  spans: JSON.parse(bytes.toString("utf8")) as ResourceSpan[],
+                  byteLength: bytes.byteLength,
+                };
+              },
+            },
+          );
 
           if (!maskingResult.success) {
             // Fail-closed: drop event. Emit the S3 location so operators can
@@ -754,7 +756,8 @@ export const otelIngestionQueueProcessorBuilder = (
             });
             return;
           }
-          parsedSpans = maskingResult.data;
+          parsedSpans = maskingResult.data.spans;
+          postMaskingBytes = maskingResult.data.byteLength;
         }
         inputPreparationDurationMs = performance.now() - preparationStartedAt;
       }
@@ -765,6 +768,7 @@ export const otelIngestionQueueProcessorBuilder = (
       const fallbackTime = new Date().toISOString();
       const processor = new OtelIngestionProcessor({
         projectId,
+        postMaskingBytes,
         publicKey: attribution.ingestionApiKey,
         sdkName: attribution.ingestionSdkName,
         sdkVersion: attribution.ingestionSdkVersion,
@@ -954,10 +958,21 @@ export const otelIngestionQueueProcessorBuilder = (
           ),
         );
 
+        // Inline replacements and restored media can expand strings independently
+        // of the size of the JSON passed to the TypeScript processor.
+        const mediaUnchanged =
+          !shouldProcessLegacyMedia ||
+          (mediaPresence === "absent" && !earlyBatch?.mediaCount());
+
         // Process traces and observations concurrently
         await Promise.all([
           observationWritePromise,
           processEventBatch(traces, auth, {
+            maxInputBytes:
+              mediaUnchanged &&
+              postMaskingBytes < SKIP_TRACE_SIZE_CHECK_BELOW_BYTES
+                ? postMaskingBytes
+                : undefined,
             delay: 0,
             source: "otel",
             forwardToEventsTable: shouldForwardToEventsTable,
@@ -970,14 +985,6 @@ export const otelIngestionQueueProcessorBuilder = (
       // Determine what processing is needed
       const shouldWriteToEventsTable =
         v4WritesToEventsTable(env) && useDirectEventWrite;
-      const nativeContext = {
-        projectId,
-        fileKey,
-        isLangfuseInternal,
-        ingestionApiKey: attribution.ingestionApiKey,
-        ingestionSdkName: attribution.ingestionSdkName,
-        ingestionSdkVersion: attribution.ingestionSdkVersion,
-      };
       if (shouldWriteToEventsTable) {
         const implementation = retainNativeBatch && earlyBatch ? "rust" : "ts";
         span?.setAttribute(
@@ -991,8 +998,15 @@ export const otelIngestionQueueProcessorBuilder = (
       if (retainNativeBatch && earlyBatch && shouldWriteToEventsTable) {
         const directMediaPresence = await processRustOtelEvents({
           batch: earlyBatch,
-          context: { ...nativeContext, now: fallbackTime },
-          writes: productionRustOtelWrites(),
+          context: {
+            projectId,
+            fileKey,
+            isLangfuseInternal,
+            ingestionApiKey: attribution.ingestionApiKey,
+            ingestionSdkName: attribution.ingestionSdkName,
+            ingestionSdkVersion: attribution.ingestionSdkVersion,
+            now: fallbackTime,
+          },
         });
         mediaPresence = combineOtelMediaPresence(
           mediaPresence,
@@ -1004,32 +1018,17 @@ export const otelIngestionQueueProcessorBuilder = (
             "OTEL resource spans missing for TypeScript processing",
           );
         }
-        const direct = {
+        const directMediaPresence = await processOtelEvents({
           processor,
           resourceSpans: parsedSpans,
           ingestionService: getIngestionService(),
-          evalWrites: productionEvalWrites,
           projectId,
           fileKey,
           shouldWriteToEventsTable,
           earlyBatch,
           mediaPath,
           inputByteLength,
-        };
-        const directMediaPresence =
-          shadowInput && shouldWriteToEventsTable
-            ? await withOtelShadow(
-                {
-                  input: shadowInput,
-                  parseMs: shadowParseMs,
-                  context: nativeContext,
-                  fallbackTime,
-                  extractMedia,
-                  typeScriptPreparationMs: inputPreparationDurationMs,
-                },
-                direct,
-              )
-            : await processOtelEvents(direct);
+        });
         if (directMediaPresence) {
           mediaPresence = combineOtelMediaPresence(
             mediaPresence,

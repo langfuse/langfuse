@@ -1,9 +1,11 @@
+import { PlanLockedPage } from "@/src/features/plan-locks/components/PlanLockedPage/PlanLockedPage";
 import { useId, useMemo, useState } from "react";
 import { PencilLine, PlusIcon, Trash, Users } from "@langfuse/icons";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { type TableProps } from "@/src/components/design-system/table/Table";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
@@ -91,18 +93,6 @@ export function GroupsSettings({ orgId }: { orgId: string }) {
     </>
   );
 
-  if (!hasEntitlement) {
-    return (
-      <div>
-        {header}
-        <Banner title="Not available">
-          Groups are not available on your plan. Please upgrade to access this
-          feature.
-        </Banner>
-      </div>
-    );
-  }
-
   if (!hasAccess) {
     return (
       <div>
@@ -110,6 +100,20 @@ export function GroupsSettings({ orgId }: { orgId: string }) {
         <Banner title="Access denied">
           You do not have permission to view the groups of this organization.
         </Banner>
+      </div>
+    );
+  }
+
+  if (!hasEntitlement) {
+    return (
+      <div>
+        {header}
+        <PlanLockedPage lock="groups">
+          <Banner title="Not available">
+            Groups are not available on your plan. Please upgrade to access this
+            feature.
+          </Banner>
+        </PlanLockedPage>
       </div>
     );
   }
@@ -402,7 +406,7 @@ function RenameGroupDialog({
               autoFocus
               onChange={(event) => setName(event.target.value)}
             />
-            {error && <p className="text-destructive text-sm">{error}</p>}
+            <FormError message={error} announce />
           </div>
         </Dialog.Body>
       </form>

@@ -58,7 +58,8 @@ vi.mock("@/src/utils/api", () => {
 });
 
 vi.mock("@/src/features/public-api/hooks/useLangfuseEnvCode", () => ({
-  useLangfuseEnvCode: () => 'LANGFUSE_PUBLIC_KEY="pk-lf-..."',
+  useLangfuseEnvCode: (projectId: string) =>
+    `LANGFUSE_PUBLIC_KEY="${projectId}"`,
   useLangfuseBaseUrl: () => "http://localhost:3000",
 }));
 
@@ -67,6 +68,7 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
 }));
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 
 import { ApiKeyList } from "./ApiKeyList";
 
@@ -77,7 +79,9 @@ function renderAsProjectRole(role: Role) {
     organizations: [{ id: "org-1", role, projects: [{ id: PROJECT_ID }] }],
   });
 
-  return render(<ApiKeyList entityId={PROJECT_ID} scope="project" />);
+  return render(<ApiKeyList entityId={PROJECT_ID} scope="project" />, {
+    wrapper: ClipboardProvider,
+  });
 }
 
 describe("ApiKeyList project access gating", () => {
@@ -103,6 +107,14 @@ describe("ApiKeyList project access gating", () => {
     expect(screen.getByTitle("pk-lf-1234")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /create new api keys/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("uses the project id as the public key in the .env example", () => {
+    renderAsProjectRole("MEMBER");
+
+    expect(
+      screen.getByText(`LANGFUSE_PUBLIC_KEY="${PROJECT_ID}"`),
     ).toBeInTheDocument();
   });
 

@@ -13,7 +13,7 @@ import { planLimitChanges } from "@/src/ee/features/billing/fns/planLimitChanges
 import { planLineChanges } from "@/src/ee/features/billing/fns/planLineChanges";
 import { type PlanPickerAction } from "@/src/ee/features/billing/fns/planPickerAction";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
-import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider.pure";
 import { type PlanPickerSubscription } from "@/src/ee/features/billing/types/PlanPickerSubscription";
 
 import { KeepPlanConfirmDialog } from "./KeepPlanConfirmDialog";
@@ -26,6 +26,8 @@ type PlanChangeDirection = "upgrade" | "downgrade";
 
 type PlanPickerDialogProps = {
   currentPlan: CloudPlan;
+  /** The plan a link asked the picker to open on; used when it is above the current plan. */
+  linkedPlan: CloudPlan | null;
   subscription: PlanPickerSubscription;
   isProcessing: boolean;
   onClose: () => void;
@@ -57,6 +59,7 @@ type OpenConfirm = (confirming: Confirming) => void;
  */
 export function PlanPickerDialog({
   currentPlan,
+  linkedPlan,
   subscription,
   isProcessing,
   onClose,
@@ -70,7 +73,8 @@ export function PlanPickerDialog({
   // Until a person picks, the picker follows the plan it opens on, also when billing details arrive after it opened.
   const [personsPick, setPersonsPick] = useState<CloudPlan | null>(null);
   const pickedPlan =
-    personsPick ?? defaultPickedPlan(currentPlan, subscription.pending);
+    personsPick ??
+    defaultPickedPlan(currentPlan, subscription.pending, linkedPlan);
   const container = useLayerContainer("modal");
   const contentRef = useRef<HTMLDivElement>(null);
   const [popoverContainer, setPopoverContainer] =
@@ -177,7 +181,7 @@ export function PlanPickerDialog({
               Change plan
             </DialogPrimitive.Title>
             <div className="flex items-center gap-3">
-              <DialogPrimitive.Close className="ring-offset-background focus-visible:ring-ring hover:bg-accent text-muted-foreground hover:text-foreground inline-flex size-7 items-center justify-center rounded-md focus:outline-hidden focus-visible:ring-1">
+              <DialogPrimitive.Close className="ring-offset-background focus-visible:ring-ring hover:bg-accent text-muted-foreground hover:text-foreground inline-flex size-7 items-center justify-center rounded-sm focus:outline-hidden focus-visible:ring-1">
                 <X size="base" aria-hidden />
                 <span className="sr-only">Close</span>
               </DialogPrimitive.Close>

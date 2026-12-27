@@ -1,4 +1,5 @@
 import {
+  dropNumericMetadataFilters,
   omitFilterFacets,
   type Facet,
   type FilterConfig,
@@ -150,6 +151,9 @@ export const sessionEventsFilterConfig: FilterConfig = {
   columnDefinitions: sessionsEventsViewCols.filter(
     (col) => col.id !== "bookmarked",
   ),
+  // The sessions query rejects numeric metadata comparisons that the events
+  // table writes into the same URL param.
+  migrateFilterState: dropNumericMetadataFilters,
   facets: sessionFilterConfig.facets.flatMap((facet) =>
     facet.column === "tags"
       ? [

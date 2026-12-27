@@ -23,6 +23,7 @@ export function useSlackTestMessage({
   const testMessageMutation = api.slack.sendTestMessage.useMutation({
     onSuccess: (data) => {
       if (shouldToast) {
+        // oxlint-disable-next-line typescript/no-deprecated -- Test message posted to an external Slack channel.
         showSuccessToast({
           operation: "slack.test_message_send",
           title: "Test Message Sent",

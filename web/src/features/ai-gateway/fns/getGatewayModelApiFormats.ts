@@ -24,6 +24,12 @@ export function getGatewayModelApiFormats(
 
 export type ApiFormat = (typeof apiFormatLabels)[GatewayApiFormat];
 
+export function formatGatewayApiFormatLabel(
+  apiFormat: GatewayApiFormat,
+): ApiFormat {
+  return apiFormatLabels[apiFormat];
+}
+
 /** Every API format label, in display order. */
 export const gatewayApiFormatLabels: readonly ApiFormat[] =
   Object.values(apiFormatLabels);

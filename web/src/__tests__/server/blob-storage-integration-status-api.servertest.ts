@@ -182,6 +182,7 @@ describe("Blob Storage Integration Status API - GET /api/public/integrations/blo
       await prisma.blobStorageIntegration.create({
         data: {
           projectId: hobbyProject.id,
+          exportSource: "TRACES_OBSERVATIONS",
           type: "S3",
           bucketName: "hobby-bucket",
           region: "us-east-1",
@@ -239,6 +240,7 @@ describe("Blob Storage Integration Status API - GET /api/public/integrations/blo
     await prisma.blobStorageIntegration.create({
       data: {
         projectId: otherProjectId,
+        exportSource: "TRACES_OBSERVATIONS",
         type: "S3",
         bucketName: "other-bucket",
         region: "us-east-1",
@@ -420,6 +422,7 @@ describe("Blob Storage Integration Status API - GET /api/public/integrations/blo
       await prisma.blobStorageIntegration.create({
         data: {
           projectId: testProjectId,
+          exportSource: "TRACES_OBSERVATIONS",
           type: "S3",
           bucketName: "test-bucket",
           region: "us-east-1",
@@ -464,6 +467,7 @@ describe("Blob Storage Integration Status API - GET /api/public/integrations/blo
     await prisma.blobStorageIntegration.create({
       data: {
         projectId: testProjectId,
+        exportSource: "TRACES_OBSERVATIONS",
         type: "S3",
         bucketName: "test-bucket",
         region: "us-east-1",
@@ -504,6 +508,7 @@ describe("Blob Storage Integration Status API - GET /api/public/integrations/blo
     await prisma.blobStorageIntegration.create({
       data: {
         projectId: testProjectId,
+        exportSource: "TRACES_OBSERVATIONS",
         type: "S3",
         bucketName: "test-bucket",
         region: "us-east-1",

@@ -4,7 +4,7 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import { type PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
-import { api } from "@/src/utils/api";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { safeExtract } from "@/src/utils/map-utils";
 import type { RouterOutput } from "@/src/utils/types";
 import {
@@ -42,6 +42,7 @@ export function ConnectedMembershipInvitesSettingsTable({
 
   const deleteInvite = api.members.deleteInvite.useMutation({
     onSuccess: () => utils.members.invalidate(),
+    onError: (error) => reportTrpcErrorWithoutToast(error, "members"),
   });
 
   const tableData = useMemo<

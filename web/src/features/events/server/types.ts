@@ -5,10 +5,12 @@ import {
   TRACING_SEARCH_TYPE_REQUIRED_MESSAGE,
   TracingSearchType,
   orderBy,
+  agentScopeSchema,
 } from "@langfuse/shared";
 
 const eventsTableOptionsShape = {
   projectId: z.string(), // Required for protectedProjectProcedure
+  agentScope: agentScopeSchema.optional(),
   filter: singleFilterList,
   searchQuery: z.string().nullable(),
   searchType: z.array(TracingSearchType),

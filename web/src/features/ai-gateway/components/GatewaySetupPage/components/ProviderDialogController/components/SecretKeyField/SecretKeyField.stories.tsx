@@ -14,6 +14,15 @@ export const OpenAi = meta.story({
   },
 });
 
+export const Anthropic = meta.story({
+  args: {
+    provider: "ANTHROPIC",
+    credential: "",
+    hasSavedKey: false,
+    onCredentialChange: fn(),
+  },
+});
+
 export const Bedrock = meta.story({
   args: {
     provider: "BEDROCK",

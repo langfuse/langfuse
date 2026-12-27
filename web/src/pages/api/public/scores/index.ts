@@ -20,7 +20,7 @@ import { clampToDataAccessDays } from "@/src/features/entitlements/server/hasEnt
 export const config = {
   api: {
     bodyParser: {
-      sizeLimit: "4.5mb",
+      sizeLimit: 4_718_592, // 4.5 MiB
     },
   },
 };
@@ -60,6 +60,7 @@ export default withMiddlewares({
         });
         const { result } = await scoresApiService.createScores({
           bodies: conformedBodies,
+          maxInputBytes: config.api.bodyParser.sizeLimit,
           auth,
           attribution,
         });
@@ -87,6 +88,7 @@ export default withMiddlewares({
 
       const { id, result } = await scoresApiService.createScore({
         body: conformedBody,
+        maxInputBytes: config.api.bodyParser.sizeLimit,
         auth,
         attribution,
       });

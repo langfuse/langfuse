@@ -11,6 +11,13 @@ import type { AgUiMessage } from "./schema";
 export function dropUnpairedAssistantToolCalls(
   messages: readonly AgUiMessage[],
 ) {
+  const assistantToolCallIds = new Set(
+    messages.flatMap((message) =>
+      message.role === "assistant" && message.toolCalls?.length
+        ? message.toolCalls.map((toolCall) => toolCall.id)
+        : [],
+    ),
+  );
   const toolResultIds = new Set(
     messages.flatMap((message) =>
       message.role === "tool" ? [message.toolCallId] : [],
@@ -18,9 +25,20 @@ export function dropUnpairedAssistantToolCalls(
   );
   let changed = false;
 
-  const sanitizedMessages = messages.map((message): AgUiMessage => {
+  const sanitizedMessages: AgUiMessage[] = [];
+  for (const message of messages) {
+    if (message.role === "tool") {
+      if (!assistantToolCallIds.has(message.toolCallId)) {
+        changed = true;
+        continue;
+      }
+      sanitizedMessages.push(message);
+      continue;
+    }
+
     if (message.role !== "assistant" || !message.toolCalls?.length) {
-      return message;
+      sanitizedMessages.push(message);
+      continue;
     }
 
     const pairedToolCalls = message.toolCalls.filter((toolCall) =>
@@ -28,7 +46,8 @@ export function dropUnpairedAssistantToolCalls(
     );
 
     if (pairedToolCalls.length === message.toolCalls.length) {
-      return message;
+      sanitizedMessages.push(message);
+      continue;
     }
 
     changed = true;
@@ -36,11 +55,12 @@ export function dropUnpairedAssistantToolCalls(
     if (pairedToolCalls.length === 0) {
       const sanitizedMessage = { ...message };
       delete sanitizedMessage.toolCalls;
-      return sanitizedMessage;
+      sanitizedMessages.push(sanitizedMessage);
+      continue;
     }
 
-    return { ...message, toolCalls: pairedToolCalls };
-  });
+    sanitizedMessages.push({ ...message, toolCalls: pairedToolCalls });
+  }
 
   return changed ? sanitizedMessages : messages;
 }

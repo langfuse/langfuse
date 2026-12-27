@@ -26,15 +26,14 @@
 //                      '' for the other kinds.
 //   final SELECT       scales count by _sample_factor and orders by
 //                      column, sortKey (the count/alpha/boolean rank), then value.
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, expect, it, vi } from "vitest";
 
 import { env } from "../../../env";
 import type { EventFilterOptionColumn } from "./event-filter-options";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
 } from "../../repositories/__tests__/goldenHarness";
 
 // Record the exec seam instead of hitting ClickHouse. The factory is hoisted
@@ -53,6 +52,7 @@ import {
   getEventsFilterOptionsForColumns,
   getEventsFilterOptionValuesPage,
 } from "../../repositories/events";
+import { agentScopeConditions } from "../../../features/agentScope/server/agentScopeConditions";
 import type { FilterState } from "../../../types";
 
 const FIXED_PROJECT_ID = "golden-project";
@@ -62,9 +62,11 @@ const FIXED_TO_TIMESTAMP = new Date("2026-01-01T00:30:00.000Z");
 
 // One column of each kind so the snapshot exercises every aggregate branch:
 // scalar (userId), labeledScalar (experimentId), array (traceTags), and
-// boolean (isRootObservation).
+// boolean (isRootObservation). traceName is a second scalar: its expression
+// and includeWhen are the trace-name fallback over the root observation.
 const COLUMNS: readonly EventFilterOptionColumn[] = [
   "userId",
+  "traceName",
   "experimentId",
   "traceTags",
   "isRootObservation",
@@ -88,77 +90,60 @@ const OBSERVATION_SCORE_FILTER: FilterState = [
   },
 ];
 
-// clickhouse format is the normalizer; without it a comparison would be
-// unnormalized and could pass on cosmetic-only differences. Skip loudly.
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
-}
-
-describeWithClickhouse(
-  "golden: events.getEventsExactFilterOptionsForColumns",
-  () => {
-    // Exact facets are a v4 events_core feature; pin the write mode so the base
-    // scan is deterministic regardless of the ambient env.
-    const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
-
-    beforeEach(() => {
-      resetCaptures();
-      env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "events_only";
-    });
-    afterAll(() => {
-      env.LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
-    });
-
-    // The scope semi-join is the only input that branches the emitted SQL for a
-    // fixed column set, so enumerate present vs. absent.
-    it("scope=unset — project-only WHERE, no scores semi-join", async () => {
-      await getEventsExactFilterOptionsForColumns({
-        projectId: FIXED_PROJECT_ID,
-        filter: [],
-        columns: COLUMNS,
-      });
-
-      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
-
-    it("scope=scoredTraces — project + scores.timestamp window semi-join", async () => {
-      await getEventsExactFilterOptionsForColumns({
-        projectId: FIXED_PROJECT_ID,
-        filter: [],
-        columns: COLUMNS,
-        scope: {
-          type: "scoredTraces",
-          fromTime: { operator: ">=", value: FIXED_FROM_TIMESTAMP },
-          toTime: { operator: "<=", value: FIXED_TO_TIMESTAMP },
-        },
-      });
-
-      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
-
-    it("filter=native+obsScore — planner WHERE and score CTEs", async () => {
-      await getEventsExactFilterOptionsForColumns({
-        projectId: FIXED_PROJECT_ID,
-        filter: [...NATIVE_FILTER, ...OBSERVATION_SCORE_FILTER],
-        columns: COLUMNS,
-      });
-
-      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
-  },
-);
-
-describeWithClickhouse("golden: events filter options, filtered", () => {
+describeGolden("golden: events.getEventsExactFilterOptionsForColumns", () => {
+  // Exact facets are a v4 events_core feature; pin the write mode so the base
+  // scan is deterministic regardless of the ambient env.
   const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
 
   beforeEach(() => {
-    resetCaptures();
+    env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "events_only";
+  });
+  afterAll(() => {
+    env.LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
+  });
+
+  // The scope semi-join is the only input that branches the emitted SQL for a
+  // fixed column set, so enumerate present vs. absent.
+  it("scope=unset — project-only WHERE, no scores semi-join", async () => {
+    await getEventsExactFilterOptionsForColumns({
+      projectId: FIXED_PROJECT_ID,
+      filter: [],
+      columns: COLUMNS,
+    });
+
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("scope=scoredTraces — project + scores.timestamp window semi-join", async () => {
+    await getEventsExactFilterOptionsForColumns({
+      projectId: FIXED_PROJECT_ID,
+      filter: [],
+      columns: COLUMNS,
+      scope: {
+        type: "scoredTraces",
+        fromTime: { operator: ">=", value: FIXED_FROM_TIMESTAMP },
+        toTime: { operator: "<=", value: FIXED_TO_TIMESTAMP },
+      },
+    });
+
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("filter=native+obsScore — planner WHERE and score CTEs", async () => {
+    await getEventsExactFilterOptionsForColumns({
+      projectId: FIXED_PROJECT_ID,
+      filter: [...NATIVE_FILTER, ...OBSERVATION_SCORE_FILTER],
+      columns: COLUMNS,
+    });
+
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+});
+
+describeGolden("golden: events filter options, filtered", () => {
+  const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+
+  beforeEach(() => {
     env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "events_only";
   });
   afterAll(() => {
@@ -170,6 +155,17 @@ describeWithClickhouse("golden: events filter options, filtered", () => {
     await getEventsFilterOptionsForColumns({
       projectId: FIXED_PROJECT_ID,
       filter: [...NATIVE_FILTER, ...OBSERVATION_SCORE_FILTER],
+      columns: COLUMNS,
+    });
+
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getEventsFilterOptionsForColumns filter=native agentScope=set", async () => {
+    await getEventsFilterOptionsForColumns({
+      projectId: FIXED_PROJECT_ID,
+      extraEventsConditions: agentScopeConditions({ name: "Researcher" }),
+      filter: NATIVE_FILTER,
       columns: COLUMNS,
     });
 

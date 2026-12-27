@@ -56,6 +56,10 @@ const arrayShapes: AnyValue[] = [
 const structuredShapes: AnyValue[] = [
   { kvlistValue: { values: [{ key: "a", value: { intValue: "1" } }] } },
   { kvlistValue: { values: [] } },
+  { bytesValue: "aGVsbG8=" },
+  { bytesValue: { type: "Buffer", data: [104, 105] } },
+  { bytesValue: { type: "Buffer", data: [128, 255] } },
+  { bytesValue: "not!base64" },
   {},
   null,
 ];
@@ -226,6 +230,9 @@ function plainValue(value: AnyValue): unknown {
         value.kvlistValue as { values: { key: string; value: AnyValue }[] }
       ).values.map(({ key, value }) => [key, plainValue(value)]),
     );
+  }
+  if ("bytesValue" in value) {
+    return value.bytesValue;
   }
   return {};
 }
@@ -817,6 +824,8 @@ async function assertLifecycleParity(testCase: LifecycleCase): Promise<void> {
     },
     flushTraceActivity: async () => undefined,
     traceTranscriptRules: Promise.resolve([]),
+    collectSessionActivity: () => undefined,
+    flushSessionActivity: async () => undefined,
   }));
   // Sample every trace so each accepted span reports its dispatch weight.
   const dispatch = vi

@@ -1,6 +1,6 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { type TopicFacet, type TopicRule } from "@langfuse/shared/topics";
+import { topicModelsReady } from "./topic-setup-flow";
 import { useAutomaticProcessing } from "./useAutomaticProcessing";
 
 type StoredSettings = RouterOutputs["topics"]["modelSettings"];
@@ -21,6 +21,7 @@ export type ConfigureTopicsSettingsInput = {
 export type TopicSetupNoticeState = {
   status:
     | { kind: "paused"; message: string }
+    | { kind: "missingOrganizationModels" }
     | { kind: "setup" }
     | { kind: "models" }
     | null;
@@ -48,12 +49,13 @@ export function useTopicSettings({
   // The maps overview lists the rules too; one query keeps them in one cache.
   const maps = api.topics.maps.useQuery({ projectId });
   const rules = maps.data?.rules;
-  const connections = api.llmApiKey.effective.useQuery({ projectId });
-  const configured = Boolean(
-    settings.data?.summary &&
-    settings.data.embedding &&
-    settings.data.clustering,
+  const managed = settings.data?.managedByOrganization;
+  const connections = api.llmApiKey.effective.useQuery(
+    { projectId },
+    { enabled: Boolean(settings.data && !managed) },
   );
+  const projectConnections = managed ? [] : connections.data?.data;
+  const configured = settings.data && topicModelsReady(settings.data);
   const rule = rules?.length === 1 ? rules[0] : null;
   const automaticProcessing = useAutomaticProcessing({
     projectId,
@@ -62,16 +64,22 @@ export function useTopicSettings({
   });
 
   let status: TopicSetupNoticeState["status"] = null;
-  if (settings.data?.blockMessage)
+  if (managed && !configured) status = { kind: "missingOrganizationModels" };
+  else if (settings.data?.blockMessage)
     status = { kind: "paused", message: settings.data.blockMessage };
-  else if (settings.data && !configured && facetsReady && !facets.length)
+  else if (
+    settings.data &&
+    (settings.data.enabled === null || !configured) &&
+    facetsReady &&
+    facets.length === 0
+  )
     status = { kind: "setup" };
   else if (settings.data && !configured) status = { kind: "models" };
 
   const configureSettings: ConfigureTopicsSettingsInput | null =
     settings.data &&
     readinessSettings.data &&
-    connections.data &&
+    projectConnections &&
     rules !== undefined &&
     facetsReady
       ? {
@@ -79,7 +87,7 @@ export function useTopicSettings({
           canWrite,
           stored: settings.data,
           traceIdleMs: readinessSettings.data.traceIdleMs,
-          connections: connections.data.data,
+          connections: projectConnections,
           facets,
           rule,
           rules,
@@ -89,10 +97,11 @@ export function useTopicSettings({
   const configurationError =
     settings.error ??
     readinessSettings.error ??
-    connections.error ??
+    (managed ? null : connections.error) ??
     maps.error;
 
   return {
+    stored: settings.data,
     configure: {
       settings: configureSettings,
       error: configurationError

@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { useRouter } from "next/router";
 import { api } from "@/src/utils/api";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
@@ -6,7 +5,8 @@ import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
 import { default as TracesTable } from "@/src/features/traces/TracesTable";
 import { default as ScoresTable } from "@/src/features/scores/ScoresTable";
 import { TablePeekViewTraceDetail } from "@/src/components/table/peek/TablePeekViewTraceDetail";
-import { compactNumberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { StringParam, useQueryParam, withDefault } from "use-query-params";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { default as SessionsTable } from "@/src/features/sessions/SessionsTable";
@@ -19,6 +19,22 @@ import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { default as ObservationsEventsTable } from "@/src/features/events/components/EventsTable";
 
 const tabs = ["Traces", "Sessions", "Scores"] as const;
+
+function formatUserActiveLabel(
+  userData: {
+    firstTrace?: Date | null;
+    lastTrace?: Date | null;
+  },
+  isV4: boolean,
+): string {
+  if (userData.firstTrace) {
+    return `${userData.firstTrace.toLocaleString()} - ${userData.lastTrace?.toLocaleString()}`;
+  }
+  if (isV4) {
+    return "No activity yet";
+  }
+  return "No traces yet";
+}
 
 export default function UserDetailPage() {
   const route = useReadyRouteParams(["projectId", "userId"]);
@@ -128,29 +144,23 @@ function UserDetailView({
           <div className="flex flex-wrap gap-2 px-4 py-4">
             <Badge
               color="outline"
-              text={`Observations: ${compactNumberFormatter(user.data.totalObservations)}`}
+              text={`Observations: ${formatNumber(user.data.totalObservations, { notation: "compact" })}`}
             />
             <Badge
               color="outline"
-              text={`Traces: ${compactNumberFormatter(user.data.totalTraces)}`}
+              text={`Traces: ${formatNumber(user.data.totalTraces, { notation: "compact" })}`}
             />
             <Badge
               color="outline"
-              text={`Total Tokens: ${compactNumberFormatter(user.data.totalTokens)}`}
+              text={`Total Tokens: ${formatNumber(user.data.totalTokens, { notation: "compact" })}`}
             />
             <Badge
               color="outline"
-              text={`Total Cost: ${usdFormatter(user.data.sumCalculatedTotalCost)}`}
+              text={`Total Cost: ${formatUsd(user.data.sumCalculatedTotalCost)}`}
             />
             <Badge
               color="outline"
-              text={`Active: ${
-                user.data.firstTrace
-                  ? `${user.data.firstTrace.toLocaleString()} - ${user.data.lastTrace?.toLocaleString()}`
-                  : isV4
-                    ? "No activity yet"
-                    : "No traces yet"
-              }`}
+              text={`Active: ${formatUserActiveLabel(user.data, isV4)}`}
             />
           </div>
         )}
@@ -165,7 +175,7 @@ function UserDetailView({
             <select
               id="tabs"
               name="tabs"
-              className="border-border bg-background text-foreground block w-full rounded-md py-2 pr-10 pl-3 text-base focus:outline-hidden sm:text-sm"
+              className="border-border bg-background text-foreground block w-full rounded-sm py-2 pr-10 pl-3 text-base focus:outline-hidden sm:text-sm"
               defaultValue={currentTab}
               onChange={(e) => handleTabChange(e.currentTarget.value)}
             >
@@ -238,6 +248,7 @@ function TracesTab({ userId, projectId }: TabProps) {
         projectId={projectId}
         userId={userId}
         omittedFilter={["userId"]}
+        errorMessage="Couldn't load traces"
       />
     );
   }

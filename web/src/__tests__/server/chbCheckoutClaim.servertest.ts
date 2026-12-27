@@ -172,6 +172,21 @@ describe("chbBillingService checkout claim (postgres)", () => {
     });
   });
 
+  // Raw SQL bypasses Prisma's @updatedAt, and warehouse syncs pick up changed
+  // orgs by updated_at; an org that never finishes checkout gets no later
+  // Prisma write to bump it.
+  it("advances updated_at when it claims", async () => {
+    const before = new Date("2026-01-01T00:00:00Z");
+    await prisma.$executeRaw`UPDATE organizations SET updated_at = ${before} WHERE id = ${orgId}`;
+
+    await service().createCheckoutSession(orgId, CORE_PRODUCT_ID);
+
+    const org = await prisma.organization.findUniqueOrThrow({
+      where: { id: orgId },
+    });
+    expect(org.updatedAt.getTime()).toBeGreaterThan(before.getTime());
+  });
+
   it("refuses a second claim once an organization id is stored", async () => {
     await setCloudConfig(
       JSON.stringify({ clickhouse: { organizationId: chOrganizationId } }),

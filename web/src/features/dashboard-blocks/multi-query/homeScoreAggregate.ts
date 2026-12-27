@@ -67,7 +67,7 @@ export function homeScoreInput(
   version: ViewVersion,
   query: Pick<QueryType, "fromTimestamp" | "toTimestamp">,
   filters: FilterState,
-): RouterInputs["dashboard"]["chart"] {
+) {
   return {
     projectId,
     version,
@@ -89,7 +89,7 @@ export function homeScoreInput(
         value: new Date(query.toTimestamp),
       },
     ],
-  };
+  } satisfies RouterInputs["dashboard"]["chart"];
 }
 
 /** Reduce the full Home response before ranking or limiting the requested breakdown. */

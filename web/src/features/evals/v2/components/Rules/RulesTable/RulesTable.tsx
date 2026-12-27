@@ -38,7 +38,7 @@ import { default as useColumnVisibility } from "@/src/features/column-visibility
 import type { RuleTableRow } from "@/src/features/evals/v2/types/rules";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { api, type RouterInputs } from "@/src/utils/api";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import {
   isLegacyEvalTarget,
@@ -327,7 +327,11 @@ function RulesTableContent({
         header: "Cost (7d)",
         size: 110,
         enableHiding: true,
-        formatter: (value) => usdFormatter(value, 2, 4),
+        formatter: (value) =>
+          formatUsd(value, {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 4,
+          }),
         getValue: (value) => {
           if (costs.isPending) return { type: "loading" };
           if (value === null || value === undefined) return undefined;
@@ -719,7 +723,6 @@ function RulesTableContent({
             open
             initialRule={cloneRule}
             onOpenChange={(open) => !open && setCloneRule(null)}
-            successNotification="toast"
           />
         ) : null}
       </div>

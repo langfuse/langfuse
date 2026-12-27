@@ -7,6 +7,7 @@ import {
   type InAppAgentWindowConversation,
   type InAppAgentWindowExecutionUi,
 } from "./InAppAgentWindow";
+import { getInAppAgentAskPageContext } from "../fns/getInAppAgentAskPageContext";
 import { useInAppAiAgent } from "./InAppAiAgentProvider";
 import { InAppAgentInternalSessionMenu } from "./InAppAgentInternalSessionMenu";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
@@ -29,8 +30,12 @@ import {
 } from "@langfuse/shared/in-app-agent";
 
 type ControlledInAppAgentWindowBaseProps = {
-  isHeaderDragHandleEnabled?: boolean;
   isExpanded: boolean;
+  showHeader?: boolean;
+  showHeaderTitle?: boolean;
+  showLayoutToggle?: boolean;
+  showConversationHistory?: boolean;
+  showNewConversationButton?: boolean;
   onDeleteConversation: (conversation: InAppAgentWindowConversation) => void;
   onExpandedChange: (isExpanded: boolean) => void;
 };
@@ -54,6 +59,7 @@ export function ControlledInAppAgentWindow(
   const internalFeaturesEnabled = useInternalFeaturesEnabled();
   const {
     activityByConversationId,
+    composerDraft,
     conversations,
     error,
     hasMoreConversations,
@@ -69,13 +75,18 @@ export function ControlledInAppAgentWindow(
     messages,
     pendingToolApprovals,
     approveToolCall,
-    alwaysAllowToolCall,
+    approvalMode,
+    setApprovalMode,
+    approveWithAutoMode,
     answerQuestionnaire,
     rejectToolCall,
     selectConversation,
     selectedConversationId,
     selectedConversationTitle,
     submit,
+    queuedMessages,
+    queueMessage,
+    removeQueuedMessage,
     submitFeedback,
   } = useInAppAiAgent();
   const isCancellingRun = execution.isCancelling;
@@ -196,19 +207,27 @@ export function ControlledInAppAgentWindow(
 
   return (
     <InAppAgentWindow
+      composerDraft={composerDraft}
       error={error}
       isAssistantTurnInProgress={isAssistantTurnInProgress}
       isRunUnsettled={isRunUnsettled}
       isAwaitingApproval={isAwaitingApproval}
-      isHeaderDragHandleEnabled={props.isHeaderDragHandleEnabled}
       isExpanded={props.isExpanded}
+      showHeader={props.showHeader}
+      showHeaderTitle={props.showHeaderTitle}
+      showLayoutToggle={props.showLayoutToggle}
+      showConversationHistory={props.showConversationHistory}
+      showNewConversationButton={props.showNewConversationButton}
       isConversationInteractionDisabled={isConversationInteractionDisabled}
       isSelectedConversationHydrating={isSelectedConversationHydrating}
       messages={drawerMessages}
       quickActionContext={quickActionContext}
       focusedQuickActions={focusedQuickActions}
       quickActionResetKey={quickActionResetKey}
-      screenContextDescription={screenContextDescription}
+      pageContext={getInAppAgentAskPageContext(
+        screenContextDescription.type,
+        router.asPath,
+      )}
       conversations={conversations}
       activityByConversationId={activityByConversationId}
       hasMoreConversations={hasMoreConversations}
@@ -225,9 +244,16 @@ export function ControlledInAppAgentWindow(
       }}
       onExpandedChange={props.onExpandedChange}
       onSubmit={submit}
+      messageQueue={{
+        messages: queuedMessages,
+        onQueue: isAwaitingApproval ? null : queueMessage,
+        onRemove: removeQueuedMessage,
+      }}
       executionUi={windowExecutionUi}
       onApproveToolCall={approveToolCall}
-      onAlwaysAllowToolCall={alwaysAllowToolCall}
+      approvalMode={approvalMode}
+      onApprovalModeChange={setApprovalMode}
+      onApproveWithAutoMode={approveWithAutoMode}
       onAnswerQuestionnaire={answerQuestionnaire}
       onRejectToolCall={rejectToolCall}
       onSubmitFeedback={submitFeedback}

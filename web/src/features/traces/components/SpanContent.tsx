@@ -23,8 +23,9 @@ import { GroupedScoreBadges } from "@/src/components/GroupedScoreBadges";
 import { ObservationLevelBadge } from "@/src/features/traces/components/ObservationLevelBadge";
 import { CommentCountIcon } from "@/src/features/comments/CommentCountIcon";
 import { cn } from "@/src/utils/tailwind";
-import { formatIntervalSeconds } from "@/src/utils/dates";
-import { usdFormatter, numberFormatter } from "@/src/utils/numbers";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
   isEmphasizedShare,
   type MetricEmphasisContext,
@@ -202,7 +203,11 @@ function LoadedSpanContent({
                 title="Total tokens"
                 className="text-muted-foreground text-xs"
               >
-                {numberFormatter(tokenTotal, 0)} tokens
+                {formatNumber(tokenTotal, {
+                  minimumFractionDigits: 0,
+                  maximumFractionDigits: 0,
+                })}{" "}
+                tokens
               </span>
             ) : null}
 
@@ -214,7 +219,7 @@ function LoadedSpanContent({
                   emphasizeCost ? "text-foreground" : "text-muted-foreground",
                 )}
               >
-                {usdFormatter(ownCost)}
+                {formatUsd(ownCost)}
               </span>
             ) : null}
 

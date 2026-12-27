@@ -23,6 +23,7 @@ import { env } from "@/src/env.mjs";
 
 export const observationsFeature = {
   name: "observations",
+  toolset: "observations",
   description:
     "Inspect traces, generations, spans, events, and other observations in Langfuse",
   tools: [

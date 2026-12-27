@@ -1,3 +1,4 @@
+/* oxlint-disable unicorn/no-useless-length-check -- baseline before rule enablement */
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 
 /**

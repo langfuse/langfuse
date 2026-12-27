@@ -10,6 +10,7 @@ export const Default = meta.story({
     closeLabel: "Close",
     saveLabel: "Create evaluator",
     isSaving: false,
+    isSaved: false,
     saveDisabled: false,
     disabledReason: null,
     onClose: fn(),
@@ -22,7 +23,21 @@ export const Editing = meta.story({
     closeLabel: "Close",
     saveLabel: "Save changes",
     isSaving: false,
+    isSaved: false,
     saveDisabled: false,
+    disabledReason: null,
+    onClose: fn(),
+    onSave: fn(),
+  },
+});
+
+export const Saved = meta.story({
+  args: {
+    closeLabel: "Close",
+    saveLabel: "Saved",
+    isSaving: false,
+    isSaved: true,
+    saveDisabled: true,
     disabledReason: null,
     onClose: fn(),
     onSave: fn(),
@@ -34,6 +49,7 @@ export const Disabled = meta.story({
     closeLabel: "Close",
     saveLabel: "Create evaluator",
     isSaving: false,
+    isSaved: false,
     saveDisabled: true,
     disabledReason: "Add an evaluator name before saving.",
     onClose: fn(),

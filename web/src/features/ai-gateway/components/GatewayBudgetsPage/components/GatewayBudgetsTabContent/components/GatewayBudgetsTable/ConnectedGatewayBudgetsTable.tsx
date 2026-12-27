@@ -56,9 +56,9 @@ const removeConfirmationBySubject = {
 } as const satisfies Record<"key" | "user" | "group", string>;
 
 /**
- * Clicking a row selects it, like its checkbox; the selection also filters the
- * spend chart. Selecting every row on the page offers selecting all matching
- * rows across pages, as in the product's other multi-select tables.
+ * Ticking row checkboxes selects rows for bulk actions and filters the spend
+ * chart. Selecting every row on the page offers selecting all matching rows
+ * across pages, as in the product's other multi-select tables.
  */
 export function ConnectedGatewayBudgetsTable({
   organizationId,
@@ -126,8 +126,6 @@ export function ConnectedGatewayBudgetsTable({
         subjectIds: selectedRows.map((row) => row.subjectId),
       };
 
-  const handleRowClick = (row: GatewayBudgetRow) => table.toggleRow(row.id);
-
   return (
     <GatewayDefaultBudgetDialogController
       organizationId={organizationId}
@@ -154,9 +152,11 @@ export function ConnectedGatewayBudgetsTable({
                         ? (groupId) => groupDialogHref(organizationId, groupId)
                         : undefined
                     }
-                    onRowClick={handleRowClick}
                     selectColumn={{
                       ...selectActionColumn,
+                      cellClassName: selectActionColumn.cellClassName
+                        ? `${selectActionColumn.cellClassName} cursor-default`
+                        : "cursor-default",
                       enableResizing: false,
                     }}
                     multiSelect={{

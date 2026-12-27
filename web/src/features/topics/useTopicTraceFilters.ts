@@ -77,3 +77,8 @@ export function useTopicTraceFilters(
 }
 
 type FacetFilterSnapshot = z.infer<typeof snapshotSchema>;
+
+export type TopicTraceFilters = ReturnType<typeof useTopicTraceFilters> & {
+  /** A placeholder or unfinished map can't establish whether a selection still exists. */
+  checkTopicValues?: boolean;
+};

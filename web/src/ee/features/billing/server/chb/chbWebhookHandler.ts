@@ -12,6 +12,7 @@ import {
   type ChbPlanCode,
   chbPlanCodes,
   chbPlanCodeToPlan,
+  CloudConfigMigrationSchema,
   CloudConfigSchema,
   parseDbOrg,
   type ParsedOrganization,
@@ -38,7 +39,9 @@ import { sendChbProjectEvent } from "./chbProjectEvents";
  *
  * Pipeline: verify HMAC → ack created → dedupe → resolve org (region fan-out)
  * → ordering guard → per-event effect (updated/scheduled read the plan back
- * from CHB) → invalidateCachedOrgApiKeys + auditLog.
+ * from CHB) → invalidateCachedOrgApiKeys + auditLog. An org that is moving
+ * from Stripe resolves through its migration instead and takes its own path,
+ * see handleMigrationEvent.
  */
 
 const CHB_SIGNATURE_HEADER = "x-chb-signature";
@@ -193,6 +196,22 @@ async function getOrgByChbOrganizationId(
   return org ? parseDbOrg(org) : null;
 }
 
+/** The org whose scheduled migration from Stripe attached the plan of this CHB
+ * organization. Until the switch only the migration names it. */
+async function getOrgByMigration(
+  chbOrganizationId: string,
+): Promise<ParsedOrganization | null> {
+  const org = await prisma.organization.findFirst({
+    where: {
+      cloudConfig: {
+        path: ["migration", "chbOrganizationId"],
+        equals: chbOrganizationId,
+      },
+    },
+  });
+  return org ? parseDbOrg(org) : null;
+}
+
 const dedupeKey = (eventId: string) => `chb-webhook-event:${eventId}`;
 
 /** Best-effort Redis dedupe; every handler is also idempotent, so a Redis
@@ -319,6 +338,10 @@ export async function chbWebhookHandler(req: NextRequest) {
   const chOrganizationId = event.data.payload.organizationId;
   const parsedOrg = await getOrgByChbOrganizationId(chOrganizationId);
   if (!parsedOrg) {
+    const migratingOrg = await getOrgByMigration(chOrganizationId);
+    if (migratingOrg) {
+      return await handleMigrationEvent(migratingOrg, event);
+    }
     logger.info(
       `[CHB Webhook] No org for CHB organization ${chOrganizationId} in this region, ignoring`,
     );
@@ -423,6 +446,9 @@ async function persistAndPropagate(params: {
   parsedOrg: ParsedOrganization;
   event: ChbWebhookEvent;
   clickhouse: unknown;
+  // The switch of an org migrated from Stripe: the same write drops its Stripe
+  // state, whose ids the migration block keeps.
+  completedMigration?: unknown;
   orgColumns?: {
     cloudBillingCycleAnchor?: Date;
     cloudFreeTierUsageThresholdState?: null;
@@ -435,6 +461,14 @@ async function persistAndPropagate(params: {
   const updatedCloudConfig = {
     ...parsedOrg.cloudConfig,
     clickhouse: CloudConfigSchema.shape.clickhouse.parse(params.clickhouse),
+    ...(params.completedMigration === undefined
+      ? {}
+      : {
+          stripe: null,
+          migration: CloudConfigMigrationSchema.parse(
+            params.completedMigration,
+          ),
+        }),
   };
 
   await prisma.organization.update({
@@ -685,9 +719,127 @@ async function handleAttachedPlanCancelled(
   });
 }
 
+type Migration = z.infer<typeof CloudConfigMigrationSchema>;
+
+/**
+ * An event for an org moving from Stripe to CHB billing. Until the switch the
+ * org bills through Stripe, so neither the interlock nor the upsert of the
+ * regular path applies. `/migrate` may announce the plan days ahead; only
+ * BILLING_ATTACHEDPLAN_UPDATED once the migration's start has come switches
+ * the org, and anything earlier is acknowledged without effect.
+ */
+async function handleMigrationEvent(
+  parsedOrg: ParsedOrganization,
+  event: ChbWebhookEvent,
+): Promise<NextResponse> {
+  const migration = parsedOrg.cloudConfig?.migration;
+
+  // The stored migration names this CHB organization, yet it does not parse
+  // as a scheduled one. A human has to look; the 500 keeps the event inside
+  // CHB's retry budget while they do.
+  if (migration?.status !== "scheduled") {
+    await releaseEventClaim(event.eventId);
+    const message = `[CHB Webhook] Org ${parsedOrg.id} matches CHB organization ${event.data.payload.organizationId} by its migration, but holds no scheduled migration; refusing ${event.type}`;
+    logger.error(message);
+    traceException(message);
+    return NextResponse.json(
+      { message: "Webhook error: unreadable migration" },
+      { status: 500 },
+    );
+  }
+
+  // CHB withdrew the plan, but the Stripe subscription still ends at the
+  // start, so the org needs a human before then.
+  if (event.type === "BILLING_ATTACHEDPLAN_CANCELLED") {
+    const message = `[CHB Webhook] CHB cancelled the plan of org ${parsedOrg.id}'s migration; its Stripe subscription still ends at ${migration.startDate}`;
+    logger.error(message);
+    traceException(message);
+    return NextResponse.json({ received: true }, { status: 200 });
+  }
+
+  const hasStarted =
+    Date.now() >=
+    Date.parse(migration.startDate) - MAX_CLOCK_SKEW_SECONDS * 1000;
+  if (event.type !== "BILLING_ATTACHEDPLAN_UPDATED" || !hasStarted) {
+    logger.info(
+      `[CHB Webhook] ${event.type} for org ${parsedOrg.id}, whose migration starts at ${migration.startDate}; acknowledging without effect`,
+    );
+    return NextResponse.json({ received: true }, { status: 200 });
+  }
+
+  try {
+    await switchMigratedOrg(parsedOrg, migration, event);
+  } catch (error) {
+    await releaseEventClaim(event.eventId);
+    logger.error(
+      `[CHB Webhook] Failed to switch org ${parsedOrg.id} to CHB billing on ${event.type} (${event.eventId})`,
+      error,
+    );
+    traceException(error);
+    return NextResponse.json(
+      { message: "Failed to apply webhook event" },
+      { status: 500 },
+    );
+  }
+
+  return NextResponse.json({ received: true }, { status: 200 });
+}
+
+/**
+ * The switch: one write moves the org onto the attached plan and drops its
+ * Stripe state, then the org's projects are registered with CHB as of the
+ * migration's start, so CHB meters from the cutover however late this event
+ * arrived.
+ *
+ * Unlike a first subscription, the switch keeps the billing cycle anchor and
+ * seeds no spend alerts. The CHB plan starts where the Stripe period ended, on
+ * the same day of the month; the anchor is also the conversion date SFDC
+ * holds; and the org's own spend alerts carry over.
+ */
+async function switchMigratedOrg(
+  parsedOrg: ParsedOrganization,
+  migration: Migration,
+  event: ChbWebhookEvent,
+) {
+  const { isPaidAndCurrent, clickhouse } = await readAttachedPlanState(
+    parsedOrg,
+    event,
+  );
+
+  await persistAndPropagate({
+    parsedOrg,
+    event,
+    clickhouse,
+    completedMigration: {
+      ...migration,
+      status: "switched",
+      switchedAt: new Date().toISOString(),
+    },
+    orgColumns: isPaidAndCurrent
+      ? { cloudFreeTierUsageThresholdState: null }
+      : {},
+  });
+
+  // Post-commit and best-effort, like the backfill on a first subscription.
+  try {
+    await backfillProjectEvents(
+      parsedOrg,
+      clickhouse.organizationId,
+      new Date(migration.startDate),
+    );
+  } catch (error) {
+    logger.error(
+      `[CHB Webhook] Project backfill failed for org ${parsedOrg.id} after its switch`,
+      error,
+    );
+    traceException(error);
+  }
+}
+
 async function backfillProjectEvents(
   parsedOrg: ParsedOrganization,
   chbOrganizationId: string,
+  effectiveAt?: Date,
 ) {
   const projects = await prisma.project.findMany({
     where: { orgId: parsedOrg.id, deletedAt: null },
@@ -699,6 +851,7 @@ async function backfillProjectEvents(
         type: "LANGFUSE_PROJECT_CREATED",
         chbOrganizationId,
         projectId: project.id,
+        effectiveAt,
       }),
     ),
   );

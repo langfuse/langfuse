@@ -31,7 +31,7 @@ export const projectApiKeysRouter = createTRPCRouter({
         scope: "apiKeys:read",
       });
 
-      return ctx.prisma.apiKey.findMany({
+      const apiKeys = await ctx.prisma.apiKey.findMany({
         where: {
           projectId: input.projectId,
           scope: "PROJECT",
@@ -59,11 +59,21 @@ export const projectApiKeysRouter = createTRPCRouter({
               publicKey: true,
             },
           },
+          roleAssignments: {
+            select: { systemRole: true },
+            orderBy: { createdAt: "asc" },
+            take: 1,
+          },
         },
         orderBy: {
           createdAt: "asc",
         },
       });
+
+      return apiKeys.map(({ roleAssignments, ...apiKey }) => ({
+        ...apiKey,
+        role: roleAssignments.at(0)?.systemRole ?? null,
+      }));
     }),
   create: protectedProjectProcedure
     .input(
@@ -166,14 +176,14 @@ export const projectApiKeysRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "apiKeys:CUD",
       });
-      const [deleted] = await deleteApiKeys(
-        withPrisma(ctx.session, ctx.prisma),
-        {
+      const [deleted] = await deleteApiKeys({
+        ctx: withPrisma(ctx.session, ctx.prisma),
+        input: {
           id: input.id,
           isInAppAgentKey: false,
           projectId: input.projectId,
         },
-      );
+      });
 
       if (!deleted) {
         throw new LangfuseNotFoundError("API key not found");

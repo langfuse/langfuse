@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { type RouterOutputs } from "@/src/utils/api";
 import type { SdkVersionInfo } from "@/src/features/sdk-version/lib/sdkVersionCapabilities";
 import { LANGFUSE_SDK_LATEST_MAJOR } from "@langfuse/shared";
@@ -101,12 +100,18 @@ export const getV4MigrationSdkState = (params: {
   isError: boolean;
 }): V4MigrationSdkState => {
   if (!params.summary) {
+    const status = ((): V4MigrationSdkStatus => {
+      if (params.isError) {
+        return "error";
+      }
+      if (params.isLoading) {
+        return "checking";
+      }
+      return "unknown";
+    })();
+
     return {
-      status: params.isError
-        ? "error"
-        : params.isLoading
-          ? "checking"
-          : "unknown",
+      status,
       sdkUsageSeries: [],
       upgradeRequiredCount: 0,
       delayedOtelIngestionCount: 0,
@@ -143,21 +148,30 @@ export const getV4MigrationSdkState = (params: {
     isCustomInstrumentationSeries,
   );
 
+  const status = ((): V4MigrationSdkStatus => {
+    if (sdkUsageSeries.length === 0) {
+      return "no_data";
+    }
+    if (upgradeRequiredCount > 0) {
+      return "legacy";
+    }
+    if (delayedOtelIngestionCount > 0) {
+      return "otel_header_required";
+    }
+    if (hasUnknownRecognizedSdk || hasCustomInstrumentation) {
+      return "unknown";
+    }
+    if (hasCompatibleSdk) {
+      return "latest";
+    }
+    if (hasRealtimeOtelIngestion) {
+      return "otel_realtime";
+    }
+    return "unknown";
+  })();
+
   return {
-    status:
-      sdkUsageSeries.length === 0
-        ? "no_data"
-        : upgradeRequiredCount > 0
-          ? "legacy"
-          : delayedOtelIngestionCount > 0
-            ? "otel_header_required"
-            : hasUnknownRecognizedSdk || hasCustomInstrumentation
-              ? "unknown"
-              : hasCompatibleSdk
-                ? "latest"
-                : hasRealtimeOtelIngestion
-                  ? "otel_realtime"
-                  : "unknown",
+    status,
     sdkUsageSeries,
     upgradeRequiredCount,
     delayedOtelIngestionCount,
@@ -202,15 +216,21 @@ export const getSdkSectionState = (
     (usage) => !migrated.has(usageSeriesKey(usage)),
   ).length;
 
+  const status = ((): V4MigrationSdkSectionState["status"] => {
+    if (sdk.status === "checking" || sdk.status === "error") {
+      return sdk.status;
+    }
+    if (series.length === 0) {
+      return "no_data";
+    }
+    if (actionableCount > 0) {
+      return "legacy";
+    }
+    return "latest";
+  })();
+
   return {
-    status:
-      sdk.status === "checking" || sdk.status === "error"
-        ? sdk.status
-        : series.length === 0
-          ? "no_data"
-          : actionableCount > 0
-            ? "legacy"
-            : "latest",
+    status,
     series,
     actionableCount,
   };

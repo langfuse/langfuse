@@ -3,7 +3,10 @@ import {
   type AnnotationQueueItem,
   AnnotationQueueObjectType,
 } from "@langfuse/shared";
-import { useEventsTraceData } from "@/src/features/events/hooks/useEventsTraceData";
+import {
+  useEventsTraceData,
+  type RootIOStatus,
+} from "@/src/features/events/hooks/useEventsTraceData";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 
 export interface ObjectDataHook<TData> {
@@ -11,6 +14,7 @@ export interface ObjectDataHook<TData> {
   isLoading: boolean;
   isError: boolean;
   errorCode?: string;
+  rootIOStatus?: RootIOStatus;
 }
 
 export const useAnnotationObjectData = (
@@ -84,6 +88,7 @@ export const useAnnotationObjectData = (
           isLoading: eventsData.isLoading,
           isError: !!eventsData.error,
           errorCode: (eventsData.error as any)?.data?.code,
+          rootIOStatus: eventsData.rootIOStatus,
         };
       }
       return {

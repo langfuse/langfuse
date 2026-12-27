@@ -255,3 +255,22 @@ export const TestMatchingProjectRoleCanBeCleared = meta.story({
     await expect(args.onChange).toHaveBeenCalledWith(null);
   },
 });
+
+export const TestSaveErrorStaysOpen = meta.story({
+  name: "(Test) A failed group role save keeps the dialog open with an inline error",
+  args: {
+    ...Default.input.args,
+    onChange: fn(() => Promise.reject(new Error("Couldn't save group role."))),
+  },
+  play: async ({ canvasElement }) => {
+    const opened = await openDialog(canvasElement);
+    const { body, dialog } = opened;
+
+    await pickRole(opened, /^Admin/);
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+    const errorText = await dialog.findByText("Couldn't save group role.");
+    await expect(errorText.closest('[role="alert"]')).toBeVisible();
+    await expect(body.getByRole("dialog")).toBeVisible();
+  },
+});

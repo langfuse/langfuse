@@ -1,7 +1,11 @@
 import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { useState } from "react";
 import type { FilterState } from "@langfuse/shared";
-import { DEFAULT_TOPIC_FACETS, type TopicFacet } from "@langfuse/shared/topics";
+import {
+  DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
+  DEFAULT_TOPIC_FACETS,
+  type TopicFacet,
+} from "@langfuse/shared/topics";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../.storybook/preview";
@@ -24,6 +28,7 @@ const facets: TopicFacet[] = DEFAULT_TOPIC_FACETS.map((facet) => ({
   description: facet.description,
   isBuiltIn: true,
   versions: [],
+  outputConfig: DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
 }));
 
 const generations: FilterState = [

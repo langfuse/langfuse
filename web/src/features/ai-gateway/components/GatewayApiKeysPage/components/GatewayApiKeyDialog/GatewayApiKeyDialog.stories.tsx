@@ -94,6 +94,25 @@ export const WithAllSections = meta.story({
   },
 });
 
+export const MissingSpendBudgetAmount = meta.story({
+  args: {
+    defaultValues: {
+      issuedAs: "user",
+      name: "codex-local",
+      expiryPreset: "1w",
+      customExpiry: "",
+      metadata: [],
+      modelPatterns: [],
+      spendBudget: {
+        interval: "MONTHLY",
+        limitUsd: "",
+        alertThresholds: [85, 95, 100],
+      },
+      sections: ["expiration", "spendBudget"],
+    },
+  },
+});
+
 export const SpendBudgetUnavailable = meta.story({
   args: {
     spendBudgetUnavailableReason:

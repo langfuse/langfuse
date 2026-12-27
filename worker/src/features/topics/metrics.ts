@@ -3,6 +3,7 @@ import {
   recordDistribution,
   recordIncrement,
 } from "@langfuse/shared/src/server";
+import type { ClaimRebaseReason } from "./continuity";
 import { TopicsProviderUnavailable } from "./provider-error";
 
 type TopicStage =
@@ -41,6 +42,45 @@ type TopicErrorReason =
   | "assignment_visibility"
   | "unknown";
 
+export type TopicClaimSkipReason =
+  | "single_topic"
+  | "incompatible"
+  | "provisional"
+  | "exploratory"
+  | "collapsed"
+  | "no_previous_topics"
+  | ClaimRebaseReason;
+
+type TopicClaim =
+  | { applied: true }
+  | { applied: false; reason: TopicClaimSkipReason };
+
+export type TopicRefitMapMetrics = {
+  /** One decision per map, or per label of a per-label map. */
+  claims: TopicClaim[];
+  /** Per decision, the traces that had a topic on the previous map: still in it, in another one, or in none. */
+  traceMoves: {
+    /** `unlabeled`: traces without a label on a per-label map, which no label's decision covers. */
+    claim: TopicClaim | { applied: false; reason: "unlabeled" };
+    kept: number;
+    moved: number;
+    unassigned: number;
+  }[];
+  perLabel: boolean;
+  claimCounts?: {
+    carried: number;
+    added: number;
+    driftSuccessors: number;
+    retired: number;
+  };
+  /** Topics of this refit's own fit, before the claim rule; with topicCount it shows granularity lag. */
+  freshTopicCount: number;
+  topicCount: number;
+  largestTopicShare: number;
+  /** The rule behind each collapsed fit, and whether its map was published or a carried one kept. */
+  collapsed: { rule: string; published: boolean }[];
+};
+
 /** Who has to act on a failure. Topics builds the request, so rejected input is ours; a trace over the size limit or unusable output from the customer's model is the customer's. */
 export function topicFailureOwner(
   reason: string,
@@ -51,6 +91,7 @@ export function topicFailureOwner(
       "configuration",
       "rate_limit",
       "content_filter",
+      "context_length_exceeded",
       "input_too_large",
       "invalid_output",
     ].includes(reason)
@@ -112,13 +153,22 @@ function topicErrorOwner(
 // Statuses with their own operational meaning; exact codes are on the span.
 const COUNTED_HTTP_STATUSES = new Set([400, 401, 403, 429]);
 
+/** Which feature a model call serves: the merge judge and parent topics run on the naming model. */
+export type TopicModelCallKind =
+  | "summary"
+  | "embedding"
+  | "naming"
+  | "merge_judge"
+  | "hierarchy";
+
 /** Provider usage is counted per call, before local validation or persistence. */
 export function recordTopicTokenUsage(
   stage: "summary" | "embedding" | "naming",
   usage: { input?: number; output?: number },
+  call: TopicModelCallKind = stage,
 ): void {
   for (const [direction, tokens] of Object.entries(usage)) {
-    const tags = { stage, direction };
+    const tags = { stage, call, direction };
     if (
       typeof tokens === "number" &&
       Number.isSafeInteger(tokens) &&
@@ -134,13 +184,25 @@ export function recordTopicModelCall(
   stage: "summary" | "embedding" | "naming",
   adapter: string,
   outcome: { httpStatus?: number; reason?: string },
+  call: TopicModelCallKind = stage,
 ): void {
   const { httpStatus = 0, reason } = outcome;
   let status = reason ?? "ok";
   if (COUNTED_HTTP_STATUSES.has(httpStatus)) status = String(httpStatus);
   else if (httpStatus >= 400 && httpStatus < 500) status = "4xx";
   else if (httpStatus >= 500 && httpStatus < 600) status = "5xx";
-  recordIncrement("langfuse.topics.llm_calls", 1, { stage, adapter, status });
+  recordIncrement("langfuse.topics.llm_calls", 1, {
+    stage,
+    call,
+    adapter,
+    status,
+  });
+  if (reason === "context_length_exceeded") {
+    recordIncrement("langfuse.topics.context_length_exceeded", 1, {
+      stage,
+      adapter,
+    });
+  }
 }
 
 /** Request body size of one model call, counted when it is sent, whether or not it succeeds. */
@@ -148,9 +210,11 @@ export function recordTopicRequestBytes(
   stage: "summary" | "embedding" | "naming",
   adapter: string,
   bytes: number,
+  call: TopicModelCallKind = stage,
 ): void {
   recordDistribution("langfuse.topics.llm_request_bytes", bytes, {
     stage,
+    call,
     adapter,
     unit: "bytes",
   });
@@ -254,6 +318,61 @@ export class TopicMetrics {
       trigger,
       unit: "milliseconds",
     });
+  }
+
+  /** Per-refit claim decision, topic transitions, and published map shape. */
+  refitMap(input: TopicRefitMapMetrics): void {
+    const per_label = String(input.perLabel);
+    const claimTags = (
+      claim: TopicRefitMapMetrics["traceMoves"][number]["claim"],
+    ) => ({
+      applied: String(claim.applied),
+      per_label,
+      ...(claim.applied ? {} : { reason: claim.reason }),
+    });
+    for (const claim of input.claims)
+      recordIncrement("langfuse.topics.refit_claim", 1, claimTags(claim));
+    for (const { claim, ...counts } of input.traceMoves)
+      for (const [result, count] of Object.entries(counts))
+        if (count > 0)
+          recordIncrement("langfuse.topics.refit_traces", count, {
+            ...claimTags(claim),
+            result,
+          });
+    const claimApplied = String(input.claims.some((claim) => claim.applied));
+    if (input.claimCounts) {
+      const actions = [
+        ["carried", input.claimCounts.carried],
+        ["added", input.claimCounts.added],
+        ["drift_successor", input.claimCounts.driftSuccessors],
+        ["retired", input.claimCounts.retired],
+      ] as const;
+      for (const [action, count] of actions) {
+        if (count > 0)
+          recordIncrement("langfuse.topics.refit_claim_topics", count, {
+            action,
+          });
+      }
+    }
+    recordDistribution("langfuse.topics.refit_topic_count", input.topicCount, {
+      claim_applied: claimApplied,
+    });
+    recordDistribution(
+      "langfuse.topics.refit_fresh_topic_count",
+      input.freshTopicCount,
+      { claim_applied: claimApplied },
+    );
+    recordDistribution(
+      "langfuse.topics.refit_largest_topic_share",
+      input.largestTopicShare,
+      { claim_applied: claimApplied },
+    );
+    for (const { rule, published } of input.collapsed)
+      recordIncrement("langfuse.topics.refit_collapsed", 1, {
+        rule,
+        published: String(published),
+        per_label,
+      });
   }
 
   clusteringWorkload(vectors: number, dimensions: number): void {

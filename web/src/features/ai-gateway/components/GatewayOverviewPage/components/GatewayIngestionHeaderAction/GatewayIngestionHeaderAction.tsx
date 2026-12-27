@@ -16,7 +16,7 @@ export function GatewayIngestionHeaderAction({
 }: GatewayIngestionHeaderActionProps) {
   const gatewayConfig = useGatewayConfig(organizationId);
   if (gatewayConfig.status !== "success") {
-    return <div className="bg-skeleton h-8 w-36 rounded-md" />;
+    return <div className="bg-skeleton h-7 w-36 rounded-md" />;
   }
 
   const ingestionMode = GATEWAY_INGESTION_MODES.find(

@@ -20,23 +20,28 @@ const CODE_TOOL_PAYLOADS: Record<string, readonly ("arguments" | "result")[]> =
   };
 
 export function unwrapMcpTextResult(value: unknown) {
-  if (
-    !isRecord(value) ||
-    !Array.isArray(value.content) ||
-    value.content.length !== 1 ||
-    !isRecord(value.content[0]) ||
-    value.content[0].type !== "text" ||
-    typeof value.content[0].text !== "string" ||
-    Object.keys(value).some((key) => key !== "content" && key !== "isError") ||
-    value.isError === true
-  ) {
+  if (!isRecord(value) || !Array.isArray(value.content)) {
     return value;
   }
 
+  const { _meta: _omitted, ...result } = value;
+  const content: readonly unknown[] = value.content;
+  const [item] = content;
+  if (
+    content.length !== 1 ||
+    !isRecord(item) ||
+    item.type !== "text" ||
+    typeof item.text !== "string" ||
+    Object.keys(result).some((key) => key !== "content" && key !== "isError") ||
+    result.isError === true
+  ) {
+    return result;
+  }
+
   try {
-    return JSON.parse(value.content[0].text) as unknown;
+    return JSON.parse(item.text) as unknown;
   } catch {
-    return value;
+    return result;
   }
 }
 

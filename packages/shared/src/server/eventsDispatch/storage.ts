@@ -14,8 +14,8 @@ import {
   toStoredExecutionIssuesV1,
   toStoredTranscriptV1,
 } from "./serialization";
-import { traceTranscriptVersionSchema } from "./storage-schema";
-import { traceTranscriptV1Schema, type TraceTranscriptV1 } from "./versions/v1";
+import { transcriptVersionSchema } from "./storage-schema";
+import { transcriptV1Schema, type TranscriptV1 } from "./versions/v1";
 
 export type TraceTranscriptReference = {
   projectId: string;
@@ -23,67 +23,89 @@ export type TraceTranscriptReference = {
   revision: string;
 };
 
-export type TraceTranscriptData = {
+type SessionTranscriptReference = {
+  projectId: string;
+  sessionId: string;
+  revision: string;
+};
+
+export type TranscriptData = {
   transcript: Transcript | null;
   /** Empty when there is no transcript. */
   executionIssues: ExecutionIssue[];
-  traceContext: TraceTranscriptV1["traceContext"];
+  traceContext: TranscriptV1["traceContext"];
 };
 
-type TraceTranscriptPutResult =
+type TranscriptPutResult =
   | { outcome: "stored"; jsonLength: number; key: string }
   | { outcome: "too_large"; jsonLength: number };
 
-export interface TraceTranscriptStorage {
+export interface TranscriptStorage {
   /**
    * Ordinary PUT: retries using the same revision can replace the saved input.
    * `stored` includes the object key. `too_large` uploads nothing.
+   * Trace and session references are stored under their own prefix.
    */
   put(
-    reference: TraceTranscriptReference,
-    inputs: TraceTranscriptData,
-  ): Promise<TraceTranscriptPutResult>;
+    reference: TraceTranscriptReference | SessionTranscriptReference,
+    inputs: TranscriptData,
+  ): Promise<TranscriptPutResult>;
   /**
    * Reads the object at the key `put` returned. Missing objects and invalid
    * JSON propagate to the caller. A newer `schemaVersion` throws
-   * `UnsupportedTraceTranscriptVersionError`, which callers must treat as
+   * `UnsupportedTranscriptVersionError`, which callers must treat as
    * retryable: a later attempt can run on an updated reader.
    */
-  get(key: string): Promise<TraceTranscriptData>;
+  get(key: string): Promise<TranscriptData>;
 }
 
 /** The object was written by a newer schema than this reader knows. */
-export class UnsupportedTraceTranscriptVersionError extends Error {
+export class UnsupportedTranscriptVersionError extends Error {
   constructor(readonly schemaVersion: number) {
     super(
-      `Trace transcript schema version ${schemaVersion} is not supported by this reader.`,
+      `Transcript schema version ${schemaVersion} is not supported by this reader.`,
     );
-    this.name = "UnsupportedTraceTranscriptVersionError";
+    this.name = "UnsupportedTranscriptVersionError";
   }
 }
 
+const DEFAULT_TRANSCRIPT_MAX_CHARACTERS = 1_000_000;
+
+/**
+ * Max UTF-16 length of the complete V1 JSON envelope (not a UTF-8 byte limit).
+ * Reads `LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS` at call time so
+ * worker and web share the configured limit.
+ */
+export function getTranscriptMaxCharacters(): number {
+  return (
+    env.LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS ??
+    DEFAULT_TRANSCRIPT_MAX_CHARACTERS
+  );
+}
+
 // UTF-16 length of the complete JSON envelope, not a UTF-8 byte limit.
-export const TRACE_TRANSCRIPT_MAX_CHARACTERS = 1_000_000;
+export const TRANSCRIPT_MAX_CHARACTERS = getTranscriptMaxCharacters();
 
-/** After `LANGFUSE_S3_EVENT_UPLOAD_PREFIX`. The events-dispatch transcript cleaner lists this prefix. */
+/** After `LANGFUSE_S3_EVENT_UPLOAD_PREFIX`. The events-dispatch transcript cleaner lists both prefixes. */
 export const TRACE_TRANSCRIPT_PREFIX = "events-dispatch/trace-transcript/";
+export const SESSION_TRANSCRIPT_PREFIX = "events-dispatch/session-transcript/";
 
-/** Trace transcripts expire after three days, matching span-eval inputs. */
-export const TRACE_TRANSCRIPT_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
+/** Transcripts expire after three days, matching span-eval inputs. */
+export const TRANSCRIPT_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
 
 let storage: StorageService | undefined;
 
-/** Shared by `put` and the test-on-trace path so both measure the same envelope against the same limit. */
-export function serializeTraceTranscriptInputs({
+/** Shared by `put` and the web transcript loaders so all measure the same envelope against the same limit. */
+export function serializeTranscriptInputs({
   transcript,
   executionIssues,
   traceContext,
-}: TraceTranscriptData): {
+}: TranscriptData): {
   json: string;
   jsonLength: number;
   tooLarge: boolean;
 } {
-  const inputs: TraceTranscriptV1 = {
+  const inputs: TranscriptV1 = {
     schemaVersion: 1,
     transcript: transcript === null ? null : toStoredTranscriptV1(transcript),
     executionIssues: toStoredExecutionIssuesV1(executionIssues),
@@ -94,19 +116,18 @@ export function serializeTraceTranscriptInputs({
   return {
     json,
     jsonLength,
-    tooLarge: jsonLength > TRACE_TRANSCRIPT_MAX_CHARACTERS,
+    tooLarge: jsonLength > getTranscriptMaxCharacters(),
   };
 }
 
 /** Storage dependencies share one lazily initialized provider client. */
-export function createTraceTranscriptStorage(): TraceTranscriptStorage {
+export function createTranscriptStorage(): TranscriptStorage {
   return {
     async put(reference, inputs) {
-      const { json, jsonLength, tooLarge } =
-        serializeTraceTranscriptInputs(inputs);
+      const { json, jsonLength, tooLarge } = serializeTranscriptInputs(inputs);
       if (tooLarge) return { outcome: "too_large", jsonLength };
 
-      const key = getTraceTranscriptKey(reference);
+      const key = getTranscriptKey(reference);
       await getStorage().uploadFile({
         fileName: key,
         fileType: "application/json",
@@ -119,15 +140,13 @@ export function createTraceTranscriptStorage(): TraceTranscriptStorage {
   };
 }
 
-async function readStored(key: string): Promise<TraceTranscriptData> {
+async function readStored(key: string): Promise<TranscriptData> {
   const json = await getStorage().download(key);
   const stored: unknown = JSON.parse(json);
-  const envelope = traceTranscriptVersionSchema.safeParse(stored);
+  const envelope = transcriptVersionSchema.safeParse(stored);
   if (envelope.success && envelope.data.schemaVersion !== 1)
-    throw new UnsupportedTraceTranscriptVersionError(
-      envelope.data.schemaVersion,
-    );
-  const inputs = traceTranscriptV1Schema.parse(stored);
+    throw new UnsupportedTranscriptVersionError(envelope.data.schemaVersion);
+  const inputs = transcriptV1Schema.parse(stored);
   return {
     transcript:
       inputs.transcript === null
@@ -151,17 +170,17 @@ function getStorage(): StorageService {
   return storage;
 }
 
-function getTraceTranscriptKey({
-  projectId,
-  traceId,
-  revision,
-}: TraceTranscriptReference): string {
+function getTranscriptKey(
+  reference: TraceTranscriptReference | SessionTranscriptReference,
+): string {
+  const [prefix, id] =
+    "traceId" in reference
+      ? [TRACE_TRANSCRIPT_PREFIX, reference.traceId]
+      : [SESSION_TRANSCRIPT_PREFIX, reference.sessionId];
+  const { projectId, revision } = reference;
   const safeProjectId = safeBlobKeySegment(projectId);
-  const safeTraceId = safeBlobKeySegment(traceId);
+  const safeId = safeBlobKeySegment(id);
   const safeRevision = safeBlobFilenameStem(revision, ".json");
-  const hash = createW3CTraceId(JSON.stringify([projectId, traceId])).slice(
-    0,
-    3,
-  );
-  return `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${TRACE_TRANSCRIPT_PREFIX}${hash}/${safeProjectId}/${safeTraceId}/${safeRevision}.json`;
+  const hash = createW3CTraceId(JSON.stringify([projectId, id])).slice(0, 3);
+  return `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${prefix}${hash}/${safeProjectId}/${safeId}/${safeRevision}.json`;
 }

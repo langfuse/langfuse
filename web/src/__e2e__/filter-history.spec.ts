@@ -13,6 +13,14 @@ test("Back during a dashboard filter write restores the previous filters", async
 
   await page.goto("/auth/sign-in");
   await signIn(page);
+  // The Home dashboard and its filter bar are what a project without Halo
+  // shows, so the session reports Halo as off on this instance.
+  await page.route("**/api/auth/session", async (route) => {
+    const response = await route.fetch();
+    const session = await response.json();
+    if (session?.environment) session.environment.inAppAgentEnabled = false;
+    await route.fulfill({ response, json: session });
+  });
   await page.goto(originalUrl);
   await page.getByRole("button", { name: "Filters (1)", exact: true }).click();
   const value = page.getByRole("textbox", { name: "Value", exact: true });

@@ -1,9 +1,7 @@
-/* The experiment marker's colour is data — which run this is, out of the N
-   selected (`getExperimentColorStyles`) — so it arrives as a class rather than
-   as a variant. */
-/* eslint-disable @repo/no-style-props, @repo/component-file-structure, react/no-unstable-nested-components */
+/* Experiment comparison runs use a finite palette (`getExperimentColorStyles`);
+   the grid cell accepts the palette token and maps it locally. */
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
-import { EMPTY_VALUE_PLACEHOLDER } from "@/src/components/design-system/table/constants";
+import { EMPTY_VALUE_PLACEHOLDER } from "@/src/components/design-system/table/constants.pure";
 import { ConnectedIOTableCell } from "@/src/components/table/ConnectedIOTableCell";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Metric } from "@/src/components/design-system/Metric/Metric";
@@ -23,10 +21,12 @@ import { Separator } from "@/src/components/ui/separator";
 import { type VisibilityState } from "@tanstack/react-table";
 import {
   type CellRowDef,
+  type ExperimentMarkerColor,
   getVisibleCellRows,
 } from "@/src/features/experiments/components/table/types";
-import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
-import { usdFormatter } from "@/src/utils/numbers";
+import { markerColors } from "@/src/components/design-system/Tag/Tag";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { SquarePen } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { decomposeAggregateScoreKey } from "@/src/features/scores/lib/aggregateScores";
@@ -60,7 +60,8 @@ type ExperimentGridCellProps = {
   baselineExperimentName?: string;
   isLoading?: boolean;
   columnVisibility?: VisibilityState;
-  markerClassName?: string;
+  /** Which run in the comparison palette colours the section marker. */
+  markerColor?: ExperimentMarkerColor;
   showScoreLevelLabels: boolean;
   /** Clicking this experiment's cell selects it in peek navigation instead of the row's default (baseline) target. */
   onExperimentClick?: (event: React.MouseEvent) => void;
@@ -96,7 +97,8 @@ type GridCellData = {
 };
 
 const formatLatency = (value: number) => `${(value / 1000).toFixed(4)}s`;
-const formatCost = (value: number) => usdFormatter(value, 4, 4);
+const formatCost = (value: number) =>
+  formatUsd(value, { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 
 const valueColumnsClass = (showBaselineDelta: boolean) =>
   showBaselineDelta
@@ -293,18 +295,47 @@ const CellMetadataFooter = ({
   );
 };
 
+function renderMetadataFooterCell(
+  data: GridCellData,
+  columnVisibility: VisibilityState,
+) {
+  return <CellMetadataFooter data={data} columnVisibility={columnVisibility} />;
+}
+
+function renderOutputCell(data: GridCellData) {
+  if (data.isLoading) {
+    return (
+      <ConnectedIOTableCell
+        isLoading
+        variant="output"
+        followRowHeight={false}
+        singleLine={false}
+      />
+    );
+  }
+
+  return (
+    <ConnectedIOTableCell
+      data={data.output ?? null}
+      variant="output"
+      followRowHeight={false}
+      singleLine={false}
+    />
+  );
+}
+
 /**
  * Renders a group section with header and content
  */
 const GroupSection = ({
   header,
   children,
-  markerClassName,
+  markerColor,
   grow = false,
 }: {
   header?: string;
   children: React.ReactNode;
-  markerClassName?: string;
+  markerColor?: ExperimentMarkerColor;
   /** Take the cell's spare vertical space instead of hugging its content. */
   grow?: boolean;
 }) => (
@@ -319,11 +350,11 @@ const GroupSection = ({
   >
     {header && (
       <div className="flex items-center gap-1.5">
-        {markerClassName !== undefined && (
+        {markerColor !== undefined && (
           <span
             className={cn(
               "h-3 w-0.5 shrink-0 rounded-full",
-              markerClassName || "bg-transparent",
+              markerColors[markerColor],
             )}
           />
         )}
@@ -363,7 +394,7 @@ export const ExperimentGridCell = ({
   baselineExperimentName,
   isLoading = false,
   columnVisibility = {},
-  markerClassName,
+  markerColor,
   showScoreLevelLabels,
   onExperimentClick,
   onAnnotate,
@@ -449,12 +480,8 @@ export const ExperimentGridCell = ({
       ? ([
           {
             accessorKey: "metadata",
-            cell: ({ data }) => (
-              <CellMetadataFooter
-                data={data}
-                columnVisibility={columnVisibility}
-              />
-            ),
+            cell: ({ data }) =>
+              renderMetadataFooterCell(data, columnVisibility),
           },
         ] satisfies CellRowDef<GridCellData>[])
       : []),
@@ -462,22 +489,7 @@ export const ExperimentGridCell = ({
     {
       accessorKey: "output",
       header: "Output",
-      cell: ({ data }) =>
-        data.isLoading ? (
-          <ConnectedIOTableCell
-            isLoading
-            variant="output"
-            followRowHeight={false}
-            singleLine={false}
-          />
-        ) : (
-          <ConnectedIOTableCell
-            data={data.output ?? null}
-            variant="output"
-            followRowHeight={false}
-            singleLine={false}
-          />
-        ),
+      cell: ({ data }) => renderOutputCell(data),
     },
   ];
 
@@ -545,7 +557,7 @@ export const ExperimentGridCell = ({
               <Fragment key={row.accessorKey}>
                 <GroupSection
                   header={row.header}
-                  markerClassName={isFirst ? markerClassName : undefined}
+                  markerColor={isFirst ? markerColor : undefined}
                   grow
                 >
                   <div className="min-h-16 flex-1 overflow-hidden">
@@ -563,7 +575,7 @@ export const ExperimentGridCell = ({
               <Fragment key={row.accessorKey}>
                 <GroupSection
                   header={row.header}
-                  markerClassName={isFirst ? markerClassName : undefined}
+                  markerColor={isFirst ? markerColor : undefined}
                 >
                   <div className="flex flex-col gap-0.5">
                     {(content as CellRowDef<GridCellData>[]).map((child) => (
@@ -584,7 +596,7 @@ export const ExperimentGridCell = ({
               <Fragment key={row.accessorKey}>
                 <GroupSection
                   header={row.header}
-                  markerClassName={isFirst ? markerClassName : undefined}
+                  markerColor={isFirst ? markerColor : undefined}
                 >
                   {row.cell({ data: cellData })}
                 </GroupSection>
@@ -596,17 +608,6 @@ export const ExperimentGridCell = ({
           return null;
         })}
       </div>
-    </div>
-  );
-};
-
-/**
- * Empty cell component for when there's no data for an experiment.
- */
-export const ExperimentGridCellEmpty = () => {
-  return (
-    <div className="flex h-full w-full min-w-0 items-start justify-start p-2">
-      <span className="text-muted-foreground text-xs">No data</span>
     </div>
   );
 };

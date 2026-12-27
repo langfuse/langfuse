@@ -8,20 +8,29 @@ const sharedExclude = ["**/node_modules/**", "**/.next/**", "**/dist/**"];
 // The server suite spends more time importing the heavy @langfuse/shared
 // module graph per test file than running tests (measured in CI: 371s
 // cumulative import vs 264s tests). Files that do not touch process-global
-// state therefore run with `isolate: false` (project "server") so each
+// state therefore run with `isolate: false` (projects "server" and
+// "server-unit") so each
 // worker imports the graph once instead of per file. Files that mock
 // modules, spy, fake timers, mutate process.env, or close shared
 // connections (redis.disconnect() etc.) would leak that state into other
 // files in a shared context, so they keep the default per-file isolation
-// (project "server-isolated"). Classification is content-based at config
+// (projects "server-isolated" and "server-unit-isolated"). Classification is content-based at config
 // load so new test files sort themselves into the right project.
 const GLOBAL_STATE_PATTERN =
   /vi\.(mock|doMock|unmock|spyOn|useFakeTimers|setSystemTime|resetModules|stubEnv|stubGlobal|unstubAllEnvs|unstubAllGlobals)|process\.env\.[A-Z0-9_]+\s*=[^=]|process\.env\[[^\]]+\]\s*=[^=]|delete\s+process\.env|\(env as any\)\.\w+\s*=[^=]|\.(disconnect|quit|shutdown)\(|disconnectQueues/;
 
-const allServerTestFiles = globSync("src/**/server/**/*.servertest.{ts,tsx}", {
-  cwd: import.meta.dirname,
-  exclude: ["**/node_modules/**", "src/__e2e__/**"],
-});
+const allServerTestFiles = globSync(
+  [
+    "src/**/server/**/*.servertest.{ts,tsx}",
+    ...(process.env.VITEST_SKIP_BUN_TESTS === "1"
+      ? []
+      : ["src/__tests__/server/unit/**/*.unit.test.ts"]),
+  ],
+  {
+    cwd: import.meta.dirname,
+    exclude: ["**/node_modules/**", "src/__e2e__/**"],
+  },
+);
 const SHARED_SOURCE_IDENTITY_PATTERN =
   /@langfuse\/shared\/(?:in-app-agent|topics|src\/env)/;
 // Derive membership from imports so new tests cannot silently miss aliases.
@@ -41,13 +50,22 @@ const serverTestFiles = allServerTestFiles.filter(
     !file.startsWith("src/__tests__/server/unit/") &&
     !sharedSourceIntegrationTestFiles.includes(file),
 );
-const isolatedServerTestFiles = serverTestFiles.filter((file) =>
+const touchesGlobalState = (file: string) =>
   GLOBAL_STATE_PATTERN.test(
     readFileSync(join(import.meta.dirname, file), "utf8"),
-  ),
-);
+  );
+const isolatedServerTestFiles = serverTestFiles.filter(touchesGlobalState);
 const sharedContextServerTestFiles = serverTestFiles.filter(
   (file) => !isolatedServerTestFiles.includes(file),
+);
+const unitTestFiles = allServerTestFiles.filter(
+  (file) =>
+    file.startsWith("src/__tests__/server/unit/") &&
+    !sharedSourceUnitTestFiles.includes(file),
+);
+const isolatedUnitTestFiles = unitTestFiles.filter(touchesGlobalState);
+const sharedContextUnitTestFiles = unitTestFiles.filter(
+  (file) => !isolatedUnitTestFiles.includes(file),
 );
 
 const sharedSourcePath = (path: string) =>
@@ -147,6 +165,13 @@ function serverProject(
       ...(options.database
         ? { globalSetup: ["./src/__tests__/vitest-test-db-setup.ts"] }
         : {}),
+      server: {
+        deps: {
+          // Server code reaches the icon barrel through shared UI config
+          // (e.g. filter configs). Node loads it faster than Vite inlining.
+          external: [/\/packages\/icons\/dist\//],
+        },
+      },
     },
   };
 }
@@ -158,11 +183,14 @@ export default mergeConfig(sharedConfig, {
         extends: "./vitest.shared.mts",
         test: {
           name: "in-source",
+          // Only collect import.meta.vitest blocks, not standalone *.test.ts files.
+          include: [],
           includeSource: ["./src/**/*.{ts,tsx}"],
           exclude: [
             ...sharedExclude,
             "src/**/*.clienttest.{ts,tsx}",
             "src/**/*.servertest.{ts,tsx}",
+            "src/**/*.unit.test.ts",
             "src/**/__tests__/**",
             "src/**/__e2e__/**",
           ],
@@ -184,11 +212,11 @@ export default mergeConfig(sharedConfig, {
         database: true,
         resolve: sharedSourceResolve,
       }),
-      serverProject(
-        "server-unit",
-        ["src/__tests__/server/unit/**/*.servertest.{ts,tsx}"],
-        { exclude: sharedSourceUnitTestFiles },
-      ),
+      serverProject("server-unit", sharedContextUnitTestFiles, {
+        isolate: false,
+        env: { VITEST_SHARED_CONTEXT: "1" },
+      }),
+      serverProject("server-unit-isolated", isolatedUnitTestFiles),
       serverProject("server-shared-source-unit", sharedSourceUnitTestFiles, {
         resolve: sharedSourceResolve,
       }),
@@ -207,7 +235,11 @@ export default mergeConfig(sharedConfig, {
         "ai-gateway-e2e-server",
         ["src/__e2e__/ai-gateway/*.gatewaye2e.{ts,tsx}"],
         // Every suite reconfigures the same organization's connections.
-        { isolate: true, fileParallelism: false },
+        {
+          isolate: true,
+          fileParallelism: false,
+          resolve: sharedSourceResolve,
+        },
       ),
     ],
   },

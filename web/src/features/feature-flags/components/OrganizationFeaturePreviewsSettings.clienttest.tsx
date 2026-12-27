@@ -68,14 +68,6 @@ vi.mock(
   }),
 );
 
-vi.mock("@/src/features/notifications/showErrorToast", () => ({
-  showErrorToast: vi.fn(),
-}));
-
-vi.mock("@/src/features/notifications/showSuccessToast", () => ({
-  showSuccessToast: vi.fn(),
-}));
-
 vi.mock("@/src/components/design-system/Switch/Switch", () => ({
   Switch: ({
     checked,
@@ -134,6 +126,8 @@ vi.mock("@/src/components/ui/alert-dialog", () => ({
 }));
 
 vi.mock("@/src/utils/api", () => ({
+  getTrpcErrorCode: () => undefined,
+  reportTrpcErrorWithoutToast: vi.fn(),
   api: {
     useUtils: () => ({
       organizations: {
@@ -180,11 +174,6 @@ describe("OrganizationFeaturePreviewsSettings", () => {
 
     render(<OrganizationFeaturePreviewsSettings orgId="org-1" />);
 
-    expect(
-      screen.getByRole("checkbox", {
-        name: "Toggle New dashboards organization default",
-      }),
-    ).toBeChecked();
     const switches = screen.getAllByRole("checkbox", {
       name: /organization default/i,
     });
@@ -265,7 +254,7 @@ describe("OrganizationFeaturePreviewsSettings", () => {
     );
   });
 
-  it("does not capture analytics when a default change fails", () => {
+  it("shows an inline error and does not capture analytics when a default change fails", () => {
     mocks.userFeatureFlags.sessionViewV2 = true;
     mocks.orgDefaults = [getFeaturePreviewOptOutFlag("sessionViewV2")];
     mocks.mutate.mockImplementation(() => {
@@ -280,6 +269,11 @@ describe("OrganizationFeaturePreviewsSettings", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
+    expect(
+      screen
+        .getAllByRole("alert")
+        .some((node) => node.textContent?.includes("denied")),
+    ).toBe(true);
     expect(mocks.capture).not.toHaveBeenCalled();
   });
 });

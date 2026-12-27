@@ -137,4 +137,35 @@ export function eventsSelectsWireRowTypeAssertions(): void {
     .$if(true, (qb) => qb.select(observationIdentitySelects));
   const _directIfRow: WireRow<typeof _directIf>["wireRowError"] =
     "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
+
+  // Passed directly in a CTE body, the CTE is typed `never`; an expression
+  // over its column types the row `{ name: "" }`, no `never` column left.
+  const _cteDirect = db
+    .with("t", (qb) =>
+      qb.selectFrom("events as e").select(traceAggregationSelects(["name"])),
+    )
+    .selectFrom("t")
+    .select((eb) => [ifNull(eb.ref("t.name"), literal("")).as("name")]);
+  const _cteDirectRow: WireRow<typeof _cteDirect>["wireRowError"] =
+    "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
+
+  // The same in a FROM subquery: the subquery alias `s` is typed `never`.
+  const directSubquery = db
+    .selectFrom("events as e")
+    .select(traceAggregationSelects(["name"]))
+    .as("s");
+  const _fromDirect = db
+    .selectFrom(directSubquery)
+    .select((eb) => [ifNull(eb.ref("s.name"), literal("")).as("name")]);
+  const _fromDirectRow: WireRow<typeof _fromDirect>["wireRowError"] =
+    "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
+
+  // And in a joined subquery, even when the outer query reads none of its
+  // columns: the row alone would be `{ id: string }`.
+  const _joinDirect = db
+    .selectFrom("traces as tr")
+    .leftJoin(directSubquery, (join) => join.onTrue())
+    .select(["tr.id"]);
+  const _joinDirectRow: WireRow<typeof _joinDirect>["wireRowError"] =
+    "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
 }

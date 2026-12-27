@@ -243,6 +243,39 @@ describe("unstable Topics public API", () => {
     );
   });
 
+  it("leaves parent topics out of the topic list, the topic lookup and the map's topic count", async () => {
+    const run = {
+      ...issuesRun,
+      config: { hierarchy: { parents: 1 } },
+      topics: [
+        ...issuesRun.topics,
+        { ...definition("group", "Tooling", "run-2"), type: "parent" },
+      ],
+    };
+    mocks.getTopicRuns.mockResolvedValue([run]);
+    mocks.getCurrentTopicMapRows.mockResolvedValue([
+      { ruleId: "rule-1", run: runRow(run) },
+    ]);
+    mocks.getTopicCreatorRunIds.mockResolvedValue([]);
+
+    const topics = await listPublicTopics({
+      projectId,
+      ...window,
+      orderBy: "traceCount.desc",
+      page: 1,
+      limit: 50,
+    });
+    expect(topics.data.map(({ stableId }) => stableId).sort()).toEqual([
+      "refunds",
+      "timeouts",
+    ]);
+    await expect(
+      getPublicTopic({ projectId, topicStableId: "group", ...window }),
+    ).rejects.toThrow(LangfuseNotFoundError);
+    const maps = await listPublicTopicMaps({ projectId, page: 1, limit: 50 });
+    expect(maps.data[0].facets[0].topicCount).toBe(2);
+  });
+
   it("lists unified live maps and snapshots with top-level filters", async () => {
     const snap = makeSnapshot("exec-1", "Gold tier customers");
     mocks.listTopicAnalysisExecutions.mockImplementation(

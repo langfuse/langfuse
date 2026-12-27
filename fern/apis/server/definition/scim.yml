@@ -120,15 +120,17 @@ service:
                 Organization role to apply. Only the first entry is used. One of
                 OWNER, ADMIN, MEMBER, VIEWER, NONE, AI_GATEWAY.
               type: optional<list<string>>
-      response: ScimUserSummary
+      response: ScimUser
 
     patchUser:
       docs: >-
         Update a user's organization membership with a SCIM PatchOp (requires
-        organization-scoped API key). Only `replace` operations whose value sets
-        `active` are supported: `active: true` adds the user to the organization
-        with the `NONE` role if they are not a member yet, `active: false`
-        removes them.
+        organization-scoped API key). Acts on `active` and `roles` in `add` or
+        `replace` operations, set with a `path` or a pathless object value; other
+        attributes and `remove` operations are ignored. `active: true` adds the
+        user to the organization with the `NONE` role if they are not a member
+        yet, `roles` sets the organization role, and `active: false` removes the
+        user and returns 204 No Content.
       method: PATCH
       path: /Users/{userId}
       path-parameters:
@@ -318,6 +320,10 @@ types:
       schemas: list<string>
       id: string
       userName: string
+      displayName: optional<string>
+      active:
+        docs: Always true for a returned organization member, false only in the response to a request that deactivated the user
+        type: boolean
       name: ScimName
       emails: list<ScimEmail>
       meta: UserMeta
@@ -337,14 +343,6 @@ types:
       primary: boolean
       value: string
       type: string
-
-  ScimUserSummary:
-    docs: User returned by a PUT request, without name and emails
-    properties:
-      schemas: list<string>
-      id: string
-      userName: string
-      meta: UserMeta
 
   ScimPatchRequest:
     properties:

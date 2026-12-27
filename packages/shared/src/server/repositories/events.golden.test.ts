@@ -18,7 +18,7 @@ import { env } from "../../env";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   formatSql,
   normalizeCapturedQueries,
   resetCaptures,
@@ -33,6 +33,14 @@ vi.mock("./clickhouse", async (importOriginal) => {
   return buildClickhouseMock(actual);
 });
 
+// Topic filters resolve facets and published maps in Postgres before the
+// ClickHouse read; the topic cases set what these return.
+const topicsPostgres = vi.hoisted(() => ({
+  listTopicFacets: vi.fn(),
+  getPublishedTopicMaps: vi.fn(),
+}));
+vi.mock("../topics/postgres", () => topicsPostgres);
+
 import {
   getAgentGraphDataFromEventsTable,
   getEventsForAnalyticsIntegrations,
@@ -40,7 +48,10 @@ import {
   getEventsForBlobStorageExportParquet,
   getEventsForBlobStorageExportRaw,
   getGatewayApiKeysLastUsedAtFromEvents,
+  getGatewayGuardrailFlaggedTimeSeriesFromEvents,
+  getGatewayMcpCallsTimeSeriesFromEvents,
   getGatewaySpendSinceFromEvents,
+  getSessionIdsFromEvents,
   getLastTraceTimestampsByProjectsFromEventsTable,
   getLatestSdkVersionInfoFromEvents,
   getObservationByIdFromEventsTable,
@@ -68,15 +79,19 @@ import {
   getObservationsCountFromEventsTable,
   getObservationsCountsFromEventsTable,
   getObservationsForSessionFromEventsTable,
+  getObservationsForTraceFromEventsTable,
   getObservationsWithModelDataFromEventsTable,
   getTraceDeleteCursorPageFromEvents,
   getUsersFromEventsTable,
 } from "./events";
+import { agentScopeConditions } from "../../features/agentScope/server/agentScopeConditions";
 import { TRACE_AGGREGATION_SQL } from "./events-selects";
 import { getEventsStreamForEval } from "./events-stream";
 import { getEventsDispatchEventStream } from "./events-dispatch";
 import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/event-query-builder";
 import { buildEventsBlobExportStreamQuery } from "../queries/clickhouse-sql/events-stream-query";
+import { buildEventsBatchExportFormattedQuery } from "../queries/clickhouse-sql/events-batch-export-format";
+import { BatchExportFileFormat } from "../../features/batchExport/types";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { QueryCompileError } from "../query-ast/errors";
 import type { FilterState } from "../../types";
@@ -94,16 +109,6 @@ const FIXED_TO_TIMESTAMP = new Date("2026-01-02T00:00:00.000Z");
 const FIXED_PROMPT_NAMES = ["golden-prompt", "golden-prompt-b"];
 const FIXED_PROMPT_IDS = ["golden-prompt-id", "golden-prompt-id-b"];
 const FIXED_SESSION_IDS = ["golden-session", "golden-session-b"];
-
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
-}
 
 async function captureObservationById(
   args: Parameters<typeof getObservationByIdFromEventsTable>[0],
@@ -127,11 +132,10 @@ async function captureObservationIdentityById(
   }
 }
 
-describeWithClickhouse("golden: events point-reads & existence family", () => {
+describeGolden("golden: events point-reads & existence family", () => {
   const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
 
   beforeEach(() => {
-    resetCaptures();
     env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "events_only";
   });
   afterAll(() => {
@@ -176,6 +180,16 @@ describeWithClickhouse("golden: events point-reads & existence family", () => {
     await getAgentGraphDataFromEventsTable({
       projectId: FIXED_PROJECT_ID,
       traceId: FIXED_TRACE_ID,
+      minStartTime: FIXED_START_TIME,
+      maxStartTime: FIXED_AGENT_GRAPH_MAX,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getAgentGraphDataFromEventsTable target=session", async () => {
+    await getAgentGraphDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      sessionId: FIXED_SESSION_IDS[0],
       minStartTime: FIXED_START_TIME,
       maxStartTime: FIXED_AGENT_GRAPH_MAX,
     });
@@ -311,11 +325,10 @@ describeWithClickhouse("golden: events point-reads & existence family", () => {
   });
 });
 
-describeWithClickhouse("golden: events simple aggregates family", () => {
+describeGolden("golden: events simple aggregates family", () => {
   const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
 
   beforeEach(() => {
-    resetCaptures();
     env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "events_only";
   });
   afterEach(() => {
@@ -444,7 +457,7 @@ describeWithClickhouse("golden: events simple aggregates family", () => {
   });
 });
 
-describeWithClickhouse("golden: events IO payload reads family", () => {
+describeGolden("golden: events IO payload reads family", () => {
   const observations = [
     { id: FIXED_OBSERVATION_ID, traceId: FIXED_TRACE_ID },
     { id: "golden-span-b", traceId: FIXED_TRACE_ID },
@@ -462,10 +475,6 @@ describeWithClickhouse("golden: events IO payload reads family", () => {
     observationId: FIXED_OBSERVATION_ID,
     startTime: FIXED_START_TIME,
   };
-
-  beforeEach(() => {
-    resetCaptures();
-  });
 
   it("getObservationsBatchIOFromEventsTable truncated", async () => {
     await getObservationsBatchIOFromEventsTable(batchBase);
@@ -543,74 +552,88 @@ describeWithClickhouse("golden: events IO payload reads family", () => {
   });
 });
 
-describeWithClickhouse(
-  "golden: events metadata map and session resolution",
-  () => {
-    beforeEach(() => {
-      resetCaptures();
+describeGolden("golden: events metadata map and session resolution", () => {
+  it("getObservationsV2FromEventsTableForPublicApi fields=core+metadata expandMetadataKeys=set", async () => {
+    await getObservationsV2FromEventsTableForPublicApi({
+      projectId: FIXED_PROJECT_ID,
+      page: 1,
+      limit: 50,
+      fields: ["core", "metadata"],
+      expandMetadataKeys: ["golden-key"],
     });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
 
-    it("getObservationsV2FromEventsTableForPublicApi fields=core+metadata expandMetadataKeys=set", async () => {
-      await getObservationsV2FromEventsTableForPublicApi({
+  it("getObservationsV2FromEventsTableForPublicApi fields=basic+metrics+trace_context", async () => {
+    await getObservationsV2FromEventsTableForPublicApi({
+      projectId: FIXED_PROJECT_ID,
+      page: 1,
+      limit: 50,
+      fields: ["basic", "metrics", "trace_context"],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getObservationsV2FromEventsTableForPublicApi isRootObservation=true", async () => {
+    await getObservationsV2FromEventsTableForPublicApi({
+      projectId: FIXED_PROJECT_ID,
+      page: 1,
+      limit: 50,
+      fields: ["core"],
+      isRootObservation: true,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getEventsForAnalyticsIntegrations", async () => {
+    for await (const _ of getEventsForAnalyticsIntegrations(
+      FIXED_PROJECT_ID,
+      "golden-project-name",
+      FIXED_FROM_TIMESTAMP,
+      FIXED_START_TIME,
+    )) {
+      // The harness streams no rows.
+    }
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  const sessionIdFilters: [string, FilterState][] = [
+    ["empty", []],
+    [
+      "set",
+      [{ type: "string", column: "name", operator: "=", value: "golden-name" }],
+    ],
+  ];
+  it.each(sessionIdFilters)(
+    "getSessionIdsFromEvents filter=%s",
+    async (_name, filter) => {
+      await getSessionIdsFromEvents({
         projectId: FIXED_PROJECT_ID,
-        page: 1,
+        filter,
+        from: FIXED_START_TIME,
+        to: FIXED_TO_TIMESTAMP,
         limit: 50,
-        fields: ["core", "metadata"],
-        expandMetadataKeys: ["golden-key"],
       });
       expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
+    },
+  );
 
-    it("getObservationsV2FromEventsTableForPublicApi fields=basic+metrics+trace_context", async () => {
-      await getObservationsV2FromEventsTableForPublicApi({
-        projectId: FIXED_PROJECT_ID,
-        page: 1,
-        limit: 50,
-        fields: ["basic", "metrics", "trace_context"],
-      });
-      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
-
-    it("getObservationsV2FromEventsTableForPublicApi isRootObservation=true", async () => {
-      await getObservationsV2FromEventsTableForPublicApi({
-        projectId: FIXED_PROJECT_ID,
-        page: 1,
-        limit: 50,
-        fields: ["core"],
-        isRootObservation: true,
-      });
-      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
-
-    it("getEventsForAnalyticsIntegrations", async () => {
-      for await (const _ of getEventsForAnalyticsIntegrations(
-        FIXED_PROJECT_ID,
-        "golden-project-name",
-        FIXED_FROM_TIMESTAMP,
-        FIXED_START_TIME,
-      )) {
-        // The harness streams no rows.
-      }
-      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
-
-    it("getEventsDispatchEventStream", async () => {
-      for await (const _ of getEventsDispatchEventStream({
-        traces: [
-          {
-            projectId: FIXED_PROJECT_ID,
-            traceId: FIXED_TRACE_ID,
-            minStart: FIXED_FROM_TIMESTAMP.getTime(),
-            maxStart: FIXED_START_TIME.getTime(),
-          },
-        ],
-      })) {
-        // The harness streams no rows.
-      }
-      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-    });
-  },
-);
+  it("getEventsDispatchEventStream", async () => {
+    for await (const _ of getEventsDispatchEventStream({
+      traces: [
+        {
+          projectId: FIXED_PROJECT_ID,
+          traceId: FIXED_TRACE_ID,
+          minStart: FIXED_FROM_TIMESTAMP.getTime(),
+          maxStart: FIXED_START_TIME.getTime(),
+        },
+      ],
+    })) {
+      // The harness streams no rows.
+    }
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+});
 
 type PublicApiObservationsOpts = Parameters<
   typeof getObservationsV2FromEventsTableForPublicApi
@@ -653,10 +676,7 @@ async function captureV2List(
   return normalizeCapturedQueries(capturedQueries);
 }
 
-describeWithClickhouse("golden: observations public API filters family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
+describeGolden("golden: observations public API filters family", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -1137,11 +1157,7 @@ describe("public traces metadata contains reads untruncated values", () => {
   );
 });
 
-describeWithClickhouse("golden: events trace aggregation family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: events trace aggregation family", () => {
   it("getTracesFromEventsTableForPublicApi fields=all", async () => {
     await getTracesFromEventsTableForPublicApi({
       projectId: FIXED_PROJECT_ID,
@@ -1182,11 +1198,7 @@ describeWithClickhouse("golden: events trace aggregation family", () => {
   });
 });
 
-describeWithClickhouse("golden: events export streams family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: events export streams family", () => {
   // The harness only records a stream's query once it is iterated.
   async function drain(rows: AsyncIterable<unknown>) {
     for await (const _ of rows) {
@@ -1398,11 +1410,7 @@ async function captureRowSelection(
 // The list/count reads below write no `e.is_deleted = 0`: only the streams add
 // it. The cases pin that so a predicate that adds the soft-delete conjunct
 // shows as a change.
-describeWithClickhouse("golden: events row-selection planner family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: events row-selection planner family", () => {
   it("planner filter=none", async () => {
     await captureRowSelection([]);
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
@@ -1707,6 +1715,35 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  // A short name fits the truncated metadata values, so the read stays on
+  // events_core.
+  it("planner select=count agentScope=set", async () => {
+    await expect(
+      getObservationsCountFromEventsTable({
+        projectId: FIXED_PROJECT_ID,
+        filter: NATIVE_FILTER,
+        extraEventsConditions: agentScopeConditions({ name: "Researcher" }),
+      }),
+    ).rejects.toThrow(TypeError);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The run condition reads untruncated metadata values, so the read routes
+  // to events_full; its marker prefilter keeps the metadata skip indexes.
+  it.each([
+    ["run", { requireRun: true }],
+    ["name+run", { name: "Researcher", requireRun: true }],
+  ] as const)("planner select=count agentScope=%s", async (_name, scope) => {
+    await expect(
+      getObservationsCountFromEventsTable({
+        projectId: FIXED_PROJECT_ID,
+        filter: NATIVE_FILTER,
+        extraEventsConditions: agentScopeConditions(scope),
+      }),
+    ).rejects.toThrow(TypeError);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
   it("planner select=count-with-unique-traces", async () => {
     await expect(
       getObservationsCountsFromEventsTable({
@@ -1780,11 +1817,374 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
+
+  describe("topic filters", () => {
+    // Topic filters need a bounded start-time window (an open one throws);
+    // the upper bound keeps `Date.now()` out of the window.
+    const WINDOW: FilterState = [
+      ...START_TIME_FROM_FILTER,
+      {
+        column: "startTime",
+        type: "datetime",
+        operator: "<",
+        value: FIXED_TO_TIMESTAMP,
+      },
+    ];
+    const topic = (
+      key: string,
+      operator: "any of" | "none of",
+      value: string[],
+    ): FilterState[number] => ({
+      column: "topics",
+      type: "categoryOptions",
+      key,
+      operator,
+      value,
+    });
+
+    beforeEach(() => {
+      topicsPostgres.listTopicFacets.mockResolvedValue([
+        { id: "golden-facet", name: "Intent" },
+        { id: "golden-facet-b", name: "Tone" },
+      ]);
+      topicsPostgres.getPublishedTopicMaps.mockResolvedValue({
+        runIds: ["golden-run"],
+        maps: [
+          {
+            facetId: "golden-facet",
+            topics: [{ topicId: "golden-topic", name: "Refunds" }],
+          },
+          {
+            facetId: "golden-facet-b",
+            topics: [{ topicId: "golden-topic-b", name: "Angry" }],
+          },
+        ],
+      });
+    });
+
+    it.each(["any of", "none of"] as const)(
+      "planner filter=topic %s",
+      async (operator) => {
+        await captureRowSelection([
+          ...WINDOW,
+          topic("Intent", operator, ["golden-topic"]),
+        ]);
+        expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+      },
+    );
+
+    // Start-time bounds that cannot overlap skip the lookup: `any of`
+    // becomes `0 = 1`.
+    it("planner filter=topic no-overlap", async () => {
+      await captureRowSelection([
+        {
+          column: "startTime",
+          type: "datetime",
+          operator: ">=",
+          value: FIXED_TO_TIMESTAMP,
+        },
+        {
+          column: "startTime",
+          type: "datetime",
+          operator: "<",
+          value: FIXED_FROM_TIMESTAMP,
+        },
+        topic("Intent", "any of", ["golden-topic"]),
+      ]);
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    });
+
+    // A value matching no published topic: `any of` matches nothing
+    // (`0 = 1`), `none of` drops the condition.
+    it.each(["any of", "none of"] as const)(
+      "planner filter=topic unresolved %s",
+      async (operator) => {
+        await captureRowSelection([
+          ...WINDOW,
+          topic("Intent", operator, ["golden-missing-topic"]),
+        ]);
+        expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+      },
+    );
+
+    // Two topic filters get distinct parameter prefixes in one query.
+    it("planner filter=topic x2", async () => {
+      await captureRowSelection([
+        ...WINDOW,
+        topic("Intent", "any of", ["golden-topic"]),
+        topic("Tone", "none of", ["Angry"]),
+      ]);
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    });
+  });
+
+  // A null score filter turns the name pushdown off and renders
+  // `IS [NOT] NULL` on the left-joined aggregate, whose columns default to
+  // empty arrays rather than NULL: legacy behavior pinned until the null
+  // semantics change.
+  it("planner filter=obsScore is null", async () => {
+    await captureRowSelection([
+      { column: "scores_avg", type: "null", operator: "is null", value: "" },
+    ]);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("planner filter=traceScore is not null", async () => {
+    await captureRowSelection([
+      {
+        column: "trace_scores_avg",
+        type: "null",
+        operator: "is not null",
+        value: "",
+      },
+    ]);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // A non-score sort keeps the score name pushdown on.
+  it("planner filter=obsScore orderBy=startTime", async () => {
+    await captureRowSelection(OBSERVATION_SCORE_FILTER, {
+      orderBy: { column: "startTime", order: "DESC" },
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // Batch-action counts reach the count select with score CTEs.
+  it("planner select=count filter=obsScore", async () => {
+    await expect(
+      getObservationsCountFromEventsTable({
+        projectId: FIXED_PROJECT_ID,
+        filter: OBSERVATION_SCORE_FILTER,
+      }),
+    ).rejects.toThrow(TypeError);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // No cursor: no tuple compare, still one row per trace.
+  it("planner select=trace-delete-cursor cursor=unset", async () => {
+    await getTraceDeleteCursorPageFromEvents({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      cutoffCreatedAt: FIXED_TO_TIMESTAMP,
+      limit: 100,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("planner toolData=full", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      limit: 50,
+      offset: 0,
+      toolData: "full",
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // Full IO renders bare, unqualified `input, output`.
+  it("planner io=full", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      limit: 50,
+      offset: 0,
+      selectIOAndMetadata: true,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // No caller passes `renderingProps.truncated` to the list today.
+  it("planner io=truncated", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      limit: 50,
+      offset: 0,
+      selectIOAndMetadata: true,
+      renderingProps: { truncated: true, shouldJsonParse: false },
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // Metadata without IO; with an `input contains` filter the read moves to
+  // events_full and returns the full metadata values.
+  it.each<[string, FilterState]>([
+    ["none", []],
+    [
+      "input contains",
+      [
+        {
+          column: "input",
+          type: "string",
+          operator: "contains",
+          value: "golden",
+        },
+      ],
+    ],
+  ])("planner selectMetadata=true filter=%s", async (_name, filter) => {
+    await getObservationsForTraceFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      traceId: FIXED_TRACE_ID,
+      selectMetadata: true,
+      filter,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The start-time sort brings in the primary-key prefix in its own
+  // direction; other sorts get none.
+  it.each<[string, OrderByState]>([
+    ["startTime ASC", { column: "startTime", order: "ASC" }],
+    ["name DESC", { column: "name", order: "DESC" }],
+    ["traceName", { column: "traceName", order: "DESC" }],
+  ])("planner orderBy=%s", async (_name, orderBy) => {
+    await captureRowSelection([], { orderBy });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("planner offset=50", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      limit: 50,
+      offset: 50,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("planner limit=unset", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("planner cursorPagination cursor=unset", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      limit: 50,
+      cursorPagination: true,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // Events list cursor caller: `event_ts DESC` after the cursor order plus
+  // one row per span.
+  it("planner cursorPagination+dedupeBySpanId", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      limit: 50,
+      cursorPagination: true,
+      cursor: {
+        lastStartTimeTo: FIXED_START_TIME,
+        lastTraceId: FIXED_TRACE_ID,
+        lastId: FIXED_OBSERVATION_ID,
+      },
+      dedupeBySpanId: true,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // Without a sort, dedupe orders by `e.event_ts DESC` alone.
+  it("planner dedupeBySpanId orderBy=unset", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      limit: 50,
+      offset: 0,
+      dedupeBySpanId: true,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // `root` maps to 1 like `first`; `nthFromStart` with 0 is clamped to 1 by
+  // `Math.max(1, …)`, so its bind reads 1.
+  it.each<[string, "root" | "nthFromStart" | "nthFromEnd", number | undefined]>(
+    [
+      ["nthFromStart value=3", "nthFromStart", 3],
+      ["nthFromEnd value=2", "nthFromEnd", 2],
+      ["root", "root", undefined],
+      ["nthFromStart value=0", "nthFromStart", 0],
+    ],
+  )("planner filter=positionInTrace %s", async (_name, key, value) => {
+    await captureRowSelection([
+      {
+        column: "positionInTrace",
+        type: "positionInTrace",
+        operator: "=",
+        key,
+        value,
+      },
+    ]);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The CTE and the outer read both move to events_full.
+  it("planner filter=positionInTrace first+input contains", async () => {
+    await captureRowSelection([
+      {
+        column: "input",
+        type: "string",
+        operator: "contains",
+        value: "golden",
+      },
+      {
+        column: "positionInTrace",
+        type: "positionInTrace",
+        operator: "=",
+        key: "first",
+      },
+    ]);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // CTE order: the sort joins only its own score level (`scores_agg`), then
+  // `qualifying_obs`.
+  it("planner filter=positionInTrace first orderBy=scores_avg", async () => {
+    await captureRowSelection(
+      [
+        {
+          column: "positionInTrace",
+          type: "positionInTrace",
+          operator: "=",
+          key: "first",
+        },
+      ],
+      { orderBy: { column: "scores_avg", order: "DESC" } },
+    );
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The trace wrapper: start-time lower bound one hour before the timestamp,
+  // a `type any of` leaf, and `limit + 1`.
+  it("getObservationsForTraceFromEventsTable timestamp+types", async () => {
+    await getObservationsForTraceFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      traceId: FIXED_TRACE_ID,
+      timestamp: FIXED_START_TIME,
+      types: ["GENERATION", "SPAN"],
+      limit: 100,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
 });
 
 describe("events row-selection planner guards", () => {
   beforeEach(() => {
     resetCaptures();
+  });
+
+  it("rejects an order-by column with no UI mapping before the read", async () => {
+    await expect(
+      captureRowSelection([], {
+        orderBy: { column: "golden-unknown", order: "DESC" },
+      }),
+    ).rejects.toThrow(InvalidRequestError);
+    expect(capturedQueries).toHaveLength(0);
   });
 
   it("rejects a score filter next to positionInTrace before the read", async () => {
@@ -1805,11 +2205,7 @@ describe("events row-selection planner guards", () => {
 
 // Reads that build their own `FilterList` over the events column mapping,
 // outside the planner.
-describeWithClickhouse("golden: events column-mapping filter family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: events column-mapping filter family", () => {
   it("getEventsNumericStatsByFilterColumn filter=mappedColumns", async () => {
     await getEventsNumericStatsByFilterColumn(
       FIXED_PROJECT_ID,
@@ -1819,17 +2215,23 @@ describeWithClickhouse("golden: events column-mapping filter family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  // The value expression is the column's own SQL: one case per caller-reachable
+  // numeric column that renders more than a bare column reference.
+  it.each(["timeToFirstToken", "totalCost", "totalTokens"] as const)(
+    "getEventsNumericStatsByFilterColumn column=%s",
+    async (column) => {
+      await getEventsNumericStatsByFilterColumn(FIXED_PROJECT_ID, [], column);
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    },
+  );
+
   it("getUsersFromEventsTable filter=mappedColumns", async () => {
     await getUsersFromEventsTable(FIXED_PROJECT_ID, MAPPED_COLUMNS_FILTER);
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 });
 
-describeWithClickhouse("golden: events filtered streams family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: events filtered streams family", () => {
   async function drain(rows: AsyncIterable<unknown>) {
     for await (const _ of rows) {
       // The harness streams no rows.
@@ -2054,11 +2456,53 @@ describeWithClickhouse("golden: events filtered streams family", () => {
       expect(renderBlobExportStream({})).toMatchSnapshot();
     });
   });
+
+  // The file-writing wrapper around the export read, with `FORMAT` appended
+  // as the worker's `queryClickhouseExecRaw` call sends it. JSON and JSONL
+  // emit the same SQL, so one JSON case covers both.
+  //
+  // Mixed score names: `quality` is appended, `release` replaces that fixed
+  // column in place, `comments` is spliced right after the fixed columns
+  // (before `quality`, the JS path's slot for it), the two non-plain names
+  // are quoted, and the repeated `quality` is dropped.
+  const MIXED_SCORE_NAMES = [
+    "quality",
+    "release",
+    "comments",
+    "we`ird\\name",
+    "Answer Relevance",
+    "quality",
+  ];
+
+  it.each([
+    ["csv", "none", BatchExportFileFormat.CSV, []],
+    ["csv", "mixed", BatchExportFileFormat.CSV, MIXED_SCORE_NAMES],
+    ["json", "mixed", BatchExportFileFormat.JSON, MIXED_SCORE_NAMES],
+  ] as const)(
+    "buildEventsBatchExportFormattedQuery format=%s scores=%s",
+    async (_format, _scores, fileFormat, scoreNames) => {
+      const { query, params, format } = buildEventsBatchExportFormattedQuery({
+        projectId: FIXED_PROJECT_ID,
+        cutoffCreatedAt: FIXED_TO_TIMESTAMP,
+        filter: [],
+        rowLimit: 100,
+        scoreNames: [...scoreNames],
+        fileFormat,
+      });
+      expect(
+        normalizeCapturedQueries([
+          {
+            fn: "buildEventsBatchExportFormattedQuery",
+            query: `${query}\nFORMAT ${format}`,
+            params,
+          },
+        ]),
+      ).toMatchSnapshot();
+    },
+  );
 });
 
-describeWithClickhouse("golden: events AI gateway family", () => {
-  beforeEach(() => resetCaptures());
-
+describeGolden("golden: events AI gateway family", () => {
   // The subject column is the only SQL branch: the key id, the key owner's
   // metadata entry, or the ingestion project.
   it.each(["API_KEY", "USER", "ORGANIZATION"] as const)(
@@ -2071,6 +2515,76 @@ describeWithClickhouse("golden: events AI gateway family", () => {
           { id: "golden-subject", since: FIXED_FROM_TIMESTAMP },
           { id: "golden-subject-b", since: FIXED_START_TIME },
         ],
+      });
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    },
+  );
+
+  // The time series has two SQL branches: grouped per entity (an arrayJoin
+  // over the metadata names) and one combined count. Both bound start_time
+  // inclusively at either end.
+  it("getGatewayGuardrailFlaggedTimeSeriesFromEvents groupByGuardrail=true", async () => {
+    await getGatewayGuardrailFlaggedTimeSeriesFromEvents({
+      projectId: FIXED_PROJECT_ID,
+      fromTimestamp: FIXED_FROM_TIMESTAMP,
+      toTimestamp: FIXED_START_TIME,
+      granularity: "day",
+      guardrailIds: ["golden-guardrail", "golden-guardrail-b"],
+      groupByGuardrail: true,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getGatewayGuardrailFlaggedTimeSeriesFromEvents guardrailIds=set", async () => {
+    await getGatewayGuardrailFlaggedTimeSeriesFromEvents({
+      projectId: FIXED_PROJECT_ID,
+      fromTimestamp: FIXED_FROM_TIMESTAMP,
+      toTimestamp: FIXED_START_TIME,
+      granularity: "day",
+      guardrailIds: ["golden-guardrail", "golden-guardrail-b"],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getGatewayGuardrailFlaggedTimeSeriesFromEvents guardrailIds=unset", async () => {
+    await getGatewayGuardrailFlaggedTimeSeriesFromEvents({
+      projectId: FIXED_PROJECT_ID,
+      fromTimestamp: FIXED_FROM_TIMESTAMP,
+      toTimestamp: FIXED_START_TIME,
+      granularity: "day",
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The server type adds a required or an excluded virtual-server key.
+  it.each(["VIRTUAL", "REMOTE"] as const)(
+    "getGatewayMcpCallsTimeSeriesFromEvents selection=ids+groupByServer serverType=%s",
+    async (serverType) => {
+      await getGatewayMcpCallsTimeSeriesFromEvents({
+        projectId: FIXED_PROJECT_ID,
+        fromTimestamp: FIXED_FROM_TIMESTAMP,
+        toTimestamp: FIXED_START_TIME,
+        granularity: "day",
+        selection: {
+          kind: "ids",
+          serverIds: ["golden-server", "golden-server-b"],
+          serverType,
+          groupByServer: true,
+        },
+      });
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    },
+  );
+
+  it.each(["VIRTUAL", "REMOTE"] as const)(
+    "getGatewayMcpCallsTimeSeriesFromEvents selection=all serverType=%s",
+    async (serverType) => {
+      await getGatewayMcpCallsTimeSeriesFromEvents({
+        projectId: FIXED_PROJECT_ID,
+        fromTimestamp: FIXED_FROM_TIMESTAMP,
+        toTimestamp: FIXED_START_TIME,
+        granularity: "day",
+        selection: { kind: "all", serverType },
       });
       expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
     },

@@ -5,7 +5,7 @@ import { Card } from "@/src/components/ui/card";
 import { type RouterOutputs, api } from "@/src/utils/api";
 import Link from "next/link";
 import React from "react";
-import { ItemBadge } from "@/src/components/ItemBadge";
+import { LangfuseEntityBadge } from "@/src/components/design-system/LangfuseEntityBadge/LangfuseEntityBadge.pure";
 import { deepParseJson, type FilterState } from "@langfuse/shared";
 import { SessionObservationIO } from "@/src/features/sessions/SessionObservationIO";
 import { useObservationCorrections } from "@/src/features/sessions/useObservationCorrections";
@@ -130,7 +130,7 @@ const ObservationHeader = ({
     </span>
     <span className="-mr-1">•</span>
     <span className="inline-flex items-center gap-1">
-      <ItemBadge type={observation.type ?? "EVENT"} isSmall />
+      <LangfuseEntityBadge type={observation.type ?? "EVENT"} isSmall />
       <span>
         {String(observation.type ?? "EVENT")
           .toLowerCase()
@@ -360,7 +360,7 @@ export const TraceEventsRow = React.memo(
                   className="group focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
                   onClick={() => openPeek(trace.id, trace)}
                 >
-                  <ItemBadge type="TRACE" isSmall />
+                  <LangfuseEntityBadge type="TRACE" isSmall />
                   <span
                     className="truncate text-sm font-bold"
                     title={trace.name ?? "Trace"}
@@ -485,7 +485,7 @@ export const TraceEventsRow = React.memo(
                       }
                     }}
                   >
-                    <ItemBadge type="TRACE" isSmall />
+                    <LangfuseEntityBadge type="TRACE" isSmall />
                     {/* min-w-0 + wrap-break-word: an unbroken long trace
                         name must wrap inside the panel, not escape the card */}
                     <div className="flex min-w-0 flex-col">

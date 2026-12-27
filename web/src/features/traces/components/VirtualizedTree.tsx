@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 /**
  * Generic virtualized tree component using @tanstack/react-virtual.
  *
@@ -15,7 +14,6 @@ import {
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { flattenTree } from "../fns/flattenTree";
-import { cn } from "@/src/utils/tailwind";
 import { type TreeNodeMetadata } from "./VirtualizedTreeNodeWrapper";
 import { computeMaxVisualDepth, TREE_VISUAL_DEPTH } from "../fns/visualDepth";
 
@@ -34,10 +32,6 @@ interface VirtualizedTreeProps<T extends { id: string; children: T[] }> {
   }) => ReactNode;
   onToggleCollapse: (nodeId: string) => void;
   onSelectNode: (nodeId: string | null) => void;
-  estimateSize?: (node: T, index: number) => number;
-  overscan?: number;
-  defaultRowHeight?: number;
-  className?: string;
   /** Space above the first row, in px. */
   paddingStart?: number;
 }
@@ -50,13 +44,6 @@ export function VirtualizedTree<T extends { id: string; children: T[] }>({
   renderNode,
   onToggleCollapse,
   onSelectNode,
-  estimateSize,
-  // overscan is a ROW COUNT, not pixels: keep it small so a long tree mounts
-  // only a few dozen extra rows per scroll step instead of ~1000 (the old "500"
-  // mistook it for pixels). ~16 rows ≈ half a viewport of headroom.
-  overscan = 16,
-  defaultRowHeight = 37,
-  className,
   paddingStart = 8,
 }: VirtualizedTreeProps<T>) {
   const parentRef = useRef<HTMLDivElement>(null);
@@ -87,14 +74,10 @@ export function VirtualizedTree<T extends { id: string; children: T[] }>({
     [roots, collapsedNodes],
   );
 
-  const defaultEstimateSize = () => defaultRowHeight;
-
   const rowVirtualizer = useVirtualizer({
     count: flattenedItems.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: estimateSize
-      ? (index) => estimateSize(flattenedItems[index]!.node, index)
-      : defaultEstimateSize,
+    estimateSize: () => 37,
     // Key the measurement cache by node id, matching the React key on each row.
     // Rows have dynamic, wildly-varying heights (a node's score badges wrap into
     // several lines), and collapse/expand reorders the flattened list. Without
@@ -106,7 +89,8 @@ export function VirtualizedTree<T extends { id: string; children: T[] }>({
     // each measurement travel with its node, so offsets stay correct.
     getItemKey: (index) => flattenedItems[index]!.node.id,
     paddingStart,
-    overscan,
+    // Row count, not pixels: 16 rows is roughly half a viewport of headroom.
+    overscan: 16,
     measureElement:
       typeof window !== "undefined"
         ? (element) => element.getBoundingClientRect().height
@@ -177,10 +161,7 @@ export function VirtualizedTree<T extends { id: string; children: T[] }>({
     // bar takes layout width and rows stop short of it. There is no scrollbar
     // DOM node to raise above instead, and `scrollbar-gutter: stable` is
     // specified to do nothing for overlay scrollbars.
-    <div
-      ref={parentRef}
-      className={cn("scrollbar-visible h-full overflow-y-auto", className)}
-    >
+    <div ref={parentRef} className="scrollbar-visible h-full overflow-y-auto">
       <div
         style={{
           height: `${totalSize}px`,

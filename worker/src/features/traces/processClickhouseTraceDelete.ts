@@ -53,8 +53,8 @@ const deleteTopicResultsForTraces = async (
         query: `DELETE FROM ${table}
           WHERE project_id = {projectId: String}
             AND trace_id IN ({traceIds: Array(String)})
-            AND unit_start_time >= {minTimestamp: DateTime64(3)}
-            AND unit_start_time <= {maxTimestamp: DateTime64(3)}`,
+            AND unit_start_time >= {minTimestamp: DateTime64(3, 'UTC')}
+            AND unit_start_time <= {maxTimestamp: DateTime64(3, 'UTC')}`,
         params: {
           ...params,
           minTimestamp: bounds.min_timestamp,

@@ -12,11 +12,16 @@ import {
   InAppAgentSandboxToolNameSchema,
   InAppAgentSandboxToolResultSchemas,
   InAppAgentSandboxWriteArgsSchema,
+  isInAppAgentBatchToolName,
 } from "@langfuse/shared/in-app-agent";
 import { type z } from "zod";
 import { assertUnreachable } from "@/src/utils/types";
 import { InAppAgentToolPayload } from "./InAppAgentToolPayload";
 import { InAppAgentToolResultPayload } from "./InAppAgentToolResultPayload";
+import {
+  InAppAgentBatchToolCallDetails,
+  parseInAppAgentBatchArgs,
+} from "./InAppAgentBatchToolCallDetails";
 import type { InAppAgentToolCallContent } from "./utils/utils";
 
 export function InAppAgentToolCallDetails({
@@ -24,6 +29,15 @@ export function InAppAgentToolCallDetails({
 }: {
   tool: InAppAgentToolCallContent;
 }) {
+  if (isInAppAgentBatchToolName(tool.name)) {
+    const batchArgs = parseInAppAgentBatchArgs(tool.args);
+    return batchArgs ? (
+      <InAppAgentBatchToolCallDetails tool={tool} args={batchArgs} />
+    ) : (
+      <DefaultToolCallDetails tool={tool} />
+    );
+  }
+
   const toolName = InAppAgentSandboxToolNameSchema.safeParse(tool.name);
   if (!toolName.success) {
     return <DefaultToolCallDetails tool={tool} />;

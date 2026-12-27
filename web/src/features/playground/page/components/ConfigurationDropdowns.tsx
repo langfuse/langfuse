@@ -107,7 +107,7 @@ export const ConfigurationDropdowns: React.FC = () => {
           onOpenChange={toolsOverlay.setPopoverOpen}
         >
           <PopoverTrigger asChild>
-            <Button variant="outline" size="sm" className="h-8 gap-2">
+            <Button variant="outline" size="sm" className="h-7 gap-2">
               {getResponsiveContent("Tools", Wrench)}
               {toolsCount > 0 && (
                 <Badge color="filled" size="sm" text={String(toolsCount)} />
@@ -163,7 +163,7 @@ export const ConfigurationDropdowns: React.FC = () => {
           onOpenChange={schemaOverlay.setPopoverOpen}
         >
           <PopoverTrigger asChild>
-            <Button variant="outline" size="sm" className="h-8 gap-2">
+            <Button variant="outline" size="sm" className="h-7 gap-2">
               {getResponsiveContent("Schema", Braces)}
               {hasSchema > 0 && (
                 <Badge color="filled" size="sm" text={String(hasSchema)} />
@@ -214,7 +214,7 @@ export const ConfigurationDropdowns: React.FC = () => {
         {/* Variables & Placeholders Dropdown */}
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="outline" size="sm" className="h-8 gap-2">
+            <Button variant="outline" size="sm" className="h-7 gap-2">
               {getResponsiveContent("Variables", Variable, "Vars")}
               {variablesCount > 0 && (
                 <Badge color="filled" size="sm" text={String(variablesCount)} />

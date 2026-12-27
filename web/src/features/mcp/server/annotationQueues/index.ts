@@ -46,6 +46,7 @@ import {
 
 export const annotationQueuesFeature = {
   name: "annotationQueues",
+  toolset: "annotation_queues",
   description:
     "Manage annotation queues, worklists of trace or observation items for human review and scoring, plus user assignments",
   tools: [

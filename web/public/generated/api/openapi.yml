@@ -26,7 +26,7 @@ info:
     keys in the project settings:
 
 
-    - username: Langfuse Public Key
+    - username: Langfuse Project Id
 
     - password: Langfuse Secret Key
 
@@ -566,6 +566,140 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AnnotationQueueAssignmentRequest'
+  /api/public/organizations/audit-log-export:
+    get:
+      description: >-
+        Get the audit log export of the organization (requires
+        organization-scoped API key). Returns 404 when the organization has
+        none.
+      operationId: auditLogExport_getAuditLogExport
+      tags:
+        - AuditLogExport
+      parameters: []
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogExportResponse'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+      security: *ref_0
+    put:
+      description: >-
+        Create or update the audit log export of the organization (requires
+        organization-scoped API key). The export writes the audit log events of
+        the organization and all of its projects to the configured bucket.
+        Requires the audit-logs and scheduled-blob-exports entitlements.
+      operationId: auditLogExport_upsertAuditLogExport
+      tags:
+        - AuditLogExport
+      parameters: []
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogExportResponse'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertAuditLogExportRequest'
+    delete:
+      description: >-
+        Delete the audit log export of the organization (requires
+        organization-scoped API key). Returns 404 when the organization has
+        none.
+      operationId: auditLogExport_deleteAuditLogExport
+      tags:
+        - AuditLogExport
+      parameters: []
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlobStorageIntegrationDeletionResponse'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+      security: *ref_0
   /api/public/integrations/blob-storage:
     get:
       description: >-
@@ -1299,8 +1433,8 @@ paths:
         Create an evaluation rule using stable evaluator identifiers.
 
 
-        An evaluation rule defines **which** incoming observations should be
-        evaluated and how prompt variables should be populated.
+        An evaluation rule defines **which** incoming observations or traces
+        should be evaluated and how prompt variables should be populated.
 
 
         Key behavior:
@@ -1311,12 +1445,31 @@ paths:
 
         - an enabled rule requires at least one evaluator assignment
 
-        - omit `sampling` to evaluate every matching observation
+        - omit `target` to create an observation rule; set `target=trace` to
+        evaluate the messages of whole traces. The target cannot be changed
+        later.
 
-        - omit `filter` to match every incoming observation
+        - omit `sampling` to evaluate every matching observation, or every
+        matching trace for trace rules
+
+        - omit `filter` to match every incoming observation, or every trace for
+        trace rules
 
         - `datasetId` is the public filter name for selecting experiment
-        datasets
+        datasets on observation rules
+
+
+        Trace rules accept only the trace filter columns and operators listed on
+        `EvaluationRuleFilter`. Every `llm_as_judge` and `decision_model`
+        assignment must read only `threads`, from the evaluator's default
+        mapping or a rule-specific `variableMapping`; Langfuse does not fill one
+        in. Observation rules reject `threads` mappings. Both are rejected with
+        `400`.
+
+
+        Deployments that run `LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy` do not
+        write the events table that trace rules read, so creating a trace rule
+        there returns `403`.
       operationId: evaluationRules_create
       tags:
         - EvaluationRules
@@ -1383,8 +1536,9 @@ paths:
         List evaluation rules in newest-first creation order.
 
 
-        This includes legacy trace and dataset rules so they can be inspected
-        and migrated. Treat the cursor as opaque and return it unchanged.
+        This includes legacy rules, so they can be inspected and migrated. Use
+        `target` to list one kind of rule. Treat the cursor as opaque and return
+        it unchanged.
       operationId: evaluationRules_list
       tags:
         - EvaluationRules
@@ -1401,6 +1555,16 @@ paths:
         - name: cursor
           in: query
           description: Opaque cursor returned by the previous page.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: target
+          in: query
+          description: >-
+            Return only rules with this `target`: `observation`, `trace`,
+            `legacy_trace`, or `legacy_dataset`. Any other value is rejected
+            with `400`. Omit to list every rule.
           required: false
           schema:
             type: string
@@ -1453,8 +1617,8 @@ paths:
   /api/public/v2/evaluation-rules/{evaluationRuleId}:
     get:
       description: >-
-        Get one evaluation rule, including a legacy trace or dataset rule, by
-        its stable identifier.
+        Get one evaluation rule, including a legacy rule, by its stable
+        identifier.
       operationId: evaluationRules_get
       tags:
         - EvaluationRules
@@ -1524,9 +1688,14 @@ paths:
         in the same request.
 
 
-        Legacy trace and dataset rules follow the existing lifecycle
-        restrictions: they can be deactivated with `enabled=false`, but their
-        name, filters, sampling, and evaluator assignments cannot be changed.
+        A rule's `target` cannot be changed. Trace rules accept trace filter
+        columns and only `threads` variable mappings; observation rules reject
+        `threads` mappings. Both are rejected with `400`.
+
+
+        Legacy rules follow the existing lifecycle restrictions: they can be
+        deactivated with `enabled=false`, but their name, filters, sampling, and
+        evaluator assignments cannot be changed.
       operationId: evaluationRules_update
       tags:
         - EvaluationRules
@@ -1605,8 +1774,8 @@ paths:
         evaluators or scores already produced by them.
 
 
-        Legacy trace and dataset rules can also be deleted. Their evaluators and
-        previously produced scores are preserved.
+        Legacy rules can also be deleted. Their evaluators and previously
+        produced scores are preserved.
       operationId: evaluationRules_delete
       tags:
         - EvaluationRules
@@ -1674,8 +1843,8 @@ paths:
         evaluators define a prompt, expected structured output, and optional
         model configuration. Code evaluators define source code and a runtime
         language. Decision-model evaluators define typed questions, a
-        decision-model configuration, and a mapping from observation data to
-        state keys.
+        decision-model configuration, and a mapping from observation or trace
+        data to state keys.
 
 
         This always creates a new evaluator with version `1`. Names are not
@@ -3005,9 +3174,13 @@ paths:
 
         - `totalTokens` - Sum of all tokens consumed
 
-        - `outputTokensPerSecond` - Output tokens per second
+        - `inputTokensPerSecond` - Input tokens per second (start to end)
 
-        - `tokensPerSecond` - Total tokens per second
+        - `outputTokensPerSecond` - Output tokens per second (first token to
+        end)
+
+        - `tokensPerSecond` - Total tokens (input + output) per second (start to
+        end)
 
         - `inputCost` - Input cost (USD)
 
@@ -3374,6 +3547,15 @@ paths:
           required: false
           schema:
             type: integer
+            nullable: true
+        - name: scope
+          in: query
+          description: >-
+            Filter models by scope (`PROJECT`, `ORGANIZATION`, or `LANGFUSE`).
+            Returns all visible scopes when omitted.
+          required: false
+          schema:
+            $ref: '#/components/schemas/ModelScope'
             nullable: true
       responses:
         '200':
@@ -4406,7 +4588,17 @@ paths:
       operationId: organizations_getOrganizationMemberships
       tags:
         - Organizations
-      parameters: []
+      parameters:
+        - name: email
+          in: query
+          description: >-
+            Only return the membership of the user with this email
+            (case-insensitive). Returns an empty list if no member of the
+            organization matches.
+          required: false
+          schema:
+            type: string
+            nullable: true
       responses:
         '200':
           description: ''
@@ -5111,6 +5303,15 @@ paths:
                     Optional expiration timestamp in ISO 8601 format. Must be in
                     the future. Omit or set to null for a key that does not
                     expire.
+                role:
+                  type: string
+                  nullable: true
+                  description: >-
+                    Optional permission set for the API key, one of ADMIN,
+                    MEMBER, VIEWER, APPLICATION, or SCORES_INGEST. Rejected
+                    unless role selection is enabled on the deployment. Omit or
+                    set to null for the default project API key permissions
+                    (LEGACY_PROJECT_API_KEY).
                 publicKey:
                   type: string
                   nullable: true
@@ -6145,7 +6346,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ScimUserSummary'
+                $ref: '#/components/schemas/ScimUser'
         '400':
           description: ''
           content:
@@ -6201,10 +6402,12 @@ paths:
     patch:
       description: >-
         Update a user's organization membership with a SCIM PatchOp (requires
-        organization-scoped API key). Only `replace` operations whose value sets
-        `active` are supported: `active: true` adds the user to the organization
-        with the `NONE` role if they are not a member yet, `active: false`
-        removes them.
+        organization-scoped API key). Acts on `active` and `roles` in `add` or
+        `replace` operations, set with a `path` or a pathless object value;
+        other attributes and `remove` operations are ignored. `active: true`
+        adds the user to the organization with the `NONE` role if they are not a
+        member yet, `roles` sets the organization role, and `active: false`
+        removes the user and returns 204 No Content.
       operationId: scim_patchUser
       tags:
         - Scim
@@ -8730,6 +8933,87 @@ paths:
               schema:
                 $ref: '#/components/schemas/unstablePublicApiError'
       security: *ref_0
+    post:
+      description: >-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+
+        Create a live map for future traces without backfilling, or a one-off
+
+        snapshot over a fixed window. Live maps follow the latest facet
+        versions;
+
+        snapshots pin saved versions and reuse summaries by default. Processing
+
+        traces and naming topics may incur model charges. Requires Topics setup.
+
+        Do not mix live and snapshot fields. Requires `topics:read` and
+        `topics:CUD`.
+
+        A project-wide pause allows snapshots without resuming automatic intake.
+
+        A provider block rejects snapshots with 409 `conflict`.
+      operationId: unstable_topics_createMap
+      tags:
+        - UnstableTopics
+      parameters: []
+      responses:
+        '201':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableTopicMapDetail'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstableCreateTopicMapRequest'
   /api/public/unstable/topic-maps/{mapId}:
     get:
       description: >-
@@ -8738,6 +9022,14 @@ paths:
 
         Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>`
         for a snapshot).
+
+        Use its `revision` for edits or deletion. Live maps also report manual
+        refresh availability.
+
+        Poll snapshot detail for the latest status, including interrupted jobs
+        reported as `failed`.
+
+        Requires `topics:read` in the selected project.
       operationId: unstable_topics_getMap
       tags:
         - UnstableTopics
@@ -8747,13 +9039,22 @@ paths:
           required: true
           schema:
             type: string
+        - name: refreshRequestId
+          in: query
+          description: >-
+            Report attempts for a manual refresh accepted on this map with the
+            same API key within 24 hours. Unknown requests return 404.
+          required: false
+          schema:
+            $ref: '#/components/schemas/unstableTopicRequestId'
+            nullable: true
       responses:
         '200':
           description: ''
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/unstableTopicMap'
+                $ref: '#/components/schemas/unstableTopicMapDetail'
         '400':
           description: ''
           content:
@@ -8792,6 +9093,321 @@ paths:
               schema:
                 $ref: '#/components/schemas/unstablePublicApiError'
       security: *ref_0
+    patch:
+      description: |-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Update a live map. Omitted fields stay unchanged; supplied lists replace
+        the entire list. Disabling the map retains its results. A stale
+        `ifRevision` returns 409. Snapshots cannot be edited.
+        Requires `topics:read` and `topics:CUD`.
+      operationId: unstable_topics_updateMap
+      tags:
+        - UnstableTopics
+      parameters:
+        - name: mapId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableTopicMapDetail'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstableUpdateTopicMapRequest'
+    delete:
+      description: |-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Delete a live map or snapshot and its runs. Shared summaries, source
+        traces and past charges are unaffected. Returns 409 if the map is busy,
+        the snapshot queue state cannot be verified, or `ifRevision` is stale.
+        Requires `topics:read` and `topics:CUD`.
+      operationId: unstable_topics_deleteMap
+      tags:
+        - UnstableTopics
+      parameters:
+        - name: mapId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableDeleteTopicMapResponse'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstableDeleteTopicMapRequest'
+  /api/public/unstable/topic-map-previews:
+    post:
+      description: >-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+
+        Estimate matching and sampled trace counts without saving a map or
+        calling
+
+        a model. Set `sampleLimit` to return real sampled trace references.
+        Supply
+
+        saved facet versions to estimate how many sampled traces already have a
+
+        reusable summary. Totals and coverage are estimates. A preview does not
+        reserve traces
+
+        or change which traces a map processes. If the query exceeds resource
+
+        limits, narrow the time window or add filters and retry.
+
+        Requires `topics:read`, `traces:read` and a configured Topics project.
+      operationId: unstable_topics_previewMap
+      tags:
+        - UnstableTopics
+      parameters: []
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePreviewTopicMapResponse'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstablePreviewTopicMapRequest'
+  /api/public/unstable/topic-maps/{mapId}/refresh:
+    post:
+      description: >-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+
+        Start a new clustering run for each facet of a live map using existing
+
+        summaries and embeddings. Naming topics may incur model charges. A 202
+
+        response means accepted, not published. Poll the map for serving run
+        ids.
+
+        Returns 409 if busy or 429 during the 15-minute refresh cooldown.
+
+        Requires `topics:read` and `topics:CUD`. An enabled map may be refreshed
+
+        while project-wide processing is paused, unless the provider is blocked.
+      operationId: unstable_topics_refreshMap
+      tags:
+        - UnstableTopics
+      parameters:
+        - name: mapId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableRefreshTopicMapResponse'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstableRefreshTopicMapRequest'
   /api/public/unstable/topic-facets:
     get:
       description: >-
@@ -8899,12 +9515,90 @@ paths:
               schema:
                 $ref: '#/components/schemas/unstablePublicApiError'
       security: *ref_0
-  /api/public/unstable/topic-facets/{facetId}:
-    get:
-      description: |-
+    post:
+      description: >-
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one Topics facet by id, including inactive facets.
+
+        Create a custom facet without attaching it to a live map or processing
+        traces.
+
+        To find unattached facets in the list, pass `active=false`.
+
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+      operationId: unstable_topics_createFacet
+      tags:
+        - UnstableTopics
+      parameters: []
+      responses:
+        '201':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableTopicFacetDetail'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstableCreateTopicFacetRequest'
+  /api/public/unstable/topic-facets/{facetId}:
+    get:
+      description: >-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+
+        Get one Topics facet by id, including inactive facets. Check
+        `liveMapIds`
+
+        before editing and pass `revision` as `ifRevision` to update it.
+
+        Requires `topics:read` in the selected project.
       operationId: unstable_topics_getFacet
       tags:
         - UnstableTopics
@@ -8920,7 +9614,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/unstableTopicFacet'
+                $ref: '#/components/schemas/unstableTopicFacetDetail'
         '400':
           description: ''
           content:
@@ -8959,6 +9653,82 @@ paths:
               schema:
                 $ref: '#/components/schemas/unstablePublicApiError'
       security: *ref_0
+    patch:
+      description: |-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Change a facet's prompt, label definition or output configuration.
+        Prompt and label changes create a new version for future traces on
+        every connected live map, without backfill. Snapshots keep their pinned
+        versions. Clustering and display settings do not create a version.
+        Built-in definitions cannot be edited. A stale `ifRevision` returns 409.
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+      operationId: unstable_topics_updateFacet
+      tags:
+        - UnstableTopics
+      parameters:
+        - name: facetId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableTopicFacetDetail'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstableUpdateTopicFacetRequest'
   /api/public/unstable/topics:
     get:
       description: |-
@@ -9822,6 +10592,274 @@ components:
         - userId
         - queueId
         - projectId
+    AuditLogExportFieldGroup:
+      title: AuditLogExportFieldGroup
+      type: string
+      enum:
+        - audit_snapshots
+        - audit_query_details
+      description: >-
+        Field group selecting optional columns of the audit log export. The core
+        columns (event id, time, organization, project, actor, resource, action
+        and outcome) are always exported.
+
+        - `audit_snapshots` adds the `before` and `after` snapshots of changed
+        resources.
+
+        - `audit_query_details` adds the query parameters and result count of
+        read and access events, and the resource references of access events and
+        bulk changes.
+    UpsertAuditLogExportRequest:
+      title: UpsertAuditLogExportRequest
+      type: object
+      properties:
+        type:
+          $ref: '#/components/schemas/BlobStorageIntegrationType'
+        bucketName:
+          type: string
+          description: >-
+            Name of the storage bucket. For AZURE_BLOB_STORAGE, must be a valid
+            Azure container name (3-63 chars, lowercase letters, numbers, and
+            hyphens only, must start and end with a letter or number, no
+            consecutive hyphens). For GOOGLE_CLOUD_STORAGE with default
+            credentials, the bucket must be listed in
+            `LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS`.
+        endpoint:
+          type: string
+          nullable: true
+          description: >-
+            Custom endpoint URL (required for S3_COMPATIBLE type). Ignored for
+            GOOGLE_CLOUD_STORAGE.
+        region:
+          type: string
+          description: >-
+            Storage region used by S3-compatible clients (AWS, GCS, Cloudflare
+            R2, MinIO, Azure location IDs such as eastus, OCI). Leading and
+            trailing whitespace is removed. The remaining value must be 1-63
+            letters, numbers, or hyphens, and cannot start or end with a hyphen.
+            Examples: us-east-1, europe-west1, eastus, auto. Not used by
+            GOOGLE_CLOUD_STORAGE; pass auto.
+        authType:
+          $ref: '#/components/schemas/BlobStorageIntegrationAuthType'
+          nullable: true
+          description: >-
+            Authentication method. `ROLE_ARN` requires type `S3`, a concrete AWS
+            region (not `auto`), and `roleArn`; `accessKeyId` and
+            `secretAccessKey` must then be omitted, and `endpoint` and
+            `forcePathStyle` are ignored. When omitted, `ROLE_ARN` applies to
+            type `S3` if the request sends `roleArn` or the export already uses
+            `ROLE_ARN`, unless the request sends `accessKeyId` or
+            `secretAccessKey`; otherwise `ACCESS_KEYS` applies.
+
+
+            The external ID is generated on the first save that uses `ROLE_ARN`
+            and stays the same afterwards. That save stores the export with
+            `enabled: false`, because the trust policy cannot reference the new
+            ID yet. Add the trust policy for `crossAccountRoleArn` with the
+            returned `externalId` to your role, then update the export with
+            `enabled: true`.
+        roleArn:
+          type: string
+          nullable: true
+          description: >-
+            ARN of the IAM role in your AWS account that Langfuse assumes when
+            `authType` is `ROLE_ARN`, e.g.
+            `arn:aws:iam::123456789012:role/langfuse-audit-export`. When omitted
+            on update, the stored role ARN is kept.
+        accessKeyId:
+          type: string
+          nullable: true
+          description: >-
+            Access key ID for authentication. Not used for GOOGLE_CLOUD_STORAGE
+            or when `authType` is `ROLE_ARN`.
+        secretAccessKey:
+          type: string
+          nullable: true
+          description: >-
+            Secret access key for authentication (will be encrypted when
+            stored). When omitted on update, the stored secret is kept, unless
+            the type changes between GOOGLE_CLOUD_STORAGE and another type.
+
+
+            For GOOGLE_CLOUD_STORAGE, a GCP service account JSON key. On
+            self-hosted deployments, pass `__GCS_DEFAULT_CREDENTIALS__` instead
+            to use the deployment's Application Default Credentials; the bucket
+            must then be listed in `LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS`.
+            Default credentials are not available on Langfuse Cloud.
+        prefix:
+          type: string
+          nullable: true
+          description: >-
+            Path prefix for exported files (must end with forward slash if
+            provided)
+        exportFrequency:
+          $ref: '#/components/schemas/BlobStorageExportFrequency'
+        enabled:
+          type: boolean
+          description: Whether the export is active
+        forcePathStyle:
+          type: boolean
+          description: Use path-style URLs for S3 requests
+        fileType:
+          $ref: '#/components/schemas/BlobStorageIntegrationFileType'
+        exportMode:
+          $ref: '#/components/schemas/BlobStorageExportMode'
+        exportStartDate:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            Custom start date for exports (required when exportMode is
+            FROM_CUSTOM_DATE). Must not be in the future (27 h tolerance for
+            timezone differences).
+        compressed:
+          type: boolean
+          nullable: true
+          description: >-
+            Enable gzip compression for exported files (.csv.gz, .json.gz,
+            .jsonl.gz). Defaults to true.
+        exportFieldGroups:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLogExportFieldGroup'
+          nullable: true
+          description: >-
+            Optional column groups to include. When omitted on create, all
+            groups are selected. When omitted on update, the existing value is
+            preserved.
+      required:
+        - type
+        - bucketName
+        - region
+        - exportFrequency
+        - enabled
+        - forcePathStyle
+        - fileType
+        - exportMode
+    AuditLogExportResponse:
+      title: AuditLogExportResponse
+      type: object
+      properties:
+        id:
+          type: string
+        orgId:
+          type: string
+        type:
+          $ref: '#/components/schemas/BlobStorageIntegrationType'
+        bucketName:
+          type: string
+        endpoint:
+          type: string
+          nullable: true
+        region:
+          type: string
+        authType:
+          $ref: '#/components/schemas/BlobStorageIntegrationAuthType'
+        accessKeyId:
+          type: string
+          nullable: true
+        roleArn:
+          type: string
+          nullable: true
+          description: >-
+            IAM role Langfuse assumes. May be set while `authType` is
+            `ACCESS_KEYS` if the export used `ROLE_ARN` before.
+        externalId:
+          type: string
+          nullable: true
+          description: >-
+            External ID Langfuse passes when assuming `roleArn`. Require it in
+            the role's trust policy with an `sts:ExternalId` condition. Null
+            until the export first uses `ROLE_ARN`.
+        crossAccountRoleArn:
+          type: string
+          nullable: true
+          description: >-
+            Langfuse role that must be trusted by `roleArn`. Null when the
+            deployment does not support IAM role auth or the organization is not
+            on an Enterprise plan.
+        prefix:
+          type: string
+        exportFrequency:
+          $ref: '#/components/schemas/BlobStorageExportFrequency'
+        enabled:
+          type: boolean
+        forcePathStyle:
+          type: boolean
+        fileType:
+          $ref: '#/components/schemas/BlobStorageIntegrationFileTypeResponse'
+        exportMode:
+          $ref: '#/components/schemas/BlobStorageExportMode'
+        exportStartDate:
+          type: string
+          format: date-time
+          nullable: true
+        compressed:
+          type: boolean
+        exportFieldGroups:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLogExportFieldGroup'
+          description: Optional column groups included in each exported event.
+        syncStatus:
+          $ref: '#/components/schemas/BlobStorageSyncStatus'
+        nextSyncAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastSyncAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            End of the last exported time window, on the time Langfuse stored
+            the events. Exports run with a 20-minute lag buffer. Null if the
+            export has never run.
+        lastError:
+          type: string
+          nullable: true
+          description: >-
+            Raw error message from the storage provider (S3/Azure/GCS) if the
+            last export failed. Cleared on successful export.
+        lastErrorAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the last error occurred. Cleared on successful export.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - orgId
+        - type
+        - bucketName
+        - endpoint
+        - region
+        - authType
+        - accessKeyId
+        - roleArn
+        - externalId
+        - crossAccountRoleArn
+        - prefix
+        - exportFrequency
+        - enabled
+        - forcePathStyle
+        - fileType
+        - exportMode
+        - exportStartDate
+        - compressed
+        - exportFieldGroups
+        - syncStatus
+        - nextSyncAt
+        - lastSyncAt
+        - lastError
+        - lastErrorAt
+        - createdAt
+        - updatedAt
     BlobStorageIntegrationType:
       title: BlobStorageIntegrationType
       type: string
@@ -11901,6 +12939,7 @@ components:
         - tool_calls
         - expected_output
         - experiment_item_metadata
+        - threads
       description: >-
         Source field used to populate a prompt variable.
 
@@ -11927,6 +12966,20 @@ components:
 
         - `experiment_item_metadata`: the experiment item's metadata when the
         observation belongs to an experiment.
+
+        - `threads`: the trace messages, for trace rules only. The value is a
+        list of threads, each shaped `{messages: [{role, parts}]}`. Use
+        `jsonPath` `$[0].messages` for the first thread's messages or
+        `$[-1:].messages` for the last thread's. Negative indices such as
+        `$[-1]` are rejected with `400`; use a slice instead.
+
+
+        Trace rules read only `threads`, and observation rules never read it, so
+        an evaluator's default mapping uses either `threads` or the other
+        sources, not both. Langfuse does not fill in a `threads` mapping for
+        you: an `llm_as_judge` or `decision_model` evaluator used on a trace
+        rule needs a `threads` default mapping or a rule-specific `threads`
+        mapping.
     EvaluatorOutputScoreType:
       title: EvaluatorOutputScoreType
       type: string
@@ -12128,6 +13181,7 @@ components:
         - does not contain
         - starts with
         - ends with
+        - is not empty
     EvaluationRuleStringObjectFilterOperator:
       title: EvaluationRuleStringObjectFilterOperator
       type: string
@@ -12362,7 +13416,7 @@ components:
       title: PromptVariableMappingInput
       type: object
       description: >-
-        Connects one prompt variable to data from an observation or experiment.
+        Connects one prompt variable to data from an observation or trace.
 
 
         Manual mappings are used for `llm_as_judge` evaluators. `code`
@@ -12406,7 +13460,8 @@ components:
 
 
             Available sources are `input`, `output`, `metadata`, `tool_calls`,
-            `expected_output`, and `experiment_item_metadata`.
+            `expected_output`, and `experiment_item_metadata` for observation
+            rules, and `threads` for trace rules.
         jsonPath:
           type: string
           nullable: true
@@ -12421,7 +13476,10 @@ components:
 
             - Must be a syntactically valid JSONPath expression
 
-            - Most useful with `source=metadata`
+            - Must not use negative indices such as `$[-1]`; use a slice such as
+            `$[-1:]`
+
+            - Most useful with `source=metadata` or `source=threads`
       required:
         - variable
         - source
@@ -12640,11 +13698,12 @@ components:
           title: NullEvaluationRuleFilter
       description: >-
         One filter condition used to decide whether a live-ingested observation
-        should be evaluated.
+        or trace should be evaluated.
 
 
-        All filters must be satisfied for the rule to run. Experiment scope is
-        expressed with filters rather than a separate target field:
+        All filters must be satisfied for the rule to run. On observation rules,
+        experiment scope is expressed with filters rather than a separate target
+        field:
 
         - `isExperimentItemRootSpan = true` limits execution to experiment item
         roots.
@@ -12660,7 +13719,7 @@ components:
         Operator quick reference by filter `type`:
 
         - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends
-        with`
+        with`, `is not empty`
 
         - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
 
@@ -12696,6 +13755,14 @@ components:
 
         - `version`: `string`
 
+        - `release`: `string`
+
+        - `statusMessage`: `string`
+
+        - `providedModelName`: `string`
+
+        - `promptName`: `string`
+
         - `traceName`: `stringOptions`
 
         - `userId`: `string`
@@ -12721,6 +13788,30 @@ components:
 
         - `datasetId`: `stringOptions`. Use dataset `id` values from `GET
         /api/public/v2/datasets`, not dataset names.
+
+
+        Trace rules (`target=trace`) evaluate a whole trace when one of its
+        observations satisfies every filter. They accept `traceName`, `userId`,
+        `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`,
+        `version`, `release`, `level`, `statusMessage`, `providedModelName`,
+        `promptName`, and `isRootObservation`, with these operators:
+
+        - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not
+        empty`
+
+        - `stringOptions`: `any of`
+
+        - `arrayOptions`: `any of`, `all of`
+
+        - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is
+        set`
+
+        - `boolean`: `"="`
+
+
+        Trace rules reject any other column, such as `parentObservationId`,
+        `calledToolNames`, or `toolCalls`, and the negated operators `does not
+        contain`, `none of`, `is not set`, and `"<>"`, with `400`.
     EvaluationRuleReadFilterBase:
       title: EvaluationRuleReadFilterBase
       type: object
@@ -12900,12 +13991,12 @@ components:
       title: EvaluationRule
       type: object
       description: >-
-        Live evaluation rule for incoming observations.
+        Live evaluation rule for incoming observations or traces.
 
 
-        A rule determines which evaluators should be used, which observations
-        should trigger scoring, how often scoring should run, and which
-        observation fields should populate prompt variables.
+        A rule determines which evaluators should be used, which observations or
+        traces should trigger scoring, how often scoring should run, and which
+        fields should populate prompt variables.
       properties:
         id:
           type: string
@@ -12915,6 +14006,23 @@ components:
           description: >-
             Human-readable rule name. This is independent from evaluator names
             and does not need to be unique.
+        target:
+          type: string
+          nullable: true
+          description: >-
+            What the rule evaluates. One of:
+
+            - `observation`: each matching observation, including experiment
+            observations.
+
+            - `trace`: the messages of each matching trace, read through the
+            `threads` mapping source.
+
+            - `legacy_trace`: a legacy trace rule. Read-only apart from
+            deactivation and deletion.
+
+            - `legacy_dataset`: a legacy dataset rule. Read-only apart from
+            deactivation and deletion.
         createdBy:
           $ref: '#/components/schemas/Creator'
           nullable: true
@@ -12925,12 +14033,16 @@ components:
         sampling:
           type: number
           format: double
-          description: |-
-            Fraction of matching observations that should be evaluated.
+          description: >-
+            Fraction of matching observations, or traces for trace rules, that
+            should be evaluated.
+
 
             Must be between `0` and `1`.
-            - `1` evaluates every matching observation.
-            - `0.25` evaluates approximately 25% of matching observations.
+
+            - `1` evaluates every match.
+
+            - `0.25` evaluates approximately 25% of matches.
         filter:
           type: array
           items:
@@ -12963,6 +14075,21 @@ components:
         - evaluatorAssignments
         - createdAt
         - updatedAt
+    EvaluationRuleTarget:
+      title: EvaluationRuleTarget
+      type: string
+      enum:
+        - observation
+        - trace
+      description: >-
+        What a new evaluation rule evaluates. Legacy rules cannot be created, so
+        this list is narrower than the `target` returned on `EvaluationRule`.
+
+        - `observation`: each matching observation, including experiment
+        observations.
+
+        - `trace`: the messages of each matching trace, read through the
+        `threads` mapping source.
     CreateEvaluationRuleRequest:
       title: CreateEvaluationRuleRequest
       type: object
@@ -12972,6 +14099,13 @@ components:
           description: >-
             Human-readable rule name. Names are not identifiers and do not need
             to be unique.
+        target:
+          $ref: '#/components/schemas/EvaluationRuleTarget'
+          nullable: true
+          description: >-
+            What the rule evaluates. Omit this field to use the default of
+            `observation`. `null` is not accepted. Cannot be changed after
+            creation.
         enabled:
           type: boolean
           description: >-
@@ -12982,17 +14116,18 @@ components:
           format: double
           nullable: true
           description: >-
-            Fraction of matching observations to evaluate. Omit this field to
-            use the default of `1`, which evaluates every match. `null` is not
-            accepted.
+            Fraction of matching observations, or traces for trace rules, to
+            evaluate. Omit this field to use the default of `1`, which evaluates
+            every match. `null` is not accepted.
         filter:
           type: array
           items:
             $ref: '#/components/schemas/EvaluationRuleFilter'
           nullable: true
           description: >-
-            Conditions used to select observations. Defaults to an empty list,
-            which matches every incoming observation.
+            Conditions used to select observations, or traces for trace rules.
+            Defaults to an empty list, which matches every incoming observation,
+            or every trace for trace rules.
         evaluatorAssignments:
           type: array
           items:
@@ -13022,8 +14157,8 @@ components:
           format: double
           nullable: true
           description: >-
-            New fraction of matching observations to evaluate. Omit to keep the
-            current value.
+            New fraction of matching observations, or traces for trace rules, to
+            evaluate. Omit to keep the current value.
         filter:
           type: array
           items:
@@ -13031,7 +14166,7 @@ components:
           nullable: true
           description: >-
             Complete replacement filter list. An empty list matches every
-            incoming observation.
+            incoming observation, or every trace for trace rules.
         evaluatorAssignments:
           type: array
           items:
@@ -13466,7 +14601,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PromptVariableMappingRead'
-          description: Default mapping from observation data to state keys.
+          description: Default mapping from observation or trace data to state keys.
         modelConfig:
           $ref: '#/components/schemas/EvaluatorModelConfig'
           description: Decision-model connection and model used for evaluation.
@@ -13581,7 +14716,7 @@ components:
           items:
             $ref: '#/components/schemas/EvaluationRuleAssignment'
           description: >-
-            All modern and legacy evaluation-rule assignments in
+            All evaluation-rule assignments, including legacy ones, in
             newest-assignment-first order. Rule-specific mappings are exposed as
             `variableMappingOverride`; inherited defaults are omitted.
         createdAt:
@@ -13711,8 +14846,8 @@ components:
           items:
             $ref: '#/components/schemas/PromptVariableMappingRead'
           description: >-
-            Default mapping from observation data to state keys for the latest
-            version.
+            Default mapping from observation or trace data to state keys for the
+            latest version.
         modelConfig:
           $ref: '#/components/schemas/EvaluatorModelConfig'
           description: Decision-model connection and model used by the latest version.
@@ -13893,9 +15028,9 @@ components:
           items:
             $ref: '#/components/schemas/PromptVariableMappingInput'
           description: >-
-            At least one mapping from observation data to a state key. Each
-            `variable` is a state key that starts with a letter or underscore
-            and contains only letters, digits, and underscores.
+            At least one mapping from observation or trace data to a state key.
+            Each `variable` is a state key that starts with a letter or
+            underscore and contains only letters, digits, and underscores.
       required:
         - name
         - type
@@ -14055,7 +15190,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PromptVariableMappingInput'
-          description: Complete replacement mapping from observation data to state keys.
+          description: >-
+            Complete replacement mapping from observation or trace data to state
+            keys.
       required:
         - type
         - questions
@@ -15238,6 +16375,13 @@ components:
           type: string
         displaySecretKey:
           type: string
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key, such as ADMIN or
+            LEGACY_ORGANIZATION_API_KEY. Null if the key does not have exactly
+            one permission set.
       required:
         - id
         - createdAt
@@ -15358,6 +16502,13 @@ components:
           type: string
         displaySecretKey:
           type: string
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key, such as APPLICATION or
+            LEGACY_PROJECT_API_KEY. Null if the key does not have exactly one
+            permission set.
       required:
         - id
         - createdAt
@@ -15395,6 +16546,12 @@ components:
           nullable: true
           description: Deprecated alias for name. Contains the same value as name.
           deprecated: true
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key. LEGACY_PROJECT_API_KEY if no
+            role was requested.
       required:
         - id
         - createdAt
@@ -15995,6 +17152,14 @@ components:
           type: string
         userName:
           type: string
+        displayName:
+          type: string
+          nullable: true
+        active:
+          type: boolean
+          description: >-
+            Always true for a returned organization member, false only in the
+            response to a request that deactivated the user
         name:
           $ref: '#/components/schemas/ScimName'
         emails:
@@ -16007,6 +17172,7 @@ components:
         - schemas
         - id
         - userName
+        - active
         - name
         - emails
         - meta
@@ -16045,26 +17211,6 @@ components:
         - primary
         - value
         - type
-    ScimUserSummary:
-      title: ScimUserSummary
-      type: object
-      description: User returned by a PUT request, without name and emails
-      properties:
-        schemas:
-          type: array
-          items:
-            type: string
-        id:
-          type: string
-        userName:
-          type: string
-        meta:
-          $ref: '#/components/schemas/UserMeta'
-      required:
-        - schemas
-        - id
-        - userName
-        - meta
     ScimPatchRequest:
       title: ScimPatchRequest
       type: object
@@ -17267,6 +18413,12 @@ components:
         `row_limit` applies to total-value charts and pivot tables.
         `bins` applies to histograms.
         `defaultSort` applies to pivot tables.
+        `thresholds` applies to number tiles. Each entry is a chart threshold:
+        a raw metric value, an operator, a Tailwind palette colour, and an
+        optional label. A strict operator leaves an equal value in the less
+        severe band. Missing measurements stay neutral.
+        `yScale` applies to line, area, and vertical bar charts. Absent means
+        linear. Log draws a symmetric log axis so wide ranges stay readable.
       properties:
         type:
           $ref: '#/components/schemas/unstableDashboardWidgetChartType'
@@ -17282,8 +18434,54 @@ components:
         defaultSort:
           $ref: '#/components/schemas/unstableDashboardWidgetDefaultSort'
           nullable: true
+        thresholds:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardWidgetChartThreshold'
+          nullable: true
+        yScale:
+          $ref: '#/components/schemas/unstableDashboardWidgetYScale'
+          nullable: true
       required:
         - type
+    unstableDashboardWidgetYScale:
+      title: unstableDashboardWidgetYScale
+      type: string
+      enum:
+        - linear
+        - log
+    unstableDashboardWidgetChartThreshold:
+      title: unstableDashboardWidgetChartThreshold
+      type: object
+      description: |-
+        The same threshold line charts draw. Number tiles use it to colour the
+        value: warning is typically amber and critical is red.
+      properties:
+        value:
+          type: number
+          format: double
+        operator:
+          $ref: '#/components/schemas/unstableDashboardWidgetThresholdOperator'
+        color:
+          type: string
+          description: Tailwind palette family, such as amber or red.
+        label:
+          type: string
+          nullable: true
+      required:
+        - value
+        - operator
+        - color
+    unstableDashboardWidgetThresholdOperator:
+      title: unstableDashboardWidgetThresholdOperator
+      type: string
+      enum:
+        - GT
+        - GTE
+        - LT
+        - LTE
+        - EQ
+        - NEQ
     unstableDashboardWidgetDefaultSort:
       title: unstableDashboardWidgetDefaultSort
       type: object
@@ -17322,6 +18520,14 @@ components:
           nullable: true
         defaultSort:
           $ref: '#/components/schemas/unstableDashboardWidgetDefaultSort'
+          nullable: true
+        thresholds:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardWidgetChartThreshold'
+          nullable: true
+        yScale:
+          $ref: '#/components/schemas/unstableDashboardWidgetYScale'
           nullable: true
     unstableCreateDashboardWidgetRequest:
       title: unstableCreateDashboardWidgetRequest
@@ -18283,6 +19489,384 @@ components:
       required:
         - data
         - meta
+    unstableTopicMapDetail:
+      title: unstableTopicMapDetail
+      type: object
+      properties:
+        url:
+          type: string
+        revision:
+          type: string
+          description: Opaque token for the next update or deletion.
+        automaticProcessing:
+          type: boolean
+          description: >-
+            Project-wide automatic processing setting, independent of the map's
+            `enabled` flag. False if Topics model setup is incomplete.
+        refresh:
+          $ref: '#/components/schemas/unstableTopicMapRefresh'
+          nullable: true
+          description: Manual refresh state for a live map. Null for snapshots.
+      required:
+        - url
+        - revision
+        - automaticProcessing
+        - refresh
+      allOf:
+        - $ref: '#/components/schemas/unstableTopicMap'
+    unstableTopicMapRefresh:
+      title: unstableTopicMapRefresh
+      type: object
+      properties:
+        running:
+          type: boolean
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicMapRefreshAttempt'
+          nullable: true
+          description: >-
+            Returned when polling with `refreshRequestId`. Attempts are
+            independent of the published run serving each facet.
+        availableAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the refresh cooldown ends, or null if there is no cooldown.
+      required:
+        - running
+        - availableAt
+    unstableTopicRequestId:
+      title: unstableTopicRequestId
+      type: string
+      description: >-
+        Use 1–128 letters (A–Z, a–z), digits, underscores or hyphens. Reuse this
+        id with the same payload, project, API key and operation within 24 hours
+        to replay a request. A different payload returns 409.
+    unstableTopicMapFilter:
+      title: unstableTopicMapFilter
+      type: array
+      items:
+        $ref: '#/components/schemas/EvaluationRuleFilter'
+      description: >-
+        Up to 100 trace-compatible conditions, all of which must match the same
+        observation.
+
+        Use `[]` to match all traces. For example, to select support traces, use
+
+        `[{"column":"traceName","type":"stringOptions","operator":"any
+        of","value":["support"]}]`.
+    unstableTopicFacetVersion:
+      title: unstableTopicFacetVersion
+      type: object
+      properties:
+        facetId:
+          type: string
+        version:
+          type: integer
+          description: Positive version number of the saved facet.
+      required:
+        - facetId
+        - version
+    unstablePreviewTopicMapRequest:
+      title: unstablePreviewTopicMapRequest
+      type: object
+      properties:
+        window:
+          $ref: '#/components/schemas/unstableTopicWindow'
+          description: Increasing trace time range of at most 7 days.
+        filter:
+          $ref: '#/components/schemas/unstableTopicMapFilter'
+        sampling:
+          type: number
+          format: double
+          nullable: true
+          description: >-
+            Fraction of matching traces to sample deterministically, greater
+            than 0 and at most 1. Defaults to 1.
+        sampleLimit:
+          type: integer
+          nullable: true
+          description: >-
+            Maximum number of example trace references (1–10). Requires trace
+            read access. Omit for counts only.
+        facets:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicFacetVersion'
+          nullable: true
+          description: >-
+            Saved versions of 1–50 distinct facets to check for reusable
+            summaries.
+      required:
+        - window
+        - filter
+    unstablePreviewTopicMapResponse:
+      title: unstablePreviewTopicMapResponse
+      type: object
+      properties:
+        matchedTraceCount:
+          type: integer
+          description: Estimated number of distinct matching traces before sampling.
+        sampledTraceCount:
+          type: integer
+          description: >-
+            Estimated number of distinct sampled traces before applying
+            `sampleLimit`.
+        traces:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicMapPreviewTrace'
+        coverage:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicMapPreviewCoverage'
+      required:
+        - matchedTraceCount
+        - sampledTraceCount
+        - traces
+        - coverage
+    unstableTopicMapPreviewTrace:
+      title: unstableTopicMapPreviewTrace
+      type: object
+      properties:
+        traceId:
+          type: string
+        startTime:
+          type: string
+          format: date-time
+      required:
+        - traceId
+        - startTime
+    unstableTopicMapPreviewCoverage:
+      title: unstableTopicMapPreviewCoverage
+      type: object
+      properties:
+        summarizedCount:
+          type: integer
+          description: >-
+            Estimated number of sampled traces with a reusable summary for this
+            facet version, at most sampledTraceCount.
+      required:
+        - summarizedCount
+      allOf:
+        - $ref: '#/components/schemas/unstableTopicFacetVersion'
+    unstableCreateTopicMapRequest:
+      title: unstableCreateTopicMapRequest
+      oneOf:
+        - type: object
+          allOf:
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - live
+            - $ref: '#/components/schemas/unstableCreateLiveTopicMapRequest'
+          required:
+            - kind
+          title: UnstableCreateLiveTopicMapRequest
+        - type: object
+          allOf:
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - snapshot
+            - $ref: '#/components/schemas/unstableCreateSnapshotTopicMapRequest'
+          required:
+            - kind
+          title: UnstableCreateSnapshotTopicMapRequest
+    unstableCreateLiveTopicMapRequest:
+      title: unstableCreateLiveTopicMapRequest
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/unstableTopicRequestId'
+        name:
+          type: string
+        filter:
+          $ref: '#/components/schemas/unstableTopicMapFilter'
+        sampling:
+          type: number
+          format: double
+          description: >-
+            Fraction of matching traces to process, greater than 0 and at most 1.
+        enabled:
+          type: boolean
+          description: >-
+            Enable intake for this map when automatic processing is on for the
+            project.
+        facetIds:
+          type: array
+          items:
+            type: string
+          description: 1–50 distinct saved facet ids.
+      required:
+        - requestId
+        - name
+        - filter
+        - sampling
+        - enabled
+        - facetIds
+    unstableCreateSnapshotTopicMapRequest:
+      title: unstableCreateSnapshotTopicMapRequest
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/unstableTopicRequestId'
+        name:
+          type: string
+        filter:
+          $ref: '#/components/schemas/unstableTopicMapFilter'
+        window:
+          $ref: '#/components/schemas/unstableTopicWindow'
+          description: Fixed trace window of at most 14 days.
+        facets:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicFacetVersion'
+          description: Saved versions of 1–50 distinct facets to pin.
+        summarize:
+          $ref: '#/components/schemas/unstableTopicSnapshotSummarize'
+          nullable: true
+          description: >-
+            Allow new summaries for current facet versions. Omit to reuse
+            existing summaries only.
+      required:
+        - requestId
+        - name
+        - filter
+        - window
+        - facets
+    unstableTopicSnapshotSummarize:
+      title: unstableTopicSnapshotSummarize
+      type: object
+      properties:
+        limit:
+          type: integer
+          description: >-
+            Maximum number of new traces to summarize (1–1000). Does not limit
+            reuse of existing summaries.
+        selection:
+          $ref: '#/components/schemas/unstableTopicSnapshotSelection'
+      required:
+        - limit
+        - selection
+    unstableTopicSnapshotSelection:
+      title: unstableTopicSnapshotSelection
+      type: string
+      enum:
+        - random
+        - latest
+    unstableUpdateTopicMapRequest:
+      title: unstableUpdateTopicMapRequest
+      type: object
+      description: Supply at least one change in addition to `ifRevision`.
+      properties:
+        ifRevision:
+          type: string
+        name:
+          type: string
+          nullable: true
+        filter:
+          $ref: '#/components/schemas/unstableTopicMapFilter'
+          nullable: true
+        sampling:
+          type: number
+          format: double
+          nullable: true
+          description: >-
+            Fraction of matching traces to process, greater than 0 and at most 1.
+        enabled:
+          type: boolean
+          nullable: true
+        facetIds:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: Complete replacement list of 1–50 distinct saved facet ids.
+      required:
+        - ifRevision
+    unstableRefreshTopicMapRequest:
+      title: unstableRefreshTopicMapRequest
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/unstableTopicRequestId'
+      required:
+        - requestId
+    unstableRefreshTopicMapResponse:
+      title: unstableRefreshTopicMapResponse
+      type: object
+      properties:
+        mapId:
+          type: string
+        availableAt:
+          type: string
+          format: date-time
+          nullable: true
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicMapRefreshRun'
+      required:
+        - mapId
+        - availableAt
+        - runs
+    unstableTopicMapRefreshRun:
+      title: unstableTopicMapRefreshRun
+      type: object
+      properties:
+        facetId:
+          type: string
+        runId:
+          type: string
+      required:
+        - facetId
+        - runId
+    unstableTopicMapRefreshAttempt:
+      title: unstableTopicMapRefreshAttempt
+      type: object
+      properties:
+        facetVersion:
+          type: integer
+        status:
+          type: string
+          description: One of `pending`, `running`, `completed`, `failed` or `skipped`.
+        reason:
+          type: string
+          nullable: true
+      required:
+        - facetVersion
+        - status
+        - reason
+      allOf:
+        - $ref: '#/components/schemas/unstableTopicMapRefreshRun'
+    unstableDeleteTopicMapRequest:
+      title: unstableDeleteTopicMapRequest
+      type: object
+      properties:
+        ifRevision:
+          type: string
+        confirm:
+          type: boolean
+          description: >-
+            Explicitly pass `true` to delete the map. The server rejects `false`
+            or an omitted value.
+      required:
+        - ifRevision
+        - confirm
+    unstableDeleteTopicMapResponse:
+      title: unstableDeleteTopicMapResponse
+      type: object
+      properties:
+        id:
+          type: string
+      required:
+        - id
     unstableTopicResultsOrderBy:
       title: unstableTopicResultsOrderBy
       type: string
@@ -18515,6 +20099,238 @@ components:
       required:
         - data
         - meta
+    unstableTopicFacetDetail:
+      title: unstableTopicFacetDetail
+      type: object
+      properties:
+        url:
+          type: string
+        revision:
+          type: string
+          description: >-
+            Opaque token for the next edit. Can change without a new facet
+            version.
+        outputDefinition:
+          $ref: '#/components/schemas/unstableTopicFacetOutputDefinition'
+          nullable: true
+        outputConfig:
+          $ref: '#/components/schemas/unstableTopicFacetOutputConfig'
+        automaticProcessing:
+          type: boolean
+          description: >-
+            Whether automatic processing is on for the project. False if Topics
+            model setup is incomplete.
+      required:
+        - url
+        - revision
+        - outputDefinition
+        - outputConfig
+        - automaticProcessing
+      allOf:
+        - $ref: '#/components/schemas/unstableTopicFacet'
+    unstableTopicFacetOutputDefinition:
+      title: unstableTopicFacetOutputDefinition
+      type: object
+      properties:
+        labels:
+          $ref: '#/components/schemas/unstableTopicFacetLabels'
+          nullable: true
+    unstableTopicFacetLabels:
+      title: unstableTopicFacetLabels
+      type: object
+      properties:
+        description:
+          type: string
+          nullable: true
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicFacetLabelOption'
+          description: 2–20 options with case-insensitively unique values.
+        shouldAllowMultipleMatches:
+          type: boolean
+          const: false
+      required:
+        - options
+        - shouldAllowMultipleMatches
+    unstableTopicFacetLabelOption:
+      title: unstableTopicFacetLabelOption
+      type: object
+      properties:
+        value:
+          type: string
+          description: Label value of 1–64 characters.
+        description:
+          type: string
+          nullable: true
+      required:
+        - value
+    unstableTopicFacetOutputConfig:
+      title: unstableTopicFacetOutputConfig
+      type: object
+      properties:
+        clustering:
+          $ref: '#/components/schemas/unstableTopicFacetClustering'
+        display:
+          $ref: '#/components/schemas/unstableTopicFacetDisplay'
+      required:
+        - clustering
+        - display
+    unstableTopicFacetClustering:
+      title: unstableTopicFacetClustering
+      type: object
+      properties:
+        mode:
+          $ref: '#/components/schemas/unstableTopicFacetClusteringMode'
+      required:
+        - mode
+    unstableTopicFacetClusteringMode:
+      title: unstableTopicFacetClusteringMode
+      type: string
+      enum:
+        - global
+        - per_label
+    unstableTopicFacetLabelColor:
+      title: unstableTopicFacetLabelColor
+      type: string
+      enum:
+        - violet
+        - blue
+        - amber
+        - pink
+        - green
+        - teal
+    unstableTopicFacetDisplay:
+      title: unstableTopicFacetDisplay
+      type: object
+      properties:
+        hiddenLabels:
+          type: array
+          items:
+            type: string
+        labelColors:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/unstableTopicFacetLabelColor'
+          nullable: true
+      required:
+        - hiddenLabels
+    unstableTopicFacetOutputDefinitionInput:
+      title: unstableTopicFacetOutputDefinitionInput
+      type: object
+      properties:
+        labels:
+          $ref: '#/components/schemas/unstableTopicFacetLabelsInput'
+          nullable: true
+    unstableTopicFacetLabelsInput:
+      title: unstableTopicFacetLabelsInput
+      type: object
+      properties:
+        description:
+          type: string
+          nullable: true
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicFacetLabelOption'
+          description: 2–20 options with case-insensitively unique values.
+        shouldAllowMultipleMatches:
+          type: boolean
+          const: false
+          nullable: true
+          description: Only single-label selection is supported. Defaults to false.
+      required:
+        - options
+    unstableTopicFacetOutputConfigInput:
+      title: unstableTopicFacetOutputConfigInput
+      type: object
+      properties:
+        clustering:
+          $ref: '#/components/schemas/unstableTopicFacetClusteringInput'
+          nullable: true
+        display:
+          $ref: '#/components/schemas/unstableTopicFacetDisplayInput'
+          nullable: true
+    unstableTopicFacetClusteringInput:
+      title: unstableTopicFacetClusteringInput
+      type: object
+      properties:
+        mode:
+          $ref: '#/components/schemas/unstableTopicFacetClusteringMode'
+          nullable: true
+          description: >-
+            Defaults to `global` on creation. Omit on update to keep the current
+            mode.
+    unstableTopicFacetDisplayInput:
+      title: unstableTopicFacetDisplayInput
+      type: object
+      properties:
+        hiddenLabels:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: >-
+            Defaults to an empty list on creation. Omit on update to keep the
+            current list, or send an empty list to show all labels.
+        labelColors:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/unstableTopicFacetLabelColor'
+          nullable: true
+          description: >-
+            Colors keyed by label value. Omit on update to keep current colors,
+            or send a replacement map. An empty object restores automatic
+            colors.
+    unstableTopicFacetPrompt:
+      title: unstableTopicFacetPrompt
+      type: string
+      description: Instructions for summarizing a trace, 10–10,000 characters.
+    unstableCreateTopicFacetRequest:
+      title: unstableCreateTopicFacetRequest
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/unstableTopicRequestId'
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+          description: Up to 500 characters. Defaults to an empty string.
+        prompt:
+          $ref: '#/components/schemas/unstableTopicFacetPrompt'
+        outputDefinition:
+          $ref: '#/components/schemas/unstableTopicFacetOutputDefinitionInput'
+          nullable: true
+        outputConfig:
+          $ref: '#/components/schemas/unstableTopicFacetOutputConfigInput'
+          nullable: true
+      required:
+        - requestId
+        - name
+        - prompt
+    unstableUpdateTopicFacetRequest:
+      title: unstableUpdateTopicFacetRequest
+      type: object
+      description: Supply at least one change in addition to `ifRevision`.
+      properties:
+        ifRevision:
+          type: string
+        prompt:
+          $ref: '#/components/schemas/unstableTopicFacetPrompt'
+          nullable: true
+        outputDefinition:
+          $ref: '#/components/schemas/unstableTopicFacetOutputDefinitionInput'
+          nullable: true
+          description: >-
+            Set to an empty object ({}) or null to remove labels. Omit to keep
+            the current definition.
+        outputConfig:
+          $ref: '#/components/schemas/unstableTopicFacetOutputConfigInput'
+          nullable: true
+      required:
+        - ifRevision
     unstableTopicFacetRef:
       title: unstableTopicFacetRef
       type: object

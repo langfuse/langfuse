@@ -1,6 +1,6 @@
 import {
   EvalTemplateTypeEnum,
-  TRACE_TRANSCRIPT_EVAL_TYPES,
+  TRANSCRIPT_EVAL_TYPES,
   type EvalTemplateType,
 } from "@langfuse/shared";
 import { prisma, JobExecutionStatus } from "@langfuse/shared/src/db";
@@ -10,7 +10,6 @@ import {
   QueueJobs,
   QueueName,
   createW3CTraceId,
-  isTraceEvalsEnabled,
   logger,
   type TraceTranscriptReference,
 } from "@langfuse/shared/src/server";
@@ -89,7 +88,6 @@ export async function enqueueTraceTranscriptEvals(
   ruleIds: string[],
   context: { transcriptS3Path: string },
 ): Promise<void> {
-  if (!isTraceEvalsEnabled()) return;
   const assignments = await loadTranscriptEvalAssignments(
     reference.projectId,
     ruleIds,
@@ -214,7 +212,7 @@ async function loadTranscriptEvalAssignments(
       evaluator: {
         projectId,
         blockedAt: null,
-        type: { in: [...TRACE_TRANSCRIPT_EVAL_TYPES] },
+        type: { in: [...TRANSCRIPT_EVAL_TYPES] },
       },
     },
     select: {

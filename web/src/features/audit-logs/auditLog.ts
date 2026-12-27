@@ -4,8 +4,16 @@ import {
   AuditLogRecordType,
   type Prisma,
 } from "@langfuse/shared/src/db";
-import { type AuditLogActor as StagedAuditLogActor } from "@langfuse/shared";
-import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
+import {
+  type AuditLogActor as StagedAuditLogActor,
+  type AuditRequestContext,
+} from "@langfuse/shared";
+import {
+  OrganizationId,
+  ProjectId,
+  SystemRoleId,
+  type ResourceId,
+} from "@langfuse/shared/rbac";
 import { type Session } from "next-auth";
 import {
   deriveAuditLogEventId,
@@ -19,6 +27,11 @@ import {
   type StageAuditLogEventInput,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
+import {
+  type AuthorizationContext,
+  type PrincipalOrganization,
+} from "@/src/features/auth/policy/types";
+import { type PrismaContext } from "@/src/features/context/prisma";
 import { isAuditLogEnabled } from "@/src/features/audit-logs/isAuditLogEnabled";
 import { rolesFor } from "@/src/features/rbac/authorize";
 
@@ -65,6 +78,7 @@ type AuditableResource =
   | "action"
   | "dashboardWidget"
   | "dashboard"
+  | "report"
   | "slackIntegration"
   | "cloudSpendAlert"
   | "verifiedDomain"
@@ -74,6 +88,11 @@ type AuditableResource =
   | "gatewaySpendLimit"
   | "gatewayGuardrail"
   | "gatewayModelAccessPolicy"
+  | "gatewayMcpAccessPolicy"
+  | "gatewayRateLimitPolicy"
+  | "gatewayVirtualModel"
+  | "gatewayMcpServer"
+  | "gatewayMcpUserCredential"
   | "topicConfig"
   | "group"
   | "supportAccess"
@@ -87,6 +106,8 @@ export type AuditLogActor =
       orgRole?: Role;
       projectId?: string;
       projectRole?: Role;
+      access?: UserAccess;
+      user?: { name: string | null; email: string | null };
     }
   | {
       session: UserSession & { orgId: string; projectId?: string };
@@ -103,7 +124,17 @@ export type AuditLog = {
   action: string;
   before?: unknown;
   after?: unknown;
+  // The caller's IP, User-Agent and request id, from getAuditRequestContext.
+  // Only the staged ClickHouse event stores it; the Postgres row has no column
+  // for it.
+  request?: AuditRequestContext;
 } & AuditLogActor;
+
+/** AuditLogParams is an audited change in one org, and optionally one of its projects */
+export type AuditLogParams = Pick<
+  AuditLog,
+  "resourceType" | "resourceId" | "action" | "before" | "after" | "request"
+> & { orgId: string; projectId?: string };
 
 const STAGED_RECORD_SELECT = {
   id: true,
@@ -148,10 +179,20 @@ function logAuditEvent(
   );
 }
 
+/** auditLog records a change as the actor the log names, or as the caller its ctx authorizes */
 export async function auditLog(
-  log: AuditLog,
+  log:
+    | AuditLog
+    | {
+        ctx: AuthorizationContext & Partial<PrismaContext>;
+        input: AuditLogParams;
+      },
   prisma?: typeof _prisma | Prisma.TransactionClient,
 ) {
+  if ("input" in log) {
+    const actor = toAuditLogActor(log.ctx, log.input);
+    return auditLog({ ...log.input, ...actor }, log.ctx.prisma ?? prisma);
+  }
   // Audit log records are an enterprise feature, so they are only persisted
   // when the instance is licensed for them. logAuditEvent below is deliberately
   // NOT gated: it is operator telemetry rather than the audited record itself
@@ -168,12 +209,13 @@ export async function auditLog(
   // persisted — a full prompt or observation object is non-trivial to
   // serialise, and unlicensed self-hosted instances call auditLog() on every
   // mutation only to discard it at the persistRecord gate below.
+  // Only a missing state is dropped: false, 0 and "" are recorded states.
   const makeShared = () => ({
     resourceType: log.resourceType,
     resourceId: log.resourceId,
     action: log.action,
-    before: log.before ? JSON.stringify(log.before) : undefined,
-    after: log.after ? JSON.stringify(log.after) : undefined,
+    before: log.before == null ? undefined : JSON.stringify(log.before),
+    after: log.after == null ? undefined : JSON.stringify(log.after),
   });
 
   if ("apiKeyId" in log) {
@@ -282,8 +324,10 @@ export async function auditLog(
   }
 
   if ("userId" in log) {
-    const orgRole = log.orgRole && SystemRoleId(log.orgRole);
-    const projectRole = log.projectRole && SystemRoleId(log.projectRole);
+    const access = log.access ?? {
+      orgRole: log.orgRole && SystemRoleId(log.orgRole),
+      projectRole: log.projectRole && SystemRoleId(log.projectRole),
+    };
     // Actor telemetry is ungated — see top-of-function comment.
     logAuditEvent(log, {
       type: AuditLogRecordType.USER,
@@ -298,9 +342,9 @@ export async function auditLog(
       data: {
         userId: log.userId,
         orgId: log.orgId,
-        userOrgRole: orgRole,
+        userOrgRole: access.orgRole,
         projectId: log.projectId,
-        userProjectRole: projectRole,
+        userProjectRole: access.projectRole,
         type: AuditLogRecordType.USER,
         ...makeShared(),
       },
@@ -312,13 +356,75 @@ export async function auditLog(
         log,
         record,
         { orgId: log.orgId, projectId: log.projectId },
-        userActor({ id: log.userId }, { orgRole, projectRole }),
+        userActor({ ...log.user, id: log.userId }, access),
         db,
       );
     }
 
     return;
   }
+}
+
+/** toAuditLogActor names the principal ctx authorizes in the org and project of a change */
+function toAuditLogActor(
+  ctx: AuthorizationContext,
+  { orgId, projectId }: Pick<AuditLogParams, "orgId" | "projectId">,
+): AuditLogActor {
+  const { principal } = ctx;
+  switch (principal.kind) {
+    case "admin":
+      return { apiKeyId: "ADMIN_API_KEY", orgId, projectId };
+    case "apiKey":
+      return { apiKeyId: principal.apiKeyId, orgId, projectId };
+    case "user":
+      return {
+        userId: principal.user.id,
+        user: principal.user,
+        orgId,
+        projectId,
+        access: principalAccess(ctx, principal.organizations, orgId, projectId),
+      };
+    case "ephemeral":
+      return {
+        userId: principal.userId,
+        orgId,
+        projectId,
+        access: principalAccess(ctx, principal.organizations, orgId, projectId),
+      };
+    default: {
+      const exhaustiveCheck: never = principal;
+      throw new Error(`unknown principal: ${String(exhaustiveCheck)}`);
+    }
+  }
+}
+
+/** principalAccess is the roles ctx holds on a change's org and project, and any support access grant to the org */
+function principalAccess(
+  { policies }: AuthorizationContext,
+  organizations: PrincipalOrganization[],
+  orgId: string,
+  projectId: string | undefined,
+): UserAccess {
+  const tenant = OrganizationId(orgId);
+  const supportAccess = organizations.some(
+    (org) => org.orgId === orgId && org.supportAccess,
+  );
+  const orgRole = formatRoles(policies, tenant, tenant);
+  if (!projectId) return { orgRole, supportAccess };
+  const projectRole = formatRoles(policies, tenant, ProjectId(projectId));
+  return { orgRole, projectRole, supportAccess };
+}
+
+/** formatRoles joins each policy set's roles on resource with ",", and the sets that grant any, every one of which must allow, with " " */
+function formatRoles(
+  policies: AuthorizationContext["policies"],
+  tenant: OrganizationId,
+  resource: ResourceId,
+): string | undefined {
+  const sets = policies
+    .map((set) => joinRoles(rolesFor({ policies: [set] }, tenant, resource)))
+    .filter((roles) => roles !== undefined);
+  return sets.join(" ") || undefined;
 }
 
 /** toUserActor names the session's user as actor, with the roles they hold on orgId and projectId. */
@@ -414,10 +520,11 @@ async function stageChangeEvent(
       resourceId: log.resourceId,
       resourceRefs: getAuditLogResourceRefs(log),
       action: log.action,
-      // Staging serializes these itself. Falsy values are dropped, as in the
-      // Postgres row.
-      before: log.before || undefined,
-      after: log.after || undefined,
+      // Staging serializes these itself and drops null and undefined, as in
+      // the Postgres row.
+      before: log.before,
+      after: log.after,
+      request: log.request,
     };
     // Only the base client has $transaction.
     if ("$transaction" in db) {

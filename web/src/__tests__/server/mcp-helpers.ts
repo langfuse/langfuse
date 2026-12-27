@@ -12,16 +12,17 @@ import { createOrgMembership } from "@langfuse/shared/memberships";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
-  allProjectActions,
   OrganizationId,
   ProjectId,
   SystemRoleId,
+  systemRoleAccessRights,
   UserId,
+  type ProjectAction,
 } from "@langfuse/shared/rbac";
-import type { ServerContext } from "@/src/features/mcp/types";
-import type { AuthorizationContext } from "@/src/features/auth/policy/types";
+import type { AuthorizedServerContext } from "@/src/features/mcp/types";
 import type { RegisteredTool } from "@/src/features/mcp/server/tools";
 import { authenticator } from "@/src/features/apiKey/authenticator";
+import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 
 export const mcpWidgetDefinition = (
   title: string,
@@ -57,7 +58,7 @@ export async function createMcpTestSetup(): Promise<{
   orgId: string;
   apiKeyId: string;
   auth: string;
-  context: ServerContext;
+  context: AuthorizedServerContext;
 }> {
   const result = await createOrgProjectAndApiKey();
   const { projectId, orgId, auth } = result;
@@ -77,7 +78,7 @@ export async function createMcpTestSetup(): Promise<{
   });
   if (!authenticated.success) throw authenticated.error;
 
-  const context: ServerContext = {
+  const context: AuthorizedServerContext = {
     projectId,
     orgId,
     apiKeyId: apiKey.id,
@@ -129,7 +130,7 @@ export async function createInAppAgentMcpContext(params: {
   projectId: string;
   orgId: string;
   createdByUserId?: string;
-}): Promise<{ apiKeyId: string; context: ServerContext }> {
+}): Promise<{ apiKeyId: string; context: AuthorizedServerContext }> {
   const creatorUserId =
     params.createdByUserId ??
     (
@@ -180,13 +181,19 @@ export async function protectPromptLabel(params: {
   });
 }
 
+/** projectKeyActions are the actions of a full project key, which may use every tool. */
+const projectKeyActions: ProjectAction[] =
+  systemRoleAccessRights.LEGACY_PROJECT_API_KEY.policies.flatMap((policy) =>
+    policy.resourceKind === "project" ? policy.actions : [],
+  );
+
 /**
  * Creates a mock ServerContext for testing.
  * Use this when you need a context but don't want to create actual DB records.
  */
 export function mockServerContext(
-  overrides?: Partial<ServerContext>,
-): ServerContext {
+  overrides?: Partial<AuthorizedServerContext>,
+): AuthorizedServerContext {
   const projectId = overrides?.projectId ?? "test-project-id";
   const orgId = overrides?.orgId ?? "test-org-id";
   const apiKeyId = overrides?.apiKeyId ?? "test-api-key-id";
@@ -199,54 +206,14 @@ export function mockServerContext(
     plan: overrides?.plan ?? "oss",
     rateLimitOverrides: overrides?.rateLimitOverrides ?? [],
     accessAuditLogEnabled: overrides?.accessAuditLogEnabled ?? false,
-    auth: mockAuthorizationContext({ projectId, orgId, apiKeyId, publicKey }),
     ...overrides,
-  };
-}
-
-/**
- * Creates a mock policy context for a legacy project API key, allowed every
- * project action on its project.
- */
-export function mockAuthorizationContext(params: {
-  projectId: string;
-  orgId: string;
-  apiKeyId: string;
-  publicKey: string;
-}): AuthorizationContext {
-  return {
-    principal: {
-      kind: "apiKey",
-      apiKeyId: params.apiKeyId,
-      userId: null,
-      isInAppAgentKey: false,
-      publicKey: params.publicKey,
-      scope: "PROJECT",
-      presentation: "privateKey",
-      organizations: [
-        {
-          orgId: params.orgId,
-          projectIds: [params.projectId],
-          organizationCreatedAt: "2026-01-01T00:00:00.000Z",
-          plan: "oss",
-          rateLimitOverrides: [],
-          isIngestionSuspended: false,
-        },
-      ],
-      boundResource: { orgId: params.orgId, projectId: params.projectId },
-    },
-    policies: [
-      [
-        {
-          id: "system/LEGACY_PROJECT_API_KEY:project",
-          tenantId: OrganizationId(params.orgId),
-          roleId: SystemRoleId("LEGACY_PROJECT_API_KEY"),
-          effect: "ALLOW",
-          actions: allProjectActions,
-          resources: [ProjectId(params.projectId)],
-        },
-      ],
-    ],
+    auth:
+      overrides?.auth ??
+      mockAuthContext({
+        orgId: overrides?.orgId ?? "test-org-id",
+        projectId: overrides?.projectId ?? "test-project-id",
+        actions: projectKeyActions,
+      }),
   };
 }
 
@@ -366,7 +333,7 @@ export function verifyToolAnnotations(
 /** The tool with this name, when the context may list and call it. */
 export async function findCallableTool(
   name: string,
-  context: ServerContext,
+  context: AuthorizedServerContext,
 ): Promise<RegisteredTool | undefined> {
   // Imported on use: the tool list loads every feature module, which fails in
   // tests that import these helpers while partially mocking their dependencies

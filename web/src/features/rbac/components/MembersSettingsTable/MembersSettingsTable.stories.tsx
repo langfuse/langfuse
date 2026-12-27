@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../../.storybook/preview";
@@ -110,10 +111,11 @@ export const Default = meta.story({
 });
 
 export const AdminViewingOwner = meta.story({
-  name: "(Test) Admin cannot change an owner",
+  name: "(Test) Admin cannot change or remove an owner",
   args: {
     ...Default.input.args,
     canManageOrgOwnership: false,
+    orgOwnerCount: 2,
     data: {
       status: "success",
       data: [
@@ -147,6 +149,18 @@ export const AdminViewingOwner = meta.story({
     await expect(owner.getByRole("button", { name: "Save" })).toBeDisabled();
     await userEvent.click(owner.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const ownerRow = within(
+      canvas.getByRole("row", { name: /Barbara Liskov/ }),
+    );
+    await userEvent.click(
+      ownerRow.getByRole("button", { name: "Open actions menu" }),
+    );
+    const ownerRemoveItem = await screen.findByRole("menuitem", {
+      name: "Remove member",
+    });
+    await expect(ownerRemoveItem).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
 
     const admin = await openRoleDialogFor(/Ada Lovelace/);
     await expect(admin.getByRole("combobox")).toBeEnabled();
@@ -277,5 +291,57 @@ export const ProjectMembersWithGroups = meta.story({
     project: { id: "project-1", name: "LLM app" },
     hasProjectCudAccess: true,
     data: { status: "success", data: [groupMember, ...members] },
+  },
+});
+
+export const TestRoleDialogStaysOpenOnSaveError = meta.story({
+  name: "(Test) Role dialog stays open and shows inline error across pending table updates",
+  args: {
+    ...Default.input.args,
+  },
+  render: (args) => {
+    const [updatingIds, setUpdatingIds] = useState<Set<string>>(
+      () => new Set(),
+    );
+    return (
+      <MembersSettingsTable
+        {...args}
+        updatingOrgRoleMembershipIds={updatingIds}
+        onUpdateOrgRole={async (member) => {
+          const id = member.meta.orgMembershipId;
+          setUpdatingIds((current) => new Set(current).add(id));
+          try {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            throw new Error("Cannot remove the last owner of an organization.");
+          } finally {
+            setUpdatingIds((current) => {
+              const next = new Set(current);
+              next.delete(id);
+              return next;
+            });
+          }
+        }}
+      />
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const adaRow = within(canvas.getByRole("row", { name: /Ada Lovelace/ }));
+    await userEvent.click(
+      adaRow.getByRole("button", { name: /Open role details/ }),
+    );
+    const dialogElement = await screen.findByRole("dialog");
+    await waitFor(() => expect(dialogElement).toBeVisible());
+    const dialog = within(dialogElement);
+    await userEvent.click(dialog.getByRole("combobox"));
+    await userEvent.click(
+      await screen.findByRole("option", { name: /^Member/ }),
+    );
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+    await expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "Cannot remove the last owner of an organization.",
+    );
+    await expect(screen.getByRole("dialog")).toBeVisible();
   },
 });

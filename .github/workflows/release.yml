@@ -61,6 +61,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,4 +70,5 @@ jobs:
         uses: ./.github/actions/notify-slack-failure
         with:
           message: "❌ Release failed on ${{ github.ref_name }}"
+          severity: PROD
           webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}

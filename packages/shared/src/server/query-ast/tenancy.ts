@@ -28,8 +28,12 @@ import {
   walkNodes,
   type ClickHouseSelectQueryNode,
 } from "./nodes";
-import { describeRelation } from "./relations";
-import { REGISTRY_TABLES } from "./schema";
+import {
+  describeRelation,
+  filteringClause,
+  type FilteringClause,
+} from "./relations";
+import { DEDUP_SPECS, REGISTRY_TABLES } from "./schema";
 import { SelectRewriteTransformer } from "./transformer";
 
 const PROJECT_ID_COLUMN = "project_id";
@@ -44,15 +48,6 @@ const ALLOWED_JOINS: ReadonlySet<JoinType> = new Set([
   "LeftJoin",
   "RightJoin",
   "FullJoin",
-]);
-
-/**
- * Join types whose ON clause drops the joined table's non-matching rows, so a
- * project condition there scopes the table.
- */
-const ON_SCOPABLE_JOINS: ReadonlySet<JoinType> = new Set([
-  "InnerJoin",
-  "LeftJoin",
 ]);
 
 /**
@@ -111,10 +106,10 @@ class TenancyInjectionTransformer extends SelectRewriteTransformer {
 }
 
 /**
- * Scopes each tenanted FROM table in WHERE, and each tenanted join table in
- * WHERE or, for an inner or left join, in ON. Throws for more than one FROM
- * item, for a join type or relation source the pass does not accept, and for a
- * right or full join on a tenanted table that WHERE does not scope.
+ * Scopes each tenanted table in the clause {@link filteringClause} picks:
+ * WHERE, its own join's ON, or a later join's ON. Throws for more than one
+ * FROM item, for a join type or relation source the pass does not accept, and
+ * for a tenanted table no clause can scope (a full join's item).
  *
  * Kysely keeps the FROM relations in `node.from.froms` and each join in
  * `node.joins`: a `JoinNode` holds the join type, the joined relation (`table`)
@@ -139,14 +134,28 @@ function injectSelect(
     assertJoinTypeAllowed(join);
     assertRelationAllowed(relation);
   }
+  const scopes = placeScopes(fromRelations, joinRelations);
+  const tablesScopedIn = (
+    isClause: (placement: TenancyScope["placement"]) => boolean,
+  ) =>
+    scopes
+      .filter(({ placement }) => isClause(placement))
+      .map(({ table }) => table);
 
-  const where = scopeFromInWhere(
+  const where = scopeInWhere(
     node.where,
-    fromRelations.filter(isTenantedTable),
+    tablesScopedIn(({ clause }) => clause === "where"),
     projectId,
   );
-  const joins = joinRelations.map(({ join, relation }) =>
-    scopeJoin(join, relation, where, projectId),
+  const joins = joinRelations.map(({ join }, index) =>
+    scopeInOn(
+      join,
+      tablesScopedIn(
+        (placement) => placement.clause === "on" && placement.join === index,
+      ),
+      where,
+      projectId,
+    ),
   );
 
   return {
@@ -168,16 +177,54 @@ function isTenantedTable(
 }
 
 /**
- * Prepends `<alias>.project_id = {projectId}` to WHERE for each tenanted FROM
- * table WHERE does not scope yet.
+ * A tenanted table and the clause its scope goes in: WHERE, or the ON of the
+ * join at that index of the select's joins.
  */
-function scopeFromInWhere(
+type TenancyScope = {
+  table: Extract<ScopedRelation, { kind: "table" }>;
+  placement: Exclude<FilteringClause, { clause: "none" }>;
+};
+
+/**
+ * Pairs each tenanted table of the select with its {@link filteringClause}.
+ * Throws {@link rejectUnscopable} for one that has none.
+ */
+function placeScopes(
+  fromRelations: ScopedRelation[],
+  joinRelations: { join: JoinNode; relation: ScopedRelation }[],
+): TenancyScope[] {
+  const joins = joinRelations.map(({ join }) => join);
+  const items = [
+    ...fromRelations.map((relation) => ({ relation, item: 0 })),
+    ...joinRelations.map(({ relation }, index) => ({
+      relation,
+      item: index + 1,
+    })),
+  ];
+  return items.flatMap(({ relation, item }) => {
+    if (!isTenantedTable(relation)) return [];
+    const placement = filteringClause(joins, item);
+    if (placement.clause === "none") {
+      return rejectUnscopable(
+        relation,
+        item === 0 ? undefined : joins[item - 1].joinType,
+      );
+    }
+    return [{ table: relation, placement }];
+  });
+}
+
+/**
+ * Prepends `<alias>.project_id = {projectId}` to WHERE for each table WHERE
+ * does not scope yet.
+ */
+function scopeInWhere(
   where: WhereNode | undefined,
-  tenantedFrom: Extract<ScopedRelation, { kind: "table" }>[],
+  tables: Extract<ScopedRelation, { kind: "table" }>[],
   projectId: string,
 ): WhereNode | undefined {
   let scoped = where;
-  for (const table of tenantedFrom) {
+  for (const table of tables) {
     if (!predicateCovers(scoped?.where, table, projectId)) {
       const predicate = projectIdPredicate(table, projectId);
       // Prepend: the tenancy scope is the leading WHERE predicate, so its bound
@@ -194,47 +241,68 @@ function scopeFromInWhere(
 }
 
 /**
- * Returns the join unchanged when its relation is not a tenanted table, or
- * when WHERE or its own ON already scopes it; else ANDs
- * `<alias>.project_id = {projectId}` into its ON. Throws when the table needs
- * an ON scope its join type cannot give.
+ * ANDs `<alias>.project_id = {projectId}` into the join's ON for each of
+ * `tables` that neither WHERE nor that ON scopes yet; returns the join
+ * unchanged when none is left.
+ *
+ * @param tables the tenanted tables whose scope goes in this join's ON: its
+ *   own table for an inner or left join, and earlier items it filters
  */
-function scopeJoin(
+function scopeInOn(
   join: JoinNode,
-  relation: ScopedRelation,
+  tables: Extract<ScopedRelation, { kind: "table" }>[],
   where: WhereNode | undefined,
   projectId: string,
 ): JoinNode {
-  if (!isTenantedTable(relation)) return join;
-  if (predicateCovers(where?.where, relation, projectId)) return join;
-  assertScopableInOn(join, relation);
-  if (predicateCovers(join.on?.on, relation, projectId)) return join;
-  // `on <caller on> and <alias>.project_id = {projectId}`
-  const predicate = projectIdPredicate(relation, projectId);
+  const predicates = tables
+    .filter(
+      (table) =>
+        !predicateCovers(where?.where, table, projectId) &&
+        !predicateCovers(join.on?.on, table, projectId),
+    )
+    .map((table) => projectIdPredicate(table, projectId));
+  if (predicates.length === 0) return join;
+  // `on <caller on> and <alias>.project_id = {projectId} [and …]`
+  const scope = predicates.reduce((left, right) => AndNode.create(left, right));
   if (!join.on) {
-    return JoinNode.createWithOn(join.joinType, join.table, predicate);
+    return JoinNode.createWithOn(join.joinType, join.table, scope);
   }
   return {
     ...join,
-    on: OnNode.create(AndNode.create(bracketForAnd(join.on.on), predicate)),
+    on: OnNode.create(AndNode.create(bracketForAnd(join.on.on), scope)),
   };
 }
 
+/** Builder method of each join type {@link rejectUnscopable} names. */
+const JOIN_METHODS: Partial<Record<JoinType, string>> = {
+  RightJoin: "rightJoin",
+  FullJoin: "fullJoin",
+};
+
 /**
- * Throws for every join type outside {@link ON_SCOPABLE_JOINS}: a right or
- * full join keeps the joined table's unmatched rows, so a project condition in
- * its ON clause scopes nothing. It does not read WHERE; {@link scopeJoin} calls
- * it only for a table WHERE does not scope.
+ * Throws for a tenanted table no clause can scope while keeping the rows a
+ * join null-extends it in: a full join's table, or a FROM table or right
+ * join's table that a full join null-extends before an inner or right join's
+ * ON filters it. A full join's ON filters neither side, and a WHERE scope
+ * drops the null-extended rows (`project_id = ''`). A subquery filters its
+ * own `project_id` and keeps them. The message's example puts the subquery
+ * where the table stood (`joinType` unset: the FROM item) and states a dedup
+ * choice only for a `perRead` table.
  */
-function assertScopableInOn(
-  join: JoinNode,
+function rejectUnscopable(
   relation: Extract<ScopedRelation, { kind: "table" }>,
-): void {
-  if (!ON_SCOPABLE_JOINS.has(join.joinType)) {
-    throw new UnscopedRelationError(
-      `${join.joinType} on tenanted table "${relation.alias ?? relation.tableName}" cannot be scoped in its ON clause: it keeps rows of other projects. Scope the table in a subquery, or filter its project_id in WHERE.`,
-    );
-  }
+  joinType?: JoinType,
+): never {
+  const name = relation.alias ?? relation.tableName;
+  const perRead = DEDUP_SPECS[relation.tableName]?.strategy === "perRead";
+  const subquery = `db.selectFrom("<table> as ${name}")${perRead ? `.$call(dedup(["<table>"], "final"))` : ""}.select(["${name}.<column>", …]).as("${name}")`;
+  const example =
+    joinType === undefined
+      ? `selectFrom(${subquery})`
+      : `.${JOIN_METHODS[joinType] ?? "join"}(${subquery}, <on>)`;
+  throw new UnscopedRelationError(
+    `Tenanted table "${name}" is rejected where a full join null-extends it before an inner or right join can filter it: a full join's ON filters neither side, and a WHERE scope drops the null-extended rows. Read it through a subquery that takes its place as the ${joinType === undefined ? "FROM item" : "joined table"}${perRead ? " and states its dedup choice" : ""}, e.g. ${example}. List the columns you read: selectAll misses MATERIALIZED and ALIAS columns and cannot expand the logical "events" relation. The tenancy pass scopes the subquery's own WHERE.`,
+  );
 }
 
 /** Throws for every join type outside {@link ALLOWED_JOINS}. */
@@ -395,7 +463,10 @@ function stampTenancy<T extends object>(node: T): T {
  * Carries the stamp from a rewrite pass's input root `from` to the root `to`
  * it returns, which is a new object. Identity-based: a copied property is not
  * a valid stamp. If `from` is unstamped, `to` stays unstamped and the
- * compiler refuses it.
+ * compiler refuses it. Only `passHarness.ts` calls it, to render one pass's
+ * output.
+ *
+ * @internal
  */
 export function stampCompiledTree<T extends object>(from: object, to: T): T {
   return TENANCY_STAMPED.has(from) ? stampTenancy(to) : to;

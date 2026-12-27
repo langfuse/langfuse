@@ -16,6 +16,7 @@ import {
   pauseTopicsModels,
   type TopicsModel,
 } from "@langfuse/shared/topics/server";
+import { isContextLengthExceededError } from "../../utils/llmContextLengthError";
 
 type TopicsProviderErrorReason =
   | "authentication"
@@ -25,6 +26,7 @@ type TopicsProviderErrorReason =
   | "timeout"
   | "invalid_output"
   | "content_filter"
+  | "context_length_exceeded"
   | "invalid_input"
   | "provider_error";
 
@@ -112,10 +114,17 @@ export function topicProviderError(
       providerErrorDetails(error, status),
       blockReason,
     );
+  if (
+    reason === "invalid_input" &&
+    !blockReason &&
+    isContextLengthExceededError(error)
+  )
+    reason = "context_length_exceeded";
   const failed = `${subject} failed${status ? ` (HTTP ${status})` : ""}.`;
   // The message names the actual failure; a generic credentials hint misleads for output or rate-limit errors.
   const message = {
     authentication: `${failed} Check the connection's credentials and billing.`,
+    context_length_exceeded: `${subject} rejected the request because the input exceeded its context window. Choose a model with a larger context window.`,
     invalid_input: `${failed} The provider rejected the request; check that the model ID supports it.`,
     rate_limit: `${failed} The provider rate-limited the request. Try again later.`,
     timeout: `${failed} The request timed out. Try again later.`,

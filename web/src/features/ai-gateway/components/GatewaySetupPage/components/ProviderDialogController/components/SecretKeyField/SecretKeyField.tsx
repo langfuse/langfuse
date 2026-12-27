@@ -6,7 +6,7 @@ import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayPro
 
 const keyCopy = {
   OPENAI: {
-    label: "OpenAI API key",
+    label: "API key",
     description: (
       <>
         Create one under{" "}
@@ -16,10 +16,10 @@ const keyCopy = {
         in the OpenAI platform.
       </>
     ),
-    placeholder: "Enter OpenAI API key",
+    placeholder: "Enter API key",
   },
   ANTHROPIC: {
-    label: "Anthropic API key",
+    label: "API key",
     description: (
       <>
         Create one under{" "}
@@ -29,7 +29,7 @@ const keyCopy = {
         in the Claude Console.
       </>
     ),
-    placeholder: "Enter Anthropic API key",
+    placeholder: "Enter API key",
   },
   BEDROCK: {
     label: "Bedrock API key",

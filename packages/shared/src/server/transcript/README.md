@@ -1,6 +1,6 @@
 # Transcript
 
-Builds a conversation transcript from the observations of one trace.
+Builds a conversation transcript from the observations of one or more traces.
 
 Status: generation-led builder with tool responses matched by ID or name and order.
 
@@ -116,13 +116,7 @@ the limiting pass.
 
 ## Ordering
 
-The transcript walks observations the way the trace tree does: depth first,
-with roots and siblings by start time. That differs from plain start-time order
-when a span that started earlier contains a generation that started later than
-a sibling span's generation. `orderObservations` produces this order from the
-full structure, following the web tree builder's rules: one row per id with the
-earliest start winning, and a row whose parent is missing becomes a root. The
-assembler never sorts; callers, including the fixtures test, order first.
+The transcript walks observations the way the trace tree does: depth first, with roots and siblings by start time. That differs from plain start-time order when a span that started earlier contains a generation that started later than a sibling span's generation. `orderObservations` produces this order from the full structure, following the web tree builder's rules: one row per trace and id with the earliest start winning, and a row whose parent is missing from its trace becomes a root. The assembler never sorts; callers, including the fixtures test, order first.
 
 A **transcript** contains the conversation threads inferred from the supplied
 observations. A **thread** is a sequence of messages connected by shared input
@@ -131,10 +125,7 @@ and decides which, if any, is the main conversation.
 
 ## Conversation history and current turn
 
-A trace is one turn. The input its generations replay from earlier turns, up
-to and including the last assistant or tool message before the trace's first
-output, is `conversationHistory` without provenance; everything after it is
-`currentTurn`, each message with the observation that emitted it.
+A trace is one turn. The input its generations replay from earlier turns, up to and including the last assistant or tool message before the thread's first output, is `conversationHistory` without provenance; everything after it is `currentTurn`, each message with the observation that emitted it.
 
 `currentTurn.nestingLevel` is the tree depth of its first contributing generation,
 with fetched roots at zero. It is not a parent/child relationship between threads;
@@ -149,6 +140,16 @@ input:   User: Refund my order.
 output:  Assistant: Within five business days.
 ```
 
+### Multi-trace input
+
+On input from several traces, such as a session, earlier traces are part of the current turn. `conversationHistory` holds only input replayed before the thread's first output; for a session, that is history from before it started. `currentTurn` keeps every trace's messages with their provenance, takes its nesting level from the thread's first generation, and lists every contributing trace in `observations`.
+
+Limits:
+
+- Compaction starts a new thread.
+- Apps that replay no history get one thread per turn.
+- Parent spans missing from the input, such as spans without the session ID, make their children roots at level 0.
+
 ## Which observations contribute?
 
 - `GENERATION` observations with a non-null trace ID establish threads.
@@ -159,8 +160,7 @@ output:  Assistant: Within five business days.
   Unknown explicit IDs do not fall back to names; unmatched tools are skipped.
   Preserve all normalized output parts; tool inputs are ignored. Provider-specific
   payload interpretation belongs to normalized IO, not the transcript builder.
-- The caller supplies one trace's observations, already in transcript order
-  (see Ordering).
+- The caller supplies the observations of one or more traces, already in transcript order (see Ordering).
 - Each observation is normalized once in this ordered pass. Generations
   establish threads and register output tool-call IDs; tools enrich registered
   calls. Input messages are processed before output messages for generations.

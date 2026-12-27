@@ -5,7 +5,7 @@ import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
 import { EntityTitle } from "@/src/components/EntityTitle";
 import { EntityTitleTabs } from "@/src/components/EntityTitleTabs";
-import { type LangfuseItemType } from "@/src/components/ItemBadge";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import type { ListEntry } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import {
@@ -15,7 +15,7 @@ import {
   MoreHorizontal,
   X,
 } from "@langfuse/icons";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import {
   planPeekHeaderLayout,
   type PeekHeaderPlan,

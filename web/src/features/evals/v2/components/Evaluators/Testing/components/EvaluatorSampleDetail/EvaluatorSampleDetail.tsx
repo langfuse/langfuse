@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
   type FilterState,
   type TracingSearchType,
 } from "@langfuse/shared";
@@ -15,52 +15,17 @@ import {
 import { useTraceMatchingObservationIds } from "@/src/features/evals/v2/hooks/useTraceMatchingObservationIds";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+import { SampleHeader } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleHeader/SampleHeader";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { TraceDetailBody } from "@/src/features/traces/components/TraceDetailBody";
 import { TracePresentationProvider } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
-import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
 
 const SAMPLE_LIST_KEY = "evaluator-samples";
-
-function SampleHeader({
-  title,
-  count,
-  children,
-  nav,
-}: {
-  title: string;
-  count: string | null;
-  /** Texts after the title, on the title's baseline. */
-  children?: ReactNode;
-  /** Prev/next arrows, centred in the row. */
-  nav?: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-7 shrink-0 items-center gap-2">
-      <div className="flex min-w-0 flex-1 items-baseline gap-2">
-        <h3
-          className="min-w-0 truncate text-base font-bold"
-          title={count ? `${title} ${count}` : title}
-        >
-          {title}
-          {count ? (
-            <span className="text-muted-foreground text-sm font-normal">
-              {" "}
-              {count}
-            </span>
-          ) : null}
-        </h3>
-        {children}
-      </div>
-      {nav}
-    </div>
-  );
-}
 
 const SAMPLE_CARD_CLASS_NAME =
   "bg-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border";
@@ -143,7 +108,7 @@ export function EvaluatorSampleDetail({
   searchType,
 }: {
   projectId: string;
-  targetObject: RuleTargetObject;
+  targetObject: EvalTargetObject;
   title: string;
   count: string | null;
   observations: SampleObservation[];
@@ -170,7 +135,7 @@ export function EvaluatorSampleDetail({
 
   const [, setObservation] = useQueryParam("observation", StringParam);
   const intentRef = useRef<string | null>(null);
-  const isTraceTarget = targetObject === TopicsTargetObject;
+  const isTraceTarget = targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
 
   const detail = useTraceDetailData({
     projectId,
@@ -218,6 +183,7 @@ export function EvaluatorSampleDetail({
               >
                 <TraceDetailBody
                   trace={undefined}
+                  rootIOStatus={undefined}
                   context="peek"
                   header={{
                     variant: "page",
@@ -227,7 +193,7 @@ export function EvaluatorSampleDetail({
               </TracePresentationProvider>
             </div>
           ) : (
-            <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-sm">
+            <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-base">
               No samples in this time range.
             </div>
           )}
@@ -315,6 +281,7 @@ export function EvaluatorSampleDetail({
             >
               <TraceDetailBody
                 trace={detail.data}
+                rootIOStatus={detail.rootIOStatus}
                 context="peek"
                 truncatedAtObservations={detail.truncatedAtObservations}
                 isPlaceholderData={detail.isPlaceholderData}

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { LangfuseNotFoundError } from "@langfuse/shared";
 import type {
@@ -17,6 +17,7 @@ import {
 } from "@langfuse/shared/topics/server";
 import { recordIncrement } from "@langfuse/shared/src/server";
 import { topicExecutionInputSchema } from "@langfuse/shared/topics";
+import { TOPICS_NUMERIC_VERSION } from "./numeric";
 import { TopicsProviderUnavailable } from "./provider-error";
 const { topicSourceKey } = vi.hoisted(() => ({
   topicSourceKey: (
@@ -33,21 +34,28 @@ const { topicSourceKey } = vi.hoisted(() => ({
     ]),
 }));
 const state = vi.hoisted(() => ({
+  windowAssignment: vi.fn(async (_projectId: string, _runId: string) => {}),
   executions: new Map<string, TopicExecution>(),
   summaries: new Map<string, TopicSummary>(),
   runs: new Map<string, TopicRun>(),
   assignments: new Map<string, TopicAssignment>(),
   facets: new Map<string, TopicFacetVersion>(),
+  shuttingDown: false,
   visible: true,
   hiddenSources: 0,
   resultReads: vi.fn(),
   assignmentWrites: vi.fn(),
   saveExecution: vi.fn(),
   name: vi.fn(),
+  judge: vi.fn(),
+  hierarchy: vi.fn(),
   sampleNaming: false,
   numeric: vi.fn(),
+  enabled: true,
+  blockedAt: null as Date | null,
   ruleDeleted: false,
   ruleLookupError: null as Error | null,
+  clusteringMode: "per_label" as "per_label" | "global",
 }));
 // Replayed refits fail their run with a conditional update on the run row.
 vi.mock("@langfuse/shared/src/db", async (importOriginal) => ({
@@ -124,12 +132,14 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
       sample: { seed: "seed", limit: 20_000 },
     }),
     getTopicTextResponseMetadata: () => undefined,
+    checkUnsetTopicModelParams: async (models: unknown) => models,
+    enqueueTopicWindowAssignment: state.windowAssignment,
     // A refit's rule selects every trace unless the test marks it deleted.
     getTopicRule: async () => {
       if (state.ruleLookupError) throw state.ruleLookupError;
       return state.ruleDeleted ? null : { filter: [] };
     },
-    getTopicsModels: async () => {
+    getTopicsModels: async (projectId: string) => {
       const slot = (name: string, model: string) => ({
         slot: name,
         provider: "openai",
@@ -138,8 +148,9 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
         connection: { secretKey: "encrypted" },
       });
       return {
-        projectId: "project",
-        enabled: true,
+        projectId,
+        enabled: state.enabled,
+        blockedAt: state.blockedAt,
         summary: slot("summary", "gpt-4.1-nano"),
         embedding: {
           ...slot("embedding", "eu.cohere.embed-v4:0"),
@@ -171,6 +182,10 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
         description: "",
         isBuiltIn: false,
         versions: [version],
+        outputConfig: {
+          clustering: { mode: state.clusteringMode },
+          display: { hiddenLabels: [] },
+        },
       })),
     createTopicRun: async (
       input: Pick<
@@ -194,13 +209,14 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
         .at(-1) ?? null,
     // Maps written before rules belong to the rule.
     getTopicRuleMap: async (
-      _project: string,
+      projectId: string,
       ruleId: string,
       facetId: string,
     ) =>
       [...state.runs.values()]
         .filter(
           (run) =>
+            run.projectId === projectId &&
             run.status === "completed" &&
             run.facetId === facetId &&
             !run.batchActionId &&
@@ -357,10 +373,14 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
   };
 });
 vi.mock("./llm/models", () => ({
-  prepareTopicNamingGroup: async (group: {
-    members: { summary: string }[];
-    contrasts: { id: string; summary: string }[];
-  }) => {
+  prepareTopicNamingGroup: async (
+    group: {
+      members: { summary: string }[];
+      contrasts: { id: string; summary: string }[];
+    },
+    _seed: string,
+    shorterEvidence: boolean,
+  ) => {
     const members = state.sampleNaming
       ? group.members
           .toReversed()
@@ -375,9 +395,17 @@ vi.mock("./llm/models", () => ({
       })),
       totalMemberCount: group.members.length,
       sampled: state.sampleNaming,
+      shorterEvidence,
     };
   },
   nameTopicGroup: (_models: unknown, ...args: unknown[]) => state.name(...args),
+  mergeJudgeCall: (_models: unknown, ...args: unknown[]) =>
+    state.judge(...args),
+  hierarchyCall: (_models: unknown, ...args: unknown[]) =>
+    state.hierarchy(...args),
+}));
+vi.mock("./refitShutdown", () => ({
+  topicRefitsStopping: () => state.shuttingDown,
 }));
 vi.mock("./numeric", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./numeric")>()),
@@ -392,6 +420,7 @@ import {
   processTopicRuleRefit,
   processTopicUpdateExecution,
 } from "./processTopicsExecution";
+import { TopicsFitKilled } from "./numeric";
 
 function inTimeRange(
   row: Pick<TopicSummary, "unitStartTime">,
@@ -406,6 +435,7 @@ function seedSummaries(
   count: number,
   traceIds = Array.from({ length: count }, (_, i) => `trace${i}`),
   facets = [facet],
+  projectId = "project",
 ) {
   for (const selected of facets)
     for (const traceId of traceIds) {
@@ -417,7 +447,7 @@ function seedSummaries(
         embedding[3] = Math.sin(i) * 0.03;
       }
       const summary: TopicSummary = {
-        projectId: "project",
+        projectId,
         facetId: selected.facetId,
         facetVersion: selected.version,
         traceId,
@@ -471,12 +501,13 @@ function execution(
   id: string,
   count: number,
   facets = [facet],
+  projectId = "project",
 ): TopicExecution {
   facets.forEach((selected) =>
     state.facets.set(`${selected.facetId}/${selected.version}`, selected),
   );
   const input = topicExecutionInputSchema.parse({
-    projectId: "project",
+    projectId,
     requestId: id,
     operation: "update",
     facets: facets.map(({ facetId, version }) => ({ facetId, version })),
@@ -492,7 +523,7 @@ function execution(
   });
   return {
     id,
-    projectId: "project",
+    projectId,
     input,
     status: "queued",
     phase: "queued",
@@ -504,7 +535,7 @@ function execution(
       outcome: "pending",
       runId: pendingRun({
         id: `run-${id}-${selected.facetId}-${selected.version}`,
-        projectId: "project",
+        projectId,
         facetId: selected.facetId,
         facetVersion: selected.version,
         config: {},
@@ -524,22 +555,31 @@ function execution(
   };
 }
 
-async function updateSelection(id: string) {
-  state.executions.set(id, execution(id, 0));
-  await processTopicUpdateExecution({ projectId: "project", executionId: id });
+// Experimental projects also get parent topics once a map has six leaves.
+const leaves = (run: TopicRun) =>
+  run.topics.filter((topic) => topic.type !== "parent");
+
+async function updateSelection(id: string, projectId = "project") {
+  state.executions.set(id, execution(id, 0, [facet], projectId));
+  await processTopicUpdateExecution({ projectId, executionId: id });
 }
 
 // Only a rule refit continues a map: hand the published maps to the rule, then refit each facet.
-async function refitContinuing(id: string, facets = [facet]) {
+async function refitContinuing(
+  id: string,
+  facets = [facet],
+  projectId = "project",
+  config: Record<string, unknown> = {},
+) {
   for (const run of state.runs.values())
-    if (run.status === "completed")
+    if (run.projectId === projectId && run.status === "completed")
       Object.assign(run, { ruleId: "rule", batchActionId: null });
   for (const selected of facets) {
     const runId = facets.length > 1 ? `${id}-${selected.facetId}` : id;
     state.runs.set(runId, {
       ...pendingRun({
         id: runId,
-        projectId: "project",
+        projectId,
         facetId: selected.facetId,
         facetVersion: selected.version,
         config: {
@@ -549,11 +589,12 @@ async function refitContinuing(id: string, facets = [facet]) {
             from: "2026-01-01T00:00:00.000Z",
             to: "2026-01-08T00:00:00.000Z",
           },
+          ...config,
         },
       }),
       ruleId: "rule",
     });
-    await processTopicRuleRefit({ projectId: "project", runId });
+    await processTopicRuleRefit({ projectId, runId });
   }
 }
 
@@ -567,8 +608,11 @@ beforeEach(() => {
   state.visible = true;
   state.hiddenSources = 0;
   state.sampleNaming = false;
+  state.enabled = true;
+  state.blockedAt = null;
   state.ruleDeleted = false;
   state.ruleLookupError = null;
+  state.clusteringMode = "per_label";
   state.numeric.mockImplementation(async (vectors: number[][]) => ({
     status: "complete",
     labels: vectors.map((vector) =>
@@ -588,6 +632,29 @@ beforeEach(() => {
 });
 
 describe("Topics execution", () => {
+  it("honors a pause after enqueue even for small-sample nightly fits, but permits explicit refreshes until blocked", async () => {
+    seedSummaries(100);
+    state.enabled = false;
+    await updateSelection("snapshot");
+    expect(state.executions.get("snapshot")?.status).toBe("completed");
+    await refitContinuing("nightly", [facet], "project", { refresh: true });
+    expect(state.runs.get("nightly")?.status).toBe("skipped");
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.rule_fits",
+      1,
+      { outcome: "skipped", trigger: "automatic" },
+    );
+
+    const manual = { refresh: true, manualRefresh: true };
+    await refitContinuing("manual", [facet], "project", manual);
+    expect(state.runs.get("manual")?.status).toBe("completed");
+    state.blockedAt = new Date();
+    await refitContinuing("blocked", [facet], "project", manual);
+    expect(state.runs.get("blocked")?.status).toBe("failed");
+    await updateSelection("blocked-snapshot");
+    expect(state.executions.get("blocked-snapshot")?.status).toBe("failed");
+  });
+
   it("fails the pending discovery run when loading its cohort fails, preserving the published map", async () => {
     seedSummaries(100);
     await updateSelection("published");
@@ -698,6 +765,76 @@ describe("Topics execution", () => {
     expect(membership(retried.id)).toEqual(membership(published.id));
   });
 
+  it("tolerates isolated naming timeouts only in a continued, uncarried map, where the topic keeps its previous name", async () => {
+    // Twelve separate groups, so one failure stays below the outage bound.
+    seedSummaries(120);
+    for (const [i, summary] of [...state.summaries.values()].entries()) {
+      summary.embedding.fill(0);
+      summary.embedding[i % 12] = 1;
+      summary.embedding[20] = Math.sin(i) * 0.03;
+    }
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => vector.findIndex((value) => value > 0.5)),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    const timeout = () =>
+      new TopicsProviderUnavailable("Naming timed out", "timeout");
+    const shift = () => {
+      for (const summary of state.summaries.values())
+        summary.embedding[20] += 0.001;
+    };
+
+    // A snapshot is never named again, so one timeout fails it and it stays resumable.
+    state.name.mockRejectedValueOnce(timeout());
+    await updateSelection("snapshot");
+    expect([...state.runs.values()].at(-1)).toMatchObject({
+      status: "failed",
+      error: "Naming timed out",
+    });
+
+    await updateSelection("first");
+    const first = [...state.runs.values()].at(-1)!;
+    expect(leaves(first)).toHaveLength(12);
+    // A map the claim rule does not carry is refit and renamed.
+    state.runs.get(first.id)!.config.collapsed = true;
+
+    shift();
+    state.name.mockRejectedValueOnce(timeout());
+    await refitContinuing("second");
+    const second = [...state.runs.values()].at(-1)!;
+    expect(second.status).toBe("completed");
+    expect(second.error).toBe(
+      "Naming failed for 1 topic, which kept the previous name.",
+    );
+    expect(leaves(second)).toHaveLength(12);
+    expect(
+      second.topics.filter(
+        (topic) =>
+          topic.createdByRunId === second.id &&
+          first.topics.some(
+            (old) => old.topicId === topic.topicId && old.name === topic.name,
+          ),
+      ).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(second.topics.map((topic) => topic.name)).not.toContainEqual(
+      expect.stringMatching(/^Unnamed topic/),
+    );
+
+    // More failures than the bound mean the model is down: the published map stays.
+    second.config.collapsed = true;
+    shift();
+    state.name
+      .mockRejectedValueOnce(timeout())
+      .mockRejectedValueOnce(timeout());
+    await refitContinuing("third");
+    expect([...state.runs.values()].at(-1)).toMatchObject({
+      status: "failed",
+      error: "Naming timed out",
+    });
+    expect(state.runs.get(second.id)?.status).toBe("completed");
+  });
+
   it("restarts a failed update with fresh membership and naming while preserving the published map", async () => {
     seedSummaries(100);
     await updateSelection("published");
@@ -707,7 +844,7 @@ describe("Topics execution", () => {
     state.name
       .mockImplementationOnce(naming)
       .mockRejectedValueOnce(
-        new TopicsProviderUnavailable("Naming unavailable", "invalid_output"),
+        new TopicsProviderUnavailable("Naming unavailable", "configuration"),
       );
     await updateSelection("retry");
     const failed = [...state.runs.values()].at(-1)!;
@@ -858,6 +995,157 @@ describe("Topics execution", () => {
         },
       ]);
     }
+  });
+
+  it("fits each label on its own only when the facet clusters per label", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    const labelOf = (traceId: string) =>
+      Number(traceId.replace("trace", "")) % 2 ? "Negative" : "Positive";
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values())
+      summary.labels = [labelOf(summary.traceId!)];
+
+    // Global: one fit across all summaries.
+    state.clusteringMode = "global";
+    state.executions.set("off", execution("off", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "off",
+    });
+    expect(state.numeric).toHaveBeenCalledTimes(1);
+    const global = [...state.runs.values()].at(-1)!;
+    expect(global.config).not.toHaveProperty("clusteringMode");
+    expect(global.topics.every((topic) => topic.labels.length === 0)).toBe(
+      true,
+    );
+
+    state.clusteringMode = "per_label";
+    state.numeric.mockClear();
+    state.assignments.clear();
+    state.executions.set("on", execution("on", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "on",
+    });
+    expect(state.numeric).toHaveBeenCalledTimes(2);
+    const run = [...state.runs.values()].at(-1)!;
+    expect(run.config.clusteringMode).toBe("per_label");
+    expect(new Set(run.topics.map((topic) => topic.labels[0]))).toEqual(
+      new Set(["Negative", "Positive"]),
+    );
+    // Every trace lands on a topic of its own label.
+    const labelOfTopic = new Map(
+      run.topics.map((topic) => [topic.topicVersionId, topic.labels[0]]),
+    );
+    const placed = [...state.assignments.values()].filter(
+      (row) => row.runId === run.id && row.topicVersionId,
+    );
+    expect(placed.length).toBeGreaterThan(0);
+    for (const row of placed)
+      expect(labelOfTopic.get(row.topicVersionId!)).toBe(labelOf(row.traceId!));
+  });
+
+  it("continues a small label's topics on a per-label refit", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    // Negative is a small label: 32 traces, two topics of 16 members each.
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values()) {
+      const i = Number(summary.traceId!.replace("trace", ""));
+      summary.labels = [
+        i < 16 || (i >= 50 && i < 66) ? "Negative" : "Positive",
+      ];
+    }
+    const byLabel = (run: TopicRun, label: string) =>
+      run.topics
+        .filter((topic) => topic.labels[0] === label)
+        .map(({ topicId, name }) => ({ topicId, name }))
+        .sort((a, b) => a.topicId.localeCompare(b.topicId));
+    state.executions.set("first", execution("first", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "first",
+    });
+    const first = [...state.runs.values()].at(-1)!;
+    expect(byLabel(first, "Negative")).toHaveLength(2);
+    expect(byLabel(first, "Positive")).toHaveLength(2);
+    state.name.mockClear();
+    await refitContinuing("refit", [labeled]);
+    const refit = state.runs.get("refit")!;
+    expect(refit.status).toBe("completed");
+    expect(byLabel(refit, "Negative")).toEqual(byLabel(first, "Negative"));
+    expect(byLabel(refit, "Positive")).toEqual(byLabel(first, "Positive"));
+    expect(state.name).not.toHaveBeenCalled();
+  });
+
+  it("starts a refit from scratch when the clustering mode changed", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    // Labels follow the seeded clusters, so both modes find the same members.
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values())
+      summary.labels = [
+        Number(summary.traceId!.replace("trace", "")) < 50
+          ? "Negative"
+          : "Positive",
+      ];
+    state.clusteringMode = "global";
+    state.executions.set("global", execution("global", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "global",
+    });
+    const topicIds = (id: string) =>
+      [...state.runs.values()]
+        .filter((run) => run.id === id || (id === "global" && !run.ruleId))
+        .at(-1)!
+        .topics.map((topic) => topic.topicId);
+    const global = topicIds("global");
+
+    state.clusteringMode = "per_label";
+    await refitContinuing("per-label", [labeled]);
+    const perLabel = state.runs.get("per-label")!;
+    expect(perLabel.status).toBe("completed");
+    expect(perLabel.config.clusteringMode).toBe("per_label");
+    expect(topicIds("per-label").filter((id) => global.includes(id))).toEqual(
+      [],
+    );
+    expect(
+      perLabel.topics.every(
+        (topic) => topic.metadata.clusteringMode === "per_label",
+      ),
+    ).toBe(true);
+
+    state.clusteringMode = "global";
+    await refitContinuing("global-again", [labeled]);
+    expect(state.runs.get("global-again")!.status).toBe("completed");
+    expect(
+      topicIds("global-again").filter((id) =>
+        topicIds("per-label").includes(id),
+      ),
+    ).toEqual([]);
   });
 
   it("fits a snapshot below the standard minimum as a small sample", async () => {
@@ -1024,6 +1312,1215 @@ describe("Topics execution", () => {
     },
   );
 
+  it("raises the minimum topic size with the number of fitted summaries", async () => {
+    seedSummaries(16_000);
+    await updateSelection("large");
+
+    expect(state.numeric).toHaveBeenLastCalledWith(
+      expect.any(Array),
+      expect.objectContaining({ minClusterSize: 16 }),
+      undefined,
+    );
+  });
+
+  it("continues the previous map's layout: kept traces start at their position, new ones without one", async () => {
+    seedSummaries(100);
+    // Each trace's first position is unique to it, so the refit's input shows whose position each row got.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => (vector[0] > 0.5 ? 0 : 1)),
+      coordinates: vectors.map((vector) => [vector[3], vector[0]]),
+    }));
+    await updateSelection("first");
+    expect(state.numeric.mock.calls[0][2]).toBeUndefined();
+
+    seedSummaries(
+      20,
+      Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+    );
+    await refitContinuing("second");
+
+    expect(state.runs.get("second")!.status).toBe("completed");
+    const [vectors, , previousLayout] = state.numeric.mock.calls.at(-1)!;
+    const kept = previousLayout.flatMap(
+      (point: [number, number] | null, row: number) =>
+        point ? [[point, vectors[row]]] : [],
+    );
+    expect(kept).toHaveLength(100);
+    for (const [point, vector] of kept)
+      expect(point).toEqual([vector[3], vector[0]]);
+    expect(
+      previousLayout.filter((point: unknown) => point === null),
+    ).toHaveLength(20);
+  });
+
+  it("starts a label fresh when its previous island was a placeholder, not a fitted layout", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    const label = () => {
+      for (const summary of state.summaries.values())
+        summary.labels = [
+          Number(summary.traceId!.replace("trace", "")) % 5 === 0
+            ? "Negative"
+            : "Positive",
+        ];
+    };
+    // Negative starts below the single-topic size, so its island is the placeholder disc.
+    seedSummaries(100, undefined, [labeled]);
+    label();
+    state.executions.set("first", execution("first", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "first",
+    });
+    expect(state.numeric).toHaveBeenCalledTimes(1);
+
+    seedSummaries(
+      100,
+      Array.from({ length: 100 }, (_, i) => `trace${200 + i}`),
+      [labeled],
+    );
+    label();
+    state.numeric.mockClear();
+    await refitContinuing("refit", [labeled]);
+
+    expect(state.runs.get("refit")!.status).toBe("completed");
+    const layoutBySize = new Map(
+      state.numeric.mock.calls.map(([vectors, , layout]) => [
+        vectors.length,
+        layout,
+      ]),
+    );
+    // Negative grew to 40 (20 kept from the disc); Positive kept its 80 fitted positions.
+    expect(layoutBySize.get(40)).toBeUndefined();
+    expect(layoutBySize.get(160).filter(Boolean)).toHaveLength(80);
+  });
+
+  it("with the claim rule, keeps every previous topic and adds only a novel, unclaimed fit topic", async () => {
+    seedSummaries(100);
+    await updateSelection("first");
+    const first = structuredClone([...state.runs.values()].at(-1)!);
+    expect(first.topics).toHaveLength(2);
+
+    // The refit splits the first group in two and finds a new, separate group.
+    seedSummaries(
+      20,
+      Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+    );
+    for (const [i, summary] of [...state.summaries.values()].entries())
+      if (i >= 100) {
+        summary.embedding.fill(0);
+        summary.embedding[2] = 1;
+        summary.embedding[3] = Math.sin(i) * 0.03;
+      }
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[2] > 0.5 ? 2 : vector[0] > 0.5 ? (vector[3] > 0 ? 0 : 3) : 1,
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("second");
+
+    const second = [...state.runs.values()].at(-1)!;
+    expect(second.status).toBe("completed");
+    expect(second.topics).toHaveLength(3);
+    for (const topic of first.topics)
+      expect(second.topics).toContainEqual(topic);
+    expect(state.windowAssignment).toHaveBeenLastCalledWith(
+      "project",
+      second.id,
+    );
+    const added = second.topics.find(
+      (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
+    )!;
+    expect(added.centroid[2]).toBeGreaterThan(0.9);
+    expect(state.name).toHaveBeenCalledTimes(3);
+  });
+
+  it("with the claim rule, publishes a drifted topic as a new version that keeps its traces", async () => {
+    seedSummaries(100);
+    await updateSelection("first");
+    const first = structuredClone([...state.runs.values()].at(-1)!);
+    const drifted = first.topics.find((topic) => topic.centroid[1] > 0.5)!;
+    // The drifting topic is a leaf merged on an earlier refit.
+    const merge = { from: ["absorbed"], names: [], score: 5 };
+    state.runs
+      .get(first.id)!
+      .topics.find(
+        (topic) => topic.topicId === drifted.topicId,
+      )!.metadata.merge = merge;
+
+    // The second group moves outside its frozen radius but stays at least 0.9 similar.
+    for (const summary of state.summaries.values())
+      if (summary.embedding[1] > 0.5) summary.embedding[5] = 0.4;
+    await refitContinuing("second");
+
+    const second = [...state.runs.values()].at(-1)!;
+    expect(second.topics).toHaveLength(2);
+    expect(second.topics).toContainEqual(
+      first.topics.find((topic) => topic.centroid[0] > 0.5),
+    );
+    const successor = second.topics.find(
+      (topic) => topic.topicId === drifted.topicId,
+    )!;
+    expect(successor.topicVersionId).not.toBe(drifted.topicVersionId);
+    expect(successor.metadata.merge).toEqual(merge);
+    expect(state.name.mock.calls[2][0]).toMatchObject({
+      previousTopic: { name: drifted.name },
+    });
+    const assignments = [...state.assignments.values()].filter(
+      (row) => row.runId === second.id,
+    );
+    expect(assignments.filter((row) => row.topicVersionId === null)).toEqual(
+      [],
+    );
+  });
+
+  it("with the claim rule, retires a topic after three refits whose fit no longer finds its pattern and whose share halved", async () => {
+    seedSummaries(100);
+    await updateSelection("first");
+    const first = structuredClone([...state.runs.values()].at(-1)!);
+    expect(first.topics).toHaveLength(2);
+    // Carried topics track their peak share from the first refit under the rule.
+    await refitContinuing("peak");
+
+    // The second pattern stops: its traces move to the first, except three stray rows too few for the fit.
+    const second = [...state.summaries.values()].filter(
+      (summary) => summary.embedding[1] > 0.5,
+    );
+    for (const summary of second.slice(3)) {
+      summary.embedding[1] = 0;
+      summary.embedding[0] = 1;
+    }
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => (vector[0] > 0.5 ? 0 : -1)),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    // One fit can miss a pattern, so the topic survives two misses and is retired on the third.
+    for (const id of ["second", "third"]) {
+      await refitContinuing(id);
+      expect([...state.runs.values()].at(-1)!.topics).toEqual(first.topics);
+    }
+    await refitContinuing("fourth");
+
+    const refit = [...state.runs.values()].at(-1)!;
+    expect(refit.topics).toEqual([
+      first.topics.find((topic) => topic.centroid[0] > 0.5),
+    ]);
+  });
+
+  it("with the claim rule, does not carry a collapsed map", async () => {
+    // 600 summaries in 2 topics, one holding 91%: a collapsed fit.
+    seedSummaries(600);
+    await updateSelection("first");
+    const first = [...state.runs.values()].at(-1)!;
+    expect(first.topics).toHaveLength(2);
+    expect(first.config.collapsed).toBe(true);
+
+    // The refit splits the large topic; carried, the halves would count as claimed and be dropped.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5 ? 0 : vector[3] > 0 ? 1 : 2,
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("second");
+
+    const second = [...state.runs.values()].at(-1)!;
+    expect(second.topics).toHaveLength(3);
+    expect(second.config.claimState).toBeUndefined();
+  });
+
+  it("with the claim rule, marks a fit of many topics collapsed when one holds 75% of at least 500 summaries", async () => {
+    // 7 topics: the second group keeps about 85% in one topic and sheds 5 small ones.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5
+          ? 0
+          : 1 + Math.max(0, Math.ceil((vector[3] / 0.03 - 0.9) / 0.02)),
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    seedSummaries(400);
+    await updateSelection("small");
+    expect([...state.runs.values()].at(-1)!.config.collapsed).toBe(false);
+
+    seedSummaries(600);
+    await updateSelection("large");
+    const large = [...state.runs.values()].at(-1)!;
+    expect(leaves(large)).toHaveLength(7);
+    expect(large.config.collapsed).toBe(true);
+
+    await refitContinuing("second");
+    const second = state.runs.get("second")!;
+    expect(second.config.claimState).toBeUndefined();
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.refit_collapsed",
+      1,
+      { rule: "dominant_share", published: "true", per_label: "false" },
+    );
+  });
+
+  it("with the claim rule, rebases a carried map onto a due fresh fit with a dominant topic and marks it collapsed", async () => {
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5
+          ? 0
+          : 1 + Math.max(0, Math.ceil((vector[3] / 0.03 - 0.9) / 0.02)),
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    // Under 500 summaries the dominant topic is not flagged, so the map is carried.
+    seedSummaries(300);
+    await updateSelection("first");
+    await refitContinuing("carried");
+    expect(state.runs.get("carried")!.config.claimState).toBeDefined();
+
+    // The cohort doubled: the rebase is due, and a dominant topic that stays in the data must not defer it.
+    seedSummaries(700);
+    await refitContinuing("grown");
+    const grown = state.runs.get("grown")!;
+    expect(grown.config.claimBase).toMatchObject({ runId: "grown" });
+    expect(grown.config.claimState).toBeUndefined();
+    expect(grown.config.collapsed).toBe(true);
+  });
+
+  describe("with the claim rule on a per-label map", () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    const index = (summary: TopicSummary) =>
+      Number(summary.traceId!.replace("trace", ""));
+    const label = (isNegative: (i: number) => boolean) => {
+      for (const summary of state.summaries.values())
+        summary.labels = [isNegative(index(summary)) ? "Negative" : "Positive"];
+    };
+    const firstMap = async () => {
+      state.executions.set("first", execution("first", 0, [labeled]));
+      await processTopicUpdateExecution({
+        projectId: "project",
+        executionId: "first",
+      });
+      return structuredClone([...state.runs.values()].at(-1)!);
+    };
+    const refit = async (id: string) => {
+      await refitContinuing(id, [labeled]);
+      return structuredClone(state.runs.get(id)!);
+    };
+    const of = (run: TopicRun, name: string) =>
+      run.topics.filter((topic) => topic.labels[0] === name);
+    const entry = (run: TopicRun, key: string, name: string) =>
+      (run.config[key] as Record<string, unknown> | undefined)?.[name];
+    // The second group split into 5 topics by its fourth dimension.
+    const splitSecondGroup = async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5
+          ? 0
+          : 1 + Math.min(4, Math.floor(((vector[3] + 0.03) / 0.06) * 5)),
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    });
+
+    it("carries each label's topics and adds a novel group to its label only", async () => {
+      seedSummaries(100, undefined, [labeled]);
+      label((i) => i % 2 === 1);
+      const first = await firstMap();
+      expect(of(first, "Negative")).toHaveLength(2);
+      expect(of(first, "Positive")).toHaveLength(2);
+
+      state.name.mockClear();
+      const same = await refit("same");
+      expect(same.topics).toEqual(first.topics);
+      expect(state.name).not.toHaveBeenCalled();
+
+      // A new, separate group appears among the Negative summaries.
+      seedSummaries(
+        20,
+        Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+        [labeled],
+      );
+      for (const summary of state.summaries.values())
+        if (index(summary) >= 102) {
+          summary.embedding.fill(0);
+          summary.embedding[2] = 1;
+          summary.embedding[3] = Math.sin(index(summary)) * 0.03;
+          summary.labels = ["Negative"];
+        }
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[2] > 0.5 ? 2 : vector[0] > 0.5 ? 0 : 1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      const grown = await refit("grown");
+      expect(of(grown, "Positive")).toEqual(of(first, "Positive"));
+      expect(of(grown, "Negative")).toHaveLength(3);
+      for (const topic of of(first, "Negative"))
+        expect(grown.topics).toContainEqual(topic);
+    });
+
+    it("rebases one label whose fresh fit finds far more topics and keeps carrying the other", async () => {
+      // Negative: 150 summaries in 2 topics. Positive: 50 summaries in 1 topic.
+      seedSummaries(200, undefined, [labeled]);
+      label((i) => i < 150);
+      const first = await firstMap();
+      expect(of(first, "Negative")).toHaveLength(2);
+
+      state.numeric.mockImplementation(splitSecondGroup);
+      const lagging = await refit("lagging");
+      expect(of(lagging, "Negative").length).toBeGreaterThan(2);
+      expect(entry(lagging, "claimBase", "Negative")).toMatchObject({
+        runId: "lagging",
+      });
+      expect(entry(lagging, "claimState", "Negative")).toBeUndefined();
+      expect(of(lagging, "Positive")).toEqual(of(first, "Positive"));
+      expect(entry(lagging, "claimBase", "Positive")).toMatchObject({
+        runId: first.id,
+      });
+      expect(entry(lagging, "claimState", "Positive")).toBeDefined();
+    });
+
+    it("counts per label how many traces kept their topic, moved to another or lost it", async () => {
+      // Negative: topics of 51 and 98 summaries, plus one without a topic. Positive: 1 topic of 50.
+      seedSummaries(200, undefined, [labeled]);
+      label((i) => i < 150);
+      await firstMap();
+      // One Positive summary no longer matches any topic.
+      const lost = [...state.summaries.values()].at(-1)!;
+      lost.embedding.fill(0);
+      lost.embedding[5] = 1;
+      // Another one was summarized again without a label.
+      [...state.summaries.values()].at(-2)!.labels = [];
+      // Negative rebases: its topic of 98 splits into new ones, which leave 16 of its traces out.
+      state.numeric.mockImplementation(async (vectors: number[][]) => {
+        const split = await splitSecondGroup(vectors);
+        return {
+          ...split,
+          labels: split.labels.map((group, i) =>
+            vectors[i][5] === 1 ? -1 : group,
+          ),
+        };
+      });
+      vi.mocked(recordIncrement).mockClear();
+      await refit("second");
+
+      const counted = vi
+        .mocked(recordIncrement)
+        .mock.calls.filter(([name]) => name === "langfuse.topics.refit_traces")
+        .map(([, count, tags]) => ({ count, ...tags }));
+      const rebuilt = {
+        applied: "false",
+        reason: "granularity_lag",
+        per_label: "true",
+      };
+      const carried = { applied: "true", per_label: "true" };
+      expect(counted).toHaveLength(6);
+      expect(counted).toEqual(
+        expect.arrayContaining([
+          { ...rebuilt, result: "kept", count: 51 },
+          { ...rebuilt, result: "moved", count: 82 },
+          { ...rebuilt, result: "unassigned", count: 16 },
+          { ...carried, result: "kept", count: 48 },
+          { ...carried, result: "unassigned", count: 1 },
+          {
+            applied: "false",
+            reason: "unlabeled",
+            per_label: "true",
+            result: "unassigned",
+            count: 1,
+          },
+        ]),
+      );
+    });
+
+    it("keeps a label under 30 summaries as one topic that continues across refits", async () => {
+      // Negative: 10 summaries from both groups, enough for two small-sample topics.
+      seedSummaries(100, undefined, [labeled]);
+      label((i) => i < 5 || (i >= 50 && i < 55));
+      const first = await firstMap();
+      expect(state.numeric).toHaveBeenCalledTimes(1);
+      expect(of(first, "Negative")).toHaveLength(1);
+
+      const again = await refit("again");
+      expect(of(again, "Negative").map((topic) => topic.topicId)).toEqual(
+        of(first, "Negative").map((topic) => topic.topicId),
+      );
+    });
+
+    it("does not carry a label whose partition collapsed", async () => {
+      // Negative: 110 summaries, 91% in one of 2 topics. Positive: 40 summaries in 1 topic.
+      seedSummaries(150, undefined, [labeled]);
+      label((i) => i < 10 || i >= 50);
+      const first = await firstMap();
+      expect(first.config.collapsedPartitions).toEqual({
+        Negative: true,
+        Positive: false,
+      });
+
+      // The refit splits the large topic; carried, the halves would count as claimed and be dropped.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[3] > 0 ? 1 : 2,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      const second = await refit("second");
+      expect(of(second, "Negative")).toHaveLength(3);
+      expect(entry(second, "claimState", "Negative")).toBeUndefined();
+      expect(of(second, "Positive")).toEqual(of(first, "Positive"));
+    });
+
+    it("counts a miss for a label whose summaries left the window and retires its topics after three", async () => {
+      // Negative: 40 summaries. Positive: 120, enough for the refit on their own.
+      seedSummaries(160, undefined, [labeled]);
+      label((i) => i % 4 === 1);
+      const first = await firstMap();
+      expect(of(first, "Negative")).toHaveLength(2);
+      for (const [key, summary] of state.summaries)
+        if (summary.labels![0] === "Negative") state.summaries.delete(key);
+
+      for (const misses of [1, 2]) {
+        const absent = await refit(`absent-${misses}`);
+        expect(of(absent, "Negative")).toEqual(of(first, "Negative"));
+        expect(
+          Object.values(
+            entry(absent, "claimState", "Negative") as Record<
+              string,
+              { misses: number }
+            >,
+          ).map((topic) => topic.misses),
+        ).toEqual([misses, misses]);
+      }
+      const retired = await refit("retired");
+      expect(of(retired, "Negative")).toEqual([]);
+      expect(of(retired, "Positive")).toEqual(of(first, "Positive"));
+    });
+
+    it("keeps an absent label's topics on the first refit of a map judged by an older collapse check", async () => {
+      seedSummaries(160, undefined, [labeled]);
+      label((i) => i % 4 === 1);
+      const first = await firstMap();
+      delete state.runs.get(first.id)!.config.collapseCheck;
+      for (const [key, summary] of state.summaries)
+        if (summary.labels![0] === "Negative") state.summaries.delete(key);
+
+      const absent = await refit("absent");
+      expect(of(absent, "Negative")).toEqual(of(first, "Negative"));
+    });
+  });
+
+  it("with the claim rule, keeps the carried map and its state through a collapsed fit and an empty fit", async () => {
+    // 600 summaries in 6 topics: not collapsed.
+    seedSummaries(600);
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector, index) =>
+        vector[0] > 0.5 ? 0 : vector[1] > 0.5 ? 1 + (index % 5) : -1,
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await updateSelection("first");
+    const first = structuredClone([...state.runs.values()].at(-1)!);
+    expect(first.config.collapsed).toBe(false);
+
+    // A collapsed fit (2 topics, 91%) publishes the carried map, which is not collapsed.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5 ? 0 : vector[1] > 0.5 ? 1 : -1,
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("collapsed");
+    const collapsed = [...state.runs.values()].at(-1)!;
+    expect(leaves(collapsed)).toEqual(leaves(first));
+    expect(collapsed.config.collapsed).toBe(false);
+
+    // An empty fit counts as a miss for every carried topic instead of publishing an empty map.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "no_topics",
+      labels: vectors.map(() => -1),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("empty");
+    const empty = [...state.runs.values()].at(-1)!;
+    expect(empty.topics).toEqual(first.topics);
+    expect(
+      Object.values(
+        empty.config.claimState as Record<string, { misses: number }>,
+      ).every(({ misses }) => misses >= 1),
+    ).toBe(true);
+  });
+
+  it("with the claim rule, does not carry a map saved without the collapse marker", async () => {
+    seedSummaries(100);
+    await updateSelection("first");
+    const first = [...state.runs.values()].at(-1)!;
+    delete first.config.collapsed;
+    await refitContinuing("second");
+    expect([...state.runs.values()].at(-1)!.config.claimState).toBeUndefined();
+  });
+
+  it("with the claim rule, publishes when one of a few newly named topics times out", async () => {
+    // Twelve topics, then a thirteenth group appears: the only topic the refit names.
+    seedSummaries(130);
+    for (const [i, summary] of [...state.summaries.values()].entries()) {
+      summary.embedding.fill(0);
+      summary.embedding[i < 120 ? i % 12 : 12] = 1;
+      summary.embedding[20] = Math.sin(i) * 0.03;
+    }
+    const byDimension = async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => vector.findIndex((value) => value > 0.5)),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    });
+    state.numeric.mockImplementation(async (vectors: number[][]) =>
+      byDimension(vectors.filter((vector) => vector[12] < 0.5)),
+    );
+    const newGroup = [...state.summaries.entries()].filter(
+      ([, summary]) => summary.embedding[12] > 0.5,
+    );
+    for (const [key] of newGroup) state.summaries.delete(key);
+    await updateSelection("first");
+    for (const [key, summary] of newGroup) state.summaries.set(key, summary);
+    state.numeric.mockImplementation(byDimension);
+    state.name.mockRejectedValueOnce(
+      new TopicsProviderUnavailable("Naming timed out", "timeout"),
+    );
+    await refitContinuing("second");
+    const second = [...state.runs.values()].at(-1)!;
+    expect(second.status).toBe("completed");
+    expect(leaves(second)).toHaveLength(13);
+  });
+
+  it("with the claim rule, adds an outlying group next to a topic the fit still finds and tracks its share", async () => {
+    seedSummaries(100);
+    await updateSelection("first");
+    const first = structuredClone([...state.runs.values()].at(-1)!);
+    // An outlying group at least 0.9 similar to the second topic, outside its radius; the topic itself stays.
+    seedSummaries(
+      20,
+      Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+    );
+    for (const [i, summary] of [...state.summaries.values()].entries())
+      if (i >= 100) {
+        summary.embedding.fill(0);
+        summary.embedding[1] = 1;
+        summary.embedding[5] = 0.4;
+        summary.embedding[3] = Math.sin(i) * 0.03;
+      }
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5 ? 0 : vector[5] > 0.2 ? 2 : vector[1] > 0.5 ? 1 : -1,
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("second");
+    const second = [...state.runs.values()].at(-1)!;
+    for (const topic of first.topics)
+      expect(second.topics).toContainEqual(topic);
+    const added = second.topics.find(
+      (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
+    )!;
+    expect(added.centroid[5]).toBeGreaterThan(0.3);
+    expect(
+      (second.config.claimState as Record<string, { peakShare: number }>)[
+        added.topicId
+      ].peakShare,
+    ).toBeGreaterThan(0);
+  });
+
+  it("with the claim rule, names a carried topic whose naming failed again under a new version", async () => {
+    seedSummaries(100);
+    state.name.mockRejectedValueOnce(
+      new TopicsProviderUnavailable("Filtered.", "content_filter"),
+    );
+    await updateSelection("first");
+    const first = structuredClone([...state.runs.values()].at(-1)!);
+    const failed = first.topics.find(
+      (topic) => topic.metadata.namingFailure === "content_filter",
+    )!;
+
+    await refitContinuing("second");
+
+    const second = [...state.runs.values()].at(-1)!;
+    const renamed = second.topics.find(
+      (topic) => topic.topicId === failed.topicId,
+    )!;
+    expect(renamed.topicVersionId).not.toBe(failed.topicVersionId);
+    expect(renamed.metadata.namingFailure).toBeUndefined();
+    expect(renamed.name).not.toBe(failed.name);
+    expect(state.name).toHaveBeenCalledTimes(3);
+    // Only the topic whose naming failed is named on shorter evidence.
+    expect(
+      state.name.mock.calls.map(([group]) => group.shorterEvidence),
+    ).toEqual([false, false, true]);
+  });
+
+  it("with the claim rule, carries below 2x fitted rows and rebases at 2x with a new claimBase and fresh claimState", async () => {
+    seedSummaries(100);
+    await updateSelection("first");
+    const first = structuredClone([...state.runs.values()].at(-1)!);
+    expect(first.topics).toHaveLength(2);
+    expect(first.config.claimBase).toEqual({
+      cohort: 100,
+      runId: first.id,
+      numericVersion: TOPICS_NUMERIC_VERSION,
+    });
+
+    // Fit splits group 1 into two subclusters: carried refits drop the split as claimed, a rebase publishes it.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5 ? 0 : vector[3] > 0 ? 1 : 2,
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+
+    // 199 fitted rows (< 2 * 100): keeps carrying and copies claimBase forward.
+    seedSummaries(
+      99,
+      Array.from({ length: 99 }, (_, i) => `trace${200 + i}`),
+    );
+    await refitContinuing("carried");
+    const carried = structuredClone([...state.runs.values()].at(-1)!);
+    expect(carried.topics).toEqual(first.topics);
+    expect(carried.config.claimBase).toEqual(first.config.claimBase);
+    expect(carried.config.claimState).toBeDefined();
+
+    // 200 fitted rows (=== 2 * 100): rebases onto a fresh fit, resets claimState, and writes a new claimBase.
+    seedSummaries(1, ["trace299"]);
+    await refitContinuing("rebased");
+    const rebased = structuredClone([...state.runs.values()].at(-1)!);
+    expect(rebased.topics).toHaveLength(3);
+    expect(rebased.config.claimState).toBeUndefined();
+    expect(rebased.config.claimBase).toEqual({
+      cohort: 200,
+      runId: rebased.id,
+      numericVersion: TOPICS_NUMERIC_VERSION,
+    });
+
+    // Next refit below 2 * 200 resumes carrying from the rebased map.
+    seedSummaries(
+      50,
+      Array.from({ length: 50 }, (_, i) => `trace${300 + i}`),
+    );
+    await refitContinuing("carried-after-rebase");
+    const afterRebase = [...state.runs.values()].at(-1)!;
+    expect(afterRebase.topics).toEqual(rebased.topics);
+    expect(afterRebase.config.claimBase).toEqual(rebased.config.claimBase);
+    expect(afterRebase.config.claimState).toBeDefined();
+  });
+
+  it("with the claim rule, rebases when claimBase numericVersion mismatches and treats maps without claimBase as their own base", async () => {
+    seedSummaries(100);
+    await updateSelection("first");
+    const first = [...state.runs.values()].at(-1)!;
+    first.config.claimBase = {
+      cohort: 100,
+      runId: first.id,
+      numericVersion: "4-previous-numeric-version",
+    };
+
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5 ? 0 : vector[3] > 0 ? 1 : 2,
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+
+    // Same cohort size (100 < 200), but numericVersion differs: must rebase.
+    await refitContinuing("version-rebase");
+    const rebased = [...state.runs.values()].at(-1)!;
+    expect(rebased.topics).toHaveLength(3);
+    expect(rebased.config.claimState).toBeUndefined();
+    expect(rebased.config.claimBase).toEqual({
+      cohort: 100,
+      runId: rebased.id,
+      numericVersion: TOPICS_NUMERIC_VERSION,
+    });
+
+    // A map saved without claimBase acts as its own base when numericVersion matches.
+    delete rebased.config.claimBase;
+    await refitContinuing("legacy-carry");
+    const legacyCarried = [...state.runs.values()].at(-1)!;
+    expect(legacyCarried.topics).toEqual(rebased.topics);
+    expect(legacyCarried.config.claimState).toBeDefined();
+    expect(legacyCarried.config.claimBase).toEqual({
+      cohort: 100,
+      runId: rebased.id,
+      numericVersion: TOPICS_NUMERIC_VERSION,
+    });
+
+    // A fresh map saved without claimBase still rebases if its numericVersion differs.
+    delete legacyCarried.config.claimBase;
+    delete legacyCarried.config.claimState;
+    legacyCarried.config.numericVersion = "4-previous-numeric-version";
+    await refitContinuing("legacy-version-rebase");
+    const legacyRebased = [...state.runs.values()].at(-1)!;
+    expect(legacyRebased.config.claimState).toBeUndefined();
+    expect(legacyRebased.config.claimBase).toEqual({
+      cohort: 100,
+      runId: legacyRebased.id,
+      numericVersion: TOPICS_NUMERIC_VERSION,
+    });
+  });
+
+  it("with the claim rule, defers a due rebase through an empty or collapsed fit and rebases on the next publishable fit", async () => {
+    seedSummaries(300);
+    await updateSelection("first");
+    const first = structuredClone([...state.runs.values()].at(-1)!);
+    expect(first.topics).toHaveLength(2);
+    expect(first.config.claimBase).toEqual({
+      cohort: 300,
+      runId: first.id,
+      numericVersion: TOPICS_NUMERIC_VERSION,
+    });
+
+    // Double fitted rows to 600: rebase is due and the 500-row collapse check is active.
+    seedSummaries(
+      300,
+      Array.from({ length: 300 }, (_, i) => `trace${300 + i}`),
+    );
+
+    // Empty fresh fit: keeps carrying the previous map and leaves claimBase unchanged.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "no_topics",
+      labels: vectors.map(() => -1),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("empty-rebase");
+    const empty = structuredClone([...state.runs.values()].at(-1)!);
+    expect(empty.topics).toEqual(first.topics);
+    expect(empty.config.claimBase).toEqual(first.config.claimBase);
+    expect(empty.config.claimState).toBeDefined();
+
+    // Collapsed fresh fit (2 topics, >50% in one): keeps carrying and leaves claimBase unchanged.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => {
+        if (vector[0] > 0.5) return 0;
+        return vector[1] > 0.5 ? 1 : -1;
+      }),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("collapsed-rebase");
+    const collapsedRun = structuredClone([...state.runs.values()].at(-1)!);
+    expect(collapsedRun.topics).toEqual(first.topics);
+    expect(collapsedRun.config.collapsed).toBe(false);
+    expect(collapsedRun.config.claimBase).toEqual(first.config.claimBase);
+
+    // Publishable fresh fit (6 topics, not collapsed): rebases and writes the new claimBase.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => {
+        if (vector[0] > 0.5) return 0;
+        if (vector[1] > 0.5)
+          return 1 + Math.min(4, Math.floor(((vector[3] + 0.03) / 0.06) * 5));
+        return -1;
+      }),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("publishable-rebase");
+    const rebased = [...state.runs.values()].at(-1)!;
+    expect(leaves(rebased)).toHaveLength(6);
+    expect(rebased.config.claimState).toBeUndefined();
+    expect(rebased.config.claimBase).toEqual({
+      cohort: 600,
+      runId: rebased.id,
+      numericVersion: TOPICS_NUMERIC_VERSION,
+    });
+  });
+
+  it("with the claim rule, rebases a carried map whose fresh fit finds far more topics, then carries again", async () => {
+    seedSummaries(300);
+    await updateSelection("first");
+    const first = structuredClone([...state.runs.values()].at(-1)!);
+    expect(first.topics).toHaveLength(2);
+
+    // Same rows, but the fresh fit splits the second group: 6 topics against the map's 2.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => {
+        if (vector[0] > 0.5) return 0;
+        if (vector[1] > 0.5)
+          return 1 + Math.min(4, Math.floor(((vector[3] + 0.03) / 0.06) * 5));
+        return -1;
+      }),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("lagging");
+    const rebased = structuredClone([...state.runs.values()].at(-1)!);
+    expect(leaves(rebased)).toHaveLength(6);
+    expect(rebased.config.claimState).toBeUndefined();
+    expect(rebased.config.claimBase).toMatchObject({ runId: rebased.id });
+
+    await refitContinuing("caught-up");
+    const carried = [...state.runs.values()].at(-1)!;
+    expect(carried.topics).toEqual(rebased.topics);
+    expect(carried.config.claimState).toBeDefined();
+  });
+
+  it("with the claim rule, keeps carrying through a small-sample refit that finds more, smaller topics", async () => {
+    seedSummaries(300);
+    await updateSelection("first");
+    const first = structuredClone([...state.runs.values()].at(-1)!);
+    expect(first.topics).toHaveLength(2);
+
+    // A small-sample fit clusters with smaller minimum sizes, so its 6 topics don't mean the map lags.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => {
+        if (vector[0] > 0.5) return 0;
+        if (vector[1] > 0.5)
+          return 1 + Math.min(4, Math.floor(((vector[3] + 0.03) / 0.06) * 5));
+        return -1;
+      }),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("small-sample", [facet], "project", {
+      exploratory: true,
+    });
+    const refit = [...state.runs.values()].at(-1)!;
+    expect(refit.topics).toEqual(first.topics);
+    expect(refit.config.claimState).toBeDefined();
+  });
+
+  it("with the claim rule, refits a map judged by an older collapse check fresh once, then carries", async () => {
+    seedSummaries(300);
+    await updateSelection("first");
+    const first = [...state.runs.values()].at(-1)!;
+    expect(first.config.collapseCheck).toBeDefined();
+    // As published before the current collapse check: a base and "not collapsed" by the old rule only.
+    delete first.config.collapseCheck;
+
+    // The refit splits group 0 in two: a carried map would keep 2 topics.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5 ? (vector[3] > 0 ? 0 : 2) : 1,
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("fresh");
+    const fresh = state.runs.get("fresh")!;
+    expect(fresh.status).toBe("completed");
+    expect(fresh.topics).toHaveLength(3);
+    expect(fresh.config.claimState).toBeUndefined();
+
+    await refitContinuing("carried");
+    const carried = state.runs.get("carried")!;
+    expect(carried.config.claimState).toBeDefined();
+    expect(carried.topics.map((topic) => topic.topicId).sort()).toEqual(
+      fresh.topics.map((topic) => topic.topicId).sort(),
+    );
+  });
+
+  it("with the claim rule, keeps carrying a map judged by an older collapse check through an empty fit, unchecked", async () => {
+    seedSummaries(300);
+    await updateSelection("first");
+    const first = [...state.runs.values()].at(-1)!;
+    delete first.config.collapseCheck;
+
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "no_topics",
+      labels: vectors.map(() => -1),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("empty");
+    const empty = state.runs.get("empty")!;
+    expect(empty.topics.map((topic) => topic.topicId)).toEqual(
+      first.topics.map((topic) => topic.topicId),
+    );
+    // Still unchecked: the next fit with topics is published fresh.
+    expect(empty.config.collapseCheck).toBeUndefined();
+  });
+
+  it("with the claim rule, rebases a legacy carried map without claimBase once and stores a base", async () => {
+    seedSummaries(100);
+    await updateSelection("first");
+    await refitContinuing("carried");
+    const carried = [...state.runs.values()].at(-1)!;
+    expect(carried.config.claimState).toBeDefined();
+    delete carried.config.claimBase;
+    const carriedSnapshot = structuredClone(carried);
+
+    // Empty fresh fit defers the missing-base rebase without writing a base yet.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "no_topics",
+      labels: vectors.map(() => -1),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("legacy-empty");
+    const deferred = [...state.runs.values()].at(-1)!;
+    expect(deferred.topics).toEqual(carriedSnapshot.topics);
+    expect(deferred.config.claimState).toBeDefined();
+    expect(deferred.config.claimBase).toBeUndefined();
+
+    // Next publishable fit rebases once and stores claimBase; subsequent refits carry.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5 ? 0 : vector[3] > 0 ? 1 : 2,
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("legacy-rebase");
+    const rebased = structuredClone([...state.runs.values()].at(-1)!);
+    expect(rebased.topics).toHaveLength(3);
+    expect(rebased.config.claimState).toBeUndefined();
+    expect(rebased.config.claimBase).toEqual({
+      cohort: 100,
+      runId: rebased.id,
+      numericVersion: TOPICS_NUMERIC_VERSION,
+    });
+
+    await refitContinuing("after-legacy-rebase");
+    const carriedAfter = [...state.runs.values()].at(-1)!;
+    expect(carriedAfter.topics).toEqual(rebased.topics);
+    expect(carriedAfter.config.claimState).toBeDefined();
+    expect(carriedAfter.config.claimBase).toEqual(rebased.config.claimBase);
+  });
+
+  it("merges leaves the judge calls one topic and keeps carrying the merged map", async () => {
+    // The judge approves every candidate pair.
+    state.judge.mockImplementation(async (_system: string, input: string) => ({
+      output: {
+        pairs: [...input.matchAll(/^(P\d+):/gm)].map(([, id]) => ({
+          id,
+          difference: "",
+          mergedName: `Merged ${id}`,
+          mergedDescription: "One topic.",
+          score: 5,
+        })),
+      },
+      usageDetails: {},
+    }));
+    // The fit splits the second group into five small topics.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => {
+        if (vector[0] > 0.5) return 0;
+        if (vector[1] > 0.5)
+          return 1 + Math.min(4, Math.floor(((vector[3] + 0.03) / 0.06) * 5));
+        return -1;
+      }),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    seedSummaries(300);
+    await updateSelection("first");
+    const first = structuredClone([...state.runs.values()].at(-1)!);
+    expect(first.status).toBe("completed");
+    expect(first.topics.length).toBeLessThan(6);
+    expect(first.topics.some((topic) => topic.name.startsWith("Merged"))).toBe(
+      true,
+    );
+
+    // The same fit again: the merged map is carried, not rebased for lagging the fresh fit's 6 topics.
+    await refitContinuing("refit");
+    const refit = state.runs.get("refit")!;
+    expect(refit.status).toBe("completed");
+    expect(refit.config.claimState).toBeDefined();
+    expect(refit.config.claimBase).toEqual(first.config.claimBase);
+  });
+
+  it("compares a label merged on an earlier refit by its leaves before merging", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    state.judge.mockImplementation(async (_system: string, input: string) => ({
+      output: {
+        pairs: [...input.matchAll(/^(P\d+):/gm)].map(([, id]) => ({
+          id,
+          difference: "",
+          mergedName: `Merged ${id}`,
+          mergedDescription: "One topic.",
+          score: 5,
+        })),
+      },
+      usageDetails: {},
+    }));
+    // The fit splits the second group into the given number of topics.
+    const split = (parts: number) => async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5
+          ? 0
+          : 1 +
+            Math.min(
+              parts - 1,
+              Math.floor(((vector[3] + 0.03) / 0.06) * parts),
+            ),
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    });
+    const negative = (run: TopicRun) => ({
+      topics: run.topics.filter((topic) => topic.labels[0] === "Negative"),
+      before: run.topics
+        .filter((topic) => topic.labels[0] === "Negative")
+        .reduce(
+          (count, topic) =>
+            count +
+            1 +
+            ((topic.metadata.merge as { from: string[] } | undefined)?.from
+              .length ?? 0),
+          0,
+        ),
+      baseRunId: (run.config.claimBase as Record<string, { runId: string }>)
+        .Negative.runId,
+    });
+    // Negative: 150 summaries. Positive: 150 summaries in 1 topic.
+    seedSummaries(300, undefined, [labeled]);
+    for (const summary of state.summaries.values())
+      summary.labels = [
+        Number(summary.traceId!.replace("trace", "")) < 150
+          ? "Negative"
+          : "Positive",
+      ];
+    state.numeric.mockImplementation(split(5));
+    state.executions.set("first", execution("first", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "first",
+    });
+    const first = negative(structuredClone([...state.runs.values()].at(-1)!));
+    expect(first.topics.some((topic) => topic.metadata.merge)).toBe(true);
+    // The fresh fit has about twice the merged label's topics, which would read as granularity lag.
+    expect(first.before).toBeGreaterThanOrEqual(2 * first.topics.length - 1);
+
+    await refitContinuing("carried", [labeled]);
+    await refitContinuing("carried-again", [labeled]);
+    const carried = negative(state.runs.get("carried-again")!);
+    expect(carried.topics).toEqual(first.topics);
+    expect(carried.before).toBe(first.before);
+    expect(carried.baseRunId).toBe(first.baseRunId);
+
+    // The label leaves the window for one refit and returns: still compared by its leaves before merging.
+    const all = new Map(state.summaries);
+    for (const [key, summary] of state.summaries)
+      if (summary.labels![0] === "Negative") state.summaries.delete(key);
+    await refitContinuing("absent", [labeled]);
+    for (const [key, summary] of all) state.summaries.set(key, summary);
+    await refitContinuing("returned", [labeled]);
+    const returned = negative(state.runs.get("returned")!);
+    expect(returned.topics).toEqual(first.topics);
+    expect(returned.baseRunId).toBe(first.baseRunId);
+
+    // A fresh fit well above the count before merging still rebases.
+    state.numeric.mockImplementation(split(16));
+    await refitContinuing("lagging", [labeled]);
+    expect(negative(state.runs.get("lagging")!).baseRunId).toBe("lagging");
+  });
+
+  const splitParents = (run: TopicRun) => ({
+    leaves: run.topics.filter((topic) => topic.type !== "parent"),
+    parentIds: run.topics
+      .filter((topic) => topic.type === "parent")
+      .map((topic) => topic.topicId)
+      .sort(),
+  });
+
+  /** Publishes a map of six leaves under two parents. */
+  async function publishMapWithParents() {
+    state.hierarchy.mockImplementation(
+      async (_system: string, input: string) => ({
+        output: {
+          parents: [...input.matchAll(/^Group (\d+):/gm)].map(([, id]) => ({
+            id: Number(id),
+            name: `Parent ${id}`,
+            description: "",
+          })),
+        },
+      }),
+    );
+    // Six leaves: the first group, and the second group split in five.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => {
+        if (vector[0] > 0.5) return 0;
+        if (vector[1] > 0.5)
+          return 1 + Math.min(4, Math.floor(((vector[3] + 0.03) / 0.06) * 5));
+        return -1;
+      }),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    seedSummaries(300);
+    await updateSelection("first");
+    const run = [...state.runs.values()].at(-1)!;
+    const first = splitParents(run);
+    expect(first.leaves).toHaveLength(6);
+    expect(first.parentIds).toHaveLength(2);
+    return { run, first };
+  }
+
+  it("with parent topics on, a refit keeps the previous parents above its leaves and assigns traces only to leaves", async () => {
+    const { first } = await publishMapWithParents();
+
+    await refitContinuing("refit");
+    const refit = splitParents(state.runs.get("refit")!);
+    expect(refit.parentIds).toEqual(first.parentIds);
+    expect(refit.leaves.map((leaf) => leaf.topicId).sort()).toEqual(
+      first.leaves.map((leaf) => leaf.topicId).sort(),
+    );
+    for (const leaf of refit.leaves)
+      expect(refit.parentIds).toContain(leaf.parentTopicId);
+    const leafVersions = refit.leaves.map((leaf) => leaf.topicVersionId);
+    const assigned = [...state.assignments.values()].filter(
+      (row) => row.runId === "refit" && row.topicVersionId,
+    );
+    expect(assigned.length).toBeGreaterThan(0);
+    for (const row of assigned)
+      expect(leafVersions).toContain(row.topicVersionId);
+  });
+
+  it("starts a refit from scratch when the published map used another embedding model", async () => {
+    const { run, first } = await publishMapWithParents();
+    run.config.embeddingModel = "text-embedding-3-large";
+
+    await refitContinuing("refit");
+    const refit = splitParents(state.runs.get("refit")!);
+    expect(refit.leaves).toHaveLength(6);
+    expect(refit.parentIds).toHaveLength(2);
+    const previousIds = [
+      ...first.parentIds,
+      ...first.leaves.map((leaf) => leaf.topicId),
+    ];
+    for (const id of [
+      ...refit.parentIds,
+      ...refit.leaves.map((leaf) => leaf.topicId),
+    ])
+      expect(previousIds).not.toContain(id);
+  });
+
   it.each(["renamed", "repeated", "failed"] as const)(
     "publishes a changed definition whose name repeats a reused topic (retry %s)",
     async (retry) => {
@@ -1147,6 +2644,7 @@ describe("Topics execution", () => {
             to: "2026-01-08T00:00:00.000Z",
           },
           refresh: true,
+          manualRefresh: true,
         },
       }),
       ruleId: "rule",
@@ -1170,6 +2668,89 @@ describe("Topics execution", () => {
       1,
       { outcome: "interrupted", trigger: "manual", owner: "platform" },
     );
+  });
+
+  it("keeps a refit whose fit process a deploy killed pending, so the replayed job completes it", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    state.runs.set("refit", {
+      ...pendingRun({
+        id: "refit",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.numeric.mockImplementationOnce(async () => {
+      state.shuttingDown = true;
+      throw new TopicsFitKilled("signal SIGTERM");
+    });
+    try {
+      expect(
+        await processTopicRuleRefit({ projectId: "project", runId: "refit" }),
+      ).toBe("interrupted");
+    } finally {
+      state.shuttingDown = false;
+    }
+    expect(state.runs.get("refit")?.status).toBe("pending");
+
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+
+    expect(state.runs.get("refit")?.status).toBe("completed");
+  });
+
+  it("stops a refit between naming calls when the worker shuts down and completes it on the replayed job", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    // Another rule's map is not continued, so the refit names its topics.
+    const published = [...state.runs.values()].at(-1)!;
+    state.runs.set(published.id, { ...published, ruleId: "other-rule" });
+    state.runs.set("refit", {
+      ...pendingRun({
+        id: "refit",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    const name = state.name.getMockImplementation()!;
+    state.name.mockImplementationOnce(async (...args) => {
+      state.shuttingDown = true;
+      return name(...args);
+    });
+    try {
+      expect(
+        await processTopicRuleRefit({ projectId: "project", runId: "refit" }),
+      ).toBe("interrupted");
+    } finally {
+      state.shuttingDown = false;
+    }
+    expect(state.runs.get("refit")).toMatchObject({
+      status: "pending",
+      topics: [],
+    });
+
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+
+    expect(state.runs.get("refit")?.status).toBe("completed");
   });
 
   it("counts a refit whose naming output fails validation as a customer failure", async () => {

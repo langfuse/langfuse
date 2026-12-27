@@ -16,8 +16,10 @@ import {
   mapValues,
   metadataValue,
   rollup,
-  useFinal,
+  dedup,
+  withoutDedup,
 } from "../../extensions";
+import { TEST_FIXTURE_REASON } from "../testFixtureReason";
 
 type CatalogTier = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
@@ -58,9 +60,16 @@ function environmentsVariant(spec: {
   }
   return db()
     .selectFrom("traces")
+    .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
     .select("environment")
     .distinct()
-    .unionAll(db().selectFrom("observations").select("environment").distinct());
+    .unionAll(
+      db()
+        .selectFrom("observations")
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
+        .select("environment")
+        .distinct(),
+    );
 }
 
 /**
@@ -98,10 +107,15 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("traces")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select("environment")
         .distinct()
         .unionAll(
-          db().selectFrom("observations").select("environment").distinct(),
+          db()
+            .selectFrom("observations")
+            .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
+            .select("environment")
+            .distinct(),
         ),
   },
   {
@@ -115,6 +129,7 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("environment")
         .distinct()
         .where("data_type", "in", [
@@ -166,6 +181,7 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("observations as o")
+        .$call(withoutDedup(["observations", "traces"], TEST_FIXTURE_REASON))
         .innerJoin("traces as t", (join) =>
           join
             .onRef("o.trace_id", "=", "t.id")
@@ -191,17 +207,21 @@ export const CATALOG: CatalogEntry[] = [
     `,
     build: () =>
       db()
-        .with("traces_cte", (qb) => qb.selectFrom("traces").select("id"))
+        .with("traces_cte", (qb) =>
+          qb
+            .selectFrom("traces")
+            .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+            .select("id"),
+        )
         .selectFrom("observations as o")
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
         .select("o.environment")
         .where("o.trace_id", "in", (eb) =>
           eb.selectFrom("traces_cte").select("id"),
         ),
   },
   {
-    // Explicit FINAL on a ReplacingMergeTree read. Auto-lowering does not
-    // declare scores as `{ strategy: "final" }` (that would rewrite every
-    // scores scan and has no JOIN emitter); callers opt in with useFinal.
+    // Explicit FINAL on a ReplacingMergeTree read: `dedup(["scores"], "final")`.
     id: "scores_final",
     tier: 2,
     referenceSql: `
@@ -213,7 +233,7 @@ export const CATALOG: CatalogEntry[] = [
       db()
         .selectFrom("scores as s")
         .select("s.id")
-        .$call(useFinal(["scores"])),
+        .$call(dedup(["scores"], "final")),
   },
   {
     // Tuple IN-subquery: `(trace_id, observation_id) IN (SELECT …)`.
@@ -238,6 +258,7 @@ export const CATALOG: CatalogEntry[] = [
           qb.selectFrom("events").select(["trace_id", "span_id"]),
         )
         .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("s.id")
         .where(({ eb, refTuple, selectFrom }) =>
           eb(
@@ -261,6 +282,7 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("observations")
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
         .select("environment")
         .$call(
           arrayJoin((eb) => ({
@@ -383,6 +405,7 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select((eb) => [
           "t.id",
           "t.environment",
@@ -409,6 +432,7 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select((eb) => [
           "t.id",
           "t.environment",
@@ -430,6 +454,7 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select((eb) => [
           "t.id",
           "t.environment",
@@ -452,6 +477,7 @@ export const CATALOG: CatalogEntry[] = [
     build: () =>
       db()
         .selectFrom("observations")
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
         .select("environment")
         .where((eb) =>
           eb

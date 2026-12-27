@@ -3,7 +3,6 @@ import {
   DECISION_MODEL_LIMITS,
   DecisionModelQuestionType,
   EvalTargetObject,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { Sparkles } from "@langfuse/icons";
 
@@ -71,26 +70,66 @@ const OBSERVATION_QUESTION_EXAMPLES: QuestionExamples = {
   },
 };
 
+const TRACE_QUESTION_EXAMPLES: QuestionExamples = {
+  [DecisionModelQuestionType.CHOICE]: {
+    ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.CHOICE],
+    instructions: "Is the last reply in `messages` ready to send?",
+  },
+  [DecisionModelQuestionType.SCORE]: {
+    ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.SCORE],
+    instructions: "How frustrated is the customer in `messages`?",
+  },
+  [DecisionModelQuestionType.NOUL]: {
+    ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.NOUL],
+    instructions: "Does the customer request a refund in `messages`?",
+  },
+};
+
+/** A session spans many turns, so its examples judge the conversation as a whole. */
+const SESSION_QUESTION_EXAMPLES: QuestionExamples = {
+  [DecisionModelQuestionType.CHOICE]: {
+    type: DecisionModelQuestionType.CHOICE,
+    scoreName: "session_outcome",
+    instructions: "How does the conversation in `messages` end?",
+    options: [
+      {
+        value: "resolved",
+        description: "The customer's request is answered or completed.",
+      },
+      {
+        value: "handed_off",
+        description: "Passed to a human or another channel.",
+      },
+      {
+        value: "abandoned",
+        description: "The customer leaves without a resolution.",
+      },
+    ],
+    levels: [],
+    criteria: { true: "", false: "" },
+  },
+  [DecisionModelQuestionType.SCORE]: {
+    ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.SCORE],
+    instructions: "How frustrated is the customer by the end of `messages`?",
+  },
+  [DecisionModelQuestionType.NOUL]: {
+    type: DecisionModelQuestionType.NOUL,
+    scoreName: "repeated_request",
+    instructions: "Does the customer have to repeat a request in `messages`?",
+    options: [],
+    levels: [],
+    criteria: { true: "", false: "" },
+  },
+};
+
 /** Examples only reference the starter state keys of their test target. */
 export const QUESTION_EXAMPLES: Record<
   EvaluatorTargetObject,
   QuestionExamples
 > = {
   [EvalTargetObject.EVENT]: OBSERVATION_QUESTION_EXAMPLES,
-  [TopicsTargetObject]: {
-    [DecisionModelQuestionType.CHOICE]: {
-      ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.CHOICE],
-      instructions: "Is the last reply in `messages` ready to send?",
-    },
-    [DecisionModelQuestionType.SCORE]: {
-      ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.SCORE],
-      instructions: "How frustrated is the customer in `messages`?",
-    },
-    [DecisionModelQuestionType.NOUL]: {
-      ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.NOUL],
-      instructions: "Does the customer request a refund in `messages`?",
-    },
-  },
+  [EvalTargetObject.TRACE_TRANSCRIPT]: TRACE_QUESTION_EXAMPLES,
+  [EvalTargetObject.SESSION_TRANSCRIPT]: SESSION_QUESTION_EXAMPLES,
 };
 
 /**

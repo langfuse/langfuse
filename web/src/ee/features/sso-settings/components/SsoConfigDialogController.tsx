@@ -28,7 +28,7 @@ import { Check, Copy } from "@langfuse/icons";
 import { useId, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import {
   type SsoConfigRow,
   type SsoConfigTableRow,

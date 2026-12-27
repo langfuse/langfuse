@@ -1,4 +1,4 @@
-import { ItemBadge } from "@/src/components/ItemBadge";
+import { LangfuseEntityBadge } from "@/src/components/design-system/LangfuseEntityBadge/LangfuseEntityBadge.pure";
 import { EntityTitleTabs } from "@/src/components/EntityTitleTabs";
 import BreadcrumbComponent from "@/src/components/layouts/breadcrumb";
 import { MobilePageActionsContent } from "@/src/components/layouts/MobilePageActionsContent";
@@ -70,6 +70,7 @@ export const MobilePageTitle = ({
           !headerProps.hideTitleRow &&
           headerProps.divider !== false &&
           "border-b",
+        headerProps.className,
       )}
     >
       {/* Context line: org / project switcher plus any page-supplied
@@ -96,7 +97,7 @@ export const MobilePageTitle = ({
           )}
           {!titleTabs && itemType && (
             <span className="flex shrink-0 items-center">
-              <ItemBadge type={itemType} />
+              <LangfuseEntityBadge type={itemType} />
             </span>
           )}
           {/* min-w-0 + truncate: long titles ellipsize on one line instead of

@@ -1,3 +1,8 @@
+import {
+  hasAgentIdentityInUrl,
+  sanitizeAgentsTelemetryPayload,
+} from "@/src/features/posthog-analytics/agentsTelemetryPrivacy";
+import { stopReplayForAgentNavigation } from "@/src/utils/sentryAgentPrivacy";
 import * as Sentry from "@sentry/nextjs";
 import {
   isDenylistedNoiseEvent,
@@ -75,10 +80,11 @@ Sentry.init({
       return null;
     }
 
-    // Drop httpClient 502/503/504 (ALB/nginx/Cloudflare could not reach the
-    // app). The tRPC seam already breadcrumbs the matching HTML-body parse
-    // failure; this removes the duplicate unhandled HTTP Client Error. HTTP 500
-    // on tRPC/public API is kept. See isNoisyHttpClientGatewayEvent.
+    // Drop httpClient 502/503/504 and Cloudflare origin-error 520–530
+    // (ALB/nginx/Cloudflare could not reach the app). The tRPC seam already
+    // breadcrumbs the matching HTML-body parse failure; this removes the
+    // duplicate unhandled HTTP Client Error. HTTP 500 on tRPC/public API is
+    // kept. See isNoisyHttpClientGatewayEvent.
     if (isNoisyHttpClientGatewayEvent(event)) {
       return null;
     }
@@ -128,25 +134,36 @@ Sentry.init({
     }
 
     scrubUserEmailFromEvent(event);
-    return event;
+    return sanitizeAgentsTelemetryPayload(event);
   },
 
   // Pageload/navigation use traceLifecycle: "static", so wrap for SpanJSON.data.
   // Scope user email is not set (see _app setUser); this still strips any
   // email-named span attributes before they leave the browser.
+  beforeBreadcrumb: (breadcrumb) => sanitizeAgentsTelemetryPayload(breadcrumb),
   beforeSendSpan: Sentry.withStaticSpan((span) => {
     scrubEmailFromSpanAttributes(span.data);
-    return span;
+    return sanitizeAgentsTelemetryPayload(span);
   }),
 
   integrations: [
-    ...(process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "HIPAA"
+    // Event processors also cover static transactions and replay metadata.
+    {
+      name: "AgentIdentityPrivacy",
+      processEvent: sanitizeAgentsTelemetryPayload,
+    },
+    ...(process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "HIPAA" ||
+    (typeof window !== "undefined" &&
+      hasAgentIdentityInUrl(window.location?.href ?? ""))
       ? []
       : [
           Sentry.replayIntegration({
             maskAllText: true,
             maskAllInputs: true,
             blockAllMedia: true,
+            block: [".ph-no-capture"],
+            beforeAddRecordingEvent: (event) =>
+              sanitizeAgentsTelemetryPayload(event),
           }),
         ]),
     Sentry.browserTracingIntegration(),
@@ -191,4 +208,8 @@ Sentry.init({
 });
 
 // Export router transition start hook for navigation instrumentation
-export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
+export const onRouterTransitionStart: typeof Sentry.captureRouterTransitionStart =
+  (...args) => {
+    stopReplayForAgentNavigation(args[0]);
+    return Sentry.captureRouterTransitionStart(...args);
+  };

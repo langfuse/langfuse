@@ -1,5 +1,5 @@
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { TeamInviteFailuresAlert } from "@/src/features/ai-gateway/components/TeamInviteFailuresAlert";
 import { TeamInviteFields } from "@/src/features/ai-gateway/components/TeamInviteFields/TeamInviteFields";
@@ -49,12 +49,12 @@ export function TeamInviteDialog({
       <Dialog.Body>
         <p className="text-muted-foreground">
           {TEAM_NOTIFY_COPY.description}{" "}
-          <Button
-            variant="text"
-            size="sm"
-            text="About roles"
-            href={TEAM_NOTIFY_COPY.rolesDocsUrl}
-          />
+          <span className="inline-flex text-xs">
+            <InlineButton
+              text="About roles"
+              href={TEAM_NOTIFY_COPY.rolesDocsUrl}
+            />
+          </span>
         </p>
         <TeamInviteFields {...form.fieldsProps} />
         {errorMessage ? (

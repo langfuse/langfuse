@@ -17,9 +17,13 @@ pub(crate) mod response;
 pub(crate) mod spec;
 pub(crate) mod text;
 
-use std::{ops::Range, sync::Arc, time::Duration};
+use std::{
+    ops::{ControlFlow, Range},
+    sync::Arc,
+    time::Duration,
+};
 
-use axum::body::Bytes;
+use axum::{body::Bytes, http::HeaderMap};
 use regex_automata::{Input, PatternSet, util::captures::Captures};
 use secrecy::SecretString;
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
@@ -40,14 +44,24 @@ use external::{
     ExternalOutcome, ExternalPayloads, ExternalResolveError,
 };
 use redact::{BodyEdit, RedactionSpan};
-use regex::Compiled;
+use regex::{Compiled, PatternMatcher, ScanStatus};
 use response::{ParsedResponse, RedactionApply, ResponseFormat, ResponseParseError};
 use spec::Members;
 use text::{LastTurn, Speaker, Unreadable};
 
+/// Describes a JSON or SSE payload evaluated through an explicit [`spec::Node`] tree.
+#[derive(Clone, Copy)]
+pub(crate) struct PayloadSpec {
+    pub node: &'static spec::Node,
+    pub format: ResponseFormat,
+    pub location: GuardrailLocation,
+    pub speaker: Speaker,
+}
+
 /// Evaluates local regex and external provider guardrails against a request's
 /// configured scope (`last_turn` or `entire_input`), keeping CPU work off the
 /// async workers and reserving memory for external prompt copies.
+#[derive(Clone)]
 pub(crate) struct Guardrails {
     external: ExternalGuardrailClient,
     max_scan_bytes: usize,
@@ -71,6 +85,11 @@ impl Guardrails {
         })
     }
 
+    pub(crate) fn with_hop_token(mut self, hop_token: &str) -> Self {
+        self.external = self.external.with_hop_token(hop_token);
+        self
+    }
+
     pub(crate) fn memory_budget(&self) -> &Arc<Semaphore> {
         &self.memory_budget
     }
@@ -83,13 +102,14 @@ impl Guardrails {
         api_format: ApiFormat,
         context: &ResolvedRequestContext,
         request: &ParsedRequest,
+        incoming_headers: &HeaderMap,
         observation: &RequestObservation,
     ) -> Result<Outcome, ResolutionError> {
-        if !context.guardrails().iter().any(Guardrail::is_active) {
+        let guardrails = active_guardrails_on(context.guardrails(), GuardrailLocation::Request);
+        if guardrails.is_empty() {
             return Ok(Outcome::default());
         }
         observation.record_guardrails_evaluated();
-        let guardrails: Arc<[Guardrail]> = context.guardrails().into();
         let organization_id = context.attribution().organization_id().as_str().to_owned();
         let body = request.body().clone();
         let scanned = request.scanned.clone();
@@ -114,9 +134,9 @@ impl Guardrails {
                 )
                 .await
                 .ok_or(ResolutionError::Busy)?;
-            let needs_entire_input = guardrails.iter().any(|guardrail| {
-                guardrail.is_active() && guardrail.scope == GuardrailScope::EntireInput
-            });
+            let needs_entire_input = guardrails
+                .iter()
+                .any(|guardrail| guardrail.scope == GuardrailScope::EntireInput);
             let bytes = turn
                 .as_ref()
                 .map_or(0, |turn| turn.bytes_for_scope(needs_entire_input));
@@ -153,6 +173,7 @@ impl Guardrails {
                     &mut eval,
                     &mut turn_text_reservation,
                     &organization_id,
+                    incoming_headers,
                 )
                 .await?
             } else {
@@ -191,76 +212,143 @@ impl Guardrails {
         format: ResponseFormat,
         context: &ResolvedRequestContext,
         body: Vec<Bytes>,
+        incoming_headers: &HeaderMap,
     ) -> Result<Outcome, ResolutionError> {
-        if !context
-            .response_guardrails()
-            .iter()
-            .any(Guardrail::is_active)
-        {
+        let Some(response_spec) = crate::capture::response_spec(api_format) else {
+            return Ok(fail_closed_response_outcome(
+                context.guardrails(),
+                BlockReason::Unreadable,
+            ));
+        };
+        let spec = PayloadSpec {
+            node: match format {
+                ResponseFormat::Json => &response_spec.json,
+                ResponseFormat::Sse => &response_spec.sse,
+            },
+            format,
+            location: GuardrailLocation::Response,
+            speaker: Speaker::Assistant,
+        };
+        self.check_parsed_guardrails(
+            spec,
+            active_guardrails_on(context.guardrails(), spec.location),
+            context.attribution().organization_id().as_str(),
+            body,
+            incoming_headers,
+        )
+        .instrument(tracing::info_span!(
+            "response.guardrails",
+            otel.kind = "internal"
+        ))
+        .await
+    }
+
+    /// Evaluates a JSON or SSE payload (such as an MCP `tools/call` request or
+    /// response) against the `guardrails` that run on its location.
+    pub(crate) async fn check_payload(
+        &self,
+        spec: PayloadSpec,
+        guardrails: &[Guardrail],
+        organization_id: &str,
+        body: Vec<Bytes>,
+        incoming_headers: &HeaderMap,
+        observation: &RequestObservation,
+    ) -> Result<Outcome, ResolutionError> {
+        let guardrails = active_guardrails_on(guardrails, spec.location);
+        if guardrails.is_empty() {
             return Ok(Outcome::default());
         }
-        let guardrails: Arc<[Guardrail]> = context.response_guardrails().into();
-        let organization_id = context.attribution().organization_id().as_str().to_owned();
+        observation.record_guardrails_evaluated();
+        self.check_parsed_guardrails(spec, guardrails, organization_id, body, incoming_headers)
+            .instrument(tracing::info_span!(
+                "mcp.guardrails",
+                otel.kind = "internal"
+            ))
+            .await
+    }
+
+    async fn check_parsed_guardrails(
+        &self,
+        spec: PayloadSpec,
+        guardrails: Arc<[Guardrail]>,
+        organization_id: &str,
+        body: Vec<Bytes>,
+        incoming_headers: &HeaderMap,
+    ) -> Result<Outcome, ResolutionError> {
+        if guardrails.is_empty() {
+            return Ok(Outcome::default());
+        }
+        let body_bytes = body.iter().map(Bytes::len).sum();
+        let location = spec.location;
+        let speaker = spec.speaker;
+        let organization_id = organization_id.to_owned();
         let max_scan_bytes = self.max_scan_bytes;
         let has_external = guardrails.iter().any(Guardrail::is_external);
-        async move {
-            let check_started = std::time::Instant::now();
-            let body_bytes = body.iter().map(Bytes::len).sum();
-            let ((local, parsed, scanned_bytes), local_duration) = self
-                .cpu
-                .run(CpuJob::ScanGuardrails, CpuClass::Guardrailed, body_bytes, {
-                    let guardrails = Arc::clone(&guardrails);
-                    let budget = Arc::clone(&self.memory_budget);
-                    move || {
-                        let started = std::time::Instant::now();
-                        let parsed =
-                            match ParsedResponse::parse(api_format, format, body, Some(&budget)) {
-                                Ok(parsed) => Some(parsed),
-                                Err(ResponseParseError::Unreadable) => None,
-                                Err(ResponseParseError::Busy) => {
-                                    return (
-                                        (Err(ResolutionError::Busy), None, body_bytes),
-                                        started.elapsed(),
-                                    );
-                                }
-                            };
-                        let scanned_bytes = parsed
-                            .as_ref()
-                            .map_or(body_bytes, ParsedResponse::text_bytes);
-                        let local = apply_local_response_guardrails(
-                            &guardrails,
-                            parsed.as_ref(),
-                            max_scan_bytes,
-                            Some(&budget),
-                        );
-                        ((local, parsed, scanned_bytes), started.elapsed())
-                    }
+        let check_started = std::time::Instant::now();
+        let ((local, parsed, scanned_bytes), local_duration) = self
+            .cpu
+            .run(CpuJob::ScanGuardrails, CpuClass::Guardrailed, body_bytes, {
+                let guardrails = Arc::clone(&guardrails);
+                let budget = Arc::clone(&self.memory_budget);
+                move || {
+                    let started = std::time::Instant::now();
+                    let parsed = match ParsedResponse::parse_node(
+                        spec.node,
+                        spec.format,
+                        body,
+                        Some(&budget),
+                    ) {
+                        Ok(parsed) => Some(parsed),
+                        Err(ResponseParseError::Unreadable) => None,
+                        Err(ResponseParseError::Busy) => {
+                            return (
+                                (Err(ResolutionError::Busy), None, body_bytes),
+                                started.elapsed(),
+                            );
+                        }
+                    };
+                    let scanned_bytes = parsed
+                        .as_ref()
+                        .map_or(body_bytes, ParsedResponse::text_bytes);
+                    let local = apply_local_response_guardrails(
+                        &guardrails,
+                        parsed.as_ref(),
+                        speaker,
+                        max_scan_bytes,
+                        Some(&budget),
+                    );
+                    ((local, parsed, scanned_bytes), started.elapsed())
+                }
+            })
+            .await
+            .ok_or(ResolutionError::Busy)?;
+        let mut eval = local?;
+        let external_duration = if !eval.is_blocking() && !eval.blocks.is_empty() {
+            // External guardrails receive copies of the screened text.
+            let mut text_reservation = parsed
+                .as_ref()
+                .map(ParsedResponse::text_bytes)
+                .filter(|&bytes| has_external && bytes > 0)
+                .map(|bytes| {
+                    MemoryReservation::from_budget(&self.memory_budget, bytes, "guardrails")
                 })
-                .await
-                .ok_or(ResolutionError::Busy)?;
-            let mut eval = local?;
-            let external_duration = if !eval.is_blocking() && !eval.blocks.is_empty() {
-                // External guardrails receive copies of the response text.
-                let mut text_reservation = parsed
-                    .as_ref()
-                    .map(ParsedResponse::text_bytes)
-                    .filter(|&bytes| has_external && bytes > 0)
-                    .map(|bytes| {
-                        MemoryReservation::from_budget(&self.memory_budget, bytes, "guardrails")
-                    })
-                    .transpose()?;
-                self.evaluate_external(
-                    &guardrails,
-                    GuardrailLocation::Response,
-                    &mut eval,
-                    &mut text_reservation,
-                    &organization_id,
-                )
-                .await?
-            } else {
-                None
-            };
-            let outcome = eval.finalize_response(&guardrails, parsed, Some(&self.memory_budget))?;
+                .transpose()?;
+            self.evaluate_external(
+                &guardrails,
+                location,
+                &mut eval,
+                &mut text_reservation,
+                &organization_id,
+                incoming_headers,
+            )
+            .await?
+        } else {
+            None
+        };
+        let outcome =
+            eval.finalize_response(&guardrails, location, parsed, Some(&self.memory_budget))?;
+        // Streamed MCP messages such as progress hold no text to check.
+        if scanned_bytes > 0 {
             crate::observability::guardrails_checked(
                 &organization_id,
                 crate::observability::GuardrailTimings {
@@ -270,13 +358,8 @@ impl Guardrails {
                 },
                 scanned_bytes,
             );
-            Ok(outcome)
         }
-        .instrument(tracing::info_span!(
-            "response.guardrails",
-            otel.kind = "internal"
-        ))
-        .await
+        Ok(outcome)
     }
 
     /// Runs enforcing external guardrails sequentially so each sees the prior
@@ -289,6 +372,7 @@ impl Guardrails {
         eval: &mut GuardrailEvaluation,
         turn_text_reservation: &mut Option<MemoryReservation>,
         organization_id: &str,
+        incoming_headers: &HeaderMap,
     ) -> Result<Option<Duration>, ResolutionError> {
         let targets = eval.external_targets(guardrails);
         if targets.is_empty() {
@@ -296,6 +380,7 @@ impl Guardrails {
             drop(turn_text_reservation.take());
             return Ok(None);
         }
+        let external = self.external.with_incoming_headers(incoming_headers);
         let (enforcing, observing): (Vec<_>, Vec<_>) = targets
             .into_iter()
             .partition(|(_, guardrail)| guardrail.is_external_enforce());
@@ -310,8 +395,7 @@ impl Guardrails {
             let payloads = eval
                 .blocks
                 .serialize_for_scope(guardrail.scope, &[guardrail], location);
-            let outcome = self
-                .external
+            let outcome = external
                 .evaluate_one(guardrail, &payloads, organization_id)
                 .await;
             drop(payload_reservation);
@@ -362,8 +446,7 @@ impl Guardrails {
             {
                 let batch: Vec<&Guardrail> =
                     group.iter().map(|(_, guardrail)| *guardrail).collect();
-                let results = self
-                    .external
+                let results = external
                     .evaluate_many(&batch, &payloads, organization_id)
                     .await;
                 drop(reservation);
@@ -447,6 +530,7 @@ pub(crate) struct Guardrail {
     pub name: String,
     pub action: GuardrailAction,
     pub scope: GuardrailScope,
+    pub runs_on: Vec<GuardrailLocation>,
     pub redaction_label: Option<String>,
     pub kind: GuardrailKind,
 }
@@ -463,10 +547,14 @@ impl Guardrail {
         }
     }
 
+    pub(crate) fn is_active_on(&self, location: GuardrailLocation) -> bool {
+        self.is_active() && self.runs_on.contains(&location)
+    }
+
     /// Whether this guardrail rewrites request input before forwarding.
     /// Refused requests stop before that rewrite, so their raw input must not be recorded.
     pub(crate) fn is_input_rewriting(&self) -> bool {
-        self.is_active()
+        self.is_active_on(GuardrailLocation::Request)
             && matches!(
                 self.action,
                 GuardrailAction::Redact | GuardrailAction::Enforce
@@ -514,6 +602,9 @@ impl<'de> Deserialize<'de> for Guardrail {
             action: GuardrailAction,
             #[serde(default)]
             scope: GuardrailScope,
+            /// Absent on model calls before version 3, which list each side separately.
+            #[serde(default = "GuardrailLocation::all")]
+            runs_on: Vec<GuardrailLocation>,
             #[serde(default)]
             redaction_label: Option<String>,
             #[serde(rename = "type", default)]
@@ -584,6 +675,7 @@ impl<'de> Deserialize<'de> for Guardrail {
             name: raw.name,
             action: raw.action,
             scope: raw.scope,
+            runs_on: raw.runs_on,
             redaction_label: raw.redaction_label,
             kind,
         })
@@ -637,12 +729,26 @@ impl ScannedMembers {
     }
 }
 
-/// Which side of the exchange a guardrail matched.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+/// A side of the exchange that a guardrail runs on or matched.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum GuardrailLocation {
     Request,
     Response,
+}
+
+impl GuardrailLocation {
+    pub(crate) fn all() -> Vec<Self> {
+        vec![Self::Request, Self::Response]
+    }
+}
+
+fn active_guardrails_on(guardrails: &[Guardrail], location: GuardrailLocation) -> Arc<[Guardrail]> {
+    guardrails
+        .iter()
+        .filter(|guardrail| guardrail.is_active_on(location))
+        .cloned()
+        .collect()
 }
 
 /// Fail-closed outcome for an unreadable or oversized response (e.g. non-identity
@@ -654,7 +760,10 @@ pub(crate) fn fail_closed_response_outcome(
 ) -> Outcome {
     let mut findings = Vec::new();
     let mut blocked = None;
-    for guardrail in guardrails.iter().filter(|guardrail| guardrail.is_active()) {
+    for guardrail in guardrails
+        .iter()
+        .filter(|guardrail| guardrail.is_active_on(GuardrailLocation::Response))
+    {
         let verdict = RuleVerdict::from_fail_closed(guardrail.action, reason);
         let Some(action) = verdict.to_finding_action(guardrail.action) else {
             continue;
@@ -825,6 +934,16 @@ impl GuardrailRejection {
                 ErrorOrigin::Provider
             }
         }
+    }
+
+    /// Whether the client should not resend the request: a policy matched, or the
+    /// guardrail could not process it. That includes a redact scan over its time limit,
+    /// since every resend would run the slow scan again.
+    pub(crate) fn is_final(&self) -> bool {
+        matches!(
+            (self.location, self.reason),
+            (_, BlockReason::Policy) | (GuardrailLocation::Request, BlockReason::Unreadable)
+        )
     }
 
     /// Deterministic 5xx response rejections (buffer cap exceeded or unreadable
@@ -1315,6 +1434,7 @@ impl GuardrailEvaluation {
     fn finalize_response(
         mut self,
         guardrails: &[Guardrail],
+        location: GuardrailLocation,
         parsed: Option<ParsedResponse>,
         budget: Option<&Arc<Semaphore>>,
     ) -> Result<Outcome, ResolutionError> {
@@ -1362,8 +1482,7 @@ impl GuardrailEvaluation {
                 None => fail_closed_rules(&mut self.rules, guardrails, BlockReason::Unreadable),
             }
         }
-        let (findings, blocked) =
-            collect_findings(&self.rules, guardrails, GuardrailLocation::Response);
+        let (findings, blocked) = collect_findings(&self.rules, guardrails, location);
         let redaction_reservations = if blocked.is_some() {
             rewritten_response = None;
             Vec::new()
@@ -1464,6 +1583,7 @@ fn apply_local_guardrails(
 fn apply_local_response_guardrails(
     guardrails: &[Guardrail],
     parsed: Option<&ParsedResponse>,
+    speaker: Speaker,
     max_scan_bytes: usize,
     budget: Option<&Arc<Semaphore>>,
 ) -> Result<GuardrailEvaluation, ResolutionError> {
@@ -1479,13 +1599,17 @@ fn apply_local_response_guardrails(
     let mut state = LocalEvalState::new(guardrails, rules, max_scan_bytes, budget);
     let unreadable = match parsed {
         Some(parsed) => {
-            for (index, block) in parsed.blocks().iter().enumerate() {
+            let blocks = parsed.blocks().iter().enumerate().map(|(index, block)| {
                 let target = if block.editable {
                     EditTarget::ResponseBlock(index)
                 } else {
                     EditTarget::Uneditable
                 };
-                if !state.evaluate_text_block(&block.text, target, true, Speaker::Assistant) {
+                (block.text.as_str(), target)
+            });
+            let fixed = parsed.fixed().map(|text| (text, EditTarget::Uneditable));
+            for (text, target) in blocks.chain(fixed) {
+                if !state.evaluate_text_block(text, target, true, speaker) {
                     break;
                 }
             }
@@ -1496,21 +1620,9 @@ fn apply_local_response_guardrails(
     state.finish(unreadable)
 }
 
-struct CompiledRedactor {
-    compiled: Arc<Compiled>,
-    caps: Vec<Captures>,
-}
-
-impl CompiledRedactor {
-    fn from_slots(slots: &[(usize, &[String])]) -> Self {
-        let compiled = regex::compiled_redactor(slots);
-        let caps = compiled
-            .matchers
-            .iter()
-            .map(|matcher| matcher.regex.create_captures())
-            .collect();
-        Self { compiled, caps }
-    }
+struct CompiledPatternRedactor {
+    matcher: Arc<PatternMatcher>,
+    caps: Option<Captures>,
 }
 
 struct ScopeTracker {
@@ -1564,19 +1676,19 @@ struct LocalEvalState<'g, 'b> {
     guardrails: &'g [Guardrail],
     rules: Vec<RuleState>,
     regex_slots: Vec<(usize, &'g [String])>,
-    redact_slots: Vec<(usize, &'g [String])>,
-    entire_input_redact_slots: Vec<(usize, &'g [String])>,
     detector: Option<Arc<Compiled>>,
     patsets: Vec<PatternSet>,
-    last_turn_redactor: Option<CompiledRedactor>,
-    entire_input_redactor: Option<CompiledRedactor>,
-    matched_redact_slots: Vec<usize>,
+    pattern_redactors: Vec<(&'g str, Option<CompiledPatternRedactor>)>,
+    matched_redact_patterns: Vec<(usize, &'g str)>,
+    redact_elapsed: Duration,
     max_scan_bytes: usize,
     last_turn: ScopeTracker,
     entire_input: ScopeTracker,
     budget: Option<&'b Arc<Semaphore>>,
     budget_exhausted: bool,
     span_scratch: Vec<RedactionSpan<'g>>,
+    span_scratch_reservation: Option<MemoryReservation>,
+    span_scratch_reserved_bytes: usize,
     blocks: TurnBlocks,
     redaction_reservations: Vec<MemoryReservation>,
 }
@@ -1596,26 +1708,6 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
                 Some((slot, patterns))
             })
             .collect();
-        let redact_slots: Vec<(usize, &'g [String])> = regex_slots
-            .iter()
-            .copied()
-            .filter(|&(slot, _)| {
-                rules
-                    .get(slot)
-                    .and_then(|rule| guardrails.get(rule.guardrail_index))
-                    .is_some_and(|guardrail| guardrail.action == GuardrailAction::Redact)
-            })
-            .collect();
-        let entire_input_redact_slots: Vec<(usize, &'g [String])> = redact_slots
-            .iter()
-            .copied()
-            .filter(|&(slot, _)| {
-                rules
-                    .get(slot)
-                    .and_then(|rule| guardrails.get(rule.guardrail_index))
-                    .is_some_and(|guardrail| guardrail.scope == GuardrailScope::EntireInput)
-            })
-            .collect();
         let last_turn = ScopeTracker::for_rules(&rules, guardrails, GuardrailScope::LastTurn);
         let entire_input = ScopeTracker::for_rules(&rules, guardrails, GuardrailScope::EntireInput);
         let detector = (!regex_slots.is_empty()).then(|| regex::compiled_detector(&regex_slots));
@@ -1630,19 +1722,19 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             guardrails,
             rules,
             regex_slots,
-            redact_slots,
-            entire_input_redact_slots,
             detector,
             patsets,
-            last_turn_redactor: None,
-            entire_input_redactor: None,
-            matched_redact_slots: Vec::new(),
+            pattern_redactors: Vec::new(),
+            matched_redact_patterns: Vec::new(),
+            redact_elapsed: Duration::ZERO,
             max_scan_bytes,
             last_turn,
             entire_input,
             budget,
             budget_exhausted: false,
             span_scratch: Vec::new(),
+            span_scratch_reservation: None,
+            span_scratch_reserved_bytes: 0,
             blocks: TurnBlocks::default(),
             redaction_reservations: Vec::new(),
         }
@@ -1694,8 +1786,11 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
         if regex_last_turn || regex_entire_input {
             self.detect_leaf(text, regex_last_turn, regex_entire_input);
             let blocking = self.rules.iter().any(|rule| rule.verdict.is_block());
-            if !self.matched_redact_slots.is_empty() && !blocking {
-                self.collect_redact_spans(text, in_last_turn);
+            if !self.matched_redact_patterns.is_empty() && !blocking {
+                let completed = self.collect_redact_spans(text);
+                if self.budget_exhausted || !completed {
+                    return false;
+                }
             }
         } else {
             self.span_scratch.clear();
@@ -1746,7 +1841,7 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
 
     fn detect_leaf(&mut self, text: &str, covered_by_last_turn: bool, covered_by_entire: bool) {
         self.span_scratch.clear();
-        self.matched_redact_slots.clear();
+        self.matched_redact_patterns.clear();
         let Some(detector) = self.detector.as_deref() else {
             return;
         };
@@ -1755,11 +1850,10 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             patset.clear();
             matcher.regex.which_overlapping_matches(&input, patset);
             for pattern in patset.iter() {
-                let Some(&(slot, _)) = matcher
-                    .owners
-                    .get(pattern.as_usize())
-                    .and_then(|&owner| self.regex_slots.get(owner))
-                else {
+                let Some(&(owner, pattern_index)) = matcher.owners.get(pattern.as_usize()) else {
+                    continue;
+                };
+                let Some(&(slot, patterns)) = self.regex_slots.get(owner) else {
                     continue;
                 };
                 let Some(rule) = self.rules.get_mut(slot) else {
@@ -1779,70 +1873,119 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
                 rule.verdict
                     .escalate(RuleVerdict::from_local_match(guardrail.action));
                 if guardrail.action == GuardrailAction::Redact
-                    && !self.matched_redact_slots.contains(&slot)
+                    && let Some(matched_pattern) = patterns.get(pattern_index).map(String::as_str)
+                    && !self
+                        .matched_redact_patterns
+                        .contains(&(slot, matched_pattern))
                 {
-                    self.matched_redact_slots.push(slot);
+                    self.matched_redact_patterns.push((slot, matched_pattern));
                 }
             }
         }
     }
 
-    fn collect_redact_spans(&mut self, text: &str, in_last_turn: bool) {
-        let (slots, redactor_slot) = if in_last_turn {
-            (&self.redact_slots, &mut self.last_turn_redactor)
-        } else {
-            (
-                &self.entire_input_redact_slots,
-                &mut self.entire_input_redactor,
-            )
-        };
-        if slots.is_empty() {
-            return;
-        }
-        let redactor = redactor_slot.get_or_insert_with(|| CompiledRedactor::from_slots(slots));
-        let before = self.span_scratch.len();
-        for (matcher, caps) in redactor.compiled.matchers.iter().zip(&mut redactor.caps) {
-            regex::for_each_match(&matcher.regex, caps, text, |pattern, start, end| {
-                let Some(&(slot, _)) = matcher
-                    .owners
-                    .get(pattern.as_usize())
-                    .and_then(|&owner| slots.get(owner))
-                else {
-                    return;
-                };
-                let Some(rule) = self.rules.get_mut(slot) else {
-                    return;
-                };
-                let Some(guardrail) = self.guardrails.get(rule.guardrail_index) else {
-                    return;
-                };
-                if start < end {
-                    self.span_scratch.push(RedactionSpan {
-                        start,
-                        end,
-                        priority: slot,
-                        label: guardrail.redaction_label(),
-                    });
-                } else {
-                    rule.verdict.escalate(RuleVerdict::from_fail_closed(
-                        guardrail.action,
-                        BlockReason::Unreadable,
-                    ));
-                }
-            });
-        }
-        if self.span_scratch.len() == before {
-            for &slot in &self.matched_redact_slots {
-                if let Some(rule) = self.rules.get_mut(slot)
-                    && let Some(guardrail) = self.guardrails.get(rule.guardrail_index)
-                {
-                    rule.verdict.escalate(RuleVerdict::from_fail_closed(
-                        guardrail.action,
-                        BlockReason::Unreadable,
-                    ));
+    /// Collects redaction spans for every matched `REDACT` pattern. Returns
+    /// `false` if scanning stopped early (memory budget or scan timeout) so the
+    /// caller stops scanning remaining leaves.
+    fn collect_redact_spans(&mut self, text: &str) -> bool {
+        let Self {
+            guardrails,
+            rules,
+            matched_redact_patterns,
+            pattern_redactors,
+            redact_elapsed,
+            budget,
+            budget_exhausted,
+            span_scratch,
+            span_scratch_reservation,
+            span_scratch_reserved_bytes,
+            ..
+        } = self;
+        for &(slot, pattern) in &*matched_redact_patterns {
+            let Some(rule) = rules.get_mut(slot) else {
+                continue;
+            };
+            let Some(guardrail) = guardrails.get(rule.guardrail_index) else {
+                continue;
+            };
+            let redactor = if let Some(index) = pattern_redactors
+                .iter()
+                .position(|(cached, _)| *cached == pattern)
+            {
+                pattern_redactors
+                    .get_mut(index)
+                    .and_then(|(_, entry)| entry.as_mut())
+            } else {
+                let compiled = regex::compiled_pattern_redactor(pattern).map(|matcher| {
+                    CompiledPatternRedactor {
+                        matcher,
+                        caps: None,
+                    }
+                });
+                pattern_redactors.push((pattern, compiled));
+                pattern_redactors
+                    .last_mut()
+                    .and_then(|(_, entry)| entry.as_mut())
+            };
+            let before = span_scratch.len();
+            let mut timed_out = false;
+            if let Some(redactor) = redactor {
+                let status = regex::for_each_match(
+                    &redactor.matcher,
+                    &mut redactor.caps,
+                    text,
+                    redact_elapsed,
+                    |start, end| {
+                        if start < end {
+                            let pushed = push_redaction_span(
+                                span_scratch,
+                                *budget,
+                                span_scratch_reservation,
+                                span_scratch_reserved_bytes,
+                                RedactionSpan {
+                                    start,
+                                    end,
+                                    priority: slot,
+                                    label: guardrail.redaction_label(),
+                                },
+                            );
+                            if !pushed {
+                                *budget_exhausted = true;
+                                return ControlFlow::Break(());
+                            }
+                        } else {
+                            rule.verdict.escalate(RuleVerdict::from_fail_closed(
+                                guardrail.action,
+                                BlockReason::Unreadable,
+                            ));
+                        }
+                        ControlFlow::Continue(())
+                    },
+                );
+                match status {
+                    ScanStatus::Completed => {}
+                    ScanStatus::Stopped => return false,
+                    ScanStatus::TimedOut => {
+                        timed_out = true;
+                    }
                 }
             }
+            if timed_out {
+                span_scratch.clear();
+                rule.verdict.escalate(RuleVerdict::from_fail_closed(
+                    guardrail.action,
+                    BlockReason::Unreadable,
+                ));
+                return false;
+            }
+            if span_scratch.len() == before {
+                rule.verdict.escalate(RuleVerdict::from_fail_closed(
+                    guardrail.action,
+                    BlockReason::Unreadable,
+                ));
+            }
         }
+        true
     }
 
     fn finish(mut self, unreadable: bool) -> Result<GuardrailEvaluation, ResolutionError> {
@@ -1882,6 +2025,55 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             redaction_reservations: self.redaction_reservations,
         })
     }
+}
+
+/// Reserves `span_scratch` capacity growth against `budget` before allocating,
+/// keeping its permits on a short-lived local reservation released when local
+/// evaluation finishes rather than held across upstream LLM latency.
+fn push_redaction_span<'g>(
+    spans: &mut Vec<RedactionSpan<'g>>,
+    budget: Option<&Arc<Semaphore>>,
+    reservation: &mut Option<MemoryReservation>,
+    reserved_bytes: &mut usize,
+    span: RedactionSpan<'g>,
+) -> bool {
+    const INITIAL_SPAN_CAPACITY: usize = 16;
+    if spans.len() == spans.capacity() {
+        let next_cap = if spans.capacity() == 0 {
+            INITIAL_SPAN_CAPACITY
+        } else {
+            let Some(doubled) = spans.capacity().checked_mul(2) else {
+                return false;
+            };
+            doubled
+        };
+        let Some(next_bytes) = next_cap.checked_mul(size_of::<RedactionSpan<'g>>()) else {
+            return false;
+        };
+        let delta = next_bytes.saturating_sub(*reserved_bytes);
+        if delta > 0
+            && let Some(budget) = budget
+        {
+            let reserved = if let Some(existing) = reservation.as_mut() {
+                existing.try_reserve_additional(delta, "guardrails")
+            } else {
+                match MemoryReservation::from_budget(budget, delta, "guardrails") {
+                    Ok(handle) => {
+                        *reservation = Some(handle);
+                        Ok(())
+                    }
+                    Err(err) => Err(err),
+                }
+            };
+            if reserved.is_err() {
+                return false;
+            }
+            *reserved_bytes = next_bytes;
+        }
+        spans.reserve_exact(next_cap.saturating_sub(spans.len()));
+    }
+    spans.push(span);
+    true
 }
 
 /// Reserves `bytes` from `budget`, merging into the existing reservation so

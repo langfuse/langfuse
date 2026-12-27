@@ -1,6 +1,7 @@
 import { EvaluatorBlockReason } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { env } from "../../env";
 import {
   blockEvaluator,
   blockEvaluatorsInTx,
@@ -88,6 +89,27 @@ describe("blockEvaluator", () => {
           resourceName: "Quality",
           blockReason: params.blockReason,
           evaluatorId: "evaluator-1",
+        }),
+      }),
+    );
+  });
+
+  it("keeps the base path in the notification link when NEXTAUTH_URL ends in /api/auth", async () => {
+    const originalNextAuthUrl = env.NEXTAUTH_URL;
+    env.NEXTAUTH_URL = "https://example.com/langfuse/api/auth";
+    updateMany.mockResolvedValue({ count: 1 });
+
+    try {
+      await blockEvaluator(params);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+      env.NEXTAUTH_URL = originalNextAuthUrl;
+    }
+
+    expect(dispatchProjectNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: expect.objectContaining({
+          url: "https://example.com/langfuse/project/project-1/settings/llm-connections",
         }),
       }),
     );

@@ -3,13 +3,44 @@ import { SessionConversationTimelineTrace } from "@/src/features/sessions/compon
 import { type SessionConversationTimelineController } from "@/src/features/sessions/hooks/useSessionConversationTimelineController";
 import styles from "./SessionConversationTimeline.module.css";
 
-export function SessionConversationTimeline({
-  traces,
-  controller,
-}: {
-  traces: readonly ComponentProps<typeof SessionConversationTimelineTrace>[];
-  controller: SessionConversationTimelineController;
-}) {
+export type SessionConversationTimelineTraceItem = ComponentProps<
+  typeof SessionConversationTimelineTrace
+>;
+
+export type SessionConversationTimelineProps =
+  | {
+      variant: "loading";
+      surface: "session" | "single-trace" | "embedded-session";
+    }
+  | {
+      variant: "ready";
+      traces: readonly SessionConversationTimelineTraceItem[];
+      controller: SessionConversationTimelineController;
+    };
+
+export function SessionConversationTimeline(
+  props: SessionConversationTimelineProps,
+) {
+  if (props.variant === "loading") {
+    return (
+      <div
+        className={`${styles.timeline} h-full min-h-0 overflow-y-auto [overflow-anchor:none]`}
+      >
+        <SessionConversationTimelineTrace
+          variant={props.surface}
+          trace={{ id: "loading", name: null }}
+          turnNumber={1}
+          state={{
+            type: "loading",
+            header:
+              props.surface === "single-trace" ? undefined : "placeholder",
+          }}
+          scrollTarget={null}
+        />
+      </div>
+    );
+  }
+  const { traces, controller } = props;
   const { feedRef, virtualItems, virtualizer } = controller;
   const isSingleTraceView =
     traces.length > 0 &&
@@ -79,7 +110,3 @@ export function SessionConversationTimeline({
     </div>
   );
 }
-
-/** Placeholder for one trace's transcript while it loads. */
-SessionConversationTimeline.TraceLoading =
-  SessionConversationTimelineTrace.Loading;

@@ -2,7 +2,6 @@ import {
   EvalTargetObject,
   getCodeEvalVariableMapping,
   InvalidRequestError,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { Prisma, prisma } from "@langfuse/shared/src/db";
 import {
@@ -1025,7 +1024,7 @@ describe("EvaluatorService", () => {
       await createRule({
         evaluatorId: created.id,
         name: "Trace rule",
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       });
       const update = (includeTraceTranscriptRules: boolean) =>
         service.update({ ...input, evaluatorId: created.id }, null, {
@@ -1113,7 +1112,7 @@ describe("EvaluatorService", () => {
       await createRule({
         evaluatorId: code.id,
         name: "Code trace rule",
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       });
       await expect(
         service.update(

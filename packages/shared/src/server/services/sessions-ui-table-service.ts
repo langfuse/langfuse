@@ -1,3 +1,4 @@
+import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
 import { ClickHouseClientConfigOptions } from "@clickhouse/client";
@@ -143,12 +144,14 @@ const getSessionsTableGeneric = async <T>(props: FetchSessionsTableProps) => {
     select,
     projectId,
     filter,
-    orderBy,
-    limit,
-    page,
     clickhouseConfigs,
     preferredClickhouseService,
   } = props;
+  // A count is one aggregate row: ClickHouse rejects ORDER BY on raw columns there.
+  const isCount = select === "count";
+  const orderBy = isCount ? null : props.orderBy;
+  const limit = isCount ? undefined : props.limit;
+  const page = isCount ? undefined : props.page;
 
   let sqlSelect: string;
   switch (select) {
@@ -375,11 +378,11 @@ const getSessionsTableGeneric = async <T>(props: FetchSessionsTableProps) => {
                       groupUniqArrayArray(s.score_booleans) as score_booleans,`
                           : ""
                       }
-                      arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, sumMap(o.sum_cost_details)))) as session_input_cost,
-                      arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, sumMap(o.sum_cost_details)))) as session_output_cost,
+                      ${sumMapValuesWhereKeyContainsSql("sumMap(o.sum_cost_details)", "input")} as session_input_cost,
+                      ${sumMapValuesWhereKeyContainsSql("sumMap(o.sum_cost_details)", "output")} as session_output_cost,
                       sumMap(o.sum_cost_details)['total'] as session_total_cost,
-                      arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, sumMap(o.sum_usage_details)))) as session_input_usage,
-                      arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, sumMap(o.sum_usage_details)))) as session_output_usage,
+                      ${sumMapValuesWhereKeyContainsSql("sumMap(o.sum_usage_details)", "input")} as session_input_usage,
+                      ${sumMapValuesWhereKeyContainsSql("sumMap(o.sum_usage_details)", "output")} as session_output_usage,
                       sumMap(o.sum_usage_details)['total'] as session_total_usage`
                     : ""
                 }

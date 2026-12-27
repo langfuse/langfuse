@@ -1,13 +1,12 @@
 // Golden SQL for the experiments repository aggregate reads.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
   queueQueryResult,
-  resetCaptures,
 } from "./__tests__/goldenHarness";
 
 vi.mock("./clickhouse", async (importOriginal) => {
@@ -30,15 +29,7 @@ import {
 const FIXED_PROJECT_ID = "golden-project";
 const FIXED_EXPERIMENT_IDS = ["golden-experiment", "golden-experiment-b"];
 
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-describeWithClickhouse("golden: experiments simple aggregates family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: experiments simple aggregates family", () => {
   it("getExperimentMetricsFromEvents experimentIds=empty", async () => {
     await getExperimentMetricsFromEvents({
       projectId: FIXED_PROJECT_ID,

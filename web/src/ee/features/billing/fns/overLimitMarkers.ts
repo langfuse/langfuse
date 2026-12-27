@@ -3,7 +3,7 @@ import {
   type PlanLimitKind,
   pricingPlans,
 } from "@/src/ee/features/billing/constants/pricingPlans";
-import { numberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 export type OverLimitMarkers = Partial<Record<PlanLimitKind, string>>;
 
@@ -29,7 +29,9 @@ export function overLimitMarkers(
       ? { users: `You have ${usage.memberCount}` }
       : {}),
     ...(isUnitsCapped && isOver(usage.unitsThisPeriod, limits.units)
-      ? { units: `You sent ${numberFormatter(usage.unitsThisPeriod, 0)}` }
+      ? {
+          units: `You sent ${formatNumber(usage.unitsThisPeriod, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`,
+        }
       : {}),
   };
 }

@@ -14,8 +14,10 @@ import {
   type AgUiMessage,
 } from "@langfuse/shared/in-app-agent";
 
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ControlledInAppAgentWindow } from "./ControlledInAppAgentWindow";
+import { InAppAgentHomeComposer } from "./InAppAgentHomeComposer";
 import { InAppAiAgentProvider, useInAppAiAgent } from "./InAppAiAgentProvider";
 import styles from "./InAppAgentWindow.module.css";
 
@@ -23,6 +25,7 @@ const providerMocks = vi.hoisted(() => {
   const startRun = vi.fn();
   const cancelRun = vi.fn();
   const decideToolApproval = vi.fn();
+  const queueMessage = vi.fn();
   const activityQuery = {
     data: undefined as undefined,
     refetch: vi.fn(() => Promise.resolve({ data: undefined })),
@@ -34,13 +37,17 @@ const providerMocks = vi.hoisted(() => {
     ) => activityQuery,
   );
 
+  const routerPush = vi.fn(() => Promise.resolve(true));
   return {
+    routerPush,
     capture: vi.fn(),
     startRun,
     cancelRun,
     decideToolApproval,
+    queueMessage,
     mutations: {
       startRun: { mutateAsync: startRun },
+      queueMessage: { mutateAsync: queueMessage },
       cancelRun: { isPending: false, mutateAsync: cancelRun },
       decideToolApproval: { mutateAsync: decideToolApproval },
     },
@@ -58,7 +65,7 @@ const providerMocks = vi.hoisted(() => {
       data: undefined as
         | undefined
         | {
-            conversation: { id: string };
+            conversation: { id: string; approvalMode?: "ask" | "auto" };
             messages: AgUiMessage[];
             eventCursor: number;
             latestRun: {
@@ -107,7 +114,11 @@ const providerMocks = vi.hoisted(() => {
 vi.mock("next/router", () => ({
   useRouter: () => ({
     asPath: "/project/project-1/traces",
+    pathname: "/project/[projectId]/traces",
     query: { projectId: "project-1" },
+    push: providerMocks.routerPush,
+    replace: () => Promise.resolve(true),
+    back: () => undefined,
   }),
 }));
 
@@ -128,6 +139,7 @@ vi.mock("next-auth/react", () => ({
 }));
 
 vi.mock("@/src/features/entitlements/hooks", () => ({
+  useEntitlements: () => ["in-app-agent"],
   useHasEntitlement: () => true,
 }));
 
@@ -147,6 +159,10 @@ vi.mock("@/src/features/projects/hooks", () => ({
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => providerMocks.capture,
+}));
+
+vi.mock("@/src/features/in-app-agent/lib/useHomeSearchResults", () => ({
+  useHomeSearchResults: () => [],
 }));
 
 vi.mock("@/src/utils/api", () => ({
@@ -181,6 +197,15 @@ vi.mock("@/src/utils/api", () => ({
       },
       decideToolApproval: {
         useMutation: () => providerMocks.mutations.decideToolApproval,
+      },
+      queueMessage: {
+        useMutation: () => providerMocks.mutations.queueMessage,
+      },
+      removeQueuedMessage: {
+        useMutation: () => ({ mutateAsync: vi.fn() }),
+      },
+      setApprovalMode: {
+        useMutation: () => ({ mutate: vi.fn(), isPending: false }),
       },
     },
   },
@@ -246,6 +271,20 @@ function ConcurrentConversationProbe({
   );
 }
 
+function MessagesProbe() {
+  const { messages } = useInAppAiAgent();
+
+  return (
+    <output data-testid="messages">
+      {JSON.stringify(
+        messages.map((message) =>
+          "content" in message ? message.content : null,
+        ),
+      )}
+    </output>
+  );
+}
+
 function providerProbe(conversationId: string | null) {
   return (
     <InAppAiAgentProvider defaultOpen>
@@ -273,6 +312,7 @@ function renderExecutionUi({
         />
       </LayerProvider>
     </InAppAiAgentProvider>,
+    { wrapper: ClipboardProvider },
   );
 }
 
@@ -352,10 +392,11 @@ describe("in-app agent execution", () => {
     );
   });
 
-  it("always allows a persisted background tool for the conversation", async () => {
+  it("turns on auto mode while approving a persisted background tool", async () => {
     const approvedSnapshot = {
       conversation: {
         id: "conversation-1",
+        approvalMode: "ask",
       },
       messages: [
         {
@@ -435,9 +476,7 @@ describe("in-app agent execution", () => {
     );
     expect(screen.getByText("I need approval.")).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", {
-        name: "Always approve for this conversation",
-      }),
+      screen.getByRole("button", { name: "Approve and turn on auto" }),
     );
 
     await waitFor(() => {
@@ -448,7 +487,7 @@ describe("in-app agent execution", () => {
         runId: "run-1",
         toolCallId: "tool-call-1",
         approved: true,
-        approvalScope: "conversation",
+        approvalScope: "auto",
       });
       expect(providerMocks.capture).toHaveBeenCalledOnce();
       expect(providerMocks.capture).toHaveBeenCalledWith(
@@ -456,7 +495,7 @@ describe("in-app agent execution", () => {
         {
           isApproved: true,
           toolName: "langfuse_createTextPrompt",
-          approvalScope: "conversation",
+          approvalScope: "auto",
         },
       );
     });
@@ -668,14 +707,14 @@ describe("in-app agent execution", () => {
     );
 
     renderExecutionUi();
-    fireEvent.click(await screen.findByRole("button", { name: "Stop run" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
 
     await waitFor(() => {
       expect(
         providerMocks.utils.inAppAgent.getConversation.fetch,
       ).toHaveBeenCalledOnce();
     });
-    expect(screen.getByRole("button", { name: "Stopping run" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Stopping" })).toBeDisabled();
     expect(screen.getByText("Stopping the run…")).toBeVisible();
   });
 
@@ -864,7 +903,7 @@ describe("in-app agent execution", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Stop run",
+        name: "Stop",
       }),
     );
 
@@ -877,11 +916,11 @@ describe("in-app agent execution", () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByRole("button", { name: /stop(?:ping)? run/i }),
+        screen.queryByRole("button", { name: /^stop(?:ping)?$/i }),
       ).not.toBeInTheDocument();
     });
     expect(screen.getByText(finalText)).toBeVisible();
-    expect(screen.getByText("Current trace view in context")).toBeVisible();
+    expect(screen.getByText("Traces")).toBeVisible();
     expect(screen.getByRole("button", { name: "Good response" })).toBeVisible();
   });
 
@@ -1048,9 +1087,9 @@ describe("in-app agent execution", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Message Halo" }), {
       target: { value: "Investigate this" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Halo (↵)" }));
 
-    const stopButton = await screen.findByRole("button", { name: "Stop run" });
+    const stopButton = await screen.findByRole("button", { name: "Stop" });
     expect(queryActivityIndicator()).toBeInTheDocument();
     fireEvent.click(stopButton);
 
@@ -1059,7 +1098,7 @@ describe("in-app agent execution", () => {
     });
     await waitFor(() => {
       expect(
-        screen.queryByRole("button", { name: /stop(?:ping)? run/i }),
+        screen.queryByRole("button", { name: /^stop(?:ping)?$/i }),
       ).not.toBeInTheDocument();
     });
     expect(screen.getByText(finalText)).toBeVisible();
@@ -1069,12 +1108,66 @@ describe("in-app agent execution", () => {
       name: "Message Halo",
     });
     fireEvent.change(textbox, { target: { value: "Start a new analysis" } });
-    const sendButton = screen.getByRole("button", { name: "Send message" });
+    const sendButton = screen.getByRole("button", { name: "Ask Halo (↵)" });
     expect(sendButton).toBeEnabled();
     fireEvent.click(sendButton);
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("queues a follow-up on the server instead of starting a run", async () => {
+    providerMocks.conversationQuery.data = {
+      conversation: { id: "conversation-1" },
+      messages: [],
+      eventCursor: -1,
+      latestRun: null,
+      pendingToolApprovals: [],
+    };
+    providerMocks.startRun.mockResolvedValueOnce({
+      conversationId: "conversation-1",
+      runId: "run-1",
+    });
+    providerMocks.queueMessage.mockResolvedValueOnce({ queued: true });
+    vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              controller.close();
+            },
+            { once: true },
+          );
+        },
+      });
+
+      return Promise.resolve(new Response(stream));
+    });
+
+    window.sessionStorage.setItem(
+      "langfuse:in-app-ai-agent-selected-conversation:project-1",
+      JSON.stringify("conversation-1"),
+    );
+    renderExecutionUi();
+
+    const textbox = screen.getByRole("textbox", { name: "Message Halo" });
+    fireEvent.change(textbox, { target: { value: "Investigate this" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask Halo (↵)" }));
+    await screen.findByRole("button", { name: "Stop" });
+
+    fireEvent.change(textbox, { target: { value: "Then check token usage" } });
+    fireEvent.keyDown(textbox, { key: "Enter", ctrlKey: true });
+
+    await waitFor(() => {
+      expect(providerMocks.queueMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversationId: "conversation-1",
+          message: "Then check token usage",
+        }),
+      );
+    });
+    expect(providerMocks.startRun).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1161,6 +1254,52 @@ describe("in-app agent concurrent conversations", () => {
     expect(providerMocks.cancelRun).not.toHaveBeenCalled();
   });
 
+  it("shows the question asked from Home, not the conversation selected before", async () => {
+    const previousConversation = {
+      conversation: { id: "conversation-1" },
+      messages: [
+        { id: "previous-user", role: "user", content: "Previous question" },
+      ] as AgUiMessage[],
+      eventCursor: 1,
+      latestRun: null,
+      pendingToolApprovals: [],
+    };
+    providerMocks.conversationQuery.data = previousConversation;
+    providerMocks.utils.inAppAgent.getConversation.fetch.mockImplementation(
+      async () => previousConversation,
+    );
+    // The run start stays in flight.
+    providerMocks.startRun.mockImplementation(() => new Promise(() => {}));
+    window.sessionStorage.setItem(
+      "langfuse:in-app-ai-agent-selected-conversation:project-1",
+      JSON.stringify("conversation-1"),
+    );
+
+    render(
+      <InAppAiAgentProvider defaultOpen={false}>
+        <LayerProvider>
+          <InAppAgentHomeComposer />
+          <MessagesProbe />
+        </LayerProvider>
+      </InAppAiAgentProvider>,
+    );
+
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Question for Langfuse" }),
+      { target: { value: "New question" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Ask Halo/ }));
+
+    await waitFor(() => {
+      expect(providerMocks.startRun).toHaveBeenCalled();
+    });
+    expect(providerMocks.routerPush).not.toHaveBeenCalled();
+    await act(async () => undefined);
+    expect(screen.getByTestId("messages")).toHaveTextContent(
+      JSON.stringify(["New question"]),
+    );
+  });
+
   it("waits for startRun before fetching a new conversation", async () => {
     providerMocks.getConversation.mockClear();
     providerMocks.startRun.mockReset();
@@ -1181,7 +1320,7 @@ describe("in-app agent concurrent conversations", () => {
       name: "Message Halo",
     });
     fireEvent.change(input, { target: { value: "First question" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Halo (↵)" }));
 
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalledOnce();
@@ -1253,7 +1392,7 @@ describe("in-app agent concurrent conversations", () => {
       name: "Message Halo",
     });
     fireEvent.change(input, { target: { value: "First question" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Halo (↵)" }));
 
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalledOnce();
@@ -1270,7 +1409,7 @@ describe("in-app agent concurrent conversations", () => {
     expect(screen.getByText("First question")).toBeVisible();
 
     fireEvent.change(input, { target: { value: "Retry question" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Halo (↵)" }));
 
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalledTimes(2);

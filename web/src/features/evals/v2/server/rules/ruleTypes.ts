@@ -1,9 +1,10 @@
 import {
   EvalTargetObject,
+  ObservationEvalTargetObjectSchema,
   observationVariableMappingList,
-  TopicsTargetObject,
   paginationLimitZod,
   singleFilterList,
+  TRANSCRIPT_TARGET_OBJECTS,
 } from "@langfuse/shared";
 import { z } from "zod";
 
@@ -45,11 +46,11 @@ export const ListRulesSchema = z.object({
       z.enum([
         EvalTargetObject.EVENT,
         EvalTargetObject.EXPERIMENT,
-        TopicsTargetObject,
+        ...TRANSCRIPT_TARGET_OBJECTS,
       ]),
     )
     .min(1)
-    .max(3)
+    .max(4)
     .optional(),
   filter: singleFilterList
     .superRefine((filters, ctx) => {
@@ -74,22 +75,28 @@ export const ListRulesSchema = z.object({
 
 export const CreateRuleSchema = RuleMetadataSchema.extend({
   projectId: z.string(),
-  targetObject: z
-    .enum([EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT])
-    .default(EvalTargetObject.EVENT)
-    .describe(
-      "Deprecated: modern rules are event rules and experiment scope is expressed through filters.",
-    ),
+  targetObject: ObservationEvalTargetObjectSchema.default(
+    EvalTargetObject.EVENT,
+  ).describe(
+    "Deprecated: modern rules are event rules and experiment scope is expressed through filters.",
+  ),
   enabled: z.boolean(),
   evaluatorAssignments: z.array(RuleAssignmentInputSchema).max(100),
 });
 
-/** Assignment shape matches CreateRuleSchema; trace mapping checks live in RuleService.prepareAssignments. */
-export const CreateTraceTranscriptRuleSchema = RuleMetadataSchema.extend({
+/** Assignment shape matches CreateRuleSchema; transcript mapping checks live in RuleService.prepareAssignments. */
+const TranscriptRuleSchema = RuleMetadataSchema.extend({
   projectId: z.string(),
-  targetObject: z.literal(TopicsTargetObject),
   enabled: z.boolean(),
   evaluatorAssignments: z.array(RuleAssignmentInputSchema).max(100),
+});
+
+export const CreateTraceTranscriptRuleSchema = TranscriptRuleSchema.extend({
+  targetObject: z.literal(EvalTargetObject.TRACE_TRANSCRIPT),
+});
+
+export const CreateSessionTranscriptRuleSchema = TranscriptRuleSchema.extend({
+  targetObject: z.literal(EvalTargetObject.SESSION_TRANSCRIPT),
 });
 
 export const UpdateRuleSchema = RuleIdSchema.extend({
@@ -156,7 +163,7 @@ export const ExperimentDatasetRulesSchema = z.object({
 });
 
 const RuleFilterTargetSchema = z
-  .enum([EvalTargetObject.EVENT, TopicsTargetObject])
+  .enum([EvalTargetObject.EVENT, ...TRANSCRIPT_TARGET_OBJECTS])
   .optional();
 
 export const SuggestRuleNameSchema = z.object({
@@ -174,10 +181,21 @@ export const CreateOrAttachFromEvaluatorFiltersSchema = z.object({
   targetObject: RuleFilterTargetSchema,
 });
 
+export const ListMatchingSessionsSchema = z.object({
+  projectId: z.string(),
+  filter: RuleMetadataSchema.shape.filter,
+  fromTimestamp: z.date(),
+  toTimestamp: z.date(),
+  limit: z.number().int().min(1).max(100),
+});
+
 export type RuleAssignmentInput = z.infer<typeof RuleAssignmentInputSchema>;
 export type CreateRuleInput = z.infer<typeof CreateRuleSchema>;
-export type CreateTraceTranscriptRuleInput = z.infer<
-  typeof CreateTraceTranscriptRuleSchema
+export type CreateTranscriptRuleInput =
+  | z.infer<typeof CreateTraceTranscriptRuleSchema>
+  | z.infer<typeof CreateSessionTranscriptRuleSchema>;
+export type RuleFilterTarget = NonNullable<
+  z.infer<typeof RuleFilterTargetSchema>
 >;
 export type CreateOrAttachFromEvaluatorFiltersInput = z.infer<
   typeof CreateOrAttachFromEvaluatorFiltersSchema

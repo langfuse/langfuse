@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+/* oxlint-disable no-lonely-if -- baseline before rule enablement */
 /* eslint-disable turbo/no-undeclared-env-vars */
 
 /**
@@ -276,7 +277,7 @@ async function sendBatch(keys: string[]): Promise<ReplayResponse> {
     // Retry on 429 and 5xx
     if (resp.status === 429 || resp.status >= 500) {
       if (attempt < maxRetries) {
-        const baseDelay = Math.pow(2, attempt) * 1000;
+        const baseDelay = 2 ** attempt * 1000;
         const jitter = Math.random() * 1000;
         const delay = baseDelay + jitter;
         console.warn(

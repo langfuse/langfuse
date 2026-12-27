@@ -2,6 +2,14 @@ import { createHash } from "node:crypto";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import type { TopicSummary } from "@langfuse/shared/topics";
 
+/** Stored vectors are BFloat16, so a fit keeps them as float32 without changing any value. */
+export type TopicEmbedding = number[] | Float32Array;
+
+/** A summary as stored (number[]) or as read for a fit (float32). */
+export type FitSummary = Omit<TopicSummary, "embedding"> & {
+  embedding: TopicEmbedding;
+};
+
 interface TopicPrototype {
   id: string;
   centroid: number[];
@@ -16,22 +24,26 @@ export function normalizeVector(vector: number[]): number[] {
   return normalizeInto(vector, []);
 }
 
-function normalizeInto(vector: number[], normalized: number[]): number[] {
-  if (vector.length === 0 || vector.some((value) => !Number.isFinite(value))) {
-    throw new Error("Invalid topic embedding");
-  }
+function normalizeInto<T extends number[] | Float64Array>(
+  vector: TopicEmbedding,
+  normalized: T,
+): T {
+  let finite = vector.length > 0;
+  for (let index = 0; finite && index < vector.length; index++)
+    finite = Number.isFinite(vector[index]);
+  if (!finite) throw new Error("Invalid topic embedding");
   const norm = Math.hypot(...vector);
   if (norm < 1e-12) throw new Error("Topic embedding has zero norm");
-  normalized.length = vector.length;
+  if (Array.isArray(normalized)) normalized.length = vector.length;
   for (let index = 0; index < vector.length; index++)
     normalized[index] = vector[index] / norm;
   return normalized;
 }
 
 /** Keep vector work in bounded batches so queue lock timers can run. */
-function bulkCheckpoint() {
+function bulkCheckpoint(every = 128) {
   let work = 0;
-  return () => (++work % 128 === 0 ? yieldToEventLoop() : undefined);
+  return () => (++work % every === 0 ? yieldToEventLoop() : undefined);
 }
 
 function cosineDistance(a: number[], b: number[]): number {
@@ -55,7 +67,7 @@ function quantile(values: number[], fraction: number): number {
 
 /** Derives portable prototypes from density-clustering seeds in original space. */
 export async function buildTopicPrototypes(
-  summaries: Pick<TopicSummary, "embedding">[],
+  summaries: { embedding: TopicEmbedding }[],
   labels: number[],
 ): Promise<TopicPrototype[]> {
   if (labels.length !== summaries.length)
@@ -135,18 +147,69 @@ export async function buildTopicPrototypes(
   return prototypes;
 }
 
+/**
+ * Classifies many vectors against the same prototypes; `distances` holds the last vector's distance
+ * to each. Four prototypes share a pass over the vector, each with its own sum in the original
+ * order, so distances are the same doubles as one dot product each.
+ */
+export function createTopicClassifier(prototypes: readonly TopicPrototype[]) {
+  const dimensions = prototypes[0]?.centroid.length ?? 0;
+  const centroids = new Float64Array(prototypes.length * dimensions);
+  prototypes.forEach((prototype, index) => {
+    if (prototype.centroid.length !== dimensions)
+      throw new Error("Topic embedding dimensions differ");
+    centroids.set(prototype.centroid, index * dimensions);
+  });
+  const vector = new Float64Array(dimensions);
+  const distances = new Float64Array(prototypes.length);
+  const distance = (dot: number) => Math.max(0, Math.min(2, 1 - dot));
+  const classify = (embedding: TopicEmbedding) => {
+    if (prototypes.length > 0 && embedding.length !== dimensions)
+      throw new Error("Topic embedding dimensions differ");
+    normalizeInto(embedding, vector);
+    let index = 0;
+    for (; index + 4 <= prototypes.length; index += 4) {
+      const a = index * dimensions;
+      const b = a + dimensions;
+      const c = b + dimensions;
+      const d = c + dimensions;
+      let sumA = 0;
+      let sumB = 0;
+      let sumC = 0;
+      let sumD = 0;
+      for (let dimension = 0; dimension < dimensions; dimension++) {
+        const value = vector[dimension];
+        sumA += value * centroids[a + dimension];
+        sumB += value * centroids[b + dimension];
+        sumC += value * centroids[c + dimension];
+        sumD += value * centroids[d + dimension];
+      }
+      distances[index] = distance(sumA);
+      distances[index + 1] = distance(sumB);
+      distances[index + 2] = distance(sumC);
+      distances[index + 3] = distance(sumD);
+    }
+    for (; index < prototypes.length; index++) {
+      const offset = index * dimensions;
+      let sum = 0;
+      for (let dimension = 0; dimension < dimensions; dimension++)
+        sum += vector[dimension] * centroids[offset + dimension];
+      distances[index] = distance(sum);
+    }
+    return nearestTopic(prototypes, (_, at) => distances[at]);
+  };
+  return { classify, distances };
+}
+
 export function classifyTopic(
-  embedding: number[],
-  prototypes: TopicPrototype[],
+  embedding: TopicEmbedding,
+  prototypes: readonly TopicPrototype[],
 ) {
-  const vector = normalizeVector(embedding);
-  return nearestTopic(prototypes, (prototype) =>
-    cosineDistance(vector, prototype.centroid),
-  );
+  return createTopicClassifier(prototypes).classify(embedding);
 }
 
 function nearestTopic(
-  prototypes: TopicPrototype[],
+  prototypes: readonly TopicPrototype[],
   distanceAt: (prototype: TopicPrototype, index: number) => number,
 ) {
   let nearest: TopicPrototype | undefined;
@@ -182,70 +245,39 @@ function nearestTopic(
   };
 }
 
-async function classifyBulkRow(
-  embedding: number[],
-  prototypes: TopicPrototype[],
-  vector: number[],
-  distances: number[],
-  checkpoint: ReturnType<typeof bulkCheckpoint>,
-) {
-  normalizeInto(embedding, vector);
-  for (let index = 0; index < prototypes.length; index++) {
-    distances[index] = cosineDistance(vector, prototypes[index].centroid);
+/** Removing competitors cannot displace a retained prototype's accepted members. */
+export async function retainPopulatedTopics<T extends TopicPrototype>(
+  summaries: { embedding: TopicEmbedding }[],
+  prototypes: T[],
+): Promise<T[]> {
+  // A row is one pass over every prototype.
+  const checkpoint = bulkCheckpoint(16);
+  const { classify } = createTopicClassifier(prototypes);
+  const active = new Set<string | null>();
+  for (const summary of summaries) {
+    active.add(classify(summary.embedding).topicId);
     const pause = checkpoint();
     if (pause) await pause;
   }
-  const pause = checkpoint();
-  if (pause) await pause;
-  return nearestTopic(prototypes, (_, index) => distances[index]);
-}
-
-/** Removing competitors cannot displace a retained prototype's accepted members. */
-export async function retainPopulatedTopics<T extends TopicPrototype>(
-  summaries: Pick<TopicSummary, "embedding">[],
-  prototypes: T[],
-): Promise<T[]> {
-  const checkpoint = bulkCheckpoint();
-  const vector: number[] = [];
-  const distances: number[] = [];
-  const active = new Set<string | null>();
-  for (const summary of summaries)
-    active.add(
-      (
-        await classifyBulkRow(
-          summary.embedding,
-          prototypes,
-          vector,
-          distances,
-          checkpoint,
-        )
-      ).topicId,
-    );
   return prototypes.filter((prototype) => active.has(prototype.id));
 }
 
 /** Names only populations produced by the same classifier used for new traces. */
 export async function buildNamingEvidence(
-  summaries: TopicSummary[],
+  summaries: FitSummary[],
   prototypes: TopicPrototype[],
 ) {
-  const checkpoint = bulkCheckpoint();
-  const vector: number[] = [];
-  const distances: number[] = [];
-  type Example = { summary: TopicSummary; distance: number };
+  // A row is one pass over every prototype.
+  const checkpoint = bulkCheckpoint(16);
+  const { classify, distances } = createTopicClassifier(prototypes);
+  type Example = { summary: FitSummary; distance: number };
   const populations = prototypes.map(({ id }) => ({
     id,
-    members: [] as TopicSummary[],
+    members: [] as FitSummary[],
     contrasts: [] as Example[],
   }));
   for (const summary of summaries) {
-    const result = await classifyBulkRow(
-      summary.embedding,
-      prototypes,
-      vector,
-      distances,
-      checkpoint,
-    );
+    const result = classify(summary.embedding);
     for (let index = 0; index < populations.length; index++) {
       const population = populations[index];
       const distance = distances[index];
@@ -259,9 +291,9 @@ export async function buildNamingEvidence(
           if (contrasts.length > 3) contrasts.pop();
         }
       }
-      const pause = checkpoint();
-      if (pause) await pause;
     }
+    const pause = checkpoint();
+    if (pause) await pause;
   }
   const evidence = [];
   for (const population of populations) {

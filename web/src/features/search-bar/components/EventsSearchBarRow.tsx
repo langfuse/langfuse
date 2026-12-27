@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 // Search-bar row: the query composer at full width, with an AI sub-mode.
 // EventsTable owns the sticky stack around this row + the toolbar so the toolbar
 // cannot scroll under the composer. Time-range + refresh controls live in the
@@ -41,7 +40,7 @@ import type { FilterNode } from "@/src/features/search-bar/lib/ast";
 
 type EventsSearchBarRowProps = Omit<
   React.ComponentProps<typeof EventsSearchBarRowContent>,
-  "aiFeaturesEnabled"
+  "aiFeaturesEnabled" | "organizationId"
 >;
 
 export function EventsSearchBarRow(props: EventsSearchBarRowProps) {
@@ -59,6 +58,7 @@ function ProjectSearchBarRow(props: EventsSearchBarRowProps) {
     <EventsSearchBarRowContent
       {...props}
       aiFeaturesEnabled={Boolean(organization?.aiFeaturesEnabled)}
+      organizationId={organization?.id}
     />
   );
 }
@@ -66,6 +66,7 @@ function ProjectSearchBarRow(props: EventsSearchBarRowProps) {
 function EventsSearchBarRowContent({
   inputId,
   aiFeaturesEnabled,
+  organizationId,
   projectId,
   tableName,
   isV4 = true,
@@ -75,20 +76,25 @@ function EventsSearchBarRowContent({
   observed,
   managedEnvironmentPolicy,
   erroredColumns,
+  retryingColumns,
   fieldReason,
+  valueWarnings,
   freeTextReason,
+  locked,
   onApplyFilters,
   onRequestColumns,
+  onRetryColumn,
   presetSections,
   onQueryPresetPick,
   aiDataContext,
   aiScoreNames,
-  className,
   registry = EVENTS_FIELD_REGISTRY,
   size = "default",
   spacing = "table",
 }: {
   aiFeaturesEnabled: boolean;
+  /** The project's organization; undefined until the session knows it. */
+  organizationId?: string;
   inputId?: string;
   spacing?: "table" | "page" | "flush";
   projectId?: string;
@@ -105,6 +111,11 @@ function EventsSearchBarRowContent({
    *  empty (per column) instead of pinning, matching the sidebar's settled-error
    *  state, without blocking other columns. */
   erroredColumns?: ReadonlySet<string>;
+  /** Columns currently refetching after an error. */
+  retryingColumns?: ReadonlySet<string>;
+  valueWarnings?: React.ComponentProps<
+    typeof ComposerWithPreview
+  >["valueWarnings"];
   /** Given a filter token's field, the reason it is not applied on the current
    *  surface (e.g. the chart view can't filter on it) — dims the pill + hover.
    *  Undefined leaves all filters active. */
@@ -114,6 +125,8 @@ function EventsSearchBarRowContent({
   ) => string | null;
   /** Reason free-text tokens are not applied on the current surface, or null. */
   freeTextReason?: string | null;
+  /** Filters the host applies itself, shown before the query. See `lockedQuery`. */
+  locked?: React.ComponentProps<typeof ComposerWithPreview>["locked"];
   /**
    * Applies AI-generated filters (apply-immediately); the bar re-derives them.
    * Preserves filters the grammar can't represent (no-silent-drop contract) —
@@ -126,6 +139,8 @@ function EventsSearchBarRowContent({
    * (request the observed-options keys so the prompt sees real values).
    */
   onRequestColumns?: (columns: readonly string[]) => void;
+  /** Retry loading options for one errored column. */
+  onRetryColumn?: (column: string) => void;
   /** Complete queries supplied by the host view. */
   presetSections?: QueryPresetSection[];
   onQueryPresetPick?: (presetId: string) => void;
@@ -135,10 +150,6 @@ function EventsSearchBarRowContent({
   /** Observed score names by column type, for the server's score-name
    *  validation of the generated filters (undefined sets are not enforced). */
   aiScoreNames?: ObservedScoreNames;
-  /** Overrides the wrapper spacing. The default (`px-2 pt-2 pb-1`) aligns the
-   *  bar with the desktop toolbar row; the mobile Filters sheet passes flush
-   *  padding so the bar lines up with the sheet's other sections. */
-  className?: string;
   /** The view-specific grammar and filter contract. */
   registry?: FieldRegistry;
   /** `large` on full-page lists; embedded toolbars keep the default. */
@@ -161,9 +172,12 @@ function EventsSearchBarRowContent({
     registry.id === "users"
       ? registry.id
       : undefined;
-  const aiAvailable =
-    Boolean(projectId && aiRegistryId && aiFeaturesEnabled) &&
-    registry.aiFilterPrompt;
+  const aiSupported =
+    Boolean(projectId && aiRegistryId) && registry.aiFilterPrompt;
+  const aiAvailable = aiSupported && aiFeaturesEnabled;
+  // Only the organization setting is missing: Ask AI shows disabled, with a hint.
+  const aiFeaturesOffOrganizationId =
+    aiSupported && !aiFeaturesEnabled ? organizationId : undefined;
 
   const activateAi = React.useCallback(() => {
     // Ground the model on real project values: lazily request the AI columns so
@@ -178,7 +192,7 @@ function EventsSearchBarRowContent({
         "min-w-0",
         spacing === "table" && "px-2 pt-2 pb-1",
         spacing === "page" && "px-3 pt-2 pb-1",
-        className,
+        spacing === "flush" && "p-0",
       )}
     >
       {aiOpen && aiAvailable && aiRegistryId && projectId ? (
@@ -206,10 +220,15 @@ function EventsSearchBarRowContent({
                 observed={observed}
                 managedEnvironmentPolicy={managedEnvironmentPolicy}
                 erroredColumns={erroredColumns}
+                retryingColumns={retryingColumns}
                 fieldReason={fieldReason}
+                valueWarnings={valueWarnings}
                 freeTextReason={freeTextReason}
+                locked={locked}
                 onActivateAi={aiAvailable ? activateAi : undefined}
+                aiFeaturesOffOrganizationId={aiFeaturesOffOrganizationId}
                 onRequestColumns={onRequestColumns}
+                onRetryColumn={onRetryColumn}
                 presetSections={presetSections}
                 onQueryPresetPick={onQueryPresetPick}
                 registry={registry}
@@ -221,7 +240,7 @@ function EventsSearchBarRowContent({
               <div
                 className={cn(
                   "flex shrink-0 items-center",
-                  size === "large" ? "h-9" : "h-8",
+                  size === "large" ? "h-9" : "h-7",
                 )}
               >
                 <HiddenFiltersHint filters={hiddenFilters} />

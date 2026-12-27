@@ -3,6 +3,7 @@ import { getHealthTool, handleGetHealth } from "./tools/getHealth";
 
 export const healthFeature = {
   name: "health",
+  toolset: "platform",
   description: "Check Langfuse health",
   tools: [
     {

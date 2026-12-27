@@ -29,6 +29,7 @@ import {
 
 export const scoresFeature = {
   name: "scores",
+  toolset: "scores",
   description:
     "Read scores and manage score configurations in the current Langfuse project",
   tools: [

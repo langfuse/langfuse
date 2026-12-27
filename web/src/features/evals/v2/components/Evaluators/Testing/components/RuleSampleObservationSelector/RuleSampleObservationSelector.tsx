@@ -1,13 +1,16 @@
 import { useMemo } from "react";
-import { TopicsTargetObject, type FilterState } from "@langfuse/shared";
+import {
+  isTranscriptTargetObject,
+  type EvalTargetObject,
+  type FilterState,
+} from "@langfuse/shared";
 
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import {
   RULE_SAMPLE_FIELD_REGISTRY,
-  TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY,
+  TRANSCRIPT_SAMPLE_FIELD_REGISTRIES,
 } from "@/src/features/evals/v2/constants/evaluatorSearchRegistry";
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 import {
   SampleObservationSelectorBase,
   type SampleObservation,
@@ -24,7 +27,12 @@ const addRuleTagAlias: Parameters<
 >[0]["mapObservedOptions"] = (observed) =>
   observed === undefined
     ? undefined
-    : { ...observed, tags: observed.traceTags ?? [] };
+    : {
+        ...observed,
+        ...(observed.traceTags !== undefined
+          ? { tags: observed.traceTags }
+          : {}),
+      };
 
 const resolveSelection: Parameters<
   typeof SampleObservationSelectorBase
@@ -57,7 +65,7 @@ export function RuleSampleObservationSelector({
   selectedObservationId: string | null;
   onSelect: (observation: SampleObservation | null) => void;
   onOpenTrace: (observation: SampleObservation) => void;
-  targetObject: RuleTargetObject;
+  targetObject: EvalTargetObject;
   filterTitle: string;
   filterDescription: string;
   filterTooltip: string;
@@ -76,8 +84,8 @@ export function RuleSampleObservationSelector({
       previewFilters={previewFilters}
       tableName={tableName}
       registry={
-        targetObject === TopicsTargetObject
-          ? TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY
+        isTranscriptTargetObject(targetObject)
+          ? TRANSCRIPT_SAMPLE_FIELD_REGISTRIES[targetObject]
           : RULE_SAMPLE_FIELD_REGISTRY
       }
       selectedObservationId={selectedObservationId}
@@ -93,7 +101,7 @@ export function RuleSampleObservationSelector({
       matchingDescription="The first match is used to preview attached evaluator mappings."
       matchingTooltip="Observations matching the rule filters over the last seven days."
       formatCount={(count) =>
-        `(${compactNumberFormatter(count)} ${count === 1 ? "match" : "matches"})`
+        `(${formatNumber(count, { notation: "compact" })} ${count === 1 ? "match" : "matches"})`
       }
       mapObservedOptions={addRuleTagAlias}
     />

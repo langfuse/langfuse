@@ -3,26 +3,48 @@ import { ArrayParam, useQueryParams, withDefault } from "use-query-params";
 import type { FilterState } from "@langfuse/shared";
 
 import type { GatewayAnalyticsLabelSource } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/types/gatewayAnalyticsWidget";
+import { GATEWAY_GROUP_SPEND_DIMENSION } from "@/src/features/ai-gateway/constants/gatewayGroupSpendDimension";
+
+const EMPTY_GROUP_LABELS: ReadonlyMap<string, string> = new Map();
+const EMPTY_IDS: string[] = [];
 
 /**
- * User and API key selections, kept in the URL so the filters in the page
- * title row and the dashboard below share them. Values are IDs; options show
- * member and API key names. Viewers without the User filter ignore a shared
- * `users` param, since they would have no control to clear it.
+ * Group, user, and API key selections, kept in the URL so the filters in the
+ * page title row and the dashboard below share them. Values are IDs; options
+ * show group, member, and API key names. Viewers without the User or Group
+ * filter ignore shared `users` / `groups` params, since they would have no
+ * control to clear them.
  */
 export function useGatewayAnalyticsFilters({
   labels,
+  groupLabels = EMPTY_GROUP_LABELS,
   apiKeyOwnerById,
   canFilterByUser,
+  hasGroupsEntitlement = false,
+  hasGroups,
 }: {
   labels: Record<GatewayAnalyticsLabelSource, ReadonlyMap<string, string>>;
+  groupLabels?: ReadonlyMap<string, string>;
   apiKeyOwnerById: ReadonlyMap<string, string | null>;
   canFilterByUser: boolean;
+  hasGroupsEntitlement?: boolean;
+  /** `undefined` while labels are loading or failed to load; boolean once known. */
+  hasGroups?: boolean;
 }) {
   const [query, setQuery] = useQueryParams({
+    groups: withDefault(ArrayParam, []),
     users: withDefault(ArrayParam, []),
     gatewayKeys: withDefault(ArrayParam, []),
   });
+  const rawGroupIds = useMemo(() => withoutNulls(query.groups), [query.groups]);
+  // Honor a shared `?groups=` param while labels are loading or if loading
+  // fails, and keep the control visible so the user can still clear it; once
+  // labels confirm the org has no groups (`hasGroups === false`), ignore it.
+  const canFilterByGroup =
+    canFilterByUser && hasGroupsEntitlement && hasGroups !== false;
+  const showGroupFilter =
+    canFilterByGroup && (hasGroups === true || rawGroupIds.length > 0);
+  const groupIds = canFilterByGroup ? rawGroupIds : EMPTY_IDS;
   const userIds = useMemo(
     () => (canFilterByUser ? withoutNulls(query.users) : []),
     [canFilterByUser, query.users],
@@ -38,12 +60,14 @@ export function useGatewayAnalyticsFilters({
 
   const filters = useMemo(
     () => [
+      ...anyOf(GATEWAY_GROUP_SPEND_DIMENSION, groupIds, "arrayOptions"),
       ...anyOf("aiGatewayKeyOwnerUserId", userIds),
       ...anyOf("aiGatewayKeyId", apiKeyIds),
     ],
-    [userIds, apiKeyIds],
+    [groupIds, userIds, apiKeyIds],
   );
 
+  const groupOptions = useMemo(() => toOptions(groupLabels), [groupLabels]);
   const userOptions = useMemo(() => toOptions(labels.users), [labels.users]);
   const apiKeyOptions = useMemo(
     () => toApiKeyOptions(labels.apiKeys, userIds, apiKeyOwnerById),
@@ -52,6 +76,12 @@ export function useGatewayAnalyticsFilters({
 
   return {
     filters,
+    showGroupFilter,
+    group: {
+      values: groupIds,
+      options: groupOptions,
+      onValueChange: (values: string[]) => setQuery({ groups: values }),
+    },
     user: {
       values: userIds,
       options: userOptions,
@@ -139,7 +169,11 @@ function filterMatchingGatewayKeys(
   });
 }
 
-function anyOf(column: string, values: string[]): FilterState {
+function anyOf(
+  column: string,
+  values: string[],
+  type: "stringOptions" | "arrayOptions" = "stringOptions",
+): FilterState {
   if (values.length === 0) return [];
-  return [{ column, operator: "any of", value: values, type: "stringOptions" }];
+  return [{ column, operator: "any of", value: values, type }];
 }

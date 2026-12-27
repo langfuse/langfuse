@@ -1,10 +1,12 @@
 import { useState } from "react";
 
 import { type NewGroup } from "@/src/features/groups/components/CreateGroupDialog";
-import { memberCountLabel } from "@/src/features/groups/groupMember";
 import { isGroupRole } from "@/src/features/groups/groupRoles";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { api } from "@/src/utils/api";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+} from "@/src/utils/api";
 
 export function useCreateGroup({
   orgId,
@@ -17,7 +19,9 @@ export function useCreateGroup({
   onPartlySaved: (group: { id: string }) => void;
 }) {
   const utils = api.useUtils();
-  const create = api.groups.create.useMutation();
+  const create = api.groups.create.useMutation({
+    onError: (error) => reportTrpcErrorWithoutToast(error, "groups"),
+  });
   const setOrgRole = api.groups.setOrgRole.useMutation();
   const addMembers = api.groups.addMembers.useMutation();
   // Spans the three mutations and the refetch, so the new group is listed before it opens.
@@ -40,19 +44,10 @@ export function useCreateGroup({
       onDone();
       if (results.some((result) => result.status === "rejected")) {
         onPartlySaved(group);
-        return;
       }
-      showSuccessToast({
-        operation: "group.create",
-        title: "Group created",
-        description:
-          userIds.length > 0
-            ? `${group.displayName} created with ${memberCountLabel(userIds.length)}`
-            : `${group.displayName} created`,
-        duration: 3000,
-      });
-    } catch {
+    } catch (error) {
       // The create error shows in the dialog.
+      reportNonTrpcError(error, "groups");
     } finally {
       setIsSaving(false);
     }

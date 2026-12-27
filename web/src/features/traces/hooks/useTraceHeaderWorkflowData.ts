@@ -1,3 +1,4 @@
+import { SESSION_DETAIL_QUERY_META } from "@/src/features/sessions/hooks/useSessionDetailData";
 import { api } from "@/src/utils/api";
 
 export function useTraceHeaderWorkflowData({
@@ -15,7 +16,7 @@ export function useTraceHeaderWorkflowData({
 }) {
   const session = api.sessions.byIdWithScoresFromEvents.useQuery(
     { projectId, sessionId: sessionId ?? "" },
-    { enabled: !!sessionId && isMember },
+    { enabled: !!sessionId && isMember, meta: SESSION_DETAIL_QUERY_META },
   );
   const counts = api.comments.getCountByObjectId.useQuery(
     { projectId, objectId, objectType },

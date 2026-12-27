@@ -1,12 +1,11 @@
 // Golden SQL for the public experiments API reads (summaries and items).
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
 } from "./__tests__/goldenHarness";
 
 vi.mock("./clickhouse", async (importOriginal) => {
@@ -40,15 +39,7 @@ const NO_ITEM_FIELDS = {
   includeExperimentMetadata: false,
 };
 
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-describeWithClickhouse("golden: experiments public API family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: experiments public API family", () => {
   it.each([false, true])(
     "queryExperimentSummaryRowsForPublicApi includeMetadata=%s",
     async (includeMetadata) => {

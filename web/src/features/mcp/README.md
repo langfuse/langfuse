@@ -13,27 +13,28 @@ A complete list of tools can be seen under [mcp.reference.langfuse.com](https://
 ### Prerequisites
 
 - Langfuse instance running locally
-- Project-scoped API key (Public Key + Secret Key)
+- Project ID and a project-scoped API key's secret key
 - Claude Code or another MCP-compatible client
 
 ### Steps
 
 1. **Get API Keys**
    - Navigate to `http://localhost:3000/project/{project-id}/settings`
-   - Create or copy a project-scoped API key (`pk-lf-...` and `sk-lf-...`)
-   - Note: Organization-level keys are not supported
+   - Create a project-scoped API key and copy its secret key (`sk-lf-...`)
+   - Copy the project ID from the URL or the project settings
+   - Organization keys work too; see [Multi-project access](#multi-project-access)
 
 2. **Encode Credentials**
 
    ```bash
-   echo -n "pk-lf-xxx:sk-lf-xxx" | base64
+   echo -n "{project-id}:sk-lf-xxx" | base64
    ```
 
    Output:
 
    ```
    // Example. Real token will be much longer
-   cGstbGYteHh4OnNrLWxmLXh4eA==
+   e3Byb2plY3QtaWR9OnNrLWxmLXh4eA==
    ```
 
 3. **Add to Claude Code**
@@ -58,6 +59,15 @@ Read `getDashboardWidgetGuide` before authoring. `createDashboardWidget` accepts
 Widget reads adapt classic records without writing them and retain invalid widgets with an error. Check conversion warnings before saving: legacy row limits and sorting can differ. Saving upgrades a classic widget; classic REST PATCH then returns 409. Public REST write schemas are unchanged.
 
 Managed dashboard examples are read-only definitions from the code catalog. Copy their widget definitions into project-owned widgets before creating an editable dashboard. Existing legacy Home cards remain in place until explicitly converted with `convertDashboardPlacement`. Supply the expected placement from `getDashboard` and its explicit legacy `queryVersion` (`v1` or `v2`) for external calls, plus any required model or score selections. The API key does not identify which legacy read path the user sees; Halo infers it from its actual user. The tool replaces the card atomically with separate charts. New preset placements cannot be created through MCP. The curated catalog follows the deployment’s supported data version. On deployments without metrics tools, the guide explains that analytics results cannot be verified through MCP.
+
+## Task tools
+
+The SDK's `TasksExtension` serves the tasks protocol; `core/tasks.ts` gives it a store. A feature lists its `McpTaskKind`s in `taskKinds`, and the tool that starts the work answers with `await createTaskResult({ context, request, kind, ref })` when that returns a handle, else with its usual result. A task id encodes the kind, the project and the feature's own reference, so the work's durable record is the task's only store; every task request is authorized against the request's API key.
+
+| Task kind       | Tool                  | Reference             |
+| --------------- | --------------------- | --------------------- |
+| `batcheval`     | `runBatchEvaluation`  | The batch action      |
+| `topicsnapshot` | `createTopicSnapshot` | The snapshot's map id |
 
 ## Architecture
 
@@ -89,9 +99,9 @@ Resources are served by the SDK: the bundled Langfuse skills through its Skills 
 ```
 1. Client sends request with Authorization header
    ↓
-2. API endpoint validates BasicAuth (PUBLIC_KEY:SECRET_KEY)
+2. API endpoint validates BasicAuth (PROJECT_ID:SECRET_KEY) or Bearer (SECRET_KEY)
    ↓
-3. Verify API key has project-level scope
+3. Verify the API key's secret key was presented
    ↓
 4. Build ServerContext from API key metadata
    ↓
@@ -106,13 +116,27 @@ Resources are served by the SDK: the bundled Langfuse skills through its Skills 
 
 ```typescript
 {
-  projectId: "proj-123",      // Auto-injected from API key
+  projectId: "proj-123",      // Auto-injected from API key; absent for organization keys
   orgId: "org-456",           // Auto-injected from API key
   apiKeyId: "key-789",        // For audit logging
   publicKey: "pk-lf-...",     // For reference
   auth: { principal, policies } // Authorizes each tool call
 }
 ```
+
+### Tool visibility
+
+`tools/list` offers only the tools the key's role may run: each tool's `action` is checked with `authorizeProject`, the check `tools/call` runs. A read-only key lists no write tools. A key bound to no project lists a tool when its role allows the tool in at least one of its projects. Calling a tool the list hid still returns the 403 that names the missing permission.
+
+Each `tools/list` response records two Datadog distributions: `langfuse.mcp.tools_list.tool_count` (tools listed) and `langfuse.mcp.tools_list.response_bytes` (serialized response size, a proxy for the context a client spends loading every definition).
+
+### Multi-project access
+
+Keys bound to no project, such as organization keys, pass a required `projectId` on every project tool call; `listProjects` lists the projects they can access. Each call is authorized on the project it names.
+
+### Tool Names
+
+Tool names are at most 28 characters. Clients prefix each name with the server name (Claude Code sends `mcp__<server>__<tool>`), and some model APIs reject tool names over 64 characters.
 
 ### Tool Annotations
 
@@ -161,17 +185,17 @@ A host sends a view its tool result once. A view that starts again in the same f
 
 ## Authentication
 
-All clients require BasicAuth authentication using your Langfuse API keys.
+All clients require BasicAuth authentication using your project ID and a Langfuse secret key, or Bearer authentication using the secret key alone.
 
 ### 1. Generate Basic Auth Token
 
-Encode your Langfuse API keys (Public Key:Secret Key) to base64:
+Encode your project ID and secret key (Project ID:Secret Key) to base64:
 
 ```bash
-echo -n "pk-lf-your-public-key:sk-lf-your-secret-key" | base64
+echo -n "your-project-id:sk-lf-your-secret-key" | base64
 ```
 
-This outputs your BasicAuth token (e.g., `cGstbGYt...`).
+This outputs your BasicAuth token (e.g., `eW91ci1w...`).
 
 ### 2. Choose Your Langfuse URL
 

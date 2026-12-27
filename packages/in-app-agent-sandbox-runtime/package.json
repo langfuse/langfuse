@@ -4,14 +4,15 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "24"
+    "node": "26"
   },
   "scripts": {
     "build": "tsc",
     "build:test": "tsc",
     "build:docker-image": "tsc && docker build . -t langfuse-in-app-agent-sandbox:latest && touch .local-image-built",
     "start": "node ./dist/server.js",
-    "test": "vitest run src",
+    "test": "pnpm dlx bun@1.5.0 test --no-env-file --no-install --isolate ./src/",
+    "test:unit": "pnpm run test",
     "test:e2e": "pnpm run build && docker build . -t langfuse-in-app-agent-sandbox:e2e && vitest run tests",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "format": "oxfmt --write .",
@@ -23,7 +24,7 @@
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
     "@types/dockerode": "^4.0.1",
-    "@types/node": "^24.3.0",
+    "@types/node": "^26.6.11",
     "dockerode": "^5.0.1",
     "oxfmt": "^0.78.0",
     "typescript": "^5.7.2",

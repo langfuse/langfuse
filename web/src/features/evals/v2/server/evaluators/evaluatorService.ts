@@ -42,6 +42,7 @@ import {
 } from "./evaluatorTypes";
 import {
   testEvaluator as executeEvaluatorTest,
+  testEvaluatorOnSession as executeEvaluatorTestOnSession,
   testEvaluatorOnTrace as executeEvaluatorTestOnTrace,
 } from "./testEvaluator";
 import * as repository from "./evaluatorRepository";
@@ -160,7 +161,7 @@ export class EvaluatorService {
     orderBy?: EvaluatorListOrderBy;
     search?: string;
     filter?: FilterState;
-    includeTraceTranscriptAssignments?: boolean;
+    ruleVisibility?: RuleVisibility;
   }) {
     const page = await repository.listEvaluators({
       prisma: this.prisma,
@@ -178,6 +179,7 @@ export class EvaluatorService {
     cursor?: { createdAt: Date; id: string };
     search?: string;
     types?: EvalTemplateType[];
+    ruleVisibility?: RuleVisibility;
   }) {
     const page = await repository.listEvaluatorsCursor({
       prisma: this.prisma,
@@ -216,11 +218,16 @@ export class EvaluatorService {
     });
   }
 
-  async get(projectId: string, evaluatorId: string) {
+  async get(
+    projectId: string,
+    evaluatorId: string,
+    options?: { ruleVisibility?: RuleVisibility },
+  ) {
     const evaluator = await repository.findEvaluator({
       prisma: this.prisma,
       projectId,
       evaluatorId,
+      ruleVisibility: options?.ruleVisibility,
     });
     if (!evaluator) throw new LangfuseNotFoundError("Evaluator not found");
     return normalizeEvaluatorPromptMessages(evaluator);
@@ -446,7 +453,11 @@ export class EvaluatorService {
     return normalizeEvaluatorPromptMessages(evaluator);
   }
 
-  async patch(input: PatchEvaluatorInput, createdByUserId: string | null) {
+  async patch(
+    input: PatchEvaluatorInput,
+    createdByUserId: string | null,
+    options?: { ruleVisibility?: RuleVisibility },
+  ) {
     const validationResult = input.definition
       ? await this.validatePatchedEvaluatorForPersistence(
           input,
@@ -459,6 +470,7 @@ export class EvaluatorService {
         input,
         createdByUserId,
         validationResult,
+        ruleVisibility: options?.ruleVisibility,
       }),
     );
     await invalidateProjectEvalConfigCaches(input.projectId);
@@ -588,7 +600,10 @@ export class EvaluatorService {
     await this.audit({ action: "delete", projectId, evaluatorId });
   }
 
-  async deleteMany(input: DeleteEvaluatorsInput) {
+  async deleteMany(
+    input: DeleteEvaluatorsInput,
+    options?: { ruleVisibility?: RuleVisibility },
+  ) {
     const evaluatorIds = await this.prisma.$transaction(async (prisma) => {
       const ids =
         "evaluatorIds" in input
@@ -598,6 +613,7 @@ export class EvaluatorService {
               projectId: input.projectId,
               search: input.search,
               filter: input.filter,
+              ruleVisibility: options?.ruleVisibility,
             });
 
       for (const evaluatorId of ids) {
@@ -661,6 +677,30 @@ export class EvaluatorService {
       ...executionParams
     } = params;
     return executeEvaluatorTestOnTrace({
+      ...executionParams,
+      ...(await this.resolveTestDefinition({
+        projectId: params.projectId,
+        evaluatorId: requestedEvaluatorId,
+        definition: requestedDefinition,
+      })),
+    });
+  }
+
+  async testEvaluatorOnSession(
+    params: Omit<
+      Parameters<typeof executeEvaluatorTestOnSession>[0],
+      "evaluatorId" | "definition" | "includeEvaluatorLink"
+    > & {
+      evaluatorId?: string;
+      definition?: EvaluatorDefinition;
+    },
+  ) {
+    const {
+      evaluatorId: requestedEvaluatorId,
+      definition: requestedDefinition,
+      ...executionParams
+    } = params;
+    return executeEvaluatorTestOnSession({
       ...executionParams,
       ...(await this.resolveTestDefinition({
         projectId: params.projectId,
@@ -803,6 +843,7 @@ async function patchEvaluator(params: {
   };
   createdByUserId: string | null;
   validationResult: Awaited<ReturnType<typeof validateEvaluatorForPersistence>>;
+  ruleVisibility?: RuleVisibility;
 }) {
   const { tx, input, createdByUserId } = params;
   const current = await repository.findEvaluator({
@@ -839,6 +880,7 @@ async function patchEvaluator(params: {
         projectId: input.projectId,
         evaluatorId: input.evaluatorId,
         definition: input.definition,
+        visibility: params.ruleVisibility,
       });
       await repository.appendEvaluatorVersion({
         tx,
@@ -862,6 +904,7 @@ async function patchEvaluator(params: {
     prisma: tx,
     projectId: input.projectId,
     evaluatorId: input.evaluatorId,
+    ruleVisibility: params.ruleVisibility,
   });
   if (!updated) throw new LangfuseNotFoundError("Evaluator not found");
   return updated;
@@ -937,6 +980,7 @@ async function updateEvaluator(params: {
     prisma: tx,
     projectId: input.projectId,
     evaluatorId: input.evaluatorId,
+    ruleVisibility: params.ruleVisibility,
   });
   if (!updated) throw new LangfuseNotFoundError("Evaluator not found");
   return updated;

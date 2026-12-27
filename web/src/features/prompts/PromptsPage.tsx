@@ -136,7 +136,7 @@ export default function PromptsPage() {
               </ImportPromptsButtonDialogController>
             )}
             <ActionButton
-              icon={<PlusIcon size="base" color="default" aria-hidden="true" />}
+              icon={<PlusIcon size="base" color="inherit" aria-hidden="true" />}
               hasAccess={hasCUDAccess}
               href={`/project/${projectId}/prompts/new${folderQueryParam ? `?folder=${encodeURIComponent(folderQueryParam)}` : ""}`}
               trackingEventName="prompts:new_form_open"

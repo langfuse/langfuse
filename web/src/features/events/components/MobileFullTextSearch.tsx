@@ -22,17 +22,11 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 export function MobileFullTextSearch({
   currentQuery,
   updateQuery,
-  tableAllowsFullTextSearch,
-  metadataSearchFields,
   tableName = "observations-events",
-  isV4 = true,
 }: {
   currentQuery?: string;
   updateQuery: (query: string) => void;
-  tableAllowsFullTextSearch?: boolean;
-  metadataSearchFields?: string[];
   tableName?: string;
-  isV4?: boolean;
 }) {
   const capture = usePostHogClientCapture();
   const committed = currentQuery ?? "";
@@ -51,7 +45,7 @@ export function MobileFullTextSearch({
   const submit = (query: string) => {
     capture("table:search_submit", {
       tableName,
-      isV4,
+      isV4: true,
     });
     updateQuery(query);
   };
@@ -59,11 +53,7 @@ export function MobileFullTextSearch({
   return (
     <SearchInput
       size="large"
-      placeholder={
-        tableAllowsFullTextSearch
-          ? "Search…"
-          : `Search (${metadataSearchFields?.join(", ") ?? ""})`
-      }
+      placeholder="Search…"
       value={draft}
       onChange={(next) => {
         setDraft(next);

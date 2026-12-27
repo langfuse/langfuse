@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import { useMemo } from "react";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
@@ -26,6 +25,7 @@ export function ConnectedWebCalloutSettingsTable({
   const deleteMutation = api.webCallouts.delete.useMutation({
     onSuccess: async () => {
       await utils.webCallouts.invalidate();
+      // oxlint-disable-next-line typescript/no-deprecated -- Legacy web callout delete confirmation toast.
       showSuccessToast({
         operation: "web_callout_endpoint.delete",
         title: "Callout endpoint deleted",
@@ -59,7 +59,7 @@ export function ConnectedWebCalloutSettingsTable({
     if (endpoints.isError) {
       return "Could not load the callout endpoint configuration.";
     }
-    if (endpoints.data?.length) {
+    if ((endpoints.data?.length ?? 0) > 0) {
       return "Currently you can only create one callout per project.";
     }
     return undefined;

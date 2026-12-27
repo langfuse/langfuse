@@ -1,8 +1,13 @@
+import { useState } from "react";
+
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { GroupMembersSection } from "@/src/features/groups/components/GroupMembersSection";
 import { GroupRoleDialog } from "@/src/features/groups/components/GroupRoleDialog";
-import { toMemberOption } from "@/src/features/groups/groupMember";
+import {
+  type GroupMember,
+  toMemberOption,
+} from "@/src/features/groups/groupMember";
 import {
   isScimManaged,
   NO_GROUP_EDIT_REASON,
@@ -12,6 +17,8 @@ import { useGroupOrgMembers } from "@/src/features/groups/hooks/useGroupOrgMembe
 import { useOrgGroups } from "@/src/features/groups/hooks/useOrgGroups";
 import { useRemoveGroupMember } from "@/src/features/groups/hooks/useRemoveGroupMember";
 import { useSetGroupOrgRole } from "@/src/features/groups/hooks/useSetGroupOrgRole";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
+import { reportNonTrpcError } from "@/src/utils/api";
 
 export function GroupDialog({
   orgId,
@@ -32,9 +39,10 @@ export function GroupDialog({
     organizationId: orgId,
   });
   const orgMembers = useGroupOrgMembers(orgId, canManageMembers);
-  const addMembers = useAddGroupMembers(group?.displayName ?? "Group");
-  const removeMember = useRemoveGroupMember(group?.displayName ?? "Group");
-  const setOrgRole = useSetGroupOrgRole(group?.displayName ?? "Group");
+  const addMembers = useAddGroupMembers();
+  const removeMember = useRemoveGroupMember();
+  const setOrgRole = useSetGroupOrgRole();
+  const [memberError, setMemberError] = useState<string | null>(null);
 
   if (!group) {
     if (groups.error)
@@ -52,6 +60,35 @@ export function GroupDialog({
     );
   }
 
+  const handleAddMembers = async (userIds: string[]) => {
+    setMemberError(null);
+    try {
+      await addMembers.mutateAsync({ orgId, groupId: group.id, userIds });
+    } catch (error) {
+      setMemberError(
+        formatActionError(error, "Couldn't add members. Try again."),
+      );
+      reportNonTrpcError(error, "groups");
+      throw error;
+    }
+  };
+
+  const handleRemoveMember = (member: GroupMember) => {
+    setMemberError(null);
+    removeMember
+      .mutateAsync({
+        orgId,
+        groupId: group.id,
+        userId: member.userId,
+      })
+      .catch((error) => {
+        setMemberError(
+          formatActionError(error, "Couldn't remove member. Try again."),
+        );
+        reportNonTrpcError(error, "groups");
+      });
+  };
+
   const memberIds = new Set(group.members.map((member) => member.userId));
   return (
     <GroupRoleDialog
@@ -62,7 +99,9 @@ export function GroupDialog({
       orgRole={group.orgRole}
       isAiGatewayEnabled={isAiGatewayEnabled}
       disabledReason={canEdit ? undefined : NO_GROUP_EDIT_REASON}
-      onChange={(role) => setOrgRole.mutate({ orgId, groupId: group.id, role })}
+      onChange={(role) =>
+        setOrgRole.mutateAsync({ orgId, groupId: group.id, role })
+      }
       onDone={onDone}
     >
       <GroupMembersSection
@@ -75,22 +114,12 @@ export function GroupDialog({
                   .map(toMemberOption),
                 isLoadingCandidates: orgMembers.isLoading,
                 isAdding: addMembers.isPending,
-                onAdd: (userIds) =>
-                  addMembers.mutateAsync({ orgId, groupId: group.id, userIds }),
+                onAdd: handleAddMembers,
               }
             : undefined
         }
-        onRemove={
-          canManageMembers
-            ? (member) =>
-                removeMember.mutate({
-                  orgId,
-                  groupId: group.id,
-                  userId: member.userId,
-                })
-            : undefined
-        }
-        error={addMembers.error?.message ?? removeMember.error?.message}
+        onRemove={canManageMembers ? handleRemoveMember : undefined}
+        error={memberError ?? undefined}
       />
     </GroupRoleDialog>
   );

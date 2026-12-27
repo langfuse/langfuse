@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type ChartThreshold } from "./chartThreshold";
 import {
   multiQueryConfigSchema,
   multiQueryConfigSaveSchema,
@@ -57,6 +58,8 @@ export function toWidgetDefinition(widget: {
     bins?: number;
     show_value_labels?: boolean;
     defaultSort?: { column: string; order: "ASC" | "DESC" };
+    thresholds?: ChartThreshold[];
+    yScale?: "linear" | "log";
   };
   definition?: unknown;
 }): WidgetDefinition {
@@ -92,6 +95,12 @@ export function toWidgetDefinition(widget: {
         bins: widget.chartConfig?.bins,
         defaultSort: widget.chartConfig?.defaultSort,
         showValueLabels: widget.chartConfig?.show_value_labels,
+        ...(widget.chartConfig?.yScale
+          ? { yScale: widget.chartConfig.yScale }
+          : {}),
+        ...(widget.chartType === "NUMBER" && widget.chartConfig?.thresholds
+          ? { thresholds: widget.chartConfig.thresholds }
+          : {}),
       },
     },
   });

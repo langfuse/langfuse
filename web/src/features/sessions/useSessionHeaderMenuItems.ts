@@ -5,7 +5,7 @@ import { useShareMenuItems } from "@/src/components/useShareMenuItems";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { type OpenPublicShareDialog } from "@/src/features/sharing/components/PublicShareDialogController";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 
 function buildSessionClickHouseQuery(
   table: "events_full" | "events_core",

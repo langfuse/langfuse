@@ -2,7 +2,6 @@ import {
   EvalTargetObject,
   EvalTemplateTypeEnum,
   findUnreadableVariables,
-  TopicsTargetObject,
   validateEvaluatorFiltersForTarget,
   type FilterState,
 } from "@langfuse/shared";
@@ -14,12 +13,11 @@ import type {
   RuleDraft,
   RuleSetupStore,
   RuleSetupStoreState,
-  RuleTargetObject,
 } from "@/src/features/evals/v2/types/rules";
 
 // The builder hides rejected filters, yet saving still submits them.
 function filtersAcceptedBy(
-  targetObject: RuleTargetObject,
+  targetObject: EvalTargetObject,
   filter: FilterState,
 ): FilterState {
   const rejected = new Set(
@@ -29,7 +27,7 @@ function filtersAcceptedBy(
   );
   const dropped = (condition: FilterState[number], index: number) =>
     rejected.has(index) ||
-    (targetObject === TopicsTargetObject &&
+    (targetObject === EvalTargetObject.TRACE_TRANSCRIPT &&
       TRACE_EVAL_HIDDEN_FILTER_COLUMNS.has(condition.column));
   return filter.some(dropped)
     ? filter.filter((condition, index) => !dropped(condition, index))
@@ -39,9 +37,9 @@ function filtersAcceptedBy(
 export function createRuleSetupStore(
   initialDraft: RuleDraft,
   targetSetup: {
-    targetObject: RuleTargetObject;
+    targetObject: EvalTargetObject;
     /** Switching target swaps the filter while it still equals the current target's default. */
-    defaultFilterFor?: (targetObject: RuleTargetObject) => FilterState;
+    defaultFilterFor?: (targetObject: EvalTargetObject) => FilterState;
   } = { targetObject: EvalTargetObject.EVENT },
 ): RuleSetupStore {
   const { defaultFilterFor } = targetSetup;

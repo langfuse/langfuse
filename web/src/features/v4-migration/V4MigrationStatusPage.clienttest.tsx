@@ -68,7 +68,11 @@ vi.mock("@/src/features/in-app-agent/components/InAppAiAgentProvider", () => ({
 
 vi.mock("@/src/features/v4-migration/V4MigrationContent", () => ({
   V4_MIGRATION_DEADLINE: "November 19, 2026",
-  useCopyMigrationPrompt: () => vi.fn(),
+  useCopyMigrationPrompt: () => ({
+    copyPrompt: vi.fn(),
+    copyStatus: { kind: "idle" as const },
+    isCopied: false,
+  }),
   useHasV4MigrationDeadline: () => mocks.hasDeadline,
   // Stand-ins for the shared sidebar copy: the real components are covered in
   // V4MigrationContent.clienttest.tsx, here we only assert they are rendered.
@@ -118,7 +122,6 @@ vi.mock("@/src/features/v4-migration/hooks/useV4MigrationData", () => ({
           experiments: { status: "loaded", result: "not_required" },
           apis: { status: "loaded", count: 0 },
           exports: { status: "loaded", count: 0 },
-          forceV3Experience: false,
         },
       ],
     ]),

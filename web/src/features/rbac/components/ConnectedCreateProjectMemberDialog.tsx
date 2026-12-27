@@ -1,12 +1,15 @@
 import { entitlementAccess, planLabels } from "@langfuse/shared";
 import type { ComponentProps } from "react";
 
+import { hasPricingPlan } from "@/src/ee/features/billing/fns/hasPricingPlan";
+import { planDialogHref } from "@/src/ee/features/billing/utils/planDialogLink";
 import { stripeProducts } from "@/src/ee/features/billing/utils/stripeCatalogue";
 import {
   useEntitlementLimit,
   useHasEntitlement,
   usePlan,
 } from "@/src/features/entitlements/hooks";
+import { useLock } from "@/src/features/plan-locks/hooks";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { CreateProjectMemberDialog } from "@/src/features/rbac/components/CreateProjectMemberDialog";
 import { getSeatState } from "@/src/features/rbac/fns/getSeatState";
@@ -17,6 +20,7 @@ import { showSuccessToast } from "@/src/features/notifications/showSuccessToast"
 import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { useOrganization } from "@/src/features/organizations/hooks";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { usePlanLockTracking } from "@/src/features/plan-locks/usePlanLockTracking";
 import { api } from "@/src/utils/api";
 
 const unlimitedMembersPlan = [...stripeProducts]
@@ -67,11 +71,27 @@ export function ConnectedCreateProjectMemberDialog({
   });
   const canManageProjectOwnership = canManageOrgOwnership;
   const hasProjectRoleEntitlement = useHasEntitlement("rbac-project-roles");
+  const projectRoleLock = useLock("project-roles", { hasAccess: true });
   const isAiGatewayEnabled = useIsFeatureEnabled("aiGateway", {
     organizationId: orgId,
   });
   const hasOnlySingleProjectAccess =
     !hasOrgAccess && hasProjectAccess && hasProjectRoleEntitlement;
+  const {
+    onActionClick: trackProjectRoleLock,
+    onAfterRead: trackProjectRoleLockRead,
+  } = usePlanLockTracking({
+    lockId: "project-roles",
+    surface: "invite",
+    // Counted only where the dialog shows the lock: to people who manage the
+    // organization's members. Project-only managers get another dialog with the
+    // feature, so an upgrade would not show them this field.
+    state:
+      project !== undefined && hasOrgAccess
+        ? projectRoleLock.state
+        : { kind: "open" },
+    plan: projectRoleLock.plan,
+  });
   const canManageBilling = useHasOrganizationAccess({
     organizationId: orgId,
     scope: "langfuseCloudBilling:CRUD",
@@ -95,10 +115,28 @@ export function ConnectedCreateProjectMemberDialog({
           upgradePlanName:
             unlimitedMembersPlan && planLabels[unlimitedMembersPlan],
           billingHref: canManageBilling
-            ? `/organization/${orgId}/settings/billing`
+            ? planDialogHref(
+                orgId,
+                "lock",
+                hasPricingPlan(unlimitedMembersPlan)
+                  ? unlimitedMembersPlan
+                  : undefined,
+                "members",
+              )
             : undefined,
         }
       : undefined;
+  const seatLock = useLock("members", {
+    hasAccess: hasOrgAccess,
+    used: seatLimit?.used,
+  });
+  const { onActionClick: trackSeatLock } = usePlanLockTracking({
+    lockId: "members",
+    surface: "invite",
+    // Counted where the dialog shows the seats line: once the seat counts have loaded.
+    state: seatLimit ? seatLock.state : { kind: "open" },
+    plan: seatLock.plan,
+  });
 
   return (
     <CreateProjectMemberDialog
@@ -108,6 +146,16 @@ export function ConnectedCreateProjectMemberDialog({
       isPending={createProjectMemberMutation.isPending}
       hasOnlySingleProjectAccess={hasOnlySingleProjectAccess}
       hasProjectRoleEntitlement={hasProjectRoleEntitlement}
+      projectRoleLock={
+        hasOrgAccess && projectRoleLock.state.kind === "plan"
+          ? {
+              id: "project-roles",
+              ...projectRoleLock,
+              onActionClick: trackProjectRoleLock,
+              onAfterRead: trackProjectRoleLockRead,
+            }
+          : null
+      }
       canManageOrgOwnership={canManageOrgOwnership}
       canManageProjectOwnership={canManageProjectOwnership}
       isAiGatewayEnabled={isAiGatewayEnabled}
@@ -138,20 +186,24 @@ export function ConnectedCreateProjectMemberDialog({
         });
       }}
       onAllInvited={(result) => {
-        showSuccessToast({
-          operation: "members.create",
-          ...describeInvitesSent(result),
-        });
+        if (surface !== "members_settings") {
+          // oxlint-disable-next-line typescript/no-deprecated -- Invite emails sent from non-settings surfaces after dialog closes.
+          showSuccessToast({
+            operation: "members.create",
+            ...describeInvitesSent(result),
+          });
+        }
         closeDialog();
       }}
-      onBeforeOpenBilling={(chipCount) =>
+      onBeforeOpenBilling={(chipCount) => {
         capture("members:invite_upgrade_click", {
           surface,
           seatState: getSeatState(seatLimit, chipCount),
           emailCount: chipCount,
           isOwner: canManageBilling,
-        })
-      }
+        });
+        trackSeatLock("upgrade");
+      }}
     />
   );
 }

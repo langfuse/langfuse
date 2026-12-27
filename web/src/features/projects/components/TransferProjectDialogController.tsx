@@ -49,6 +49,7 @@ export function TransferProjectDialogController({
 
   const transferProject = api.projects.transfer.useMutation({
     onSuccess: async () => {
+      // oxlint-disable-next-line typescript/no-deprecated -- Destructive exit redirects away after project transfer.
       showSuccessToast({
         operation: "project.transfer",
         title: "Project transferred",

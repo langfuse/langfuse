@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- Keep the legacy metric picker until dataset analytics is migrated. */
 import { DropdownMenuItem } from "@/src/components/ui/dropdown-menu";
 import { RESOURCE_METRICS } from "@/src/features/dashboard/lib/score-analytics-utils";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -14,9 +15,6 @@ export function DatasetAnalytics(props: {
       className="max-w-fit"
       placeholder="Search..."
       title="Charts"
-      variant="outline"
-      hideClearButton
-      showSelectedValueStrings={false}
       onValueChange={(values, changedValue, selectedKeys) => {
         if (values.length === 0) props.setSelectedMetrics([]);
 

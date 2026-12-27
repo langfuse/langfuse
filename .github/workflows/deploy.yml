@@ -26,6 +26,7 @@ on:
           - prod-us
           - prod-hipaa
           - prod-jp
+          - prod-in
         required: true
       ref:
         description: "Branch, tag, or SHA to deploy — keep 'Use workflow from' on main and enter your branch here (blank = main; non-main on prod-* needs Repo Admin)"
@@ -91,7 +92,7 @@ jobs:
                 return `["staging"]`
               }
               if (context.ref === "refs/heads/production") {
-                return `["prod-eu", "prod-us", "prod-hipaa", "prod-jp"]`
+                return `["prod-eu", "prod-us", "prod-hipaa", "prod-jp", "prod-in"]`
               }
             }
             return "[]"
@@ -162,17 +163,30 @@ jobs:
 
   notify-slack-on-failure:
     needs: [affected-services, affected-environments, resolve-ref, ecs-deploy]
-    if: failure()
+    if: failure() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/production')
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check manual deploy target
+        if: inputs.ref != ''
+        id: target
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DEPLOY_SHA: ${{ needs.resolve-ref.outputs.sha }}
+        with:
+          script: |
+            const { shouldAlertDeploy } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/notify-slack-failure.mjs`);
+            return shouldAlertDeploy(context, github.rest.repos, process.env.DEPLOY_SHA);
       - name: Notify Slack
+        if: steps.target.outputs.result != 'false'
         uses: ./.github/actions/notify-slack-failure
         with:
-          message: "❌ Deploy failed on ${{ github.ref_name }} (${{ needs.resolve-ref.outputs.sha || github.sha }})"
+          message: "❌ Deploy failed on ${{ inputs.ref || github.ref_name }} (${{ needs.resolve-ref.outputs.sha || github.sha }})"
+          severity: ${{ (startsWith(inputs.environment, 'prod-') || (github.event_name == 'push' && github.ref == 'refs/heads/production')) && 'PROD' || 'STAGING' }}
           webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}

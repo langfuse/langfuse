@@ -1,3 +1,4 @@
+import { startCase } from "lodash";
 import { InvalidRequestError, type FilterState } from "@langfuse/shared";
 import { homeCategoryQuery } from "./homeCategoryQuery";
 import { homeScoreAggregate } from "./homeScoreAggregate";
@@ -9,12 +10,16 @@ import {
 import {
   getResultUnit,
   getViewDeclaration,
+  measureLabelOverride,
   resolveWidgetRenderVersion,
   validateQuery,
   type QueryType,
   type ViewVersion,
 } from "@langfuse/shared/query";
-import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
+import {
+  displayNameForViewField,
+  mapLegacyUiTableFilterToView,
+} from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { mergeWidgetAndDashboardFilters } from "@/src/features/widgets/utils";
 import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import {
@@ -50,7 +55,70 @@ export type MultiQueryResult = {
   isPending: boolean;
   isError: boolean;
   error: string | null;
+  /** True when this slot streams ClickHouse progress instead of a one-shot fetch. */
+  usesBackendProgress?: boolean;
+  progress?: {
+    read_rows: number;
+    total_rows_to_read: number;
+    percent: number;
+  } | null;
 };
+
+const spinnerProgress = { type: "spinner" as const };
+
+export type MultiQueryLoadingProgress =
+  | typeof spinnerProgress
+  | { type: "indeterminate" }
+  | {
+      type: "determinate";
+      fraction: number;
+      read_rows: number;
+      total_rows_to_read: number;
+    };
+
+/**
+ * ClickHouse progress for a chart that is still loading. The fraction is the
+ * mean of each streaming query's monotonic percent. A query that already
+ * finished stays in that mean, and a failed query stays at the percent it
+ * reported (zero when it reported none), so the bar neither rewinds nor
+ * counts a failure as complete. A one-shot fetch keeps the spinner.
+ */
+export function multiQueryLoadingProgress(
+  plan: MultiQueryPlan,
+  results: MultiQueryResult[],
+): MultiQueryLoadingProgress {
+  const slots = plan.queries.map((_, index) => results[index]);
+  if (slots.every((result) => result && !result.isPending))
+    return spinnerProgress;
+  const streaming = slots.filter((result): result is MultiQueryResult =>
+    Boolean(result?.usesBackendProgress),
+  );
+  const pending = streaming.filter((result) => result.isPending);
+  if (pending.length === 0) return spinnerProgress;
+  if (pending.some((result) => !result.progress))
+    return { type: "indeterminate" as const };
+  const read_rows = streaming.reduce(
+    (sum, result) => sum + (result.progress?.read_rows ?? 0),
+    0,
+  );
+  const total_rows_to_read = streaming.reduce(
+    (sum, result) => sum + (result.progress?.total_rows_to_read ?? 0),
+    0,
+  );
+  const fraction =
+    streaming.reduce((sum, result) => {
+      const reported = result.progress?.percent;
+      const percent = reported ?? (result.isError || result.isPending ? 0 : 1);
+      return sum + Math.min(1, Math.max(0, percent));
+    }, 0) / streaming.length;
+  return {
+    type: "determinate",
+    fraction,
+    read_rows,
+    total_rows_to_read,
+  };
+}
+
 export type MultiQueryValue = {
   seriesId: string;
   queryId: string;
@@ -75,10 +143,23 @@ export type MultiQuerySeries = {
 };
 
 export const readableMultiQueryField = (field: string) => {
-  if (field === "providedModelName") return "Model";
   const words = field.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
+
+/** The breakdown field's name: the filter name of the same field, if it has one. */
+export const multiQueryDimensionLabel = (
+  view: MultiQuerySource["view"],
+  field: string,
+) => {
+  if (field === "aiGatewayMcpServerName") return "Server";
+  return (
+    displayNameForViewField(getWidgetQueryView(view), field) ??
+    startCase(field).replace(/\bId\b/g, "ID")
+  );
+};
+export const readableMultiQueryMeasure = (measure: string) =>
+  measureLabelOverride(measure) ?? readableMultiQueryField(measure);
 export function multiQueryMetricLabel(
   metric: MultiQuerySource["metrics"][number],
 ) {
@@ -88,7 +169,7 @@ export function multiQueryMetricLabel(
   const aggregation = metric.aggregation.startsWith("p")
     ? metric.aggregation
     : readableMultiQueryField(metric.aggregation);
-  return `${aggregation} ${readableMultiQueryField(metric.measure).toLowerCase()}`;
+  return `${aggregation} ${readableMultiQueryMeasure(metric.measure).toLowerCase()}`;
 }
 
 export function createMultiQueryTab(): MultiQueryTab {

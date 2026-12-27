@@ -116,7 +116,7 @@ function ActiveAnnotationPanel({
           <div className="bg-skeleton h-full w-full rounded-md" />
         )}
       </ResizablePanel>
-      <ResizableHandle withHandle />
+      <ResizableHandle />
       <ResizablePanel className="overflow-y-auto" minSize="20%">
         <CommentsSection
           projectId={projectId}

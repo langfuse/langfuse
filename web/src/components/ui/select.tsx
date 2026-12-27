@@ -17,7 +17,7 @@ import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.
  * picker look the same whichever primitive is behind it.
  */
 export const selectTriggerClassName =
-  "border-input bg-background placeholder:text-muted-foreground data-[placeholder]:text-muted-foreground disabled:bg-muted/50 flex h-8 w-full items-center justify-between gap-1 rounded-md border px-3 py-2 text-sm focus:border-foreground/40 focus:ring-foreground/10 focus:ring-3 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50";
+  "border-input bg-background placeholder:text-muted-foreground data-[placeholder]:text-muted-foreground disabled:bg-muted/50 flex h-7 w-full items-center justify-between gap-1 rounded-sm border px-3 py-2 text-sm focus:border-foreground/40 focus:ring-foreground/10 focus:ring-3 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50";
 
 /**
  * `selectTriggerClassName` with the hover fill of an outline button, for a

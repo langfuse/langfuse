@@ -13,7 +13,12 @@ import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
 
 // QueryBuilder.build checks the OTEL FINAL optimization before filter lowering.
 // Mock it so this stays unit-level and does not need ClickHouse.
-vi.mock("../../../server/clickhouse/queryOptions", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", async (importOriginal) => ({
+  SKIP_SCORES_DEDUP_REASON: (
+    await importOriginal<
+      typeof import("../../../server/clickhouse/queryOptions")
+    >()
+  ).SKIP_SCORES_DEDUP_REASON,
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));

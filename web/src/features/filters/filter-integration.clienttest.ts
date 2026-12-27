@@ -27,6 +27,7 @@ import {
   sessionFilterConfig,
 } from "./config/sessions-config";
 import { observationEventsFilterConfig } from "@/src/features/events/config/filter-config";
+import { usersEventsFilterConfig } from "./config/users-config";
 import { decodeAndNormalizeFilters } from "./hooks/useSidebarFilterState";
 import { resolveCheckboxOperator } from "./lib/sidebar-filter-actions";
 import {
@@ -689,6 +690,8 @@ describe("Numeric metadata filters on legacy tables", () => {
     ["traces", traceFilterConfig],
     ["observations", observationFilterConfig],
     ["scores", getScoreFilterConfig()],
+    ["users (v4)", usersEventsFilterConfig],
+    ["sessions (v4)", sessionEventsFilterConfig],
   ] as const)(
     "opens a shared link on the %s table without its numeric metadata comparison",
     (_label, config) => {

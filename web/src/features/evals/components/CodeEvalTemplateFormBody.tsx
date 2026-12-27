@@ -16,14 +16,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
 import { EvalTemplateSourceCodeLanguageEnum } from "@langfuse/shared";
 import { useTheme } from "next-themes";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "@langfuse/icons";
 
 import { Button } from "@/src/components/ui/button";
@@ -35,6 +28,7 @@ import { autoScrollOnSelectionDrag } from "@/src/components/editor/autoScrollOnS
 import { tolerateUnstableViewportPosAtCoords } from "@/src/components/editor/tolerateUnstableViewportPosAtCoords";
 import { codeMirrorSearchPanel } from "@/src/constants/codeMirrorSearchPanel";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
+import { useCanViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import {
   getCodeEvalHoverDocs,
@@ -59,7 +53,6 @@ type CodeEvalTemplateFormBodyProps = {
   editable: boolean;
   validationResult: CodeEvalValidationResult | null;
   ctxSample: string | null;
-  headerAction?: ReactNode;
 };
 
 const FORMAT_SHORTCUT_ARIA = "Alt+Shift+F";
@@ -231,9 +224,9 @@ export function CodeEvalTemplateFormBody({
   editable,
   validationResult,
   ctxSample,
-  headerAction,
 }: CodeEvalTemplateFormBodyProps) {
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
+  const sessionEvalsAvailable = useCanViewSessionEvals(projectId);
   const tooltipLayer = useLayerContainer("popover");
   const { resolvedTheme } = useTheme();
   const [isFormatting, setIsFormatting] = useState(false);
@@ -374,6 +367,7 @@ export function CodeEvalTemplateFormBody({
         hoverDocs: getCodeEvalHoverDocs(
           sourceCodeLanguage,
           traceEvalsAvailable,
+          sessionEvalsAvailable,
         ),
         ctxSample,
         languageExtension,
@@ -383,14 +377,19 @@ export function CodeEvalTemplateFormBody({
       codeMirrorTheme,
       ctxSample,
       languageExtension,
+      sessionEvalsAvailable,
       sourceCodeLanguage,
       traceEvalsAvailable,
     ],
   );
   const codeEvalCompletionExtension = useMemo(
     () =>
-      getCodeEvalCompletionExtension(sourceCodeLanguage, traceEvalsAvailable),
-    [sourceCodeLanguage, traceEvalsAvailable],
+      getCodeEvalCompletionExtension(
+        sourceCodeLanguage,
+        traceEvalsAvailable,
+        sessionEvalsAvailable,
+      ),
+    [sessionEvalsAvailable, sourceCodeLanguage, traceEvalsAvailable],
   );
   const extensions = useMemo(
     () => [
@@ -449,7 +448,6 @@ export function CodeEvalTemplateFormBody({
       <div className="flex items-center justify-between">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-muted-foreground text-sm">{languageLabel}</span>
-          {headerAction}
         </div>
         {shouldShowFormatButton ? (
           formatDisabledReason ? (

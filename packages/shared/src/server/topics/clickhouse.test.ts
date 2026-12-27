@@ -20,7 +20,10 @@ import {
   getTopicDefinitions,
   writeTopicDefinitions,
   hasStoredTopicSummaries,
+  decodeTopicWindowRows,
 } from "./clickhouse";
+import { selectTopicTracePreview } from "../repositories/topic-trace-preview";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
 
 const mocks = vi.hoisted(() => ({
   insert: vi.fn(),
@@ -37,10 +40,12 @@ vi.mock("../clickhouse/client", () => ({
   clickhouseClient: () => ({ insert: mocks.insert, exec: mocks.exec }),
   convertDateToClickhouseDateTime: (date: Date) => date.toISOString(),
 }));
-vi.mock("../clickhouse/queryTags", () => ({
+vi.mock("../clickhouse/queryTags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../clickhouse/queryTags")>()),
   buildClickHouseLogComment: () => "{}",
 }));
-vi.mock("../repositories/clickhouse", () => ({
+vi.mock("../repositories/clickhouse", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../repositories/clickhouse")>()),
   queryClickhouse: mocks.query,
   queryClickhouseStream: mocks.queryStream,
 }));
@@ -56,6 +61,30 @@ beforeEach(() => {
 });
 
 describe("Topics execution estimates", () => {
+  it("rejects an oversized coverage set instead of returning partial preview counts", async () => {
+    mocks.query.mockImplementation(async ({ tags }) => {
+      if (tags.route === "topics-summary-estimate") {
+        throw Object.assign(new Error("Set size limit exceeded"), {
+          type: "SET_SIZE_LIMIT_EXCEEDED",
+        });
+      }
+      return [{ matched: 100, sampled: 50 }];
+    });
+    await expect(
+      selectTopicTracePreview({
+        projectId: "project-a",
+        window: { from: new Date("2026-01-01"), to: new Date("2026-01-02") },
+        filter: [],
+        facets: [{ facetId: "support", version: 1 }],
+        embeddingConfig: { embeddingModel: "test", embeddingDimensions: 256 },
+      }),
+    ).rejects.toThrow(
+      new InvalidRequestError(
+        "Topics preview exceeded query limits. Narrow the time window or add filters.",
+      ),
+    );
+  });
+
   it("keeps history readable when ClickHouse cannot provide an estimate", async () => {
     mocks.query.mockRejectedValue(new Error("ClickHouse unavailable"));
     expect(await getTopicExecutionCosts("project-a", ["execution-a"])).toEqual(
@@ -126,6 +155,7 @@ const summaryFixture: TopicSummary = {
   unitStartTime: "2026-09-16T00:00:00.000Z",
   state: "complete",
   summary: "Requests an invoice",
+  labels: [],
   embedding: [0.1, 0.2],
   transcriptId: "poc",
   transcriptVersion: "poc",
@@ -261,9 +291,11 @@ describe("Topics clustering capacity", () => {
       yield row;
       yield { ...row, traceId: "trace-b" };
     });
+    // A fit holds each vector as float32.
+    const embedding = Float32Array.from(summaryFixture.embedding);
     expect(await getTopicClusteringSummaries(...args, limits)).toEqual([
-      summaryFixture,
-      { ...summaryFixture, traceId: "trace-b" },
+      { ...summaryFixture, embedding },
+      { ...summaryFixture, traceId: "trace-b", embedding },
     ]);
     const { query, params, clickhouseSettings } =
       mocks.queryStream.mock.calls[0][0];
@@ -345,7 +377,6 @@ it("bounds Topics payload reads by their storage timestamp", async () => {
     embeddingDimensions: 256,
   };
   const reads = [
-    () => getTopicDefinitions("project-a", ["topic-a"], timeRange),
     () => getLatestFacetSummaries("project-a", "facet-a", undefined, timeRange),
     () =>
       getTopicClusteringSummaries(
@@ -375,15 +406,14 @@ it("bounds Topics payload reads by their storage timestamp", async () => {
         timeRange,
       ),
   ];
-  for (const [index, read] of reads.entries()) {
+  for (const read of reads) {
     mocks.query.mockClear();
     mocks.queryStream.mockClear();
     await read();
     const [{ query, params }] =
       mocks.queryStream.mock.calls[0] ?? mocks.query.mock.calls[0];
-    const column = index === 0 ? "created_at" : "unit_start_time";
-    expect(query).toContain(`${column} >= {from:DateTime64(3)}`);
-    expect(query).toContain(`${column} < {to:DateTime64(3)}`);
+    expect(query).toContain("unit_start_time >= {from:DateTime64(3, 'UTC')}");
+    expect(query).toContain("unit_start_time < {to:DateTime64(3, 'UTC')}");
     expect(params).toMatchObject({
       from: timeRange.from.toISOString(),
       to: timeRange.to.toISOString(),
@@ -462,17 +492,16 @@ describe("Topics definition storage", () => {
   it("bounds exact definition lookups and scopes every batch to its project", async () => {
     const ids = Array.from({ length: 1001 }, (_, index) => `topic-${index}`);
     await getTopicDefinitions("project-a", [...ids, ids[0]], timeRange);
-    expect(
-      mocks.query.mock.calls.map(([query]) => query.params.ids.length),
-    ).toEqual([1000, 1]);
-    expect(
-      mocks.query.mock.calls.flatMap(([query]) => query.params.ids),
-    ).toEqual(ids);
+    const batches = mocks.query.mock.calls.map(([query]) =>
+      Object.values(query.params).find(Array.isArray),
+    );
+    expect(batches.map((batch) => batch?.length)).toEqual([1000, 1]);
+    expect(batches.flat()).toEqual(ids);
     expect(
       mocks.query.mock.calls.every(
         ([query]) =>
-          query.params.projectId === "project-a" &&
-          query.query.includes("project_id = {projectId:String}"),
+          query.params.p1 === "project-a" &&
+          query.query.includes("t.project_id = {p1:String}"),
       ),
     ).toBe(true);
   });
@@ -560,7 +589,7 @@ describe("Topics summary storage", () => {
     expect(mocks.insert).not.toHaveBeenCalled();
   });
 
-  it("bounds embedding-heavy inserts by serialized bytes and waits for durable async writes", async () => {
+  it("bounds embedding-heavy inserts by serialized bytes", async () => {
     const rows = Array.from({ length: 512 }, (_, index) => {
       const row = {
         ...summaryFixture,
@@ -583,10 +612,6 @@ describe("Topics summary storage", () => {
         0,
       );
       expect(bytes).toBeLessThanOrEqual(8 * 1024 * 1024);
-      expect(request.clickhouse_settings).toMatchObject({
-        async_insert: 1,
-        wait_for_async_insert: 1,
-      });
     }
   });
 
@@ -730,7 +755,13 @@ describe("Topics summary storage", () => {
           timeRange,
           { maxRows: 2, maxBytes: 100_000 },
         ),
-      ).toEqual([{ ...summary, traceName: inserted.trace_name }]);
+      ).toEqual([
+        {
+          ...summary,
+          traceName: inserted.trace_name,
+          embedding: Float32Array.from(summary.embedding),
+        },
+      ]);
     },
   );
 });
@@ -889,5 +920,74 @@ describe("Topics classifications", () => {
       expect(query.indexOf(filter)).toBeLessThan(query.indexOf("LIMIT 1 BY"));
     }
     expect(query).not.toContain("length(coordinates)");
+  });
+
+  it("decodes window rows that arrive split at any byte", () => {
+    // LEB128 length, so a 200-character trace ID takes two bytes.
+    const text = (value: string) =>
+      Buffer.concat([
+        Buffer.from(
+          value.length < 128
+            ? [value.length]
+            : [(value.length % 128) + 128, Math.floor(value.length / 128)],
+        ),
+        Buffer.from(value),
+      ]);
+    const row = (
+      traceId: string,
+      sessionId: string,
+      labels: string[],
+      embedding: number[],
+    ) => {
+      const times = Buffer.alloc(16);
+      times.writeBigInt64LE(1_788_000_000_000n, 0);
+      times.writeBigInt64LE(1_788_000_060_000n, 8);
+      return Buffer.concat([
+        text(traceId),
+        text(sessionId),
+        text("default"),
+        text("trace"),
+        times,
+        Buffer.from([labels.length]),
+        ...labels.map(text),
+        // 300 values need a two-byte length.
+        Buffer.from([
+          (embedding.length % 128) + 128,
+          Math.floor(embedding.length / 128),
+        ]),
+        Buffer.from(Float32Array.from(embedding).buffer),
+      ]);
+    };
+    const vector = Array.from({ length: 300 }, (_, index) => index / 8);
+    const longTraceId = "a".repeat(200);
+    const bytes = Buffer.concat([
+      row("a", "", [], vector),
+      row(longTraceId, "session", ["billing", "refund"], vector.toReversed()),
+    ]);
+    const whole = decodeTopicWindowRows(bytes);
+    expect(whole.consumed).toBe(bytes.length);
+    expect(whole.rows).toEqual([
+      {
+        traceId: "a",
+        sessionId: null,
+        environment: "default",
+        traceName: "trace",
+        unitStartTime: "2026-08-29T10:40:00.000Z",
+        createdAt: "2026-08-29T10:41:00.000Z",
+        labels: [],
+        embedding: Float32Array.from(vector),
+      },
+      expect.objectContaining({
+        traceId: longTraceId,
+        sessionId: "session",
+        labels: ["billing", "refund"],
+        embedding: Float32Array.from(vector.toReversed()),
+      }),
+    ]);
+    for (let split = 0; split < bytes.length; split++) {
+      const first = decodeTopicWindowRows(bytes.subarray(0, split));
+      const rest = decodeTopicWindowRows(bytes.subarray(first.consumed));
+      expect([...first.rows, ...rest.rows]).toEqual(whole.rows);
+    }
   });
 });

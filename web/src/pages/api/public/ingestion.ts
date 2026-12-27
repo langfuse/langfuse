@@ -18,7 +18,6 @@ import {
   jsonSchema,
   MethodNotAllowedError,
   BaseError,
-  InternalServerError,
   ForbiddenError,
 } from "@langfuse/shared";
 import { isPrismaException } from "@/src/utils/exceptions";
@@ -46,6 +45,7 @@ import {
 } from "@langfuse/shared/instrumentation/bootstrap";
 import {
   __dangerouslySkipAuthz,
+  missingProjectError,
   enforceAuth,
 } from "@/src/features/public-api/server/enforceAuth";
 import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
@@ -61,7 +61,7 @@ const INGESTION_ROUTE = "POST /api/public/ingestion";
 export const config = {
   api: {
     bodyParser: {
-      sizeLimit: "4.5mb",
+      sizeLimit: 4_718_592, // 4.5 MiB
     },
   },
 };
@@ -130,10 +130,7 @@ export default async function handler(
     });
     if (!authResult.success) throw authResult.error;
     const { scope, ctx: authCtx } = authResult;
-    // Ingestion keys are project-bound, so an authorized scope carries a projectId; narrow the invariant.
-    if (!scope.projectId) {
-      throw new InternalServerError("Missing projectId on an authorized scope");
-    }
+    if (!scope.projectId) throw missingProjectError().error;
     const projectId = scope.projectId;
     projectIdForIngestFailure = projectId;
     if (scope.isIngestionSuspended) {
@@ -263,7 +260,7 @@ export default async function handler(
         const result = await processEventBatch(
           authorized.batchForProcessing,
           authCheck,
-          { attribution },
+          { attribution, maxInputBytes: config.api.bodyParser.sizeLimit },
         );
         result.errors = [
           ...result.errors,

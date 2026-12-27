@@ -26,6 +26,12 @@ function toGatewayModelsTab(
   tab: string | string[] | undefined,
 ): GatewayModelsTab {
   if (tab === GATEWAY_MODELS_TABS.models) return GATEWAY_MODELS_TABS.models;
+  if (tab === GATEWAY_MODELS_TABS.virtualModels) {
+    return GATEWAY_MODELS_TABS.virtualModels;
+  }
   if (tab === GATEWAY_MODELS_TABS.policies) return GATEWAY_MODELS_TABS.policies;
+  if (tab === GATEWAY_MODELS_TABS.rateLimits) {
+    return GATEWAY_MODELS_TABS.rateLimits;
+  }
   return GATEWAY_MODELS_TABS.providers;
 }

@@ -21,12 +21,12 @@ type TopicSetupSummarized = {
 
 // A trace counts as summarized once every facet has a stored result; a complete
 // result only with the current embedding, since others cannot be clustered.
-const summarizedTraceIdsSql = (days: TopicSetupDays) => `
+const summarizedTraceIdsSql = (days: TopicSetupDays, sampled: boolean) => `
   SELECT trace_id
   FROM topic_facet_summaries
   WHERE project_id = {projectId: String}
-    AND unit_start_time >= {now: DateTime64(3)} - INTERVAL ${days} DAY
-    AND trace_id != ''
+    AND unit_start_time >= {now: DateTime64(3, 'UTC')} - INTERVAL ${days} DAY
+    AND trace_id != ''${sampled ? " AND unit_hash < {sampleBound: UInt64}" : ""}
     AND (facet_id, facet_version) IN arrayZip({facetIds: Array(String)}, {facetVersions: Array(UInt32)})
     AND (processing_state != 'complete' OR (embedding_model = {embeddingModel: String} AND embedding.size0 = {embeddingDimensions: UInt32}))
   GROUP BY trace_id
@@ -38,6 +38,8 @@ const topicSetupTracesSql = (
   days: TopicSetupDays,
   matching?: TopicSetupMatching,
   summarized?: TopicSetupSummarized,
+  // Keeps traces whose cityHash64(trace_id), unit_hash in summaries, is below {sampleBound}.
+  sampled = false,
 ) => `
   SELECT trace_id, max(event_ts) AS last_ts
   FROM events_core
@@ -47,8 +49,9 @@ const topicSetupTracesSql = (
     AND is_deleted = 0
     AND NOT startsWith(environment, {internalEnvironmentPrefix: String})
     AND environment NOT IN {publicInternalEnvironments: Array(String)}
-    ${matching ? `AND trace_id IN (${matching.query})` : ""}
-    ${summarized ? `AND trace_id NOT IN (${summarizedTraceIdsSql(days)})` : ""}
+    ${sampled ? "AND cityHash64(trace_id) < {sampleBound: UInt64}" : ""}
+    ${matching ? `AND trace_id IN (SELECT id FROM (${matching.query})${sampled ? " WHERE cityHash64(id) < {sampleBound: UInt64}" : ""})` : ""}
+    ${summarized ? `AND trace_id NOT IN (${summarizedTraceIdsSql(days, sampled)})` : ""}
   GROUP BY trace_id
   HAVING last_ts < {now: DateTime64(3)} - toIntervalMillisecond({idleMs: UInt32})`;
 
@@ -80,15 +83,18 @@ export async function getTopicSetupTraceCount(input: {
   matching?: TopicSetupMatching;
   /** Counts only traces not yet summarized for every facet. */
   summarized?: TopicSetupSummarized;
+  /** Counts only traces with `cityHash64(trace_id)` below this UInt64 bound. */
+  sampleBound?: string;
 }): Promise<number> {
   const rows = await queryClickhouse<{ count: string }>({
     query: `
       SELECT count() AS count
-      FROM (${topicSetupTracesSql(input.days, input.matching, input.summarized)})`,
+      FROM (${topicSetupTracesSql(input.days, input.matching, input.summarized, input.sampleBound !== undefined)})`,
     params: {
       ...input.matching?.params,
       ...topicSetupParams(input.projectId, input.idleMs, input.now),
       ...summarizedParams(input.summarized),
+      ...(input.sampleBound ? { sampleBound: input.sampleBound } : {}),
     },
     tags: { route: "topics-setup-counts", projectId: input.projectId },
     preferredClickhouseService: "EventsReadOnly",

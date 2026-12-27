@@ -7,7 +7,7 @@ import {
   useQueryInputController,
   type QueryCompletionPlan,
 } from "./QueryInput";
-import { WORD_JOINER } from "../../QueryTokens/QueryTokens.constants";
+import { WORD_JOINER } from "../../QueryTokens/QueryTokens.constants.pure";
 import { Dialog } from "../../Dialog/Dialog";
 import { DialogController } from "../../DialogController/DialogController";
 import { Button } from "../../Button/Button";
@@ -188,6 +188,11 @@ export const TestPreviewPreservesText = meta.story({
 });
 
 export const Default = meta.story({ tags: ["!test"] });
+
+export const WithLockedTokens = meta.story({
+  tags: ["!test"],
+  args: { locked: { value: "status:=open", tokens: previewTokens } },
+});
 
 export const TestWrappingControl = meta.story({
   name: "(Test) Control grows around wrapped query text",
@@ -400,6 +405,16 @@ export const TestScrollableSuggestions = meta.story({
   },
 });
 
+async function openQueryDialog(canvasElement: HTMLElement) {
+  const body = within(canvasElement.ownerDocument.body);
+  await userEvent.click(
+    within(canvasElement).getByRole("button", { name: "Open dialog" }),
+  );
+  const dialog = await body.findByRole("dialog", { name: "Query dialog" });
+  await waitFor(() => expect(dialog).toBeVisible());
+  return { body, dialog, input: within(dialog).getByRole("combobox") };
+}
+
 export const TestControlledSelection = meta.story({
   name: "(Test) Selection and Escape control suggestions inside a dialog",
   decorators: [
@@ -420,12 +435,7 @@ export const TestControlledSelection = meta.story({
     ),
   ],
   play: async ({ canvasElement }) => {
-    const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Open dialog" }),
-    );
-    const dialog = await body.findByRole("dialog", { name: "Query dialog" });
-    const input = within(dialog).getByRole("combobox");
+    const { body, dialog, input } = await openQueryDialog(canvasElement);
     await userEvent.click(input);
     await userEvent.type(input, "status");
     await body.findByRole("listbox");
@@ -631,12 +641,7 @@ export const TestPreviewEscapeInDialog = TestControlledSelection.extend({
     })),
   },
   play: async ({ canvasElement }) => {
-    const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Open dialog" }),
-    );
-    const dialog = await body.findByRole("dialog", { name: "Query dialog" });
-    const input = within(dialog).getByRole("combobox");
+    const { body, dialog, input } = await openQueryDialog(canvasElement);
     await userEvent.click(input);
     await userEvent.keyboard("{Escape}");
     await userEvent.hover(within(dialog).getByTestId("search-bar-token"));
@@ -820,5 +825,83 @@ export const TestCollectionSourceNavigation = TestPreviewEscapeInDialog.extend({
     } finally {
       await page.viewport(viewport.width, viewport.height);
     }
+  },
+});
+
+export const TestLockedTokensStayOutOfQuery = meta.story({
+  name: "(Test) Locked tokens cannot be edited or removed",
+  args: { locked: { value: "status:=open", tokens: previewTokens } },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const locked = canvas.getByTestId("search-bar-locked");
+    const input = canvas.getByRole("combobox");
+    const lockedText = () =>
+      (locked.textContent ?? "").split(WORD_JOINER).join("");
+    await expect(lockedText()).toBe("status:=open");
+    await expect(input).not.toContainElement(locked);
+
+    await userEvent.click(locked);
+    await expect(input).toHaveFocus();
+    await userEvent.keyboard("{Backspace}{Backspace}{Delete}");
+    await expect(lockedText()).toBe("status:=open");
+    await expect(args.onRemoveToken).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("x");
+    await expect(args.onValueChange).toHaveBeenLastCalledWith("x");
+    await expect(lockedText()).toBe("status:=open");
+  },
+});
+
+const lockedQuery = "status:=open owner:=me env:=prod";
+
+const lockedTokens: ComponentProps<typeof QueryInput>["tokens"] = [
+  { field: "status", value: "=open" },
+  { field: "owner", value: "=me" },
+  { field: "env", value: "=prod" },
+].map(({ field, value }) => {
+  const raw = `${field}:${value}`;
+  const from = lockedQuery.indexOf(raw);
+  return {
+    ...previewTokens[0]!,
+    id: field,
+    from,
+    to: from + raw.length,
+    raw,
+    groups: [
+      {
+        noWrap: true,
+        parts: [
+          { text: field, tone: "field" },
+          { text: ":", tone: "muted" },
+        ],
+      },
+      { noWrap: false, parts: [{ text: value, tone: "value" }] },
+    ],
+  };
+});
+
+export const TestLockedTokensShorten = meta.story({
+  name: "(Test) Locked tokens shorten in a narrow field",
+  args: { locked: { value: lockedQuery, tokens: lockedTokens } },
+  render: function NarrowLockedTokens(args) {
+    const controller = useQueryInputController();
+    return (
+      <div className="w-96">
+        <QueryInput {...args} controller={controller} />
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const locked = within(
+      within(canvasElement).getByTestId("search-bar-locked"),
+    );
+    await expect(await locked.findByText("+2")).toBeVisible();
+    await expect(locked.getByText("status")).toBeVisible();
+
+    await userEvent.tab();
+    await expect(await body.findByRole("tooltip")).toHaveTextContent(
+      "owner:=me env:=prod",
+    );
   },
 });

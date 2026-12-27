@@ -18,7 +18,7 @@ import { withTopicsOrg } from "../features/topics/orgContext";
 /** The job is only the clock; the rule's setup record, the snapshot's execution, the estimate or the backfill record holds the state. */
 export const topicsSetupQueueProcessor: Processor<
   TQueueJobTypes[QueueName.TopicsSetup]
-> = async (job, token) => {
+> = async (job) => {
   const { payload } = job.data;
   // Cost estimates run once; they never reschedule.
   if ("estimateKey" in payload) {
@@ -39,6 +39,7 @@ export const topicsSetupQueueProcessor: Processor<
     "facetBackfillId" in payload
       ? TOPIC_FACET_BACKFILL_TICK_MS
       : TOPIC_RULE_SETUP_TICK_MS;
-  await job.moveToDelayed(Date.now() + tickMs, token);
+  // job.token: WorkerManager's wrapper does not forward the processor's token.
+  await job.moveToDelayed(Date.now() + tickMs, job.token);
   throw new DelayedError();
 };

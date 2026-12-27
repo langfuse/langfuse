@@ -48,7 +48,10 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
 });
 
 import chatCompletionHandler from "@/src/features/playground/server/chatCompletionHandler";
-import { LLMValidationError } from "@langfuse/shared/src/server";
+import {
+  getClientInitiatedNonStreamingLlmTimeoutMs,
+  LLMValidationError,
+} from "@langfuse/shared/src/server";
 
 const AISDK_ERROR_MARKER = Symbol.for("vercel.ai.error");
 const API_CALL_ERROR_MARKER = Symbol.for("vercel.ai.error.AI_APICallError");
@@ -290,6 +293,54 @@ describe("chatCompletionHandler", () => {
     await expect(response.json()).resolves.toEqual({
       error: "AI_NoOutputGeneratedError",
       message: "The model did not generate output",
+    });
+  });
+
+  it("maps a client-initiated LLM timeout to 504 instead of 500", async () => {
+    mocks.generate.mockRejectedValue(
+      new DOMException("The operation timed out", "TimeoutError"),
+    );
+
+    const timeoutSeconds = getClientInitiatedNonStreamingLlmTimeoutMs() / 1000;
+    const response = await chatCompletionHandler(createRequest(baseBody));
+
+    expect(response.status).toBe(504);
+    await expect(response.json()).resolves.toEqual({
+      error: "TimeoutError",
+      message: `The model did not respond within ${timeoutSeconds} seconds. Try enabling streaming or shortening the prompt.`,
+    });
+  });
+
+  it("does not recommend streaming when a tools timeout cannot stream", async () => {
+    mocks.createToolSet.mockReturnValue({
+      lookup: { description: "Look up a value" },
+    });
+    mocks.generate.mockRejectedValue(
+      new DOMException("The operation timed out", "TimeoutError"),
+    );
+
+    const timeoutSeconds = getClientInitiatedNonStreamingLlmTimeoutMs() / 1000;
+    const response = await chatCompletionHandler(
+      createRequest({
+        ...baseBody,
+        tools: [
+          {
+            name: "lookup",
+            description: "Look up a value",
+            parameters: {
+              type: "object",
+              properties: { key: { type: "string" } },
+              required: ["key"],
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(response.status).toBe(504);
+    await expect(response.json()).resolves.toEqual({
+      error: "TimeoutError",
+      message: `The model did not respond within ${timeoutSeconds} seconds.`,
     });
   });
 

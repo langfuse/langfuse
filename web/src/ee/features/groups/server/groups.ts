@@ -130,12 +130,13 @@ export async function renameGroup(
   input: { orgId: string; groupId: string; displayName: string },
 ) {
   const before = await findEditableGroupOrThrow(db, input.orgId, input.groupId);
-  return db.$transaction(async (tx) => {
+  const { after, userIds } = await db.$transaction(async (tx) => {
     const after = await tx.group.update({
       where: { id: before.id },
       data: { displayName: input.displayName },
       select: editableGroupSelect,
     });
+    const userIds = await groupMemberUserIds(tx, before.id);
     await auditLog(
       {
         session,
@@ -147,8 +148,10 @@ export async function renameGroup(
       },
       tx,
     );
-    return after;
+    return { after, userIds };
   });
+  await evictUserAccessCaches(db, { orgId: input.orgId, userIds });
+  return after;
 }
 
 export async function deleteEditableGroup(

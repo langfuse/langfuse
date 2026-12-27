@@ -1,9 +1,11 @@
 import startCase from "lodash/startCase";
 import { type z } from "zod";
 import { type FilterState } from "@langfuse/shared";
+import { type ChartThreshold } from "@langfuse/shared/dashboards";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import {
   getViewDeclaration,
+  measureLabelOverride,
   views,
   type ViewVersion,
 } from "@langfuse/shared/query";
@@ -20,6 +22,7 @@ export type WidgetChartConfig = {
   type: DashboardWidgetChartType;
   row_limit?: number;
   bins?: number;
+  thresholds?: ChartThreshold[];
   /** Draw a dot per sample (line/area). Off by default — chart junk on a dense
    *  series, but the only thing that shows where a sparse one has data. */
   show_data_point_dots?: boolean;
@@ -27,6 +30,8 @@ export type WidgetChartConfig = {
     column: string;
     order: "ASC" | "DESC";
   };
+  /** Saved axis. Absent is linear. The card can still override it for the session. */
+  yScale?: "linear" | "log";
 };
 
 type PivotSortMetric = {
@@ -112,140 +117,21 @@ export function mergeWidgetAndDashboardFilters({
 
 /**
  * Formats a metric name for display, handling special cases like count_count -> Count
+ * and measures with a display name, e.g. avg_tokensPerSecond -> Avg Total Tokens Per Second
  */
 export function formatMetricName(metricName: string): string {
   // Handle the count_count -> Count conversion
-  const cleanedName = metricName === "count_count" ? "Count" : metricName;
-  return startCase(cleanedName);
-}
-
-/**
- * Formats multiple metric names for display, showing first 3 and "+ X more" if needed
- */
-function formatMultipleMetricNames(metricNames: string[]): string {
-  if (metricNames.length === 0) return "No Metrics";
-  if (metricNames.length === 1) return formatMetricName(metricNames[0]);
-
-  const formattedNames = metricNames.map(formatMetricName);
-
-  if (metricNames.length <= 3) {
-    return formattedNames.join(", ");
-  }
-
-  const firstThree = formattedNames.slice(0, 3).join(", ");
-  const remaining = metricNames.length - 3;
-  return `${firstThree} + ${remaining} more`;
-}
-
-export function buildWidgetName({
-  aggregation,
-  measure,
-  dimension,
-  view,
-  metrics,
-  isMultiMetric = false,
-}: {
-  aggregation: string;
-  measure: string;
-  dimension: string;
-  view: string;
-  metrics?: string[];
-  isMultiMetric?: boolean;
-}) {
-  let base: string;
-
-  if (isMultiMetric && metrics && metrics.length > 0) {
-    // Handle multi-metric scenarios (like pivot tables)
-    const metricDisplay = formatMultipleMetricNames(metrics);
-    base = metricDisplay;
-  } else {
-    // Handle single metric scenarios (existing logic)
-    const meas = formatMetricName(measure);
-    if (measure.toLowerCase() === "count") {
-      // For count measures, ignore aggregation and only show the measure
-      base = meas;
-    } else if (measure === "toolCalls" && aggregation.toLowerCase() === "sum") {
-      // Summing the per-observation call count is simply "the number of tool
-      // calls" — surface the meaning, not the aggregation mechanics.
-      base = "Number of Tool Calls";
-    } else {
-      const agg = startCase(aggregation.toLowerCase());
-      base = `${agg} ${meas}`;
-    }
-  }
-
-  if (dimension && dimension !== "none") {
-    base += ` by ${startCase(dimension)}`;
-  }
-  base += ` (${startCase(view)})`;
-  return base;
-}
-
-export function buildWidgetDescription({
-  aggregation,
-  measure,
-  dimension,
-  view,
-  filters,
-  metrics,
-  isMultiMetric = false,
-}: {
-  aggregation: string;
-  measure: string;
-  dimension: string;
-  view: string;
-  filters: FilterState;
-  metrics?: string[];
-  isMultiMetric?: boolean;
-}) {
-  const viewLabel = startCase(view);
-  let sentence: string;
-
-  if (isMultiMetric && metrics && metrics.length > 0) {
-    // Handle multi-metric scenarios
-    const metricDisplay = formatMultipleMetricNames(metrics);
-    sentence = `Shows ${metricDisplay.toLowerCase()} of ${viewLabel}`;
-  } else {
-    // Handle single metric scenarios (existing logic)
-    const measLabel = formatMetricName(measure);
-
-    if (measure.toLowerCase() === "count") {
-      sentence = `Shows the count of ${viewLabel}`;
-    } else if (measure === "toolCalls" && aggregation.toLowerCase() === "sum") {
-      // Mirrors buildWidgetName: sum(toolCalls) is the number of tool calls.
-      sentence = `Shows the number of tool calls of ${viewLabel}`;
-    } else {
-      const aggLabel = startCase(aggregation.toLowerCase());
-      sentence = `Shows the ${aggLabel.toLowerCase()} ${measLabel.toLowerCase()} of ${viewLabel}`;
-    }
-  }
-
-  // Dimension clause
-  if (dimension && dimension !== "none") {
-    sentence += ` by ${startCase(dimension).toLowerCase()}`;
-  }
-
-  // Filters clause
-  if (filters && filters.length > 0) {
-    if (filters.length <= 2) {
-      const cols = filters.map((f) => startCase(f.column)).join(" and ");
-      sentence += `, filtered by ${cols}`;
-    } else {
-      sentence += `, filtered by ${filters.length} conditions`;
-    }
-  }
-
-  return sentence;
-}
-
-/**
- * Returns the default view for the new widget form.
- * When v4 beta is enabled, defaults to "observations" because "traces"
- * remains excluded from the public `viewsV2` API enum. Existing trace widgets
- * are still supported by the internal events-backed v2 query declaration.
- */
-export function getDefaultView(isV4: boolean): "traces" | "observations" {
-  return isV4 ? "observations" : "traces";
+  if (metricName === "count_count") return "Count";
+  const separator = metricName.indexOf("_");
+  const measureLabel =
+    separator === -1
+      ? undefined
+      : measureLabelOverride(metricName.slice(separator + 1));
+  return startCase(
+    measureLabel
+      ? `${metricName.slice(0, separator)} ${measureLabel}`
+      : metricName,
+  );
 }
 
 /**

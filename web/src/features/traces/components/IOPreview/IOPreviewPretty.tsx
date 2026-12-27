@@ -71,10 +71,61 @@ import { type ObservationStatusMessage } from "./components/statusMessagePresent
 import { useStatusMessage } from "./hooks/useStatusMessage";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 import { getSkillLoadRequests } from "../../fns/getSkillLoadRequests";
+import { extractToolContext } from "../../fns/extractToolContext";
 
 const TOOLS_COLLAPSE_THRESHOLD = 5;
+const TOOL_TABS = [
+  { value: "called", label: "Called" },
+  { value: "not-called", label: "Not called" },
+] as const;
+type ToolTab = (typeof TOOL_TABS)[number]["value"];
+
+function isToolTab(value: string): value is ToolTab {
+  return TOOL_TABS.some((tab) => tab.value === value);
+}
+
+type ToolGroups = {
+  byTab: Record<ToolTab, ToolDefinition[]>;
+  /** Deferred tools that tool search did not load into the model's context. */
+  deferredToolNames: ReadonlySet<string>;
+  /** The search result was not recorded, so a deferred tool may have loaded. */
+  deferredMayHaveLoaded: boolean;
+};
+
+/**
+ * Splits tools into Called and Not called. Not called lists the tools the
+ * model had in context first and deferred tools it never saw last.
+ */
+function groupToolsByContext(
+  tools: ToolDefinition[],
+  toolCallCounts: Map<string, number>,
+  input: unknown,
+  output: unknown,
+): ToolGroups {
+  const toolContext =
+    input === undefined ? undefined : extractToolContext(input, output);
+  const called: ToolDefinition[] = [];
+  const inContext: ToolDefinition[] = [];
+  const deferred: ToolDefinition[] = [];
+  for (const tool of tools) {
+    if ((toolCallCounts.get(tool.name) ?? 0) > 0) called.push(tool);
+    else if (
+      toolContext?.deferredToolNames.has(tool.name) &&
+      !toolContext.loadedToolNames.has(tool.name)
+    )
+      deferred.push(tool);
+    else inContext.push(tool);
+  }
+  return {
+    byTab: { called, "not-called": [...inContext, ...deferred] },
+    deferredToolNames: new Set(deferred.map((tool) => tool.name)),
+    deferredMayHaveLoaded: toolContext?.hasUnrecordedSearchResult ?? false,
+  };
+}
+
 // The user's collapse choice lasts the session, across observations.
 const TOOLS_COLLAPSED_KEY = "toolsSectionCollapsed";
+const SKILLS_COLLAPSED_KEY = "skillsSectionCollapsed";
 const EXPANDED_TAIL_LENGTH = 3;
 const FOLD_ABOVE_MESSAGES = 6;
 
@@ -300,12 +351,13 @@ export function IOPreviewPretty({
   const [expandedSkillKey, setExpandedSkillKey] = useState("");
   const [activeSkillTab, setActiveSkillTab] = useState("requested");
   const [othersOpen, setOthersOpen] = useState(false);
-  const [activeToolTab, setActiveToolTab] = useState<"called" | "not-called">(
-    "called",
-  );
+  const [activeToolTab, setActiveToolTab] = useState<ToolTab>("called");
   const [storedToolsCollapsed, setStoredToolsCollapsed] = useSessionStorage<
     boolean | null
   >(TOOLS_COLLAPSED_KEY, null);
+  const [storedSkillsCollapsed, setStoredSkillsCollapsed] = useSessionStorage<
+    boolean | null
+  >(SKILLS_COLLAPSED_KEY, null);
   const skillGroups = new Map<
     string,
     {
@@ -405,27 +457,23 @@ export function IOPreviewPretty({
       : notRequestedSkillGroups;
   })();
 
-  const { calledTools, notCalledTools } = useMemo(
+  const toolGroups = useMemo(
     () =>
-      allTools.reduce(
-        (groups, tool) => {
-          if ((toolCallCounts.get(tool.name) ?? 0) > 0) {
-            groups.calledTools.push(tool);
-          } else {
-            groups.notCalledTools.push(tool);
-          }
-          return groups;
-        },
-        {
-          calledTools: [] as ToolDefinition[],
-          notCalledTools: [] as ToolDefinition[],
-        },
-      ),
-    [allTools, toolCallCounts],
+      groupToolsByContext(allTools, toolCallCounts, parsedInput, parsedOutput),
+    [allTools, toolCallCounts, parsedInput, parsedOutput],
   );
-  const hasToolTabs = calledTools.length > 0 && notCalledTools.length > 0;
-  const tabTools = activeToolTab === "called" ? calledTools : notCalledTools;
-  const visibleTools = hasToolTabs ? tabTools : allTools;
+  const toolTabItems = TOOL_TABS.filter(
+    (tab) => toolGroups.byTab[tab.value].length > 0,
+  ).map((tab) => ({ ...tab, count: toolGroups.byTab[tab.value].length }));
+  const hasToolTabs = toolTabItems.length > 1;
+  const selectedToolTab = toolTabItems.some(
+    (tab) => tab.value === activeToolTab,
+  )
+    ? activeToolTab
+    : (toolTabItems[0]?.value ?? "called");
+  // With one non-empty tab, the selected tab falls back to it, so the
+  // single list keeps the same order as the tabbed view.
+  const visibleTools = toolGroups.byTab[selectedToolTab];
 
   const characterLimit = useMarkdownRenderCharacterLimit();
 
@@ -679,31 +727,21 @@ export function IOPreviewPretty({
           tabs={
             hasToolTabs
               ? {
-                  value: activeToolTab,
+                  value: selectedToolTab,
                   onValueChange: (value) => {
-                    if (value === "called" || value === "not-called")
-                      setActiveToolTab(value);
+                    if (isToolTab(value)) setActiveToolTab(value);
                   },
-                  items: [
-                    {
-                      value: "called",
-                      label: "Called",
-                      count: calledTools.length,
-                    },
-                    {
-                      value: "not-called",
-                      label: "Not called",
-                      count: notCalledTools.length,
-                    },
-                  ],
+                  items: toolTabItems,
                 }
               : undefined
           }
         >
           <ToolCallDefinitionCard
-            key={activeToolTab}
+            key={selectedToolTab}
             tools={visibleTools}
             toolCallsByName={toolCallsByName}
+            deferredToolNames={toolGroups.deferredToolNames}
+            deferredMayHaveLoaded={toolGroups.deferredMayHaveLoaded}
           />
         </IOSection>
       ) : null}
@@ -711,7 +749,8 @@ export function IOPreviewPretty({
       {showData && skills && skills.items.length > 0 ? (
         <IOSection
           title="Skills"
-          count={hasSkillTabs ? undefined : skillGroups.size}
+          collapsed={storedSkillsCollapsed ?? true}
+          onCollapsedChange={setStoredSkillsCollapsed}
           tabs={
             hasSkillTabs
               ? {

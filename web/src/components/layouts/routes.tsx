@@ -12,6 +12,7 @@ import {
   TerminalIcon,
   Lightbulb,
   Grid2X2,
+  Bot,
   Sparkle,
   FileJson,
   FolderCode,
@@ -25,8 +26,10 @@ import {
   Box,
   Gauge,
   KeyRound,
+  Plug,
   ShieldCheck,
 } from "@langfuse/icons";
+import { HaloMark } from "@langfuse/icons/brand";
 import { useRouter } from "next/router";
 import { type ReactNode } from "react";
 import { type Session } from "next-auth";
@@ -65,15 +68,13 @@ export enum RouteGroup {
   Infrastructure = "Infrastructure",
 }
 
-export const ROUTE_GROUP_BADGES: Partial<Record<RouteGroup, ReactNode>> = {
-  [RouteGroup.AiGateway]: <FeatureReleaseStatus status="beta" />,
-};
-
 export type Route = {
   id?:
     | "v4-migration"
     | "ai-gateway"
+    | "halo"
     | "gateway-ingestion-project"
+    | "organization-projects"
     | "book-a-call";
   title: string;
   menuNode?: (props: { isCollapsed: boolean }) => ReactNode;
@@ -99,13 +100,14 @@ export type Route = {
       | NonNullable<Session["user"]>["organizations"][number]
       | undefined;
     projectId: string | undefined;
+    canViewHalo: boolean;
     canViewTopics: boolean;
+    canViewAgents: boolean;
     visibleGatewayPages: Record<GatewayPageSlug, boolean>;
     isLangfuseCloud: boolean;
     hasActiveCloudIncident: boolean;
     canToggleV4: boolean;
     canRecoverV4: boolean;
-    forceV3Experience: boolean;
     v4WriteMode: undefined | "legacy" | "dual" | "events_only"; // undefined until the session has loaded
     v4UpgradeUiAvailable: boolean; // deployment shows the v4 migration UI (see isV4UpgradeUiAvailable)
   }) => boolean;
@@ -124,7 +126,9 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
+    // The organization's first projects are listed beneath; see useFilteredNavigation.
     title: "Projects",
+    id: "organization-projects",
     href: "/organization/[organizationId]",
     icon: Grid2X2,
     section: RouteSection.Main,
@@ -145,6 +149,11 @@ export const ROUTES: Route[] = [
         title: "Connections & Models",
         slug: GATEWAY_PAGE_SLUGS.models,
         icon: Box,
+      },
+      {
+        title: "MCP Gateway",
+        slug: GATEWAY_PAGE_SLUGS.mcp,
+        icon: Plug,
       },
       {
         title: "Budgets",
@@ -193,6 +202,19 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
+    title: "Halo",
+    id: "halo",
+    label: <FeatureReleaseStatus status="internal" />,
+    href: "/project/[projectId]/halo",
+    isActive: matchesPathname([
+      "/project/[projectId]/halo",
+      "/project/[projectId]/reports",
+    ]),
+    icon: HaloMark,
+    show: ({ canViewHalo }) => canViewHalo,
+    section: RouteSection.Main,
+  },
+  {
     title: "Dashboards",
     href: `/project/[projectId]/dashboards`,
     isActive: matchesPathname([
@@ -227,6 +249,17 @@ export const ROUTES: Route[] = [
     title: "Users",
     href: `/project/[projectId]/users`,
     icon: UsersIcon,
+    productModule: "tracing",
+    group: RouteGroup.Observability,
+    section: RouteSection.Main,
+  },
+  {
+    title: "Agents",
+    href: "/project/[projectId]/agents",
+    icon: Bot,
+    label: <FeatureReleaseStatus status="internal" />,
+    projectRbacScopes: ["traces:read"],
+    show: ({ canViewAgents }) => canViewAgents,
     productModule: "tracing",
     group: RouteGroup.Observability,
     section: RouteSection.Main,
@@ -354,14 +387,8 @@ export const ROUTES: Route[] = [
     section: RouteSection.Secondary,
     featureFlag: "v4BetaToggleVisible",
     // Recovery stays in the sidebar; ordinary opt-in lives in the migration panel.
-    show: ({
-      canToggleV4,
-      canRecoverV4,
-      forceV3Experience,
-      v4UpgradeUiAvailable,
-    }) =>
-      canRecoverV4 ||
-      (canToggleV4 && (!v4UpgradeUiAvailable || forceV3Experience)),
+    show: ({ canToggleV4, canRecoverV4, v4UpgradeUiAvailable }) =>
+      canRecoverV4 || (canToggleV4 && !v4UpgradeUiAvailable),
     menuNode: ({ isCollapsed }) => (
       <V4SidebarToggle isCollapsed={isCollapsed} />
     ),

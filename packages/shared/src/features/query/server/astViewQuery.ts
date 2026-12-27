@@ -41,6 +41,7 @@ import type { PredicateCondition } from "../../../query-ast/predicate";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import { aliasRef, utcDateTime } from "../../../server/query-ast/extensions";
+import type { Condition } from "../../../server/repositories/events-predicate";
 import type { QueryType, ViewDeclarationType, ViewVersion } from "../types";
 import type { QueryLevel } from "./registryEntry";
 import {
@@ -72,6 +73,13 @@ import {
 
 /** What `QueryBuilder` knows about one `build` call besides the query and its view. */
 export type BuildContext = {
+  /**
+   * Row conditions over the events rows `e`, built by the caller; empty for
+   * most calls. Only a view whose spec sets `takesEventsConditions` reads
+   * them; the driver rejects them for any other.
+   * Each is any boolean expression, AND/OR trees included; the list is ANDed.
+   */
+  extraEventsConditions: readonly Condition[];
   /** The project the query is compiled for (tenancy). */
   projectId: string;
   version: ViewVersion;
@@ -146,6 +154,13 @@ export type AstView<
    * itself, since a copy or spread of it stays on the SQL-text builder.
    */
   serves: readonly ViewDeclarationType[];
+  /**
+   * The source reads one row per events row as `e` and ANDs
+   * `ctx.extraEventsConditions` into its WHERE. Unset: the driver throws
+   * `QueryCompileError` for a call with extra conditions, so a view that
+   * would ignore them never returns unconditioned rows.
+   */
+  takesEventsConditions?: true;
   /**
    * One dashboard filter's condition, on the column
    * {@link resolveFilterColumn} resolved. Filters on the time dimension
@@ -283,8 +298,26 @@ export function astViewsByDeclaration(
 }
 
 /**
- * The SQL and parameters of `query` on `view`, built with `spec`. The
- * steps, in order:
+ * Throws `QueryCompileError` for non-empty `extraEventsConditions` on a view that
+ * does not take them (`takes`), which would return rows without them.
+ */
+export function assertTakesExtraEventsConditions(
+  takes: boolean,
+  view: ViewDeclarationType,
+  version: ViewVersion,
+  extraEventsConditions: readonly Condition[],
+): void {
+  if (extraEventsConditions.length > 0 && !takes) {
+    throw new QueryCompileError(
+      `View "${view.name}" (${version}) takes no extra row conditions.`,
+    );
+  }
+}
+
+/**
+ * The SQL and parameters of `query` on `view`, built with `spec`. Throws
+ * `QueryCompileError` for `ctx.extraEventsConditions` on a spec without
+ * `takesEventsConditions`. The steps, in order:
  * 1. Map the query's dimensions and metrics, apply the bucket, add the
  *    dimensions a metric requires.
  * 2. Validate the filters and lower each with `lowerFilter`.
@@ -315,6 +348,12 @@ function buildAstViewQuery<
   view: ViewDeclarationType,
   ctx: BuildContext,
 ): { query: string; parameters: Record<string, unknown> } {
+  assertTakesExtraEventsConditions(
+    spec.takesEventsConditions === true,
+    view,
+    ctx.version,
+    ctx.extraEventsConditions,
+  );
   const requestedDimensions = mapDimensions(query.dimensions, view);
   const metrics = mapMetrics(query.metrics, view);
   const bucket = applyBucketingDimension(query, view, ctx.version);

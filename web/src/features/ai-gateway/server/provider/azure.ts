@@ -10,7 +10,7 @@ import {
   AzureEntraTokenExchangeError,
   getAzureEntraAccessToken,
 } from "@langfuse/shared/src/server";
-import { getDisplaySecretKey } from "@langfuse/shared/src/server/auth/apiKeys";
+import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { env } from "@/src/env.mjs";
 import { getAzureResource } from "@/src/features/ai-gateway/fns/azureResource";
@@ -84,7 +84,7 @@ export function encodeGatewayAzureCredential(credential: string): string {
 export function toGatewayAzureDisplaySecret(credential: string): string {
   const parsed = parseGatewayAzureCredential(credential);
   if (parsed.type === "api-key") {
-    return getDisplaySecretKey(parsed.apiKey);
+    return redactApiKey(parsed.apiKey);
   }
   if (parsed.type === "service-principal") {
     return `${SERVICE_PRINCIPAL_DISPLAY_PREFIX}${parsed.clientId})`;

@@ -3,7 +3,8 @@
 "use client";
 
 import * as React from "react";
-import { Calendar as CalendarIcon } from "@langfuse/icons";
+import { Calendar as CalendarIcon, Lock } from "@langfuse/icons";
+import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { addMinutes } from "date-fns";
 import { Button } from "@/src/components/ui/button";
@@ -16,7 +17,8 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { type DateRange as RDPDateRange } from "react-day-picker";
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { setBeginningOfDay, setEndOfDay } from "@/src/utils/dates";
+import { setEndOfDay } from "@/src/fns/dates/setEndOfDay.pure";
+import { setBeginningOfDay } from "@/src/fns/dates/setBeginningOfDay.pure";
 import { TimePicker } from "@/src/components/ui/TimePicker";
 import {
   TIME_RANGES,
@@ -78,6 +80,10 @@ export type TimeRangePickerProps = {
   maxRangeMs?: number;
   /** Called after the presets/calendar popover opened or closed. */
   onAfterOpenChange?: (open: boolean) => void;
+  /** The plan that lifts a locked preset, e.g. "Core"; null when the preset is open. Locked presets can't be picked. */
+  presetLockedOn?: (presetKey: string) => string | null;
+  /** Shown under the presets, e.g. how far back the plan reads. */
+  presetsFooter?: React.ReactNode;
 };
 
 export function TimeRangePicker({
@@ -90,6 +96,8 @@ export function TimeRangePicker({
   disabled,
   maxRangeMs,
   onAfterOpenChange,
+  presetLockedOn,
+  presetsFooter,
 }: TimeRangePickerProps) {
   // Determine the range type
   const rangeType: "named" | "custom" | null = timeRange
@@ -300,7 +308,7 @@ export function TimeRangePicker({
       }
       return (
         <div className="flex items-center gap-2">
-          <span className="bg-muted h-5 w-10 rounded px-1.5 text-center text-xs leading-5">
+          <span className="bg-muted group-hover/button:bg-border-contrast h-5 w-10 rounded-xs px-1.5 text-center text-xs leading-5">
             {setting?.abbreviation || namedRangeValue}
           </span>
           <span>{setting?.label || namedRangeValue}</span>
@@ -328,7 +336,7 @@ export function TimeRangePicker({
       className={cn(
         // The root hugs the trigger and draws its focus halo: callers turn the
         // root into a scroll box, which would clip a halo on the button.
-        "has-focus-visible:ring-foreground/10 my-3 w-fit rounded-md has-focus-visible:ring-3",
+        "has-focus-visible:ring-foreground/10 my-3 w-fit rounded-sm has-focus-visible:ring-3",
         className,
       )}
     >
@@ -343,6 +351,8 @@ export function TimeRangePicker({
               // a tight header instead of widening the row.
               compact && "min-w-0",
               triggerClassName,
+              // The preset chip sits as far from the left edge as from the top and bottom.
+              rangeType === "named" && !compact && "pl-0.75",
             )}
           >
             <div
@@ -379,7 +389,6 @@ export function TimeRangePicker({
                     <TimePicker
                       date={internalDateRange?.from}
                       setDate={onStartTimeSelection}
-                      className="border-0 px-0 py-0"
                     />
                   </div>
                   <div className="flex flex-col gap-1">
@@ -387,7 +396,6 @@ export function TimeRangePicker({
                     <TimePicker
                       date={internalDateRange?.to}
                       setDate={onEndTimeSelection}
-                      className="border-0 px-0 py-0"
                     />
                   </div>
                 </div>
@@ -399,19 +407,32 @@ export function TimeRangePicker({
               {timeRangePresets.map((presetKey) => {
                 const setting =
                   TIME_RANGES[presetKey as keyof typeof TIME_RANGES];
+                const lockedOn = presetLockedOn?.(presetKey) ?? null;
                 return (
                   <div
                     key={presetKey}
-                    className="hover:bg-accent hover:text-accent-foreground flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm"
+                    aria-disabled={lockedOn !== null}
+                    className={cn(
+                      "flex items-center gap-2 rounded px-2 py-1.5 text-sm",
+                      lockedOn === null
+                        ? "hover:bg-accent hover:text-accent-foreground cursor-pointer"
+                        : "text-muted-foreground cursor-not-allowed",
+                    )}
                     onClick={() => {
+                      if (lockedOn !== null) return;
                       onPresetSelection(presetKey);
                       handleOpenChange(false);
                     }}
                   >
-                    <span className="bg-muted h-5 w-10 rounded px-1.5 text-center text-xs leading-5">
+                    <span className="bg-muted h-5 w-10 rounded-xs px-1.5 text-center text-xs leading-5">
                       {setting.abbreviation}
                     </span>
                     <span>{setting.label}</span>
+                    {lockedOn !== null && (
+                      <span className="ml-auto pl-3">
+                        <Tag text={lockedOn} icon={Lock} />
+                      </span>
+                    )}
                   </div>
                 );
               })}
@@ -421,11 +442,12 @@ export function TimeRangePicker({
                   setTab("calendar");
                 }}
               >
-                <span className="bg-muted flex h-5 w-10 items-center justify-center rounded px-1.5 text-center text-xs">
+                <span className="bg-muted flex h-5 w-10 items-center justify-center rounded-xs px-1.5 text-center text-xs">
                   <CalendarIcon size="sm" />
                 </span>
                 <span>Select from calendar</span>
               </div>
+              {presetsFooter}
             </div>
           )}
         </PopoverContent>

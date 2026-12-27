@@ -3,6 +3,7 @@ import {
   APP_SHELL_CHROME_ROW_CLASS,
   APP_SHELL_CHROME_ROW_TEST_ID,
 } from "@/src/components/layouts/app-shell-chrome";
+import { useSidebarScrollportRef } from "@/src/features/app-shell/contexts/SidebarSurfaceProvider";
 import { cn } from "@/src/utils/tailwind";
 
 function SidebarPanelRoot({ children }: { children: ReactNode }) {
@@ -32,9 +33,14 @@ function SidebarPanelSection({ children }: { children: ReactNode }) {
   return <div className="shrink-0 px-2 pt-2">{children}</div>;
 }
 
+/** Scrolls vertically only: collapsed navigation rows run 1px under the rail's border, which must not add a horizontal scrollbar. */
 function SidebarPanelBody({ children }: { children: ReactNode }) {
+  const scrollportRef = useSidebarScrollportRef();
   return (
-    <div className="scroll-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
+    <div
+      ref={scrollportRef}
+      className="scroll-fade-y flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pb-2"
+    >
       {children}
     </div>
   );

@@ -10,12 +10,13 @@ import {
   FormMessage,
 } from "@/src/components/ui/form";
 import { Label } from "@/src/components/ui/label";
-// eslint-disable-next-line boundaries/dependencies -- Existing standalone select trigger.
-import { SelectDropdown } from "@/src/components/design-system/fields/internal/SelectDropdown/SelectDropdown";
+// eslint-disable-next-line boundaries/dependencies, eslint-js/no-restricted-imports -- Existing standalone select trigger; migrate to InlineSelect/SelectInput later.
+import { SelectDropdown } from "@/src/components/design-system/internal/SelectDropdown/SelectDropdown";
 import { CompactConnectorRow } from "@/src/features/filters/components/CompactConnectorRow";
 import { CompactPickerButton } from "@/src/features/filters/components/CompactPickerButton";
 import { ConnectedMetricsFilterBuilder } from "@/src/features/metrics/components/ConnectedMetricsFilterBuilder";
 import { viewDeclarations, type FilterState } from "@langfuse/shared";
+import { measureLabelOverride } from "@langfuse/shared/query";
 import {
   type CreateMonitor,
   getValidMonitorAggregationsForMeasure,
@@ -269,7 +270,7 @@ function measureOption(
 /** measureLabel renders a measure name, with the row count as "All <view>", e.g. "All observations". */
 function measureLabel(measure: string, view: MonitorView): string {
   if (measure === countMeasure) return `All ${viewLabels[view].toLowerCase()}`;
-  return startCase(measure);
+  return startCase(measureLabelOverride(measure) ?? measure);
 }
 
 /** getMeasuresByAggregation maps each aggregation to the view's measures it is valid for, count first. */

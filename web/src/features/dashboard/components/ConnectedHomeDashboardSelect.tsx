@@ -37,7 +37,10 @@ export function ConnectedHomeDashboardSelect({
       limit: 500,
       orderBy: { column: "name", order: "ASC" },
     },
-    { enabled: Boolean(projectId) && hasCUDAccess },
+    {
+      enabled: Boolean(projectId) && hasCUDAccess,
+      meta: { silentAllErrors: true },
+    },
   );
 
   const options = useMemo(() => {
@@ -60,12 +63,16 @@ export function ConnectedHomeDashboardSelect({
             },
           ]
         : []),
-      {
-        type: "group" as const,
-        id: "langfuse",
-        label: "Langfuse-maintained",
-        options: curated.map(toOption),
-      },
+      ...(curated.length > 0
+        ? [
+            {
+              type: "group" as const,
+              id: "langfuse",
+              label: "Langfuse-maintained",
+              options: curated.map(toOption),
+            },
+          ]
+        : []),
     ];
   }, [dashboards.data?.dashboards, defaultDashboardId]);
 
@@ -88,6 +95,11 @@ export function ConnectedHomeDashboardSelect({
       value={value}
       onValueChange={onValueChange}
       currentDashboardName={currentDashboardName}
+      emptyMessage={
+        dashboards.isError && !dashboards.data
+          ? "Couldn't load dashboards"
+          : "No dashboards found"
+      }
     />
   );
 }

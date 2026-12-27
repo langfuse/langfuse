@@ -11,7 +11,6 @@ import {
   singleFilter,
 } from "../../../";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
-import { ForbiddenError } from "../../../errors/ForbiddenError";
 import { env } from "../../../env";
 import {
   CreateWidgetInput,
@@ -704,7 +703,6 @@ export class DashboardService {
     projectId: string;
     dashboardId: string;
     placementId: string;
-    canAuthorDashboardBlocks: boolean;
     userId?: string;
   }): Promise<string> {
     const { sourceWidgetId, projectId, dashboardId, placementId, userId } =
@@ -715,11 +713,6 @@ export class DashboardService {
     if (!sourceWidget || sourceWidget.owner !== "LANGFUSE") {
       throw new LangfuseNotFoundError(
         `Source widget ${sourceWidgetId} not found`,
-      );
-    }
-    if (sourceWidget.definition && !props.canAuthorDashboardBlocks) {
-      throw new ForbiddenError(
-        "Enable the New dashboards feature preview to edit this widget.",
       );
     }
     if (sourceWidget.invalid)

@@ -301,7 +301,11 @@ async function followFits(record: TopicFacetBackfillRecord, now: Date) {
     (id) => runs.find((run) => run.id === id)?.status,
   );
   if (statuses.every(isFinished)) {
-    const failed = runs.filter((run) => run.status === "failed");
+    // A pause records a skipped fit with an error. Too little data does not.
+    const failed = runs.filter(
+      (run) =>
+        run.status === "failed" || (run.status === "skipped" && run.error),
+    );
     const anyCompleted = runs.some((run) => run.status === "completed");
     record.status = failed.length > 0 && !anyCompleted ? "failed" : "done";
     if (record.status === "failed")

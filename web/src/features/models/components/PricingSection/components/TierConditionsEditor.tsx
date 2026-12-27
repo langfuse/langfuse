@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { PlusCircle, Trash2 } from "@langfuse/icons";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
@@ -78,6 +77,11 @@ export function TierConditionsEditor({
       {fields.map((condition, conditionIndex) => {
         const isUsageCondition = "usageDetailPattern" in condition;
         const source = isUsageCondition ? "usage_details" : condition.source;
+        const keyPlaceholder = (() => {
+          if (isUsageCondition) return "^input";
+          if (source === "model_parameters") return "service_tier";
+          return "model_provider";
+        })();
 
         return (
           <div key={condition.id} className="space-y-3 rounded-lg border p-3">
@@ -144,13 +148,7 @@ export function TierConditionsEditor({
                     <Input
                       {...field}
                       value={field.value as string}
-                      placeholder={
-                        isUsageCondition
-                          ? "^input"
-                          : source === "model_parameters"
-                            ? "service_tier"
-                            : "model_provider"
-                      }
+                      placeholder={keyPlaceholder}
                     />
                   </FormControl>
                   <FormDescription>

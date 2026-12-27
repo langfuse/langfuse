@@ -25,8 +25,13 @@ import {
 import * as opentelemetry from "@opentelemetry/api";
 
 export default async function chatCompletionHandler(req: NextRequest) {
+  let recommendStreamingOnTimeout = false;
   try {
     const body = validateChatCompletionBody(await req.json());
+    recommendStreamingOnTimeout =
+      !body.structuredOutputSchema &&
+      !(body.tools && body.tools.length > 0) &&
+      !body.messages.some((msg) => msg.type === "tool-result");
     const { userId } = await authorizeRequestOrThrow(body.projectId, req);
 
     const blockedUsers = env.LANGFUSE_BLOCKED_USERIDS_CHATCOMPLETION;
@@ -178,11 +183,28 @@ export default async function chatCompletionHandler(req: NextRequest) {
 
     if (err instanceof Error) {
       const llmError = getLLMErrorInfo(err);
-      // Semantic AI SDK failures (e.g. no structured output) have no HTTP
-      // status. Treat them as client/provider operational errors, not 500s.
-      const statusCode =
-        llmError?.statusCode ?? (llmError?.kind === "ai-sdk" ? 400 : 500);
-      const errorMessage = llmError?.message ?? "An internal error occurred";
+      // Timeouts are gateway timeouts. Aborts and semantic AI SDK failures
+      // (e.g. no structured output) have no provider HTTP status; treat
+      // those as operational 400s, not internal 500s — the playground
+      // already toasts the body.
+      let statusCode = llmError?.statusCode ?? 500;
+      if (llmError?.statusCode === undefined) {
+        if (llmError?.kind === "timeout") {
+          statusCode = 504;
+        } else if (llmError?.kind === "ai-sdk" || llmError?.kind === "abort") {
+          statusCode = 400;
+        }
+      }
+
+      const timeoutSeconds =
+        getClientInitiatedNonStreamingLlmTimeoutMs() / 1000;
+      let errorMessage = llmError?.message ?? "An internal error occurred";
+      if (llmError?.kind === "timeout") {
+        errorMessage = `The model did not respond within ${timeoutSeconds} seconds.`;
+        if (recommendStreamingOnTimeout) {
+          errorMessage += " Try enabling streaming or shortening the prompt.";
+        }
+      }
 
       return NextResponse.json(
         {

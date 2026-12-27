@@ -2,7 +2,6 @@ import {
   CODE_EVAL_TEMPLATE_VARIABLES,
   EvalTargetObject,
   EvalTemplateType,
-  TopicsTargetObject,
   ForbiddenError,
   InvalidRequestError,
   getCodeEvalVariableMapping,
@@ -15,6 +14,7 @@ import {
   type JobTimeScope,
   type OrderByState,
   type EvalTemplateSourceCodeLanguage,
+  TRANSCRIPT_TARGET_OBJECTS,
 } from "@langfuse/shared";
 import type {
   Evaluator,
@@ -54,7 +54,9 @@ const MANAGED_TEMPLATE_ID_PREFIX = "managed:";
 /**
  * Every target the legacy editor can own. `EVENT` belongs here: it is the
  * default target of the legacy form, so leaving it out silently turned edits
- * and deletes of observation-level evaluators into no-ops.
+ * and deletes of observation-level evaluators into no-ops. Transcript targets
+ * must stay out: where this list is used it replaces `visibleRuleWhere`'s
+ * target condition, so it is the only filter excluding transcript rules.
  */
 const LEGACY_TARGET_OBJECTS = [
   EvalTargetObject.TRACE,
@@ -65,7 +67,7 @@ const LEGACY_TARGET_OBJECTS = [
 
 const visibleRuleWhere = {
   assignments: { none: { evaluator: { type: EvalTemplateType.FACET } } },
-  targetObject: { not: TopicsTargetObject },
+  targetObject: { notIn: [...TRANSCRIPT_TARGET_OBJECTS] },
 } satisfies Prisma.EvaluationRuleWhereInput;
 
 async function assertNoBlockedBuiltInEvaluators(
@@ -137,7 +139,13 @@ type LegacyManagedTemplate = ManagedTemplate & {
 function isLegacyManagedTemplate(
   template: ManagedTemplate,
 ): template is LegacyManagedTemplate {
-  return template.evaluator.type !== EvalTemplateType.DECISION_MODEL;
+  return (
+    template.evaluator.type !== EvalTemplateType.DECISION_MODEL &&
+    !(
+      template.evaluator.type === EvalTemplateType.CODE &&
+      template.target === "trace"
+    )
+  );
 }
 
 function legacyManagedTemplates(): LegacyManagedTemplate[] {
@@ -163,7 +171,8 @@ function toLegacyManagedTemplate(template: LegacyManagedTemplate) {
       modelParams: null,
       vars: [...CODE_EVAL_TEMPLATE_VARIABLES],
       outputDefinition: null,
-      sourceCode: template.evaluator.source,
+      sourceCode:
+        template.evaluator.sourceByLanguage[template.evaluator.language],
       sourceCodeLanguage: template.evaluator.language,
     };
   }
@@ -263,7 +272,8 @@ function definitionFromManagedTemplate(
   if (template.evaluator.type === EvalTemplateType.CODE) {
     return {
       type: EvalTemplateType.CODE,
-      sourceCode: template.evaluator.source,
+      sourceCode:
+        template.evaluator.sourceByLanguage[template.evaluator.language],
       sourceCodeLanguage: template.evaluator.language,
     };
   }
@@ -661,7 +671,7 @@ const legacyConfigIdsQuery = (params: {
     JOIN "evaluators" e ON e."id" = a."evaluator_id"
     WHERE r."project_id" = ${params.projectId}
       AND e."type"::text <> ${EvalTemplateType.FACET}
-      AND r."target_object" <> ${TopicsTargetObject}
+      AND r."target_object" NOT IN (${Prisma.join(TRANSCRIPT_TARGET_OBJECTS)})
   ) jc
   WHERE TRUE
   ${params.targetCondition}

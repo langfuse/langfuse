@@ -1,9 +1,12 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import Link, { type LinkProps } from "next/link";
-import { ArrowLeft, ArrowRight, Clock } from "@langfuse/icons";
-import { HeaderActionButton } from "@/src/components/HeaderActionButton";
+import { ChevronLeft, ChevronRight } from "@langfuse/icons";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Button } from "@/src/components/ui/button";
+import {
+  hasBlockingOverlay,
+  isTypingTarget,
+} from "@/src/features/scores/lib/keyboardShortcuts";
 import { SessionTraceTrack } from "../SessionTraceTrack/SessionTraceTrack";
 import {
   sessionContainsTrace,
@@ -13,7 +16,6 @@ import {
 export function SessionTraceNavigationBar({
   position,
   total,
-  sessionHref,
   currentTraceId,
   timeline,
   onSelectTrace,
@@ -26,7 +28,6 @@ export function SessionTraceNavigationBar({
 }: {
   position: number;
   total: number;
-  sessionHref: string;
   currentTraceId: string;
   timeline: readonly SessionTraceSpan[];
   onSelectTrace?: (traceId: string) => void;
@@ -42,22 +43,16 @@ export function SessionTraceNavigationBar({
   const showTrack = sessionContainsTrace(timeline, currentTraceId);
 
   return (
-    <div ref={rootRef} className="@container/sessionnav sticky top-0 z-1">
-      <div className="bg-muted/40 flex h-8 shrink-0 items-center gap-2 border-b px-2 @min-[520px]/sessionnav:gap-6">
-        <Link
-          href={sessionHref}
-          className="text-foreground hover:text-foreground flex shrink-0 items-center gap-1.5 text-sm"
-        >
-          <Clock size="sm" color="muted" aria-hidden />
-          <span className="shrink-0">Session</span>
-          <span className="text-muted-foreground shrink-0" aria-hidden>
-            ›
-          </span>
-          <span className="shrink-0 whitespace-nowrap tabular-nums">
-            Trace {position} of {total}
-          </span>
-        </Link>
-        {showTrack ? (
+    <div
+      ref={rootRef}
+      className="@container/sessionnav flex min-w-0 flex-1 items-center justify-end gap-3"
+    >
+      {/* Same line box as a tab label, lifted by the tab underline, so both share a baseline. */}
+      <span className="text-muted-foreground hidden shrink-0 pb-0.5 text-sm leading-normal whitespace-nowrap tabular-nums @3xs/sessionnav:inline">
+        {position}/{total} in this session
+      </span>
+      {showTrack ? (
+        <div className="hidden max-w-xs min-w-0 flex-1 @sm/sessionnav:flex">
           <SessionTraceTrack
             traces={timeline.map((span) => ({
               id: span.id,
@@ -77,25 +72,25 @@ export function SessionTraceNavigationBar({
                 : undefined
             }
           />
-        ) : null}
-        <div className="flex shrink-0 items-center gap-0.5">
-          <SessionArrow
-            label="Previous trace in session"
-            shortcut={["Shift", "K"]}
-            icon={<ArrowLeft size="base" />}
-            href={previousHref}
-            shallow={previousShallow}
-            onClick={onPrevious}
-          />
-          <SessionArrow
-            label="Next trace in session"
-            shortcut={["Shift", "J"]}
-            icon={<ArrowRight size="base" />}
-            href={nextHref}
-            shallow={nextShallow}
-            onClick={onNext}
-          />
         </div>
+      ) : null}
+      <div className="flex shrink-0 items-center gap-0.5">
+        <SessionArrow
+          label="Previous trace in session"
+          shortcut="ArrowLeft"
+          icon={<ChevronLeft size="sm" />}
+          href={previousHref}
+          shallow={previousShallow}
+          onClick={onPrevious}
+        />
+        <SessionArrow
+          label="Next trace in session"
+          shortcut="ArrowRight"
+          icon={<ChevronRight size="sm" />}
+          href={nextHref}
+          shallow={nextShallow}
+          onClick={onNext}
+        />
       </div>
     </div>
   );
@@ -110,42 +105,41 @@ function SessionArrow({
   onClick,
 }: {
   label: string;
-  shortcut: readonly ["Shift", "K" | "J"];
+  shortcut: "ArrowLeft" | "ArrowRight";
   icon: ReactNode;
   href?: LinkProps["href"];
   shallow?: boolean;
   onClick?: () => void;
 }) {
-  if (!href) {
-    return (
-      <HeaderActionButton
-        label={label}
-        shortcut={shortcut}
-        icon={icon}
-        disabled={!onClick}
-        onClick={onClick}
-      />
-    );
-  }
+  const className =
+    "text-foreground-secondary hover:text-foreground-secondary h-6 w-6";
   return (
-    <Tooltip label={label} shortcut={{ keys: [...shortcut] }}>
-      {({ getTriggerProps }) => (
-        <Button
-          asChild
-          variant="ghost"
-          size="icon"
-          className="text-foreground-secondary hover:text-foreground-secondary h-7 w-7"
-        >
-          <Link
-            href={href}
-            shallow={shallow}
+    <Tooltip label={label} shortcut={{ keys: [shortcut] }}>
+      {({ getTriggerProps }) =>
+        href ? (
+          <Button asChild variant="ghost" size="icon" className={className}>
+            <Link
+              href={href}
+              shallow={shallow}
+              aria-label={label}
+              {...getTriggerProps()}
+            >
+              {icon}
+            </Link>
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
             aria-label={label}
-            {...getTriggerProps()}
+            disabled={!onClick}
+            className={className}
+            {...getTriggerProps({ onClick })}
           >
             {icon}
-          </Link>
-        </Button>
-      )}
+          </Button>
+        )
+      }
     </Tooltip>
   );
 }
@@ -161,17 +155,18 @@ function useSessionTraceNavigationKeys({
 }) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
+      // A focused control that uses the arrow keys, such as a tab, has handled the event.
+      if (event.defaultPrevented) return;
+      if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
-      if (isTypingTarget(event.target) || foreignDialogOpen(rootRef.current)) {
+      if (ownsArrowKeys(event.target) || hasBlockingOverlay(rootRef.current)) {
         return;
       }
-      const key = event.key.toLowerCase();
-      if (key === "k" && onPrevious) {
+      if (event.key === "ArrowLeft" && onPrevious) {
         event.preventDefault();
         onPrevious();
-      } else if (key === "j" && onNext) {
+      } else if (event.key === "ArrowRight" && onNext) {
         event.preventDefault();
         onNext();
       }
@@ -181,23 +176,21 @@ function useSessionTraceNavigationKeys({
   }, [onNext, onPrevious, rootRef]);
 }
 
-function isTypingTarget(target: EventTarget | null) {
-  return (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement ||
-    (target instanceof HTMLElement &&
-      (target.isContentEditable || target.getAttribute("role") === "textbox"))
-  );
-}
-
-function foreignDialogOpen(root: HTMLElement | null) {
-  const dialogs = document.querySelectorAll('[role="dialog"]');
-  for (const dialog of dialogs) {
-    if (dialog.getAttribute("aria-hidden") === "true") continue;
-    if (dialog.getAttribute("data-state") === "closed") continue;
-    if (root && dialog.contains(root)) continue;
-    return true;
+/** Typing, media seeking and sideways scrolling keep the arrow keys. */
+function ownsArrowKeys(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  if (isTypingTarget(target) || target instanceof HTMLMediaElement) return true;
+  for (
+    let element: HTMLElement | null = target;
+    element && element !== document.body;
+    element = element.parentElement
+  ) {
+    if (
+      element.scrollWidth > element.clientWidth + 1 &&
+      /auto|scroll/.test(getComputedStyle(element).overflowX)
+    ) {
+      return true;
+    }
   }
   return false;
 }

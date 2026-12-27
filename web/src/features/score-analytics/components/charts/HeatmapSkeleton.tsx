@@ -4,8 +4,6 @@ export interface HeatmapSkeletonProps {
   rows?: number;
   cols?: number;
   cellHeight?: number;
-  showLabels?: boolean;
-  showAxisLabels?: boolean;
 }
 
 /**
@@ -77,16 +75,13 @@ function getCellOpacity(
  * - Exact cell dimensions matching real heatmap
  * - Diagonal pattern: darker cells near diagonal, lighter away
  * - Random jitter for natural appearance
- * - Optional row/column labels with skeleton placeholders
- * - Optional axis labels with skeleton placeholders
+ * - Row/column and axis labels with skeleton placeholders
  * - Automatic light/dark mode support via CSS variables
  */
 export function HeatmapSkeleton({
   rows = 10,
   cols = 10,
   cellHeight: cellHeightProp,
-  showLabels = true,
-  showAxisLabels = true,
 }: HeatmapSkeletonProps) {
   // Generate random seed once on component mount for pattern variation
   const randomSeed = useMemo(() => Math.random() * 1000, []);
@@ -108,34 +103,30 @@ export function HeatmapSkeleton({
     >
       <div className="flex flex-1 items-stretch justify-center gap-1 sm:gap-2">
         {/* Y-axis label placeholder */}
-        {showAxisLabels && (
-          <div className="flex items-center justify-center">
-            <div
-              className="bg-muted/40 h-16 w-3 animate-pulse rounded-sm"
-              style={{
-                writingMode: "vertical-rl",
-                transform: "rotate(180deg)",
-              }}
-            />
-          </div>
-        )}
+        <div className="flex items-center justify-center">
+          <div
+            className="bg-muted/40 h-16 w-3 animate-pulse rounded-sm"
+            style={{
+              writingMode: "vertical-rl",
+              transform: "rotate(180deg)",
+            }}
+          />
+        </div>
 
         {/* Row labels placeholder */}
-        {showLabels && (
-          <div
-            className="grid gap-1 pr-1 text-right sm:pr-2"
-            style={{
-              width: `${rowLabelsWidth}px`,
-              gridTemplateRows: `repeat(${rows}, ${cellHeight})`,
-            }}
-          >
-            {Array.from({ length: rows }).map((_, idx) => (
-              <div key={idx} className="flex items-center justify-end">
-                <div className="bg-muted/40 h-3 w-10 animate-pulse rounded-sm" />
-              </div>
-            ))}
-          </div>
-        )}
+        <div
+          className="grid gap-1 pr-1 text-right sm:pr-2"
+          style={{
+            width: `${rowLabelsWidth}px`,
+            gridTemplateRows: `repeat(${rows}, ${cellHeight})`,
+          }}
+        >
+          {Array.from({ length: rows }).map((_, idx) => (
+            <div key={idx} className="flex items-center justify-end">
+              <div className="bg-muted/40 h-3 w-10 animate-pulse rounded-sm" />
+            </div>
+          ))}
+        </div>
 
         {/* Grid of skeleton cells */}
         <div
@@ -165,39 +156,35 @@ export function HeatmapSkeleton({
         </div>
 
         {/* Spacer for alignment when row labels exist */}
-        {showLabels && <div className="w-0 sm:w-2" />}
+        <div className="w-0 sm:w-2" />
       </div>
 
       {/* Column labels placeholder */}
-      {showLabels && (
-        <div className="flex items-start gap-2 sm:gap-4">
-          {/* Spacer for row labels */}
-          {showLabels && <div style={{ width: `${rowLabelsWidth}px` }} />}
+      <div className="flex items-start gap-2 sm:gap-4">
+        {/* Spacer for row labels */}
+        <div style={{ width: `${rowLabelsWidth}px` }} />
 
-          <div
-            className="grid w-full flex-1 gap-1 text-center"
-            style={{
-              gridTemplateColumns: `repeat(${cols}, ${cellWidth})`,
-            }}
-          >
-            {Array.from({ length: cols }).map((_, idx) => (
-              <div key={idx} className="flex items-center justify-center">
-                <div className="bg-muted/40 h-2.5 w-8 animate-pulse rounded-sm" />
-              </div>
-            ))}
-          </div>
-
-          {/* Spacer for alignment */}
-          {showLabels && <div className="w-0 sm:w-2" />}
+        <div
+          className="grid w-full flex-1 gap-1 text-center"
+          style={{
+            gridTemplateColumns: `repeat(${cols}, ${cellWidth})`,
+          }}
+        >
+          {Array.from({ length: cols }).map((_, idx) => (
+            <div key={idx} className="flex items-center justify-center">
+              <div className="bg-muted/40 h-2.5 w-8 animate-pulse rounded-sm" />
+            </div>
+          ))}
         </div>
-      )}
+
+        {/* Spacer for alignment */}
+        <div className="w-0 sm:w-2" />
+      </div>
 
       {/* X-axis label placeholder */}
-      {showAxisLabels && (
-        <div className="flex justify-center text-center">
-          <div className="bg-muted/40 h-3 w-16 animate-pulse rounded-sm" />
-        </div>
-      )}
+      <div className="flex justify-center text-center">
+        <div className="bg-muted/40 h-3 w-16 animate-pulse rounded-sm" />
+      </div>
     </div>
   );
 }

@@ -13,20 +13,24 @@ import { lowerEventsScoreCondition } from "./events-score-predicate";
 
 const options = { startTimeFrom: null, skipDedup: true };
 
-/** Events with only the observation score aggregate joined, as `s`. */
+/** Events with only the observation score aggregate joined, as `__lf_s`. */
 const observationScoresOnly = () =>
   getClickhouseKysely()
-    .with("scores_agg", (qb) => observationScoresAggregate(qb, options))
+    .with("__lf_scores_agg", (qb) => observationScoresAggregate(qb, options))
     .selectFrom("events as e")
-    .leftJoin("scores_agg as s", "s.observation_id", "e.span_id")
+    .leftJoin("__lf_scores_agg as __lf_s", "__lf_s.observation_id", "e.span_id")
     .select("e.span_id");
 
-/** Events with only the trace score aggregate joined, as `ts`. */
+/** Events with only the trace score aggregate joined, as `__lf_ts`. */
 const traceScoresOnly = () =>
   getClickhouseKysely()
-    .with("trace_scores_agg", (qb) => traceScoresAggregate(qb, options))
+    .with("__lf_trace_scores_agg", (qb) => traceScoresAggregate(qb, options))
     .selectFrom("events as e")
-    .leftJoin("trace_scores_agg as ts", "ts.trace_id", "e.trace_id")
+    .leftJoin(
+      "__lf_trace_scores_agg as __lf_ts",
+      "__lf_ts.trace_id",
+      "e.trace_id",
+    )
     .select("e.span_id");
 
 const numberFilter = (column: string): FilterCondition => ({
@@ -39,22 +43,22 @@ const numberFilter = (column: string): FilterCondition => ({
 
 describe("lowerEventsScoreCondition on a query that joins one score aggregate", () => {
   // The check: every aggregate the condition reads is in `joined`.
-  it("rejects an observation-score condition, which reads `s` and `ts`, when only `ts` is joined", () => {
+  it("rejects an observation-score condition, which reads `__lf_s` and `__lf_ts`, when only `__lf_ts` is joined", () => {
     const condition = conditionFromFilter(numberFilter("scores_avg"));
 
     expect(() =>
       traceScoresOnly().where((eb) =>
-        lowerEventsScoreCondition(eb, condition, ["ts"]),
+        lowerEventsScoreCondition(eb, condition, ["__lf_ts"]),
       ),
     ).toThrow(
       new QueryCompileError(
-        "'scores_avg' reads the score aggregate 's', which the query does not join.",
+        "'scores_avg' reads the score aggregate '__lf_s', which the query does not join.",
       ),
     );
   });
 
   // A `null` condition reads its field's own level only.
-  it("lowers a null condition on an observation-score field when only `s` is joined", () => {
+  it("lowers a null condition on an observation-score field when only `__lf_s` is joined", () => {
     const condition = conditionFromFilter({
       type: "null",
       column: "scores_avg",
@@ -64,11 +68,11 @@ describe("lowerEventsScoreCondition on a query that joins one score aggregate", 
 
     const { sql } = compileClickhouseQuery(
       observationScoresOnly().where((eb) =>
-        lowerEventsScoreCondition(eb, condition, ["s"]),
+        lowerEventsScoreCondition(eb, condition, ["__lf_s"]),
       ),
       "project",
     );
 
-    expect(sql).toContain("s.scores_avg is not null");
+    expect(sql).toContain("__lf_s.scores_avg is not null");
   });
 });

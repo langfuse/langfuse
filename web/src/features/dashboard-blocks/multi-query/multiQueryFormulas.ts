@@ -116,6 +116,10 @@ export function applyMultiQueryFormulas(
     }
   }
   let nextColor = result.series.length;
+  // A lone formula needs no name on its grouped series: the group value says it.
+  const isOnlySeries =
+    tab.queries.every((q) => q.hidden || q.metrics.every((m) => m.hidden)) &&
+    (tab.formulas ?? []).filter((formula) => !formula.hidden).length === 1;
   for (const formula of tab.formulas ?? []) {
     if (formula.hidden) continue;
     const label =
@@ -167,7 +171,7 @@ export function applyMultiQueryFormulas(
           series.push({
             id,
             label: [
-              label,
+              ...(isOnlySeries && group.length > 0 ? [] : [label]),
               ...group.map(([, value]) => value ?? "Unknown"),
             ].join(" · "),
             unit,

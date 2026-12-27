@@ -561,6 +561,9 @@ describe("trpc.sessions", () => {
   it("LFE-4113: should GET correct metrics for a list of sessions without observations", async () => {
     const { projectId } = await createOrgProjectAndApiKey();
     const sessionId = v4();
+    // One base for every trace and observation time. Session duration counts
+    // second boundaries from the earliest start to the latest end.
+    const baseTimestamp = Date.parse("2024-01-01T00:00:00.000Z");
 
     await prisma.traceSession.createMany({
       data: [
@@ -576,25 +579,29 @@ describe("trpc.sessions", () => {
         session_id: sessionId,
         project_id: projectId,
         user_id: "user1",
+        timestamp: baseTimestamp,
       }),
       createTrace({
         session_id: sessionId,
         project_id: projectId,
         user_id: "user3",
+        timestamp: baseTimestamp,
       }),
     ];
 
-    // Only trace 2 has observations
+    // Only trace 2 has observations, spanning exactly one second.
     const observations = [
       createObservation({
         trace_id: traces[1].id,
         project_id: projectId,
-        start_time: new Date().getTime() - 1000,
+        start_time: baseTimestamp,
+        end_time: baseTimestamp + 1000,
       }),
       createObservation({
         trace_id: traces[1].id,
         project_id: projectId,
-        start_time: new Date().getTime(),
+        start_time: baseTimestamp + 1000,
+        end_time: baseTimestamp + 1000,
       }),
     ];
 

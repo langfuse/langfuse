@@ -69,7 +69,7 @@ export function ChoiceOptionsEditor({
                   }
                   placeholder="label"
                   aria-label={`Option ${index + 1} label`}
-                  className="h-8 min-w-32 border-transparent bg-transparent px-1 font-mono text-ellipsis shadow-none placeholder:text-ellipsis @max-sm/fields:min-w-20"
+                  className="h-7 min-w-32 border-transparent bg-transparent px-1 font-mono text-ellipsis shadow-none placeholder:text-ellipsis @max-sm/fields:min-w-20"
                 />
                 <Input
                   value={option.description}
@@ -78,7 +78,7 @@ export function ChoiceOptionsEditor({
                   }
                   placeholder="What this option covers (optional)"
                   aria-label={`Option ${index + 1} description`}
-                  className="text-muted-foreground h-8 border-transparent bg-transparent px-1 text-ellipsis shadow-none placeholder:text-ellipsis"
+                  className="text-muted-foreground h-7 border-transparent bg-transparent px-1 text-ellipsis shadow-none placeholder:text-ellipsis"
                 />
                 <Button
                   type="button"

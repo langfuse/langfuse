@@ -124,8 +124,9 @@ async fn signs_the_exact_key_and_sends_api_format_and_model() {
         assert_eq!(request.headers()[AUTHORIZATION], "Bearer gw_test_alice");
         assert_eq!(request.headers()[CONTENT_TYPE], "application/json");
         assert_eq!(request.headers()["langfuse-gateway-request-id"], REQUEST_ID);
+        assert_eq!(request.headers()["langfuse-gateway-resolve-version"], "3");
         assert_eq!(request.headers()["langfuse-gateway-authorization"],
-            "HMAC timestamp=1800000000,signature=e104b6baa50d9b766b036e27876683aa1f4bff7f31bb6af66dce6b636a53b2bd");
+            "HMAC v=2,timestamp=1800000000,signature=50e825d69f7ab5689f7f34094ab3a111a6bf673a586034e0631450a58713eaa3");
         assert_eq!(to_bytes(request.into_body(), 1024).await.unwrap(),
             r#"{"apiFormat":"openai.responses","model":"primary:gpt-4.1","requestBytes":0}"#);
         response(success("project-1", "private-provider-token"))
@@ -2184,4 +2185,229 @@ fn plain_http_web_configuration_only_relaxes_the_https_requirement() {
         ControlPlaneConfig::with_plain_http("http://web.example", " "),
         Err(ResolutionError::Configuration)
     ));
+}
+
+#[test]
+fn decodes_v2_steps_only_direct_and_virtual_model_responses() {
+    let base_connection = serde_json::json!({
+        "id": "connection-1",
+        "name": "Primary OpenAI",
+        "provider": "openai",
+        "provider_model": "gpt-4.1",
+        "api_format": "openai.responses",
+        "base_url": "https://api.openai.com/v1",
+        "extra_headers": {},
+        "auth": { "type": "Bearer", "token": "private-provider-token" }
+    });
+    let attribution = serde_json::json!({
+        "organization_id": "org-1",
+        "project_id": "project-1",
+        "key_id": "key-1",
+        "user_id": "user-1",
+        "key_metadata": {},
+        "provider_connection_id": "connection-1"
+    });
+    let ingestion = serde_json::json!({
+        "access_token": ingestion_token("org-1", "project-1"),
+        "token_type": "Bearer",
+        "expires_at": NOW + 300
+    });
+
+    // Direct v2 response: 1 step, 1 target, no top-level connection/pricing, no virtual_model.
+    let direct_v2 = serde_json::to_vec(&serde_json::json!({
+        "version": 2,
+        "attribution": attribution,
+        "ingestion_mode": "usage",
+        "ingestion": ingestion,
+        "steps": [{
+            "strategy": "weighted",
+            "targets": [{
+                "connection": base_connection,
+                "pricing": null,
+                "weight": 100
+            }]
+        }]
+    }))
+    .unwrap();
+    let direct = contracts::decode(&direct_v2, ApiFormat::OpenAiResponses, NOW).unwrap();
+    assert!(direct.routing_plan().is_none());
+    assert_eq!(direct.connection().id(), "connection-1");
+    assert_eq!(direct.connection().provider_model(), "gpt-4.1");
+
+    // Virtual model v2 response: multi-step with virtual_model, no top-level connection/pricing.
+    let mut fallback_connection = base_connection.clone();
+    fallback_connection["id"] = serde_json::json!("connection-2");
+    fallback_connection["provider_model"] = serde_json::json!("gpt-5");
+    let virtual_v2 = serde_json::to_vec(&serde_json::json!({
+        "version": 2,
+        "attribution": attribution,
+        "ingestion_mode": "usage",
+        "ingestion": ingestion,
+        "virtual_model": { "id": "vm-1", "slug": "coding" },
+        "steps": [
+            {
+                "strategy": "weighted",
+                "targets": [{
+                    "connection": base_connection,
+                    "pricing": null,
+                    "weight": 100
+                }]
+            },
+            {
+                "strategy": "weighted",
+                "targets": [{
+                    "connection": fallback_connection,
+                    "pricing": null,
+                    "weight": 100
+                }]
+            }
+        ]
+    }))
+    .unwrap();
+    let virtual_ctx = contracts::decode(&virtual_v2, ApiFormat::OpenAiResponses, NOW).unwrap();
+    let plan = virtual_ctx
+        .routing_plan()
+        .expect("v2 virtual model carries routing_plan");
+    assert_eq!(plan.virtual_model.slug, "coding");
+    assert_eq!(plan.step_count(), 2);
+    assert_eq!(virtual_ctx.connection().id(), "connection-1");
+    assert_eq!(
+        virtual_ctx
+            .routing_target(1, 0)
+            .unwrap()
+            .connection
+            .provider_model(),
+        "gpt-5"
+    );
+}
+
+fn v2_request_config_payload(version: u8, request_config: &Value) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "version": version,
+        "attribution": {
+            "organization_id": "org-1",
+            "project_id": "project-1",
+            "key_id": "key-1",
+            "user_id": "user-1",
+            "key_metadata": {},
+            "provider_connection_id": "connection-1"
+        },
+        "ingestion_mode": "usage",
+        "ingestion": {
+            "access_token": ingestion_token("org-1", "project-1"),
+            "token_type": "Bearer",
+            "expires_at": NOW + 300
+        },
+        "virtual_model": { "id": "vm-1", "slug": "coding" },
+        "steps": [{
+            "strategy": "weighted",
+            "targets": [{
+                "connection": {
+                    "id": "connection-1",
+                    "name": "Primary OpenAI",
+                    "provider": "openai",
+                    "provider_model": "gpt-5",
+                    "api_format": "openai.responses",
+                    "base_url": "https://api.openai.com/v1",
+                    "extra_headers": {},
+                    "auth": { "type": "Bearer", "token": "private-provider-token" }
+                },
+                "pricing": null,
+                "weight": 100,
+                "request_config": request_config
+            }]
+        }]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn decodes_v2_request_config() {
+    let valid = v2_request_config_payload(
+        2,
+        &serde_json::json!({
+            "override_params": { "temperature": 0, "output_config": { "effort": "medium" } },
+            "drop_params": ["thinking", "service_tier"],
+            "timeout_ms": 15000,
+            "retries": 2,
+            "headers": {
+                "set": { "anthropic-beta": "context-1m-2025-08-07" },
+                "remove": ["x-legacy-flag"]
+            }
+        }),
+    );
+    let ctx = contracts::decode(&valid, ApiFormat::OpenAiResponses, NOW).unwrap();
+    let cfg = ctx
+        .routing_target(0, 0)
+        .unwrap()
+        .request_config
+        .as_ref()
+        .expect("v2 request_config present");
+    assert_eq!(cfg.timeout_ms, Some(15000));
+    assert_eq!(cfg.retries, Some(2));
+    assert!(!format!("{cfg:?}").contains("context-1m-2025-08-07"));
+}
+
+#[test]
+fn drops_invalid_fallback_connection_without_rejecting_healthy_primary() {
+    let payload = serde_json::to_vec(&serde_json::json!({
+        "version": 2,
+        "attribution": {
+            "organization_id": "org-1",
+            "project_id": "project-1",
+            "key_id": "key-1",
+            "user_id": "user-1",
+            "key_metadata": {},
+            "provider_connection_id": "connection-1"
+        },
+        "ingestion_mode": "usage",
+        "ingestion": {
+            "access_token": ingestion_token("org-1", "project-1"),
+            "token_type": "Bearer",
+            "expires_at": NOW + 300
+        },
+        "virtual_model": { "id": "vm-1", "slug": "coding" },
+        "steps": [
+            {
+                "strategy": "weighted",
+                "targets": [{
+                    "connection": {
+                        "id": "connection-1",
+                        "name": "Primary OpenAI",
+                        "provider": "openai",
+                        "provider_model": "gpt-5",
+                        "api_format": "openai.responses",
+                        "base_url": "https://api.openai.com/v1",
+                        "extra_headers": {},
+                        "auth": { "type": "Bearer", "token": "private-provider-token" }
+                    },
+                    "pricing": null,
+                    "weight": 100
+                }]
+            },
+            {
+                "strategy": "weighted",
+                "targets": [{
+                    "connection": {
+                        "id": "connection-bad",
+                        "name": "Broken Fallback",
+                        "provider": "openai",
+                        "provider_model": "gpt-4.1",
+                        "api_format": "openai.responses",
+                        "base_url": "ftp://invalid-scheme.example/v1",
+                        "extra_headers": {},
+                        "auth": { "type": "Bearer", "token": "sk-bad" }
+                    },
+                    "pricing": null,
+                    "weight": 100
+                }]
+            }
+        ]
+    }))
+    .unwrap();
+
+    let ctx = contracts::decode(&payload, ApiFormat::OpenAiResponses, NOW).unwrap();
+    let plan = ctx.routing_plan().expect("virtual model plan");
+    assert_eq!(plan.step_count(), 1);
+    assert_eq!(ctx.connection().id(), "connection-1");
 }

@@ -1,6 +1,6 @@
 import {
-  isTraceTranscriptEvalType,
-  TopicsTargetObject,
+  EvalTargetObject,
+  isTranscriptEvalType,
   type EvalTemplateType,
 } from "@langfuse/shared";
 
@@ -28,23 +28,28 @@ export function useEvaluatorInitialTargetObject({
   );
   const assignments = api.evalsV2.rules.listRulesForEvaluator.useQuery(
     { projectId, evaluatorId },
-    { enabled, retry: shouldRetryResourceQuery },
+    {
+      enabled,
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
   );
 
   const linkedOnlyToTraceRules =
     evaluatorType !== undefined &&
-    isTraceTranscriptEvalType(evaluatorType) &&
+    isTranscriptEvalType(evaluatorType) &&
     assignments.data !== undefined &&
     assignments.data.length > 0 &&
     assignments.data.every(
       (assignment) =>
-        assignment.evaluationRule.targetObject === TopicsTargetObject,
+        assignment.evaluationRule.targetObject ===
+        EvalTargetObject.TRACE_TRANSCRIPT,
     );
 
   return {
     isPending: enabled && assignments.isPending,
     initialTargetObject: linkedOnlyToTraceRules
-      ? TopicsTargetObject
+      ? EvalTargetObject.TRACE_TRANSCRIPT
       : undefined,
   };
 }

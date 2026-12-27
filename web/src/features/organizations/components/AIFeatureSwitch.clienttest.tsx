@@ -1,5 +1,7 @@
 import { render, screen } from "@testing-library/react";
 
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
 import AIFeatureSwitch from "./AIFeatureSwitch";
 
 const mocks = vi.hoisted(() => ({
@@ -19,11 +21,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
-    data: {
+    data: createSession({
       environment: {
         aiFeaturesTracingConfigured: mocks.aiFeaturesTracingConfigured,
       },
-    },
+    }),
     update: vi.fn(),
   }),
 }));

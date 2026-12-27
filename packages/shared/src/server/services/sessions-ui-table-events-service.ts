@@ -250,8 +250,12 @@ export type FetchSessionsTableFromEventsProps = {
 const getSessionsTableFromEventsGeneric = async <T>(
   props: FetchSessionsTableFromEventsProps,
 ) => {
-  const { select, projectId, filter, orderBy, limit, page, clickhouseConfigs } =
-    props;
+  const { select, projectId, filter, clickhouseConfigs } = props;
+  // A count is one aggregate row: ClickHouse rejects ORDER BY on raw columns there.
+  const isCount = select === "count";
+  const orderBy = isCount ? null : props.orderBy;
+  const limit = isCount ? undefined : props.limit;
+  const page = isCount ? undefined : props.page;
 
   const nullMetadataFilter = filter.find(
     (candidate) =>

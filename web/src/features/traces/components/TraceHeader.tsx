@@ -10,9 +10,12 @@ import {
   formatMetricTokens,
   hasBreakdown,
 } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
-import { formatIntervalSeconds } from "@/src/utils/dates";
-import { traceTopicRows } from "@/src/features/topics/trace/trace-topic-rows";
-import { treemapBadgeColor } from "@/src/features/topics/topic-map-colors";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
+import {
+  labeledTopicName,
+  traceTopicColor,
+  traceTopicRows,
+} from "@/src/features/topics/trace/trace-topic-rows";
 /** Trace totals, session/user links and tags, above the panels. */
 
 import { useMemo } from "react";
@@ -34,8 +37,11 @@ import { PlusIcon, SquarePen, MessageSquare } from "@langfuse/icons";
 import { AnnotationQueueObjectType } from "@langfuse/shared";
 import { type DropdownMenuItemDefinition } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { AnnotateDrawerController } from "@/src/features/scores/components/AnnotateDrawerController";
+import { AnnotationEntryShortcut } from "@/src/features/scores/components/AnnotationEntryShortcut";
+import { type AnnotationEntryPoint } from "@/src/features/scores/lib/annotationAnalytics";
 import { CommentDrawerController } from "@/src/features/comments/CommentDrawerController";
 import { ConnectedAnnotationQueueSubmenuItemController } from "@/src/features/annotation-queues/components/ConnectedAnnotationQueueSubmenuItemController";
+import { useSelection } from "../contexts/SelectionProvider";
 import { useViewPreferences } from "../contexts/ViewPreferencesProvider";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { useIsAuthenticatedAndProjectMember } from "@/src/features/auth/hooks";
@@ -47,6 +53,10 @@ import { ConnectedTraceObservationAddToDropdownMenuController } from "@/src/feat
 import { SessionHeaderMetricsControl } from "@/src/features/sessions/SessionHeaderMetricsControl/SessionHeaderMetricsControl";
 import { SessionMetadataJsonPathControl } from "@/src/features/sessions/SessionMetadataJsonPathControl";
 import { getTraceSessionLinkMetric } from "../fns/getTraceSessionLinkMetric";
+import { useRouter } from "next/router";
+import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
+import { useTraceAgents } from "@/src/features/agents/hooks/useTraceAgents";
+import { agentObservationPeriod } from "@/src/features/agents/lib/agentLinks";
 
 export function TraceHeader({
   isLoading = false,
@@ -148,14 +158,22 @@ function LoadedTraceHeader({
 }: Pick<React.ComponentProps<typeof TraceHeader>, "header">) {
   const { trace, observations, mergedScores, corrections, isPlaceholderData } =
     useSingleTraceData();
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId: trace.projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId: trace.projectId,
+  });
   const { isV4 } = useReadPath();
   const isProjectMember = useIsAuthenticatedAndProjectMember(trace.projectId);
   const { traceContext } = useViewPreferences();
   const topicFacets = useTraceTopicFacets(trace);
+  const router = useRouter();
+  const canViewAgents = useCanViewAgents(trace.projectId);
+  const { selectNode } = useSelection();
+  const traceAgents = useTraceAgents(
+    trace.projectId,
+    trace.id,
+    observations,
+    canViewAgents && !isPlaceholderData,
+  );
 
   const aggregatedMetrics = useMemo(
     () => aggregateTraceMetrics(observations),
@@ -229,7 +247,7 @@ function LoadedTraceHeader({
   const sessionMetric = getTraceSessionLinkMetric({
     projectId: trace.projectId,
     header,
-    unifiedTraceSessionViewEnabled,
+    sessionTimelineEnabled,
     isV4,
     isProjectMember,
     sessionId: trace.sessionId,
@@ -246,24 +264,52 @@ function LoadedTraceHeader({
       label: "user",
       searchText: `user ${trace.userId}`,
     });
-  if (topicFacets.some((facet) => facet.summary)) {
+  const [onlyAgent] = traceAgents;
+  if (traceAgents.length > 1)
+    metrics.push({
+      id: "agents",
+      type: "agents",
+      agents: traceAgents.map(({ name, observationId }) => ({
+        name,
+        onSelect: () => selectNode(observationId),
+      })),
+      searchText: `agents ${traceAgents.map((agent) => agent.name).join(" ")}`,
+    });
+  else if (onlyAgent) {
+    const query = new URLSearchParams({
+      agent: onlyAgent.name,
+      dateRange: agentObservationPeriod(
+        router.query.dateRange,
+        trace.timestamp,
+      ),
+    });
+    metrics.push({
+      id: "agent",
+      type: "agent",
+      projectId: trace.projectId,
+      name: onlyAgent.name,
+      href: `/project/${encodeURIComponent(trace.projectId)}/agents?${query}`,
+      searchText: `agent ${onlyAgent.name}`,
+    });
+  }
+  if (topicFacets.some((facet) => facet.summary || facet.outcome)) {
     const assigned = topicFacets.filter((facet) => facet.topicName);
     const lead = assigned[0];
     const text = lead?.topicName
-      ? `${lead.topicName}${assigned.length > 1 ? ` +${assigned.length - 1}` : ""}`
+      ? `${labeledTopicName(lead)}${assigned.length > 1 ? ` +${assigned.length - 1}` : ""}`
       : "Topics";
     metrics.push({
       id: "topics",
       type: "details",
       text,
-      color: lead ? treemapBadgeColor(lead.topicIndex) : undefined,
+      color: lead ? traceTopicColor(lead) : undefined,
       title: "Topics",
       href: `/project/${encodeURIComponent(trace.projectId)}/topics`,
       linkText: "Open in Topics →",
       searchText: topicFacets
         .map(
           (facet) =>
-            `${facet.name} ${facet.topicName ?? ""} ${facet.summary ?? ""}`,
+            `${facet.name} ${facet.label ?? ""} ${facet.topicName ?? ""} ${facet.summary ?? ""}`,
         )
         .join(" "),
       rows: traceTopicRows(topicFacets),
@@ -326,11 +372,11 @@ function ConnectedTraceHeaderWorkflowActions({
     useTraceData();
   const { isAnnotationMode } = useViewPreferences();
   const { isV4 } = useReadPath();
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const isMember = useIsAuthenticatedAndProjectMember(projectId);
+  const { selectedNodeId } = useSelection();
   const sessionId = scope.type === "session" ? scope.sessionId : null;
   const objectId = sessionId ?? trace?.id ?? "";
   const objectType = sessionId ? ("SESSION" as const) : ("TRACE" as const);
@@ -343,8 +389,7 @@ function ConnectedTraceHeaderWorkflowActions({
   });
   const count = Number(counts.data?.get(objectId) ?? 0);
   // The unified view can show an observation instead of the trace detail pane.
-  if (!sessionId && (!unifiedTraceSessionViewEnabled || !isV4))
-    return children(header);
+  if (!sessionId && (!sessionTimelineEnabled || !isV4)) return children(header);
   const renderHeader = (
     items: DropdownMenuItemDefinition[],
     totalCount: number | undefined,
@@ -354,10 +399,13 @@ function ConnectedTraceHeaderWorkflowActions({
         <CommentDrawerController
           projectId={projectId}
           count={count}
+          pinnedNodeId={selectedNodeId}
           onCommentChange={() => counts.refetch().then(() => {})}
         >
           {({ disabled: commentDisabled, openDrawer: comment }) => {
-            const openAnnotation = () => {
+            const openAnnotation = (
+              entryPoint: AnnotationEntryPoint = "annotate_button",
+            ) => {
               if (!sessionId) {
                 if (!trace) return;
                 annotate(
@@ -368,23 +416,27 @@ function ConnectedTraceHeaderWorkflowActions({
                     scores: mergedScores,
                     isV4,
                   }),
+                  entryPoint,
                 );
                 return;
               }
               if (!session.data) return;
-              annotate({
-                scoreTarget: { type: "session", sessionId },
-                scores: session.data.scores,
-                scoreMetadata: {
-                  projectId,
-                  environment: session.data.environment,
+              annotate(
+                {
+                  scoreTarget: { type: "session", sessionId },
+                  scores: session.data.scores,
+                  scoreMetadata: {
+                    projectId,
+                    environment: session.data.environment,
+                  },
+                  analyticsData: {
+                    type: "session",
+                    source: "SessionDetail",
+                    isV4,
+                  },
                 },
-                analyticsData: {
-                  type: "session",
-                  source: "SessionDetail",
-                  isV4,
-                },
-              });
+                entryPoint,
+              );
             };
             const openComments = () =>
               comment({
@@ -425,8 +477,9 @@ function ConnectedTraceHeaderWorkflowActions({
                           ).length
                         : undefined,
                       icon: SquarePen,
+                      shortcut: annotationUnavailable ? undefined : "A",
                       disabled: annotationUnavailable,
-                      onClick: openAnnotation,
+                      onClick: () => openAnnotation(),
                     } satisfies EntityDetailHeaderAction,
                   ]
                 : []),
@@ -440,15 +493,26 @@ function ConnectedTraceHeaderWorkflowActions({
                 onClick: openComments,
               },
             ];
+            const openWithShortcut = (
+              configured: EntityDetailHeaderConfiguration,
+            ) => (
+              <>
+                <AnnotationEntryShortcut
+                  enabled={!isAnnotationMode && !annotationUnavailable}
+                  onOpen={() => openAnnotation("keyboard_shortcut")}
+                />
+                {children(configured)}
+              </>
+            );
             if (header.variant === "peek")
-              return children({
+              return openWithShortcut({
                 ...header,
                 headerProps: {
                   ...header.headerProps,
                   actions: [...workflowActions, ...header.headerProps.actions],
                 },
               });
-            return children({
+            return openWithShortcut({
               ...header,
               headerProps: {
                 ...header.headerProps,

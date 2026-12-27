@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
+import { type ComponentProps } from "react";
+import { type FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import Header from "@/src/components/layouts/header";
 import { Button } from "@/src/components/ui/button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
@@ -14,6 +16,8 @@ import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { BillingSettings } from "@/src/ee/features/billing/components/BillingSettings";
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
 import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
+import { useLock } from "@/src/features/plan-locks/hooks";
+import { LockedPage } from "@/src/features/plan-locks/components/LockedPage/LockedPage";
 import { SSOSettings } from "@/src/ee/features/sso-settings/components/SSOSettings";
 import { GroupsSettings } from "@/src/features/groups/components/GroupsSettings";
 import { type CloudConfigSchema, isCloudPlan } from "@langfuse/shared";
@@ -26,19 +30,24 @@ import { PublicSharingSettings } from "@/src/ee/features/public-sharing/componen
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { env } from "@/src/env.mjs";
 import { OrgAuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer/OrgAuditLogsSettingsPage";
+import { AuditLogExportSettingsPage } from "@/src/ee/features/audit-log-export/components/AuditLogExportSettingsPage";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { OrganizationFeaturePreviewsSettings } from "@/src/features/feature-flags/components/OrganizationFeaturePreviewsSettings";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
 import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
+import { OrganizationTopicsSettings } from "@/src/features/organizations/components/OrganizationTopicsSettings";
 
 type OrganizationSettingsPage = {
   title: string;
   slug: string;
+  releaseStatus?: ComponentProps<typeof FeatureReleaseStatus>["status"];
   section?: string;
   show?: boolean | (() => boolean);
   cmdKKeywords?: string[];
+  hideInNav?: boolean;
+  parentSlug?: string;
 } & ({ content: React.ReactNode } | { href: string });
 
 export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
@@ -49,13 +58,17 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     organizationId: organization?.id,
     scope: "organization:CRUD_apiKeys",
   });
-  const showOrgApiKeySettings = hasAdminApiEntitlement && hasOrgApiKeyAccess;
+  const adminApiLock = useLock("admin-api", { hasAccess: true });
   const canReadGroups = useHasOrganizationAccess({
     organizationId: organization?.id,
     scope: "groups:read",
   });
   const showGroups = canReadGroups;
   const hasAuditLogsEntitlement = useHasEntitlement("audit-logs");
+  const canManageAuditLogExport = useHasOrganizationAccess({
+    organizationId: organization?.id,
+    scope: "orgAuditLogExport:CRUD",
+  });
   const canReadSettings = useHasOrganizationAccess({
     organizationId: organization?.id,
     scope: "organizationSettings:read",
@@ -78,6 +91,9 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
   });
   const plan = usePlan();
   const isLangfuseCloud = isCloudPlan(plan) ?? false;
+  // On Cloud, plan-gated settings are shown locked rather than hidden.
+  const showOrgApiKeySettings =
+    (hasAdminApiEntitlement || isLangfuseCloud) && hasOrgApiKeyAccess;
   const isCloudBillingAvailable = useIsCloudBillingAvailable();
   const showV4Migration = useV4UpgradeUiFlag();
 
@@ -94,7 +110,12 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     showUsageSettings: canReadUsage && !showBillingPage,
     showOrgApiKeySettings,
     showGroups,
-    showAuditLogs: hasAuditLogsEntitlement && canReadSettings,
+    showAuditLogs:
+      (hasAuditLogsEntitlement || isLangfuseCloud) && canReadSettings,
+    // Not gated on the plan: the page shows its own lock, and after a
+    // downgrade it is where the export is deleted.
+    showAuditLogExport: canManageAuditLogExport,
+    adminApiLock: hasAdminApiEntitlement ? null : adminApiLock,
     showSsoSettings: isLangfuseCloud && canReadSettings,
     showV4Migration: showV4Migration && canReadSettings,
     showGeneralSettings: canReadSettings,
@@ -114,6 +135,7 @@ const getOrganizationSettingsPages = ({
   showOrgApiKeySettings,
   showGroups,
   showAuditLogs,
+  showAuditLogExport,
   showSsoSettings,
   showV4Migration,
   showGeneralSettings,
@@ -122,6 +144,7 @@ const getOrganizationSettingsPages = ({
   showOrganizationLlmConnections,
   showOrganizationModels,
   showFeaturePreviews,
+  adminApiLock,
 }: {
   organization: {
     id: string;
@@ -139,6 +162,7 @@ const getOrganizationSettingsPages = ({
   showOrgApiKeySettings: boolean;
   showGroups: boolean;
   showAuditLogs: boolean;
+  showAuditLogExport: boolean;
   showSsoSettings: boolean;
   showV4Migration: boolean;
   showGeneralSettings: boolean;
@@ -147,6 +171,8 @@ const getOrganizationSettingsPages = ({
   showOrganizationLlmConnections: boolean;
   showOrganizationModels: boolean;
   showFeaturePreviews: boolean;
+  /** Set when the plan lacks the admin API: the API keys page shows its lock instead. */
+  adminApiLock: Omit<ComponentProps<typeof LockedPage>, "id"> | null;
 }): OrganizationSettingsPage[] => [
   {
     title: "General",
@@ -158,24 +184,7 @@ const getOrganizationSettingsPages = ({
         <RenameOrganization />
         <div>
           <Header title="Debug Information" />
-          <Card className="mb-4 p-3">
-            <JSONView
-              title="Metadata"
-              json={{
-                name: organization.name,
-                id: organization.id,
-                ...organization.metadata,
-                ...(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && {
-                  cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
-                }),
-                ...(organization.cloudConfig?.clickhouse?.organizationId && {
-                  clickhouseOrganizationId:
-                    organization.cloudConfig.clickhouse.organizationId,
-                }),
-              }}
-              borderless
-            />
-          </Card>
+          <OrganizationDebugMetadata organization={organization} />
         </div>
         <AIFeatureSwitch />
         <PublicSharingSettings orgId={organization.id} />
@@ -227,7 +236,20 @@ const getOrganizationSettingsPages = ({
     section: "Organization",
     content: (
       <div className="flex flex-col gap-6">
-        <ApiKeyList entityId={organization.id} scope="organization" />
+        {adminApiLock ? (
+          <>
+            <Header
+              title="Organization API Keys"
+              help={{
+                description: "Learn more about organization API keys",
+                href: "https://langfuse.com/docs/administration/scim-and-org-api",
+              }}
+            />
+            <LockedPage id="admin-api" {...adminApiLock} />
+          </>
+        ) : (
+          <ApiKeyList entityId={organization.id} scope="organization" />
+        )}
       </div>
     ),
     show: showOrgApiKeySettings,
@@ -274,6 +296,15 @@ const getOrganizationSettingsPages = ({
     show: showOrganizationModels,
   },
   {
+    title: "Topics",
+    slug: "topics",
+    releaseStatus: "beta",
+    section: "Organization",
+    cmdKKeywords: ["models", "embeddings", "sampling", "filters"],
+    content: <OrganizationTopicsSettings orgId={organization.id} />,
+    show: showOrganizationLlmConnections,
+  },
+  {
     title: "Members",
     slug: "members",
     section: "Organization",
@@ -296,6 +327,22 @@ const getOrganizationSettingsPages = ({
     cmdKKeywords: ["audit", "logs", "history", "changes"],
     content: <OrgAuditLogsSettingsPage orgId={organization.id} />,
     show: showAuditLogs,
+  },
+  {
+    // Opened from the audit logs page and from the command menu.
+    title: "Scheduled audit log export",
+    slug: "audit-log-export",
+    section: "Organization",
+    hideInNav: true,
+    parentSlug: "audit-logs",
+    cmdKKeywords: ["audit", "logs", "export", "siem", "s3", "blob", "storage"],
+    content: (
+      <AuditLogExportSettingsPage
+        orgId={organization.id}
+        showAuditLogsLink={showAuditLogs}
+      />
+    ),
+    show: showAuditLogExport,
   },
   {
     title: "Usage",
@@ -352,6 +399,61 @@ const getOrganizationSettingsPages = ({
     show: showV4Migration,
   },
 ];
+
+type DebugMetadataOrganization = Parameters<
+  typeof getOrganizationSettingsPages
+>[0]["organization"];
+
+const INSTANCE_ID_FALLBACKS = {
+  "telemetry-disabled": "Telemetry is disabled",
+  "not-assigned": "Assigned after the first telemetry run",
+};
+
+function OrganizationDebugMetadata({
+  organization,
+}: {
+  organization: DebugMetadataOrganization;
+}) {
+  const isSelfHosted = !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+  const instanceIdQuery = api.telemetry.instanceId.useQuery(
+    { orgId: organization.id },
+    {
+      enabled: isSelfHosted,
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      throwOnError: false,
+      meta: { silentAllErrors: true },
+    },
+  );
+  // Omitted while loading or on error; a readable reason replaces the id when telemetry cannot provide one.
+  const instanceIdResult = instanceIdQuery.data;
+  const instanceId =
+    instanceIdResult?.status === "available"
+      ? instanceIdResult.instanceId
+      : instanceIdResult && INSTANCE_ID_FALLBACKS[instanceIdResult.status];
+
+  return (
+    <Card className="mb-4 p-3">
+      <JSONView
+        title="Metadata"
+        json={{
+          name: organization.name,
+          id: organization.id,
+          ...organization.metadata,
+          ...(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && {
+            cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+          }),
+          ...(organization.cloudConfig?.clickhouse?.organizationId && {
+            clickhouseOrganizationId:
+              organization.cloudConfig.clickhouse.organizationId,
+          }),
+          ...(instanceId && { instanceId }),
+        }}
+        borderless
+      />
+    </Card>
+  );
+}
 
 function OrganizationMembersSettings({ orgId }: { orgId: string }) {
   const [invitesPagination, setInvitesPagination] = useSessionStorage(

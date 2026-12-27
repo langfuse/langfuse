@@ -1,5 +1,6 @@
 import { Role } from "@prisma/client";
 import { prisma } from "../../db";
+import { getOrganizationAdminEmails } from "./getOrganizationAdminEmails";
 
 export async function getProjectAdminEmails(
   projectId: string,
@@ -45,27 +46,5 @@ export async function getProjectAdminEmails(
     return [];
   }
 
-  const orgAdmins = await prisma.organizationMembership.findMany({
-    where: {
-      orgId: project.orgId,
-      role: {
-        in: [Role.OWNER, Role.ADMIN],
-      },
-    },
-    include: {
-      user: {
-        select: {
-          email: true,
-        },
-      },
-    },
-  });
-
-  return Array.from(
-    new Set(
-      orgAdmins
-        .map((membership) => membership.user.email)
-        .filter((email): email is string => Boolean(email)),
-    ),
-  );
+  return getOrganizationAdminEmails(project.orgId);
 }

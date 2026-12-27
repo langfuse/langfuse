@@ -19,11 +19,11 @@ export function ConnectionModelsSkeleton({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-72 flex-1 items-center gap-2">
           <SkeletonGroup className="w-full max-w-sm min-w-0">
-            <div className="bg-skeleton h-8 w-full rounded-md" />
+            <div className="bg-skeleton h-7 w-full rounded-md" />
           </SkeletonGroup>
           {filters ?? (
             <SkeletonGroup className="flex shrink-0 items-center gap-2">
-              <div className="bg-skeleton h-8 w-56 rounded-md" />
+              <div className="bg-skeleton h-7 w-56 rounded-md" />
             </SkeletonGroup>
           )}
         </div>

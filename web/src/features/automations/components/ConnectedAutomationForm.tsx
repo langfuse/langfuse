@@ -1,12 +1,15 @@
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { useState, type ComponentProps } from "react";
 import { AutomationForm } from "./AutomationForm/AutomationForm";
 import { useRouter } from "next/router";
 import { z } from "zod";
 import { FormProvider, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { api } from "@/src/utils/api";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+} from "@/src/utils/api";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import {
   type AutomationDomain,
   type ActionTypes,
@@ -212,6 +215,7 @@ export const ConnectedAutomationForm = ({
     allowedActionTypes ?? ActionHandlerRegistry.getAllActionTypes();
 
   const utils = api.useUtils();
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Set up mutations
   const createAutomationMutation = api.automations.createAutomation.useMutation(
@@ -220,6 +224,9 @@ export const ConnectedAutomationForm = ({
         // Invalidate automations queries
         await utils.automations.invalidate();
       },
+      onError: (error) => {
+        reportTrpcErrorWithoutToast(error, "automations");
+      },
     },
   );
   const updateAutomationMutation = api.automations.updateAutomation.useMutation(
@@ -227,6 +234,9 @@ export const ConnectedAutomationForm = ({
       onSuccess: async () => {
         // Invalidate automations queries
         await utils.automations.invalidate();
+      },
+      onError: (error) => {
+        reportTrpcErrorWithoutToast(error, "automations");
       },
     },
   );
@@ -351,16 +361,10 @@ export const ConnectedAutomationForm = ({
 
   // Handle form submission
   const onSubmit = async (data: FormValues) => {
+    setFormError(null);
+
     if (!hasAccess) {
-      showErrorToast(
-        "Permission Denied",
-        "You don't have permission to modify automations.",
-        {
-          operation: isEditing ? "automation.update" : "automation.create",
-          errorOrigin: "frontend",
-          errorCategory: "permission",
-        },
-      );
+      setFormError("You don't have permission to modify automations.");
       return;
     }
 
@@ -369,14 +373,8 @@ export const ConnectedAutomationForm = ({
     const validation = handler.validateFormData(data);
 
     if (!validation.isValid) {
-      showErrorToast(
-        "Validation Error",
-        validation.errors?.join(", ") || "Please fill in all required fields",
-        {
-          operation: isEditing ? "automation.update" : "automation.create",
-          errorOrigin: "frontend",
-          errorCategory: "user_input",
-        },
+      setFormError(
+        validation.errors?.join(", ") || "Fill in all required fields.",
       );
       return;
     }
@@ -391,50 +389,50 @@ export const ConnectedAutomationForm = ({
         ? projectNotificationName(data)
         : data.name;
 
-    if (isEditing && automation) {
-      // Update existing automation
-      await updateAutomationMutation.mutateAsync({
-        projectId,
-        automationId: automation.id,
-        name: resolvedName,
-        eventSource: data.eventSource,
-        eventAction: data.eventAction,
-        filter: data.filter && data.filter.length > 0 ? data.filter : null,
-        status: data.status as JobConfigState,
-        actionType: data.actionType,
-        actionConfig: actionConfig,
-      });
+    try {
+      if (isEditing && automation) {
+        // Update existing automation
+        await updateAutomationMutation.mutateAsync({
+          projectId,
+          automationId: automation.id,
+          name: resolvedName,
+          eventSource: data.eventSource,
+          eventAction: data.eventAction,
+          filter: data.filter && data.filter.length > 0 ? data.filter : null,
+          status: data.status as JobConfigState,
+          actionType: data.actionType,
+          actionConfig: actionConfig,
+        });
 
-      showSuccessToast({
-        operation: "automation.update",
-        title: "Automation Updated",
-        description: `Successfully updated automation "${resolvedName}".`,
-      });
+        onSuccess?.(automation.id);
+      } else {
+        // Create new automation
+        const result = await createAutomationMutation.mutateAsync({
+          projectId,
+          name: resolvedName,
+          eventSource: data.eventSource,
+          eventAction: data.eventAction,
+          filter: data.filter && data.filter.length > 0 ? data.filter : null,
+          status: data.status as JobConfigState,
+          actionType: data.actionType,
+          actionConfig: actionConfig,
+        });
 
-      onSuccess?.(automation.id);
-    } else {
-      // Create new automation
-      const result = await createAutomationMutation.mutateAsync({
-        projectId,
-        name: resolvedName,
-        eventSource: data.eventSource,
-        eventAction: data.eventAction,
-        filter: data.filter && data.filter.length > 0 ? data.filter : null,
-        status: data.status as JobConfigState,
-        actionType: data.actionType,
-        actionConfig: actionConfig,
-      });
-
-      showSuccessToast({
-        operation: "automation.create",
-        title: "Automation Created",
-        description: `Successfully created automation "${resolvedName}".`,
-      });
-
-      onSuccess?.(
-        result.automation.id,
-        result.webhookSecret,
-        data.actionType as "WEBHOOK" | "GITHUB_DISPATCH",
+        onSuccess?.(
+          result.automation.id,
+          result.webhookSecret,
+          data.actionType as "WEBHOOK" | "GITHUB_DISPATCH",
+        );
+      }
+    } catch (error) {
+      reportNonTrpcError(error, "automations");
+      setFormError(
+        formatActionError(
+          error,
+          isEditing && automation
+            ? "Couldn't update automation. Try again."
+            : "Couldn't save automation. Try again.",
+        ),
       );
     }
   };
@@ -564,6 +562,7 @@ export const ConnectedAutomationForm = ({
           })
         }
         deleteAction={deleteAction}
+        formError={formError}
         submitButtonText={submitButtonText}
         submitDisabled={!hasAccess || form.formState.isSubmitting}
         onActionTypeChange={handleActionTypeChange}

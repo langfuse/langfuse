@@ -106,13 +106,7 @@ Repo-local skills in `langfuse/.agents/skills`:
 - `seed-test-data`: local Langfuse seed scenarios for traces, sessions, lists, and event data.
 - `skill-creator`: create or update repo-owned skills.
 - `storybook`: write or review React component stories.
-- `turborepo`: task graph, caching, package-boundary work.
 - `weekly-production-review`: weekly production review across Datadog, incident.io, Linear, and fixes.
-
-Additional web skills in `langfuse/web/.agents/skills`:
-
-- `vercel-react-best-practices`
-- `vercel-composition-patterns`
 
 ## Docs Repo
 

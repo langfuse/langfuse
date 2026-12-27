@@ -105,9 +105,9 @@ export async function redeemEnterpriseTrial(params: {
   }
 
   // Merges only the trial into the stored value inside Postgres, so a write
-  // that landed after the read is kept: a checkout claiming the CH
-  // organization id uses raw SQL and leaves updated_at untouched. The guard on
-  // an existing trial turns a concurrent second redemption into a no-op.
+  // that landed after the read is kept, such as a checkout claiming the CH
+  // organization id. The guard on an existing trial turns a concurrent second
+  // redemption into a no-op.
   // Clearing a free-tier WARNING lets the trial's own warning fire once usage
   // crosses its threshold; a block stays until the worker re-evaluates usage
   // against the trial cap.

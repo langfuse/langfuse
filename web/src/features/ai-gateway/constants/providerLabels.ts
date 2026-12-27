@@ -1,14 +1,12 @@
+import {
+  GATEWAY_PROVIDER_DESCRIPTORS,
+  GATEWAY_PROVIDER_NAMES,
+} from "@/src/features/ai-gateway/constants/gatewayProviders";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 
-export const providerLabels: Record<GatewayProvider, string> = {
-  OPENAI: "OpenAI",
-  ANTHROPIC: "Anthropic",
-  BEDROCK: "Amazon Bedrock",
-  OPENROUTER: "OpenRouter",
-  XAI: "xAI",
-  VERCEL: "Vercel AI Gateway",
-  AZURE: "Microsoft Azure",
-  GOOGLE_AI_STUDIO: "Google AI Studio",
-  VERTEX: "Google Vertex AI",
-  ALIBABA_CLOUD: "Alibaba Cloud",
-};
+export const providerLabels = Object.fromEntries(
+  GATEWAY_PROVIDER_NAMES.map((provider) => [
+    provider,
+    GATEWAY_PROVIDER_DESCRIPTORS[provider].label,
+  ]),
+) as Record<GatewayProvider, string>;

@@ -51,10 +51,6 @@ type DateRangeAggregationOption =
   | DashboardDateRangeAggregationOption
   | TableDateRangeAggregationOption;
 
-export type DashboardDateRangeOptions =
-  | DashboardDateRangeAggregationOption
-  | "custom";
-
 export type DashboardDateRangeAggregationSettings = Record<
   DashboardDateRangeAggregationOption,
   TimeRangeDefinition
@@ -80,20 +76,6 @@ export const SelectedTimeOptionSchema = z
     }),
   ])
   .optional();
-
-export const isDashboardDateRangeOptionAvailable = ({
-  option,
-  limitDays,
-}: {
-  option: DashboardDateRangeAggregationOption;
-  limitDays: number | false;
-}) => {
-  if (limitDays === false) return true;
-
-  const { minutes } = dashboardDateRangeAggregationSettings[option];
-  if (!minutes) return true; // Handle null minutes (like allTime)
-  return limitDays >= minutes / (24 * 60);
-};
 
 type SelectedTimeOption = z.infer<typeof SelectedTimeOptionSchema>;
 
@@ -136,10 +118,6 @@ function getFullTimeRangeFromAbbreviated(
   return (
     (ABBREVIATION_TO_KEY.get(abbreviated) as DateRangeAggregationOption) || null
   );
-}
-
-export function getTimeRangeLabel(option: string): string {
-  return TIME_RANGES[option as keyof typeof TIME_RANGES]?.label || option;
 }
 
 export const findClosestDashboardInterval = (

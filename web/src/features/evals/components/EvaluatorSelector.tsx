@@ -95,9 +95,9 @@ const TemplatePreviewTooltipContent = ({
 };
 
 interface EvaluatorSelectorProps {
+  showMissingProviderWarning?: boolean;
   projectId: string;
   evalTemplates: EvalTemplate[];
-  showMissingProviderWarning?: boolean;
   onTemplateSelect: (
     templateId: string,
     name: string,
@@ -106,9 +106,9 @@ interface EvaluatorSelectorProps {
 }
 
 export function EvaluatorSelector({
+  showMissingProviderWarning = true,
   projectId,
   evalTemplates,
-  showMissingProviderWarning = true,
   onTemplateSelect,
 }: EvaluatorSelectorProps) {
   const [search, setSearch] = useState("");

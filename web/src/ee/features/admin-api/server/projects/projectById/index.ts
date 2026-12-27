@@ -88,6 +88,7 @@ export async function handleUpdateProject(
     return res.status(200).json({
       id: updatedProject.id,
       name: updatedProject.name,
+      organization: updatedProject.organization,
       metadata: updatedProject.metadata ?? {},
       ...(updatedProject.retentionDays // Do not add if null or 0
         ? { retentionDays: updatedProject.retentionDays }

@@ -136,7 +136,7 @@ export function ModelDetailPage({ owner }: { owner: ModelOwner }) {
           <div className="flex gap-2">
             {hasWriteAccess && (
               <>
-                <TestModelMatchButton owner={owner} variant="outline" />
+                <TestModelMatchButton owner={owner} />
                 {isEditableIn(owner.scope, model.scope) ? (
                   <>
                     <EditModelButton owner={owner} modelData={model} />

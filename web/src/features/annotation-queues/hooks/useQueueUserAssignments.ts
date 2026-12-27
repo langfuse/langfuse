@@ -41,6 +41,7 @@ export function useQueueUserAssignments({
     onSuccess: () => {
       utils.annotationQueueAssignments.invalidate();
       utils.annotationQueues.invalidate();
+      // oxlint-disable-next-line typescript/no-deprecated -- Legacy assignment removal confirmation toast.
       showSuccessToast({
         operation: "annotation_queue_assignment.remove",
         title: "Removed assignment",

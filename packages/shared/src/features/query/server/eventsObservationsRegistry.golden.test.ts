@@ -9,10 +9,14 @@ import {
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import {
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
 } from "../../../server/repositories/__tests__/goldenHarness";
-import { arrayJoin, literal } from "../../../server/query-ast/extensions";
+import {
+  arrayJoin,
+  literal,
+  withoutDedup,
+} from "../../../server/query-ast/extensions";
 import type { ClickHouseDatabase } from "../../../server/query-ast/schema";
 import { eventsObservationsView } from "../dataModel";
 import type { ViewDeclarationType } from "../types";
@@ -21,6 +25,7 @@ import {
   type AliasableExpression,
   type ExpressionBuilder,
 } from "kysely";
+import { eventsObservationsAstView } from "./eventsObservationsQuery";
 import {
   EVENTS_OBSERVATIONS_DIMENSIONS,
   EVENTS_OBSERVATIONS_MEASURES,
@@ -29,6 +34,7 @@ import {
 } from "./eventsObservationsRegistry";
 import { isNgramSubstringTarget } from "../../../server/queries/clickhouse-sql/fts";
 import { NULL_IF_EMPTY_RE } from "./nullIfEmptyFilter";
+import { TEST_FIXTURE_REASON } from "../../../server/query-ast/__tests__/testFixtureReason";
 
 // The string builder reads each dimension and measure of
 // `eventsObservationsView` as a SQL string (`dataModel.ts`); the AST builder
@@ -43,6 +49,7 @@ import { NULL_IF_EMPTY_RE } from "./nullIfEmptyFilter";
 const baseQuery = () =>
   getClickhouseKysely()
     .selectFrom("events_truncated as e")
+    .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
     .leftJoin("scores", (join) => join.on(eventsObservationsScoresJoin));
 
 /** Builder of {@link baseQuery}'s select list. */
@@ -199,7 +206,7 @@ describe("v2 observations registry", () => {
       const legacyMatch = NULL_IF_EMPTY_RE.exec(view.dimensions[name].sql);
       const match = NULL_IF_EMPTY_RE.exec(rendered[`dimension_${name}`]);
       expect(match?.[1], name).toEqual(
-        legacyMatch?.[1].replace(`${LEGACY_ALIAS}.`, "e."),
+        legacyMatch?.[1].replaceAll(`${LEGACY_ALIAS}.`, "e."),
       );
     }
   });
@@ -219,6 +226,14 @@ describe("v2 observations registry", () => {
       const filter = "filter" in entry ? entry.filter : undefined;
       // Pair-expanded dimensions have no filter (checked above).
       if (!filter) continue;
+      // Prefixed-key array filters (e.g. aiGatewayGroupId) compare the raw
+      // metadata_names array directly so ClickHouse can use idx_metadata_names.
+      if (filter.kind === "array" && filter.valuePrefix) {
+        expect(renderClickhouseExpression(filter.value(eb)), name).toEqual(
+          "e.metadata_names",
+        );
+        continue;
+      }
       // `x` of a legacy `nullIf(x, '')` dimension, else undefined.
       const legacyColumn = NULL_IF_EMPTY_RE.exec(
         view.dimensions[name].sql,
@@ -270,6 +285,86 @@ describe("v2 observations registry", () => {
     expect(sql).toContain("from events_core as e");
   });
 
+  it("lowers aiGatewayGroupId arrayOptions filters directly against metadata_names on events_core", () => {
+    const built = eventsObservationsAstView.build(
+      {
+        view: "observations",
+        dimensions: [],
+        metrics: [{ measure: "totalCost", aggregation: "sum" }],
+        filters: [
+          {
+            column: "aiGatewayGroupId",
+            type: "arrayOptions",
+            operator: "any of",
+            value: ["group-1", "group-2"],
+          },
+        ],
+        timeDimension: null,
+        fromTimestamp: "2026-12-01T00:00:00.000Z",
+        toTimestamp: "2026-12-08T00:00:00.000Z",
+        orderBy: null,
+      },
+      eventsObservationsView,
+      {
+        projectId: "project-1",
+        extraEventsConditions: [],
+        version: "v2",
+        chartConfig: undefined,
+        enableSingleLevelOptimization: true,
+        skipScoresFinal: false,
+        rootEventConditionMaxWindowHours: 24,
+      },
+    );
+
+    expect(built.query).toContain("from events_core as e");
+    expect(built.query).toMatch(
+      /hasAny\(e\.metadata_names,\s*\{p\d+:Array\(String\)\}\)/,
+    );
+    expect(built.query).toContain("e.service_name = 'langfuse-ai-gateway'");
+    expect(Object.values(built.parameters)).toContainEqual([
+      "langfuse.gateway.groups.group-1",
+      "langfuse.gateway.groups.group-2",
+    ]);
+
+    const notNullBuilt = eventsObservationsAstView.build(
+      {
+        view: "observations",
+        dimensions: [],
+        metrics: [{ measure: "count", aggregation: "count" }],
+        filters: [
+          {
+            column: "aiGatewayGroupId",
+            type: "null",
+            operator: "is not null",
+            value: "",
+          },
+        ],
+        timeDimension: null,
+        fromTimestamp: "2026-12-01T00:00:00.000Z",
+        toTimestamp: "2026-12-08T00:00:00.000Z",
+        orderBy: null,
+      },
+      eventsObservationsView,
+      {
+        projectId: "project-1",
+        extraEventsConditions: [],
+        version: "v2",
+        chartConfig: undefined,
+        enableSingleLevelOptimization: true,
+        skipScoresFinal: false,
+        rootEventConditionMaxWindowHours: 24,
+      },
+    );
+    expect(notNullBuilt.query).toContain("from events_core as e");
+    expect(notNullBuilt.query).toContain("arrayExists(");
+    expect(notNullBuilt.query).toContain(
+      "startsWith(name, 'langfuse.gateway.groups.')",
+    );
+    expect(notNullBuilt.query).toContain(
+      "e.service_name = 'langfuse-ai-gateway'",
+    );
+  });
+
   it("rejects a slot the measure does not declare", () => {
     const apply = () =>
       // @ts-expect-error "agg2" is not a declared slot
@@ -278,10 +373,6 @@ describe("v2 observations registry", () => {
     expect(apply).toThrow('Measure has no aggregation slot "agg2".');
   });
 });
-
-const describeWithClickhouse = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
 
 /**
  * In one `clickhouse local` run: the names of the functions ClickHouse
@@ -329,7 +420,7 @@ function normalizeTree(tree: string, caseInsensitive: Set<string>) {
     );
 }
 
-describeWithClickhouse("v2 observations registry SQL", () => {
+describeGolden("v2 observations registry SQL", { needs: "local" }, () => {
   // Legacy string and registry SQL differ in spelling, so the check compares
   // ClickHouse's parse trees after `normalizeTree` instead of the text.
   // One `clickhouse local` run for all cases: each start takes seconds on the CI binary.

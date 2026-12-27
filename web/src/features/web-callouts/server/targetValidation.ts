@@ -287,6 +287,8 @@ const tryGetTraceFromEvents = async ({
     return await getTraceByIdFromEventsTable({
       traceId,
       projectId,
+      excludeInputOutput: true,
+      excludeMetadata: true,
       renderingProps: {
         truncated: true,
         shouldJsonParse: false,

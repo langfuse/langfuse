@@ -44,7 +44,7 @@ export function SessionSidebar({
                 onChange={(event) => search.onSearchChange(event.target.value)}
                 aria-label="Search session"
                 placeholder="Search session"
-                className="h-8 rounded-sm bg-transparent pl-7 font-mono text-xs"
+                className="h-7 rounded-sm bg-transparent pl-7 font-mono text-xs"
               />
             </div>
           </div>

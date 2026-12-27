@@ -54,7 +54,10 @@ function TraceCommentsPanel({ projectId }: { projectId: string }) {
   const { query } = useRouter();
   const { trace: anchorTrace, sessionId, observations, scope } = useTraceData();
   const sessionTraces = scope.type === "session" ? scope.traces : undefined;
-  const { selectedNodeId } = useSelection();
+  const { selectedNodeId, registerCommentsSelection } = useSelection();
+  registerCommentsSelection((id) => {
+    store.getState().actions.noteCommentsSelection(id);
+  });
   const observation = getSelectedObservation(
     observations,
     selectedNodeId,

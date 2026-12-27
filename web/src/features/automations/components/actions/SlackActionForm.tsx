@@ -80,7 +80,6 @@ export const SlackActionForm: React.FC<SlackActionFormProps> = ({
         projectId={projectId}
         disabled={disabled}
         onConnectionChange={handleConnectionChange}
-        showConnectButton={true}
       />
 
       {/* Channel Selection - Only show when connected */}

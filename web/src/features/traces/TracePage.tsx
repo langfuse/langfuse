@@ -1,6 +1,7 @@
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { useRouter } from "next/router";
 import { ErrorPage } from "@/src/components/ErrorPage";
+import { PublishableResourceAccessDenied } from "@/src/components/PublishableResourceAccessDenied";
 import { TraceDetailActions } from "@/src/features/traces/components/TraceDetailActions";
 import { useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
 import Page from "@/src/components/layouts/Page";
@@ -30,16 +31,16 @@ export function TracePage({
   const session = useSession();
   const { isV4 } = useReadPath();
   const routeProjectId = (router.query.projectId as string) ?? "";
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId: routeProjectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId: routeProjectId,
+  });
 
   // Shared, beta-aware fetch (same hook the peek uses).
   const trace = useTraceDetailData({
     projectId: routeProjectId,
     traceId,
     timestamp,
+    silenceNotFound: true,
   });
 
   const projectIdForAccessCheck = trace.data?.projectId ?? routeProjectId;
@@ -48,19 +49,39 @@ export function TracePage({
   );
 
   if (trace.isUnauthorized)
-    return <ErrorPage message="You do not have access to this trace." />;
+    return (
+      <PublishableResourceAccessDenied message="You do not have access to this trace." />
+    );
 
-  if (trace.isNotFound)
+  if (trace.isNotFound) {
+    const notFoundButtons = [
+      {
+        label: "Retry",
+        variant: hasProjectAccess
+          ? ("primary" as const)
+          : ("secondary" as const),
+        isLoading: trace.isFetching,
+        onClick: () => trace.refetch(),
+      },
+      ...(hasProjectAccess
+        ? [
+            {
+              label: "Back to traces",
+              variant: "secondary" as const,
+              href: `/project/${routeProjectId}/traces`,
+            },
+          ]
+        : []),
+    ];
+
     return (
       <ErrorPage
         title="Trace not found"
-        message="The trace is either still being processed or has been deleted."
-        additionalButton={{
-          label: "Retry",
-          onClick: () => window.location.reload(),
-        }}
+        message="This trace doesn't exist or is still being processed."
+        additionalButtons={notFoundButtons}
       />
     );
+  }
 
   const isSharedTrace = trace.data?.public ?? false;
   const showPublicIndicators = isSharedTrace && !hasProjectAccess;
@@ -105,7 +126,7 @@ export function TracePage({
   const sessionId = trace.data?.sessionId;
   const { canSelectSession, isSessionScope, showScopeToggle } =
     resolveTraceScope({
-      unifiedTraceSessionViewEnabled,
+      sessionTimelineEnabled,
       isV4,
       isProjectMember: hasProjectAccess,
       sessionId,
@@ -167,13 +188,8 @@ export function TracePage({
                   ...(typeof display === "string" ? { display } : {}),
                   ...(aggregation === "session" ? { aggregation } : {}),
                 });
-                const timestamp =
-                  entry.params && entry.params.timestamp
-                    ? encodeURIComponent(entry.params.timestamp)
-                    : undefined;
-
-                if (timestamp) {
-                  queryParams.set("timestamp", timestamp);
+                if (entry.params?.timestamp) {
+                  queryParams.set("timestamp", entry.params.timestamp);
                 }
 
                 const finalQueryString = queryParams.size
@@ -219,6 +235,7 @@ export function TracePage({
               context={traceContext}
               truncatedAtObservations={trace.truncatedAtObservations}
               isPlaceholderData={trace.isPlaceholderData}
+              rootIOStatus={trace.rootIOStatus}
               header={{
                 variant: "page",
                 headerProps: {

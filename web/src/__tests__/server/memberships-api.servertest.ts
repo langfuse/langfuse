@@ -405,6 +405,102 @@ describe("Memberships APIs", () => {
           ),
         ).toBe(true);
       });
+
+      describe("with an email filter", () => {
+        let memberUserId: string;
+        let memberEmail: string;
+        let outsideUserId: string;
+        let outsideEmail: string;
+        let otherOrgId: string;
+
+        const membershipsByEmailUrl = (email: string) =>
+          `/api/public/organizations/memberships?email=${encodeURIComponent(email)}`;
+
+        beforeAll(async () => {
+          const suffix = randomUUID().substring(0, 8);
+          memberEmail = `filter-member-${suffix}@example.com`;
+          memberUserId = (
+            await prisma.user.create({
+              data: { email: memberEmail, name: "Filter Member" },
+            })
+          ).id;
+          await createOrgMembership(prisma, {
+            orgId: testOrgId,
+            userId: memberUserId,
+            role: Role.VIEWER,
+          });
+
+          // Outside user: a member of a different organization only
+          outsideEmail = `filter-outside-${suffix}@example.com`;
+          outsideUserId = (
+            await prisma.user.create({
+              data: { email: outsideEmail, name: "Filter Outside" },
+            })
+          ).id;
+          otherOrgId = (
+            await prisma.organization.create({
+              data: { name: `Other Org ${suffix}` },
+            })
+          ).id;
+          await createOrgMembership(prisma, {
+            orgId: otherOrgId,
+            userId: outsideUserId,
+            role: Role.OWNER,
+          });
+        });
+
+        afterAll(async () => {
+          await prisma.user.deleteMany({
+            where: { id: { in: [memberUserId, outsideUserId] } },
+          });
+          await prisma.organization.delete({ where: { id: otherOrgId } });
+        });
+
+        it("should return only the membership of the matching user, case-insensitively", async () => {
+          const response = await makeZodVerifiedAPICall(
+            MembershipsListSchema,
+            "GET",
+            membershipsByEmailUrl(memberEmail.toUpperCase()),
+            undefined,
+            createBasicAuthHeader(testApiKey, testApiSecretKey),
+            200,
+          );
+
+          expect(response.body.memberships).toEqual([
+            {
+              userId: memberUserId,
+              role: Role.VIEWER,
+              email: memberEmail,
+              name: "Filter Member",
+            },
+          ]);
+        });
+
+        it("should not return a member of another organization", async () => {
+          const response = await makeZodVerifiedAPICall(
+            MembershipsListSchema,
+            "GET",
+            membershipsByEmailUrl(outsideEmail),
+            undefined,
+            createBasicAuthHeader(testApiKey, testApiSecretKey),
+            200,
+          );
+
+          expect(response.body.memberships).toEqual([]);
+        });
+
+        it("should return 400 for an empty email", async () => {
+          const result = await makeAPICall<{ error: string }>(
+            "GET",
+            "/api/public/organizations/memberships?email=",
+            undefined,
+            createBasicAuthHeader(testApiKey, testApiSecretKey),
+          );
+
+          expect(result.status).toBe(400);
+          expect(result.body.error).toContain("Invalid email");
+        });
+      });
     });
 
     describe("PUT /api/public/organizations/memberships", () => {

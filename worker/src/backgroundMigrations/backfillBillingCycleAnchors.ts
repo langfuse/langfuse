@@ -311,7 +311,7 @@ export default class BackfillBillingCycleAnchors implements IBackgroundMigration
 
       // Handle rate limiting with exponential backoff
       if (attempt < maxAttempts && (status === 429 || code === "rate_limit")) {
-        const delayMs = Math.min(500 * Math.pow(2, attempt - 1), 8000);
+        const delayMs = Math.min(500 * 2 ** (attempt - 1), 8000);
         logger.debug(
           `[Background Migration] Rate limited while backfilling ${org.id}, retrying after ${delayMs}ms (attempt ${attempt}/${maxAttempts})`,
         );

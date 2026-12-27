@@ -1,3 +1,4 @@
+import { CountChip } from "../CountChip/CountChip";
 import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
 import { FilterIcon } from "@langfuse/icons";
 import { useState, type ComponentProps } from "react";
@@ -118,15 +119,15 @@ const meta = preview.meta({
               {...getTriggerProps()}
               type="button"
               aria-label={count > 0 ? `${label} (${count} applied)` : label}
-              className="hover:bg-accent focus-visible:ring-ring relative grid size-8 cursor-pointer place-items-center rounded-sm focus-visible:ring-2"
+              className="group/button hover:bg-accent focus-visible:ring-ring relative grid size-7 cursor-pointer place-items-center rounded-sm focus-visible:ring-2"
             >
               <FilterIcon size="base" color="default" />
               {count > 0 && (
                 <span
                   aria-hidden="true"
-                  className="bg-input absolute top-0 -right-1 rounded-sm px-1 text-xs"
+                  className="absolute top-0 -right-1 flex"
                 >
-                  {count}
+                  <CountChip value={count} />
                 </span>
               )}
             </button>

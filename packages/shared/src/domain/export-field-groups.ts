@@ -60,6 +60,63 @@ export const SCORE_EXPORT_GROUP_FIELDS = {
 } as const satisfies Record<ScoreExportFieldGroup, readonly string[]>;
 
 /**
+ * Field groups of the organization audit log export. Not part of
+ * `EXPORT_FIELD_GROUPS`: they are stored on organization rows only and never
+ * mix with the project export's groups.
+ */
+export const AUDIT_LOG_EXPORT_FIELD_GROUPS = [
+  "audit_snapshots",
+  "audit_query_details",
+] as const;
+
+export type AuditLogExportFieldGroup =
+  (typeof AUDIT_LOG_EXPORT_FIELD_GROUPS)[number];
+
+/** The audit log groups among stored field groups, in canonical order. */
+export const toAuditLogExportFieldGroups = (
+  stored: readonly string[],
+): AuditLogExportFieldGroup[] =>
+  AUDIT_LOG_EXPORT_FIELD_GROUPS.filter((group) => stored.includes(group));
+
+/**
+ * Columns of every audit log export row, in output order, named as in
+ * ClickHouse `audit_logs`. Always exported. `project_id` is empty for
+ * organization-level events.
+ */
+export const AUDIT_LOG_EXPORT_CORE_FIELDS = [
+  "id",
+  "timestamp",
+  "org_id",
+  "project_id",
+  "event_kind",
+  "outcome",
+  "outcome_reason",
+  "actor_type",
+  "user_id",
+  "api_key_id",
+  "actor_name",
+  "actor_email",
+  "user_org_role",
+  "user_project_role",
+  "resource_type",
+  "resource_id",
+  "action",
+  "surface",
+  "route",
+] as const;
+
+/**
+ * Columns each audit log group adds, appended after the core columns in
+ * `AUDIT_LOG_EXPORT_FIELD_GROUPS` order. Change events fill the snapshots;
+ * access events fill the query and its result count. Resource refs list the
+ * rows an event read or changed in bulk.
+ */
+export const AUDIT_LOG_EXPORT_GROUP_FIELDS = {
+  audit_snapshots: ["before", "after"],
+  audit_query_details: ["params", "resource_refs", "result_count"],
+} as const satisfies Record<AuditLogExportFieldGroup, readonly string[]>;
+
+/**
  * Field groups of the legacy traces blob export, prefixed with `trace_` like
  * the score groups. `trace_core` is always exported; it is stored to mark the
  * trace selection as configured.

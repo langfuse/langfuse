@@ -67,10 +67,16 @@ JS
   echo 'import "./process-shim.js"; // must stay first - see gen-entry.sh'
   echo 'import "./public-assets.js";'
   (cd "$D" && find . -name '*.tsx' ! -name '*.stories.tsx' ! -name '*.test.tsx' ! -name '*.clienttest.tsx' \
-    ! -path './internal/*' ! -path './charts/ChartLegend.tsx' | LC_ALL=C sort) \
-    | sed 's|^\./||; s|\.tsx$||' | while read -r p; do echo "export * from \"$D/$p\";"; done
-  echo "export * from \"$D/charts/constants\";"
-  echo "export { ChartLegend } from \"$D/internal/charts/ChartLegend\";"
+    ! -path './internal/*' ! -path './charts/internal/ChartLegend.pure.tsx' | LC_ALL=C sort) \
+    | sed 's|^\./||; s|\.tsx$||' | while read -r p; do
+      # Prefer the public wrapper when both files exist.
+      if [[ "$p" == *.pure && -f "$D/${p%.pure}.tsx" ]]; then
+        continue
+      fi
+      echo "export * from \"$D/$p\";"
+    done
+  echo "export * from \"$D/charts/constants.pure\";"
+  echo "export { ChartLegend } from \"$D/charts/internal/ChartLegend.pure\";"
   # Shared app components (web/src/components outside design-system) that have
   # stories. Named exports, not `export *`: their modules also export helpers
   # and shadcn primitives whose names clash with DS components. Components a
@@ -79,7 +85,6 @@ JS
   while read -r mod names; do echo "export { $names } from \"$S/$mod\";"; done <<'EOF'
 CrashModal/CrashModal CrashModal
 GroupedScoreBadges GroupedScoreBadges
-ItemBadge ItemBadge, ItemTypeIcon
 MediaFileCard/MediaFileCard MediaFileCard
 MediaTag/MediaTag MediaTag
 OrganizationDropdownMenu/OrganizationDropdownMenu OrganizationDropdownMenu

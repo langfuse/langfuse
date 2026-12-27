@@ -1,10 +1,10 @@
-/* eslint-disable boundaries/dependencies */
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { type CellContext, type RowData } from "@tanstack/react-table";
 import { InfoIcon } from "@langfuse/icons";
 
+// eslint-disable-next-line boundaries/dependencies -- Existing token usage breakdown.
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
-import { formatTokenCounts } from "@/src/utils/numbers";
+import { formatTokenCounts } from "@/src/fns/formatting/formatTokenCounts.pure";
 import {
   createTableColumn,
   type TableColumnOptions,

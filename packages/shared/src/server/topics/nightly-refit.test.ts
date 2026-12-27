@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { env } from "../../env";
 import { nightlyRefitSlot } from "./nightly-refit";
 
 const hourUtc = 4;
@@ -28,5 +29,24 @@ describe("nightlyRefitSlot", () => {
       hourUtc,
     );
     expect(slot.toISOString().startsWith("2026-11-03T04:")).toBe(true);
+  });
+
+  it("uses the cloud region's worker hour unless an hour is configured", () => {
+    const original = {
+      LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC:
+        env.LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC,
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+    };
+    try {
+      Object.assign(env, {
+        LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC: undefined,
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "JP",
+      });
+      expect(nightlyRefitSlot("project", now).getUTCHours()).toBe(19);
+      env.LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC = 6;
+      expect(nightlyRefitSlot("project", now).getUTCHours()).toBe(6);
+    } finally {
+      Object.assign(env, original);
+    }
   });
 });

@@ -29,6 +29,9 @@ types:
       - `tool_calls`: the tool calls recorded on the observation, as an array of `{id, name, arguments, type, index}` objects in the order the model emitted them. Combine with `jsonPath` (for example `$[*].name`) to select parts of each call.
       - `expected_output`: the experiment item's expected output when the observation belongs to an experiment.
       - `experiment_item_metadata`: the experiment item's metadata when the observation belongs to an experiment.
+      - `threads`: the trace messages, for trace rules only. The value is a list of threads, each shaped `{messages: [{role, parts}]}`. Use `jsonPath` `$[0].messages` for the first thread's messages or `$[-1:].messages` for the last thread's. Negative indices such as `$[-1]` are rejected with `400`; use a slice instead.
+
+      Trace rules read only `threads`, and observation rules never read it, so an evaluator's default mapping uses either `threads` or the other sources, not both. Langfuse does not fill in a `threads` mapping for you: an `llm_as_judge` or `decision_model` evaluator used on a trace rule needs a `threads` default mapping or a rule-specific `threads` mapping.
     enum:
       - input
       - output
@@ -36,6 +39,7 @@ types:
       - tool_calls
       - expected_output
       - experiment_item_metadata
+      - threads
 
   EvaluatorOutputScoreType:
     docs: |
@@ -173,6 +177,8 @@ types:
         value: starts with
       - name: EndsWith
         value: ends with
+      - name: IsNotEmpty
+        value: is not empty
 
   EvaluationRuleStringObjectFilterOperator:
     enum:
@@ -352,7 +358,7 @@ types:
 
   PromptVariableMappingInput:
     docs: |
-      Connects one prompt variable to data from an observation or experiment.
+      Connects one prompt variable to data from an observation or trace.
 
       Manual mappings are used for `llm_as_judge` evaluators. `code` evaluators use a fixed runtime mapping managed by Langfuse.
 
@@ -378,7 +384,7 @@ types:
         docs: |
           Source field that should populate the prompt variable.
 
-          Available sources are `input`, `output`, `metadata`, `tool_calls`, `expected_output`, and `experiment_item_metadata`.
+          Available sources are `input`, `output`, `metadata`, `tool_calls`, `expected_output`, and `experiment_item_metadata` for observation rules, and `threads` for trace rules.
       jsonPath:
         type: optional<string>
         docs: |
@@ -387,7 +393,8 @@ types:
           Requirements:
           - Must start with `$`
           - Must be a syntactically valid JSONPath expression
-          - Most useful with `source=metadata`
+          - Must not use negative indices such as `$[-1]`; use a slice such as `$[-1:]`
+          - Most useful with `source=metadata` or `source=threads`
     examples:
       - name: BasicObservationMapping
         value:
@@ -402,6 +409,11 @@ types:
         value:
           variable: expected_output
           source: expected_output
+      - name: TraceFirstThreadMessagesMapping
+        value:
+          variable: conversation
+          source: threads
+          jsonPath: "$[0].messages"
 
   PromptVariableMappingRead:
     docs: |
@@ -494,16 +506,16 @@ types:
 
   EvaluationRuleFilter:
     docs: |
-      One filter condition used to decide whether a live-ingested observation should be evaluated.
+      One filter condition used to decide whether a live-ingested observation or trace should be evaluated.
 
-      All filters must be satisfied for the rule to run. Experiment scope is expressed with filters rather than a separate target field:
+      All filters must be satisfied for the rule to run. On observation rules, experiment scope is expressed with filters rather than a separate target field:
       - `isExperimentItemRootSpan = true` limits execution to experiment item roots.
       - `datasetId` limits execution to experiments for the selected datasets. Use dataset IDs from `GET /api/public/v2/datasets`.
 
       Pick the filter `type` first, as it determines the required fields and value shape. Use `key` only for object filters such as `metadata`.
 
       Operator quick reference by filter `type`:
-      - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`
+      - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends with`, `is not empty`
       - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
       - `datetime`: `"="`, `">"`, `"<"`, `">="`, `"<="`
       - `stringOptions`: `any of`, `none of`
@@ -518,6 +530,10 @@ types:
       - `environment`: `stringOptions`
       - `level`: `stringOptions`, values `DEBUG`, `DEFAULT`, `WARNING`, `ERROR`
       - `version`: `string`
+      - `release`: `string`
+      - `statusMessage`: `string`
+      - `providedModelName`: `string`
+      - `promptName`: `string`
       - `traceName`: `stringOptions`
       - `userId`: `string`
       - `sessionId`: `string`
@@ -530,6 +546,15 @@ types:
       - `calledToolNames`: `arrayOptions`
       - `toolCalls`: `number`, the number of tool calls on the observation
       - `datasetId`: `stringOptions`. Use dataset `id` values from `GET /api/public/v2/datasets`, not dataset names.
+
+      Trace rules (`target=trace`) evaluate a whole trace when one of its observations satisfies every filter. They accept `traceName`, `userId`, `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`, `version`, `release`, `level`, `statusMessage`, `providedModelName`, `promptName`, and `isRootObservation`, with these operators:
+      - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not empty`
+      - `stringOptions`: `any of`
+      - `arrayOptions`: `any of`, `all of`
+      - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is set`
+      - `boolean`: `"="`
+
+      Trace rules reject any other column, such as `parentObservationId`, `calledToolNames`, or `toolCalls`, and the negated operators `does not contain`, `none of`, `is not set`, and `"<>"`, with `400`.
     discriminant: type
     union:
       "datetime":

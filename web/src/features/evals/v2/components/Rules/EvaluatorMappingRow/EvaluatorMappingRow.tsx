@@ -1,8 +1,8 @@
 /* eslint-disable no-nested-ternary */
 import { Check, ChevronDown, TriangleAlert, Unlink } from "@langfuse/icons";
 import {
+  EvalTargetObject,
   findUnreadableVariables,
-  TopicsTargetObject,
   type EvalTemplateType,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
@@ -59,12 +59,14 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
     (state) => state.actions.detachEvaluator,
   );
   const targetObject = useRuleSetupStore((state) => state.targetObject);
-  const isTraceTranscript = targetObject === TopicsTargetObject;
   const variableMapping = useVariableMappingController();
   const isCodeEvaluator = evaluatorType === "CODE";
-  const codeEvaluatorMessage = isTraceTranscript
-    ? "The trace transcript is available directly in code evaluators, so no variable mapping is required."
-    : "Observation data is available directly in code evaluators, so no variable mapping is required.";
+  const codeEvaluatorMessage =
+    targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+      ? "The trace transcript is available directly in code evaluators, so no variable mapping is required."
+      : targetObject === EvalTargetObject.SESSION_TRANSCRIPT
+        ? "Session messages are available directly in code evaluators, so no variable mapping is required."
+        : "Observation data is available directly in code evaluators, so no variable mapping is required.";
   const mapping = variableMappingOverride ?? defaultVariableMapping;
   const unreadableVariables = findUnreadableVariables(mapping, targetObject);
   const mappings = mapping.map((entry) => ({

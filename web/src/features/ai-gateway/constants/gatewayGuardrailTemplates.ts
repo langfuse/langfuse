@@ -62,6 +62,8 @@ export const GATEWAY_GUARDRAIL_PRESET_LABELS: Record<
   uk_nino: "UK NINO",
   eu_vat_id: "EU VAT ID",
   german_steuer_id: "German Steuer-ID",
+  india_pan: "India PAN",
+  india_aadhaar: "India Aadhaar",
   phone_number: "Phone number",
   credit_card: "Credit card",
   email: "Email",

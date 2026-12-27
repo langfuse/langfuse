@@ -56,6 +56,48 @@ const expectUnstableError = (
 };
 
 describe("/api/public/unstable/dashboard-widgets API", () => {
+  it("persists number tile thresholds and rejects an unknown operator", async () => {
+    const { auth } = await createOrgProjectAndApiKey();
+    const thresholds = [
+      {
+        value: 0.75,
+        operator: "LT" as const,
+        color: "amber",
+        label: "Warning",
+      },
+      { value: 0.6, operator: "LT" as const, color: "red", label: "Critical" },
+    ];
+    const created = await makeZodVerifiedAPICall(
+      PostUnstableDashboardWidgetResponse,
+      "POST",
+      "/api/public/unstable/dashboard-widgets",
+      { ...baseWidgetBody, chartConfig: { thresholds } },
+      auth,
+    );
+    expect(created.body.chartConfig).toMatchObject({ thresholds });
+
+    const fetched = await makeZodVerifiedAPICall(
+      GetUnstableDashboardWidgetResponse,
+      "GET",
+      `/api/public/unstable/dashboard-widgets/${created.body.id}`,
+      undefined,
+      auth,
+    );
+    expect(fetched.body.chartConfig).toMatchObject({ thresholds });
+
+    const invalid = await makeAPICall(
+      "PATCH",
+      `/api/public/unstable/dashboard-widgets/${created.body.id}`,
+      {
+        chartConfig: {
+          thresholds: [{ value: 1, operator: "ABOVE", color: "red" }],
+        },
+      },
+      auth,
+    );
+    expectUnstableError(invalid, { status: 400, code: "invalid_request" });
+  });
+
   it("round-trips a classic widget response through update and create", async () => {
     const { auth } = await createOrgProjectAndApiKey();
     const created = await makeZodVerifiedAPICall(
@@ -488,6 +530,48 @@ describe("/api/public/unstable/dashboard-widgets API", () => {
       where: { id: v1Widget.id, projectId },
     });
     expect(afterRename.minVersion).toBe(1);
+  });
+
+  it("renames a widget whose stored filter no longer validates", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const staleFilter = {
+      type: "string" as const,
+      column: "notAWidgetFilterColumn",
+      operator: "=" as const,
+      value: "value",
+    };
+    const widget = await DashboardService.createWidget(projectId, {
+      ...legacyTracesWidgetInput,
+      view: DashboardWidgetViews.OBSERVATIONS,
+      dimensions: [],
+      filters: [staleFilter],
+    });
+
+    const response = await makeZodVerifiedAPICall(
+      PatchUnstableDashboardWidgetResponse,
+      "PATCH",
+      `/api/public/unstable/dashboard-widgets/${widget.id}`,
+      { name: "Renamed widget" },
+      auth,
+    );
+    expect(response.body).toMatchObject({
+      name: "Renamed widget",
+      filters: [staleFilter],
+    });
+
+    // A read-modify-write client echoes the stored filters back unchanged.
+    const { id: _id, createdAt: _c, updatedAt: _u, ...echoed } = response.body;
+    const echoResponse = await makeZodVerifiedAPICall(
+      PatchUnstableDashboardWidgetResponse,
+      "PATCH",
+      `/api/public/unstable/dashboard-widgets/${widget.id}`,
+      { ...echoed, name: "Renamed again" },
+      auth,
+    );
+    expect(echoResponse.body).toMatchObject({
+      name: "Renamed again",
+      filters: [staleFilter],
+    });
   });
 
   it("rejects patching a widget into the legacy traces view", async () => {

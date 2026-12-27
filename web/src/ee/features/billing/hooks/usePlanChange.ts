@@ -1,3 +1,4 @@
+import { type PlanPickerEntry } from "@/src/ee/features/billing/utils/planDialogLink";
 import { nanoid } from "nanoid";
 import { useRouter } from "next/router";
 import { useRef, useState } from "react";
@@ -117,6 +118,7 @@ export function usePlanChange(
         waitForUpgrade(target.plan);
         return;
       }
+      // oxlint-disable-next-line typescript/no-deprecated -- Plan change triggers a full page reload.
       showSuccessToast({
         operation: "billing_plan.change",
         title: "Plan changed successfully",
@@ -138,6 +140,7 @@ export function usePlanChange(
   const keep = api.cloudBilling.clearPlanSwitchSchedule.useMutation({
     onSuccess: () => {
       settle();
+      // oxlint-disable-next-line typescript/no-deprecated -- Clearing scheduled plan switch triggers a full page reload.
       showSuccessToast({
         operation: "billing_plan.keep",
         title: "Kept current plan",
@@ -158,6 +161,7 @@ export function usePlanChange(
   const reactivate = api.cloudBilling.reactivateStripeSubscription.useMutation({
     onSuccess: () => {
       settle();
+      // oxlint-disable-next-line typescript/no-deprecated -- Subscription reactivation triggers a full page reload.
       showSuccessToast({
         operation: "subscription.reactivate",
         title: "Subscription reactivated",
@@ -184,20 +188,24 @@ export function usePlanChange(
       change.isPending ||
       keep.isPending ||
       reactivate.isPending,
-    startCheckout: (plan: CloudPlan) => {
+    startCheckout: (plan: CloudPlan, entry?: PlanPickerEntry) => {
       const stripeProductId = productIdOf(plan);
       if (!orgId || !stripeProductId) return;
-      checkout.mutate({ orgId, stripeProductId, opId: nextOpId() });
+      checkout.mutate({ orgId, stripeProductId, opId: nextOpId(), entry });
     },
     /** `onWaiting` runs when a ClickHouse Billing upgrade went through and the page starts waiting for it. */
-    changePlan: (plan: CloudPlan, onWaiting: () => void) => {
+    changePlan: (
+      plan: CloudPlan,
+      onWaiting: () => void,
+      entry?: PlanPickerEntry,
+    ) => {
       const stripeProductId = productIdOf(plan);
       if (!orgId || !stripeProductId) return;
       const isUpgrade =
         cloudPlans.indexOf(plan) > cloudPlans.indexOf(currentPlan);
       upgradeTarget.current =
         isClickHouseBilled && isUpgrade ? { plan, onWaiting } : null;
-      change.mutate({ orgId, stripeProductId, opId: nextOpId() });
+      change.mutate({ orgId, stripeProductId, opId: nextOpId(), entry });
     },
     keepPlan: () => {
       if (!orgId) return;

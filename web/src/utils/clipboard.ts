@@ -17,16 +17,25 @@
  */
 const _unsafeNonSecureCopyToClipboard = (text: string) => {
   try {
+    const previousActiveElement =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    // Append beside the active element so focusing the fallback textarea keeps
+    // focus inside open popovers/menus (e.g. FloatingFocusManager) instead of
+    // triggering a focus-out dismissal.
+    const container = previousActiveElement?.parentElement ?? document.body;
     const textArea = document.createElement("textarea");
     textArea.value = text;
     textArea.style.position = "fixed";
     textArea.style.left = "-9999px";
-    document.body.appendChild(textArea);
-    textArea.focus();
+    container.appendChild(textArea);
+    textArea.focus({ preventScroll: true });
     textArea.select();
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- Fallback for non-secure contexts where the Clipboard API is unavailable.
     document.execCommand("copy");
-    document.body.removeChild(textArea);
+    textArea.remove();
+    previousActiveElement?.focus({ preventScroll: true });
   } catch (error) {
     console.error("Unable to copy to clipboard", error);
   }

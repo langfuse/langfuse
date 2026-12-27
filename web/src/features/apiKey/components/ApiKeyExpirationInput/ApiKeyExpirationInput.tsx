@@ -1,5 +1,6 @@
 import type { ChangeEvent } from "react";
 
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Label } from "@/src/components/ui/label";
@@ -13,6 +14,7 @@ type ApiKeyExpirationInputProps = {
   id: string;
   expiryPreset: ApiKeyExpirationPreset;
   customExpiry: string;
+  error?: string | null;
   onExpiryPresetChange: (value: ApiKeyExpirationPreset) => void;
   onCustomExpiryChange: (value: string) => void;
 };
@@ -21,12 +23,15 @@ export function ApiKeyExpirationInput({
   id,
   expiryPreset,
   customExpiry,
+  error,
   onExpiryPresetChange,
   onCustomExpiryChange,
 }: ApiKeyExpirationInputProps) {
   const handleCustomExpiryChange = (event: ChangeEvent<HTMLInputElement>) => {
     onCustomExpiryChange(event.target.value);
   };
+  const errorId = `${id}-error`;
+  const hasError = Boolean(error);
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -37,6 +42,11 @@ export function ApiKeyExpirationInput({
           value={expiryPreset}
           options={apiKeyExpirationOptions}
           placeholder="Select expiration"
+          error={hasError && expiryPreset !== "custom"}
+          aria-invalid={
+            hasError && expiryPreset !== "custom" ? true : undefined
+          }
+          aria-describedby={hasError ? errorId : undefined}
           onValueChange={onExpiryPresetChange}
         />
         {expiryPreset === "custom" ? (
@@ -45,10 +55,14 @@ export function ApiKeyExpirationInput({
             aria-label="Custom expiration date"
             min={localDateInputValue(new Date())}
             value={customExpiry}
+            error={hasError}
+            aria-invalid={hasError ? true : undefined}
+            aria-describedby={hasError ? errorId : undefined}
             onChange={handleCustomExpiryChange}
           />
         ) : null}
       </div>
+      <FormError id={errorId} message={error} announce />
     </div>
   );
 }

@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { Button } from "@/src/components/ui/button";
 import { usePlaygroundContext } from "../context/PlaygroundProvider";
 import { ChatMessageRole, ChatMessageType } from "@langfuse/shared";
-import { BracesIcon, Check, Copy, Plus } from "@langfuse/icons";
+import { BracesIcon, Check, Copy, Plus, RotateCw } from "@langfuse/icons";
 import { ToolCallCard } from "@/src/components/ChatMessages/ToolCallCard";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 import { ThinkingBlock } from "@/src/features/traces/components/ThinkingBlock";
+import { captureUnknownError } from "@/src/utils/captureUnknownError";
 
 export const GenerationOutput = () => {
   const [isCopied, setIsCopied] = useState(false);
@@ -16,10 +20,18 @@ export const GenerationOutput = () => {
     output,
     outputReasoning,
     outputJson,
+    outputError,
     addMessage,
     outputToolCalls,
     scrollToMessage,
+    handleSubmit,
+    isStreaming,
+    hasContent,
   } = usePlaygroundContext();
+
+  const handleRetry = () => {
+    handleSubmit().catch((err) => captureUnknownError("playground.run", err));
+  };
 
   const handleCopy = () => {
     setIsCopied(true);
@@ -65,7 +77,7 @@ export const GenerationOutput = () => {
 
   const copyButton =
     output || outputToolCalls.length > 0 ? (
-      <div className="absolute top-2 right-3 flex space-x-1 opacity-50">
+      <div className="flex items-center gap-1 opacity-50">
         <Button
           size="icon"
           variant={isJson ? "default" : "secondary"}
@@ -99,19 +111,57 @@ export const GenerationOutput = () => {
       </div>
     ) : null;
 
+  const retryButton = (
+    <DesignSystemButton
+      variant="outline"
+      size="sm"
+      icon={RotateCw}
+      text="Retry"
+      loading={isStreaming}
+      disabled={!hasContent}
+      onClick={handleRetry}
+    />
+  );
+
+  const retryControl = !hasContent ? (
+    <DisabledActionTooltip label="Add a message with content to run">
+      {retryButton}
+    </DisabledActionTooltip>
+  ) : (
+    retryButton
+  );
+
   return (
     <div className="relative h-full">
       <div
         className="bg-muted h-full overflow-auto rounded-lg"
         ref={scrollAreaRef}
       >
-        <div className="bg-muted sticky top-0 z-10 p-3">
-          <div className="flex w-full items-center">
-            <p className="flex-1 text-xs font-bold">Output</p>
-            {copyButton}
+        <div className="bg-muted sticky top-0 z-10 px-3 py-2">
+          <div className="flex min-h-7 w-full items-center justify-between gap-2">
+            <p className="text-xs font-bold">Output</p>
+            <div className="flex items-center gap-1">
+              {outputError ? retryControl : null}
+              {copyButton}
+            </div>
           </div>
         </div>
-        <div className="px-4">
+        <div className="px-3 pb-3">
+          {outputError ? (
+            <div
+              className={
+                output || outputReasoning || outputToolCalls.length > 0
+                  ? "mb-3"
+                  : undefined
+              }
+            >
+              <Banner variant="error">
+                <p className="ph-no-capture text-xs wrap-break-word whitespace-pre-wrap">
+                  {outputError}
+                </p>
+              </Banner>
+            </div>
+          ) : null}
           {outputReasoning && !isJson && (
             <div className="-ml-1">
               <ThinkingBlock content={outputReasoning} />

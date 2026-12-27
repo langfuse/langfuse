@@ -35,8 +35,7 @@ import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAcces
  *
  * `viewVersion` MUST come from the caller's own `isV4` check (the
  * same one `scores.tsx` already uses to pick `scoresV3`/`scoresV4` for the
- * table rows, and the same one `ScoresCard`/`WidgetForm` use as
- * `metricsVersion`/`activeVersion`) — hardcoding "v2" here would run the
+ * table rows, and the same one `ScoresCard` uses as `metricsVersion`) — hardcoding "v2" here would run the
  * events-backed view against a project that isn't events-backed yet, and
  * silently return empty groups for any trace/observation breakdown.
  */

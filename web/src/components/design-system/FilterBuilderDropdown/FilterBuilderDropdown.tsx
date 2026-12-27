@@ -7,6 +7,7 @@ import { Textarea } from "@/src/components/design-system/fields/Textarea/Textare
 import { type FilterState } from "@langfuse/shared";
 import { FilterBuilderEditor } from "../FilterBuilderEditor/FilterBuilderEditor";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
+import { ScopedPopoverLayer } from "@/src/context/LayerContext/ScopedPopoverLayer";
 
 type EditorProps = ComponentProps<typeof FilterBuilderEditor>;
 type EditorAnalyticsEvent = Parameters<
@@ -81,14 +82,17 @@ export function FilterBuilderDropdown({
               {...aiFilterGeneration}
             />
           )}
-          <DropdownFilterEditor
-            key={replacement?.version ?? 0}
-            {...editorProps}
-            onChange={onChange}
-            replacement={replacement?.filters}
-            value={value}
-            onAnalyticsEvent={onAnalyticsEvent}
-          />
+          {/* Option popovers stay inside the floating content so picking one is not an outside click. */}
+          <ScopedPopoverLayer>
+            <DropdownFilterEditor
+              key={replacement?.version ?? 0}
+              {...editorProps}
+              onChange={onChange}
+              replacement={replacement?.filters}
+              value={value}
+              onAnalyticsEvent={onAnalyticsEvent}
+            />
+          </ScopedPopoverLayer>
         </div>
       )}
     >

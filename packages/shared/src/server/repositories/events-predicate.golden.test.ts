@@ -46,7 +46,7 @@ import {
 import { eventsFieldLowering } from "./events-predicate-fields";
 import {
   clickhouseFormatAvailable,
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
   formatSql,
   formatSqlBatch,
@@ -63,10 +63,6 @@ type Outcome =
       requiresEventsFull: boolean;
     }
   | { error: string };
-
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
 
 type Compiled = {
   sql: string;
@@ -284,7 +280,7 @@ const conditionCases: [string, FilterStateCondition][] = loweredFields.flatMap(
 const CORE_WHERE_LEGACY_READS_FULL =
   /^(input|output) (string = ""|string is not empty .*)$/;
 
-describeWithClickhouse("events predicate lowering vs FilterList", () => {
+describeGolden("events predicate lowering vs FilterList", () => {
   it.each(compared(conditionCases.map(([name, filter]) => [name, [filter]])))(
     "%s",
     (name, lowered, legacy) => {
@@ -392,15 +388,22 @@ describe("events predicate lowering", () => {
     expect(compiled.requiresEventsFull).toBe(false);
   });
 
-  it("names the placeholders of each call apart", () => {
+  it("names the placeholders per splice point, the same on every call", () => {
     const predicate = fromFilterState({
       filter: [{ column: "name", type: "string", operator: "=", value: "x" }],
     }).predicate;
-    const first = Object.keys(compileForProject(predicate).params);
-    const second = Object.keys(compileForProject(predicate).params);
-    expect(first).toHaveLength(1);
-    expect(first[0]).toMatch(/^pred[A-Za-z]{5}_2$/);
-    expect(second[0]).not.toBe(first[0]);
+    const search = { text: "x", scopes: ["id" as const] };
+    const first = compileEventsPredicate(predicate, PROJECT_ID);
+    const second = compileEventsPredicate(predicate, PROJECT_ID);
+    const searched = compileEventsSearch(search, PROJECT_ID);
+    expect(second.sql).toBe(first.sql);
+    expect(compileEventsSearch(search, PROJECT_ID).sql).toBe(searched.sql);
+    const predicateNames = Object.keys(first.params);
+    expect(
+      Object.keys(searched.params).filter((name) =>
+        predicateNames.includes(name),
+      ),
+    ).toEqual([]);
   });
 
   it("routes a nested input condition to events_full", () => {
@@ -505,7 +508,7 @@ const comparedSearches = (): [string, Outcome, Outcome][] => {
   ]);
 };
 
-describeWithClickhouse("events search lowering vs eventSearchCondition", () => {
+describeGolden("events search lowering vs eventSearchCondition", () => {
   it.each(comparedSearches())("%s", (_name, lowered, legacy) => {
     expect(lowered).toEqual(legacy);
   });
@@ -523,7 +526,7 @@ describe("events search lowering", () => {
   });
 });
 
-describeWithClickhouse("events predicate structure", () => {
+describeGolden("events predicate structure", () => {
   const formatted = (predicate: Predicate) => {
     const { sql, params } = compileForProject(predicate);
     return normalizeParams(
@@ -629,11 +632,7 @@ const numericMetadata = (
   value,
 });
 
-const describeWithClickhouseLocal = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
-
-describeWithClickhouseLocal("numeric metadata conditions", () => {
+describeGolden("numeric metadata conditions", { needs: "local" }, () => {
   // One row per case: `num` holds a number, `text` a non-number, `other`
   // another key, `dup` the key twice (the first entry counts), `inf` a value
   // that parses to infinity, `nan` one that parses to nan (no comparison
@@ -698,8 +697,9 @@ describeWithClickhouseLocal("numeric metadata conditions", () => {
   });
 });
 
-describeWithClickhouseLocal(
+describeGolden(
   "number conditions on a default-bound field",
+  { needs: "local" },
   () => {
     // A cost bound at or above 1e6 is valid input: it matches every stored cost
     // (`<=`) or none (`>=`), and must not fail the query.

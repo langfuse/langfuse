@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @repo/no-abstracted-overlay-trigger -- Legacy UI usage retained during migration to design-system components. */
 import { type EvalTemplate } from "@langfuse/shared";
 
 import {
@@ -22,7 +22,6 @@ import {
   InputCommandList,
   InputCommandSeparator,
 } from "@/src/components/ui/input-command";
-import { cn } from "@/src/utils/tailwind";
 import { Button } from "@/src/components/ui/button";
 import { useState, type MouseEvent } from "react";
 import { useExperimentEvaluatorSelection } from "@/src/features/experiments/hooks/useExperimentEvaluatorSelection";
@@ -44,7 +43,6 @@ type TemplateSelectorProps = {
   disabled?: boolean;
   onConfigureTemplate?: (templateId: string) => void;
   onSelectEvaluator?: (templateId: string) => void;
-  className?: string;
 };
 
 export const TemplateSelector = ({
@@ -53,7 +51,6 @@ export const TemplateSelector = ({
   evalTemplates,
   onConfigureTemplate,
   onSelectEvaluator,
-  className,
   disabled = false,
 }: TemplateSelectorProps) => {
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
@@ -158,10 +155,7 @@ export const TemplateSelector = ({
           // eslint-disable-next-line jsx-a11y/role-has-required-aria-props
           role="combobox"
           aria-expanded={isPopoverOpen}
-          className={cn(
-            "w-full justify-between gap-2 px-2 font-normal",
-            className,
-          )}
+          className="w-full justify-between gap-2 px-2 font-normal"
         >
           <div className="flex items-center gap-1 overflow-hidden">
             <span className="mr-1 truncate" title={triggerLabel}>

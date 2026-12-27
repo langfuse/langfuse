@@ -41,6 +41,6 @@ export function onboardingApiKeyHint(
 function keyHint(roleName: string, permissions: string): OnboardingApiKeyHint {
   return {
     sentence: `Create a ${roleName} key to set you up.`,
-    tooltip: { label: `What a ${roleName} key can do`, text: permissions },
+    tooltip: { label: "What the key can do", text: permissions },
   };
 }

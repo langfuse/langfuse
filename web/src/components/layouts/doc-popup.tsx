@@ -5,17 +5,44 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { cn } from "@/src/utils/tailwind";
 import { SquareArrowOutUpRight, Info } from "@langfuse/icons";
 
-export function DocPopupTrigger({
-  triggerProps,
-}: {
-  triggerProps: ComponentProps<"button">;
-}) {
+const TRIGGER_CLASS_NAME =
+  "text-muted-foreground inline-flex cursor-help items-center px-1 whitespace-nowrap";
+
+/** `span` carries the button role, for a trigger inside another button. */
+type DocPopupTriggerProps =
+  | { as?: "button"; triggerProps: ComponentProps<"button"> }
+  | { as: "span"; triggerProps: ComponentProps<"span"> };
+
+export function DocPopupTrigger(props: DocPopupTriggerProps) {
+  if (props.as === "span") {
+    const { onKeyDown, ...triggerProps } = props.triggerProps;
+    return (
+      <span
+        role="button"
+        tabIndex={0}
+        aria-label="More information"
+        className={TRIGGER_CLASS_NAME}
+        {...triggerProps}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget.click();
+          }
+        }}
+      >
+        <Info size="sm" />
+      </span>
+    );
+  }
+
   return (
     <button
       type="button"
       aria-label="More information"
-      className="text-muted-foreground inline-flex cursor-help items-center px-1 whitespace-nowrap"
-      {...triggerProps}
+      className={TRIGGER_CLASS_NAME}
+      {...props.triggerProps}
     >
       <Info size="sm" />
     </button>

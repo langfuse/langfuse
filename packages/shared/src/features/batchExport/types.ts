@@ -70,6 +70,9 @@ export const BatchExportQuerySchema = z
     orderBy,
     limit: z.number().optional(),
     page: z.number().optional(),
+    // Most rows the export writes. The worker caps it at its
+    // BATCH_EXPORT_ROW_LIMIT, which also applies when it is absent.
+    rowLimit: z.number().int().positive().optional(),
     // Snapshotted at dispatch time from the user's v4 beta flag. When true, the
     // sessions export reads from the ClickHouse events table instead of the
     // legacy traces path. Persisted in the job's query column so the worker reads

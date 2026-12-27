@@ -96,6 +96,42 @@ describe("useTraceDetailData (beta / events path)", () => {
     expect(r.isError).toBe(true);
   });
 
+  it("surfaces a NOT_FOUND error on the events path as isNotFound and holds it during an in-place retry", () => {
+    mockUseEventsTraceData.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      error: { data: { code: "NOT_FOUND" } },
+      truncatedAtObservations: undefined,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+    const { result, rerender } = renderHook(
+      ({ traceId }) => useTraceDetailData({ projectId: "p", traceId }),
+      { initialProps: { traceId: "t" } },
+    );
+    expect(result.current.isNotFound).toBe(true);
+    expect(result.current.isUnauthorized).toBe(false);
+
+    // Refetching an errored query in TanStack Query v5 resets to pending/error:null while fetching.
+    mockUseEventsTraceData.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isFetching: true,
+      error: null,
+      truncatedAtObservations: undefined,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+    rerender({ traceId: "t" });
+    expect(result.current.isNotFound).toBe(true);
+    expect(result.current.isFetching).toBe(true);
+
+    // Navigating to a different trace id must not reuse the previous trace's not-found state.
+    rerender({ traceId: "other" });
+    expect(result.current.isNotFound).toBe(false);
+  });
+
   it("treats no-data-after-loading (no error) as a genuine not-found", () => {
     mockUseEventsTraceData.mockReturnValue({
       data: undefined,
@@ -163,6 +199,7 @@ describe("useTraceDetailData endpoint routing", () => {
     expect(mockTracesQuery.mock.calls[0]?.[1]).toMatchObject({
       enabled: true,
     });
+    expect(mockTracesQuery.mock.calls[0]?.[1]?.meta).toBeUndefined();
     expect(mockUseEventsTraceData).toHaveBeenCalledWith(
       expect.objectContaining({ enabled: false }),
     );
@@ -190,8 +227,28 @@ describe("useTraceDetailData endpoint routing", () => {
     expect(mockTracesQuery.mock.calls[0]?.[1]).toMatchObject({
       enabled: true,
     });
+    expect(mockTracesQuery.mock.calls[0]?.[1]?.meta).toBeUndefined();
     expect(mockUseEventsTraceData).toHaveBeenCalledWith(
       expect.objectContaining({ enabled: false }),
+    );
+  });
+
+  it("silences 401 and 404 on both endpoints only when silenceNotFound is enabled", () => {
+    mockUseSession.mockReturnValue({ status: "authenticated" });
+
+    renderHook(() =>
+      useTraceDetailData({
+        projectId: "p",
+        traceId: "t",
+        silenceNotFound: true,
+      }),
+    );
+
+    expect(mockTracesQuery.mock.calls[0]?.[1]).toMatchObject({
+      meta: { silentHttpCodes: [401, 404] },
+    });
+    expect(mockUseEventsTraceData).toHaveBeenCalledWith(
+      expect.objectContaining({ silenceNotFound: true }),
     );
   });
 

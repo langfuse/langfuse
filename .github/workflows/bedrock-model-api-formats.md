@@ -22,7 +22,8 @@ engine:
   # blocks (inference uses the API proxy); skip it so allowlisted fetches work.
   args: ["--settings", '{"skipWebFetchPreflight":true}']
   env:
-    ANTHROPIC_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+    ANTHROPIC_BASE_URL: https://gateway.cloud.langfuse.com/anthropic
+    ANTHROPIC_API_KEY: ${{ secrets.LANGFUSE_AI_GATEWAY_KEY }}
 
 timeout-minutes: 30
 # Detection gets 20 minutes instead of gh-aw's 10-minute default.
@@ -39,6 +40,7 @@ network:
     - github
     - node
     - "docs.aws.amazon.com"
+    - "gateway.cloud.langfuse.com"
 
 tools:
   github:

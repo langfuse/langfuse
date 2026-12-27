@@ -7,6 +7,7 @@ import {
 
 export const feedbackFeature = {
   name: "feedback",
+  toolset: "platform",
   description:
     "Submit feedback about Langfuse skills, MCP tools, CLI, docs, or API",
   tools: [

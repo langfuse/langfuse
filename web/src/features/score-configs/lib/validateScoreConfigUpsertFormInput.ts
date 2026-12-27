@@ -27,15 +27,12 @@ const ScoreConfigValidationSchema = ScoreConfigBaseSchema.and(
     .superRefine(validateNumericRangeFields),
 );
 
+/** Throws a `ZodError` when the values break the shared score config rules. */
 export const validateScoreConfigUpsertFormInput = (
   values: CreateConfig | UpdateConfig,
-): string | null => {
-  const result = ScoreConfigValidationSchema.safeParse({
+): void => {
+  ScoreConfigValidationSchema.parse({
     ...values,
     categories: values.categories?.length ? values.categories : undefined,
   });
-
-  return result.error
-    ? result.error?.issues.map((issue) => issue.message).join(", ")
-    : null;
 };

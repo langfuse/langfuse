@@ -1,6 +1,6 @@
 import { type ComponentProps } from "react";
 import { type QueryTokens } from "@/src/components/design-system/QueryTokens/QueryTokens";
-import { QUERY_LABEL_COLORS } from "@/src/components/design-system/QueryTokens/QueryTokens.constants";
+import { QUERY_LABEL_COLORS } from "@/src/components/design-system/QueryTokens/QueryTokens.constants.pure";
 import { type ScoreTypeContext } from "../adapter";
 import {
   deriveComposerSegments,
@@ -9,13 +9,21 @@ import {
 } from "../composer-segments";
 import { type FieldRegistry } from "../fields";
 import type { FilterNode } from "../ast";
-import { indexOfOutsideQuotes } from "../langQ";
+import { indexOfOutsideQuotes, serialize } from "../langQ";
 import { explainSegment } from "../explain";
 import { deactivationReason } from "../../components/presentation";
 
 type QueryToken = ComponentProps<typeof QueryTokens>["tokens"][number];
 type TokenGroup = NonNullable<QueryToken["groups"]>[number];
 type TokenPart = TokenGroup["parts"][number];
+/** Applied keyed options that still filter results but need the user's attention. */
+export type FilterValueWarning = {
+  column: string;
+  key: string;
+  value: string;
+  subject: string;
+  predicate: string;
+};
 type FilterPresentation = Omit<FilterSegment, "kind">;
 type FilterLayout = {
   fieldGroup: TokenGroup;
@@ -28,6 +36,7 @@ type ProjectionOptions = {
   scoreTypes: ScoreTypeContext | undefined;
   registry: FieldRegistry;
   showDiagnostics: boolean;
+  valueWarnings?: readonly FilterValueWarning[];
   fieldReason:
     | ((
         field: string,
@@ -46,12 +55,53 @@ export function deriveQueryTokens(options: ProjectionOptions) {
     const layout = filterLayoutOf(filter);
     const subject = token.explanation?.subject ?? filter.displayField;
     const collection = valueCollection(filter, subject, layout);
+    const field =
+      (options.valueWarnings?.length ?? 0) > 0 && source.kind === "filter"
+        ? registry.resolveField(filter.displayField)
+        : null;
+    const warning =
+      field?.type === "keyedOptions"
+        ? options.valueWarnings?.find(
+            (item) =>
+              item.column === field.column &&
+              item.key === field.key &&
+              filter.values.includes(item.value),
+          )
+        : undefined;
     return {
       ...token,
+      ...(warning && {
+        warning: {
+          value: warning.value,
+          replacement: withoutValue(filter, warning.value),
+        },
+        explanation: {
+          subject: warning.subject,
+          predicate:
+            filter.values.length > 1
+              ? `“${warning.value}” — ${warning.predicate}`
+              : warning.predicate,
+        },
+      }),
       groups: [layout.fieldGroup, layout.valueGroup],
       ...(collection ? { collection } : {}),
     };
   });
+}
+
+// A comma list and a folded group have the same parsed values. Only the
+// token's own negation belongs in its replacement; an outer NOT stays in place.
+function withoutValue(filter: FilterPresentation, value: string) {
+  const values = filter.values.filter((item) => item !== value);
+  if (values.length === 0) return null;
+  const expression = serialize({
+    kind: "filter",
+    key: filter.displayField,
+    op: filter.op,
+    valueOp: filter.valueOp,
+    values,
+  });
+  return filter.negated ? `-${expression}` : expression;
 }
 
 function baseTokenOf(
@@ -161,9 +211,7 @@ function valueCollection(
       : segment.raw.length;
   while (to > from && /\s/.test(segment.raw[to - 1]!)) to--;
   const raw = segment.raw.slice(from, to);
-  const compact = segment.values.length > 2;
-  if (!compact && (!raw.startsWith("(") || !raw.endsWith(")")))
-    return undefined;
+  const compact = segment.values.length >= 2;
   const valueParts: TokenPart[] = [];
   if (relation !== "any of" && !segment.inheritedNegation)
     valueParts.push({

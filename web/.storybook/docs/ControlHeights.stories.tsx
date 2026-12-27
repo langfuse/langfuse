@@ -45,7 +45,7 @@ const controls: { name: string; control: ReactNode }[] = [
 ];
 
 export const ControlRow = meta.story({
-  name: "32px Control Row",
+  name: "28px Control Row",
   render: () => (
     <div className="flex flex-wrap items-center gap-4">
       <div className="bg-muted flex w-44 flex-col gap-1 rounded-md p-3">
@@ -78,8 +78,8 @@ export const ControlRow = meta.story({
 
       await expect(
         target.getBoundingClientRect().height,
-        `${name} should be 32px tall`,
-      ).toBe(32);
+        `${name} should be 28px tall`,
+      ).toBe(28);
     }
   },
 });

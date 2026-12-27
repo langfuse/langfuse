@@ -1,4 +1,5 @@
-import type { CloudConfigSchema } from "@langfuse/shared";
+import { randomUUID } from "crypto";
+import { chbPlanCodes, type CloudConfigSchema } from "@langfuse/shared";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import type Stripe from "stripe";
 import { TRPCError } from "@trpc/server";
@@ -99,6 +100,56 @@ describe("stripeBillingService", () => {
         findUnique.mockResolvedValue(
           stubOrg({
             stripe: { customerId: "cus_1", isLegacySubscription: false },
+          }),
+        );
+
+        expect(await trpcCode(call(service()))).toBe("PRECONDITION_FAILED");
+        expect(subscriptions.retrieve).not.toHaveBeenCalled();
+        expect(subscriptions.update).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe("operations during a scheduled billing migration", () => {
+    it.each([
+      [
+        "changePlan",
+        (s: BillingService) => s.changePlan(ORG_ID, "prod_unknown"),
+      ],
+      ["cancel", (s: BillingService) => s.cancel(ORG_ID)],
+      ["reactivate", (s: BillingService) => s.reactivate(ORG_ID)],
+      [
+        "createCheckoutSession",
+        (s: BillingService) => s.createCheckoutSession(ORG_ID, "prod_unknown"),
+      ],
+      [
+        "cancelImmediatelyAndInvoice",
+        (s: BillingService) => s.cancelImmediatelyAndInvoice(ORG_ID),
+      ],
+    ])(
+      "refuses %s with PRECONDITION_FAILED and does not call Stripe",
+      async (_label, call) => {
+        const fromStripe = {
+          customerId: "cus_1",
+          subscriptionId: "sub_1",
+          productId: "prod_1",
+        };
+        findUnique.mockResolvedValue(
+          stubOrg({
+            stripe: {
+              customerId: fromStripe.customerId,
+              activeSubscriptionId: fromStripe.subscriptionId,
+              activeProductId: fromStripe.productId,
+              isLegacySubscription: false,
+            },
+            migration: {
+              status: "scheduled",
+              chbOrganizationId: randomUUID(),
+              planCode: chbPlanCodes[0],
+              startDate: "2026-02-15T00:00:00.000Z",
+              scheduledAt: "2026-01-20T00:00:00.000Z",
+              fromStripe,
+            },
           }),
         );
 

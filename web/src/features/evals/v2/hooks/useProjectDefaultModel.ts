@@ -1,4 +1,3 @@
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
 import { env } from "@/src/env.mjs";
@@ -73,11 +72,6 @@ export function useProjectDefaultModel({
           capture("evaluators:default_model_update", {
             source,
             isReplacement,
-          });
-          showSuccessToast({
-            operation: "project_default_model.update",
-            title: "Project default model updated",
-            description: `${model.provider} / ${model.model} is now the project default.`,
           });
         },
       },

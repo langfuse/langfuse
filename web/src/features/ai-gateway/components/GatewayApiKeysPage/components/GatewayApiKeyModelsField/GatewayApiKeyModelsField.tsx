@@ -6,7 +6,7 @@ import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/Allow
 import { ModelPatternsInput } from "@/src/features/ai-gateway/components/ModelPatternsInput/ModelPatternsInput";
 import type { EditableGatewayApiKeyFields } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/types/editableGatewayApiKeyFieldsSchema";
 import { GATEWAY_MODEL_PATTERN_HELP } from "@/src/features/ai-gateway/constants/gatewayModelPatternHelp";
-import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
 
 type GatewayApiKeyModelsFieldProps<
@@ -28,11 +28,16 @@ export function GatewayApiKeyModelsField<
   });
   const patterns = field.value;
   const allowedSlugs = enabledModels
-    ? new Set(
-        enabledModels.models
-          .filter((model) => matchesGatewayModelPatterns(patterns, model.slug))
+    ? new Set([
+        ...enabledModels.models
+          .filter((model) => matchesGatewayPatterns(patterns, model.slug))
           .map((model) => model.slug),
-      )
+        ...(enabledModels.virtualModels ?? [])
+          .filter((virtualModel) =>
+            matchesGatewayPatterns(patterns, virtualModel.fullSlug),
+          )
+          .map((virtualModel) => virtualModel.fullSlug),
+      ])
     : undefined;
   const unknownCatalogConnectionNames =
     enabledModels?.connections
@@ -78,6 +83,7 @@ export function GatewayApiKeyModelsField<
       {patterns.length > 0 && enabledModels && allowedSlugs ? (
         <AllowedModelsPreview
           models={enabledModels.models}
+          virtualModels={enabledModels.virtualModels}
           allowedSlugs={allowedSlugs}
           unknownCatalogConnectionNames={unknownCatalogConnectionNames}
         />

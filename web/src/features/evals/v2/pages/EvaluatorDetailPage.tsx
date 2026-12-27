@@ -1,8 +1,14 @@
 import { useRouter } from "next/router";
 import type { EvalTemplateType } from "@langfuse/shared";
+import { EvaluatorLoadErrorPage } from "@/src/features/evals/components/EvaluatorLoadErrorPage";
+import { resolveEvaluatorDetailLoadState } from "@/src/features/evals/utils/evaluatorDetailLoadState";
 import { EvaluatorSetupLoadingPage } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupLoadingPage/EvaluatorSetupLoadingPage";
 import { useEvaluatorInitialTargetObject } from "@/src/features/evals/v2/hooks/useEvaluatorInitialTargetObject";
-import { api, type RouterOutputs } from "@/src/utils/api";
+import {
+  api,
+  shouldRetryResourceQuery,
+  type RouterOutputs,
+} from "@/src/utils/api";
 import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluatorTypes";
 import { EvaluatorSetupPage } from "./EvaluatorSetupPage";
 
@@ -49,9 +55,14 @@ export default function EvaluatorDetailPage() {
   const router = useRouter();
   const projectId = router.query.projectId as string;
   const evaluatorId = router.query.evaluatorId as string;
+  const backHref = `/project/${projectId}/evals`;
   const evaluator = api.evalsV2.get.useQuery(
     { projectId, evaluatorId },
-    { enabled: Boolean(projectId && evaluatorId) },
+    {
+      enabled: Boolean(projectId && evaluatorId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
   );
 
   const target = useEvaluatorInitialTargetObject({
@@ -60,11 +71,42 @@ export default function EvaluatorDetailPage() {
     evaluatorType: evaluator.data?.type,
   });
 
-  if (evaluator.isPending || target.isPending) {
+  const loadState = resolveEvaluatorDetailLoadState({
+    isPending: !router.isReady || evaluator.isPending,
+    isError: evaluator.isError,
+    hasData: Boolean(evaluator.data),
+    isMissingEntity:
+      !evaluator.data?.versions[0] || evaluator.data.type === "FACET",
+    error: evaluator.error,
+  });
+
+  if (loadState.kind === "loading") {
     return <EvaluatorSetupLoadingPage mode="edit" projectId={projectId} />;
   }
-  if (!evaluator.data?.versions[0] || evaluator.data.type === "FACET") {
-    return <div className="p-6">Evaluator not found</div>;
+
+  if (loadState.kind === "error") {
+    return (
+      <EvaluatorLoadErrorPage
+        backHref={backHref}
+        error={evaluator.error}
+        isRetrying={evaluator.isFetching}
+        onRetry={() => {
+          evaluator.refetch();
+        }}
+      />
+    );
+  }
+
+  if (
+    loadState.kind === "not_found" ||
+    !evaluator.data?.versions[0] ||
+    evaluator.data.type === "FACET"
+  ) {
+    return <EvaluatorLoadErrorPage backHref={backHref} errorKind="not_found" />;
+  }
+
+  if (target.isPending) {
+    return <EvaluatorSetupLoadingPage mode="edit" projectId={projectId} />;
   }
 
   const latest = evaluator.data.versions[0];
@@ -75,6 +117,17 @@ export default function EvaluatorDetailPage() {
       key={`${evaluator.data.id}-${latest.id}`}
       projectId={projectId}
       initialTargetObject={target.initialTargetObject}
+      refreshError={
+        loadState.refreshError
+          ? {
+              error: loadState.refreshError,
+              isRetrying: evaluator.isFetching,
+              onRetry: () => {
+                evaluator.refetch();
+              },
+            }
+          : null
+      }
       initialEvaluator={{
         id: evaluator.data.id,
         name: evaluator.data.name,

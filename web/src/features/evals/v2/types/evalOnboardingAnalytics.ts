@@ -1,8 +1,7 @@
-import type { EvalTemplateType } from "@langfuse/shared";
+import type { EvalTargetObject, EvalTemplateType } from "@langfuse/shared";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import type { TraceTranscriptUnavailableReason } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 
 // Funnel for creating an evaluator: gallery -> setup page -> saved dialog.
 // Metadata only — enums, counts, lengths, booleans and Langfuse-owned template
@@ -130,7 +129,7 @@ export type EvalTargetEventMap = {
   };
   // Once per evaluator per dialog. `targetObject` is the rule's target.
   "evaluation_rules:target_mismatch_shown": EvaluatorContext & {
-    targetObject: RuleTargetObject;
+    targetObject: EvalTargetObject;
     isBlocking: boolean;
     surface: "create_rule" | "edit_rule" | "experiment" | "batch_run";
   };

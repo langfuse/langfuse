@@ -17,8 +17,8 @@ ids.
   together.
 
 `IBMPlexMono-Bold.woff2` is the real Bold face (`usWeightClass` 700). It is
-declared at CSS `weight: 480` in `fonts.ts`, the lightest bold weight the app
-asks for. Declared above 500, a request for 480 resolves to the Regular face.
+declared at CSS `weight: 460` in `fonts.ts`, the lightest bold weight the app
+asks for. Declared above 500, a request for 460 resolves to the Regular face.
 
 ## Coverage contract
 
@@ -35,7 +35,7 @@ Subsetting to Google Fonts' published subsets instead (`latin`, `latin-ext`,
 `cyrillic`, `cyrillic-ext`, `vietnamese`) is also not enough: their union is 678
 codepoints and omits characters the full family has, such as U+2074 (⁴).
 
-`web/src/styles/fonts.clienttest.ts` asserts this contract against the shipped
+`web/src/styles/fonts.unit.test.ts` asserts this contract against the shipped
 binaries.
 
 IBM Plex Mono 2.3 has no Greek. Greek text falls back and there is no fix for
@@ -66,7 +66,7 @@ Keep the TrueType hinting tables (`cvt`, `fpgm`, `prep`, `gasp`) that this
 produces. `--no-hinting` saves about 12 KB per face and changes how the text
 renders on Windows.
 
-To take a newer upstream release, move `upstream` to the commit you want and update the `IBMPlexMono` entry in `FAMILIES` in `fonts.clienttest.ts` and the version above in the same commit. The test failing on an upgrade is the contract working.
+To take a newer upstream release, move `upstream` to the commit you want and update the `IBMPlexMono` entry in `FAMILIES` in `fonts.unit.test.ts` and the version above in the same commit. The test failing on an upgrade is the contract working.
 
 After regenerating, check against the files you replaced: codepoint coverage
 must be a superset, and `unitsPerEm`, ascender, descender, cap height, x-height
@@ -92,13 +92,13 @@ Layouts in this app were sized on the system font, so the face is matched to it 
 - `size-adjust: 102%` in `fonts.ts` equalises x-height.
 - `ascent-override: 94.8%`, `descent-override: 20.69%` and `line-gap-override: 0%` give the face the system font's line metrics (ascent 0.967em, descent 0.211em; the overrides are multiplied by `size-adjust`). Browsers round ascent and descent to whole pixels, so without them 12px text sits a pixel lower and 9px text a pixel higher than in the system font. Safari ignores these three descriptors.
 - `adjustFontFallback: false` turns off the Arial-based fallback face `next/font` generates. It is sized from the file's raw metrics, not the descriptors above, so text set in it runs about 3% narrower and reflows when the face loads. The system font is within 0.5%.
-- The weight roles in `globals.css` are regular (400) and bold. Bold follows the text size: 500 up to 14px and 480 above (`--bold-weight-*`), set by the `text-*` size utilities. The weights whose stroke matches the system font at 400 / 600 are 410 / 560; both roles are set lighter than that by choice.
+- The weight roles in `globals.css` are regular (400) and bold. Bold follows the text size: 500 up to 14px, 480 from 16px and 460 from 24px (`--bold-weight-*`), set by the `text-*` size utilities. The weights whose stroke matches the system font at 400 / 600 are 410 / 560; both roles are set lighter than that by choice.
 
 Digits are tabular by default (every digit has the same advance), so numbers line up with or without `tabular-nums`.
 
 ## Coverage contract
 
-Same rule as IBM Plex Mono: **ship every glyph the upstream family has — 891 codepoints — and do not subset by script.** `fonts.clienttest.ts` asserts it.
+Same rule as IBM Plex Mono: **ship every glyph the upstream family has — 891 codepoints — and do not subset by script.** `fonts.unit.test.ts` asserts it.
 
 That covers Latin, Latin Extended, Vietnamese, Cyrillic and Greek. The family has no CJK and no box drawing; those characters fall back to the system font.
 
@@ -119,4 +119,4 @@ pyftsubset 'IBMPlexSans[wdth,wght].ttf' \
   --output-file=IBMPlexSans-Variable.woff2
 ```
 
-To take a newer upstream release, move `upstream` and update the `IBMPlexSans` entry in `FAMILIES` in `fonts.clienttest.ts` and the version above in the same commit. Check the same things as for IBM Plex Mono, plus that the weight axis still spans the weight roles.
+To take a newer upstream release, move `upstream` and update the `IBMPlexSans` entry in `FAMILIES` in `fonts.unit.test.ts` and the version above in the same commit. Check the same things as for IBM Plex Mono, plus that the weight axis still spans the weight roles.

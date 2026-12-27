@@ -49,11 +49,16 @@ export declare class RustOtelBatch {
    * Apply media results and one lookup result per lookup request; return final handles or
    * oversized-field upload requests. With `evaluationFilterColumns`, the batch keeps an
    * evaluation snapshot of every row and returns those columns of each as filter rows.
+   * Rows whose trace is in `traceActivityIds` or whose session is in `sessionActivityIds`
+   * get `serializedEventBytes`.
    */
-  complete(mediaResults: OtelMediaResolution[], lookups: EncodedOtelLookups, overflowLimitBytes: number | undefined, evaluationFilterColumns: string[] | undefined, traceActivityIds?: string[]): Promise<OtelCompletion>
+  complete(mediaResults: OtelMediaResolution[], lookups: EncodedOtelLookups, overflowLimitBytes: number | undefined, evaluationFilterColumns: string[] | undefined, traceActivityIds?: string[], sessionActivityIds?: string[]): Promise<OtelCompletion>
   overflowBody(index: number): Promise<Buffer>
-  /** Apply oversized-field upload results and return immutable handles to the ClickHouse writer. */
-  finalize(overflow: Array<OtelMediaResolution>, evaluationFilterColumns?: Array<string> | undefined | null, traceActivityIds?: Array<string> | undefined | null): Promise<FinalizedOtelBatch>
+  /**
+   * Apply oversized-field upload results and return immutable handles to the ClickHouse writer.
+   * Takes the same `traceActivityIds` and `sessionActivityIds` as `complete`.
+   */
+  finalize(overflow: Array<OtelMediaResolution>, evaluationFilterColumns?: Array<string> | undefined | null, traceActivityIds?: Array<string> | undefined | null, sessionActivityIds?: Array<string> | undefined | null): Promise<FinalizedOtelBatch>
 }
 
 export declare class ValidatedOtelJson {
@@ -73,9 +78,10 @@ export declare class ValidatedOtelJson {
 
 /**
  * Fits topic clusters and a separate 2D display projection in memory.
+ * `embeddings` holds the rows back to back, `dimensions` values each.
  * This is CPU-bound and synchronous; call it in a killable child process.
  */
-export declare function clusterTopicEmbeddings(embeddings: Array<Array<number>>, settings: TopicClusteringSettings): TopicClusteringResult
+export declare function clusterTopicEmbeddings(embeddings: Float32Array, dimensions: number, settings: TopicClusteringSettings): TopicClusteringResult
 
 /**
  * Encode prepared event handles as Native blocks.
@@ -133,7 +139,10 @@ export interface FinalizedOtelEvent {
   traceId: string
   startTimeIso: string
   environment: string
-  /** Estimated dispatch weight after field overflow, present only for sampled traces. */
+  /**
+   * Estimated dispatch weight after field overflow, present only for rows of sampled traces
+   * or sampled sessions.
+   */
   serializedEventBytes?: number
 }
 
@@ -231,7 +240,6 @@ export interface OtelProcessingContext {
   fileKey: string
   now: string
   isLangfuseInternal: boolean
-  shadowTimings?: boolean
 }
 
 export interface OtelSkillAvailable {
@@ -264,13 +272,11 @@ export interface PreparedOtelBatch {
   mediaRequests: Array<OtelMediaRequest>
   lookupRequests: Array<OtelLookupRequest>
   traceIds: Array<string>
+  sessionIds: Array<string>
 }
 
 /** Validate an unmasked document and optionally compact recognized media before native normalization. */
 export declare function prepareOtelJson(bytes: Buffer, extractMedia: boolean): Promise<EarlyOtelBatch>
-
-/** Identify the rule that explains the entire difference between two stored inputs or outputs. */
-export declare function shadowMismatchRule(ts: string, rust: string): Promise<string | null>
 
 /**
  * Overrides for [`init_telemetry`]. Everything left unset comes from the
@@ -287,8 +293,9 @@ export interface TelemetryOptions {
 
 export interface TopicClusteringResult {
   status: string
-  labels: Array<number>
-  coordinates: Array<Array<number>>
+  labels: Int32Array
+  /** Interleaved x, y per row. */
+  coordinates: Float32Array
 }
 
 export interface TopicClusteringSettings {
@@ -296,6 +303,13 @@ export interface TopicClusteringSettings {
   minClusterSize: number
   /** Number of neighboring samples, excluding the sample itself. */
   minSamples: number
+  /** Lay out the 2D map on a second thread. Off where the process shares its CPU with ingestion. */
+  parallelLayouts?: boolean
+  /**
+   * The previous map's 2D position per row, interleaved x, y; NaN for rows new to this fit.
+   * The 2D layout continues from it instead of starting fresh, so the map stays recognisable.
+   */
+  previousLayout?: Float32Array
 }
 
 /**

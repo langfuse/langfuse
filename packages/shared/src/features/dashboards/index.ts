@@ -33,6 +33,7 @@ export const DashboardDefinitionSchema = z.object({
 export type DashboardDefinition = z.infer<typeof DashboardDefinitionSchema>;
 
 export { compileMultiQueryFormula } from "./multiQueryFormula";
+export * from "./chartThreshold";
 export * from "./multiQuery";
 export * from "./widgetDefinition";
 

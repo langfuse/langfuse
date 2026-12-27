@@ -1,9 +1,10 @@
-import { type ReactNode } from "react";
+import { type ReactNode, type Ref } from "react";
 import type { HomeWidgetRecipeContext } from "@/src/features/dashboard-blocks/homeWidgetRecipes";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { type FilterState, type HomeDashboardPresetId } from "@langfuse/shared";
 import { type ViewVersion } from "@langfuse/shared/query";
 import { type DashboardDateRangeAggregationOption } from "@/src/utils/date-range-utils";
+import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
 import { TracesBarListCard } from "@/src/features/dashboard/components/TracesBarListCard";
 import { ModelCostTableCard } from "@/src/features/dashboard/components/ModelCostTableCard";
 import { ScoresTableCard } from "@/src/features/dashboard/components/ScoresTableCard";
@@ -42,11 +43,10 @@ export interface PresetWidgetContext {
   schedulerId?: string;
   /** Recharts sync group for legacy preset charts. */
   syncId: string;
-  sync: {
-    activeKey: string | undefined;
-    onActiveKeyChange: (key: string | undefined) => void;
-  };
+  sync: NonNullable<ChartProps["sync"]>;
   className: string;
+  /** Intrinsic content wrapper measured in content-sized grid mode so the outer card can still fill its cell. */
+  contentRef?: Ref<HTMLDivElement>;
 }
 
 /**
@@ -62,7 +62,7 @@ const HOME_PRESETS: Record<
   "home-traces": (ctx) => (
     <TracesBarListCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -75,7 +75,7 @@ const HOME_PRESETS: Record<
   "home-model-costs": (ctx) => (
     <ModelCostTableCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -88,7 +88,7 @@ const HOME_PRESETS: Record<
   "home-scores-table": (ctx) => (
     <ScoresTableCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.mergedFilterState}
       isLoading={ctx.isLoading}
@@ -116,7 +116,7 @@ const HOME_PRESETS: Record<
     <ModelUsageCard
       actions={ctx.actions}
       actionsForSelection={ctx.actionsForSelection}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.mergedFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -134,7 +134,7 @@ const HOME_PRESETS: Record<
     <UserConsumptionCard
       actions={ctx.actions}
       actionsForSelection={ctx.actionsForSelection}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
       fromTimestamp={ctx.fromTimestamp}
@@ -206,7 +206,7 @@ const HOME_PRESETS: Record<
     <GenerationLatencyCard
       actions={ctx.actions}
       actionsForSelection={ctx.actionsForSelection}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       agg={ctx.agg}
       globalFilterState={ctx.globalFilterState}
@@ -224,6 +224,7 @@ const HOME_PRESETS: Record<
       actions={ctx.actions}
       actionsForSelection={ctx.actionsForSelection}
       className={ctx.className}
+      contentRef={ctx.contentRef}
       agg={ctx.agg}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
@@ -246,7 +247,7 @@ type HomePresetMetadata = {
 
 /**
  * Display metadata for the preset picker (Add Widget dialog). `illustration`
- * keys into ChartTypeIllustration. `v2` overrides the label for a card that
+ * chart-type illustration keys. `v2` overrides the label for a card that
  * measures something else on the v2 read path.
  */
 const HOME_PRESET_METADATA: Record<

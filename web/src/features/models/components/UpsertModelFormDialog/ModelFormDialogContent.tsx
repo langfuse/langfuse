@@ -1,6 +1,13 @@
 import cloneDeep from "lodash/cloneDeep";
 import isEqual from "lodash/isEqual";
-import { useId, useImperativeHandle, useRef, useState, type Ref } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -53,8 +60,18 @@ export function ModelFormDialogContent({
 }) {
   const formId = useId();
   const [formError, setFormError] = useState<string | null>(null);
+  const [showSavedConfirmation, setShowSavedConfirmation] = useState(false);
+  const savedResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const allowCloseRef = useRef(false);
   const openDiscardDialogRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedResetTimerRef.current) {
+        clearTimeout(savedResetTimerRef.current);
+      }
+    };
+  }, []);
   const form = useForm({
     resolver: zodResolver(FormUpsertModelSchema),
     defaultValues: buildFormValues(source),
@@ -73,6 +90,11 @@ export function ModelFormDialogContent({
 
   const handleSubmit = async (values: FormUpsertModel) => {
     setFormError(null);
+    if (savedResetTimerRef.current) {
+      clearTimeout(savedResetTimerRef.current);
+      savedResetTimerRef.current = null;
+    }
+    setShowSavedConfirmation(false);
     // Snapshot before the await: nothing typed while the save is in flight may
     // become part of the saved baseline, or the dirty guard would let it go.
     // getValues() copies only the top level, so the clone is load-bearing.
@@ -88,6 +110,12 @@ export function ModelFormDialogContent({
         if (!isEqual(live, submitted)) {
           // Typed while the save was in flight: still the user's unsaved work.
           form.reset(live, { keepDefaultValues: true });
+        } else {
+          setShowSavedConfirmation(true);
+          savedResetTimerRef.current = setTimeout(() => {
+            savedResetTimerRef.current = null;
+            setShowSavedConfirmation(false);
+          }, 2000);
         }
         return;
       }
@@ -100,6 +128,9 @@ export function ModelFormDialogContent({
     }
   };
 
+  const editSubmitLabel = showSavedConfirmation && !isDirty ? "Saved" : "Save";
+  const submitLabel = source.action === "edit" ? editSubmitLabel : "Submit";
+
   return (
     <>
       <Dialog
@@ -107,9 +138,10 @@ export function ModelFormDialogContent({
         size="lg"
         actions={[
           {
+            id: "submit-model",
             type: "submit",
             form: formId,
-            label: source.action === "edit" ? "Save" : "Submit",
+            label: submitLabel,
             loading: isSubmitting,
           },
         ]}
@@ -193,7 +225,7 @@ export function ModelFormDialogContent({
         {formError ? (
           <div className="shrink-0 px-4 pt-3">
             <Banner variant="error" title="Error">
-              {formError}
+              <p className="ph-no-capture">{formError}</p>
             </Banner>
           </div>
         ) : null}

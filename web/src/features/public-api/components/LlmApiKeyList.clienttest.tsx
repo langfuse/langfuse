@@ -38,21 +38,25 @@ vi.mock("@/src/ee/features/ui-customization/useUiCustomization", () => ({
 vi.mock("./CreateLLMApiKeyDialog", () => ({
   CreateLLMApiKeyDialog: () => null,
 }));
-vi.mock("./CreateLLMApiKeyForm", () => ({
-  CreateLLMApiKeyForm: ({
-    existingKey,
-    onSuccess,
-  }: {
-    existingKey?: { provider: string };
-    onSuccess: () => void;
-  }) => (
-    <>
-      {existingKey && <output>{existingKey.provider}</output>}
-      <input aria-label="API key" defaultValue="" />
-      <button onClick={onSuccess}>Save connection</button>
-    </>
-  ),
-}));
+vi.mock("./CreateLLMApiKeyForm", async () => {
+  const { Dialog } =
+    await import("@/src/components/design-system/Dialog/Dialog");
+  return {
+    CreateLLMApiKeyForm: ({
+      existingKey,
+      onSuccess,
+    }: {
+      existingKey?: { provider: string };
+      onSuccess: () => void;
+    }) => (
+      <Dialog title="LLM connection">
+        {existingKey && <output>{existingKey.provider}</output>}
+        <input aria-label="API key" defaultValue="" />
+        <button onClick={onSuccess}>Save connection</button>
+      </Dialog>
+    ),
+  };
+});
 vi.mock("@/src/utils/api", () => ({
   api: {
     llmApiKey: {

@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Group, Panel, Separator, useGroupRef } from "react-resizable-panels";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { useStore } from "zustand";
 import { SessionReviewPanel } from "@/src/features/traces/components/TraceReviewPanel";
 import { useTraceReviewPanel } from "@/src/features/traces/contexts/TraceReviewPanelProvider";
 import { SessionReviewLeadingProvider } from "@/src/features/sessions/SessionReviewLeadingProvider";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { cn } from "@/src/utils/tailwind";
 
 const DEFAULT_REVIEW_PANEL_WIDTH_PX = 380;
@@ -121,13 +122,13 @@ export function SessionReviewWorkspace({
             disabled={!open}
             aria-label="Resize review panel"
             className={cn(
-              "border-border relative self-stretch",
-              vertical
-                ? "h-px min-h-px w-full border-t"
-                : "h-full w-px min-w-px border-l",
+              "group/resize bg-border relative z-1 flex items-center justify-center self-stretch",
+              vertical ? "h-px min-h-px w-full" : "h-full w-px min-w-px",
               !open && "hidden",
             )}
-          />
+          >
+            <ResizeEdgeBar />
+          </Separator>
           <Panel
             id="review"
             defaultSize="0%"

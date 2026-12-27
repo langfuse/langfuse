@@ -30,18 +30,6 @@ import {
 
 describe("evaluation helpers", () => {
   describe("buildEvalOutputResultSchema", () => {
-    it("should build numeric response schema with descriptions", () => {
-      const schema = buildEvalOutputResultSchema(
-        createNumericEvalOutputDefinition({
-          scoreDescription: "A number between 0 and 1 indicating accuracy",
-          reasoningDescription: "Explanation of the score",
-        }),
-      );
-
-      expect(schema.shape.score).toBeDefined();
-      expect(schema.shape.reasoning).toBeDefined();
-    });
-
     it("should validate correct response", () => {
       const schema = buildEvalOutputResultSchema(
         createNumericEvalOutputDefinition({

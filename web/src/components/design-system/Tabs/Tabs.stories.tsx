@@ -274,6 +274,75 @@ export const WithIcons = meta.story({
   },
 });
 
+/** The count is muted on the active tab and one type step below the label. */
+export const WithCounts = meta.story({
+  parameters: {
+    controls: {
+      disable: true,
+    },
+  },
+  render: () => (
+    <div className="grid gap-6">
+      {(["sm", "md"] as const).map((size) => (
+        <div key={size}>
+          <div className="text-muted-foreground mb-2 text-sm">
+            inset / {size}
+          </div>
+          <Tabs defaultValue="templates">
+            <Tabs.List variant="inset" size={size}>
+              <Tabs.Trigger value="templates" label="Templates" count={13} />
+              <Tabs.Trigger value="widgets" label="Your widgets" count={15} />
+            </Tabs.List>
+          </Tabs>
+        </div>
+      ))}
+      <div>
+        <div className="text-muted-foreground mb-2 text-sm">underline</div>
+        <Tabs defaultValue="templates">
+          <Tabs.List variant="underline">
+            <Tabs.Trigger value="templates" label="Templates" count={13} />
+            <Tabs.Trigger value="widgets" label="Your widgets" count={15} />
+          </Tabs.List>
+        </Tabs>
+      </div>
+    </div>
+  ),
+});
+
+export const OnGreySurface = meta.story({
+  parameters: {
+    controls: {
+      disable: true,
+    },
+  },
+  render: () => (
+    <div className="grid gap-6">
+      <div className="p-4">
+        <div className="text-muted-foreground mb-2 text-sm">
+          page background
+        </div>
+        <Tabs defaultValue="observations">
+          <Tabs.List variant="inset" size="md">
+            <Tabs.Trigger value="observations" label="Observations" />
+            <Tabs.Trigger value="traces" label="Traces" />
+          </Tabs.List>
+        </Tabs>
+      </div>
+      <div className="bg-surface-section rounded-md p-4">
+        <div className="text-muted-foreground mb-2 text-sm">
+          section surface
+        </div>
+        <Tabs defaultValue="observations">
+          <Tabs.List variant="inset" size="md">
+            <Tabs.Trigger value="observations" label="Observations" />
+            <Tabs.Trigger value="traces" label="Traces" />
+          </Tabs.List>
+        </Tabs>
+      </div>
+    </div>
+  ),
+});
+
 export const Underline = meta.story({
   args: {
     defaultValue: "first",

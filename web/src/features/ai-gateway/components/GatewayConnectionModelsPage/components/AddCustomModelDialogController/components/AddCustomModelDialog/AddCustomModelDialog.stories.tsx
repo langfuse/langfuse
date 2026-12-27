@@ -79,11 +79,13 @@ export const BeforeTest = meta.story({
   play: async ({ canvasElement }) => {
     const dialog = within(canvasElement.ownerDocument.body);
     await userEvent.type(dialog.getByLabelText("Model ID"), MODEL_ID);
-    await expect(
-      dialog.getByText(
-        "This model hasn't been tested with this connection yet.",
-      ),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        dialog.getByText(
+          "This model hasn't been tested with this connection yet.",
+        ),
+      ).toBeVisible(),
+    );
     await expect(
       dialog.getByRole("button", { name: "Add model" }),
     ).toBeDisabled();
@@ -124,7 +126,9 @@ export const TestSucceeded = meta.story({
     await userEvent.click(
       dialog.getByRole("button", { name: "Send test request" }),
     );
-    await expect(await dialog.findByText("Request accepted")).toBeVisible();
+    await waitFor(() =>
+      expect(dialog.getByText("Request accepted")).toBeVisible(),
+    );
     await expect(
       dialog.getByText(
         "The provider responded in 420ms. This model is ready to add.",
@@ -146,9 +150,9 @@ export const TestFailed = meta.story({
     await userEvent.click(
       dialog.getByRole("button", { name: "Send test request" }),
     );
-    await expect(
-      await dialog.findByText("Request failed — 404 Not Found"),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(dialog.getByText("Request failed — 404 Not Found")).toBeVisible(),
+    );
     await expect(
       dialog.getByRole("button", { name: "Test again" }),
     ).toBeVisible();

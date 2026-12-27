@@ -19,6 +19,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import { withTransaction } from "@/src/features/context/withTransaction";
 import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
+import { userEmailQuerySchema } from "@/src/ee/features/admin-api/server/userEmailQuery";
 
 // Schema for request body validation
 const MembershipSchema = z.object({
@@ -31,16 +32,23 @@ const DeleteMembershipSchema = z.object({
   userId: z.string(),
 });
 
-// GET - Retrieve all organization memberships
+/**
+ * handleGetMemberships lists the memberships of an organization, optionally
+ * filtered to the user matching the `email` query param.
+ */
 export async function handleGetMemberships(
   req: NextApiRequest,
   res: NextApiResponse,
   orgId: string,
 ) {
+  const query = userEmailQuerySchema.safeParse(req.query);
+  if (!query.success) {
+    return res.status(400).json({ error: "Invalid email" });
+  }
+  const { email } = query.data;
+
   const memberships = await prisma.organizationMembership.findMany({
-    where: {
-      orgId: orgId,
-    },
+    where: { orgId, ...(email && { user: { email } }) },
     include: {
       user: {
         select: {
@@ -190,9 +198,12 @@ export async function handleDeleteMembership(
       },
       tx,
     );
-    await deleteApiKeys(txCtx, {
-      userId: before.userId,
-      orgId,
+    await deleteApiKeys({
+      ctx: txCtx,
+      input: {
+        userId: before.userId,
+        orgId,
+      },
     });
     await deleteSessionViewsWithoutProjectAccess(tx, {
       userId: validatedBody.data.userId,

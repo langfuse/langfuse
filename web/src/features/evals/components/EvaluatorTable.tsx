@@ -36,7 +36,6 @@ import {
 } from "@/src/server/api/definitions/evalConfigsTable";
 import { Button } from "@/src/components/ui/button";
 import { IconOnlyButton } from "@/src/components/IconOnlyButton";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import {
   Dialog,
   DialogContent,
@@ -51,7 +50,7 @@ import { useRouter } from "next/router";
 import { DeleteEvalConfigButton } from "@/src/components/deleteButton";
 import { MaintainerTooltip } from "@/src/features/evals/components/MaintainerTooltip";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
@@ -77,7 +76,7 @@ function DeprecatedChip() {
 export default function EvaluatorTable({ projectId }: { projectId: string }) {
   const router = useRouter();
   const capture = usePostHogClientCapture();
-  const v4UpgradeUiEnabled = useV4UpgradeUiEnabled(projectId);
+  const v4UpgradeUiEnabled = useV4UpgradeUiEnabled();
   const { setDetailPageList } = useDetailPageLists();
   const [paginationState, setPaginationState] = usePaginationState(0, 50, {
     page: "pageIndex",
@@ -142,7 +141,10 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
   // allowed (cloud); self-hosted deployments keep editing them.
   const { allowLegacy } = useEvalCapabilities(projectId);
 
-  const datasets = api.datasets.allDatasetMeta.useQuery({ projectId });
+  const datasets = api.datasets.allNamesAndIds.useQuery({
+    projectId,
+    recentFirst: false,
+  });
 
   const openEvaluatorUpgrade = useCallback(
     (evaluatorId: string) => {
@@ -232,7 +234,11 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
       header: "Total Cost (7d)",
       enableSorting: false,
       size: 120,
-      formatter: (value) => usdFormatter(value, 2, 4),
+      formatter: (value) =>
+        formatUsd(value, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 4,
+        }),
       getValue: (value, { row }) => {
         if (row.original.isCostLoading) return { type: "loading" };
         if (value === null || value === undefined) return undefined;
@@ -544,12 +550,6 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
               onFormSuccess={() => {
                 setEditConfigId(null);
                 utils.evals.allConfigs.invalidate();
-                showSuccessToast({
-                  operation: "evaluator.update",
-                  title: "Evaluator updated successfully",
-                  description:
-                    "Changes will automatically be reflected future evaluator runs",
-                });
               }}
             />
           ) : null}

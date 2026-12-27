@@ -28,6 +28,7 @@ import {
   type GatewaySpendTab,
 } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/constants/gatewaySpendTabs";
 import { buildGatewayTracesHref } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayTracesHref";
+import { createGatewayTableRowClickHandler } from "@/src/features/ai-gateway/fns/createGatewayTableRowClickHandler";
 import { formatGatewaySpendBudget } from "@/src/features/ai-gateway/fns/formatGatewaySpendBudget";
 import { formatGatewaySpendBudgetResetsAt } from "@/src/features/ai-gateway/fns/formatGatewaySpendBudgetResetsAt";
 import { GatewayDefaultBudgetTag } from "@/src/features/ai-gateway/components/GatewayDefaultBudgetTag/GatewayDefaultBudgetTag";
@@ -47,10 +48,7 @@ import { gatewaySpendBudgetIntervalOptions } from "@/src/features/ai-gateway/con
 export type GatewayBudgetRow =
   RouterOutputs["aiGateway"]["listBudgets"]["rows"][number];
 
-type GatewayBudgetsTableProps = Pick<
-  TableProps<GatewayBudgetRow>,
-  "data" | "onRowClick"
-> & {
+type GatewayBudgetsTableProps = Pick<TableProps<GatewayBudgetRow>, "data"> & {
   tab: GatewaySpendTab;
   pagination: PaginationBarProps;
   search: { value: string; onChange: (value: string) => void };
@@ -332,7 +330,6 @@ const copyByTab = {
 export function GatewayBudgetsTable({
   tab,
   data,
-  onRowClick,
   pagination,
   search,
   status,
@@ -352,6 +349,17 @@ export function GatewayBudgetsTable({
     status.value !== "all" ||
     (userFilter?.value.length ?? 0) > 0 ||
     (groupFilter?.value.length ?? 0) > 0;
+  const handleRowClick = createGatewayTableRowClickHandler(
+    (row: GatewayBudgetRow) => {
+      if (!row.isEditable) return;
+      if (tab === "groups") {
+        onEditBudget(row, "GROUP");
+        return;
+      }
+      onEditBudget(row);
+    },
+  );
+  const isRowClickable = (row: GatewayBudgetRow) => row.isEditable;
   const getRowActions = (row: GatewayBudgetRow) => {
     if (tab === "groups") {
       return [
@@ -459,7 +467,8 @@ export function GatewayBudgetsTable({
       height="fill"
       columns={[selectColumn, ...columnsByTab[tab]]}
       data={data}
-      onRowClick={onRowClick}
+      onRowClick={handleRowClick}
+      isRowClickable={isRowClickable}
       actions={getRowActions}
       pagination={pagination}
       multiSelect={multiSelect}

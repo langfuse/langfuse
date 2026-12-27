@@ -1,5 +1,5 @@
 import { Button } from "@/src/components/ui/button";
-import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { api } from "@/src/utils/api";
 import { useEffect, useState } from "react";
 import { showToast } from "@/src/features/notifications/showToast";
@@ -81,12 +81,13 @@ export const StripeCustomerPortalButton = ({
 
   if (variant === "inline-link") {
     return (
-      <DesignSystemButton
-        variant="text"
-        text={loading ? "Opening…" : title}
-        onClick={onClick}
-        disabled={!orgId || loading}
-      />
+      <span className="inline-flex text-sm">
+        <InlineButton
+          text={loading ? "Opening…" : title}
+          onClick={onClick}
+          disabled={!orgId || loading}
+        />
+      </span>
     );
   }
 

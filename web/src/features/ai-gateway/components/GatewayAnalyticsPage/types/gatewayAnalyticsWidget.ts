@@ -1,3 +1,4 @@
+import type { MultiQueryConfig } from "@langfuse/shared/dashboards";
 import type {
   DimensionName,
   MeasureName,
@@ -41,3 +42,10 @@ export type GatewayAnalyticsWidget = Omit<
 export type GatewayAnalyticsGranularity = NonNullable<
   QueryType["timeDimension"]
 >["granularity"];
+
+/** A multi-query dashboard card and its grid placement on the Overview page. */
+export type GatewayMcpAnalyticsWidget = {
+  id: string;
+  size: GatewayAnalyticsWidget["size"];
+  config: MultiQueryConfig;
+};

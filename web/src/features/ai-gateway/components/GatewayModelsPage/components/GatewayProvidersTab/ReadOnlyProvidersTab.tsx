@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 
-import { Button as TextButton } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { GATEWAY_MODELS_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import { GatewayLoadError } from "@/src/features/ai-gateway/components/GatewayLoadError/GatewayLoadError";
 import { getGatewayModelCounts } from "@/src/features/ai-gateway/components/GatewayModelsPage/fns/getGatewayModelCounts";
@@ -64,8 +64,7 @@ export function ReadOnlyProvidersTab({
     <div className="flex flex-col gap-4">
       <p className="text-muted-foreground text-sm">
         The connections your organization routes gateway requests through.{" "}
-        <TextButton
-          variant="text"
+        <InlineButton
           text="About gateway models"
           href={GATEWAY_MODELS_DOCS_URL}
         />

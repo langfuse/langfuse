@@ -4,7 +4,6 @@ import {
   afterAll,
   afterEach,
   beforeAll,
-  beforeEach,
   describe,
   expect,
   it,
@@ -13,9 +12,8 @@ import {
 
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
 } from "../../../server/repositories/__tests__/goldenHarness";
 
 vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
@@ -39,16 +37,6 @@ import { type QueryType } from "../types";
 import { executeQuery } from "./queryExecutor";
 
 const FIXED_PROJECT_ID = "golden-project";
-
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
-}
 
 type Filter = QueryType["filters"][number];
 
@@ -134,9 +122,7 @@ const views = [
   { view: "traces" as const, field: "traceField" as const },
 ];
 
-describeWithClickhouse("golden: metrics v2 executeQuery", () => {
-  beforeEach(() => resetCaptures());
-
+describeGolden("golden: metrics v2 executeQuery", () => {
   for (const { view, field } of views) {
     describe(view, () => {
       for (const dimension of dimensions) {
@@ -167,7 +153,7 @@ describeWithClickhouse("golden: metrics v2 executeQuery", () => {
 
 // Chart config on v1 observations and the root-event window on v2 traces,
 // both assembled as SQL text.
-describeWithClickhouse("golden: SQL-text executeQuery options", () => {
+describeGolden("golden: SQL-text executeQuery options", () => {
   const originalSingleLevel =
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION;
 
@@ -178,7 +164,6 @@ describeWithClickhouse("golden: SQL-text executeQuery options", () => {
   afterAll(() => {
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION = originalSingleLevel;
   });
-  beforeEach(() => resetCaptures());
 
   describe("histogram bins", () => {
     const histogramQuery = {

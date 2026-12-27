@@ -11,6 +11,7 @@ import {
 
 export const experimentsFeature = {
   name: "experiments",
+  toolset: "experiments",
   description: "Review experiments and experiment items",
   tools: [
     {

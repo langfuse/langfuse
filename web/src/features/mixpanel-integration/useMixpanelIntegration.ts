@@ -2,10 +2,15 @@ import { type Status } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
 
-// An unconfigured integration reads as inactive on the integration page; the
-// overview card hides the badge instead (see `isConfigured`).
+// A persisted fault outranks active/inactive: it is the state the admin has
+// to act on, and it is cleared by the next successful sync. An unconfigured
+// integration reads as inactive on the integration page; the overview card
+// hides the badge instead (see `isConfigured`).
 /** @internal */
-export function getMixpanelStatus(config: { enabled: boolean } | null): Status {
+export function getMixpanelStatus(
+  config: { enabled: boolean; lastError: string | null } | null,
+): Status {
+  if (config?.lastError) return "error";
   return config?.enabled ? "active" : "inactive";
 }
 

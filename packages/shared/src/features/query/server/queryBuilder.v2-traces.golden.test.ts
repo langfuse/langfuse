@@ -38,7 +38,7 @@ import { env } from "../../../env";
 import { granularities, type QueryType } from "../types";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
   resetCaptures,
 } from "../../../server/repositories/__tests__/goldenHarness";
@@ -55,7 +55,12 @@ vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
 });
 
 // build() otherwise asks Redis whether the project is an OTEL user.
-vi.mock("../../../server/clickhouse/queryOptions", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", async (importOriginal) => ({
+  SKIP_SCORES_DEDUP_REASON: (
+    await importOriginal<
+      typeof import("../../../server/clickhouse/queryOptions")
+    >()
+  ).SKIP_SCORES_DEDUP_REASON,
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
@@ -94,16 +99,6 @@ const METADATA_FULL: Filter = {
   operator: "contains",
   value: "eu",
 };
-
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
-}
 
 // One per-trace measure per kind, read as it is in the inner select.
 // `count` is the default metric of every case.
@@ -313,7 +308,7 @@ const REJECTED_FILTERS: ReadonlyArray<[string, Filter]> = [
   ],
 ];
 
-describeWithClickhouse("golden: executeQuery v2 traces", () => {
+describeGolden("golden: executeQuery v2 traces", () => {
   const originalSingleLevel =
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION;
   const originalMaxWindowHours =
@@ -330,7 +325,6 @@ describeWithClickhouse("golden: executeQuery v2 traces", () => {
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION = originalSingleLevel;
     env.LANGFUSE_ROOT_EVENT_CONDITION_MAX_WINDOW_HOURS = originalMaxWindowHours;
   });
-  beforeEach(resetCaptures);
 
   describe("levels", () => {
     // count has no `aggs`, so the single-level flag still builds two levels.

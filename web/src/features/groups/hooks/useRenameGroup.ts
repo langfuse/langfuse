@@ -1,4 +1,4 @@
-import { api } from "@/src/utils/api";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 
 /** useRenameGroup renames a group. */
 export function useRenameGroup() {
@@ -8,5 +8,6 @@ export function useRenameGroup() {
       utils.groups.invalidate().catch(() => undefined);
       utils.members.invalidate().catch(() => undefined);
     },
+    onError: (error) => reportTrpcErrorWithoutToast(error, "groups"),
   });
 }

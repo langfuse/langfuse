@@ -16,6 +16,7 @@ export function ConnectedSessionManageViewsDialog({
   | "onEditView"
   | "onDeleteView"
   | "onSetDefaultPin"
+  | "onCreate"
   | "error"
 > & {
   projectId: string;

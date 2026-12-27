@@ -166,6 +166,27 @@ export const WithFilters = meta.story({
 });
 export const NoMatches = meta.story({ args: { searchQuery: "missing trace" } });
 
+export const UnavailableTopic = meta.story({
+  args: {
+    allFacets: [{ ...facets[0], map: { topics } }],
+    filters: [
+      {
+        column: "topics",
+        type: "categoryOptions",
+        key: "Intent",
+        operator: "any of",
+        value: ["retired-topic"],
+      },
+      {
+        column: "assignment",
+        type: "stringOptions",
+        operator: "any of",
+        value: ["assigned"],
+      },
+    ],
+  },
+});
+
 async function replaceQuery(search: HTMLElement, query: string) {
   await userEvent.click(search);
   await userEvent.clear(search);
@@ -241,6 +262,54 @@ export const Exclusions = meta.story({
     await waitFor(() =>
       expect(canvas.getByRole("status")).toHaveTextContent("4 of 4 traces"),
     );
+  },
+});
+
+export const RemoveUnavailableValue = meta.story({
+  name: "(Test) Remove only the unavailable topic from a group",
+  args: {
+    allFacets: [{ ...facets[0], map: { topics } }],
+    filters: [
+      {
+        column: "topics",
+        type: "categoryOptions",
+        key: "Intent",
+        operator: "none of",
+        value: ["billing", "retired-topic"],
+      },
+    ],
+    searchQuery: "trace-1",
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.hover(canvas.getByText("topics.Intent"));
+    await expect(await body.findByRole("tooltip")).toHaveTextContent(
+      "retired-topic",
+    );
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Remove retired-topic" }),
+    );
+    const search = canvas.getByRole("combobox", { name: "Search" });
+    await waitFor(() => expect(search).not.toHaveTextContent("retired-topic"));
+    await expect(search).toHaveTextContent("Billing questions");
+    await expect(search).toHaveTextContent("trace-1");
+    await expect(canvas.getByRole("status")).toHaveTextContent("0 of 4 traces");
+
+    // The comma spelling stays editable text instead of opening the collection picker.
+    await replaceQuery(
+      search,
+      '-topics.Intent:"Billing questions",retired-topic trace-1',
+    );
+    await userEvent.hover(canvas.getByText("topics.Intent"));
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Remove retired-topic" }),
+    );
+    await waitFor(() => expect(search).not.toHaveTextContent("retired-topic"));
+    await expect(search).toHaveTextContent(
+      '-topics.Intent:"Billing questions"',
+    );
+    await expect(search).toHaveTextContent("trace-1");
   },
 });
 

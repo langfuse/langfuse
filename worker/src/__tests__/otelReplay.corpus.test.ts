@@ -153,20 +153,20 @@ const providerCases: ProviderCase[] = [
     expectedModelName: "synthetic-value-403",
     expectedUsageDetails: {
       input: 31,
-      output: 96,
+      output: 89,
       accepted_prediction_tokens: 0,
       audio_tokens: 0,
-      reasoning_tokens: 7,
+      output_reasoning_tokens: 7,
       rejected_prediction_tokens: 0,
     },
     expectedFinalUsageDetails: {
       input: 31,
-      output: 96,
+      output: 89,
       accepted_prediction_tokens: 0,
       audio_tokens: 0,
-      reasoning_tokens: 7,
+      output_reasoning_tokens: 7,
       rejected_prediction_tokens: 0,
-      total: 134,
+      total: 127,
     },
     // Known limitation: this provider puts tool calls in `parts`, which the
     // current extractor does not split into tool-call columns. The full output

@@ -6,6 +6,7 @@ import {
   CardTitle,
 } from "@/src/components/ui/card";
 import { Form } from "@/src/components/design-system/Form/Form";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Separator } from "@/src/components/ui/separator";
@@ -30,6 +31,7 @@ export function AutomationForm({
   trigger,
   renderActionFields,
   deleteAction,
+  formError,
   submitButtonText,
   submitDisabled,
   onActionTypeChange,
@@ -56,6 +58,7 @@ export function AutomationForm({
   } | null;
   renderActionFields: (props: { disabled: boolean }) => ReactNode;
   deleteAction: { disabled: boolean; onDelete: () => void } | null;
+  formError?: string | null;
   submitButtonText: string;
   submitDisabled: boolean;
   onActionTypeChange: (value: ActionTypes) => void;
@@ -233,6 +236,8 @@ export function AutomationForm({
           {renderActionFields({ disabled: fieldsDisabled })}
         </CardContent>
       </Card>
+
+      <FormError message={formError} announce />
 
       {isEditing && (
         <div className="flex justify-between gap-3">

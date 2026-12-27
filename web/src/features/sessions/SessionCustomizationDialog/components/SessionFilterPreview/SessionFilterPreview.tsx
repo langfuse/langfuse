@@ -7,7 +7,7 @@ import {
   ChevronRight,
   MoreHorizontal,
 } from "@langfuse/icons";
-import { type LangfuseItemType } from "@/src/components/ItemBadge";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import { VirtualizedTree } from "@/src/features/traces/components/VirtualizedTree";
 import { VirtualizedTreeNodeWrapper } from "@/src/features/traces/components/VirtualizedTreeNodeWrapper";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
@@ -129,7 +129,7 @@ function TracePreviewHeader({
               aria-label={`${collapseLabel} trace ${node.name ?? "Unnamed"}`}
               aria-expanded={!isCollapsed}
               onClick={onToggleCollapse}
-              className="text-muted-foreground hover:text-foreground hover:bg-primary/10 focus-visible:ring-ring inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none"
+              className="text-muted-foreground hover:text-foreground hover:bg-primary/10 focus-visible:ring-ring inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:outline-none"
             >
               <span
                 className={
@@ -312,7 +312,7 @@ export function SessionFilterPreview({
               <button
                 type="button"
                 aria-label="Previous session"
-                className="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-7 w-7 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+                className="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-7 w-7 items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
                 disabled={!navigation.onPrevious}
                 onClick={navigation.onPrevious}
               >
@@ -327,7 +327,7 @@ export function SessionFilterPreview({
               <button
                 type="button"
                 aria-label="Next session"
-                className="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-7 w-7 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+                className="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-7 w-7 items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
                 disabled={!navigation.onNext}
                 onClick={navigation.onNext}
               >
