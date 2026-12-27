@@ -73,12 +73,16 @@ jobs:
           package-manager-cache: false
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      # Separate from the generate step so package install code never sees FERN_TOKEN.
+      - name: Install Fern CLI
+        run: pnpm install -g fern-api@3.88.0
 
       - name: Generate SDK specs
         env:
           FERN_TOKEN: ${{ secrets.FERN_TOKEN }}
-        run: pnpm dlx fern-api@3.88.0 generate --api server --force
+        run: fern generate --api server --force
 
       - name: Add Python SDK deprecation warnings
         working-directory: web
@@ -194,7 +198,7 @@ jobs:
           # requestOptions, and format. SDK branches without the script
           # (the v5.x line) keep Fern's signatures unchanged.
           export PNPM_CONFIG_PM_ON_FAIL=download # Use the SDK checkout's pnpm version.
-          pnpm install
+          pnpm install --frozen-lockfile
           if [ -f scripts/patch-generated-request-placeholders.mjs ]; then
             node scripts/patch-generated-request-placeholders.mjs
           fi

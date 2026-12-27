@@ -80,6 +80,10 @@ jobs:
           cp web/public/generated/api/openapi.yml api-reference/public/openapi.yml
           sed -i 's/%APISPEC_DATA_URL%/\/openapi.yml/g' api-reference/public/index.html
 
+      # Separate from the deploy step so package install code never sees its secrets.
+      - name: Install Vercel CLI
+        run: pnpm install -g vercel@65.11.0
+
       - name: Deploy preview to Vercel
         id: publish
         env:
@@ -89,8 +93,6 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.STORYBOOK_VERCEL_TOKEN }}
         run: |
           set -euo pipefail
-
-          pnpm install -g vercel@65.11.0
 
           set +e
             deploy_output=$(vercel deploy api-reference --yes --token="${VERCEL_TOKEN}" 2>&1)
