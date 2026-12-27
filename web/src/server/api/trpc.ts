@@ -515,7 +515,7 @@ const enforceIsAuthedAndOrgMember = t.middleware(async (opts) => {
   );
 
   if (!sessionOrg) {
-    logger.error(`User ${ctx.session.user.id} is not a member of org ${orgId}`);
+    logger.warn(`User ${ctx.session.user.id} is not a member of org ${orgId}`);
     throw new TRPCError({
       code: "UNAUTHORIZED",
       message: "User is not a member of this organization",
@@ -574,7 +574,7 @@ const enforceTraceAccess = (readSource: "v3" | "v4") =>
     const result = inputTraceSchema.safeParse(actualInput);
 
     if (!result.success) {
-      logger.error("Invalid input when parsing request body", result.error);
+      logger.warn("Invalid input when parsing request body", result.error);
       throw new TRPCError({
         code: "BAD_REQUEST",
         message: `Invalid input, ${result.error.message}`,
@@ -646,7 +646,7 @@ const enforceTraceAccess = (readSource: "v3" | "v4") =>
     }
 
     if (traceId && !clickhouseTrace) {
-      logger.error(
+      logger.warn(
         `Trace with id ${traceId} not found for project ${projectId}`,
       );
       throw new TRPCError({
@@ -692,7 +692,7 @@ const enforceTraceAccess = (readSource: "v3" | "v4") =>
       }));
 
     if (!sessionProject && !hasPublicAccess) {
-      logger.error(
+      logger.warn(
         `User ${ctx.session?.user?.id} is not a member of project ${projectId}`,
       );
       throw new TRPCError({
@@ -774,7 +774,7 @@ const enforceSessionAccess = t.middleware(async (opts) => {
     }));
 
   if (!userSessionProject && !hasPublicAccess) {
-    logger.error(
+    logger.warn(
       `User ${ctx.session?.user?.id} is not a member of project ${projectId}`,
     );
     throw new TRPCError({
