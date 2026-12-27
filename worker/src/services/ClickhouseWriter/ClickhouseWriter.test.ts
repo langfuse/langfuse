@@ -1296,4 +1296,136 @@ describe("ClickhouseWriter", () => {
       expect(writer["queue"][TableName.Traces]).toHaveLength(0);
     });
   });
+
+  describe("addToQueueAndWait", () => {
+    it("should stay pending until the batched insert succeeds and resolve all waiters", async () => {
+      let resolveInsert!: () => void;
+      const insertPromise = new Promise<void>((resolve) => {
+        resolveInsert = resolve;
+      });
+      const mockInsert = vi
+        .spyOn(clickhouseClientMock, "insert")
+        .mockReturnValue(insertPromise);
+
+      let firstSettled = false;
+      let secondSettled = false;
+      const p1 = writer
+        .addToQueueAndWait(TableName.Traces, { id: "trace-1" } as any)
+        .then(() => {
+          firstSettled = true;
+        });
+      const p2 = writer
+        .addToQueueAndWait(TableName.Traces, { id: "trace-2" } as any)
+        .then(() => {
+          secondSettled = true;
+        });
+
+      expect(firstSettled).toBe(false);
+      expect(secondSettled).toBe(false);
+
+      const tickPromise = vi.advanceTimersByTimeAsync(writer.writeInterval);
+      await Promise.resolve();
+      expect(mockInsert).toHaveBeenCalledTimes(1);
+      expect(firstSettled).toBe(false);
+      expect(secondSettled).toBe(false);
+
+      resolveInsert();
+      await Promise.all([tickPromise, p1, p2]);
+      expect(firstSettled).toBe(true);
+      expect(secondSettled).toBe(true);
+    });
+
+    it("should keep waiting across requeued retries and resolve once persisted", async () => {
+      const mockInsert = vi
+        .spyOn(clickhouseClientMock, "insert")
+        .mockRejectedValueOnce(new Error("transient failure"))
+        .mockResolvedValueOnce();
+
+      let settled = false;
+      const waitPromise = writer
+        .addToQueueAndWait(TableName.Traces, { id: "trace-retry" } as any)
+        .then(() => {
+          settled = true;
+        });
+
+      await vi.advanceTimersByTimeAsync(writer.writeInterval);
+      expect(mockInsert).toHaveBeenCalledTimes(1);
+      expect(settled).toBe(false);
+      expect(writer["queue"][TableName.Traces]).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(writer.writeInterval);
+      await waitPromise;
+      expect(mockInsert).toHaveBeenCalledTimes(2);
+      expect(settled).toBe(true);
+    });
+
+    it("should reject when a record is dropped after maxAttempts", async () => {
+      const insertError = new Error("permanent failure");
+      vi.spyOn(clickhouseClientMock, "insert").mockRejectedValue(insertError);
+
+      const waitPromise = writer.addToQueueAndWait(TableName.Traces, {
+        id: "trace-drop",
+      } as any);
+      const assertion = expect(waitPromise).rejects.toBe(insertError);
+
+      for (let i = 0; i < writer.maxAttempts; i++) {
+        await vi.advanceTimersByTimeAsync(writer.writeInterval);
+      }
+
+      await assertion;
+      expect(writer["queue"][TableName.Traces]).toHaveLength(0);
+    });
+
+    it("should preserve waiters across string-length batch splits", async () => {
+      vi.spyOn(clickhouseClientMock, "insert")
+        .mockRejectedValueOnce(new Error("invalid string length"))
+        .mockResolvedValue();
+
+      const results: string[] = [];
+      const waiters = Array.from({ length: 4 }, (_, i) =>
+        writer
+          .addToQueueAndWait(TableName.Traces, { id: `split-${i}` } as any)
+          .then(() => {
+            results.push(`split-${i}`);
+          }),
+      );
+
+      await vi.advanceTimersByTimeAsync(writer.writeInterval);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(results).toEqual(["split-0", "split-1"]);
+
+      await vi.advanceTimersByTimeAsync(writer.writeInterval);
+      await Promise.all(waiters);
+      expect(results).toEqual(["split-0", "split-1", "split-2", "split-3"]);
+    });
+
+    it("should reject pending waiters if shutdown leaves rows unflushed", async () => {
+      vi.spyOn(clickhouseClientMock, "insert").mockRejectedValue(
+        new Error("clickhouse unavailable"),
+      );
+
+      const waitPromise = writer.addToQueueAndWait(TableName.Traces, {
+        id: "trace-shutdown",
+      } as any);
+      const assertion = expect(waitPromise).rejects.toThrow(
+        "ClickhouseWriter shut down before record was flushed",
+      );
+
+      await writer.shutdown();
+      await assertion;
+    });
+
+    it("should reject wrong table on the native writer", async () => {
+      const nativeWriter = ClickhouseWriter.getNativeInstance(
+        clickhouseClientMock,
+      );
+      await expect(
+        nativeWriter.addToQueueAndWait(TableName.Traces, {
+          id: "wrong-table",
+        } as any),
+      ).rejects.toThrow(
+        `Native ClickHouse writer only accepts ${TableName.EventsFull}, got ${TableName.Traces}`,
+      );
+    });
+  });
 });

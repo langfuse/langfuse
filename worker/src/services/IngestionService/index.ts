@@ -117,6 +117,7 @@ type MergeAndWriteParams = {
   events: IngestionEventType[];
   forwardToEventsTable: boolean;
   attribution: IngestionAttribution;
+  waitForFlush?: boolean;
 };
 
 type PricingTierMatchAttributeValues = {
@@ -198,6 +199,7 @@ export class IngestionService {
       events,
       forwardToEventsTable,
       attribution,
+      waitForFlush = false,
     } = params;
 
     logger.debug(
@@ -213,6 +215,7 @@ export class IngestionService {
           traceEventList: events as TraceEventType[],
           createEventTraceRecord: forwardToEventsTable,
           attribution,
+          waitForFlush,
         });
       case "observation":
         return await this.processObservationEventList({
@@ -222,6 +225,7 @@ export class IngestionService {
           observationEventList: events as ObservationEvent[],
           writeToStagingTables: forwardToEventsTable,
           attribution,
+          waitForFlush,
         });
       case "score": {
         return await this.processScoreEventList({
@@ -230,6 +234,7 @@ export class IngestionService {
           createdAtTimestamp,
           scoreEventList: events as ScoreEventType[],
           attribution,
+          waitForFlush,
         });
       }
       case "dataset_run_item": {
@@ -238,6 +243,7 @@ export class IngestionService {
           entityId,
           createdAtTimestamp,
           datasetRunItemEventList: events as DatasetRunItemEventType[],
+          waitForFlush,
         });
       }
     }
@@ -495,6 +501,7 @@ export class IngestionService {
    */
   public async writeEventRecord(
     eventRecord: EventRecordInsertType,
+    options?: { waitForFlush?: boolean },
   ): Promise<EventRecordInsertType> {
     const { event_bytes: _eventBytes, ...persistedRecord } =
       await applyObservationFieldOverflow(eventRecord);
@@ -518,7 +525,14 @@ export class IngestionService {
             "utf8",
           ),
         };
-    this.clickHouseWriter.addToQueue(TableName.EventsFull, recordToInsert);
+    if (options?.waitForFlush) {
+      await this.clickHouseWriter.addToQueueAndWait(
+        TableName.EventsFull,
+        recordToInsert,
+      );
+    } else {
+      this.clickHouseWriter.addToQueue(TableName.EventsFull, recordToInsert);
+    }
     return recordToInsert;
   }
 
@@ -527,8 +541,10 @@ export class IngestionService {
     entityId: string;
     createdAtTimestamp: Date;
     datasetRunItemEventList: DatasetRunItemEventType[];
+    waitForFlush: boolean;
   }) {
-    const { projectId, entityId, datasetRunItemEventList } = params;
+    const { projectId, entityId, datasetRunItemEventList, waitForFlush } =
+      params;
     if (datasetRunItemEventList.length === 0) return;
 
     const finalDatasetRunItemRecords: DatasetRunItemRecordInsertType[] = (
@@ -607,11 +623,24 @@ export class IngestionService {
       )
     ).flat();
 
+    const pendingWrites: Promise<void>[] = [];
     finalDatasetRunItemRecords.forEach((record) => {
       if (record) {
-        this.clickHouseWriter.addToQueue(TableName.DatasetRunItems, record);
+        if (waitForFlush) {
+          pendingWrites.push(
+            this.clickHouseWriter.addToQueueAndWait(
+              TableName.DatasetRunItems,
+              record,
+            ),
+          );
+        } else {
+          this.clickHouseWriter.addToQueue(TableName.DatasetRunItems, record);
+        }
       }
     });
+    if (pendingWrites.length > 0) {
+      await Promise.all(pendingWrites);
+    }
   }
 
   private async processScoreEventList(params: {
@@ -620,6 +649,7 @@ export class IngestionService {
     createdAtTimestamp: Date;
     scoreEventList: ScoreEventType[];
     attribution: IngestionAttribution;
+    waitForFlush: boolean;
   }) {
     const {
       projectId,
@@ -627,6 +657,7 @@ export class IngestionService {
       createdAtTimestamp,
       scoreEventList,
       attribution,
+      waitForFlush,
     } = params;
     if (scoreEventList.length === 0) return;
 
@@ -789,7 +820,14 @@ export class IngestionService {
       clickhouseScoreRecord?.created_at ??
       toClickhouseDateTime(createdAtTimestamp);
 
-    this.clickHouseWriter.addToQueue(TableName.Scores, finalScoreRecord);
+    if (waitForFlush) {
+      await this.clickHouseWriter.addToQueueAndWait(
+        TableName.Scores,
+        finalScoreRecord,
+      );
+    } else {
+      this.clickHouseWriter.addToQueue(TableName.Scores, finalScoreRecord);
+    }
   }
 
   private async processTraceEventList(params: {
@@ -799,6 +837,7 @@ export class IngestionService {
     traceEventList: TraceEventType[];
     createEventTraceRecord: boolean;
     attribution: IngestionAttribution;
+    waitForFlush: boolean;
   }) {
     const {
       projectId,
@@ -807,6 +846,7 @@ export class IngestionService {
       traceEventList,
       createEventTraceRecord,
       attribution,
+      waitForFlush,
     } = params;
     if (traceEventList.length === 0) return;
 
@@ -870,7 +910,17 @@ export class IngestionService {
     finalTraceRecord.input = finalIO.input ?? clickhouseTraceRecord?.input;
     finalTraceRecord.output = finalIO.output ?? clickhouseTraceRecord?.output;
 
-    this.clickHouseWriter.addToQueue(TableName.Traces, finalTraceRecord);
+    const pendingWrites: Promise<void>[] = [];
+    if (waitForFlush) {
+      pendingWrites.push(
+        this.clickHouseWriter.addToQueueAndWait(
+          TableName.Traces,
+          finalTraceRecord,
+        ),
+      );
+    } else {
+      this.clickHouseWriter.addToQueue(TableName.Traces, finalTraceRecord);
+    }
 
     // If the trace has a sessionId, we upsert the corresponding session into Postgres.
     const traceRecordWithSession = traceRecords
@@ -902,10 +952,23 @@ export class IngestionService {
         this.getPartitionAwareTimestamp(createdAtTimestamp),
         attribution,
       );
-      this.clickHouseWriter.addToQueue(
-        TableName.ObservationsBatchStaging,
-        traceAsStagingObservation,
-      );
+      if (waitForFlush) {
+        pendingWrites.push(
+          this.clickHouseWriter.addToQueueAndWait(
+            TableName.ObservationsBatchStaging,
+            traceAsStagingObservation,
+          ),
+        );
+      } else {
+        this.clickHouseWriter.addToQueue(
+          TableName.ObservationsBatchStaging,
+          traceAsStagingObservation,
+        );
+      }
+    }
+
+    if (pendingWrites.length > 0) {
+      await Promise.all(pendingWrites);
     }
 
     // Add trace into trace upsert queue for eval processing
@@ -950,6 +1013,7 @@ export class IngestionService {
     observationEventList: ObservationEvent[];
     writeToStagingTables: boolean;
     attribution: IngestionAttribution;
+    waitForFlush: boolean;
   }) {
     const {
       projectId,
@@ -958,6 +1022,7 @@ export class IngestionService {
       observationEventList,
       writeToStagingTables,
       attribution,
+      waitForFlush,
     } = params;
     if (observationEventList.length === 0) return;
 
@@ -1092,6 +1157,7 @@ export class IngestionService {
     };
 
     // Backward compat: create wrapper trace for SDK < 2.0.0 events that do not have a traceId
+    const pendingWrites: Promise<void>[] = [];
     if (!finalObservationRecord.trace_id) {
       const wrapperTraceRecord: TraceRecordInsertType = {
         id: finalObservationRecord.id,
@@ -1108,14 +1174,32 @@ export class IngestionService {
         is_deleted: 0,
       };
 
-      this.clickHouseWriter.addToQueue(TableName.Traces, wrapperTraceRecord);
+      if (waitForFlush) {
+        pendingWrites.push(
+          this.clickHouseWriter.addToQueueAndWait(
+            TableName.Traces,
+            wrapperTraceRecord,
+          ),
+        );
+      } else {
+        this.clickHouseWriter.addToQueue(TableName.Traces, wrapperTraceRecord);
+      }
       finalObservationRecord.trace_id = finalObservationRecord.id;
     }
 
-    this.clickHouseWriter.addToQueue(
-      TableName.Observations,
-      finalObservationRecord,
-    );
+    if (waitForFlush) {
+      pendingWrites.push(
+        this.clickHouseWriter.addToQueueAndWait(
+          TableName.Observations,
+          finalObservationRecord,
+        ),
+      );
+    } else {
+      this.clickHouseWriter.addToQueue(
+        TableName.Observations,
+        finalObservationRecord,
+      );
+    }
 
     // Dual-write to staging table for batch propagation to events table
     // Here, we add some additional logic around the first seen timestamp.
@@ -1133,10 +1217,22 @@ export class IngestionService {
         s3_first_seen_timestamp:
           this.getPartitionAwareTimestamp(createdAtTimestamp),
       };
-      this.clickHouseWriter.addToQueue(
-        TableName.ObservationsBatchStaging,
-        stagingRecord,
-      );
+      if (waitForFlush) {
+        pendingWrites.push(
+          this.clickHouseWriter.addToQueueAndWait(
+            TableName.ObservationsBatchStaging,
+            stagingRecord,
+          ),
+        );
+      } else {
+        this.clickHouseWriter.addToQueue(
+          TableName.ObservationsBatchStaging,
+          stagingRecord,
+        );
+      }
+    }
+    if (pendingWrites.length > 0) {
+      await Promise.all(pendingWrites);
     }
   }
 

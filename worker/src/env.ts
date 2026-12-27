@@ -222,6 +222,12 @@ const EnvSchema = z.object({
     .number()
     .positive()
     .default(3),
+  // When "true", OTEL and ingestion queue jobs wait until ClickhouseWriter
+  // flushes their queued rows to ClickHouse before acknowledging the job, and
+  // fail the job if a write is dropped or interrupted during shutdown.
+  LANGFUSE_INGESTION_CLICKHOUSE_WAIT_FOR_FLUSH: z
+    .enum(["true", "false"])
+    .default("false"),
 
   LANGFUSE_USE_AZURE_BLOB: z.enum(["true", "false"]).default("false"),
 

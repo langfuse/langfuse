@@ -402,11 +402,20 @@ async function writeRecordsAndScheduleEvals(
           })
         : undefined;
 
+      const waitForFlush =
+        env.LANGFUSE_INGESTION_CLICKHOUSE_WAIT_FOR_FLUSH === "true";
       try {
-        ClickhouseWriter.getNativeInstance().addToQueue(
-          TableName.EventsFull,
-          record.event,
-        );
+        if (waitForFlush) {
+          await ClickhouseWriter.getNativeInstance().addToQueueAndWait(
+            TableName.EventsFull,
+            record.event,
+          );
+        } else {
+          ClickhouseWriter.getNativeInstance().addToQueue(
+            TableName.EventsFull,
+            record.event,
+          );
+        }
         if (
           traceActivity &&
           scheduled?.traceRuleIds !== undefined &&
@@ -440,6 +449,9 @@ async function writeRecordsAndScheduleEvals(
             fileKey,
           },
         );
+        if (waitForFlush) {
+          throw error;
+        }
       }
     }),
   );
