@@ -381,6 +381,18 @@ describe("buildTraceExport", () => {
     ).rejects.toBeInstanceOf(LangfuseNotFoundError);
   });
 
+  it("does not reveal to non-members that a trace is missing", async () => {
+    mockGetTraceByIdFromEventsTable.mockResolvedValue(null);
+
+    await expect(
+      buildTraceExport({
+        traceId,
+        projectId,
+        session: null,
+      }),
+    ).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
   it("throws an unauthorized error when the user cannot read the trace", async () => {
     await expect(
       buildTraceExport({

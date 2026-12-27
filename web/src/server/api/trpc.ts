@@ -592,6 +592,32 @@ const enforceTraceAccess = (readSource: "v3" | "v4") =>
     const useEventsTraceSource =
       readSource === "v4" && env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy";
 
+    const sessionProject = ctx.session?.user?.organizations
+      .flatMap((org) => org.projects)
+      .find(({ id }) => id === projectId);
+
+    const notAuthorizedError = () => {
+      logger.error(
+        `User ${ctx.session?.user?.id} is not a member of project ${projectId}`,
+      );
+      return new TRPCError({
+        code: "UNAUTHORIZED",
+        message:
+          "User is not a member of this project and this trace is not public",
+      });
+    };
+
+    if (
+      !sessionProject &&
+      (!traceId ||
+        (await isPublicSharingDisabledForProject({
+          prisma: ctx.prisma,
+          projectId,
+        })))
+    ) {
+      throw notAuthorizedError();
+    }
+
     let clickhouseTrace = traceId
       ? useEventsTraceSource
         ? await getTraceByIdFromEventsTable({
@@ -645,6 +671,28 @@ const enforceTraceAccess = (readSource: "v3" | "v4") =>
       });
     }
 
+    // Checked before the not-found error below, so that a caller outside the
+    // project cannot tell a missing trace from a private one.
+    if (!sessionProject) {
+      const traceSession =
+        !!clickhouseTrace?.sessionId &&
+        isStorableTraceSessionId(clickhouseTrace.sessionId)
+          ? await ctx.prisma.traceSession.findFirst({
+              where: {
+                id: clickhouseTrace.sessionId,
+                projectId,
+              },
+              select: {
+                public: true,
+              },
+            })
+          : null;
+
+      if (clickhouseTrace?.public !== true && traceSession?.public !== true) {
+        throw notAuthorizedError();
+      }
+    }
+
     if (traceId && !clickhouseTrace) {
       logger.error(
         `Trace with id ${traceId} not found for project ${projectId}`,
@@ -662,45 +710,6 @@ const enforceTraceAccess = (readSource: "v3" | "v4") =>
           output: parseIO(clickhouseTrace.output, verbosity),
         }
       : null;
-
-    const sessionProject = ctx.session?.user?.organizations
-      .flatMap((org) =>
-        org.projects.map((project) => ({ ...project, organization: org })),
-      )
-      .find(({ id }) => id === projectId);
-
-    const traceSession =
-      !!trace?.sessionId && isStorableTraceSessionId(trace.sessionId)
-        ? await ctx.prisma.traceSession.findFirst({
-            where: {
-              id: trace.sessionId,
-              projectId,
-            },
-            select: {
-              public: true,
-            },
-          })
-        : null;
-
-    const isSessionPublic = traceSession?.public === true;
-    const hasPublicAccess =
-      !sessionProject &&
-      (trace?.public === true || isSessionPublic) &&
-      !(await isPublicSharingDisabledForProject({
-        prisma: ctx.prisma,
-        projectId,
-      }));
-
-    if (!sessionProject && !hasPublicAccess) {
-      logger.error(
-        `User ${ctx.session?.user?.id} is not a member of project ${projectId}`,
-      );
-      throw new TRPCError({
-        code: "UNAUTHORIZED",
-        message:
-          "User is not a member of this project and this trace is not public",
-      });
-    }
 
     addUserToSpan({ projectId }, ctx.requestSpan);
 

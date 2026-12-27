@@ -101,7 +101,9 @@ const getObservationRecordCountForTrace = async (params: {
  * is a member of the project. Reused by the observation IO streaming route so
  * authorization stays in one place rather than being re-derived per route.
  * Returns the authorized trace (its `timestamp` bounds downstream ClickHouse
- * reads); throws `LangfuseNotFoundError` / `UnauthorizedError` otherwise.
+ * reads). Throws `LangfuseNotFoundError` for a missing trace, but only to
+ * project members: anyone else gets the same `UnauthorizedError` for missing and
+ * private traces, so the response does not reveal whether a trace exists.
  */
 export async function getAuthorizedTrace(params: {
   traceId: string;
@@ -109,6 +111,19 @@ export async function getAuthorizedTrace(params: {
   session: TraceExportAccessSession;
 }) {
   const { traceId, projectId, session } = params;
+  const isProjectMember =
+    findSessionOrganization(session, projectId) !== undefined;
+  const notAuthorizedError = () =>
+    new UnauthorizedError(
+      "User is not a member of this project and this trace is not public",
+    );
+
+  if (
+    !isProjectMember &&
+    (await isPublicSharingDisabledForProject({ prisma, projectId }))
+  ) {
+    throw notAuthorizedError();
+  }
 
   const clickhouseTrace = await getTraceByIdFromEventsTable({
     traceId,
@@ -121,35 +136,28 @@ export async function getAuthorizedTrace(params: {
     },
   });
 
-  if (!clickhouseTrace) {
-    throw new LangfuseNotFoundError("Trace not found");
+  if (!isProjectMember) {
+    const traceSession =
+      clickhouseTrace?.sessionId &&
+      isStorableTraceSessionId(clickhouseTrace.sessionId)
+        ? await prisma.traceSession.findFirst({
+            where: {
+              id: clickhouseTrace.sessionId,
+              projectId,
+            },
+            select: {
+              public: true,
+            },
+          })
+        : null;
+
+    if (!clickhouseTrace?.public && traceSession?.public !== true) {
+      throw notAuthorizedError();
+    }
   }
 
-  const traceSession =
-    clickhouseTrace.sessionId &&
-    isStorableTraceSessionId(clickhouseTrace.sessionId)
-      ? await prisma.traceSession.findFirst({
-          where: {
-            id: clickhouseTrace.sessionId,
-            projectId,
-          },
-          select: {
-            public: true,
-          },
-        })
-      : null;
-
-  const isSessionPublic = traceSession?.public === true;
-  const sessionOrganization = findSessionOrganization(session, projectId);
-  const canReadTrace =
-    sessionOrganization !== undefined ||
-    ((clickhouseTrace.public || isSessionPublic) &&
-      !(await isPublicSharingDisabledForProject({ prisma, projectId })));
-
-  if (!canReadTrace) {
-    throw new UnauthorizedError(
-      "User is not a member of this project and this trace is not public",
-    );
+  if (!clickhouseTrace) {
+    throw new LangfuseNotFoundError("Trace not found");
   }
 
   return clickhouseTrace;
