@@ -95,6 +95,9 @@ overrides:
   # Remove once next-auth allows nodemailer ^9.
   "next-auth>nodemailer": "^9.0.3"
 patchedDependencies:
+  # Resolve schema references only through own registry entries and JSON
+  # Pointer segments. Keep until Ajv guards both lookups upstream.
+  ajv@8.20.0: patches/ajv@8.20.0.patch
   next-auth@4.24.15: patches/next-auth@4.24.15.patch
 publicHoistPattern:
   - "*prisma*"
