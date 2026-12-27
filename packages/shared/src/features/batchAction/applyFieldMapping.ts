@@ -1,11 +1,12 @@
 import { JSONPath } from "jsonpath-plus";
-import set from "lodash/set";
+import toPath from "lodash/toPath";
 import type {
   FieldMappingConfig,
   SourceField,
   AddToDatasetMapping,
 } from "./addToDatasetTypes";
 import { parseJsonPrioritised } from "../../utils/json";
+import { defineOwnValue } from "../../utils/objects";
 
 type ObservationData = {
   input: unknown;
@@ -78,21 +79,43 @@ export function isJsonPath(value: string): boolean {
   return value.startsWith("$");
 }
 
-/**
- * Set a value at a nested path using dot notation.
- * Creates intermediate objects as needed.
- * Uses lodash's set which has built-in prototype pollution protection.
- *
- * @example
- * setNestedValue({}, "context.user_id", "123")
- * // Returns: { context: { user_id: "123" } }
- */
+const unsafeSegments = new Set(["__proto__", "constructor", "prototype"]);
+const isArrayIndex = (key: string) =>
+  /^(0|[1-9]\d*)$/.test(key) && Number(key) < 2 ** 32 - 1;
+
 function setNestedValue(
   obj: Record<string, unknown>,
   path: string,
   value: unknown,
 ): void {
-  set(obj, path, value);
+  // Bracket notation is only interpreted in dotted mapping keys.
+  const keys = path.includes(".") ? toPath(path) : [path];
+  if (keys.some((key) => unsafeSegments.has(key))) return;
+
+  let current: object = obj;
+  for (const [index, key] of keys.entries()) {
+    if (Array.isArray(current) && !isArrayIndex(key)) return;
+    if (index === keys.length - 1) {
+      // Later entries may extend this value. Never write back into the observation.
+      defineOwnValue(
+        current,
+        key,
+        typeof value === "object" && value !== null
+          ? structuredClone(value)
+          : value,
+      );
+      return;
+    }
+
+    const child: unknown = Object.getOwnPropertyDescriptor(current, key)?.value;
+    if (child !== null && typeof child === "object") {
+      current = child;
+    } else {
+      const next = isArrayIndex(keys[index + 1]) ? [] : Object.create(null);
+      defineOwnValue(current, key, next);
+      current = next;
+    }
+  }
 }
 
 /**
@@ -171,7 +194,7 @@ export function applyFieldMappingConfig(props: {
           return withValue(observation[defaultSourceField]);
         }
 
-        const result: Record<string, unknown> = {};
+        const result: Record<string, unknown> = Object.create(null);
         for (const entry of keyValueMapConfig.entries) {
           if (!entry.value && entry.value !== "") continue;
 
@@ -198,11 +221,7 @@ export function applyFieldMappingConfig(props: {
             resolvedValue = entry.value;
           }
 
-          if (entry.key.includes(".")) {
-            setNestedValue(result, entry.key, resolvedValue);
-          } else {
-            result[entry.key] = resolvedValue;
-          }
+          setNestedValue(result, entry.key, resolvedValue);
         }
         return withValue(result);
       }
