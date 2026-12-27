@@ -60,6 +60,7 @@ overrides:
   next-auth>nodemailer: ^9.0.3
 
 patchedDependencies:
+  ajv@8.20.0: 5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594
   next-auth@4.24.15: 298683aaa31566643f1899990a065b342ad777d8613f50a25ddc44dd46fb5b4d
 
 importers:
@@ -294,10 +295,10 @@ importers:
         version: 7.0.8(zod@4.3.6)
       ajv:
         specifier: ^8.18.0
-        version: 8.20.0
+        version: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
       ajv-formats:
         specifier: ^3.0.1
-        version: 3.0.1(ajv@8.20.0)
+        version: 3.0.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594))
       bcryptjs:
         specifier: ^2.4.3
         version: 2.4.3
@@ -13966,7 +13967,7 @@ snapshots:
       '@modelcontextprotocol/sdk': 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6)
       '@sindresorhus/slugify': 2.2.1
       '@standard-schema/spec': 1.1.0
-      ajv: 8.20.0
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
       chat: 4.29.0(zod@4.3.6)
       croner: 10.0.1
       dotenv: 17.4.2
@@ -14015,7 +14016,7 @@ snapshots:
       '@modelcontextprotocol/sdk': 1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6)
       '@sindresorhus/slugify': 2.2.1
       '@standard-schema/spec': 1.1.0
-      ajv: 8.20.0
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
       chat: 4.29.0(zod@4.3.6)
       croner: 10.0.1
       dotenv: 17.4.2
@@ -14097,8 +14098,8 @@ snapshots:
   '@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6)':
     dependencies:
       '@hono/node-server': 1.19.14(hono@4.12.27)
-      ajv: 8.20.0
-      ajv-formats: 3.0.1(ajv@8.20.0)
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
+      ajv-formats: 3.0.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594))
       content-type: 1.0.5
       cors: 2.8.6
       cross-spawn: 7.0.6
@@ -17612,21 +17613,21 @@ snapshots:
       '@ai-sdk/provider-utils': 5.0.2(zod@4.3.6)
       zod: 4.3.6
 
-  ajv-formats@2.1.1(ajv@8.20.0):
+  ajv-formats@2.1.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)):
     optionalDependencies:
-      ajv: 8.20.0
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
 
-  ajv-formats@3.0.1(ajv@8.20.0):
+  ajv-formats@3.0.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)):
     optionalDependencies:
-      ajv: 8.20.0
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
 
   ajv-keywords@3.5.2(ajv@6.15.0):
     dependencies:
       ajv: 6.15.0
 
-  ajv-keywords@5.1.0(ajv@8.20.0):
+  ajv-keywords@5.1.0(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)):
     dependencies:
-      ajv: 8.20.0
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
       fast-deep-equal: 3.1.3
 
   ajv@6.15.0:
@@ -17636,7 +17637,7 @@ snapshots:
       json-schema-traverse: 0.4.1
       uri-js: 4.4.1
 
-  ajv@8.20.0:
+  ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594):
     dependencies:
       fast-deep-equal: 3.1.3
       fast-uri: 3.1.4
@@ -22488,9 +22489,9 @@ snapshots:
   schema-utils@4.3.3:
     dependencies:
       '@types/json-schema': 7.0.15
-      ajv: 8.20.0
-      ajv-formats: 2.1.1(ajv@8.20.0)
-      ajv-keywords: 5.1.0(ajv@8.20.0)
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
+      ajv-formats: 2.1.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594))
+      ajv-keywords: 5.1.0(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594))
 
   section-matter@1.0.0:
     dependencies:
