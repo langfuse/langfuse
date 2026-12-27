@@ -93,6 +93,8 @@ export type FilterBuilderColumn = ColumnDefinition & {
   notice?: { severity: "info" | "warning" | "error"; message: string };
   /** Offer suggestions and allow values outside the supplied options. */
   allowCustomValues?: boolean;
+  /** Also offer "any of" / "none of" with free-form values on a string column. */
+  allowMultipleValues?: boolean;
 };
 
 type FilterBuilderAnalyticsEvent =
@@ -301,16 +303,19 @@ function operatorNeedsNoValue(operator: string | undefined) {
 }
 
 function operatorsForColumn(
-  columnType: keyof typeof filterOperators,
-  nullable: boolean | undefined,
+  column: FilterBuilderColumn,
   operatorsFor: (type: keyof typeof filterOperators) => readonly string[],
 ) {
-  const base = [...operatorsFor(columnType)];
-  if (nullable !== true || columnType === "null") return base;
-  for (const operator of operatorsFor("null")) {
-    if (!base.includes(operator)) base.push(operator);
+  const operators = new Set(operatorsFor(column.type));
+  if (column.type === "string" && column.allowMultipleValues) {
+    operatorsFor("stringOptions").forEach((operator) =>
+      operators.add(operator),
+    );
   }
-  return base;
+  if (column.nullable) {
+    operatorsFor("null").forEach((operator) => operators.add(operator));
+  }
+  return [...operators];
 }
 
 function FilterRow({
@@ -369,12 +374,10 @@ function FilterRow({
   const numericObjectValues =
     column?.type === "stringObject" && column.numericValues;
   const operators = column
-    ? operatorsForColumn(column.type, column.nullable, getOperators).map(
-        (operator) => ({
-          value: operator,
-          label: operator,
-        }),
-      )
+    ? operatorsForColumn(column, getOperators).map((operator) => ({
+        value: operator,
+        label: operator,
+      }))
     : [];
   const operatorOptions = numericObjectValues
     ? textAndNumericOperatorOptions(
@@ -437,6 +440,7 @@ function FilterRow({
       filterValue: filter.value,
       columnType: column?.type,
       columnNullable: column?.nullable,
+      columnAllowsMultipleValues: column?.allowMultipleValues,
       selectedOperator,
       numeric,
       numericObjectValues: numericObjectValues === true,
@@ -682,6 +686,10 @@ function FilterValueFields({
   const valueSuggestions = stringSuggestions ?? metadataSuggestions ?? [];
   const suggestStringValue =
     suggestedValues !== undefined || !!stringSuggestions;
+  const freeFormMultiValue =
+    column?.type === "string" &&
+    column.allowMultipleValues === true &&
+    filter.type === "stringOptions";
   const valueOptions = (() => {
     if (column?.type === "categoryOptions") {
       return (
@@ -695,12 +703,14 @@ function FilterValueFields({
         count,
       }));
     }
+    if (freeFormMultiValue) return [];
     return undefined;
   })();
   const selectedValues = Array.isArray(filter.value) ? filter.value : [];
   const allowsCustomValues =
-    (column?.type === "stringOptions" || column?.type === "arrayOptions") &&
-    column.allowCustomValues;
+    freeFormMultiValue ||
+    ((column?.type === "stringOptions" || column?.type === "arrayOptions") &&
+      column.allowCustomValues);
   const multiOptions = valueOptions ?? [];
   const availableOptions = allowsCustomValues
     ? [
@@ -712,6 +722,11 @@ function FilterValueFields({
           .map((value) => ({ value, label: value })),
       ]
     : multiOptions;
+  const emptyMessage = (() => {
+    if (column?.optionsLoading) return "Loading values…";
+    if (freeFormMultiValue) return "Type a value to add it.";
+    return "No values found.";
+  })();
   const query = picker.searchState.value.trim();
   const matchingValues = matchingOptions(availableOptions, query);
   if (
@@ -851,10 +866,10 @@ function FilterValueFields({
             aria-label="Values"
             placeholder="Value"
             search={{ placeholder: "Search values", ...picker.searchState }}
-            selectAllLabel={query ? undefined : "Select all"}
-            emptyMessage={
-              column?.optionsLoading ? "Loading values…" : "No values found."
+            selectAllLabel={
+              query || freeFormMultiValue ? undefined : "Select all"
             }
+            emptyMessage={emptyMessage}
             options={matchingValues}
             value={selectedOptions}
             noCapture

@@ -64,4 +64,37 @@ describe("draftAfterOperatorChange", () => {
       }),
     ).toBeUndefined();
   });
+
+  it("switches a multi-value string column between string and stringOptions", () => {
+    const sessionColumn = {
+      columnType: "string",
+      columnNullable: true,
+      columnAllowsMultipleValues: true,
+      numeric: false,
+      numericObjectValues: false,
+      operatorsFor,
+    } as const;
+
+    expect(
+      draftAfterOperatorChange({
+        ...sessionColumn,
+        filterType: "string",
+        filterValue: "session-1",
+        selectedOperator: "any of",
+      }),
+    ).toEqual({
+      type: "stringOptions",
+      operator: "any of",
+      value: ["session-1"],
+    });
+
+    expect(
+      draftAfterOperatorChange({
+        ...sessionColumn,
+        filterType: "stringOptions",
+        filterValue: ["session-1", "session-2"],
+        selectedOperator: "=",
+      }),
+    ).toEqual({ type: "string", operator: "=", value: undefined });
+  });
 });
