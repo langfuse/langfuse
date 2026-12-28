@@ -25,7 +25,6 @@ export function DashboardBlocksProvider({
   canCloneToEdit = false,
   readPath,
   dateRange,
-  dashboardDefaultRange,
   filterState,
   widgets,
   dashboardState,
@@ -37,8 +36,6 @@ export function DashboardBlocksProvider({
   canCloneToEdit?: boolean;
   readPath: ResolvedReadPath;
   dateRange: { from: Date; to: Date } | undefined;
-  /** The dashboard's saved default range, as a `dateRange` token. */
-  dashboardDefaultRange?: string | null;
   filterState: FilterState;
   widgets: DashboardPlacement[];
   dashboardState:
@@ -191,7 +188,6 @@ export function DashboardBlocksProvider({
             )}
             projectId={projectId}
             dashboardId={dashboardId}
-            dashboardDefaultRange={dashboardDefaultRange}
             canEdit={canEdit && capabilities[request.kind]}
             {...(pendingEdit &&
             ((preset && preset === pendingEdit.preset) ||

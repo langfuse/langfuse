@@ -87,7 +87,6 @@ export const toApiDashboard = (dashboard: DashboardDomain) =>
       widgets: dashboard.definition.widgets.map(toPublicPlacement),
     },
     filters: dashboard.filters,
-    defaultDateRange: dashboard.defaultDateRange,
   });
 
 async function getProjectDashboardOrThrow(
@@ -182,7 +181,6 @@ export async function createPublicDashboard(params: {
     undefined,
     definition,
     params.input.filters,
-    params.input.defaultDateRange,
   );
   const result = toApiDashboard(dashboard);
   await auditLog({
@@ -239,12 +237,6 @@ export async function updatePublicDashboard(params: {
       dashboard.id,
       params.projectId,
       params.input.filters,
-    );
-  if (params.input.defaultDateRange !== undefined)
-    dashboard = await DashboardService.updateDashboardDefaultDateRange(
-      dashboard.id,
-      params.projectId,
-      params.input.defaultDateRange,
     );
   const result = toApiDashboard(dashboard);
   await auditLog({

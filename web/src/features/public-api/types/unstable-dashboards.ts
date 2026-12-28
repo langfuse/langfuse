@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { singleFilterList } from "@langfuse/shared";
-import { dashboardDefaultDateRangeSchema } from "@/src/utils/date-range-utils";
 
 const pagination = z.object({
   page: z.coerce.number().int().positive().default(1),
@@ -56,7 +55,6 @@ export const DashboardSchema = z
     description: z.string(),
     definition: PublicDashboardDefinitionSchema,
     filters: singleFilterList,
-    defaultDateRange: z.string().nullable(),
   })
   .strict();
 
@@ -76,7 +74,6 @@ export const PostUnstableDashboardBody = z.object({
   description: z.string().default(""),
   definition: PublicDashboardDefinitionSchema.optional(),
   filters: singleFilterList.optional(),
-  defaultDateRange: dashboardDefaultDateRangeSchema.nullish(),
 });
 /** @alias */
 export const PostUnstableDashboardResponse = DashboardSchema;
@@ -90,7 +87,6 @@ export const PatchUnstableDashboardBody = z
     description: z.string().optional(),
     definition: PublicDashboardDefinitionSchema.optional(),
     filters: singleFilterList.optional(),
-    defaultDateRange: dashboardDefaultDateRangeSchema.nullish(),
   })
   .refine(
     (value) => Object.keys(value).length > 0,

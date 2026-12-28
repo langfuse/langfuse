@@ -223,7 +223,6 @@ export class DashboardService {
       widgets: [],
     },
     filters?: z.infer<typeof singleFilter>[],
-    defaultDateRange?: string | null,
   ): Promise<DashboardDomain> {
     const newDashboard = await prisma.dashboard.create({
       data: {
@@ -234,7 +233,6 @@ export class DashboardService {
         updatedBy: userId,
         definition: DashboardDefinitionSchema.parse(initialDefinition),
         ...(filters !== undefined && { filters }),
-        defaultDateRange,
       },
     });
 
@@ -266,7 +264,6 @@ export class DashboardService {
             description: true,
             definition: true,
             filters: true,
-            defaultDateRange: true,
           },
         });
         if (!source)
@@ -324,7 +321,6 @@ export class DashboardService {
             ),
             description: source.description,
             filters: source.filters ?? [],
-            defaultDateRange: source.defaultDateRange,
             projectId,
             createdBy: userId,
             updatedBy: userId,
@@ -420,22 +416,6 @@ export class DashboardService {
     return this.updateDashboardRecord(dashboardId, projectId, {
       updatedBy: userId,
       filters,
-    });
-  }
-
-  /**
-   * Sets the time range a dashboard opens on without a `dateRange` URL
-   * parameter; null removes it.
-   */
-  public static async updateDashboardDefaultDateRange(
-    dashboardId: string,
-    projectId: string,
-    defaultDateRange: string | null,
-    userId?: string,
-  ): Promise<DashboardDomain> {
-    return this.updateDashboardRecord(dashboardId, projectId, {
-      updatedBy: userId,
-      defaultDateRange,
     });
   }
 

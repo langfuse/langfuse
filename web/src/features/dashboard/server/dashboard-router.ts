@@ -51,7 +51,6 @@ import {
   hasProjectAccess,
   throwIfNoProjectAccess,
 } from "@/src/features/rbac/utils/checkProjectAccess";
-import { dashboardDefaultDateRangeSchema } from "@/src/utils/date-range-utils";
 
 // Define the dashboard list input schema
 const ListDashboardsInput = z.object({
@@ -116,10 +115,6 @@ const UpdateDashboardFiltersInput = z.object({
   projectId: z.string(),
   dashboardId: z.string(),
   filters: singleFilterList,
-});
-
-const UpdateDashboardDefaultDateRangeInput = GetDashboardInput.extend({
-  defaultDateRange: dashboardDefaultDateRangeSchema.nullable(),
 });
 
 /**
@@ -641,23 +636,6 @@ export const dashboardRouter = createTRPCRouter({
       );
 
       return dashboard;
-    }),
-
-  updateDashboardDefaultDateRange: protectedProjectProcedure
-    .input(UpdateDashboardDefaultDateRangeInput)
-    .mutation(async ({ ctx, input }) => {
-      throwIfNoProjectAccess({
-        session: ctx.session,
-        projectId: input.projectId,
-        scope: "dashboards:CUD",
-      });
-
-      return DashboardService.updateDashboardDefaultDateRange(
-        input.dashboardId,
-        input.projectId,
-        input.defaultDateRange,
-        ctx.session.user.id,
-      );
     }),
 
   // Delete dashboard input schema

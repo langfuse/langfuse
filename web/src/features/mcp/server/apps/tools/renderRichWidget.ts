@@ -9,7 +9,6 @@ import {
   buildMultiQueryPlan,
   normalizeMultiQueryResults,
 } from "@/src/features/dashboard-blocks/multi-query/multiQueryModel";
-import { coarsenedTimeBucketsMessage } from "@/src/features/dashboard-blocks/multi-query/timeBuckets";
 import { applyMultiQueryFormulas } from "@/src/features/dashboard-blocks/multi-query/multiQueryFormulas";
 import {
   homeScoreInput,
@@ -97,10 +96,6 @@ export async function renderRichWidget({
         .filter(isEnvironmentVisibleByDefault),
     ),
   });
-  // The model and the MCP App view read the values as buckets of this size.
-  const warnings = plan.coarsenedTimeBuckets
-    ? [...plan.warnings, coarsenedTimeBucketsMessage(plan.coarsenedTimeBuckets)]
-    : plan.warnings;
   const cache = new Map<string, Promise<Record<string, unknown>[]>>();
   const results = [];
   // Sequential execution bounds a tool call to one source (at most two score
@@ -158,7 +153,7 @@ export async function renderRichWidget({
       },
     },
     result,
-    warnings,
+    warnings: plan.warnings,
     ...dates,
   };
   const computed = applyMultiQueryFormulas(singleChart(config), result, "v4");
@@ -172,7 +167,7 @@ export async function renderRichWidget({
           title: config.title,
           chartType: config.display.chartType,
           status: computed.status,
-          warnings,
+          warnings: plan.warnings,
           failures: computed.failures,
           values: computed.values
             .slice(0, 100)
