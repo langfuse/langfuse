@@ -180,6 +180,10 @@ const configuration: Configuration = {
     pushedAuthorizationRequests: { enabled: false },
     clientIdMetadataDocument: {
       enabled: true,
+      // oidc-provider ships each new draft of this spec in a minor release.
+      // Naming the draft we tested makes startup fail when an upgrade moves to
+      // a newer one, instead of silently changing which clients can sign in;
+      // review that draft's changes before updating this value.
       ack: "draft-03",
       // A document on this server's own origin could pass for a client of it.
       allowFetch: (_ctx, clientId) =>
