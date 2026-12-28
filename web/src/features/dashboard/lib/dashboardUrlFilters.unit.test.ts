@@ -55,9 +55,9 @@ describe("resolveDashboardFilters", () => {
 
   it("applies a filter param without reading saved filters", () => {
     const query = dashboardFilterQueryForUpdate(metadataFilter, savedFilters);
-    expect(query.value).toEqual(expect.any(String));
+    expect(query.url).toEqual(expect.any(String));
 
-    expect(resolveDashboardFilters(query.value, savedFilters)).toEqual({
+    expect(resolveDashboardFilters(query.url, savedFilters)).toEqual({
       status: "ready",
       filters: metadataFilter,
     });
@@ -84,7 +84,7 @@ describe("resolveDashboardFilters", () => {
   it("keeps the valid filters in a mixed param", () => {
     const query = dashboardFilterQueryForUpdate(metadataFilter, undefined);
     expect(
-      resolveDashboardFilters(`${query.value},not-a-filter`, savedFilters),
+      resolveDashboardFilters(`${query.url},not-a-filter`, savedFilters),
     ).toEqual({
       status: "ready",
       filters: metadataFilter,
@@ -105,8 +105,9 @@ describe("dashboardFilterQueryForUpdate", () => {
       },
     ];
     const query = dashboardFilterQueryForUpdate(filters, []);
-    expect(query.dropped).toBe(0);
-    expect(resolveDashboardFilters(query.value, [])).toEqual({
+    expect(query.omittedFromUrl).toBe(false);
+    expect(query.url).toBe(query.source);
+    expect(resolveDashboardFilters(query.url, [])).toEqual({
       status: "ready",
       filters,
     });
@@ -114,19 +115,21 @@ describe("dashboardFilterQueryForUpdate", () => {
 
   it("omits the param when the next view matches the saved filters", () => {
     expect(dashboardFilterQueryForUpdate(savedFilters, savedFilters)).toEqual({
-      value: null,
-      dropped: 0,
+      source: null,
+      url: null,
+      omittedFromUrl: false,
     });
   });
 
   it("writes an empty param when the view is cleared and saved filters are not", () => {
     expect(dashboardFilterQueryForUpdate([], savedFilters)).toEqual({
-      value: "",
-      dropped: 0,
+      source: "",
+      url: "",
+      omittedFromUrl: false,
     });
   });
 
-  it("drops filters that would make the param exceed the URL budget", () => {
+  it("keeps an oversized view intact and out of the URL", () => {
     const huge: FilterState = [
       ...savedFilters,
       {
@@ -137,14 +140,12 @@ describe("dashboardFilterQueryForUpdate", () => {
       },
     ];
     const query = dashboardFilterQueryForUpdate(huge, []);
-    expect(query.dropped).toBe(1);
-    expect(query.value).not.toBeNull();
-    expect(query.value!.length).toBeLessThanOrEqual(
-      MAX_URL_FILTER_QUERY_LENGTH,
-    );
-    expect(resolveDashboardFilters(query.value, [])).toEqual({
+    expect(query.url).toBeNull();
+    expect(query.omittedFromUrl).toBe(true);
+    expect(query.source!.length).toBeGreaterThan(MAX_URL_FILTER_QUERY_LENGTH);
+    expect(resolveDashboardFilters(query.source, [])).toEqual({
       status: "ready",
-      filters: savedFilters,
+      filters: huge,
     });
   });
 });

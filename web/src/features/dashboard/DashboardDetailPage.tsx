@@ -287,7 +287,7 @@ function DashboardDetailView({
   // that param is absent, and they change in the database only on Save.
   const savedFilters = dashboard.data?.filters;
   const { currentFilters, setCurrentFilters, clearUrlOverride } =
-    useDashboardUrlFilters(savedFilters);
+    useDashboardUrlFilters(savedFilters, { projectId, dashboardId });
 
   // Date range state - use the hook for all date range logic
   const { timeRange, setTimeRange } = useDashboardDateRange();

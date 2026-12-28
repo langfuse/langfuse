@@ -50,53 +50,39 @@ function filtersMatch(left: FilterState, right: FilterState): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-function encodeWithinBudget(filters: FilterState): {
-  encoded: string;
-  dropped: number;
-} {
-  let kept = filters;
-  let encoded = encodeFiltersGeneric(kept);
-  let dropped = 0;
-
-  while (kept.length > 0 && encoded.length > MAX_URL_FILTER_QUERY_LENGTH) {
-    let biggestIdx = 0;
-    let biggestLen = -1;
-    for (let i = 0; i < kept.length; i++) {
-      const len = encodeFiltersGeneric([kept[i]]).length;
-      if (len > biggestLen) {
-        biggestLen = len;
-        biggestIdx = i;
-      }
-    }
-    kept = kept.filter((_, index) => index !== biggestIdx);
-    dropped += 1;
-    encoded = encodeFiltersGeneric(kept);
-  }
-
-  return { encoded, dropped };
-}
+export type DashboardFilterQueryUpdate = {
+  /**
+   * Full encoding of the view. `null` means it matches the saved filters.
+   * `""` is an explicit clear. This is what the dashboard shows.
+   */
+  source: string | null;
+  /**
+   * Value for `?filter=`. `null` removes the param. This is never a truncated
+   * subset of `source`: a view that does not fit is omitted from the link
+   * entirely, and the caller keeps `source` for the live view.
+   */
+  url: string | null;
+  omittedFromUrl: boolean;
+};
 
 /**
- * Value to write to `?filter=`. `null` removes the param so the page falls
- * back to the saved filters. Filters that would make the URL too long to load
- * are left out, largest first.
+ * The next `filter` param, plus the full encoding when that param cannot
+ * carry the view. Callers that only write `url` would drop filters from the
+ * screen and then persist that shorter set on Save.
  */
 export function dashboardFilterQueryForUpdate(
   next: FilterState,
   savedFilters: FilterState | undefined,
-): { value: string | null; dropped: number } {
+): DashboardFilterQueryUpdate {
   if (savedFilters !== undefined && filtersMatch(next, savedFilters)) {
-    return { value: null, dropped: 0 };
+    return { source: null, url: null, omittedFromUrl: false };
   }
 
-  const { encoded, dropped } = encodeWithinBudget(next);
-  if (
-    savedFilters !== undefined &&
-    filtersMatch(decodeDashboardUrlFilters(encoded) ?? [], savedFilters)
-  ) {
-    return { value: null, dropped };
+  const encoded = encodeFiltersGeneric(next);
+  if (encoded.length > MAX_URL_FILTER_QUERY_LENGTH) {
+    return { source: encoded, url: null, omittedFromUrl: true };
   }
-  return { value: encoded, dropped };
+  return { source: encoded, url: encoded, omittedFromUrl: false };
 }
 
 /** Path with one search param removed. Other params and the hash stay. */
