@@ -461,17 +461,13 @@ function InAppAiAgentProviderInner({
     () => new Set(),
   );
   const loadingEventIdsSetRef = useRef<CoalescedIdSet | null>(null);
-  if (
-    loadingEventIdsSetRef.current === null ||
-    loadingEventIdsSetRef.current.isDisposed
-  ) {
+  if (loadingEventIdsSetRef.current === null) {
     loadingEventIdsSetRef.current = new CoalescedIdSet((nextIds) => {
       setLoadingEventIds((currentIds) =>
         equalIdSets(currentIds, nextIds) ? currentIds : nextIds,
       );
     });
   }
-  const loadingEventIdsSet = loadingEventIdsSetRef.current;
   const [errorState, setErrorState] = useState<{
     conversationId: string | null;
     error: InAppAgentError;
@@ -863,13 +859,13 @@ function InAppAiAgentProviderInner({
     !conversationQuery.data;
   const updateLoadingEvent = useCallback(
     (eventId: string, isLoading: boolean) => {
-      loadingEventIdsSet.set(eventId, isLoading);
+      loadingEventIdsSetRef.current?.set(eventId, isLoading);
     },
-    [loadingEventIdsSet],
+    [],
   );
   const clearLoadingEvents = useCallback(() => {
-    loadingEventIdsSet.clear();
-  }, [loadingEventIdsSet]);
+    loadingEventIdsSetRef.current?.clear();
+  }, []);
   // Release only the caller's lock; a newer conversation may own it.
   const releaseSubmitLock = useCallback((conversationId: string | null) => {
     if (
@@ -904,10 +900,12 @@ function InAppAiAgentProviderInner({
   }, [resetAgent]);
 
   useEffect(() => {
+    const loadingEventIdsSet = loadingEventIdsSetRef.current;
+    loadingEventIdsSet?.resume();
     return () => {
-      loadingEventIdsSet.dispose();
+      loadingEventIdsSet?.cancelPendingFlush();
     };
-  }, [loadingEventIdsSet]);
+  }, []);
 
   // Sync stored selection and dispose the active SSE background session when URL navigation switches Halo chats.
   useEffect(() => {

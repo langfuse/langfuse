@@ -25,6 +25,23 @@ describe("CoalescedIdSet", () => {
     expect(onFlush.mock.calls[0]?.[0]).toEqual(
       new Set(Array.from({ length: burst }, (_, index) => `id-${index}`)),
     );
-    ids.dispose();
+    ids.cancelPendingFlush();
+  });
+
+  it("still flushes after cleanup cancels a pending timer", async () => {
+    const onFlush = vi.fn();
+    const ids = new CoalescedIdSet(onFlush);
+
+    ids.set("stale", true);
+    ids.cancelPendingFlush();
+    ids.resume();
+    ids.set("live", true);
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(onFlush).toHaveBeenCalledTimes(1);
+    expect(onFlush.mock.calls[0]?.[0]).toEqual(new Set(["stale", "live"]));
   });
 });
