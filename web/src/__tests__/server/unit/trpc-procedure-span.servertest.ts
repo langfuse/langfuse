@@ -50,6 +50,7 @@ describe("tRPC procedure span", () => {
     const span = finishedSpans
       .getFinishedSpans()
       .find((s) => s.attributes.path === "echo");
+    expect(span?.instrumentationScope.name).toBe("langfuse-trpc");
     expect(span?.name).toBe("TRPC query");
     expect(span?.attributes).toEqual({ path: "echo", type: "query", ok: true });
   });
