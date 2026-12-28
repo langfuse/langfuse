@@ -61,7 +61,22 @@ const NOT_CALLED: Adapter = {
   revokeByGrantId: notCalled,
 };
 
-export const GRANT_TTL_SECONDS = 90 * 24 * 60 * 60;
+const MINUTE = 60;
+const DAY = 24 * 60 * MINUTE;
+
+/**
+ * TTL_SECONDS is how long each kind of OAuth record lives, by the provider's
+ * name for it. Every stored expiry is the time of writing plus this, and the
+ * daily cleanup deletes a row once that has passed.
+ */
+export const TTL_SECONDS = {
+  AccessToken: 60 * MINUTE,
+  AuthorizationCode: 2 * MINUTE,
+  Interaction: 10 * MINUTE,
+  Session: 60 * MINUTE,
+  Grant: 90 * DAY,
+  RefreshToken: 30 * DAY,
+};
 
 /** ResourceScopes are scopes per API, keyed by the API's resource indicator. */
 export type ResourceScopes = Record<string, string[]>;
@@ -90,7 +105,7 @@ export async function createGrant(params: {
       scopes: scopesOf(params.resourceScopes),
       resources: Object.keys(params.resourceScopes),
       payload: {},
-      expiresAt: expiresAfter(GRANT_TTL_SECONDS),
+      expiresAt: expiresAfter(TTL_SECONDS.Grant),
     },
   });
   return id;
