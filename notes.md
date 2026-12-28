@@ -4,11 +4,11 @@ helps, and a line count after every edit is the only honest check; 12-07, 12-14 
 relearning that.** Cut the week record first: `history/` and `issues.json` hold the numbers.
 
 ## Standing rules (read these first)
-- **THE EXECUTION POLE AND THE GATE DETERMINANT ARE DIFFERENT JOBS, AND THE DETERMINANT MOVES** (12-07,
-  half-relearned 12-14). `tests-fips` is usually the longest job but is **absent from `all-ci-passed`'s
-  `needs:`** (`pipeline.yml` ~1952-1975), so it gates **nothing**. Read `needs:`, intersect, *then* rank. **And
-  do not cache last week's answer**: W50 read `tests-web` 35/35, W51 split 11/9 at 12-10 15:39Z, W52 read
-  `tests-storybook` 27/30. **Compute per run and bucket by time**, or a mid-week handover is invisible.
+- **THE EXECUTION POLE AND THE GATE DETERMINANT ARE DIFFERENT JOBS, AND THE DETERMINANT MOVES** (12-07 →
+  12-28). **Re-read `needs:` EVERY week — the gate SET itself changes**: #22679 both ADDED `tests-fips` to
+  `all-ci-passed`'s `needs:` and dropped it from merge-queue runs, killing the long-standing "fips gates
+  nothing" note in one PR. **Do not cache last week's answer**: W50 `tests-web` 35/35, W51 split 11/9, W52
+  `tests-storybook` 27/30, W53 a flat spread (ai-gateway 8, web 8, worker 5). **Compute per run, bucket by time.**
 - **NON-GATING JOBS ARE THE BLIND SPOT — two ways** (10-12 → 12-21). (a) *They fail unnoticed*: `tests-fips`
   failed on **every** run for 9 days after #19339. (b) *They corrupt metrics AND the failure count*: `execution`
   is the UNION of successful job intervals, so a job spanning the run makes the union ≈ the whole window; **and
@@ -59,49 +59,51 @@ relearning that.** Cut the week record first: `history/` and `issues.json` hold 
 - **DEAD, measured**: `layout.clienttest.ts` hoist; `webhooks.test.ts` fake timers; `bufferedStreamUploader`
   3.00s retry; `json-utils.clienttest.ts` trim; `analyticsIntegrationSsrfPinning.test.ts`; `rate-limit
   .servertest.ts:597-637` (a documented *real* Redis TTL wait); `scan-client-bundle.mjs` memoisation (**55×
-  slower** flat). **PARKED, weak**: `redisConsumer.test.ts:116`; `score-comparison-analytics`;
-  `session-factory.ts`.
-- **otelReplay FILE SPLIT — SHIPPED 11-25 by `#20811`, CLOSED.** `numRuns`/`describe.concurrent` stay DEAD.
-  **Lesson: the split converted SERIAL in-file time into PARALLEL worker time; total work did not drop.** Still
-  ~56% of worker test time — coverage, and `tests-worker` has gated no sampled run since W50.
-- **`test-ai-gateway-e2e` job-scoped cache — CLOSED 12-07, DO NOT RE-PROPOSE.** `pipeline.yml` states the
-  cache-cold build is **deliberate** (keeps this secret-bearing job off shared package-manager state). **When a
-  workflow comment states a constraint, quote it and close the item** — same for #21797 below.
+  slower**). **PARKED, weak**: `redisConsumer.test.ts:116`; `score-comparison-analytics`; `session-factory.ts`.
+- **`tests-worker` SHARDING — COSTED AND REJECTED 12-28, do not re-propose without new numbers.** It is
+  **already** a 3-leg `deploy-mode` matrix (`pipeline.yml` ~1196-1241, `timeout-minutes: 20`,
+  `VITEST_MAX_WORKERS: "8"`); ×3 shards = **9 jobs**, each paying ~71s of fixed setup, to buy ~50s of wall
+  clock at ~**2× runner-seconds**. **Count the FIXED SETUP per leg before proposing any fan-out.**
+- **otelReplay FILE SPLIT — SHIPPED 11-25 by `#20811`, CLOSED. A FURTHER SPLIT IS THE SAME DEAD IDEA, AND
+  W53 ALMOST RE-FILED IT.** `numRuns`/`describe.concurrent` stay DEAD. **Lesson: the split converted SERIAL
+  in-file time into PARALLEL worker time; total work did not drop.** ~56% of worker test time; `tests-worker`
+  is back on the gate (5/29 in W53) **because everything ahead of it got faster, not because it regressed**
+  (job flat 155 → 156s) — **a job joining the determinant set at FLAT cost needs no fix.**
+- **`test-ai-gateway-e2e` job-scoped cache — CLOSED 12-07, DO NOT RE-PROPOSE**: `pipeline.yml` calls the
+  cache-cold build **deliberate** (secret-bearing job off shared state). **Quote the comment, close the item.**
 - **DB-backed, do not re-mine**: `event-repository.servertest.ts`, `score-comparison-analytics`, `traces-api`,
   `ingestion-api`, `queryBuilder`, `dataset-service`, `batchExport`, `IngestionService.integration`,
   `traceBatching.test.ts`. **Web's slowest-file curve is FLAT — stop looking for a single web lever.**
 
 ## Week-by-week record (condensed)
 - **W28..W49 — numbers live in `history/`** (tuple: perceived/execution/wait/webBuild/webRunTests/
-  workerRunTests/e2e). W28 baseline p50 396, **execution-bound not queue-bound**; **W47
-  2.3% best rate until W52, W48 15.6% worst** (its `workerRunTests` 61→115s is `#20180` **new coverage — stop
-  re-investigating**); W49 gated **227**, **11-24 anomalous and unexplained**.
-- **12-07 (W50)** 295 / 291 / 6 / 60 / 94 / 90 / 160, gated **238**, webJob 212, storybook 142. **51/396 =
-  12.9%**; 29 in three cascades. **12-14 (W51)** 276 / 273 / 4 / 55 / 82 / 88 / 147, gated **227**, webJob 186,
-  webClientJob 104, storybook 136. **24/277 = 8.7%**, 13 runs in five cascades.
-- **12-21 (W52) — BEST RELIABILITY OF THE QUARTER, WORST GATE OF THE QUARTER, ONE CAUSE.** Dense Mon-Fri
-  (12-19/20/21 had **zero** merge-group runs). 292 / 282 / 12 / 35 / 81 / 85 / 131, gated **288 (+26.9%)**,
-  webJob **160 (−14%)**, fipsMax 273. **21/467 = 4.5%** on **69% more traffic**. **Every gating segment fell
-  or held except `tests-storybook` 136 → 260 (+91%), run step 107 → 232 (+117%), determinant 27/30 (was
-  9/31) — that one job is the entire +61s.** Its dailies are FLAT
-  (223/247/226/241/232) ⇒ **a weekly median HIDES a mid-week step change; the first FULL week reveals it.**
+  workerRunTests/e2e). W28 p50 396 **execution-bound, not queue-bound**; **W47 2.3% best, W48 15.6% worst**
+  (its `workerRunTests` 61→115s is `#20180` **new coverage — stop re-investigating**); W49 gated 227.
+- **12-07 (W50)** 295/291/6/60/94/90/160, gated 238, storybook 142, **51/396 = 12.9%**. **12-14 (W51)**
+  276/273/4/55/82/88/147, gated 227, storybook 136, **24/277 = 8.7%**.
+- **12-21 (W52) — WORST GATE OF THE QUARTER, ONE CAUSE.** 292 / 282 / 12 / 35 / 81 / 85 / 131, gated **288
+  (+26.9%)**, webJob 160. **21/467 = 4.5%.** **`tests-storybook` 136 → 260 (+91%), determinant 27/30 — that
+  one job is the entire +61s**, yet its dailies were FLAT ⇒ **a weekly median HIDES a mid-week step change.**
+- **12-28 (W53) — BEST GATE SINCE W28, AND HUMANS FIXED THE W52 HEADLINE IN ONE WEEK.** Dense 12-21..24
+  (12-25/27 thin; the listing paged back only to 12-21T10:06Z ⇒ **12-21 is a LOWER BOUND**). 227 / 211 / 14 /
+  34 / 81 / 85 / 122, gated **214 (−26%)**. **#22678** shards storybook 3 ways (260 → 102s, determinant
+  27/30 → **1/29**); **#22679** fixes the fips gate; Bun takes webClient 114 → 106. **9/211 = 4.3%, ZERO
+  infrastructure failures, zero provable flakes**; 7 of the 9 are ONE semantic-conflict cascade.
 
 ### Diff-outcome scorecard
-- **Per-week detail lives in `issues.json`.** W43 #19010 (12.8% → 5.3%, largest win); W50 three for three
-  (#21660, #21688, #21676) — **and the suite-level `{ timeout }` shape I had rejected is the one that shipped:
-  argue the SEMANTICS, offer the shape as a preference.** **SEVEN of the last eight real wins were REPORT-ONLY
-  and most shipped anyway — name the file and the arithmetic even when you cannot run it. But W51 is the
-  counter-example: six follow-ups, ZERO acted on, its RANK 0 compounded into W52's headline. A costed
-  trade-off nobody owns does not decide itself — re-file it, don't just re-measure it.**
+- **Per-week detail lives in `issues.json`.** W43 #19010 (12.8% → 5.3%, largest win); W50 three for three —
+  **and the `{ timeout }` shape I had rejected is the one that shipped: argue the SEMANTICS, offer the shape
+  as a preference.** **MOST REAL WINS WERE REPORT-ONLY AND SHIPPED ANYWAY.** W51 (six follow-ups, ZERO acted
+  on, its RANK 0 became W52's headline) vs **W52, whose RANK 0 and fips item were BOTH acted on inside a week
+  (#22678, #22679)**: the difference was **RE-FILING a costed item instead of re-measuring it.**
 
 ## Flaky tracking
-- **W52 (12-21): NEW #1 —** `web/src/features/scores/components/DualAnnotationContent.clienttest.tsx`
-  (`tests-web-client`), **4 of 21** failures, 4 distinct SHAs with green runs interleaved, retries=0: a
-  `role="menu"` query resolves before the menu mounts. **Fix the query shape, never retry it.** Also new:
-  storybook `JumpToPlaygroundMenu` ×2. `llmConnections.test.ts` 6 → **2** (still live-provider, still open).
-  `test-ai-gateway-e2e` ×3 is **one 21-minute external incident** (12-16 17:15..17:36Z), not a per-test flake.
-  CLOSED by humans in W51: `localCache.test.ts` (**#21836**), storybook harness aborts (**#21797**, still
-  **0** aborts in 467 runs), otelReplay `__proto__` (**#21688**).
+- **W52's #1 —** `web/src/features/scores/components/DualAnnotationContent.clienttest.tsx`
+  (`tests-web-client`, **4 of 21**, 4 distinct SHAs, retries=0; a `role="menu"` query resolves before the menu
+  mounts — **fix the query shape, never retry it**). **W53 CANNOT RE-CHECK IT: Bun prints no reporter blocks**
+  ⇒ absence of evidence, not a fix. `llmConnections.test.ts` 6 → 2, still open. CLOSED by humans:
+  `localCache.test.ts` (#21836), storybook aborts (#21797, **0** in 467+211 runs), otelReplay (#21688).
+  **W53: ZERO provable flakes across 9 failed runs.**
 - **WATCHLIST, all quiet — absence is not a fix, do not mark resolved:** `worker/correctionScoreBilling
   .test.ts > "counts CORRECTION score rows from the billing cutoff"` (W47, CONFIRMED `[flaky]` on a SUCCESSFUL
   run, STILL UNFIXED — 3 rows reusing ONE `randomUUID` share the complete `ReplacingMergeTree` sort key and
@@ -114,29 +116,27 @@ relearning that.** Cut the week record first: `history/` and `issues.json` hold 
   `tests-web-client`/`-web`/`-worker`/`-fips`. **`Both attempts failed` proves DETERMINISM.**
 - **MERGE-QUEUE BATCHING — the biggest single lever, and it is NOT a repo file.** Semantic conflicts: 32 of
   W48's 53, 29 of W50's 51, 13 of W51's 24, **2 of W52's 21 — receding.** Branch protection; never diff it.
-- **`tests-storybook` BOUGHT RELIABILITY WITH WALL CLOCK, DELIBERATELY — adjudicate, don't "fix"** (12-14,
-  **costed over a full week 12-21**). **#21797** (12-10T15:39Z) sets `VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB
-  =100000` in `web/package.json`'s `test-storybook` so Chromium GC runs after **every** file. **Benefit holds:
-  0 harness aborts in 467 runs. Cost, measured: job 136 → 260s, run step 107 → 232s, determinant 27/30, gated
-  +61s. Range 221-385s = 64% of `timeout-minutes: 10` — watch the MAX.** Carried unactioned through W52
-  (`git log -S VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB` → only `b846d731a1`, #21797 itself).
-  `web/vitest.storybook.config.mts` holds the authors' rationale — **quote it, don't relitigate.** Levers that
-  do NOT undo it: `VITEST_MAX_WORKERS` is `"4"` on a **`blacksmith-8vcpu`** runner (`pipeline.yml` ~589-600);
-  GC every N files. Both need a browser. **Largest file: `TopicTreemapView.stories.tsx`, 8.06s/9 tests →
-  35.03s/18 in one week (7 of the top-10) — real new Topics coverage, well written. Not a defect.**
-- **`tests-fips (web|worker)` gates nothing but bills every merge-queue run** (10-12 → 12-21): fipsMax flat
-  272→273; pole share 30/31 → **16/30 only because storybook overtook it, not because fips got faster.**
+- **`tests-storybook` — CLOSED 12-28, AND THE RESOLUTION IS THE LESSON.** #21797's per-file Chromium GC bought
+  0 harness aborts for +124s of wall clock; I reported the trade-off twice without naming a fix (every lever I
+  could see needed a browser), and a human solved it a **third** way — **#22678 shards the job 3 ways**
+  (260 → 102s, determinant 27/30 → 1/29), **keeping BOTH the reliability and the time.** `web/vitest.storybook
+  .config.mts` holds the rationale; don't relitigate. **When a cost is real but every obvious lever is
+  forbidden, REPORT IT LOUDLY ANYWAY — someone with more options sees a third one.**
+- **`tests-fips` — CLOSED 12-28 by #22679** (10-12 → 12-28): dropped from merge-queue runs AND added to
+  `all-ci-passed`'s `needs:`, so it now gates PRs and bills no queue run. The "longest job, gates nothing"
+  anomaly is gone.
 - **`test-worker-llm-connections` makes LIVE provider calls inside the gating path** (11-30 → 12-21): #21291
   bounded them; ejections 6 → **2**. Still open, still a structural question for a human.
-- **`tests-web-client` import cost — LARGELY FIXED, stop leading with it.** import:test was **4.16×** on a 123s
-  job; **#21676** (12-07) loads the icon barrels natively ⇒ **2.03×**, job **104s** (drifted to 114s in W52).
-- **`Migrate DB` RACES A NOT-YET-SERVING CLICKHOUSE — the cheapest win of W52, and it is NOT in a workflow.**
-  `pipeline.yml`~1056 backgrounds `pnpm --filter=shared ch:up` the instant `docker compose up` exits 0, but a
-  fresh ClickHouse **accepts connections before it serves queries**, and `packages/shared/clickhouse/scripts/
-  up.sh`~129 calls `migrate` **once**, no readiness probe, no retry. Signature: `failed to open database:
-  driver: bad connection in line 0: SHOW TABLES FROM "default" LIKE 'schema_migrations'`. **4 of W52's 21
-  failures, 6 job instances, all `tests-web`; diffed 12-21.** **LESSON: infra failures hide behind
-  setup-looking step names; one root cause there outranks any single flaky test.**
+- **`tests-web-client` — CLOSED, and it OPENED AN OBSERVABILITY GAP.** #21676 (12-07) fixed the 4.16× import
+  cost; then the **Bun migration** (#22905/#22909/#22922/#22964/#22965, 12-23 → 12-26) took the run step
+  **90 → 30s** over five weeks. **But `bun test` emits NO vitest CI-reporter blocks**, so ~214 client test
+  files now yield no slowest/retried/failed data at all. **Report the blind spot every week; never "fix" it by
+  undoing a 3× win.**
+- **`Migrate DB` RACES A NOT-YET-SERVING CLICKHOUSE — W52's cheapest win, NOT applied by humans, but QUIET
+  in W53** (0 of 211 runs; re-check, don't re-diff). `pipeline.yml`~1056 backgrounds `ch:up` the instant
+  `docker compose up` exits 0, but `packages/shared/clickhouse/scripts/up.sh`~129 calls `migrate` **once**, no
+  readiness probe. Signature: `driver: bad connection in line 0: SHOW TABLES FROM "default"`. **LESSON: infra
+  failures hide behind setup-looking step names; one root cause there outranks any single flaky test.**
 
 ## Output contract
 - No PRs, ever. One issue per run (`CI Runtime Report: `, label `ci-performance`, assignee `wochinge`).
@@ -144,7 +144,7 @@ relearning that.** Cut the week record first: `history/` and `issues.json` hold 
   never be backfilled, entries stay `number: null`. Filed 08-24, 09-07 — don't re-file.
 - Mermaid gate: **4 blocks** (daily Chart 1 + Chart 2 + the weekly-x-axis versions), palette pinned
   `#3987e5,#de5a20,#8875e0`; count literal blocks before submitting. **Only refresh `open` `issues.json`
-  entries** (12-21: 1 of 20), so the refresh pass is cheap.
+  entries** (12-28: 1 of 21), so the refresh pass is cheap.
 - **Memory hygiene**: write only your own analysis — numbers, dates, run/job IDs, job names, test paths and
   names. **Never paste PR titles, commit messages or log prose** (pre-12-07 entries predate this rule).
 

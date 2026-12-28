@@ -1,0 +1,449 @@
+{
+  "isoWeek": "2026-W53",
+  "label": "2026-W53-1228",
+  "window": "2026-12-21T05:31:47Z..2026-12-28T05:31:47Z",
+  "generatedAt": "2026-12-28",
+  "workflow": "pipeline.yml",
+  "basis": "merge_group runs only; successful runs for timing, all failed runs for reliability",
+  "method": "daily median needs >=5 merge_group runs; weekly aggregate = median of dense daily medians (never pooled)",
+  "windowCaveat": "run listing paged back only to 2026-12-21T10:06:11Z; merge_group runs on 12-21 before 10:06Z are not in the population. 12-21 counts are a lower bound.",
+  "sample": {
+    "successfulRunsSampled": 29,
+    "jobPayloadsFetched": 38,
+    "jobsParsed": 1370
+  },
+  "denseDays": [
+    "2026-12-21",
+    "2026-12-22",
+    "2026-12-23",
+    "2026-12-24"
+  ],
+  "sparseDays": {
+    "2026-12-25": 4,
+    "2026-12-27": 1
+  },
+  "emptyDays": [
+    "2026-12-26"
+  ],
+  "weeklyAggregate": {
+    "perceived": 227,
+    "gated": 214,
+    "execution": 211,
+    "runnerWait": 14,
+    "webJob": 155,
+    "webBuild": 34,
+    "webRunTests": 81,
+    "workerJob": 156,
+    "workerRunTests": 85,
+    "storybookJob": 102,
+    "storybookMax": 108,
+    "storybookRun": 73,
+    "webClientJob": 106,
+    "webClientRun": 83,
+    "e2eJob": 122,
+    "e2eServerJob": 121,
+    "aiGatewayE2eJob": 176,
+    "aiGwJob": 176,
+    "buildStorybookJob": 149,
+    "lintJob": 57,
+    "knipJob": 24,
+    "dockerBuildJob": 103
+  },
+  "dailyMedians": {
+    "2026-12-21": {
+      "n": 6,
+      "perceived": 218,
+      "gated": 193,
+      "execution": 203,
+      "runnerWait": 15,
+      "webJob": 145,
+      "webBuild": 28,
+      "webRunTests": 79,
+      "workerJob": 159,
+      "workerRunTests": 86,
+      "storybookJob": 100,
+      "storybookMax": 111,
+      "storybookRun": 73,
+      "webClientJob": 113,
+      "webClientRun": 90,
+      "e2eJob": 119,
+      "e2eServerJob": 119,
+      "aiGwJob": 139,
+      "fipsMax": 251
+    },
+    "2026-12-22": {
+      "n": 6,
+      "perceived": 261,
+      "gated": 260,
+      "execution": 245,
+      "runnerWait": 13,
+      "webJob": 169,
+      "webBuild": 37,
+      "webRunTests": 89,
+      "workerJob": 156,
+      "workerRunTests": 85,
+      "storybookJob": 103,
+      "storybookRun": 75,
+      "webClientJob": 111,
+      "webClientRun": 90,
+      "e2eJob": 130,
+      "e2eServerJob": 122,
+      "aiGwJob": 240
+    },
+    "2026-12-23": {
+      "n": 6,
+      "perceived": 235,
+      "gated": 234,
+      "execution": 219,
+      "runnerWait": 16,
+      "webJob": 157,
+      "webBuild": 34,
+      "webRunTests": 82,
+      "workerJob": 156,
+      "workerRunTests": 85,
+      "storybookJob": 103,
+      "storybookRun": 73,
+      "webClientJob": 100,
+      "webClientRun": 76,
+      "e2eJob": 125,
+      "e2eServerJob": 120,
+      "aiGwJob": 213
+    },
+    "2026-12-24": {
+      "n": 6,
+      "perceived": 180,
+      "gated": 179,
+      "execution": 168,
+      "runnerWait": 11,
+      "webJob": 152,
+      "webBuild": 34,
+      "webRunTests": 78,
+      "workerJob": 148,
+      "workerRunTests": 83,
+      "storybookJob": 95,
+      "storybookRun": 69,
+      "webClientJob": 74,
+      "webClientRun": 55,
+      "e2eJob": 115,
+      "e2eServerJob": 121,
+      "aiGwJob": 118
+    },
+    "2026-12-25": {
+      "n": 4,
+      "perceived": 168,
+      "gated": 167,
+      "execution": 157,
+      "runnerWait": 11,
+      "webJob": 141,
+      "webBuild": 28,
+      "webRunTests": 76,
+      "workerJob": 147,
+      "workerRunTests": 82,
+      "storybookJob": 92,
+      "storybookRun": 66,
+      "webClientJob": 52,
+      "webClientRun": 31,
+      "e2eJob": 105,
+      "e2eServerJob": 112
+    },
+    "2026-12-27": {
+      "n": 1,
+      "perceived": 174,
+      "gated": 173,
+      "execution": 163,
+      "runnerWait": 11,
+      "webJob": 148,
+      "webBuild": 31,
+      "webRunTests": 69,
+      "workerJob": 158,
+      "workerRunTests": 84,
+      "storybookJob": 96,
+      "storybookRun": 64,
+      "webClientJob": 59,
+      "webClientRun": 30,
+      "e2eJob": 128,
+      "e2eServerJob": 130
+    }
+  },
+  "pooled": {
+    "n": 29,
+    "gatedP50": 191,
+    "gatedP90": 281,
+    "perceivedP50": 198,
+    "perceivedP90": 282,
+    "executionP50": 187,
+    "executionP90": 264
+  },
+  "comparisonToW52": {
+    "perceived": {
+      "w52": 292,
+      "w53": 227,
+      "deltaPct": -22
+    },
+    "gated": {
+      "w52": 288,
+      "w53": 214,
+      "deltaPct": -26
+    },
+    "execution": {
+      "w52": 282,
+      "w53": 211,
+      "deltaPct": -25
+    },
+    "storybookJob": {
+      "w52": 260,
+      "w53": 102,
+      "deltaPct": -61
+    },
+    "storybookRun": {
+      "w52": 232,
+      "w53": 73,
+      "deltaPct": -69
+    },
+    "webJob": {
+      "w52": 160,
+      "w53": 155
+    },
+    "workerJob": {
+      "w52": 155,
+      "w53": 156
+    },
+    "runnerWait": {
+      "w52": 12,
+      "w53": 14
+    }
+  },
+  "attribution": {
+    "storybookCollapse": "commit 7cf457db10 (#22678, 2026-12-21T08:43:46Z) added a 3-way shard matrix to tests-storybook. Flagged by the W51 and W52 reports.",
+    "perceivedCollapse": "commit 6e868973a8 (#22679, 2026-12-21T11:26:28Z) moved tests-fips off merge_group onto a tag/hourly schedule. The ~251-273s fips leg no longer bills merge-queue runs, collapsing perceived toward gated. Flagged by the W52 report.",
+    "note": "Both of the two improvements this week were items this report series had previously recommended. Neither of the W52 suggested diffs was applied."
+  },
+  "gateDeterminant": {
+    "tests-ai-gateway": 8,
+    "tests-web": 8,
+    "tests-worker": 5,
+    "test-ai-gateway-e2e": 4,
+    "tests-fips": 2,
+    "tests-storybook": 1,
+    "build-storybook": 1,
+    "note": "determinant has fragmented. tests-storybook was 27/30 in W52 and is now 1/29 - it has left the critical path. The two tests-fips determinants are the two runs predating #22679."
+  },
+  "intraWeekShiftScan": {
+    "tests-web-client": {
+      "runStep": [
+        90,
+        90,
+        76,
+        55,
+        31,
+        30
+      ],
+      "job": [
+        113,
+        111,
+        100,
+        74,
+        52,
+        59
+      ],
+      "verdict": "sustained >=50% decline over 4+ consecutive days - investigated, not parked",
+      "attribution": "Bun migration of the web client suite: 4d9327a101 (#22909, 12-23T17:04, 92 jsdom files), 2d0599ea46 (#22905, 12-23T15:36, 122 non-DOM files), 14317990dd (#22922, 12-25T20:30, all client tests on Bun + manifests removed). Supporting perf work: ec7e1ba824 (#22964), c2cd4f9fa0 (#22965).",
+      "sideEffect": "tests-web-client no longer emits the vitest CI reporter blocks. Slowest/Retried instrumentation is lost for that job."
+    },
+    "tests-ai-gateway": {
+      "job": [
+        139,
+        240,
+        213,
+        118,
+        null,
+        null
+      ],
+      "verdict": "spike on 12-22/12-23 then return below baseline; not a sustained shift",
+      "candidates": "8e361cc38a (#22283, FIPS-only mode, 12-22T10:14), a6d421751d (#22870, 12-23T15:07 moved fips clippy/tests hourly)",
+      "note": "became a co-leading gate determinant (8/29) despite the recovery, because the jobs ahead of it got faster"
+    }
+  },
+  "mergeQueueReliability": {
+    "totalRuns": 211,
+    "success": 202,
+    "failed": 9,
+    "cancelled": 0,
+    "failureRatePct": 4.3,
+    "w52FailureRatePct": 4.5,
+    "logicalCauses": 3,
+    "testClass": 9,
+    "infrastructureClass": 0,
+    "timedOut": 0,
+    "note": "zero infrastructure failures this week - first clean week in the series"
+  },
+  "failuresByJob": {
+    "tests-worker": 22,
+    "tests-web": 21,
+    "e2e-tests": 7,
+    "tests-shared": 7,
+    "e2e-server-tests": 7,
+    "test-docker-build": 7,
+    "test-worker-llm-connections": 3,
+    "tests-ai-gateway": 1,
+    "totalJobLegs": 75,
+    "note": "all-ci-passed discarded. 73 of 75 legs belong to the single cascade below."
+  },
+  "semanticMergeConflictCascade": {
+    "runs": [
+      51331771730,
+      51331985623,
+      51332955323,
+      51333237621,
+      51333241359,
+      51333249343,
+      51333497103
+    ],
+    "count": 7,
+    "windowUTC": "2026-12-23T12:25Z..12:36Z",
+    "distinctHeadShas": 7,
+    "logicalFailures": 1,
+    "failingSteps": [
+      "Migrate DB",
+      "Seed DB",
+      "run shared tests",
+      "Build images"
+    ],
+    "rootCause": "packages/shared/clickhouse/scripts/prepare-migrations.mjs rejects a migration that sets a literal replica wait level instead of the {CLICKHOUSE_REPLICA_SYNC} placeholder. The guard is reached through sh clickhouse/scripts/up.sh, which every DB-provisioning step invokes.",
+    "guardLandedAt": "3e0c0f9e23 2026-12-23T09:03:06Z (#22596)",
+    "classification": "semantic merge conflict, not infrastructure and not flaky. PRs approved before 09:03Z carried a compliant-at-the-time migration; the guard landed on main 3.5h before the burst; the merged result failed. The merge queue did exactly its job.",
+    "costShape": "each run spent ~4 min of install + Prisma migrate + container startup across ~11 jobs before reaching the static guard"
+  },
+  "failuresByTest": [
+    {
+      "run": 51118012539,
+      "date": "2026-12-22",
+      "job": "tests-worker (node26, pg15, mode)",
+      "step": "run tests",
+      "test": "worker/src/features/evaluation/codeBased/localCodeEvalDispatcher.test.ts > LocalCodeEvalDispatcher > times out async evaluators that never settle",
+      "detail": "expected code TIMEOUT, received INVALID_SOURCE",
+      "retries": 0,
+      "flaky": false,
+      "occurrences": 1
+    },
+    {
+      "run": 51303560347,
+      "date": "2026-12-23",
+      "job": "tests-ai-gateway",
+      "step": "Run Rust tests",
+      "test": "capture::openai_responses::tests::debug_record_is_emitted_once_and_only_at_debug_level (src/capture/openai_responses/tests.rs:585)",
+      "detail": "panicked; 482 passed, 1 failed",
+      "flaky": false,
+      "occurrences": 1
+    }
+  ],
+  "vitestSegments": {
+    "samplesFrom": [
+      "tests-web 12-27",
+      "tests-worker 12-25",
+      "tests-worker 12-22 (failed run)",
+      "tests-storybook shard 1 12-25",
+      "tests-shared 12-25",
+      "tests-web-client 12-27"
+    ],
+    "retriedBlocksObserved": 0,
+    "flakyTestsProvenThisWeek": 0,
+    "flakyNote": "no Retried tests block appeared in any sample and the one worker failure reported retries=0, so no test met the pass-and-fail bar for flaky this week",
+    "tests-web": {
+      "testFiles": 421,
+      "tests": 8195,
+      "wallDuration": 68.03,
+      "summedTests": 367.75,
+      "slowestTest": 2.73,
+      "slowestFile": 25.48,
+      "shape": "flat - no single lever"
+    },
+    "tests-worker": {
+      "testFiles": 229,
+      "tests": 3019,
+      "wallDuration": 80.91,
+      "summedTests": 368.67,
+      "slowestTest": 48.94,
+      "concentration": "otelReplay.properties.providers 60.06s/3 tests, .sideEffects 52.92s/2, .properties 43.35s/2, .integration 41.40s/66 = 197s of 369s (53%)"
+    },
+    "tests-storybook-shard1": {
+      "testFiles": 182,
+      "tests": 910,
+      "wallDuration": 58.12,
+      "setup": 54.57,
+      "summedTests": 91.49,
+      "slowestFile": "SessionConversationalView.stories 15.71s"
+    },
+    "tests-shared": {
+      "block1": {
+        "testFiles": 191,
+        "tests": 3635,
+        "wallDuration": 23.78
+      },
+      "block2": {
+        "testFiles": 24,
+        "tests": 2700,
+        "wallDuration": 11.18
+      }
+    }
+  },
+  "slowestWorkerFiles": [
+    {
+      "file": "worker/src/__tests__/otelReplay.properties.providers.test.ts",
+      "summed": 60.06,
+      "tests": 3,
+      "slowestSingleTest": 48.94
+    },
+    {
+      "file": "worker/src/__tests__/otelReplay.properties.sideEffects.test.ts",
+      "summed": 52.92,
+      "tests": 2
+    },
+    {
+      "file": "worker/src/__tests__/otelReplay.properties.test.ts",
+      "summed": 43.35,
+      "tests": 2
+    },
+    {
+      "file": "worker/src/__tests__/otelReplay.integration.test.ts",
+      "summed": 41.4,
+      "tests": 66
+    },
+    {
+      "file": "worker/src/__tests__/batchExport.test.ts",
+      "summed": 15.25,
+      "tests": 73
+    }
+  ],
+  "slowestWebFiles": [
+    {
+      "file": "web/src/__tests__/server/repositories/event-repository.servertest.ts",
+      "summed": 25.48,
+      "tests": 114
+    },
+    {
+      "file": "web/src/__tests__/server/queryBuilder.servertest.ts",
+      "summed": 17.13,
+      "tests": 131
+    },
+    {
+      "file": "web/src/__tests__/server/dataset-service.servertest.ts",
+      "summed": 13.56,
+      "tests": 35
+    },
+    {
+      "file": "web/src/__tests__/server/score-comparison-analytics.servertest.ts",
+      "summed": 13.12,
+      "tests": 46
+    },
+    {
+      "file": "web/src/__tests__/server/ingestion-api.servertest.ts",
+      "summed": 12.83,
+      "tests": 67
+    }
+  ],
+  "suggestedDiff": false,
+  "diffReason": "No candidate cleared the bar. The 7-run cascade needs no code fix - the merge queue correctly caught a stale-PR incompatibility. Worker sharding was costed and rejected (see notes). No in-surface change could be verified in the sandbox (no pnpm, no node_modules, no DB). The otelReplay file split was re-raised and dropped after checking notes.md: it already shipped in #20811 (W48) and measured as no reduction in total work.",
+  "status": "open",
+  "lastCheckedAt": "2026-12-28"
+}
