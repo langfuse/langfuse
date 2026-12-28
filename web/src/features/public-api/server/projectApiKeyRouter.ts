@@ -1,19 +1,12 @@
-import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
 } from "@/src/server/api/trpc";
 import * as z from "zod";
-import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { StringNoHTML } from "@langfuse/shared";
-import {
-  OrganizationId,
-  ProjectId,
-  SystemRoleId,
-  UserId,
-} from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
+import { createApiKey } from "@/src/features/apiKeys/server/createApiKey";
 import { deleteApiKey } from "@/src/features/apiKeys/server/deleteApiKey";
 import { updateApiKey } from "@/src/features/apiKeys/server/updateApiKey";
 
@@ -90,30 +83,10 @@ export const projectApiKeysRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      throwIfNoProjectAccess({
-        session: ctx.session,
-        projectId: input.projectId,
-        scope: "apiKeys:CUD",
+      return createApiKey({
+        ctx,
+        input: { ...input, scope: "PROJECT", orgId: ctx.session.orgId },
       });
-
-      const apiKeyMeta = await createApiKey(ctx.prisma, {
-        tenant: OrganizationId(ctx.session.orgId),
-        scope: ProjectId(input.projectId),
-        role: SystemRoleId(input.role),
-        createdBy: UserId(ctx.session.user.id),
-        name: input.name,
-        expiresAt: input.expiresAt,
-      });
-
-      await auditLog({
-        session: ctx.session,
-        resourceType: "apiKey",
-        resourceId: apiKeyMeta.id,
-        action: "create",
-        after: { role: input.role, expiresAt: input.expiresAt ?? null },
-      });
-
-      return apiKeyMeta;
     }),
   updateName: protectedProjectProcedure
     .input(

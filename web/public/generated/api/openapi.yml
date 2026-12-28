@@ -5308,9 +5308,8 @@ paths:
                   nullable: true
                   description: >-
                     Optional permission set for the API key, one of ADMIN,
-                    MEMBER, VIEWER, APPLICATION, or SCORES_INGEST. Rejected
-                    unless role selection is enabled on the deployment. Omit or
-                    set to null for the default project API key permissions
+                    MEMBER, VIEWER, APPLICATION, or SCORES_INGEST. Omit or set
+                    to null for the default project API key permissions
                     (LEGACY_PROJECT_API_KEY).
                 publicKey:
                   type: string

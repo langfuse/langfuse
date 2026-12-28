@@ -1,18 +1,13 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { z } from "zod";
-import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
-import {
-  ApiKeyId,
-  OrganizationId,
-  ProjectId,
-  SystemRoleId,
-} from "@langfuse/shared/rbac";
+import { createApiKey } from "@/src/features/apiKeys/server/createApiKey";
+import { type ServerContext } from "@/src/features/context/server";
 import {
   projectApiKeyCreationSchema,
   apiKeyToResponse,
+  predefinedKeysPairMessage,
 } from "@/src/ee/features/admin-api/server/apiKeys";
 
 export const validateQueryAndExtractId = (query: unknown): string | null => {
@@ -55,58 +50,37 @@ export async function handleGetApiKeys(
   return res.status(200).json({ apiKeys: apiKeys.map(apiKeyToResponse) });
 }
 
-/** handleCreateApiKey provisions a project key and records its audit event. */
+/** handleCreateApiKey provisions a project key as the caller. */
 export async function handleCreateApiKey(
   req: NextApiRequest,
   res: NextApiResponse,
   projectId: string,
   orgId: string,
-  createdByApiKeyId?: string,
+  ctx: ServerContext,
 ) {
   const validationResult = projectApiKeyCreationSchema.safeParse(req.body);
 
   if (!validationResult.success) {
     return res.status(400).json({
-      message: "Invalid request body",
+      message: invalidBodyMessage(validationResult.error),
       details: z.formatError(validationResult.error),
     });
   }
 
   const { name, expiresAt, role, publicKey, secretKey } = validationResult.data;
 
-  if (Boolean(publicKey) !== Boolean(secretKey)) {
-    return res.status(400).json({
-      message:
-        "Both publicKey and secretKey must be provided together when specifying predefined keys",
-    });
-  }
-
-  if (!createdByApiKeyId) {
-    return res.status(400).json({
-      message: "Missing authenticating API key",
-    });
-  }
-
   try {
-    const apiKeyMeta = await createApiKey(prisma, {
-      tenant: OrganizationId(orgId),
-      scope: ProjectId(projectId),
-      role: SystemRoleId(role),
-      createdBy: ApiKeyId(createdByApiKeyId),
-      name,
-      expiresAt,
-      predefinedKeys:
-        publicKey && secretKey ? { publicKey, secretKey } : undefined,
-    });
-
-    await auditLog({
-      resourceType: "apiKey",
-      resourceId: apiKeyMeta.id,
-      action: "create",
-      orgId: orgId,
-      projectId: projectId,
-      orgRole: "ADMIN",
-      apiKeyId: createdByApiKeyId,
+    const apiKeyMeta = await createApiKey({
+      ctx,
+      input: {
+        scope: "PROJECT",
+        orgId,
+        projectId,
+        role,
+        name,
+        expiresAt,
+        predefinedKeys: toPredefinedKeys(publicKey, secretKey),
+      },
     });
 
     logger.info(
@@ -132,4 +106,18 @@ export async function handleCreateApiKey(
     }
     throw error;
   }
+}
+
+/** invalidBodyMessage keeps the predefined key pairing explanation as the top-level message */
+function invalidBodyMessage(error: z.ZodError) {
+  const pairing = error.issues.find(
+    (issue) => issue.message === predefinedKeysPairMessage,
+  );
+  return pairing?.message ?? "Invalid request body";
+}
+
+/** toPredefinedKeys pairs caller-supplied key material, or leaves it to be generated */
+function toPredefinedKeys(publicKey?: string, secretKey?: string) {
+  if (!publicKey || !secretKey) return undefined;
+  return { publicKey, secretKey };
 }

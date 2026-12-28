@@ -29,12 +29,6 @@ import {
   organizationApiKeyCreationSchema,
   projectApiKeyCreationSchema,
 } from "@/src/ee/features/admin-api/server/apiKeys";
-import { env } from "@/src/env.mjs";
-
-vi.mock("@/src/env.mjs", async (importOriginal) => {
-  const actual = await importOriginal<{ env: typeof env }>();
-  return { ...actual, env: { ...actual.env } };
-});
 
 // Schema for project response
 const ProjectResponseSchema = z.object({
@@ -118,15 +112,6 @@ const ApiKeyDeletionResponseSchema = z.object({
 });
 
 describe("REST API key creation schemas", () => {
-  const originalFlags = {
-    API_KEY_PROJECT_ROLES_ENABLE: env.API_KEY_PROJECT_ROLES_ENABLE,
-    API_KEY_ORG_ROLES_ENABLE: env.API_KEY_ORG_ROLES_ENABLE,
-  };
-
-  afterEach(() => {
-    Object.assign(env, originalFlags);
-  });
-
   describe.each([
     {
       scope: "project",
@@ -168,49 +153,23 @@ describe("REST API key creation schemas", () => {
         [],
       ],
     },
-  ])("$scope", ({ scope, schema, legacyRole, roles, invalidRoles }) => {
-    describe.each([
-      { projectEnabled: "false", orgEnabled: "false" },
-      { projectEnabled: "true", orgEnabled: "false" },
-      { projectEnabled: "false", orgEnabled: "true" },
-      { projectEnabled: "true", orgEnabled: "true" },
-    ])(
-      "project roles $projectEnabled, organization roles $orgEnabled",
-      ({ projectEnabled, orgEnabled }) => {
-        beforeEach(() => {
-          Object.assign(env, {
-            API_KEY_PROJECT_ROLES_ENABLE: projectEnabled,
-            API_KEY_ORG_ROLES_ENABLE: orgEnabled,
-          });
-        });
+  ])("$scope", ({ schema, legacyRole, roles, invalidRoles }) => {
+    it.each([
+      { label: "omitted", body: {} },
+      { label: "undefined", body: { role: undefined } },
+      { label: "null", body: { role: null } },
+    ])("defaults $label role to the stored legacy role", ({ body }) => {
+      expect(schema.parse(body).role).toBe(legacyRole);
+    });
 
-        it.each([
-          { label: "omitted", body: {} },
-          { label: "undefined", body: { role: undefined } },
-          { label: "null", body: { role: null } },
-        ])("defaults $label role to the stored legacy role", ({ body }) => {
-          expect(schema.parse(body).role).toBe(legacyRole);
-        });
+    it.each(roles)("accepts %s", (role) => {
+      expect(schema.parse({ role }).role).toBe(role);
+    });
 
-        it.each(roles)("gates %s on role exposure", (role) => {
-          const result = schema.safeParse({ role });
-
-          const rolesEnabled =
-            (scope === "project" ? projectEnabled : orgEnabled) === "true";
-          if (rolesEnabled) {
-            expect(result.success).toBe(true);
-            expect(result.data?.role).toBe(role);
-          } else {
-            expect(result.success).toBe(false);
-          }
-        });
-
-        it.each(invalidRoles.map((role) => ({ role })))(
-          "rejects role $role",
-          ({ role }) => {
-            expect(schema.safeParse({ role }).success).toBe(false);
-          },
-        );
+    it.each(invalidRoles.map((role) => ({ role })))(
+      "rejects role $role",
+      ({ role }) => {
+        expect(schema.safeParse({ role }).success).toBe(false);
       },
     );
 
@@ -289,6 +248,7 @@ describe("Projects API", () => {
     });
 
     it("lists every project an organization key can read when it names none", async () => {
+      const projectIdsBefore = await seedOrgProjectIds();
       const response = await makeZodVerifiedAPICall(
         ProjectResponseSchema,
         "GET",
@@ -297,16 +257,12 @@ describe("Projects API", () => {
         `Bearer ${orgSecretKey}`,
         200,
       );
+      const projectIdsAfter = await seedOrgProjectIds();
 
-      const orgProjectIds = (
-        await prisma.project.findMany({
-          where: { orgId: "seed-org-id", deletedAt: null },
-          select: { id: true },
-        })
-      ).map((project) => project.id);
-      expect(response.body.data.map((project) => project.id).sort()).toEqual(
-        orgProjectIds.sort(),
-      );
+      const listedIds = response.body.data.map((project) => project.id);
+      // other suites add projects to seed-org-id concurrently
+      expect(listedIds).toEqual(expect.arrayContaining(projectIdsBefore));
+      expect(projectIdsAfter).toEqual(expect.arrayContaining(listedIds));
     });
 
     it("returns only the project an organization key names", async () => {
@@ -1402,7 +1358,7 @@ describe("Projects API", () => {
       expect(await prisma.apiKey.count({ where: { projectId } })).toBe(before);
     });
 
-    it("provisions a key with a selected role under the default env", async () => {
+    it("provisions a key with a selected role", async () => {
       const response = await makeAPICall<
         z.infer<typeof ApiKeyCreationResponseSchema>
       >(
@@ -1798,3 +1754,12 @@ describe("Projects API", () => {
     expect(result.body.message).toContain("Method not allowed");
   });
 });
+
+/** seedOrgProjectIds lists the live projects of the seed organization */
+async function seedOrgProjectIds(): Promise<string[]> {
+  const projects = await prisma.project.findMany({
+    where: { orgId: "seed-org-id", deletedAt: null },
+    select: { id: true },
+  });
+  return projects.map((project) => project.id);
+}
