@@ -165,6 +165,7 @@ export type EntityDetailHeaderAction = {
       icon: IconComponent;
       iconOnly?: boolean;
       disabled?: boolean;
+      isLoading?: boolean;
       items: DropdownMenuItemDefinition[];
       count?: number;
     }
@@ -420,12 +421,11 @@ function EntityDetailHeaderChrome({
         </label>
       );
     const Icon = action.icon;
-    const icon =
-      action.type === "button" && action.isLoading ? (
-        <Loader2 size="base" __rawClassName="animate-spin" />
-      ) : (
-        <Icon size="base" />
-      );
+    const icon = action.isLoading ? (
+      <Loader2 size="base" __rawClassName="animate-spin" />
+    ) : (
+      <Icon size="base" />
+    );
     if (action.type === "dropdown")
       return (
         <DropdownMenu

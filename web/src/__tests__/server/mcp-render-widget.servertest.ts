@@ -273,4 +273,38 @@ describe("renderWidget", () => {
       to: toTimestamp,
     });
   });
+
+  it("tells the model when a fixed interval is too fine for the range", async () => {
+    const result = (await handleRenderWidget(
+      {
+        definition: {
+          schemaVersion: 1,
+          kind: "multiQuery",
+          config: {
+            title: "Hourly observations",
+            description: "",
+            queries: [
+              {
+                id: "a",
+                label: "Observations",
+                view: "observations",
+                metrics: [
+                  { id: "count", measure: "count", aggregation: "count" },
+                ],
+                dimensions: [],
+                filters: [],
+              },
+            ],
+            display: { chartType: "LINE_TIME_SERIES", timeBuckets: "hour" },
+          },
+        },
+        timeRange: "90d",
+      },
+      mockServerContext({ projectId: uuidv4() }),
+    )) as AppToolResult;
+
+    expect(JSON.parse(result.text).charts[0].warnings).toEqual([
+      expect.stringContaining("shown daily"),
+    ]);
+  });
 });

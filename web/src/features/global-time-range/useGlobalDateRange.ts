@@ -37,15 +37,21 @@ export interface UseGlobalDateRangeOutput {
  * default: it then neither reads nor writes the shared default, and only syncs
  * to the URL — so previewing a range never overwrites the default for
  * Home/Traces/Sessions/etc.
+ *
+ * `viewDefault` is a range saved on the viewed object (a dashboard's default
+ * range). It ranks between the URL and the per-user default, so everyone
+ * opening the view without a `dateRange` param sees the same range.
  */
 export function useGlobalDateRange<T extends string>({
   allowedRanges,
   fallback,
   persistAsDefault = true,
+  viewDefault,
 }: {
   allowedRanges: readonly T[];
   fallback: T;
   persistAsDefault?: boolean;
+  viewDefault?: string | null;
 }): UseGlobalDateRangeOutput {
   const router = useRouter();
   const projectId =
@@ -86,12 +92,19 @@ export function useGlobalDateRange<T extends string>({
   return useMemo(
     () => ({
       timeRange: resolveTimeRange(
-        { urlValue: queryParams.dateRange, storedValue },
+        { urlValue: queryParams.dateRange, viewDefault, storedValue },
         allowedRanges,
         fallback,
       ),
       setTimeRange,
     }),
-    [queryParams.dateRange, storedValue, allowedRanges, fallback, setTimeRange],
+    [
+      queryParams.dateRange,
+      viewDefault,
+      storedValue,
+      allowedRanges,
+      fallback,
+      setTimeRange,
+    ],
   );
 }

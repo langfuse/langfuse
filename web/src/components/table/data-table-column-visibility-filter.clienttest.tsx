@@ -164,6 +164,11 @@ function StoredStateHarness({
   );
 }
 
+function openColumns() {
+  fireEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+  return screen.findByRole("dialog");
+}
+
 describe("DataTableColumnVisibilityFilter", () => {
   beforeAll(() => {
     vi.stubGlobal(
@@ -198,10 +203,10 @@ describe("DataTableColumnVisibilityFilter", () => {
     h.onColumnGroupToggle.mockClear();
   });
 
-  it("toggles a hideable column when its label is clicked", () => {
+  it("toggles a hideable column when its label is clicked", async () => {
     render(<ColumnVisibilityFilterHarness />, { wrapper: LayerProvider });
 
-    fireEvent.click(screen.getByRole("button", { name: /columns/i }));
+    await openColumns();
 
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     const inputCheckbox = screen.getByRole("checkbox", { name: "Input" });
@@ -212,10 +217,10 @@ describe("DataTableColumnVisibilityFilter", () => {
     expect(screen.getByRole("checkbox", { name: "Input" })).not.toBeChecked();
   });
 
-  it("captures column_visibility_changed once with tableName and isV4", () => {
+  it("captures column_visibility_changed once with tableName and isV4", async () => {
     render(<ColumnVisibilityFilterHarness />, { wrapper: LayerProvider });
 
-    fireEvent.click(screen.getByRole("button", { name: /columns/i }));
+    await openColumns();
     fireEvent.click(screen.getByText("Input"));
 
     expect(h.capture).toHaveBeenCalledTimes(1);
@@ -231,7 +236,7 @@ describe("DataTableColumnVisibilityFilter", () => {
   // enables — so every toggle was counted twice. Rendering the harness in
   // StrictMode is what makes this a guard rather than a restatement of the
   // test above.
-  it("counts one toggle once under StrictMode", () => {
+  it("counts one toggle once under StrictMode", async () => {
     render(
       <StrictMode>
         <ColumnVisibilityFilterHarness />
@@ -239,7 +244,7 @@ describe("DataTableColumnVisibilityFilter", () => {
       { wrapper: LayerProvider },
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /columns/i }));
+    await openColumns();
     fireEvent.click(screen.getByText("Input"));
 
     const events = h.capture.mock.calls.filter(
@@ -249,10 +254,10 @@ describe("DataTableColumnVisibilityFilter", () => {
     expect(events[0][1].selectedColumns).not.toContain("input");
   });
 
-  it("notifies onColumnGroupToggle with the group id, not score names", () => {
+  it("notifies onColumnGroupToggle with the group id, not score names", async () => {
     render(<GroupedColumnVisibilityHarness />, { wrapper: LayerProvider });
 
-    fireEvent.click(screen.getByRole("button", { name: /columns/i }));
+    await openColumns();
     fireEvent.click(screen.getByRole("button", { name: "Select All" }));
 
     expect(h.onColumnGroupToggle).toHaveBeenCalledTimes(1);
@@ -266,10 +271,10 @@ describe("DataTableColumnVisibilityFilter", () => {
     );
   });
 
-  it("restores grouped defaults and keeps the group expanded after reopening", () => {
+  it("restores grouped defaults and keeps the group expanded after reopening", async () => {
     render(<GroupedColumnVisibilityHarness />, { wrapper: LayerProvider });
 
-    fireEvent.click(screen.getByRole("button", { name: /columns/i }));
+    await openColumns();
     fireEvent.click(screen.getByText("Trace Item Scores"));
     fireEvent.click(screen.getByRole("button", { name: "Restore Defaults" }));
 
@@ -279,13 +284,13 @@ describe("DataTableColumnVisibilityFilter", () => {
     ).not.toBeChecked();
 
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    fireEvent.click(screen.getByRole("button", { name: /columns/i }));
+    await openColumns();
     expect(screen.getByRole("checkbox", { name: "accuracy" })).toBeChecked();
   });
 
-  it("shows reset only for changed leaf visibility and hides it after restoring defaults", () => {
+  it("shows reset only for changed leaf visibility and hides it after restoring defaults", async () => {
     render(<DefaultSettingsHarness />, { wrapper: LayerProvider });
-    fireEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+    await openColumns();
     expect(
       screen.queryByRole("button", { name: "Restore Defaults" }),
     ).toBeNull();
@@ -310,14 +315,14 @@ describe("DataTableColumnVisibilityFilter", () => {
     ).toBeNull();
   });
 
-  it("offers reset when only the column order differs", () => {
+  it("offers reset when only the column order differs", async () => {
     render(
       <DefaultSettingsHarness
         initialColumnOrder={["traceItemScores", "name"]}
       />,
       { wrapper: LayerProvider },
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+    await openColumns();
     fireEvent.click(screen.getByRole("button", { name: "Restore Defaults" }));
     expect(
       screen.queryByRole("button", { name: "Restore Defaults" }),
@@ -327,7 +332,7 @@ describe("DataTableColumnVisibilityFilter", () => {
   // A visibility map under the order key — what a local storage key shared
   // between the two hooks left behind — reached `columnIdsOrder.map` and threw
   // "map is not a function" as the popover rendered.
-  it("renders with a stored column order that is not an array", () => {
+  it("renders with a stored column order that is not an array", async () => {
     localStorage.setItem("storedOrder", JSON.stringify({ name: true }));
 
     render(
@@ -336,15 +341,15 @@ describe("DataTableColumnVisibilityFilter", () => {
         visibilityKey="storedVisibility"
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+    await openColumns();
 
     expect(screen.getByRole("checkbox", { name: "Name" })).toBeChecked();
     expect(screen.getByText("Trace Item Scores")).toBeVisible();
   });
 
-  it("offers reset for comparison content settings even with default columns", () => {
+  it("offers reset for comparison content settings even with default columns", async () => {
     render(<DefaultSettingsHarness />, { wrapper: LayerProvider });
-    fireEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+    await openColumns();
     fireEvent.click(
       screen.getByRole("button", { name: "Toggle output section" }),
     );

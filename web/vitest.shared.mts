@@ -1,15 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { config } from "dotenv";
-import { expand } from "dotenv-expand";
+import "./src/__tests__/load-test-env";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tsconfigPaths from "vite-tsconfig-paths";
 import { type Plugin } from "vite";
 import { VitestCiReporter } from "../scripts/vitest/ci-reporter";
-
-expand(config({ path: "../.env.test" }));
-expand(config({ path: "../.env" }));
 
 function markdownRawPlugin(): Plugin {
   return {
@@ -30,14 +26,6 @@ export default defineConfig({
     alias: [
       // Tests and stories are excluded from the tsconfig discovered by tsconfigPaths.
       { find: /^@\//, replacement: `${import.meta.dirname}/` },
-      // Inline the ESM entry so vi.mock("next/router") intercepts this adapter.
-      {
-        find: /^next-query-params\/pages$/,
-        replacement: join(
-          import.meta.dirname,
-          "node_modules/next-query-params/dist/pages.esm.js",
-        ),
-      },
       {
         find: /^next\/font\/local$/,
         replacement: join(
@@ -58,8 +46,7 @@ export default defineConfig({
     testTimeout: 30_000,
     server: {
       deps: {
-        // Inlining lets client tests mock next/router inside the adapter.
-        inline: [/@langfuse\//, "next-query-params"],
+        inline: [/@langfuse\//],
       },
     },
   },
