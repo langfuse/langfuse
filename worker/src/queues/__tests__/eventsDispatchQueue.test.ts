@@ -146,6 +146,17 @@ const readSessionPending = async (sessionId: string) => {
   return value === null ? null : JSON.parse(value);
 };
 
+/** Values recorded for one `langfuse.session_dispatch` distribution. */
+const sessionDispatchValues = (metric: string, tags?: Record<string, string>) =>
+  vi
+    .mocked(recordDistribution)
+    .mock.calls.filter(
+      ([name, , callTags]) =>
+        name === `langfuse.session_dispatch.${metric}` &&
+        JSON.stringify(callTags) === JSON.stringify(tags),
+    )
+    .map(([, value]) => value);
+
 /** Record ingestion activity; acknowledge removes pending state as the dispatcher does after enqueueing. */
 async function recordAndAcknowledge(traceIds: string[], acknowledge = true) {
   await recordTraceActivity(
@@ -578,6 +589,21 @@ describe("events dispatch consumer", () => {
     expect(
       sessionIdsOf(vi.mocked(getEventsDispatchSessionEventStream).mock.calls),
     ).toEqual([sessionIds]);
+    // Load is measured like that of any other session: one read, every session's
+    // rows, and the assembly of those within the row and byte limits.
+    const readDurations = () =>
+      sessionDispatchValues("read_duration_ms", { query: "payload" });
+    expect(readDurations()).toHaveLength(1);
+    expect(sessionDispatchValues("observations")).toEqual([
+      1,
+      1,
+      sessionDispatchConfig.maxSessionRows + 1,
+      1,
+      1,
+    ]);
+    expect(sessionDispatchValues("assembly_duration_ms")).toHaveLength(3);
+    expect(sessionDispatchValues("transcript_json_characters")).toHaveLength(3);
+    vi.mocked(recordDistribution).mockClear();
 
     // An allowlisted project keeps the consumer running at a rate of 0.
     sharedEnv.LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS = originals.allowlist;
@@ -586,6 +612,9 @@ describe("events dispatch consumer", () => {
       skipped: sessionIds.length,
     });
     expect(getEventsDispatchSessionEventStream).toHaveBeenCalledTimes(1);
+    expect(readDurations()).toEqual([]);
+    expect(sessionDispatchValues("observations")).toEqual([]);
+    expect(sessionDispatchValues("assembly_duration_ms")).toEqual([]);
 
     expect(
       prisma.evaluationRuleEvaluatorAssignment.findMany,
@@ -660,24 +689,15 @@ describe("events dispatch consumer", () => {
       sessionJob(["first", "crowded", "oversized"]),
     );
 
-    const values = (metric: string, tags?: Record<string, string>) =>
-      vi
-        .mocked(recordDistribution)
-        .mock.calls.filter(
-          ([name, , callTags]) =>
-            name === `langfuse.session_dispatch.${metric}` &&
-            JSON.stringify(callTags) === JSON.stringify(tags),
-        )
-        .map(([, value]) => value);
-    expect(values("observations")).toEqual([1, crowdedRows, 1]);
-    expect(values("assembly_duration_ms")).toEqual([40, 40]);
+    expect(sessionDispatchValues("observations")).toEqual([1, crowdedRows, 1]);
+    expect(sessionDispatchValues("assembly_duration_ms")).toEqual([40, 40]);
     // One millisecond per row; the first session's assembly ran inside the read.
-    expect(values("read_duration_ms", { query: "payload" })).toEqual([
-      crowdedRows + 2,
-    ]);
+    expect(
+      sessionDispatchValues("read_duration_ms", { query: "payload" }),
+    ).toEqual([crowdedRows + 2]);
     // An oversized transcript is measured although nothing is stored for it.
     expect(inputStorage.put).toHaveBeenCalledTimes(1);
-    const characters = values("transcript_json_characters");
+    const characters = sessionDispatchValues("transcript_json_characters");
     expect(characters).toHaveLength(2);
     expect(characters[1]).toBeGreaterThan(TRANSCRIPT_MAX_CHARACTERS);
   });
