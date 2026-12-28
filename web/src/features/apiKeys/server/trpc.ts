@@ -7,6 +7,10 @@ import {
   deleteApiKey,
 } from "@/src/features/apiKeys/server/deleteApiKey";
 import {
+  FindApiKeyBySecretSchema,
+  findApiKeyBySecret,
+} from "@/src/features/apiKeys/server/findApiKeyBySecret";
+import {
   ListApiKeysSchema,
   listApiKeys,
 } from "@/src/features/apiKeys/server/listApiKeys";
@@ -28,6 +32,10 @@ export const apiKeysRouter = createTRPCRouter({
   delete: authenticatedProcedure
     .input(DeleteApiKeySchema)
     .mutation(deleteApiKey),
+  // a mutation, so the secret travels in the request body rather than the URL
+  findBySecret: protectedOrganizationProcedure
+    .input(FindApiKeyBySecretSchema)
+    .mutation(findApiKeyBySecret),
   list: protectedOrganizationProcedure
     .input(ListApiKeysSchema)
     .query(listApiKeys),
