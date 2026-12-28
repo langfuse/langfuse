@@ -1,7 +1,7 @@
 /* eslint-disable @repo/export-rules */
 import { type SystemRole } from "@langfuse/shared/src/db";
 
-import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
+import { apiKeyRoleDisplay } from "@/src/features/apiKeys/fns/apiKeyRoleDisplay";
 
 const ONBOARDING_API_KEY_NAME = "onboarding-setup-key";
 const ONBOARDING_API_KEY_ROLE: SystemRole = "MEMBER";

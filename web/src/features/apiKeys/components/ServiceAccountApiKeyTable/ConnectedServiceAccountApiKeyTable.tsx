@@ -12,8 +12,8 @@ import {
 } from "@/src/features/apiKeys/components/ApiKeyNameDialogController";
 import { canChangeServiceApiKey } from "@/src/features/apiKeys/fns/canChangeServiceApiKey";
 import { useSessionAuthorizationContext } from "@/src/features/apiKeys/hooks/useSessionAuthorizationContext";
-import { apiKeyPermissionPopupDisplay } from "@/src/features/apiKey/fns/apiKeyPermissionPopupDisplay";
-import { apiKeyResourceKinds } from "@/src/features/apiKey/fns/apiKeyResourceKinds";
+import { apiKeyPermissionPopupDisplay } from "@/src/features/apiKeys/fns/apiKeyPermissionPopupDisplay";
+import { apiKeyResourceKinds } from "@/src/features/apiKeys/fns/apiKeyResourceKinds";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { RolePermissionPopup } from "@/src/features/rbac/components/RolePermissionPopup";
 import {

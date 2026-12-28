@@ -399,13 +399,21 @@ describe("AI gateway MCP end-to-end", () => {
         [projectA, projectB],
       );
       const [projectAKey, projectBKey] = await Promise.all([
-        projectKeyCaller.projectApiKeys.create({
+        projectKeyCaller.apiKeys.create({
+          scope: "PROJECT",
+          orgId: ORGANIZATION_ID,
           projectId: projectA.id,
+          role: "ADMIN",
           name: `MCP E2E Key A ${suffix}`,
+          expiresAt: null,
         }),
-        projectKeyCaller.projectApiKeys.create({
+        projectKeyCaller.apiKeys.create({
+          scope: "PROJECT",
+          orgId: ORGANIZATION_ID,
           projectId: projectB.id,
+          role: "ADMIN",
           name: `MCP E2E Key B ${suffix}`,
+          expiresAt: null,
         }),
         prisma.prompt.create({
           data: {
@@ -731,7 +739,8 @@ describe("AI gateway MCP end-to-end", () => {
           // 5. Revoking a previously valid upstream credential triggers real /api/public/mcp 401
           //    (with Basic WWW-Authenticate); gateway strips upstream challenge and returns HTTP 200
           //    CallToolResult(isError=true) with setupUrl.
-          await projectKeyCaller.projectApiKeys.delete({
+          await projectKeyCaller.apiKeys.delete({
+            scope: "PROJECT",
             projectId: projectB.id,
             id: projectBKey.id,
           });
@@ -771,7 +780,8 @@ describe("AI gateway MCP end-to-end", () => {
 
           // 6. Revoking the shared key's upstream project API key returns HTTP 200 CallToolResult(isError=true)
           //    pointing admins to Settings tab (no WWW-Authenticate).
-          await projectKeyCaller.projectApiKeys.delete({
+          await projectKeyCaller.apiKeys.delete({
+            scope: "PROJECT",
             projectId: projectA.id,
             id: projectAKey.id,
           });
