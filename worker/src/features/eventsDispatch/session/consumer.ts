@@ -18,7 +18,10 @@ import {
   REDIS_BATCH_SIZE,
   RESTORE_RECORDING_SCRIPT,
 } from "../readiness";
-import { toTraceEventObservation } from "../trace/events";
+import {
+  toTraceEventObservation,
+  traceEventPayloadBytes,
+} from "../trace/events";
 import { sessionDispatchConfig } from "./config";
 import { sessionMaps } from "./recording";
 import {
@@ -30,6 +33,7 @@ import {
 type DispatchSession = z.infer<
   typeof EventsDispatchSessionEventSchema
 >["payload"]["sessions"][number];
+type SessionOverflow = "too_many_observations" | "too_many_bytes";
 type SessionOutcome =
   | { outcome: "enqueued" }
   | {
@@ -38,7 +42,7 @@ type SessionOutcome =
     }
   | {
       outcome: "too_large";
-      reason: "too_large" | "too_many_observations" | "transcript_characters";
+      reason: "too_large" | SessionOverflow | "transcript_characters";
     }
   | {
       outcome: "failed";
@@ -60,6 +64,16 @@ const inputStorage = createTranscriptStorage();
 
 const sessionKey = (projectId: string, sessionId: string) =>
   JSON.stringify([projectId, sessionId]);
+
+/** UTF-8 bytes of the columns a session transcript reads, tool columns included. */
+function sessionRowBytes(row: EventsDispatchEventRow): number {
+  let bytes = traceEventPayloadBytes(row);
+  for (const [name, definition] of Object.entries(row.tool_definitions))
+    bytes += Buffer.byteLength(name) + Buffer.byteLength(definition);
+  for (const value of [...row.tool_calls, ...row.tool_call_names])
+    bytes += Buffer.byteLength(value);
+  return bytes;
+}
 
 /** Keeps sessions with an active recorded rule; the rest end here, before ClickHouse. */
 async function selectSessions(sessions: DispatchSession[]) {
@@ -211,8 +225,8 @@ function dispatchSession(
 
 /**
  * Streams the readable sessions from events_full in one read and dispatches
- * each one as soon as its rows end. A session over the row limit ends as too
- * large without being assembled. A failed read throws.
+ * each one as soon as its rows end. A session over the row or byte limit ends
+ * as too large without being assembled. A failed read throws.
  */
 async function readSessions(
   entries: ReadableSession[],
@@ -228,12 +242,12 @@ async function readSessions(
   const start = (
     key: string,
     rows: EventsDispatchEventRow[],
-    overflowed: boolean,
+    overflow: SessionOverflow | undefined,
   ) => {
     const entry = unstarted.get(key)!;
     unstarted.delete(key);
-    if (overflowed) {
-      outcomes.push({ outcome: "too_large", reason: "too_many_observations" });
+    if (overflow) {
+      outcomes.push({ outcome: "too_large", reason: overflow });
       return;
     }
     tasks.push(
@@ -247,7 +261,8 @@ async function readSessions(
   try {
     let current: EventsDispatchEventRow[] = [];
     let currentKey: string | undefined;
-    let overflowed = false;
+    let currentBytes = 0;
+    let overflow: SessionOverflow | undefined;
     for await (const row of getEventsDispatchSessionEventStream(
       entries.map(({ session }) => session),
       {
@@ -257,21 +272,24 @@ async function readSessions(
     )) {
       const key = sessionKey(row.project_id, row.session_id);
       if (currentKey !== undefined && key !== currentKey) {
-        start(currentKey, current, overflowed);
+        start(currentKey, current, overflow);
         current = [];
-        overflowed = false;
+        currentBytes = 0;
+        overflow = undefined;
       }
       currentKey = key;
-      if (overflowed) continue;
+      if (overflow) continue;
       current.push(row);
+      currentBytes += sessionRowBytes(row);
+      if (current.length > sessionDispatchConfig.maxSessionRows)
+        overflow = "too_many_observations";
+      else if (currentBytes > sessionDispatchConfig.maxSessionBytes)
+        overflow = "too_many_bytes";
       // The read cannot skip one session, so the rest of its rows stream past uncollected.
-      if (current.length > sessionDispatchConfig.maxSessionRows) {
-        current = [];
-        overflowed = true;
-      }
+      if (overflow) current = [];
     }
     // Reaching EOF completes the last session; a failed stream must not dispatch it.
-    if (currentKey !== undefined) start(currentKey, current, overflowed);
+    if (currentKey !== undefined) start(currentKey, current, overflow);
     failed = false;
   } finally {
     recordDistribution(

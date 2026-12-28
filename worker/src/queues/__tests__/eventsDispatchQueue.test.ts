@@ -10,6 +10,7 @@ import {
   recordIncrement,
   redis,
   TRANSCRIPT_MAX_CHARACTERS,
+  type EventsDispatchEventRow,
   type QueueName,
   type TQueueJobTypes,
   type TranscriptStorage,
@@ -228,6 +229,10 @@ const sessionJob = (sessionIds: string[]) =>
 function mockSessionReads(
   withRows: string[],
   rowCounts: Record<string, number> = {},
+  rowOverrides: Record<
+    string,
+    (index: number) => Partial<EventsDispatchEventRow>
+  > = {},
 ) {
   vi.mocked(
     prisma.evaluationRuleEvaluatorAssignment.findMany,
@@ -264,6 +269,7 @@ function mockSessionReads(
             tool_definitions: {},
             tool_calls: [],
             tool_call_names: [],
+            ...rowOverrides[sessionId]?.(index),
           };
       }
     },
@@ -421,23 +427,39 @@ describe("events dispatch consumer", () => {
     expect(restored.revision).not.toBe(revisions.get("early"));
   });
 
-  it("reads a job's sessions in one events_full read, storing and enqueueing each and stopping a session over the row limit", async () => {
-    mockSessionReads(["first", "crowded", "second", "third"], {
-      crowded: sessionDispatchConfig.maxSessionRows + 1,
-    });
-
-    const result = await eventsDispatchQueueProcessor(
-      sessionJob(["first", "crowded", "second", "third", "empty"]),
+  it("reads a job's sessions in one events_full read, storing and enqueueing each and stopping a session over the row or byte limit", async () => {
+    // Each of the heavy session's two rows carries half the byte limit in a tool definition.
+    mockSessionReads(
+      ["first", "crowded", "heavy", "second", "third"],
+      { crowded: sessionDispatchConfig.maxSessionRows + 1, heavy: 2 },
+      {
+        heavy: () => ({
+          tool_definitions: {
+            search_orders: "x".repeat(
+              sessionDispatchConfig.maxSessionBytes / 2,
+            ),
+          },
+        }),
+      },
     );
 
-    expect(result).toEqual({ enqueued: 3, too_large: 1, skipped: 1 });
+    const result = await eventsDispatchQueueProcessor(
+      sessionJob(["first", "crowded", "heavy", "second", "third", "empty"]),
+    );
+
+    expect(result).toEqual({ enqueued: 3, too_large: 2, skipped: 1 });
     expect(
       sessionIdsOf(vi.mocked(getEventsDispatchSessionEventStream).mock.calls),
-    ).toEqual([["first", "crowded", "second", "third", "empty"]]);
+    ).toEqual([["first", "crowded", "heavy", "second", "third", "empty"]]);
     expect(recordIncrement).toHaveBeenCalledWith(
       "langfuse.events_dispatch.session_outcomes",
       1,
       { outcome: "too_large", reason: "too_many_observations" },
+    );
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.events_dispatch.session_outcomes",
+      1,
+      { outcome: "too_large", reason: "too_many_bytes" },
     );
     expect(inputStorage.put).toHaveBeenCalledWith(
       { projectId, sessionId: "first", revision: "r1" },
