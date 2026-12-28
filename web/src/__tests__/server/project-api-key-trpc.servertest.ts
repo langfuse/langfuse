@@ -1,7 +1,10 @@
 import type { Session } from "next-auth";
 import { prisma } from "@langfuse/shared/src/db";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { projectApiKeysRouter } from "@/src/features/public-api/server/projectApiKeyRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import {
   createApiKey,
   createOrgProjectAndApiKey,
@@ -17,6 +20,8 @@ import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
 import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
+
+const testRouter = createTRPCRouter({ projectApiKeys: projectApiKeysRouter });
 
 describe("project API keys trpc", () => {
   // The session user is persisted as the API key creator, so it must exist
@@ -53,7 +58,7 @@ describe("project API keys trpc", () => {
     });
 
     const ctx = createInnerTRPCContext({ session, headers: {} });
-    const caller = appRouter.createCaller({ ...ctx, prisma });
+    const caller = testRouter.createCaller({ ...ctx, prisma });
 
     return { caller, projectId, orgId, publicKey };
   }

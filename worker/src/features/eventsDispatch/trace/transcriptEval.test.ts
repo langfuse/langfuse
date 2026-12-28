@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueueName } from "@langfuse/shared/src/server";
-import { enqueueTraceTranscriptEvals } from "./traceTranscriptEval";
+import { enqueueTraceTranscriptEvals } from "./transcriptEval";
 
 const codeAdd = vi.hoisted(() => vi.fn());
 const judgeAdd = vi.hoisted(() => vi.fn());

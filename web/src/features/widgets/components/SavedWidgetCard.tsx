@@ -1,3 +1,4 @@
+import { dashboardWidgetEditorPath } from "@/src/features/widgets/fns/dashboardWidgetEditorPath";
 import { type z } from "zod";
 import { type metricAggregations } from "@langfuse/shared/query";
 import {
@@ -122,7 +123,12 @@ export function SavedWidgetCard({
   const edit = () => {
     if (!context) {
       router.push(
-        `/project/${props.projectId}/widgets/${widget.id}?dashboardId=${props.dashboardId}`,
+        dashboardWidgetEditorPath({
+          projectId: props.projectId,
+          widgetId: widget.id,
+          dashboardId: props.dashboardId,
+          dateRange: props.dateRange,
+        }),
       );
       return;
     }

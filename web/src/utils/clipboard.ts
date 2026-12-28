@@ -15,7 +15,7 @@
  * - This fallback method uses `execCommand`, which is deprecated.
  * - It will stop working once browsers fully remove support for `execCommand`.
  */
-const _unsafeNonSecureCopyToClipboard = (text: string) => {
+const _unsafeNonSecureCopyToClipboard = (text: string): boolean => {
   try {
     const previousActiveElement =
       document.activeElement instanceof HTMLElement
@@ -33,11 +33,13 @@ const _unsafeNonSecureCopyToClipboard = (text: string) => {
     textArea.focus({ preventScroll: true });
     textArea.select();
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- Fallback for non-secure contexts where the Clipboard API is unavailable.
-    document.execCommand("copy");
+    const copied = document.execCommand("copy");
     textArea.remove();
     previousActiveElement?.focus({ preventScroll: true });
+    return copied;
   } catch (error) {
     console.error("Unable to copy to clipboard", error);
+    return false;
   }
 };
 
@@ -47,11 +49,17 @@ const _unsafeNonSecureCopyToClipboard = (text: string) => {
  * @param text - Text to copy to clipboard
  * @returns Promise<void>
  */
-export const copyTextToClipboard = async (text: string) => {
+export const copyTextToClipboard = async (
+  text: string,
+  options?: { requireSuccess?: boolean },
+) => {
   if (typeof navigator.clipboard?.writeText === "function") {
     return navigator.clipboard.writeText(text);
   }
-  return _unsafeNonSecureCopyToClipboard(text);
+  const copied = _unsafeNonSecureCopyToClipboard(text);
+  if (options?.requireSuccess && !copied) {
+    throw new Error("Couldn't copy to clipboard");
+  }
 };
 
 /**
