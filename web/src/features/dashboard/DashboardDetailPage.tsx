@@ -288,6 +288,12 @@ function DashboardDetailView({
   const savedFilters = dashboard.data?.filters;
   const { currentFilters, setCurrentFilters, clearUrlOverride } =
     useDashboardUrlFilters(savedFilters, { projectId, dashboardId });
+  // Save's success handler can run after a later edit. Compare against the
+  // filters captured at click time, not the normalized payload, so an edit
+  // made while the request is in flight stays on screen.
+  const filtersAtSaveRef = useRef<FilterState | null>(null);
+  const currentFiltersRef = useRef(currentFilters);
+  currentFiltersRef.current = currentFilters;
 
   // Date range state - use the hook for all date range logic
   const { timeRange, setTimeRange } = useDashboardDateRange();
@@ -447,8 +453,13 @@ function DashboardDetailView({
           },
           (current) => (current ? { ...current, filters } : current),
         );
-        // The saved view is now the baseline, so the URL override can go.
-        clearUrlOverride();
+        // Drop the URL override only when the view is still the one that was
+        // saved. A newer edit keeps its param and stays unsaved.
+        const unchangedSinceSave =
+          filtersAtSaveRef.current !== null &&
+          JSON.stringify(currentFiltersRef.current) ===
+            JSON.stringify(filtersAtSaveRef.current);
+        if (unchangedSinceSave) clearUrlOverride();
       },
       onError: (error) => {
         showErrorToast(
@@ -1359,6 +1370,7 @@ function DashboardDetailView({
   const handleSaveFilters = () => {
     if (!hasCUDAccess) return;
 
+    filtersAtSaveRef.current = currentFilters;
     updateDashboardFilters.mutate({
       projectId,
       dashboardId,
@@ -1845,10 +1857,11 @@ function DashboardDetailView({
                                 ]
                           }
                           onDismiss={() => {
-                            router.replace({
-                              pathname: router.pathname,
-                              query: { projectId, dashboardId },
-                            });
+                            router.replace(
+                              withoutQueryParam(router.asPath, "addWidgetId"),
+                              undefined,
+                              { shallow: true, scroll: false },
+                            );
                           }}
                         >
                           {isTrpcNotFoundError(widgetToAdd.error)
