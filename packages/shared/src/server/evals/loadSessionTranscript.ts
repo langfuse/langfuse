@@ -1,6 +1,7 @@
 import type { Observation } from "../../domain/observations";
 import { serializeTranscriptInputs } from "../eventsDispatch/storage";
 import { normalizeIO } from "../normalized-io/parser";
+import type { FullEventsObservation } from "../queries/createGenerationsQuery";
 import { getObservationsWithIOForSessionFromEvents } from "../repositories/events";
 import { orderObservations } from "../transcript/ordering";
 import { assembleTranscript } from "../transcript/transcript";
@@ -16,8 +17,8 @@ export type TranscriptWithToolStatus = Omit<Transcript, "threads"> & {
       > & {
         messages: Array<
           Transcript["threads"][number]["currentTurn"]["messages"][number] & {
-            level?: Observation["level"];
-            statusMessage?: Observation["statusMessage"];
+            level?: FullEventsObservation["level"];
+            statusMessage?: FullEventsObservation["statusMessage"];
           }
         >;
       };
@@ -47,11 +48,8 @@ export function assembleSessionTranscript(
 ) {
   // The rows may repeat an observation in several versions; everything below
   // uses the one version these rows keep.
-  const observations = orderObservations(rows.map(withStatusOnlyToolResult));
-  const transcript = withToolObservationStatus(
-    assembleTranscript(observations),
-    observations,
-  );
+  const observations = orderObservations(rows);
+  const transcript = assembleTranscript(observations);
   if (
     !transcript?.threads.some(
       (thread) =>
@@ -95,9 +93,9 @@ export async function loadSessionTranscript(session: {
  * Status-only executions still need a response row. Use normal assembly
  * matching without recovering IDs from metadata or inventing calls.
  */
-export function withStatusOnlyToolResult<T extends TranscriptObservation>(
-  observation: T,
-): T {
+export function withStatusOnlyToolResult(
+  observation: FullEventsObservation,
+): FullEventsObservation {
   if (
     observation.type !== "TOOL" ||
     !(
@@ -130,7 +128,7 @@ export function withStatusOnlyToolResult<T extends TranscriptObservation>(
 /** Copy each TOOL observation's level and status message onto its messages. */
 export function withToolObservationStatus(
   transcript: Transcript | null,
-  observations: readonly TranscriptObservation[],
+  observations: readonly FullEventsObservation[],
 ): TranscriptWithToolStatus | null {
   if (!transcript) return null;
   const tools = new Map(
