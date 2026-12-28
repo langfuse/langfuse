@@ -27,6 +27,18 @@ type SessionTranscriptReference = {
   revision: string;
 };
 
+type SessionTranscriptEvalJob = {
+  projectId: string;
+  jobExecutionId: string;
+  sessionId: string;
+  revision: string;
+  transcriptS3Path: string;
+  evaluatorId: string;
+  evaluatorType: EvalTemplateType;
+  evaluationRuleId: string;
+  delay: number;
+};
+
 /** Runnable assignments of the project's active session rules among `ruleIds`. */
 export function loadSessionEvalAssignments(
   projectId: string,
@@ -75,12 +87,23 @@ export async function enqueueSessionTranscriptEval(
       reference.revision,
     ]),
   );
+  const job: SessionTranscriptEvalJob = {
+    projectId: reference.projectId,
+    jobExecutionId,
+    sessionId: reference.sessionId,
+    revision: reference.revision,
+    transcriptS3Path,
+    evaluatorId: assignment.evaluatorId,
+    evaluatorType: assignment.evaluator.type,
+    evaluationRuleId: assignment.evaluationRule.id,
+    delay: assignment.evaluationRule.delay ?? 0,
+  };
   await prisma.jobExecution.upsert({
-    where: { id: jobExecutionId, projectId: reference.projectId },
+    where: { id: job.jobExecutionId, projectId: job.projectId },
     create: {
-      id: jobExecutionId,
-      projectId: reference.projectId,
-      jobConfigurationId: assignment.evaluationRule.id,
+      id: job.jobExecutionId,
+      projectId: job.projectId,
+      jobConfigurationId: job.evaluationRuleId,
       jobInputTraceId: null,
       jobInputObservationId: null,
       jobTemplateId: null,
@@ -89,52 +112,33 @@ export async function enqueueSessionTranscriptEval(
     },
     update: { status: JobExecutionStatus.PENDING },
   });
-  await addSessionTranscriptEvalJob({
-    payload: {
-      type: "session-transcript",
-      projectId: reference.projectId,
-      jobExecutionId,
-      sessionId: reference.sessionId,
-      revision: reference.revision,
-      transcriptS3Path,
-      evaluatorId: assignment.evaluatorId,
-      evaluationRuleId: assignment.evaluationRule.id,
-    },
-    evaluatorType: assignment.evaluator.type,
-    delay: assignment.evaluationRule.delay ?? 0,
-  });
+  await addSessionTranscriptEvalJob(job);
 }
 
-async function addSessionTranscriptEvalJob({
-  payload,
-  evaluatorType,
-  delay,
-}: {
-  payload: {
-    type: "session-transcript";
-    projectId: string;
-    jobExecutionId: string;
-    sessionId: string;
-    revision: string;
-    transcriptS3Path: string;
-    evaluatorId: string;
-    evaluationRuleId: string;
+async function addSessionTranscriptEvalJob(
+  job: SessionTranscriptEvalJob,
+): Promise<void> {
+  const shardingKey = `${job.projectId}-${job.jobExecutionId}`;
+  const payload = {
+    type: "session-transcript" as const,
+    projectId: job.projectId,
+    jobExecutionId: job.jobExecutionId,
+    sessionId: job.sessionId,
+    revision: job.revision,
+    transcriptS3Path: job.transcriptS3Path,
+    evaluatorId: job.evaluatorId,
+    evaluationRuleId: job.evaluationRuleId,
   };
-  evaluatorType: EvalTemplateType;
-  delay: number;
-}): Promise<void> {
-  const { projectId, jobExecutionId } = payload;
-  const shardingKey = `${projectId}-${jobExecutionId}`;
-  const options = { delay, jobId: jobExecutionId };
+  const options = { delay: job.delay, jobId: job.jobExecutionId };
 
-  if (evaluatorType === EvalTemplateTypeEnum.CODE) {
+  if (job.evaluatorType === EvalTemplateTypeEnum.CODE) {
     const queue = CodeEvalExecutionQueue.getInstance({ shardingKey });
     if (!queue) throw new Error("CodeEvalExecutionQueue is not initialized");
     await queue.add(
       QueueName.CodeEvalExecution,
       {
         timestamp: new Date(),
-        id: jobExecutionId,
+        id: job.jobExecutionId,
         name: QueueJobs.CodeEvalExecution,
         payload,
       },
@@ -149,7 +153,7 @@ async function addSessionTranscriptEvalJob({
     QueueName.LLMAsJudgeExecution,
     {
       timestamp: new Date(),
-      id: jobExecutionId,
+      id: job.jobExecutionId,
       name: QueueJobs.LLMAsJudgeExecution,
       payload,
     },
