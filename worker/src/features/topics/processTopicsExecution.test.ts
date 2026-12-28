@@ -34,6 +34,7 @@ const { topicSourceKey } = vi.hoisted(() => ({
     ]),
 }));
 const state = vi.hoisted(() => ({
+  windowAssignment: vi.fn(async (_projectId: string, _runId: string) => {}),
   executions: new Map<string, TopicExecution>(),
   summaries: new Map<string, TopicSummary>(),
   runs: new Map<string, TopicRun>(),
@@ -132,6 +133,7 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     }),
     getTopicTextResponseMetadata: () => undefined,
     checkUnsetTopicModelParams: async (models: unknown) => models,
+    enqueueTopicWindowAssignment: state.windowAssignment,
     // A refit's rule selects every trace unless the test marks it deleted.
     getTopicRule: async () => {
       if (state.ruleLookupError) throw state.ruleLookupError;
@@ -1432,6 +1434,10 @@ describe("Topics execution", () => {
     expect(second.topics).toHaveLength(3);
     for (const topic of first.topics)
       expect(second.topics).toContainEqual(topic);
+    expect(state.windowAssignment).toHaveBeenLastCalledWith(
+      "project",
+      second.id,
+    );
     const added = second.topics.find(
       (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
     )!;
@@ -1692,6 +1698,59 @@ describe("Topics execution", () => {
         runId: first.id,
       });
       expect(entry(lagging, "claimState", "Positive")).toBeDefined();
+    });
+
+    it("counts per label how many traces kept their topic, moved to another or lost it", async () => {
+      // Negative: topics of 51 and 98 summaries, plus one without a topic. Positive: 1 topic of 50.
+      seedSummaries(200, undefined, [labeled]);
+      label((i) => i < 150);
+      await firstMap();
+      // One Positive summary no longer matches any topic.
+      const lost = [...state.summaries.values()].at(-1)!;
+      lost.embedding.fill(0);
+      lost.embedding[5] = 1;
+      // Another one was summarized again without a label.
+      [...state.summaries.values()].at(-2)!.labels = [];
+      // Negative rebases: its topic of 98 splits into new ones, which leave 16 of its traces out.
+      state.numeric.mockImplementation(async (vectors: number[][]) => {
+        const split = await splitSecondGroup(vectors);
+        return {
+          ...split,
+          labels: split.labels.map((group, i) =>
+            vectors[i][5] === 1 ? -1 : group,
+          ),
+        };
+      });
+      vi.mocked(recordIncrement).mockClear();
+      await refit("second");
+
+      const counted = vi
+        .mocked(recordIncrement)
+        .mock.calls.filter(([name]) => name === "langfuse.topics.refit_traces")
+        .map(([, count, tags]) => ({ count, ...tags }));
+      const rebuilt = {
+        applied: "false",
+        reason: "granularity_lag",
+        per_label: "true",
+      };
+      const carried = { applied: "true", per_label: "true" };
+      expect(counted).toHaveLength(6);
+      expect(counted).toEqual(
+        expect.arrayContaining([
+          { ...rebuilt, result: "kept", count: 51 },
+          { ...rebuilt, result: "moved", count: 82 },
+          { ...rebuilt, result: "unassigned", count: 16 },
+          { ...carried, result: "kept", count: 48 },
+          { ...carried, result: "unassigned", count: 1 },
+          {
+            applied: "false",
+            reason: "unlabeled",
+            per_label: "true",
+            result: "unassigned",
+            count: 1,
+          },
+        ]),
+      );
     });
 
     it("keeps a label under 30 summaries as one topic that continues across refits", async () => {

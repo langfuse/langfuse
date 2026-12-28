@@ -103,6 +103,7 @@ const getMetricsFilterColumnSpecs = ({
             type: "string",
             internal: "internalValue",
             ...presence,
+            ...(aliases ? { aliases } : {}),
           },
         };
   };
@@ -142,16 +143,17 @@ const getMetricsFilterColumnSpecs = ({
     // actually resolves them to a real dimension.
     {
       column: {
-        name: "Tags",
-        id: "tags",
+        name: "Trace Tags",
+        id: "traceTags",
         type: "arrayOptions",
         options: tagsOptions,
         internal: "internalValue",
+        aliases: ["Tags"],
       },
       customSelect: true,
     },
-    suggestString("User", "user", userOptions, undefined, true),
-    suggestString("Session", "session", sessionOptions, undefined, true),
+    suggestString("User ID", "userId", userOptions, ["User"], true),
+    suggestString("Session ID", "sessionId", sessionOptions, ["Session"], true),
     {
       column: {
         name: "Metadata",
@@ -193,7 +195,7 @@ const getMetricsFilterColumnSpecs = ({
       {
         column: {
           name: "Observation Name",
-          id: "observationName",
+          id: "name",
           type: "stringOptions",
           options: observationNameOptions,
           internal: "internalValue",

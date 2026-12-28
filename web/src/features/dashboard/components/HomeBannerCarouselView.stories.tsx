@@ -109,6 +109,22 @@ export const TestArrowsShowOnHoverAndSwitchTheSlide = meta.story({
       await waitFor(() => expect(next).toBeVisible());
       await expect(previous).toBeVisible();
 
+      // The strip between the card and an arrow belongs to the arrow, so the
+      // pointer never leaves the banner on its way there.
+      const card = canvas
+        .getByRole("link", { name: /Use Langfuse with coding agents/ })
+        .getBoundingClientRect();
+      await expect(
+        previous.parentElement?.contains(
+          document.elementFromPoint(card.left - 8, card.top + 2),
+        ),
+      ).toBe(true);
+      await expect(
+        next.parentElement?.contains(
+          document.elementFromPoint(card.right + 8, card.bottom - 2),
+        ),
+      ).toBe(true);
+
       await browserUserEvent.click(next);
       await waitFor(() =>
         expect(secondDot).toHaveAttribute("aria-current", "true"),

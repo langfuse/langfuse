@@ -164,6 +164,7 @@ function LoadedTraceDetailActions({
       trace,
       observations: trace.observations,
       traceContext,
+      isPlaceholderData,
     });
   return (
     <DeleteTraceDialogController

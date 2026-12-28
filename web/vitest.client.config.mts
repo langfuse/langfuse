@@ -1,7 +1,6 @@
 import { mergeConfig } from "vitest/config";
 import sharedConfig from "./vitest.shared.mjs";
 
-// A standalone project honors CLI --exclude for files already run by Bun.
 export default mergeConfig(sharedConfig, {
   test: {
     name: "client",

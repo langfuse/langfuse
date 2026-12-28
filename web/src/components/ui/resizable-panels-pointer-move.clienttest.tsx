@@ -56,14 +56,16 @@ function dispatchPointerMove(target: EventTarget) {
   };
   window.addEventListener("error", onError);
   try {
-    target.dispatchEvent(
-      new PointerEvent("pointermove", {
-        bubbles: true,
-        clientX: 0,
-        clientY: 0,
-        pointerId: 1,
-      }),
-    );
+    act(() => {
+      target.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: 0,
+          clientY: 0,
+          pointerId: 1,
+        }),
+      );
+    });
   } finally {
     window.removeEventListener("error", onError);
   }
@@ -131,9 +133,7 @@ describe("react-resizable-panels pointermove hit testing", () => {
         iframeDocument,
       );
       const separator = view.container.querySelector("[data-separator]");
-      act(() => {
-        dispatchPointerMove(document.body);
-      });
+      dispatchPointerMove(document.body);
       // The parent split is still a hit. Only the other document's group is
       // skipped, so this separator enters the hover state.
       expect(separator).toHaveAttribute("data-separator", "hover");

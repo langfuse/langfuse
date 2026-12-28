@@ -51,6 +51,9 @@ import {
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { TypeSafeUpstreamCards } from "@/src/features/llm-api-key/components/TypeSafeUpstreamCards/TypeSafeUpstreamCards";
 import { AnthropicModelFamilyCheckbox } from "@/src/features/llm-api-key/components/AnthropicModelFamilyCheckbox/AnthropicModelFamilyCheckbox";
+import { ModelNameSelect } from "@/src/features/llm-api-key/components/ModelNameSelect/ModelNameSelect";
+import { canDiscoverModels } from "@/src/features/llm-api-key/availableModels";
+import { useDiscoveredModels } from "@/src/features/llm-api-key/useDiscoveredModels";
 import { BedrockRoleSetupInstructions } from "@/src/features/llm-api-key/components/BedrockRoleSetupInstructions/BedrockRoleSetupInstructions";
 import { useBedrockIamRoleAuth } from "@/src/features/llm-api-key/useBedrockIamRoleAuth";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
@@ -591,6 +594,34 @@ export function CreateLLMApiKeyForm({
     name: "extraHeaders",
   });
 
+  // Suggests the saved connection's listed models once a model name field is
+  // opened. They are listed for the saved base URL, key and extra headers, so
+  // changing any of them returns the fields to plain text inputs.
+  const [wantsModelSuggestions, setWantsModelSuggestions] = useState(false);
+  const headerPairs = (
+    headers: ({ key?: string; value?: string } | undefined)[] = [],
+  ) =>
+    JSON.stringify(headers.map((header) => [header?.key, header?.value ?? ""]));
+  const usesSavedEndpoint =
+    form.watch("baseURL") === form.formState.defaultValues?.baseURL &&
+    form.watch("secretKey") === form.formState.defaultValues?.secretKey &&
+    headerPairs(form.watch("extraHeaders")) ===
+      headerPairs(form.formState.defaultValues?.extraHeaders);
+  const canSuggestModels =
+    mode === "update" &&
+    existingKey !== undefined &&
+    existingKey.adapter === currentAdapter &&
+    canDiscoverModels(existingKey) &&
+    usesSavedEndpoint;
+  const discoveredModels = useDiscoveredModels({
+    owner,
+    connectionId: existingKey?.id,
+    enabled: wantsModelSuggestions && canSuggestModels,
+  });
+  const customModelValues = form
+    .watch("customModels")
+    .map((model) => model.value);
+
   const renderCustomModelsField = () => (
     <FormField
       control={form.control}
@@ -619,10 +650,35 @@ export function CreateLLMApiKeyForm({
 
           {fields.map((customModel, index) => (
             <span key={customModel.id} className="flex flex-row space-x-2">
-              <Input
-                {...form.register(`customModels.${index}.value`)}
-                placeholder={`Custom model name ${index + 1}`}
-              />
+              {canSuggestModels ? (
+                <FormField
+                  control={form.control}
+                  name={`customModels.${index}.value`}
+                  render={({ field }) => (
+                    <ModelNameSelect
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      onOpen={() => setWantsModelSuggestions(true)}
+                      placeholder={`Custom model name ${index + 1}`}
+                      isLoadingSuggestions={discoveredModels.isLoading}
+                      suggestions={discoveredModels.models.filter(
+                        (model) =>
+                          !customModelValues.some(
+                            (value, valueIndex) =>
+                              valueIndex !== index && value === model,
+                          ),
+                      )}
+                    />
+                  )}
+                />
+              ) : (
+                <Input
+                  {...form.register(`customModels.${index}.value`)}
+                  placeholder={`Custom model name ${index + 1}`}
+                />
+              )}
               {currentAdapter === LLMAdapter.Bedrock && (
                 <FormField
                   control={form.control}

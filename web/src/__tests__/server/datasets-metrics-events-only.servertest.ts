@@ -13,9 +13,14 @@ import { randomUUID } from "crypto";
 import { prisma } from "@langfuse/shared/src/db";
 import { createEvent, createEventsCh } from "@langfuse/shared/src/server";
 import { env } from "@langfuse/shared/src/env";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { datasetRouter } from "@/src/features/datasets/server/dataset-router";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ datasets: datasetRouter });
 
 const maybe = eventsTableAvailable ? describe : describe.skip;
 
@@ -38,7 +43,7 @@ maybe("datasets.allDatasetsMetrics in events_only write mode", () => {
   });
 
   const ctx = createInnerTRPCContext({ session, headers: {} });
-  const caller = appRouter.createCaller({ ...ctx, prisma });
+  const caller = testRouter.createCaller({ ...ctx, prisma });
 
   it("reads experiment count and latest start time from events", async () => {
     expect(env.LANGFUSE_MIGRATION_V4_WRITE_MODE).toBe("events_only");

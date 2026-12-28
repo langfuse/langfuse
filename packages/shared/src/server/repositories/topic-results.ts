@@ -28,13 +28,17 @@ import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
 import {
   aliasRef,
+  argMaxIf,
+  array,
   arrayElement,
   arrayJoin,
+  count,
   grouping,
   groupingSets,
   has,
   indexOf,
   literal,
+  tuple,
   typedValue,
   uniqCombined,
   uniqCombinedIf,
@@ -1202,6 +1206,178 @@ export async function getTopicResultCounts(input: {
         .sort((a, b) => b.count - a.count),
     };
   });
+}
+
+type TopicFacetFlowCounts = {
+  /** Traces per facet and bucket; every facet's buckets sum to the same total. */
+  buckets: { facetId: string; bucket: string; count: number }[];
+  /** Traces per pair of buckets of neighbouring facets. */
+  pairs: {
+    sourceFacetId: string;
+    sourceBucket: string;
+    targetFacetId: string;
+    targetBucket: string;
+    count: number;
+  }[];
+};
+
+/**
+ * Exact trace counts per bucket of each facet and per bucket pair of
+ * neighbouring facets, both from one per-trace read, so they add up. The
+ * traces are those with an assignment in any facet's run and window; each
+ * counts once per facet, by its newest assignment there.
+ */
+export async function getTopicFacetFlowCounts(input: {
+  projectId: string;
+  /** In column order, each facet once. */
+  facets: {
+    facetId: string;
+    runId: string;
+    window: TopicTimeRange;
+    /** Bucket per topic id. */
+    buckets: ReadonlyMap<string, string>;
+  }[];
+  /** Bucket of a topic without one. */
+  otherBucket: string;
+  /** Bucket of the outlier topic and of a trace without a row in the facet's run. */
+  unassignedBucket: string;
+}): Promise<TopicFacetFlowCounts> {
+  const { facets } = input;
+  if (facets.length === 0) return { buckets: [], pairs: [] };
+
+  const perTrace = getClickhouseKysely()
+    .selectFrom("topic_assignments as a")
+    .$call(
+      withoutDedup(
+        ["topic_assignments"],
+        "argMax per trace and facet reads the newest assignment, so older versions change nothing",
+      ),
+    )
+    .select((eb) =>
+      array(
+        ...facets.map((facet) => {
+          const topics = [...facet.buckets].filter(
+            ([topicId]) => topicId !== "",
+          );
+          // `indexOf` is 0 for a topic without a bucket and 1 for the outlier topic,
+          // which is also what a trace without a row in the facet reads.
+          return eb.fn<string>("arrayElement", [
+            typedValue<string[]>(
+              [
+                input.otherBucket,
+                input.unassignedBucket,
+                ...topics.map(([, bucket]) => bucket),
+              ],
+              "Array(String)",
+            ),
+            eb(
+              eb.fn<number>("indexOf", [
+                typedValue<string[]>(
+                  ["", ...topics.map(([topicId]) => topicId)],
+                  "Array(String)",
+                ),
+                argMaxIf(
+                  eb.ref("a.topic_stable_id"),
+                  tuple(
+                    eb.ref("a.facet_version"),
+                    eb.ref("a.created_at"),
+                    eb.ref("a.origin"),
+                  ),
+                  eb("a.facet_id", "=", facet.facetId),
+                ),
+              ]),
+              "+",
+              literal(1),
+            ),
+          ]);
+        }),
+      ).as("buckets"),
+    )
+    .where("a.trace_id", "!=", literal(""))
+    .where((eb) =>
+      eb.or(
+        facets.map((facet) => {
+          const { from, to } = topicTimeRangeSchema.parse(facet.window);
+          return eb.and([
+            eb("a.facet_id", "=", facet.facetId),
+            eb("a.clustering_run_id", "=", facet.runId),
+            eb("a.unit_start_time", ">=", from),
+            eb("a.unit_start_time", "<", to),
+          ]);
+        }),
+      ),
+    )
+    .$call(excludeInternalEvalEnvironments((eb) => eb.ref("a.environment")))
+    .groupBy("a.trace_id");
+
+  // Pair n joins facets n and n + 1. A single facet keeps pair 1, whose target reads ''.
+  const pairNumbers = facets.slice(1).map((_, index) => index + 1);
+  const query = getClickhouseKysely()
+    .selectFrom(perTrace.as("t"))
+    .$call(
+      arrayJoin(() => ({
+        pair: typedValue<number[]>(
+          pairNumbers.length > 0 ? pairNumbers : [1],
+          "Array(UInt8)",
+        ),
+      })),
+    )
+    .select((eb) => [
+      aliasRef<number>("pair").as("pair"),
+      eb
+        .fn<string>("arrayElement", [eb.ref("t.buckets"), aliasRef("pair")])
+        .as("source"),
+      eb
+        .fn<string>("arrayElement", [
+          eb.ref("t.buckets"),
+          eb(aliasRef<number>("pair"), "+", literal(1)),
+        ])
+        .as("target"),
+      count().as("count"),
+    ])
+    .groupBy([aliasRef("pair"), aliasRef("source"), aliasRef("target")]);
+
+  const rows = await queryClickhouseAst(query, {
+    ...READ_OPTIONS,
+    projectId: input.projectId,
+    tags: { route: "topics-facet-flows" },
+  });
+
+  const bucketCounts = new Map<string, Map<string, number>>();
+  const addToBucket = (facetId: string, bucket: string, traces: number) => {
+    const counts = bucketCounts.get(facetId) ?? new Map<string, number>();
+    counts.set(bucket, (counts.get(bucket) ?? 0) + traces);
+    bucketCounts.set(facetId, counts);
+  };
+  const pairs: TopicFacetFlowCounts["pairs"] = [];
+  for (const row of rows) {
+    const source = facets[row.pair - 1];
+    const target = facets[row.pair];
+    if (!source) continue;
+    const traces = Number(row.count);
+    addToBucket(source.facetId, row.source, traces);
+    if (!target) continue;
+    // The last facet starts no pair; its buckets are the targets of the pair before it.
+    if (row.pair === facets.length - 1)
+      addToBucket(target.facetId, row.target, traces);
+    pairs.push({
+      sourceFacetId: source.facetId,
+      sourceBucket: row.source,
+      targetFacetId: target.facetId,
+      targetBucket: row.target,
+      count: traces,
+    });
+  }
+  return {
+    buckets: [...bucketCounts].flatMap(([facetId, counts]) =>
+      [...counts].map(([bucket, traces]) => ({
+        facetId,
+        bucket,
+        count: traces,
+      })),
+    ),
+    pairs,
+  };
 }
 
 /**

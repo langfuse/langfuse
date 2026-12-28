@@ -1,5 +1,5 @@
 import { isProjectOtelUser } from "../redis/otelProjectTracking";
-import { recordIncrement } from "..";
+import { recordIncrement } from "../instrumentation";
 import { env } from "../../env";
 
 /**

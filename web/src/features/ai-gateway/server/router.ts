@@ -23,7 +23,6 @@ import {
   type AuthedSession,
   createTRPCRouter,
   protectedOrganizationProcedure,
-  protectedOrganizationProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
 import { getProductBaseUrl } from "@/src/utils/base-url";
@@ -576,7 +575,7 @@ export const aiGatewayRouter = createTRPCRouter({
     }),
 
   /** Returns the Bedrock IAM external ID for a new or edited connection or guardrail. */
-  getBedrockExternalId: protectedOrganizationProcedureWithoutTracing
+  getBedrockExternalId: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
         nonce: z.uuid(),
@@ -596,7 +595,7 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
-  testConnection: protectedOrganizationProcedureWithoutTracing
+  testConnection: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
         /** The connection being edited, whose stored header values the test reuses. */
@@ -637,7 +636,7 @@ export const aiGatewayRouter = createTRPCRouter({
       }
     }),
 
-  createConnection: protectedOrganizationProcedureWithoutTracing
+  createConnection: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
         name: connectionNameSchema,
@@ -664,7 +663,7 @@ export const aiGatewayRouter = createTRPCRouter({
       return connection;
     }),
 
-  updateConnection: protectedOrganizationProcedureWithoutTracing
+  updateConnection: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
         id: z.string(),
@@ -743,7 +742,7 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
-  testConnectionModel: protectedOrganizationProcedureWithoutTracing
+  testConnectionModel: protectedOrganizationProcedure
     .input(connectionInput.extend({ model: customModelSchema }))
     .mutation(async ({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
@@ -1170,8 +1169,7 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
-  // Returns the plaintext secret key once, so the procedure must not be traced.
-  createApiKey: protectedOrganizationProcedureWithoutTracing
+  createApiKey: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
         name: z.string().trim().min(1, "Gateway keys need a name").max(500),

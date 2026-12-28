@@ -1,7 +1,10 @@
 import dns from "node:dns/promises";
 import type * as SharedServer from "@langfuse/shared/src/server";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { automationsRouter } from "@/src/features/automations/server/router";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { type Prisma, prisma } from "@langfuse/shared/src/db";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
@@ -26,6 +29,8 @@ import {
 import { TRPCError } from "@trpc/server";
 import { type MockInstance } from "vitest";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ automations: automationsRouter });
 
 // Fake Slack workspace: the bot is in private channels "G_PRIVATE" and archived
 // "G_ARCHIVED". Slack API calls are faked; the access logic is real.
@@ -132,7 +137,7 @@ async function prepare() {
   });
 
   const ctx = createInnerTRPCContext({ session, headers: {} });
-  const caller = appRouter.createCaller({ ...ctx, prisma });
+  const caller = testRouter.createCaller({ ...ctx, prisma });
 
   __orgIds.push(org.id);
 
@@ -349,7 +354,7 @@ describe("automations trpc", () => {
         session: limitedSession,
         headers: {},
       });
-      const limitedCaller = appRouter.createCaller({ ...limitedCtx, prisma });
+      const limitedCaller = testRouter.createCaller({ ...limitedCtx, prisma });
 
       const response = await limitedCaller.automations.getAutomations({
         projectId: project.id,
@@ -1095,7 +1100,7 @@ describe("automations trpc", () => {
         session: limitedSession,
         headers: {},
       });
-      const limitedCaller = appRouter.createCaller({ ...limitedCtx, prisma });
+      const limitedCaller = testRouter.createCaller({ ...limitedCtx, prisma });
 
       await expect(
         limitedCaller.automations.createAutomation({
@@ -1356,7 +1361,7 @@ describe("automations trpc", () => {
           installerSlackUserId: "U_INSTALLER",
         },
       });
-      const otherUserCaller = appRouter.createCaller({
+      const otherUserCaller = testRouter.createCaller({
         ...createInnerTRPCContext({
           session: automationsSession({
             org: prepared.org,
@@ -2967,7 +2972,7 @@ describe("automations trpc", () => {
         session: limitedSession,
         headers: {},
       });
-      const limitedCaller = appRouter.createCaller({ ...limitedCtx, prisma });
+      const limitedCaller = testRouter.createCaller({ ...limitedCtx, prisma });
 
       await expect(
         limitedCaller.automations.regenerateWebhookSecret({
@@ -3382,7 +3387,7 @@ describe("automations trpc", () => {
         projectRole: "VIEWER",
       });
 
-      return appRouter.createCaller({
+      return testRouter.createCaller({
         ...createInnerTRPCContext({ session: viewerSession, headers: {} }),
         prisma,
       });
@@ -3485,7 +3490,7 @@ describe("automations trpc", () => {
         orgRole: "MEMBER",
         projectRole: "VIEWER",
       });
-      return appRouter.createCaller({
+      return testRouter.createCaller({
         ...createInnerTRPCContext({ session: viewerSession, headers: {} }),
         prisma,
       });

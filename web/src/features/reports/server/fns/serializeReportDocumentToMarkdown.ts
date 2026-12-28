@@ -420,13 +420,9 @@ function serializePivotTableMarkdown(
 ): string {
   const grouped = groupedMetricTable(
     result.values,
+    config.queries,
     config.display.hideUnattributedRows,
-    result.status === "complete"
-      ? {
-          queries: config.queries,
-          rowLimit: config.display.rowLimit ?? 100,
-        }
-      : undefined,
+    result.status === "complete" ? (config.display.rowLimit ?? 100) : undefined,
   );
   if (grouped) {
     if (grouped.rows.length === 0) return NO_MATCHING_ROWS_FALLBACK;

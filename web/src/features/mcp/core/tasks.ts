@@ -13,6 +13,13 @@
  * To add a task tool: write an `McpTaskKind`, list it in the feature module's
  * `taskKinds`, and from the tool that starts the work answer with
  * `createTaskResult(...)` when it returns a task.
+ *
+ * Every task request counts as `langfuse.mcp.task`, tagged with the task's
+ * `kind`, the `operation` (create, get, update, cancel) and its `outcome`:
+ * for create, `task` or `inline` (the client did not declare the extension
+ * and got the plain result); for get, the task's status; otherwise
+ * `ok`/`cancelled`, `not_found`, `rejected` (a client error, such as
+ * cancelling a kind that cannot stop) or `error`.
  */
 
 import {
@@ -32,6 +39,7 @@ import {
 } from "@modelcontextprotocol/server/ext/tasks";
 import { z } from "zod";
 import { ForbiddenError, LangfuseNotFoundError } from "@langfuse/shared";
+import { recordIncrement } from "@langfuse/shared/src/server";
 import type { ProjectAction } from "@langfuse/shared/rbac";
 import { authorizeProject } from "@/src/features/rbac/authorize";
 import type { AuthorizedServerContext, ServerContext } from "../types";
@@ -97,13 +105,46 @@ export async function createTaskResult(params: {
 }): Promise<TaskToolResult | undefined> {
   const { context, request, kind, ref } = params;
   if (!context.tasksExtension || !request || !declaresTasksExtension(request)) {
+    recordTaskOperation(kind.name, "create", "inline");
     return undefined;
   }
-  return context.tasksExtension.create(request, {
+  const task = await context.tasksExtension.create(request, {
     ttlMs: kind.ttlMs,
     pollIntervalMs: kind.pollIntervalMs,
     context: { taskId: encodeTaskId(kind, context.projectId, ref) },
   });
+  recordTaskOperation(kind.name, "create", "task");
+  return task;
+}
+
+type TaskOperation = "create" | "get" | "update" | "cancel";
+
+function recordTaskOperation(
+  kind: string,
+  operation: TaskOperation,
+  outcome: string,
+) {
+  recordIncrement("langfuse.mcp.task", 1, { kind, operation, outcome });
+}
+
+/** Runs a task request and counts it, by the outcome it resolves to or throws. */
+async function countTaskOperation<T>(
+  kind: string,
+  operation: TaskOperation,
+  fn: () => Promise<T>,
+  outcome: (result: T) => string,
+): Promise<T> {
+  try {
+    const result = await fn();
+    recordTaskOperation(kind, operation, outcome(result));
+    return result;
+  } catch (error) {
+    const rejected =
+      error instanceof ProtocolError &&
+      error.code !== ProtocolErrorCode.InternalError;
+    recordTaskOperation(kind, operation, rejected ? "rejected" : "error");
+    throw error;
+  }
 }
 
 /** isTaskResult recognizes the task handle a tool answers with. */
@@ -149,6 +190,42 @@ class McpTaskKindStore implements TaskStore {
   }
 
   async get(taskId: string): Promise<DetailedTask | undefined> {
+    return countTaskOperation(
+      this.kindName(taskId),
+      "get",
+      () => this.read(taskId),
+      (task) => task?.status ?? "not_found",
+    );
+  }
+
+  /** No task asks the client for input, so an update of a known task changes nothing. */
+  async update(taskId: string): Promise<boolean> {
+    return countTaskOperation(
+      this.kindName(taskId),
+      "update",
+      async () => (await this.read(taskId)) !== undefined,
+      (known) => (known ? "ok" : "not_found"),
+    );
+  }
+
+  async cancel(taskId: string): Promise<boolean> {
+    return countTaskOperation(
+      this.kindName(taskId),
+      "cancel",
+      async () => {
+        const task = this.resolve(taskId);
+        if (!task) return false;
+        const cancelled = await withTaskErrors(async () => {
+          await task.kind.cancel(task.context, task.ref);
+          return true;
+        });
+        return cancelled ?? false;
+      },
+      (cancelled) => (cancelled ? "cancelled" : "not_found"),
+    );
+  }
+
+  private async read(taskId: string): Promise<DetailedTask | undefined> {
     const task = this.resolve(taskId);
     if (!task) return undefined;
     const state = await withTaskErrors(() =>
@@ -157,19 +234,10 @@ class McpTaskKindStore implements TaskStore {
     return state && toDetailedTask(task.kind, taskId, state);
   }
 
-  /** No task asks the client for input, so an update of a known task changes nothing. */
-  async update(taskId: string): Promise<boolean> {
-    return (await this.get(taskId)) !== undefined;
-  }
-
-  async cancel(taskId: string): Promise<boolean> {
-    const task = this.resolve(taskId);
-    if (!task) return false;
-    const cancelled = await withTaskErrors(async () => {
-      await task.kind.cancel(task.context, task.ref);
-      return true;
-    });
-    return cancelled ?? false;
+  /** The kind a task id names, as a metric tag: a served kind or `unknown`. */
+  private kindName(taskId: string): string {
+    const prefix = taskId.slice(0, taskId.indexOf("_"));
+    return this.kinds.some((k) => k.name === prefix) ? prefix : "unknown";
   }
 
   /** The kind, project and reference a task id names, if this key may read it. */

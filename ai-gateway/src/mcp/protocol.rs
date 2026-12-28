@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json, value::RawValue};
 
 use crate::{
     resolution::{McpCapability, McpRemoteServerTarget},
-    telemetry::McpObservationKind,
+    telemetry::{CODEX_TURN_METADATA_KEY, McpObservationKind},
 };
 
 pub(crate) const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
@@ -253,6 +253,8 @@ pub(crate) struct ParsedMcpRequest {
     params_raw: Option<Box<RawValue>>,
     pub(crate) client_capabilities_json: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
+    /// The coding agent's turn metadata from `_meta`, if any.
+    pub(crate) client_metadata: Option<Map<String, Value>>,
 }
 
 impl ParsedMcpRequest {
@@ -504,6 +506,7 @@ pub(crate) fn parse_mcp_request(
         session_id,
         raw_body: Some(raw_body),
         initialize_version_span,
+        client_metadata: params_head.meta.and_then(take_agent_metadata),
         params_raw: envelope.params,
         client_capabilities_json,
         trace_headers,
@@ -601,6 +604,7 @@ fn try_parse_legacy_client_response(
         params_raw: None,
         client_capabilities_json: None,
         trace_headers: HeaderMap::new(),
+        client_metadata: None,
     }))
 }
 
@@ -1268,6 +1272,12 @@ fn extract_target_name(method: &str, params: &McpParamsHead<'_>) -> Option<Strin
         _ => None,
     }?;
     (!raw.trim().is_empty()).then(|| raw.to_owned())
+}
+
+/// Keeps only the coding agent's entry of `_meta`.
+fn take_agent_metadata(mut meta: Map<String, Value>) -> Option<Map<String, Value>> {
+    let entry = meta.remove_entry(CODEX_TURN_METADATA_KEY)?;
+    Some(Map::from_iter([entry]))
 }
 
 fn effective_trace_headers(
