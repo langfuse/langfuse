@@ -31,7 +31,8 @@ import { apiKeyResourceKinds } from "@/src/features/apiKey/fns/apiKeyResourceKin
 import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
 import { apiKeyRoleGrowthNote } from "@/src/features/apiKey/constants/apiKeyRoleGrowthNote";
 import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
-import { rolePermissionCountLabel } from "@/src/features/rbac/components/RolePermissionList";
+import { ApiKeyPermissionCount } from "@/src/features/apiKeys/components/ApiKeyPermissionCount";
+import { type PermissionLimit } from "@/src/features/rbac/components/RolePermissionList";
 import { RolePermissionPopup } from "@/src/features/rbac/components/RolePermissionPopup";
 import { RoleSelectItem } from "@/src/features/rbac/components/RoleSelectItem";
 
@@ -56,6 +57,10 @@ export type ApiKeyCreateDialogContentProps =
       nameError?: string | null;
       formError?: string | null;
       onClearErrors?: () => void;
+      /** roleDisabledReason makes a role unselectable and explains why. */
+      roleDisabledReason?: (role: SystemRole) => string | undefined;
+      /** permissionLimit shows the roles' permissions as "N of M" under the limit. */
+      permissionLimit?: PermissionLimit;
     }
   | (DistributiveOmit<
       React.ComponentProps<typeof ApiKeyDetailContent>,
@@ -103,6 +108,8 @@ function ApiKeyCreateForm({
   nameError,
   formError,
   onClearErrors,
+  roleDisabledReason,
+  permissionLimit,
 }: Extract<ApiKeyCreateDialogContentProps, { type: "form" }>) {
   const roles = apiKeyRolesOfferedForScope(scope);
   const resourceKinds = apiKeyResourceKinds(scope);
@@ -238,6 +245,7 @@ function ApiKeyCreateForm({
                     key={r}
                     role={r}
                     display={apiKeyRoleDisplay}
+                    disabledReason={roleDisabledReason?.(r)}
                     showIcon
                     onViewPermissions={openPermissions}
                   />
@@ -256,7 +264,11 @@ function ApiKeyCreateForm({
               >
                 View{" "}
                 <span className="inline-flex items-center gap-0.5 underline">
-                  {rolePermissionCountLabel(role, resourceKinds)}
+                  <ApiKeyPermissionCount
+                    role={role}
+                    resourceKinds={resourceKinds}
+                    limit={permissionLimit}
+                  />
                   <ArrowUpRight size="sm" />
                 </span>
               </button>
@@ -272,6 +284,7 @@ function ApiKeyCreateForm({
           role={permissionsRole}
           display={(target) => apiKeyPermissionPopupDisplay(target, scope)}
           resourceKinds={resourceKinds}
+          limit={permissionLimit}
         />
       </DialogBody>
       <DialogFooter>
