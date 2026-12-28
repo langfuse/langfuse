@@ -163,19 +163,6 @@ type DateColumn<DB, TB extends keyof DB> = (
   eb: ExpressionBuilder<DB, TB>,
 ) => Expression<Date | null>;
 
-/**
- * How {@link within} binds the bounds: `"column"` (the default) as the
- * column's type, `"utc"` as {@link utcDateTime} (`DateTime64(3, 'UTC')`), for
- * a read whose bounds already bind that way.
- */
-type WithinOptions = { bind?: keyof typeof WITHIN_BINDS };
-
-/** How {@link within} binds a bound, per {@link WithinOptions} `bind`. */
-const WITHIN_BINDS = {
-  column: (date: Date) => date,
-  utc: utcDateTime,
-};
-
 /** The operator {@link within} closes the range with, per window end. */
 const WITHIN_END_OPERATORS = {
   exclusive: "<",
@@ -205,17 +192,15 @@ export function column<
  *   `InclusiveTimeWindow` emits `<= {to}`, so a row at exactly `to` falls in
  *   this window and the next; use it only to keep a read that already ends
  *   with `<= to`.
- * - **Binds:** the column's type, or `DateTime64(3, 'UTC')` with
- *   `{ bind: "utc" }`. A `DateTime` column (whole seconds, as
- *   `billable_events.ingested_at`) needs a window on whole seconds; with the
- *   default bind the compiler throws `QueryCompileError` for any other.
+ * - **Binds:** both bounds as {@link utcDateTime} (`DateTime64(3, 'UTC')`).
+ *   Langfuse requires ClickHouse to run in UTC, where this selects the same
+ *   rows as binding the column's own type.
  * - **One bound only:** write `.where(col, ">=", from)` by hand.
  * - **Outside a builder:** {@link withinConditions} gives the two conjuncts.
  */
 export function within<DB, TB extends keyof DB>(
   column: DateColumn<DB, TB>,
   window: ParsedTimeWindow,
-  options: WithinOptions = {},
 ) {
   return <O>(
     qb: SelectQueryBuilder<DB, TB, O>,
@@ -224,7 +209,6 @@ export function within<DB, TB extends keyof DB>(
       expressionBuilder(qb),
       column,
       window,
-      options,
     );
     // Two `where` calls, so each bound is its own conjunct.
     return qb.where(lower).where(upper);
@@ -240,11 +224,9 @@ export function withinConditions<DB, TB extends keyof DB>(
   eb: ExpressionBuilder<DB, TB>,
   column: DateColumn<DB, TB>,
   window: ParsedTimeWindow,
-  { bind = "column" }: WithinOptions = {},
 ): [Expression<SqlBool>, Expression<SqlBool>] {
-  const bound = WITHIN_BINDS[bind];
   return [
-    eb(column(eb), ">=", bound(window.from)),
-    eb(column(eb), WITHIN_END_OPERATORS[window.end], bound(window.to)),
+    eb(column(eb), ">=", utcDateTime(window.from)),
+    eb(column(eb), WITHIN_END_OPERATORS[window.end], utcDateTime(window.to)),
   ];
 }

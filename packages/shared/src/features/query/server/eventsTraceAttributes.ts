@@ -39,6 +39,6 @@ export function eventsTraceAttributes(
     .select((eb) =>
       traceAggregationSelects(["id", "project_id", ...columns])(eb),
     )
-    .$call(within(column("e.start_time"), window, { bind: "utc" }))
+    .$call(within(column("e.start_time"), window))
     .groupBy(["e.trace_id", "e.project_id"]);
 }
