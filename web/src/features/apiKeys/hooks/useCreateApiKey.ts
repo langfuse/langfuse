@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
+import { type SystemRole } from "@langfuse/shared/src/db";
+
+import { type ApiKeyCreateValues } from "@/src/features/apiKeys/components/ApiKeyCreateDialogContent";
+import { type ApiKeyResource } from "@/src/features/apiKeys/fns/apiKeyRoleDisabledReason";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { type ApiKeyCreateValues } from "@/src/features/public-api/components/ApiKeyCreateDialogContent";
 import {
   EMPTY_API_KEY_CREATE_ERRORS,
   type ApiKeyCreateErrors,
@@ -9,21 +12,12 @@ import {
 import { parseApiKeyCreateError } from "@/src/features/public-api/fns/parseApiKeyCreateError";
 import { api, reportNonTrpcError, reportTrpcError } from "@/src/utils/api";
 
-type ApiKeyScope = "project" | "organization";
-
-type CreatedApiKeyResult = {
-  entityId: string;
-  secretKey: string;
-  role: ApiKeyCreateValues["role"];
-};
-
+/** useCreateApiKey creates a service key on the org or a project through apiKeys.create, keeping inline errors with the org they belong to. */
 export function useCreateApiKey({
-  entityId,
-  scope,
+  orgId,
   onCreated,
 }: {
-  entityId: string;
-  scope: ApiKeyScope;
+  orgId: string;
   onCreated: (created: CreatedApiKeyResult) => void;
 }) {
   const utils = api.useUtils();
@@ -32,7 +26,7 @@ export function useCreateApiKey({
   const pendingSessionRef = useRef(0);
 
   const [errorState, setErrorState] = useState<{
-    entityId: string;
+    orgId: string;
     errors: ApiKeyCreateErrors;
   } | null>(null);
 
@@ -46,27 +40,17 @@ export function useCreateApiKey({
     const isInlineVisible =
       pendingSessionRef.current === dialogSessionRef.current;
     if (isInlineVisible) {
-      setErrorState({
-        entityId,
-        errors: parseApiKeyCreateError(error),
-      });
+      setErrorState({ orgId, errors: parseApiKeyCreateError(error) });
     }
     reportTrpcError(error, "api-keys", { showToast: !isInlineVisible });
   };
 
-  const mutCreateProjectApiKey = api.projectApiKeys.create.useMutation({
+  const mutCreate = api.apiKeys.create.useMutation({
     onSuccess: () =>
       Promise.all([
+        utils.apiKeys.invalidate(),
         utils.projectApiKeys.invalidate(),
-        utils.apiKeys.invalidate(),
-      ]),
-    onError: handleMutationError,
-  });
-  const mutCreateOrgApiKey = api.organizationApiKeys.create.useMutation({
-    onSuccess: () =>
-      Promise.all([
         utils.organizationApiKeys.invalidate(),
-        utils.apiKeys.invalidate(),
       ]),
     onError: handleMutationError,
   });
@@ -81,33 +65,25 @@ export function useCreateApiKey({
   };
 
   const createApiKey = async (values: ApiKeyCreateValues) => {
-    const targetEntityId = entityId;
-    const requestSession = dialogSessionRef.current;
-    pendingSessionRef.current = requestSession;
+    const targetOrgId = orgId;
+    pendingSessionRef.current = dialogSessionRef.current;
     setErrorState(null);
 
     try {
-      const created =
-        scope === "project"
-          ? await mutCreateProjectApiKey.mutateAsync({
-              projectId: targetEntityId,
-              name: values.name || undefined,
-              role: values.role,
-              expiresAt: values.expiresAt,
-            })
-          : await mutCreateOrgApiKey.mutateAsync({
-              orgId: targetEntityId,
-              name: values.name || undefined,
-              role: values.role,
-              expiresAt: values.expiresAt,
-            });
+      const created = await mutCreate.mutateAsync({
+        ...createScope(targetOrgId, values.resource),
+        name: values.name,
+        role: values.role,
+        expiresAt: values.expiresAt,
+      });
 
       onCreated({
-        entityId: targetEntityId,
+        orgId: targetOrgId,
+        resource: values.resource,
         secretKey: created.secretKey,
         role: values.role,
       });
-      capture(`${scope}_settings:api_key_create`, {
+      capture(`${captureScope(values.resource)}_settings:api_key_create`, {
         role: values.role,
         expiresAt: values.expiresAt?.toISOString() ?? null,
       });
@@ -117,15 +93,41 @@ export function useCreateApiKey({
   };
 
   const errors =
-    errorState?.entityId === entityId
+    errorState?.orgId === orgId
       ? errorState.errors
       : EMPTY_API_KEY_CREATE_ERRORS;
 
   return {
     createApiKey,
-    isPending: mutCreateProjectApiKey.isPending || mutCreateOrgApiKey.isPending,
+    isPending: mutCreate.isPending,
     errors,
     clearErrors,
     handleDialogDismiss,
   };
 }
+
+/** createScope is the apiKeys.create scope for a resource: a project key or an org key. */
+function createScope(
+  orgId: string,
+  resource: ApiKeyResource,
+):
+  | { scope: "PROJECT"; orgId: string; projectId: string }
+  | { scope: "ORGANIZATION"; orgId: string } {
+  if ("projectId" in resource)
+    return { scope: "PROJECT", orgId, projectId: resource.projectId };
+  return { scope: "ORGANIZATION", orgId };
+}
+
+/** captureScope is the settings area a create event is reported under. */
+function captureScope(resource: ApiKeyResource): "project" | "organization" {
+  if ("projectId" in resource) return "project";
+  return "organization";
+}
+
+/** CreatedApiKeyResult is a new key's secret, resource and role, with the org it was created in. */
+type CreatedApiKeyResult = {
+  orgId: string;
+  resource: ApiKeyResource;
+  secretKey: string;
+  role: SystemRole;
+};

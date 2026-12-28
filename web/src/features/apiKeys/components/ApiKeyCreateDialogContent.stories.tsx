@@ -7,22 +7,38 @@ import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { FUTURE_EXPIRATION_ERROR } from "@/src/features/public-api/constants/apiKeyCreateErrors";
+import { type ApiKeyResourceOptions } from "@/src/features/apiKeys/fns/apiKeyResourceOptions";
 import { ApiKeyCreateDialogContent } from "./ApiKeyCreateDialogContent";
 
-const storySession = {
-  ...createSession({
-    expires: "2999-01-01T00:00:00.000Z",
-  }),
+const session = {
+  ...createSession({ expires: "2999-01-01T00:00:00.000Z" }),
   user: null,
   principal: undefined,
   policies: [],
+};
+
+const ORG_ID = "cm1demoorg000000000000001";
+
+const resources: ApiKeyResourceOptions = {
+  organization: {
+    resource: { orgId: ORG_ID },
+    label: "Acme (all projects)",
+  },
+  projects: [
+    { resource: { projectId: "project-checkout" }, label: "Checkout" },
+    {
+      resource: { projectId: "project-search" },
+      label: "Search",
+      disabledReason: "Requires project admin",
+    },
+  ],
 };
 
 const meta = preview.meta({
   component: ApiKeyCreateDialogContent,
   decorators: [
     (Story) => (
-      <SessionProvider session={storySession}>
+      <SessionProvider session={session}>
         <Dialog open onOpenChange={fn()}>
           <Story />
         </Dialog>
@@ -37,7 +53,8 @@ const meta = preview.meta({
 export const Default = meta.story({
   args: {
     type: "form",
-    scope: "project",
+    resources,
+    defaultResource: { orgId: ORG_ID },
     onSubmit: fn(),
     isPending: false,
   },
@@ -70,7 +87,8 @@ export const ExpirationValidationAndServerErrors = meta.story({
   name: "(Test) Past Custom Expiration Shows Inline Error And Clears Server Error",
   args: {
     type: "form",
-    scope: "project",
+    resources,
+    defaultResource: { orgId: ORG_ID },
     onSubmit: fn(),
     onClearErrors: fn(),
     expirationError: FUTURE_EXPIRATION_ERROR,
@@ -111,12 +129,42 @@ export const ExpirationValidationAndServerErrors = meta.story({
   },
 });
 
-export const OrganizationScope = meta.story({
+export const ProjectPreselected = meta.story({
+  name: "(Test) Submits The Chosen Project Resource",
   args: {
     type: "form",
-    scope: "organization",
+    resources,
+    defaultResource: { projectId: "project-checkout" },
     onSubmit: fn(),
     isPending: false,
+  },
+  play: async ({ args, canvasElement }) => {
+    if (args.type !== "form") return;
+    const screen = within(canvasElement.ownerDocument.body);
+
+    await expect(
+      screen.getByRole("combobox", { name: "Resources" }),
+    ).toHaveTextContent("Checkout");
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Resources" }));
+    await expect(
+      await screen.findByRole("option", { name: /Search/, hidden: true }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(
+      await screen.findByRole("option", {
+        name: "Acme (all projects)",
+        hidden: true,
+      }),
+    );
+
+    await userEvent.type(screen.getByLabelText("Name"), "CI key");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create API key" }),
+    );
+
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ resource: { orgId: ORG_ID }, name: "CI key" }),
+    );
   },
 });
 
