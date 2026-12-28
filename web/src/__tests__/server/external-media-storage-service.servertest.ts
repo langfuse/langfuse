@@ -9,32 +9,9 @@ import {
   createOrgProjectAndApiKey,
   StorageServiceFactory,
 } from "@langfuse/shared/src/server";
-import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 
 import { createExternalMediaStorageService } from "@/src/ee/features/external-media-storage/server/service";
-
-vi.mock("@langfuse/shared/src/server", async () => {
-  const actual = await vi.importActual("@langfuse/shared/src/server");
-  return {
-    ...actual,
-    StorageServiceFactory: {
-      getInstance: vi.fn(),
-    },
-  };
-});
-
-vi.mock(
-  "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials",
-  async () => {
-    const actual = await vi.importActual(
-      "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials",
-    );
-    return {
-      ...actual,
-      getCrossAccountRoleArn: vi.fn().mockReturnValue(null),
-    };
-  },
-);
 
 const orgIds: string[] = [];
 
@@ -72,9 +49,18 @@ async function prepareIntegration({
 }
 
 describe("external media storage service", () => {
+  const configuredRoleArn = sharedEnv.LANGFUSE_CROSS_ACCOUNT_ROLE_ARN;
+  beforeEach(() => {
+    sharedEnv.LANGFUSE_CROSS_ACCOUNT_ROLE_ARN = undefined;
+    vi.spyOn(StorageServiceFactory, "getInstance").mockImplementation(() => {
+      throw new Error("Unexpected storage access");
+    });
+  });
+
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.clearAllMocks();
-    (getCrossAccountRoleArn as Mock).mockReturnValue(null);
+    sharedEnv.LANGFUSE_CROSS_ACCOUNT_ROLE_ARN = configuredRoleArn;
   });
 
   afterAll(async () => {
@@ -348,9 +334,8 @@ describe("external media storage service", () => {
       "IAM role auth is not available on this Langfuse deployment",
     );
 
-    (getCrossAccountRoleArn as Mock).mockReturnValue(
-      "arn:aws:iam::210987654321:role/langfuse-cross-account",
-    );
+    sharedEnv.LANGFUSE_CROSS_ACCOUNT_ROLE_ARN =
+      "arn:aws:iam::210987654321:role/langfuse-cross-account";
     await expect(save("cloud:team")).rejects.toThrow(
       "IAM role auth requires an Enterprise plan",
     );

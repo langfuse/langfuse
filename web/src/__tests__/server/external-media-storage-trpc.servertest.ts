@@ -16,16 +16,6 @@ import { CrossAccountRoleError } from "@langfuse/shared/src/server/ee/customerRo
 import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
-vi.mock("@langfuse/shared/src/server", async () => {
-  const actual = await vi.importActual("@langfuse/shared/src/server");
-  return {
-    ...actual,
-    StorageServiceFactory: {
-      getInstance: vi.fn(),
-    },
-  };
-});
-
 vi.mock(
   "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials",
   async () => ({
@@ -114,7 +104,14 @@ const s3CompatibleInput = (projectId: string, endpoint: string) => ({
 });
 
 describe("externalMediaStorage tRPC", () => {
+  beforeEach(() => {
+    vi.spyOn(StorageServiceFactory, "getInstance").mockImplementation(() => {
+      throw new Error("Unexpected storage access");
+    });
+  });
+
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.clearAllMocks();
   });
 
@@ -125,6 +122,7 @@ describe("externalMediaStorage tRPC", () => {
   describe("update endpoint validation", () => {
     const original = {
       region: sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+      licenseKey: sharedEnv.LANGFUSE_EE_LICENSE_KEY,
       hosts:
         sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_HOST,
       ips: sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_IPS,
@@ -136,6 +134,7 @@ describe("externalMediaStorage tRPC", () => {
 
     beforeEach(() => {
       sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+      sharedEnv.LANGFUSE_EE_LICENSE_KEY = "langfuse_ee_test";
       sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_HOST = [];
       sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_IPS = [];
       sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_IP_SEGMENTS =
@@ -146,6 +145,7 @@ describe("externalMediaStorage tRPC", () => {
     afterEach(() => {
       vi.restoreAllMocks();
       sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = original.region;
+      sharedEnv.LANGFUSE_EE_LICENSE_KEY = original.licenseKey;
       sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_HOST =
         original.hosts;
       sharedEnv.LANGFUSE_EXTERNAL_MEDIA_STORAGE_ENDPOINT_WHITELISTED_IPS =
