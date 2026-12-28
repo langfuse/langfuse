@@ -6,10 +6,18 @@ import { withoutGatewayRole } from "@/src/features/ai-gateway/fns/withoutGateway
 /** apiKeyRoleOrder lists the roles shown first in the picker; the rest follow in catalog order. */
 const apiKeyRoleOrder: SystemRole[] = ["OWNER", "ADMIN", "VIEWER", "MEMBER"];
 
+/** userKeyExcludedRoles keeps platform access off user keys, so integrations use organization keys */
+const userKeyExcludedRoles: SystemRole[] = ["OWNER"];
+
 /** apiKeyRolesOfferedForScope lists the roles the create dialog offers for a scope, in picker order. */
 export function apiKeyRolesOfferedForScope(
-  scope: "project" | "organization",
+  scope: "project" | "organization" | "user",
 ): SystemRole[] {
+  if (scope === "user") {
+    return apiKeyRolesOfferedForScope("organization").filter(
+      (role) => !userKeyExcludedRoles.includes(role),
+    );
+  }
   return sortApiKeyRoles(
     withoutGatewayRole(
       getSystemRoles({ owner: scope, principal: "apiKey", legacy: false }),

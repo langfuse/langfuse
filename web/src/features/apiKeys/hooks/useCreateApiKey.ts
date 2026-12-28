@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 
 import { type SystemRole } from "@langfuse/shared/src/db";
 
-import { type ApiKeyCreateValues } from "@/src/features/apiKeys/components/ApiKeyCreateDialogContent";
+import {
+  type ApiKeyCreateValues,
+  type ApiKeyIssuedAs,
+} from "@/src/features/apiKeys/components/ApiKeyCreateDialogContent";
 import { type ApiKeyResource } from "@/src/features/apiKeys/fns/apiKeyRoleDisabledReason";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
@@ -12,12 +15,15 @@ import {
 import { parseApiKeyCreateError } from "@/src/features/public-api/fns/parseApiKeyCreateError";
 import { api, reportNonTrpcError, reportTrpcError } from "@/src/utils/api";
 
-/** useCreateApiKey creates a service key on the org or a project through apiKeys.create, keeping inline errors with the org they belong to. */
+/** useCreateApiKey creates a user key, or a service key on the org or a project, through apiKeys.create, keeping inline errors with the org they belong to. */
 export function useCreateApiKey({
   orgId,
+  userId,
   onCreated,
 }: {
   orgId: string;
+  /** userId is the caller, who owns the user keys they create. */
+  userId: string | undefined;
   onCreated: (created: CreatedApiKeyResult) => void;
 }) {
   const utils = api.useUtils();
@@ -66,7 +72,7 @@ export function useCreateApiKey({
 
     try {
       const created = await mutCreate.mutateAsync({
-        ...createScope(targetOrgId, values.resource),
+        ...createScope(targetOrgId, userId, values),
         name: values.name,
         role: values.role,
         expiresAt: values.expiresAt,
@@ -74,11 +80,13 @@ export function useCreateApiKey({
 
       onCreated({
         orgId: targetOrgId,
+        issuedAs: values.issuedAs,
         resource: values.resource,
         secretKey: created.secretKey,
         role: values.role,
       });
       capture(`${captureScope(values.resource)}_settings:api_key_create`, {
+        issuedAs: values.issuedAs,
         role: values.role,
         expiresAt: values.expiresAt?.toISOString() ?? null,
       });
@@ -101,13 +109,19 @@ export function useCreateApiKey({
   };
 }
 
-/** createScope is the apiKeys.create scope for a resource: a project key or an org key. */
+/** createScope is the apiKeys.create scope for the form: the caller's user key, a project key or an org key. */
 function createScope(
   orgId: string,
-  resource: ApiKeyResource,
+  userId: string | undefined,
+  { issuedAs, resource }: ApiKeyCreateValues,
 ):
+  | { scope: "USER"; orgId: string; userId: string }
   | { scope: "PROJECT"; orgId: string; projectId: string }
   | { scope: "ORGANIZATION"; orgId: string } {
+  if (issuedAs === "user") {
+    if (!userId) throw new Error("User API keys need a signed-in user");
+    return { scope: "USER", orgId, userId };
+  }
   if ("projectId" in resource)
     return { scope: "PROJECT", orgId, projectId: resource.projectId };
   return { scope: "ORGANIZATION", orgId };
@@ -122,6 +136,7 @@ function captureScope(resource: ApiKeyResource): "project" | "organization" {
 /** CreatedApiKeyResult is a new key's secret, resource and role, with the org it was created in. */
 type CreatedApiKeyResult = {
   orgId: string;
+  issuedAs: ApiKeyIssuedAs;
   resource: ApiKeyResource;
   secretKey: string;
   role: SystemRole;

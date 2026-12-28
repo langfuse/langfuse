@@ -29,6 +29,7 @@ export function TableSearchBar({
   inset = false,
   size = "default",
   spacing,
+  searchIcon,
 }: {
   projectId?: string;
   tableName: string;
@@ -58,6 +59,8 @@ export function TableSearchBar({
   size?: ComponentProps<typeof EventsSearchBarRow>["size"];
   /** `page` on full-page lists, matching Tracing's 12px inset. */
   spacing?: ComponentProps<typeof EventsSearchBarRow>["spacing"];
+  /** searchIcon shows a search icon before the query */
+  searchIcon?: boolean;
 }) {
   // The host owns the applied query and scope; the bar edits both together.
   const { store, commit, applyFilters, hiddenFilters } = useEventsSearchBar({
@@ -99,6 +102,7 @@ export function TableSearchBar({
           transformPaste={transformPaste}
           retryingColumns={retryingColumns}
           size={size}
+          searchIcon={searchIcon}
         />
       </div>
     </div>

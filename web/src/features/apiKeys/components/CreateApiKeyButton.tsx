@@ -10,7 +10,9 @@ import { Dialog, DialogTrigger } from "@/src/components/ui/dialog";
 import {
   ApiKeyCreateDialogContent,
   type ApiKeyCreateValues,
+  type ApiKeyIssuedAs,
 } from "@/src/features/apiKeys/components/ApiKeyCreateDialogContent";
+import { apiKeyCallerLimit } from "@/src/features/apiKeys/fns/apiKeyCallerLimit";
 import {
   apiKeyResourceOptions,
   type ApiKeyResourceOptions,
@@ -25,8 +27,9 @@ import { useSessionAuthorizationContext } from "@/src/features/apiKeys/hooks/use
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
+import { type PermissionLimit } from "@/src/features/rbac/components/RolePermissionList";
 
-/** CreateApiKeyButton opens the create dialog for a service key on the org or one of its projects, preselecting defaultResource. */
+/** CreateApiKeyButton opens the create dialog for the caller's user key or a service key on the org or one of its projects, preselecting defaultResource. */
 export function CreateApiKeyButton({
   orgId,
   defaultResource,
@@ -39,11 +42,13 @@ export function CreateApiKeyButton({
     resources,
     defaultResource,
   )?.resource;
+  const userId = principalUserId(ctx);
 
-  if (!initialResource) return <NewKeyButton disabled />;
+  if (!initialResource && !userId) return <NewKeyButton disabled />;
   return (
     <CreateApiKeyDialog
       orgId={orgId}
+      userId={userId}
       ctx={ctx}
       resources={resources}
       initialResource={initialResource}
@@ -68,14 +73,16 @@ function NewKeyButton(props: React.ComponentProps<typeof Button>) {
 /** CreateApiKeyDialog owns the dialog's open state and the key it created. */
 function CreateApiKeyDialog({
   orgId,
+  userId,
   ctx,
   resources,
   initialResource,
 }: {
   orgId: string;
+  userId: string | undefined;
   ctx: AuthorizationContext | undefined;
   resources: ApiKeyResourceOptions;
-  initialResource: ApiKeyResource;
+  initialResource: ApiKeyResource | undefined;
 }) {
   const [open, setOpen] = useState(false);
   // Kept with the org it was created in, so a creation that resolves after
@@ -87,6 +94,7 @@ function CreateApiKeyDialog({
   const { createApiKey, isPending, errors, clearErrors, handleDialogDismiss } =
     useCreateApiKey({
       orgId,
+      userId,
       onCreated: (created) => {
         setCreatedKey(created);
       },
@@ -111,6 +119,8 @@ function CreateApiKeyDialog({
         baseUrl={baseUrl}
         resources={resources}
         initialResource={initialResource}
+        userKeyOrgId={userKeyOrgId(orgId, userId)}
+        permissionLimit={apiKeyCallerLimit({ ctx, orgId })}
         onSubmit={createApiKey}
         isPending={isPending}
         errors={errors}
@@ -129,6 +139,8 @@ function CreateDialogContent({
   baseUrl,
   resources,
   initialResource,
+  userKeyOrgId,
+  permissionLimit,
   onSubmit,
   isPending,
   errors,
@@ -138,7 +150,9 @@ function CreateDialogContent({
   shownKey: CreatedKey | null;
   baseUrl: string;
   resources: ApiKeyResourceOptions;
-  initialResource: ApiKeyResource;
+  initialResource: ApiKeyResource | undefined;
+  userKeyOrgId: string | undefined;
+  permissionLimit: PermissionLimit;
   onSubmit: (values: ApiKeyCreateValues) => void;
   isPending: boolean;
   errors: ReturnType<typeof useCreateApiKey>["errors"];
@@ -155,6 +169,8 @@ function CreateDialogContent({
       type="form"
       resources={resources}
       defaultResource={initialResource}
+      userKeyOrgId={userKeyOrgId}
+      permissionLimit={permissionLimit}
       onSubmit={onSubmit}
       isPending={isPending}
       expirationError={errors.expirationError}
@@ -214,6 +230,14 @@ function useResourceOptions(orgId: string): {
   return { ctx, resources };
 }
 
+/** principalUserId is the signed-in user, who may issue user keys. */
+function principalUserId(
+  ctx: AuthorizationContext | undefined,
+): string | undefined {
+  if (ctx?.principal.kind !== "user") return undefined;
+  return ctx.principal.user.id;
+}
+
 /** keyForOrg returns the created key when it belongs to orgId. */
 function keyForOrg(
   createdKey: CreatedKey | null,
@@ -223,9 +247,19 @@ function keyForOrg(
   return createdKey;
 }
 
+/** userKeyOrgId offers user keys in the org when a user is signed in. */
+function userKeyOrgId(
+  orgId: string,
+  userId: string | undefined,
+): string | undefined {
+  if (!userId) return undefined;
+  return orgId;
+}
+
 /** CreatedKey is a new key's secret, resource and role, kept with the org it was created in. */
 type CreatedKey = {
   orgId: string;
+  issuedAs: ApiKeyIssuedAs;
   resource: ApiKeyResource;
   secretKey: string;
   role: SystemRole;

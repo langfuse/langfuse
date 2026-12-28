@@ -156,22 +156,25 @@ describe("createApiKey", () => {
   it("requires organization:manageOwnership to grant an organization ownership role", async () => {
     const { orgId } = await createOrg();
     const user = await createUser();
-    const input = {
-      scope: "USER",
-      orgId,
-      userId: user.id,
-      role: "OWNER",
-    } as const;
+    const input = { scope: "ORGANIZATION", orgId, role: "OWNER" } as const;
 
     await expect(
       createApiKey({
-        ctx: memberContext(user.id, { id: orgId, role: "ADMIN" }),
+        ctx: memberContext(user.id, {
+          id: orgId,
+          role: "ADMIN",
+          plan: "cloud:team",
+        }),
         input,
       }),
     ).rejects.toBeInstanceOf(ForbiddenError);
     await expect(
       createApiKey({
-        ctx: memberContext(user.id, { id: orgId, role: "OWNER" }),
+        ctx: memberContext(user.id, {
+          id: orgId,
+          role: "OWNER",
+          plan: "cloud:team",
+        }),
         input,
       }),
     ).resolves.toMatchObject({ secretKey: expect.any(String) });
@@ -180,6 +183,7 @@ describe("createApiKey", () => {
   it.each([
     { scope: "PROJECT", role: "AI_GATEWAY_INFERENCE" },
     { scope: "USER", role: "LEGACY_ORGANIZATION_API_KEY" },
+    { scope: "USER", role: "OWNER" },
   ] as const)(
     "rejects the $role role on a $scope key without creating it",
     async ({ scope, role }) => {
