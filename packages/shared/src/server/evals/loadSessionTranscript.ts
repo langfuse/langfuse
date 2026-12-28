@@ -33,14 +33,16 @@ export type SessionTranscriptUnavailableReason =
 
 const unavailable = (
   unavailableReason: SessionTranscriptUnavailableReason,
-) => ({ transcript: null, unavailableReason });
+  jsonLength?: number,
+) => ({ transcript: null, unavailableReason, jsonLength });
 
 /**
  * Assemble one transcript from every observation of a session, the way a
  * session evaluation reads it. A session without messages, or whose stored
  * envelope would exceed the transcript character limit, returns an
  * unavailable reason instead of a partial transcript. The returned transcript
- * and trace context are the envelope that was measured.
+ * and trace context are the envelope that was measured; `jsonLength` is its
+ * length, also when it exceeds the limit.
  */
 export function assembleSessionTranscript(
   session: { sessionId: string; timestamp: Date },
@@ -64,13 +66,13 @@ export function assembleSessionTranscript(
     environment: observations[0]?.environment ?? "default",
     traceName: null,
   };
-  const { tooLarge } = serializeTranscriptInputs({
+  const { jsonLength, tooLarge } = serializeTranscriptInputs({
     transcript,
     executionIssues: [],
     traceContext,
   });
-  if (tooLarge) return unavailable("too_large");
-  return { transcript, traceContext, unavailableReason: null };
+  if (tooLarge) return unavailable("too_large", jsonLength);
+  return { transcript, traceContext, unavailableReason: null, jsonLength };
 }
 
 /**

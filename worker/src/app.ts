@@ -65,7 +65,10 @@ import { ClickhouseReadSkipCache } from "./utils/clickhouseReadSkipCache";
 import { experimentCreateQueueProcessor } from "./queues/experimentQueue";
 import { traceDeleteProcessor } from "./queues/traceDelete";
 import { topicsTraceQueueProcessorBuilder } from "./queues/topicsTraceQueue";
-import { eventsDispatchQueueProcessor } from "./queues/eventsDispatchQueue";
+import {
+  eventsDispatchQueueMetricTags,
+  eventsDispatchQueueProcessor,
+} from "./queues/eventsDispatchQueue";
 import { TraceDispatcher } from "./features/eventsDispatch/trace/dispatcher";
 import { TraceDispatchMetricsRunner } from "./features/eventsDispatch/trace/metricsRunner";
 import { SessionDispatcher } from "./features/eventsDispatch/session/dispatcher";
@@ -178,7 +181,10 @@ if (eventsDispatchConsumerEnabled) {
   WorkerManager.register(
     QueueName.EventsDispatch,
     eventsDispatchQueueProcessor,
-    { concurrency: eventsDispatchConfig.consumerConcurrency },
+    {
+      concurrency: eventsDispatchConfig.consumerConcurrency,
+      metricTags: eventsDispatchQueueMetricTags,
+    },
   );
 }
 

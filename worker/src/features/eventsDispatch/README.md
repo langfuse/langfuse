@@ -184,9 +184,18 @@ disabled performs no aggregation or Redis calls for them.
 
 | Metric                                                | Kind / tags           | Meaning                                                                                                                                                                                                                                                      |
 | ----------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `queue_depth`                                         | Gauge; `type:delayed` | Delayed `events-dispatch-queue` jobs. Waiting, active, and failed depth stay on `langfuse.queue.events_dispatch.depth`. Request rate, wait time, and processing time use the generic `langfuse.queue.events_dispatch` series, the same as every other queue. |
+| `queue_depth`                                         | Gauge; `type:delayed` | Delayed `events-dispatch-queue` jobs. Waiting, active, and failed depth stay on `langfuse.queue.events_dispatch.depth`. Request rate, wait time, and processing time use the generic `langfuse.queue.events_dispatch` series, the same as every other queue, tagged `job_type:trace\|session`. |
 | `queue_waiting_head_age_ms`                           | Gauge                 | Maximum creation age of the next FIFO `events-dispatch-queue` jobs in waiting/paused lists. Zero when empty.                                                                                                                                                 |
 | `pending_traces`, `ready_traces`, `oldest_due_age_ms` | Gauges, untagged      | Dispatcher snapshot summed (age: maximum) across shards, emitted by the current dispatcher lease holder.                                                                                                                                                     |
+
+The session consumer emits distributions under `langfuse.session_dispatch`:
+
+| Metric | Tags | Meaning |
+| --- | --- | --- |
+| `read_duration_ms` | `query:payload` | Time to stream a job's sessions from `events_full`, without the assembly that runs between rows. |
+| `assembly_duration_ms` | - | Time one session's transcript assembly blocks the main thread. |
+| `observations` | - | Rows streamed per session, including rows past the `maxSessionRows` or `maxSessionBytes` stop. |
+| `transcript_json_characters` | - | JSON length of an assembled transcript, also when it exceeds the limit and is not stored. |
 
 The eligible and recorded counters reuse the already-computed serialized size and
 per-trace aggregates. Recorded volume is emitted after each acknowledged Lua
