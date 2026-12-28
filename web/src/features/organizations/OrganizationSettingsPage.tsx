@@ -6,6 +6,7 @@ import { Button } from "@/src/components/ui/button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { ConnectedMembershipInvitesSettingsTable } from "@/src/features/rbac/components/MembershipInvitesSettingsTable/ConnectedMembershipInvitesSettingsTable";
+import { ApiKeysSettings } from "@/src/features/apiKeys/components/ApiKeysSettings";
 import { ConnectedMembersSettingsTable } from "@/src/features/rbac/components/MembersSettingsTable/ConnectedMembersSettingsTable";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
@@ -24,7 +25,6 @@ import { type CloudConfigSchema, isCloudPlan } from "@langfuse/shared";
 import { Building2 } from "@langfuse/icons";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { LlmConnectionEmptyState } from "@/src/features/public-api/components/LlmConnectionEmptyState/LlmConnectionEmptyState";
-import { ApiKeyList } from "@/src/features/public-api/components/ApiKeyList";
 import AIFeatureSwitch from "@/src/features/organizations/components/AIFeatureSwitch";
 import { PublicSharingSettings } from "@/src/ee/features/public-sharing/components/PublicSharingSettings";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
@@ -248,7 +248,7 @@ const getOrganizationSettingsPages = ({
             <LockedPage id="admin-api" {...adminApiLock} />
           </>
         ) : (
-          <ApiKeyList entityId={organization.id} scope="organization" />
+          <ApiKeysSettings organization={organization} />
         )}
       </div>
     ),

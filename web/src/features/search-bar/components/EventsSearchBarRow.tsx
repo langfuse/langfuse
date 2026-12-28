@@ -81,6 +81,7 @@ function EventsSearchBarRowContent({
   valueWarnings,
   freeTextReason,
   locked,
+  transformPaste,
   onApplyFilters,
   onRequestColumns,
   onRetryColumn,
@@ -127,6 +128,9 @@ function EventsSearchBarRowContent({
   freeTextReason?: string | null;
   /** Filters the host applies itself, shown before the query. See `lockedQuery`. */
   locked?: React.ComponentProps<typeof ComposerWithPreview>["locked"];
+  transformPaste?: React.ComponentProps<
+    typeof ComposerWithPreview
+  >["transformPaste"];
   /**
    * Applies AI-generated filters (apply-immediately); the bar re-derives them.
    * Preserves filters the grammar can't represent (no-silent-drop contract) —
@@ -225,6 +229,7 @@ function EventsSearchBarRowContent({
                 valueWarnings={valueWarnings}
                 freeTextReason={freeTextReason}
                 locked={locked}
+                transformPaste={transformPaste}
                 onActivateAi={aiAvailable ? activateAi : undefined}
                 aiFeaturesOffOrganizationId={aiFeaturesOffOrganizationId}
                 onRequestColumns={onRequestColumns}

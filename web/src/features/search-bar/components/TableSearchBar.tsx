@@ -24,6 +24,7 @@ export function TableSearchBar({
   onRetryColumn,
   erroredColumns,
   locked,
+  transformPaste,
   retryingColumns,
   inset = false,
   size = "default",
@@ -49,6 +50,8 @@ export function TableSearchBar({
   erroredColumns?: ReadonlySet<string>;
   /** Filters the host applies itself, shown before the query. See `lockedQuery`. */
   locked?: ComponentProps<typeof EventsSearchBarRow>["locked"];
+  /** Rewrites pasted text before it enters the bar, e.g. to keep secrets out of it. */
+  transformPaste?: ComponentProps<typeof EventsSearchBarRow>["transformPaste"];
   retryingColumns?: ReadonlySet<string>;
   inset?: boolean;
   /** `large` on full-page lists; embedded toolbars keep the default. */
@@ -93,6 +96,7 @@ export function TableSearchBar({
           onRetryColumn={onRetryColumn}
           erroredColumns={erroredColumns}
           locked={locked}
+          transformPaste={transformPaste}
           retryingColumns={retryingColumns}
           size={size}
         />
