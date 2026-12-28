@@ -22,19 +22,17 @@ import {
   getTraceByIdFromEventsTable,
   isAllowedDecisionModel,
   LangfuseInternalTraceEnvironment,
+  loadSessionTranscript,
   matchPricingTier,
   resolveConfiguredCodeEvalDispatcher,
   runCodeBasedEvaluationDispatch,
   unsupportedDecisionModelMessage,
   type DecisionModelRequest,
   type ExtractedVariable,
+  type SessionTranscriptUnavailableReason,
   type Transcript,
 } from "@langfuse/shared/src/server";
 import { getObservationForEvalById } from "@/src/features/evals/server/getObservationForEvalById";
-import {
-  loadSessionTranscript,
-  type SessionTranscriptUnavailableReason,
-} from "@/src/features/events/server/loadSessionTranscript";
 import { loadTraceTranscript } from "@/src/features/events/server/loadTraceTranscript";
 import type { NormalizedEvaluatorDefinition } from "./evaluatorTypes";
 import {
@@ -146,6 +144,7 @@ export async function testEvaluatorOnTrace(params: {
     ...params,
     targetType: "trace",
     targetTraceId: params.traceId,
+    targetSessionId: null,
     threads: transcript.threads,
     variableMapping,
     startedAt,
@@ -193,6 +192,7 @@ export async function testEvaluatorOnSession(params: {
     ...params,
     targetType: "session",
     targetTraceId: null,
+    targetSessionId: params.sessionId,
     threads: transcript.threads,
     variableMapping,
     startedAt,
@@ -230,6 +230,7 @@ async function runTranscriptEvaluatorTest(params: {
   definition: NormalizedEvaluatorDefinition;
   targetType: "trace" | "session";
   targetTraceId: string | null;
+  targetSessionId: string | null;
   threads: Transcript["threads"];
   variableMapping: ReturnType<typeof resolveTranscriptTestVariableMapping>;
   startedAt: number;
@@ -246,6 +247,7 @@ async function runTranscriptEvaluatorTest(params: {
       params.includeEvaluatorLink === false ? null : params.evaluatorId,
     targetTraceId: params.targetTraceId,
     targetObservationId: null,
+    targetSessionId: params.targetSessionId,
   });
   const result = await runEvaluatorTest({
     ...params,

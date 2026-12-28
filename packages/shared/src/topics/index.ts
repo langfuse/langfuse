@@ -234,6 +234,8 @@ export const TOPICS_MAX_RULES = 5;
 export const DEFAULT_TOPIC_RULE_NAME = "Default";
 /** Largest cohort a fit selects; larger fits cannot finish within the fit deadline yet. */
 export const TOPICS_SLICE_MAX_TRACES = 20_000;
+/** Most summaries of a refit's window that window assignment places; a larger window is cut to a stable subset. */
+export const TOPICS_WINDOW_ASSIGNMENT_MAX_TRACES = 1_000_000;
 /** Maximum number of trace references returned alongside a map preview's counts. */
 export const TOPICS_PREVIEW_MAX_EXAMPLES = 10;
 /** Longest map preview window; each preview scans every observation in it. */

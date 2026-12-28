@@ -190,6 +190,7 @@ function LoadedTraceDetailActions({
     trace,
     observations: trace.observations,
     traceContext,
+    isPlaceholderData,
   });
   const copyItemDescription = copyJsonItemDescription(
     copyStatus,

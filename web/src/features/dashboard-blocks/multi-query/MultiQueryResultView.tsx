@@ -109,12 +109,10 @@ export function MultiQueryResultView({
       showTable
         ? groupedMetricTable(
             tableValues,
+            config.queries,
             config.display.hideUnattributedRows,
             result.status === "complete"
-              ? {
-                  queries: config.queries,
-                  rowLimit: config.display.rowLimit ?? 100,
-                }
+              ? (config.display.rowLimit ?? 100)
               : undefined,
           )
         : undefined,

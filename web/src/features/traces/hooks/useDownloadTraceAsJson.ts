@@ -40,10 +40,16 @@ export function useDownloadTraceAsJson({
   trace,
   observations: loadedObservations,
   traceContext,
+  isPlaceholderData = false,
 }: {
   trace: { id: string; projectId: string; [key: string]: unknown };
   observations: ObservationReturnTypeWithMetadata[];
   traceContext: "fullscreen" | "peek" | "annotation";
+  /**
+   * The URL already names the next observation while `trace` is still the
+   * previous one. A by-id fetch in that window is scoped to the wrong trace.
+   */
+  isPlaceholderData?: boolean;
 }) {
   const { isV4 } = useReadPath();
   const capture = usePostHogClientCapture();
@@ -53,6 +59,7 @@ export function useDownloadTraceAsJson({
     traceId: trace.id,
     projectId: trace.projectId,
     observations: loadedObservations,
+    enabled: !isPlaceholderData,
   });
   const detachedObservation =
     selected.kind === "observation" && selected.isOutsideLoadedList

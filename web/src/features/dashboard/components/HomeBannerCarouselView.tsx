@@ -29,9 +29,10 @@ const TRAFFIC_LIGHT_CLASS_NAME = "size-1.5 rounded-full";
 // Beside the card while the pointer is over the banner or keyboard focus is in
 // it. Taps pass through: touch screens swipe instead, and `hover` never
 // matches there. Left out unless a `home` container around the banner has room
-// beside a card of the widest column.
+// beside a card of the widest column. The box is as tall as the card and
+// touches it, so the pointer stays on the banner on its way to the button.
 const ARROW_CLASS_NAME =
-  "pointer-events-none absolute top-1/2 hidden -translate-y-1/2 opacity-0 transition-opacity group-hover/banner:pointer-events-auto group-hover/banner:opacity-100 group-has-focus-visible/banner:pointer-events-auto group-has-focus-visible/banner:opacity-100 @min-[60rem]/home:block";
+  "pointer-events-none absolute inset-y-0 hidden items-center opacity-0 transition-opacity group-hover/banner:pointer-events-auto group-hover/banner:opacity-100 group-has-focus-visible/banner:pointer-events-auto group-has-focus-visible/banner:opacity-100 @min-[60rem]/home:flex";
 
 /** One slide's card. All of it is the link. */
 function BannerLink({
@@ -259,7 +260,7 @@ function SlideArrows({
 }) {
   return (
     <>
-      <span className={`${ARROW_CLASS_NAME} right-full mr-3`}>
+      <span className={`${ARROW_CLASS_NAME} right-full pr-3`}>
         <IconButton
           icon={ChevronLeft}
           label="Previous slide"
@@ -267,7 +268,7 @@ function SlideArrows({
           onClick={onPrevious}
         />
       </span>
-      <span className={`${ARROW_CLASS_NAME} left-full ml-3`}>
+      <span className={`${ARROW_CLASS_NAME} left-full pl-3`}>
         <IconButton
           icon={ChevronRight}
           label="Next slide"

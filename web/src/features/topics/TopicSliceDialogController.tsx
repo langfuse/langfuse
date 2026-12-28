@@ -3,7 +3,6 @@ import type { TopicFacet, TopicRule } from "@langfuse/shared/topics";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { NewMapDialog } from "./NewMapDialog";
-import { TopicFacetUpdateDialog } from "./TopicFacetUpdateDialog";
 import { SnapshotDialog } from "./SnapshotDialog";
 import { TopicRefreshMapDialog } from "./TopicRefreshMapDialog";
 import { TopicRuleDialog } from "./TopicRuleDialog";
@@ -15,8 +14,7 @@ export type TopicSliceDialog =
   | { kind: "map" }
   | { kind: "snapshot" }
   | { kind: "rule"; rule: TopicRule }
-  | { kind: "refresh"; rule: TopicRuleMap }
-  | { kind: "facet-update" };
+  | { kind: "refresh"; rule: TopicRuleMap };
 
 /**
  * Owns the New map, New snapshot, Edit map and Refresh map dialogs, which open
@@ -50,13 +48,6 @@ export function TopicSliceDialogController({
   return (
     <DialogController<TopicSliceDialog>
       renderDialog={({ state, closeDialog }) => {
-        if (state.kind === "facet-update")
-          return (
-            <TopicFacetUpdateDialog
-              projectId={projectId}
-              closeDialog={closeDialog}
-            />
-          );
         if (state.kind === "refresh")
           return (
             <TopicRefreshMapDialog

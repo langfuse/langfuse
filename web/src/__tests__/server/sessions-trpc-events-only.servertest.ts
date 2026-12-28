@@ -31,8 +31,11 @@ const eventsTableAvailable = vi.hoisted(() => {
 
 import type { Session } from "next-auth";
 import { prisma } from "@langfuse/shared/src/db";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { sessionRouter } from "@/src/server/api/routers/sessions";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import {
   createEvent,
   createEventsCh,
@@ -42,6 +45,8 @@ import { env } from "@langfuse/shared/src/env";
 import waitForExpect from "wait-for-expect";
 import { randomUUID } from "crypto";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ sessions: sessionRouter });
 
 // Skip on environments without the events_full dev table (azure / redis-cluster
 // CI). Mirrors the gating used across the other events-table server tests.
@@ -69,7 +74,7 @@ maybe("sessions trpc (events_only write mode)", () => {
   });
 
   const ctx = createInnerTRPCContext({ session, headers: {} });
-  const caller = appRouter.createCaller({ ...ctx, prisma });
+  const caller = testRouter.createCaller({ ...ctx, prisma });
 
   // Seed a single root event for a session into the events table and wait until
   // the session is countable (ClickHouse insert visibility can lag).
@@ -128,7 +133,7 @@ maybe("sessions trpc (events_only write mode)", () => {
   it("does not grant session scope to unauthenticated callers", async () => {
     const sessionId = randomUUID();
     await seedSessionEvent(sessionId);
-    const anonymous = appRouter.createCaller(
+    const anonymous = testRouter.createCaller(
       createInnerTRPCContext({ session: null, headers: {} }),
     );
     await expect(

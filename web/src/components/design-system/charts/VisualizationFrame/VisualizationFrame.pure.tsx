@@ -149,6 +149,7 @@ function ChartStatusState({
   })();
   const description =
     content.type === "error" ? content.message : content.description;
+  const isBareEmpty = content.type === "empty" && !description;
   const action = (() => {
     if (content.type === "confirmation")
       return { label: content.actionLabel, onClick: content.onConfirm };
@@ -167,7 +168,9 @@ function ChartStatusState({
           <div className="flex flex-col gap-1">
             <p
               className={clsx(
-                "text-foreground font-bold",
+                isBareEmpty
+                  ? "text-muted-foreground"
+                  : "text-foreground font-bold",
                 isTight ? "text-xs" : "text-sm",
               )}
             >

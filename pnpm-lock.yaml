@@ -82,7 +82,7 @@ overrides:
   '@scalar/agent-chat@0.12.28>ai': 6.0.230
   '@ai-sdk/vue@3.0.33>ai': 6.0.230
   fflate@0.8.1: 0.8.4
-  '@tailwindcss/typography>postcss-selector-parser': 6.1.5
+  '@tailwindcss/typography>postcss-selector-parser': 6.1.6
   hono: 4.13.26
   express-rate-limit: 8.7.2
   get-uri>basic-ftp: 6.2.4
@@ -100,6 +100,7 @@ packageExtensionsChecksum: sha256-YfSEJ77WsZ6FPVANv4xDoUXzC+mXPU4dyuunI90Kblw=
 patchedDependencies:
   '@radix-ui/react-roving-focus@1.1.11': fb2bc2e96ad2c31dcb5860e509374a512fa08b1fade5805e3ae2dc72dcd68a0b
   '@radix-ui/react-select@2.2.6': c82ebbf31f9b961dce52b75bdeb703852ddf4a1ecea0b96b284218f0c1c07f23
+  ajv@8.20.0: 5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594
   next-auth@4.24.15: 298683aaa31566643f1899990a065b342ad777d8613f50a25ddc44dd46fb5b4d
   react-resizable-panels@4.8.0: 5f2272750f29fd57f381259bac55b841f6f8c7257472c1c7204c92ba44e77140
 
@@ -426,10 +427,10 @@ importers:
         version: 7.0.170(zod@4.6.6)
       ajv:
         specifier: ^8.18.0
-        version: 8.20.0
+        version: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
       ajv-formats:
         specifier: ^3.0.1
-        version: 3.0.1(ajv@8.20.0)
+        version: 3.0.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594))
       bcryptjs:
         specifier: ^2.4.3
         version: 2.4.3
@@ -563,9 +564,6 @@ importers:
       '@aws-sdk/client-eventbridge':
         specifier: 'catalog:'
         version: 3.1074.0
-      '@baselime/trpc-opentelemetry-middleware':
-        specifier: ^0.1.2
-        version: 0.1.2(@opentelemetry/api@1.9.1)(@trpc/server@11.13.4(typescript@7.0.2))
       '@codemirror/autocomplete':
         specifier: ^6.17.0
         version: 6.20.3
@@ -1970,12 +1968,6 @@ packages:
 
   '@balena/dockerignore@1.0.2':
     resolution: {integrity: sha512-wMue2Sy4GAVTk6Ic4tJVcnfdau+gx2EnG7S+uAEe+TWJFqE4YoWN4/H8MSLj4eYJKxGg26lZwboEniNiNwZQ6Q==}
-
-  '@baselime/trpc-opentelemetry-middleware@0.1.2':
-    resolution: {integrity: sha512-CSI0ELi3PKnTa7ujdz59sfoRSNAxDGIYNgGfOfnQK2/JpKUKyfGwY87oAetMsfFQWH39dBQM89Lbf7knpTdgOA==}
-    peerDependencies:
-      '@opentelemetry/api': ^1.5.0
-      '@trpc/server': ^10.0.0
 
   '@bcoe/v8-coverage@1.0.2':
     resolution: {integrity: sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA==}
@@ -8239,11 +8231,6 @@ packages:
   css.escape@1.5.1:
     resolution: {integrity: sha512-YUifsXXuknHlUsmlgyY0PKzgPOr7/FjCePfHNt0jxm83wHZi44VDMQ7/fGNkjY3/jV1MC+1CmZbaHzugyeRtpg==}
 
-  cssesc@3.0.0:
-    resolution: {integrity: sha512-/Tb/JcjK111nNScGob5MNtsntNM1aCNUDipB/TkwZFhyDrrE47SOx/18wF2bbjgc3ZzCSKW1T5nt5EbFoAz/Vg==}
-    engines: {node: '>=4'}
-    hasBin: true
-
   cssstyle@5.3.7:
     resolution: {integrity: sha512-7D2EPVltRrsTkhpQmksIu+LxeWAIEk6wRDMJ1qljlv+CKHJM+cJLlfhWIzNA44eAsHXSNe3+vO6DW1yCYx8SuQ==}
     engines: {node: '>=20'}
@@ -9016,11 +9003,6 @@ packages:
 
   flat@5.0.2:
     resolution: {integrity: sha512-b6suED+5/3rTpUBdG1gupIl8MPFCAMA0QXwmljLhvCUKcUvdE4gWky9zpuGCcXHOsz4J9wPGNWq6OKpmIzz3hQ==}
-    hasBin: true
-
-  flat@6.0.1:
-    resolution: {integrity: sha512-/3FfIa8mbrg3xE7+wAhWeV+bd7L2Mof+xtZb5dRDKZ+wDvYJK4WDYeIOuOhre5Yv5aQObZrlbRmk3RTSiuQBtw==}
-    engines: {node: '>=18'}
     hasBin: true
 
   flatted@3.4.2:
@@ -10944,12 +10926,12 @@ packages:
     peerDependencies:
       postcss: 8.5.25
 
-  postcss-selector-parser@6.1.5:
-    resolution: {integrity: sha512-TEHFzb5KRDKaOgJ4TYE+0jyJtFbjLvkdVOu0fZ2b6MTWzoqZd4Le+61aEppWkvTlYePgOX4ATL1wsAIPMLTw6Q==}
+  postcss-selector-parser@6.1.6:
+    resolution: {integrity: sha512-BK87/Qgti3DIcgS2PaCVoteFIkjIFvCJBizZDIVSjdlFNg4Jv+SRqbN2JONb/qQUH4ZFqfXYF+izg15W2HVRvA==}
     engines: {node: '>=4'}
 
-  postcss-selector-parser@7.1.6:
-    resolution: {integrity: sha512-7qASPzhKF2l2KLboRZux8CCTRMdGiV08vWmyKzPz22qZ7ZjQBOeY7rNzNoCLSUiftJ7HUq0GERHmxw/t0dCdMw==}
+  postcss-selector-parser@7.2.1:
+    resolution: {integrity: sha512-GwxlMgTTXwIom+ebC7an3k6RaJDwklRQQnfiXsLPGicu8FYV/k/+1/9YY2OU2+r938H2t4X0TDxoif+HP2rjzQ==}
     engines: {node: '>=4'}
 
   postcss@8.5.25:
@@ -13627,12 +13609,6 @@ snapshots:
       '@babel/helper-validator-identifier': 7.29.7
 
   '@balena/dockerignore@1.0.2': {}
-
-  '@baselime/trpc-opentelemetry-middleware@0.1.2(@opentelemetry/api@1.9.1)(@trpc/server@11.13.4(typescript@7.0.2))':
-    dependencies:
-      '@opentelemetry/api': 1.9.1
-      '@trpc/server': 11.13.4(typescript@7.0.2)
-      flat: 6.0.1
 
   '@bcoe/v8-coverage@1.0.2': {}
 
@@ -17960,7 +17936,7 @@ snapshots:
 
   '@tailwindcss/typography@0.5.19(tailwindcss@4.2.2)':
     dependencies:
-      postcss-selector-parser: 6.1.5
+      postcss-selector-parser: 6.1.6
       tailwindcss: 4.2.2
 
   '@tanstack/query-core@5.85.1': {}
@@ -19114,21 +19090,21 @@ snapshots:
       '@ai-sdk/provider-utils': 5.0.79(zod@4.6.6)
       zod: 4.6.6
 
-  ajv-formats@2.1.1(ajv@8.20.0):
+  ajv-formats@2.1.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)):
     optionalDependencies:
-      ajv: 8.20.0
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
 
-  ajv-formats@3.0.1(ajv@8.20.0):
+  ajv-formats@3.0.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)):
     optionalDependencies:
-      ajv: 8.20.0
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
 
   ajv-keywords@3.5.2(ajv@6.15.0):
     dependencies:
       ajv: 6.15.0
 
-  ajv-keywords@5.1.0(ajv@8.20.0):
+  ajv-keywords@5.1.0(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)):
     dependencies:
-      ajv: 8.20.0
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
       fast-deep-equal: 3.1.3
 
   ajv@6.15.0:
@@ -19138,7 +19114,7 @@ snapshots:
       json-schema-traverse: 0.4.1
       uri-js: 4.4.1
 
-  ajv@8.20.0:
+  ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594):
     dependencies:
       fast-deep-equal: 3.1.3
       fast-uri: 3.1.9
@@ -19700,8 +19676,6 @@ snapshots:
   css-what@6.2.2: {}
 
   css.escape@1.5.1: {}
-
-  cssesc@3.0.0: {}
 
   cssstyle@5.3.7:
     dependencies:
@@ -20638,8 +20612,6 @@ snapshots:
       keyv: 4.5.4
 
   flat@5.0.2: {}
-
-  flat@6.0.1: {}
 
   flatted@3.4.2: {}
 
@@ -23074,16 +23046,14 @@ snapshots:
   postcss-nested@7.0.2(postcss@8.5.25):
     dependencies:
       postcss: 8.5.25
-      postcss-selector-parser: 7.1.6
+      postcss-selector-parser: 7.2.1
 
-  postcss-selector-parser@6.1.5:
+  postcss-selector-parser@6.1.6:
     dependencies:
-      cssesc: 3.0.0
       util-deprecate: 1.0.2
 
-  postcss-selector-parser@7.1.6:
+  postcss-selector-parser@7.2.1:
     dependencies:
-      cssesc: 3.0.0
       util-deprecate: 1.0.2
 
   postcss@8.5.25:
@@ -23761,9 +23731,9 @@ snapshots:
   schema-utils@4.3.3:
     dependencies:
       '@types/json-schema': 7.0.15
-      ajv: 8.20.0
-      ajv-formats: 2.1.1(ajv@8.20.0)
-      ajv-keywords: 5.1.0(ajv@8.20.0)
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
+      ajv-formats: 2.1.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594))
+      ajv-keywords: 5.1.0(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594))
 
   selderee@0.12.0:
     dependencies:
