@@ -193,6 +193,7 @@ pub fn extract_tags(
 
 pub fn extract_completion_start_time(
     attributes: &JsonObject,
+    scope_name: &str,
     start_time: &str,
     parse_cache: &mut JsonParseCache,
 ) -> Option<String> {
@@ -211,11 +212,13 @@ pub fn extract_completion_start_time(
             Some(value) => value_as_f64(Some(value))
                 .map(|seconds| seconds * 1000.0)
                 .filter(|milliseconds| milliseconds.is_finite()),
-            // Strands Agents reports milliseconds.
-            None => attributes
+            // The unit of this attribute depends on the emitter; Strands Agents reports
+            // milliseconds.
+            None if scope_name == "strands.telemetry.tracer" => attributes
                 .get("gen_ai.server.time_to_first_token")
                 .filter(|value| is_js_truthy(value))
                 .and_then(|value| value_as_f64(Some(value))),
+            None => None,
         },
     }?;
     let start = chrono::DateTime::parse_from_rfc3339(start_time).ok()?;
@@ -625,6 +628,7 @@ mod tests {
                 assert_eq!(
                     extract_completion_start_time(
                         attributes,
+                        "",
                         "2024-01-01T00:00:00.000Z",
                         &mut JsonParseCache::default(),
                     ),
@@ -635,6 +639,7 @@ mod tests {
                 assert_eq!(
                     extract_completion_start_time(
                         attributes,
+                        "",
                         "2024-01-01T00:00:00.000Z",
                         &mut JsonParseCache::default(),
                     ),
@@ -657,7 +662,7 @@ mod tests {
             };
             let attributes = json!({"langfuse.observation.completion_start_time": value});
             let extracted = extract_completion_start_time(
-                attributes.as_object().unwrap(), "2024-01-01T00:00:00.000Z",
+                attributes.as_object().unwrap(), "", "2024-01-01T00:00:00.000Z",
                 &mut JsonParseCache::default(),
             );
             let stored = extracted.map(|value| crate::otel::types::to_clickhouse_datetime(&value));
@@ -684,7 +689,7 @@ mod tests {
                 let value = if json_wrapped { serde_json::to_string(&date).unwrap() } else { date };
                 let attributes = json!({"langfuse.observation.completion_start_time": value});
                 let extracted = extract_completion_start_time(
-                    attributes.as_object().unwrap(), "2024-01-01T00:00:00.000Z",
+                    attributes.as_object().unwrap(), "", "2024-01-01T00:00:00.000Z",
                     &mut JsonParseCache::default(),
                 );
                 proptest::prop_assert!(extracted.is_some(), "completion date was dropped: {:?}", attributes);
@@ -697,25 +702,45 @@ mod tests {
 
     #[test]
     fn completion_start_time_accepts_gen_ai_time_to_first_chunk() {
-        for (key, value) in [
+        let expected = Some("2024-01-01T00:00:01.190Z".to_owned());
+        for (scope_name, key, value, expected) in [
             (
+                "",
                 "gen_ai.client.operation.time_to_first_chunk",
                 1.18922124899996,
+                expected.clone(),
             ),
-            ("gen_ai.response.time_to_first_chunk", 1.18922124899996),
-            // Strands Agents reports milliseconds.
-            ("gen_ai.server.time_to_first_token", 1189.22124899996),
+            (
+                "",
+                "gen_ai.response.time_to_first_chunk",
+                1.18922124899996,
+                expected.clone(),
+            ),
+            (
+                "strands.telemetry.tracer",
+                "gen_ai.server.time_to_first_token",
+                1189.22124899996,
+                expected,
+            ),
+            // Other emitters report this attribute in seconds.
+            (
+                "praval",
+                "gen_ai.server.time_to_first_token",
+                1.18922124899996,
+                None,
+            ),
         ] {
             let attributes = json!({ key: value });
 
             assert_eq!(
                 extract_completion_start_time(
                     attributes.as_object().unwrap(),
+                    scope_name,
                     "2024-01-01T00:00:00.000Z",
                     &mut JsonParseCache::default(),
                 ),
-                Some("2024-01-01T00:00:01.190Z".to_owned()),
-                "{key}"
+                expected,
+                "{scope_name} {key}"
             );
         }
     }
@@ -729,6 +754,7 @@ mod tests {
         assert_eq!(
             extract_completion_start_time(
                 attributes.as_object().unwrap(),
+                "",
                 "2024-01-01T00:00:00.000Z",
                 &mut JsonParseCache::default(),
             ),

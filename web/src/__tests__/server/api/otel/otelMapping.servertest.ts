@@ -1776,31 +1776,52 @@ describe("OTel Resource Span Mapping", () => {
     it.each([
       [
         "AI SDK 6 ai.response.msToFirstChunk (milliseconds)",
+        "ai",
         "ai.response.msToFirstChunk",
         { doubleValue: 250.4 },
+        251,
       ],
       [
         "AI SDK 7 gen_ai.client.operation.time_to_first_chunk (seconds)",
+        "ai",
         "gen_ai.client.operation.time_to_first_chunk",
         { doubleValue: 0.2505 },
+        251,
       ],
       [
         "GenAI semconv gen_ai.response.time_to_first_chunk (seconds)",
+        "ai",
         "gen_ai.response.time_to_first_chunk",
         { doubleValue: 0.2505 },
+        251,
       ],
       [
         "Strands gen_ai.server.time_to_first_token (milliseconds)",
+        "strands.telemetry.tracer",
         "gen_ai.server.time_to_first_token",
         { doubleValue: 250.4 },
+        251,
+      ],
+      [
+        "gen_ai.server.time_to_first_token of an emitter with an unknown unit",
+        "praval",
+        "gen_ai.server.time_to_first_token",
+        { doubleValue: 0.25 },
+        null,
       ],
     ])(
-      "should derive completionStartTime from %s",
-      async (_name, otelAttributeKey, otelAttributeValue) => {
+      "should derive completionStartTime from %s (scope %s)",
+      async (
+        _name,
+        scopeName,
+        otelAttributeKey,
+        otelAttributeValue,
+        expectedTtftMs,
+      ) => {
         const resourceSpan = {
           scopeSpans: [
             {
-              scope: { name: "ai" },
+              scope: { name: scopeName },
               spans: [
                 {
                   ...defaultSpanProps,
@@ -1819,9 +1840,14 @@ describe("OTel Resource Span Mapping", () => {
           ],
         } as unknown as ResourceSpan;
 
-        const ttftMs = (startTime?: string, completionStartTime?: string) =>
-          new Date(completionStartTime!).getTime() -
-          new Date(startTime!).getTime();
+        const ttftMs = (
+          startTime?: string,
+          completionStartTime?: string | null,
+        ) =>
+          completionStartTime
+            ? new Date(completionStartTime).getTime() -
+              new Date(startTime!).getTime()
+            : null;
 
         const ingestionEvents = await convertOtelSpanToIngestionEvent(
           resourceSpan,
@@ -1829,15 +1855,17 @@ describe("OTel Resource Span Mapping", () => {
         );
         const generation = ingestionEvents.find(
           (event) => event.type === "generation-create",
-        )?.body as { startTime?: string; completionStartTime?: string };
+        )?.body as { startTime?: string; completionStartTime?: string | null };
         expect(
           ttftMs(generation?.startTime, generation?.completionStartTime),
-        ).toBe(251);
+        ).toBe(expectedTtftMs);
 
         const [event] = createTestOtelProcessor().processToEvent([
           resourceSpan,
         ]);
-        expect(ttftMs(event.startTimeISO, event.completionStartTime)).toBe(251);
+        expect(ttftMs(event.startTimeISO, event.completionStartTime)).toBe(
+          expectedTtftMs,
+        );
       },
     );
 

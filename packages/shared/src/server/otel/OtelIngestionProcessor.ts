@@ -726,6 +726,7 @@ export class OtelIngestionProcessor {
                     : this.extractModelName(spanAttributes),
                   completionStartTime: this.extractCompletionStartTime(
                     spanAttributes,
+                    scopeSpan?.scope?.name ?? "",
                     startTimeISO,
                   ),
 
@@ -1372,7 +1373,11 @@ export class OtelIngestionProcessor {
       endTime: endTimeISO,
       environment: this.extractEnvironment(attributes, resourceAttributes),
       completionStartTime: OtelIngestionProcessor.toIsoDateTime(
-        this.extractCompletionStartTime(attributes, startTimeISO),
+        this.extractCompletionStartTime(
+          attributes,
+          instrumentationScopeName ?? "",
+          startTimeISO,
+        ),
       ),
       metadata: normalizedToolMetadata.metadata,
       level,
@@ -3751,6 +3756,7 @@ export class OtelIngestionProcessor {
 
   private extractCompletionStartTime(
     attributes: Record<string, unknown>,
+    instrumentationScopeName: string,
     startTimeISO?: string,
   ): string | null {
     const reported = OtelIngestionProcessor.readCompletionStartTime(
@@ -3760,7 +3766,8 @@ export class OtelIngestionProcessor {
 
     // Vercel AI SDK: <= v6 reports milliseconds, v7 reports the GenAI
     // semconv metric name in seconds. The GenAI semconv span attribute is in
-    // seconds too; Strands Agents reports milliseconds.
+    // seconds too. The unit of gen_ai.server.time_to_first_token depends on the
+    // emitter, so it is only read from Strands Agents, which reports milliseconds.
     try {
       const secondsToFirstChunk =
         attributes["gen_ai.client.operation.time_to_first_chunk"] ||
@@ -3770,7 +3777,9 @@ export class OtelIngestionProcessor {
         attributes["ai.stream.msToFirstChunk"] ??
         (secondsToFirstChunk
           ? Number(secondsToFirstChunk) * 1000
-          : attributes["gen_ai.server.time_to_first_token"]);
+          : instrumentationScopeName === "strands.telemetry.tracer"
+            ? attributes["gen_ai.server.time_to_first_token"]
+            : undefined);
       if (msToFirstChunk && startTimeISO) {
         const msToFirstChunkNumber = Math.ceil(Number(msToFirstChunk));
 
