@@ -84,16 +84,22 @@ vi.mock("next-auth", async (importOriginal) => {
 import { env } from "@/src/env.mjs";
 import { SIGNUP_EMAIL_CODE_MAX_AGE_SECONDS } from "@/src/features/auth-credentials/lib/credentialsUtils";
 import { signupApiHandler } from "@/src/features/auth-credentials/server/signupApiHandler";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { credentialsRouter } from "@/src/features/auth-credentials/server/credentialsRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import auth from "@/src/pages/api/auth/[...nextauth]";
 import signupVerify from "@/src/pages/api/auth/signup-verify";
 import { getCookieName } from "@/src/server/utils/cookies";
 import { prisma, Role } from "@langfuse/shared/src/db";
+import { createOrgMembership } from "@langfuse/shared/memberships";
 import {
   logger,
   sendResetPasswordVerificationRequest,
 } from "@langfuse/shared/src/server";
+
+const testRouter = createTRPCRouter({ credentials: credentialsRouter });
 
 const SIGNUP_WEBHOOK_URL = "https://hooks.example.com/signup";
 const SETUP_PASSWORD_URL = "http://localhost:3000/auth/setup-password";
@@ -237,8 +243,10 @@ describe("cloud_signup_complete", () => {
     const organization = await prisma.organization.create({
       data: { name: `SCIM Org ${randomUUID()}` },
     });
-    await prisma.organizationMembership.create({
-      data: { orgId: organization.id, userId: user.id, role: Role.MEMBER },
+    await createOrgMembership(prisma, {
+      orgId: organization.id,
+      userId: user.id,
+      role: Role.MEMBER,
     });
 
     await linkLogin(email, "example.com.okta");
@@ -581,7 +589,7 @@ describe("cloud_signup_complete", () => {
     intent: "setup" | "reset" | undefined,
   ) {
     const ctx = createInnerTRPCContext({ session: null, headers: {} });
-    const caller = appRouter.createCaller({ ...ctx, prisma });
+    const caller = testRouter.createCaller({ ...ctx, prisma });
 
     await caller.credentials.resetPassword({
       email,

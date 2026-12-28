@@ -5,7 +5,10 @@ export class GatewayControlPlaneError extends Error {
     readonly code?:
       | "model_not_allowed"
       | "invalid_gateway_authorization"
-      | "rate_limit_exceeded",
+      | "rate_limit_exceeded"
+      | "mcp_server_not_allowed"
+      | "mcp_server_not_found"
+      | "model_discovery_unavailable",
   ) {
     super(message);
   }

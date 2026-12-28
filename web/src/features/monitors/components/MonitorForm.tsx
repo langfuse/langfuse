@@ -1,17 +1,19 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
-/* eslint-disable @repo/no-style-props */
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import React, { useMemo, useRef } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import * as AccordionPrimitive from "@radix-ui/react-accordion";
 import { useRouter } from "next/router";
-import { type IconComponent, Plus } from "@langfuse/icons";
+import { Plus } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
-import { api } from "@/src/utils/api";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+} from "@/src/utils/api";
 import { AIAssistedInput } from "@/src/components/ui/AIAssistedInput";
 import { Button } from "@/src/components/ui/button";
 import {
@@ -42,12 +44,16 @@ import {
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { useProject } from "@/src/features/projects/hooks";
-import { partitionWidgetUiTableFiltersToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
+import {
+  partitionWidgetQueryFiltersToView,
+  UNSUPPORTED_NUMERIC_METADATA_REASON,
+} from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   resolveMonitorNameForSave,
   type MonitorNameResolution,
 } from "@/src/features/monitors/fns/resolveMonitorNameForSave";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 import { cn } from "@/src/utils/tailwind";
 
 import {
@@ -68,7 +74,7 @@ import {
   type UpdateMonitor,
 } from "@langfuse/shared/monitors";
 import { type FilterState } from "@langfuse/shared";
-import { getMetricUnit } from "@langfuse/shared/query";
+import { getMetricUnit, isNumericMetadataFilter } from "@langfuse/shared/query";
 
 import { default as TagManager } from "@/src/features/tag/components/TagManager";
 import { MonitorChartPreview } from "./MonitorChartPreview";
@@ -77,6 +83,7 @@ import { MonitorAutomationsPanel } from "./MonitorAutomationsPanel";
 import { MonitorMetricDefinition } from "./MonitorMetricDefinition";
 import { MonitorSeverityBadge } from "./MonitorSeverityBadge";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { SwitchInput } from "@/src/components/design-system/SwitchInput/SwitchInput";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import {
   operatorLabels,
@@ -102,6 +109,7 @@ const createDefaults = (
   warningThreshold: null,
   noData: { mode: MonitorNoDataModeSchema.enum.SUBSTITUTE_ZERO },
   renotify: { mode: "OFF" },
+  notifyOnRecovery: true,
   tags: prefill?.tags ?? [],
   triggerIds: initialTriggerIds,
   status: MonitorStatusSchema.enum.ACTIVE,
@@ -120,6 +128,7 @@ const monitorToDefaults = (monitor: Monitor): UpdateMonitor => ({
   warningThreshold: monitor.warningThreshold,
   noData: monitor.noData,
   renotify: monitor.renotify,
+  notifyOnRecovery: monitor.notifyOnRecovery,
   name: monitor.name,
   tags: monitor.tags,
   triggerIds: monitor.triggerIds,
@@ -178,6 +187,10 @@ export const MonitorForm = ({
   const { organization } = useProject(projectId);
   const nameAIAssistanceAvailable =
     isLangfuseCloud && Boolean(organization?.aiFeaturesEnabled);
+  const unavailableAIAssistance =
+    isLangfuseCloud && organization && !organization.aiFeaturesEnabled
+      ? ({ state: "aiFeaturesOff", organizationId: organization.id } as const)
+      : ({ state: "unavailable" } as const);
   /** isEdit is true when the form is bound to an existing monitor. */
   const isEdit = Boolean(monitor);
   /** hasAccess gates write controls behind the alerts:CUD RBAC scope. */
@@ -215,7 +228,13 @@ export const MonitorForm = ({
     mode: "onChange",
   });
 
-  const suggestName = api.monitors.suggestName.useMutation();
+  const [titleSuggestionError, setTitleSuggestionError] = useState<
+    string | null
+  >(null);
+
+  const suggestName = api.monitors.suggestName.useMutation({
+    onError: (error) => reportTrpcErrorWithoutToast(error, "monitors"),
+  });
   const generateNameSuggestion = async (): Promise<string | null> => {
     if (!nameAIAssistanceAvailable) return null;
     return suggestName.mutateAsync({
@@ -223,28 +242,28 @@ export const MonitorForm = ({
       description: namePlaceholderRef.current,
     });
   };
+  const showTitleSuggestionFallback = (shouldFocus = false) => {
+    setTitleSuggestionError("Couldn't suggest a title. Enter one yourself.");
+    if (shouldFocus) {
+      requestAnimationFrame(() => {
+        const titleInput = document.getElementById("monitor-title");
+        titleInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+        titleInput?.focus();
+      });
+    }
+  };
   const requestNameSuggestion = async () => {
+    setTitleSuggestionError(null);
     let generatedName: string | null;
     try {
       generatedName = await generateNameSuggestion();
     } catch (error) {
-      showErrorToast(
-        "Couldn't generate an alert title",
-        "Please enter a title manually.",
-        classifyTrpcToastError(error, "monitor_title.generate"),
-      );
+      reportNonTrpcError(error, "monitors");
+      showTitleSuggestionFallback();
       return;
     }
     if (!generatedName) {
-      showErrorToast(
-        "Couldn't generate an alert title",
-        "Please enter a title manually.",
-        {
-          operation: "monitor_title.generate",
-          errorOrigin: "backend",
-          errorCategory: "internal",
-        },
-      );
+      showTitleSuggestionFallback();
       return;
     }
     form.setValue("name", generatedName, {
@@ -262,43 +281,47 @@ export const MonitorForm = ({
         "monitors:create",
         monitorCreateAnalyticsProperties(analyticsSource, variables),
       );
-      showSuccessToast({
-        operation: "monitor.create",
-        title: "Alert created",
-        description: `"${variables.name}" is now active.`,
-      });
       router.replace(`/project/${projectId}/alerts`);
     },
-    onError: (e) =>
-      showErrorToast(
-        "Failed to create alert",
-        e.message,
-        classifyTrpcToastError(e, "monitor.create"),
-      ),
+    onError: (e) => {
+      reportTrpcErrorWithoutToast(e, "monitors");
+    },
   });
 
   /** updateMutation saves edits to an existing monitor and returns to the monitors list on success. */
   const updateMutation = api.monitors.update.useMutation({
-    onSuccess: async (_data, variables) => {
+    onSuccess: async () => {
       await utils.monitors.invalidate();
-      showSuccessToast({
-        operation: "monitor.update",
-        title: "Alert saved",
-        description: `Your changes to "${variables.name}" have been applied.`,
-      });
       router.replace(`/project/${projectId}/alerts`);
     },
-    onError: (e) =>
-      showErrorToast(
-        "Failed to save alert",
-        e.message,
-        classifyTrpcToastError(e, "monitor.update"),
-      ),
+    onError: (e) => {
+      reportTrpcErrorWithoutToast(e, "monitors");
+    },
   });
+
+  const submitError = isEdit
+    ? updateMutation.error
+      ? formatInlineActionError(
+          updateMutation.error,
+          "Couldn't save the alert. Try again.",
+        )
+      : null
+    : createMutation.error
+      ? formatInlineActionError(
+          createMutation.error,
+          "Couldn't create the alert. Try again.",
+        )
+      : null;
 
   /** onSubmit strips unsupported filter rows and dispatches the create or update mutation. */
   const onSubmit = form.handleSubmit(
     async (values) => {
+      if (isEdit) {
+        updateMutation.reset();
+      } else {
+        createMutation.reset();
+      }
+      setTitleSuggestionError(null);
       let nameResolution: MonitorNameResolution;
       try {
         nameResolution = await resolveMonitorNameForSave({
@@ -308,45 +331,26 @@ export const MonitorForm = ({
           generateName: generateNameSuggestion,
         });
       } catch (error) {
-        showErrorToast(
-          "Couldn't generate an alert title",
-          "Please enter a title manually and try again.",
-          classifyTrpcToastError(error, "monitor_title.generate"),
-        );
+        reportNonTrpcError(error, "monitors");
+        showTitleSuggestionFallback(true);
         return;
       }
-      if (nameResolution.status === "generation-failed") {
-        showErrorToast(
-          "Couldn't generate an alert title",
-          "Please enter a title manually and try again.",
-          {
-            operation: "monitor_title.generate",
-            errorOrigin: "backend",
-            errorCategory: "internal",
-          },
-        );
-        return;
-      }
-      if (nameResolution.status === "validation-failed") {
-        showErrorToast(
-          "Couldn't generate an alert title",
-          "Please enter a title manually and try again.",
-          {
-            operation: isEdit ? "monitor.update" : "monitor.create",
-            errorOrigin: "frontend",
-            errorCategory: "user_input",
-          },
-        );
+      if (
+        nameResolution.status === "generation-failed" ||
+        nameResolution.status === "validation-failed"
+      ) {
+        showTitleSuggestionFallback(true);
         return;
       }
 
       const normalizedValues = {
         ...values,
         name: nameResolution.name,
-        filters: partitionWidgetUiTableFiltersToView(
+        filters: partitionWidgetQueryFiltersToView(
           values.view as Parameters<
-            typeof partitionWidgetUiTableFiltersToView
+            typeof partitionWidgetQueryFiltersToView
           >[0],
+          "v2",
           (values.filters ?? []) as FilterState,
         ).mappedFilters,
       } as typeof values;
@@ -384,7 +388,11 @@ export const MonitorForm = ({
   /** monitorFilterOptions loads the project's existing monitor tags for the tag picker's available-options list. */
   const monitorFilterOptions = api.monitors.getFilterOptions.useQuery(
     { projectId },
-    { staleTime: Infinity, refetchOnWindowFocus: false },
+    {
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      meta: { silentAllErrors: true },
+    },
   );
 
   /** namePlaceholder builds an auto-suggested name from the current view + metric + threshold (e.g. "Sum of Observations Latency is below 100"). */
@@ -411,17 +419,22 @@ export const MonitorForm = ({
 
   namePlaceholderRef.current = namePlaceholder;
 
-  /** previewFilters strips unsupported rows from the picked view's filters for the preview query. */
-  const previewFilters = useMemo<FilterState>(
+  /** previewFilters (mappedFilters) holds the picked view's runnable filters for the preview query. */
+  const { mappedFilters: previewFilters, unsupportedFilters } = useMemo(
     () =>
-      partitionWidgetUiTableFiltersToView(
+      partitionWidgetQueryFiltersToView(
         (watched.view ?? "observations") as Parameters<
-          typeof partitionWidgetUiTableFiltersToView
+          typeof partitionWidgetQueryFiltersToView
         >[0],
+        "v2",
         (watched.filters ?? []) as FilterState,
-      ).mappedFilters,
+      ),
     [watched.view, watched.filters],
   );
+  /** saveBlockedReason blocks Save while a numeric metadata filter is hidden by the view, matching the widget editor. */
+  const saveBlockedReason = unsupportedFilters.some(isNumericMetadataFilter)
+    ? `${UNSUPPORTED_NUMERIC_METADATA_REASON} Remove them before saving this alert.`
+    : null;
 
   /** formError is a typed view onto react-hook-form's flat error map. */
   const formError = form.formState.errors as Record<
@@ -675,6 +688,30 @@ export const MonitorForm = ({
                             </FormItem>
                           )}
                         />
+                        <FormField
+                          control={form.control}
+                          name="notifyOnRecovery"
+                          render={({ field }) => (
+                            <FormItem>
+                              <div className="space-y-2">
+                                <Label htmlFor="monitor-notify-on-recovery">
+                                  Recovery notifications
+                                </Label>
+                                <SwitchInput
+                                  id="monitor-notify-on-recovery"
+                                  description="Notify when the alert returns to OK."
+                                  name={field.name}
+                                  checked={field.value ?? true}
+                                  onBlur={field.onBlur}
+                                  onCheckedChange={field.onChange}
+                                  ref={field.ref}
+                                  disabled={!hasAccess}
+                                />
+                              </div>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
                       </div>
                     </AccordionPrimitive.Content>
                   </AccordionPrimitive.Item>
@@ -696,13 +733,16 @@ export const MonitorForm = ({
                           disabled={!hasAccess}
                           value={field.value ?? ""}
                           onChange={(e) => {
+                            if (titleSuggestionError) {
+                              setTitleSuggestionError(null);
+                            }
                             field.onChange(e);
                             onNameChange?.(e.target.value ?? "");
                           }}
                           fieldName="title"
                           aiAssistance={
                             !nameAIAssistanceAvailable
-                              ? { state: "unavailable" }
+                              ? unavailableAIAssistance
                               : suggestName.isPending
                                 ? { state: "generating" }
                                 : {
@@ -716,6 +756,11 @@ export const MonitorForm = ({
                           }
                         />
                       </FormControl>
+                      {titleSuggestionError ? (
+                        <FormDescription role="status">
+                          {titleSuggestionError}
+                        </FormDescription>
+                      ) : null}
                       <FormMessage />
                     </FormItem>
                   )}
@@ -750,6 +795,15 @@ export const MonitorForm = ({
                           }
                         />
                       </FormControl>
+                      {monitorFilterOptions.isError ? (
+                        <InlineErrorState
+                          message="Couldn't load existing tags"
+                          onRetry={() => {
+                            monitorFilterOptions.refetch();
+                          }}
+                          isRetrying={monitorFilterOptions.isFetching}
+                        />
+                      ) : null}
                       <FormMessage />
                     </FormItem>
                   )}
@@ -782,8 +836,14 @@ export const MonitorForm = ({
                 className="from-background pointer-events-none sticky bottom-0 z-20 -mt-3 h-3 bg-linear-to-t to-transparent"
               />
             </CardContent>
-            <CardFooter className="mt-auto">
-              <div className="flex w-full items-center justify-end gap-2 pt-4">
+            <CardFooter className="mt-auto flex-col items-stretch gap-2 pt-4">
+              {saveBlockedReason && (
+                <p role="alert" className="text-destructive text-xs">
+                  {saveBlockedReason}
+                </p>
+              )}
+              <FormError message={submitError} announce />
+              <div className="flex w-full items-center justify-end gap-2">
                 {!isEdit && (
                   <ConfirmationDialogController
                     title="Discard this alert?"
@@ -814,7 +874,7 @@ export const MonitorForm = ({
                       "hover:bg-primary cursor-not-allowed opacity-50",
                   )}
                   aria-disabled={isIncomplete || undefined}
-                  disabled={!hasAccess || submitting}
+                  disabled={!hasAccess || submitting || !!saveBlockedReason}
                 >
                   {isEdit ? "Save Alert" : "Create Alert"}
                 </Button>
@@ -864,15 +924,7 @@ function FormHeading({ isEdit, name }: { isEdit: boolean; name: string }) {
 }
 
 /** Header pins a section title to the top of the scrolling CardContent. */
-const Header = ({
-  title,
-  step,
-  icon: Icon,
-}: {
-  title: string;
-  step?: number;
-  icon?: IconComponent;
-}) => (
+const Header = ({ title, step }: { title: string; step?: number }) => (
   <div className="sticky top-0 z-10">
     <h3 className="bg-background flex items-center gap-2 pt-2 text-lg font-bold">
       {step != null ? (
@@ -880,7 +932,6 @@ const Header = ({
           {step}
         </span>
       ) : null}
-      {Icon ? <Icon size="lg" aria-hidden="true" /> : null}
       {title}
     </h3>
     {/* Fades content out as it slides under the pinned title. */}
@@ -895,17 +946,13 @@ const Header = ({
 const Section = ({
   title,
   step,
-  icon,
   hasNextStep = false,
   children,
-  className,
 }: {
   title: string;
   step?: number;
-  icon?: IconComponent;
   hasNextStep?: boolean;
   children: React.ReactNode;
-  className?: string;
 }) => (
   <div className="relative">
     {hasNextStep && (
@@ -914,8 +961,8 @@ const Section = ({
         className="bg-border absolute top-9 bottom-0 left-3 w-px -translate-x-1/2"
       />
     )}
-    <Header title={title} step={step} icon={icon} />
-    <div className={cn("space-y-4 pr-2 pb-4 pl-8", className)}>{children}</div>
+    <Header title={title} step={step} />
+    <div className="space-y-4 pr-2 pb-4 pl-8">{children}</div>
   </div>
 );
 
@@ -926,10 +973,10 @@ const ThresholdInput = ({
 }: Omit<React.ComponentProps<typeof Input>, "type" | "className"> & {
   unit?: string;
 }) => (
-  <div className="border-input bg-background focus-within:ring-ring flex h-8 min-w-0 flex-1 items-center rounded-md border pr-2 focus-within:ring-1">
+  <div className="border-input bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex h-7 min-w-0 flex-1 items-center rounded-sm border pr-2 focus-within:ring-3">
     <Input
       type="number"
-      className="h-full min-w-10 flex-1 appearance-none border-0 bg-transparent"
+      className="h-full min-w-10 flex-1 appearance-none border-0 bg-transparent focus:ring-0"
       {...props}
     />
     {unit && (
@@ -1089,7 +1136,7 @@ const RenotifyField = ({
   </div>
 );
 
-/** __test exposes private helpers to co-located tests without widening the module API. */
+/** @internal */
 export const __test = {
   createDefaults,
   monitorToDefaults,

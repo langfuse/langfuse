@@ -1,5 +1,6 @@
 import React from "react";
 import { CircleCheckIcon, CircleIcon } from "@langfuse/icons";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { Button } from "@/src/components/ui/button";
 import { cn } from "@/src/utils/tailwind";
 
@@ -7,9 +8,22 @@ export const LabelCommandItem = (props: {
   label: string;
   selectedLabels: string[];
   setSelectedLabels: React.Dispatch<React.SetStateAction<string[]>>;
+  disabled?: boolean;
+  disabledReason?: string;
+  onBeforeChange?: () => void;
 }) => {
-  const { label, selectedLabels, setSelectedLabels } = props;
+  const {
+    label,
+    selectedLabels,
+    setSelectedLabels,
+    disabled = false,
+    disabledReason,
+    onBeforeChange,
+  } = props;
+
   const handleLabelChange = () => {
+    if (disabled) return;
+    onBeforeChange?.();
     setSelectedLabels((prev) => {
       return prev.includes(label)
         ? prev.filter((l) => l !== label)
@@ -19,11 +33,11 @@ export const LabelCommandItem = (props: {
 
   const isSelected = selectedLabels.includes(label);
 
-  return (
+  const button = (
     <Button
-      key={label}
       type="button"
       variant="ghost"
+      disabled={disabled}
       onClick={handleLabelChange}
       className={cn(
         "w-full justify-start px-2 py-1 text-sm",
@@ -42,4 +56,14 @@ export const LabelCommandItem = (props: {
       {label}
     </Button>
   );
+
+  if (disabled && disabledReason) {
+    return (
+      <DisabledActionTooltip isFullWidth label={disabledReason}>
+        {button}
+      </DisabledActionTooltip>
+    );
+  }
+
+  return button;
 };

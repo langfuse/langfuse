@@ -1,11 +1,12 @@
 import { env } from "@/src/env.mjs";
 
-import type { McpFeatureModule } from "../registry";
+import type { McpFeatureModule } from "../tools";
 import { getMonitorTool, handleGetMonitor } from "./tools/getMonitor";
 import { listMonitorsTool, handleListMonitors } from "./tools/listMonitors";
 
 export const monitorsFeature = {
   name: "alerts",
+  toolset: "alerts",
   description: "Inspect alerts in the current Langfuse project",
   tools: [
     { definition: listMonitorsTool, handler: handleListMonitors },

@@ -13,15 +13,18 @@ export function GatewayApiKeyModelsCell({
     return <span className="text-muted-foreground">All models</span>;
   }
 
+  const formatPatternBadge = (pattern: string) =>
+    pattern === "*" ? "All models" : pattern;
+
   return (
     <span className="ph-no-capture flex min-w-0 items-center gap-1">
-      <Badge color="filled" size="md" text={first} />
+      <Badge color="filled" size="md" text={formatPatternBadge(first)} />
       {rest.length > 0 ? (
         <Badge
           color="filled"
           size="md"
           text={`+${rest.length}`}
-          title={rest.join(", ")}
+          title={rest.map(formatPatternBadge).join(", ")}
         />
       ) : null}
     </span>

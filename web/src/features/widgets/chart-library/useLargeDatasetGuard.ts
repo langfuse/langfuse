@@ -2,10 +2,10 @@ import { useState } from "react";
 
 export const LARGE_DATASET_CONFIRMATION = {
   type: "confirmation" as const,
-  title: "Large Dataset Warning",
+  title: "Large dataset",
   description:
-    "This chart has more than 2,000 unique data points. Rendering it may be slow or may crash your browser. Try to reduce the number of dimensions by adding more selective filters or choosing a coarser breakdown dimension.",
-  actionLabel: "I understand, proceed to render the chart",
+    "This chart has more than 2,000 data points and may be slow to render. Add filters or use a coarser breakdown.",
+  actionLabel: "Render anyway",
 };
 
 export function useLargeDatasetGuard(

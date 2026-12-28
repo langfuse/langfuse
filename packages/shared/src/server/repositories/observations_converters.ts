@@ -1,3 +1,5 @@
+/* oxlint-disable default-param-last -- baseline before rule enablement */
+import { visibleModelsWhere } from "../ingestion/modelVisibility";
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { parseClickhouseUTCDateTimeFormat } from "./clickhouse";
 import { normalizeEventsTraceName } from "../../eventsTable";
@@ -46,7 +48,7 @@ export const createModelCache = (projectId: string) => {
     const model = await prisma.model.findFirst({
       where: {
         id: internalModelId,
-        OR: [{ projectId }, { projectId: null }],
+        ...visibleModelsWhere(projectId),
       },
       include: {
         Price: {
@@ -76,7 +78,7 @@ export function convertNumericRecord(
   if (!record) return {};
   const result: Record<string, number> = {};
   for (const key in record) {
-    if (Object.prototype.hasOwnProperty.call(record, key)) {
+    if (Object.hasOwn(record, key)) {
       result[key] = Number(record[key]);
     }
   }

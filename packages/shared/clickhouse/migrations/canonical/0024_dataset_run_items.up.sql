@@ -33,4 +33,5 @@ CREATE TABLE dataset_run_items_rmt {CLICKHOUSE_CLUSTER_CLAUSE} (
     -- For dataset item lookups
     INDEX idx_dataset_item dataset_item_id TYPE bloom_filter(0.001) GRANULARITY 1,
 ) ENGINE = {CLICKHOUSE_REPLICATION_PREFIX}ReplacingMergeTree(event_ts, is_deleted)
-ORDER BY (project_id, dataset_id, dataset_run_id, id);{CLICKHOUSE_HISTORICAL_FINAL_NEWLINES:0}
+ORDER BY (project_id, dataset_id, dataset_run_id, id)
+SETTINGS enable_block_number_column = 1, enable_block_offset_column = 1;{CLICKHOUSE_HISTORICAL_FINAL_NEWLINES:0}

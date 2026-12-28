@@ -1,17 +1,24 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
-import { shouldSkipScoresDedup } from "../queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
 import {
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "./clickhouse";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 import { FilterState } from "../../types";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   DateTimeFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
 } from "../queries/clickhouse-sql/clickhouse-filter";
 import { dashboardColumnDefinitions } from "../../tableDefinitions/mapDashboards";
-import { convertDateToClickhouseDateTime } from "../clickhouse/client";
+import {
+  bindUtcDateTimeParam,
+  convertDateToClickhouseDateTime,
+} from "../clickhouse/client";
 import {
   OBSERVATIONS_TO_TRACE_INTERVAL,
   SCORE_TO_TRACE_OBSERVATIONS_INTERVAL,
@@ -143,7 +150,7 @@ export const getObservationCostByTypeByTime = async (
             SUM(cost) AS cost_sum
         FROM 
             observations o FINAL
-        ${tracesFilter ? "LEFT JOIN traces t ON o.trace_id = t.id AND o.project_id = t.project_id" : ""}
+        ${tracesFilter ? "LEFT JOIN traces t FINAL ON o.trace_id = t.id AND o.project_id = t.project_id" : ""}
         ARRAY JOIN
             mapKeys(cost_details) AS cost_key, 
             mapValues(cost_details) AS cost
@@ -236,7 +243,7 @@ export const getObservationUsageByTypeByTime = async (
             SUM(usage) AS usage_sum
         FROM 
             observations o FINAL
-        ${tracesFilter ? "LEFT JOIN traces t ON o.trace_id = t.id AND o.project_id = t.project_id" : ""}
+        ${tracesFilter ? "LEFT JOIN traces t FINAL ON o.trace_id = t.id AND o.project_id = t.project_id" : ""}
         ARRAY JOIN
             mapKeys(usage_details) AS usage_key, 
             mapValues(usage_details) AS usage
@@ -291,7 +298,7 @@ export const getObservationUsageByTypeByTime = async (
 export const orderByTimeSeries = (
   filter: FilterState,
   col: string,
-): [string, { fromTime: number; toTime: number }, number] => {
+): [string, { fromTime: string; toTime: string }, number] => {
   const potentialBucketSizesSeconds = [
     5, 10, 30, 60, 300, 600, 1800, 3600, 18000, 36000, 86400, 604800, 2592000,
   ];
@@ -321,14 +328,16 @@ export const orderByTimeSeries = (
 
   // Convert to interval string
   const interval = `toIntervalSecond(${bucketSizeInSeconds})`;
+  const fromTimeParam = bindUtcDateTimeParam("fromTime", fromDate);
+  const toTimeParam = bindUtcDateTimeParam("toTime", toDate);
 
   return [
     `ORDER BY ${col} ASC 
     WITH FILL
-    FROM toStartOfInterval(toDateTime({fromTime: DateTime64(3)}), INTERVAL ${bucketSizeInSeconds} SECOND)
-    TO toDateTime({toTime: DateTime64(3)}) + INTERVAL ${bucketSizeInSeconds} SECOND
+    FROM toStartOfInterval(toDateTime(${fromTimeParam.placeholder}), INTERVAL ${bucketSizeInSeconds} SECOND)
+    TO toDateTime(${toTimeParam.placeholder}) + INTERVAL ${bucketSizeInSeconds} SECOND
     STEP ${interval}`,
-    { fromTime: fromDate.getTime(), toTime: toDate.getTime() },
+    { fromTime: fromTimeParam.value, toTime: toTimeParam.value },
     bucketSizeInSeconds,
   ];
 };

@@ -19,8 +19,6 @@ const MANUAL_TOOL_APPROVAL_REJECTION_ERROR = JSON.stringify({
   message: MANUAL_TOOL_APPROVAL_REJECTION_MESSAGE,
 });
 
-type DeveloperGuidanceMessage = Extract<AgUiMessage, { role: "developer" }>;
-
 /**
  * The approved tool's own entry of the decision's tool inputs, which the tool
  * reads as Mastra's `context.agent.resumeData`.
@@ -37,7 +35,6 @@ type ExecuteApprovedToolCall = (
 export type ManualToolApprovalRunInput = {
   input: AgUiRunAgentInput;
   syntheticEvents: AgUiEvent[];
-  developerGuidance?: string;
   toolCallApproval?: {
     toolCallId: string;
     status: "approved" | "rejected";
@@ -60,11 +57,11 @@ export async function createManualToolApprovalRunInput(params: {
   if (!approved) {
     const assistantMessage =
       createManualToolCallAssistantMessage(approvalRequest);
-    const guidanceMessage = createToolRejectionGuidanceMessage(approvalRequest);
+    const toolResultContent = createToolRejectionResultContent(approvalRequest);
     const toolMessage: AgUiMessage = {
       id: createManualToolResultMessageId(approvalRequest),
       role: "tool",
-      content: MANUAL_TOOL_APPROVAL_REJECTION_MESSAGE,
+      content: toolResultContent,
       toolCallId: approvalRequest.toolCallId,
       error: MANUAL_TOOL_APPROVAL_REJECTION_ERROR,
     };
@@ -72,20 +69,14 @@ export async function createManualToolApprovalRunInput(params: {
     return {
       input: {
         ...params.input,
-        messages: [
-          ...params.input.messages,
-          assistantMessage,
-          toolMessage,
-          guidanceMessage,
-        ],
+        messages: [...params.input.messages, assistantMessage, toolMessage],
         forwardedProps: {},
       },
       syntheticEvents: createManualToolApprovalEvents({
         approvalRequest,
-        toolResultContent: MANUAL_TOOL_APPROVAL_REJECTION_MESSAGE,
+        toolResultContent,
         toolError: MANUAL_TOOL_APPROVAL_REJECTION_ERROR,
       }),
-      developerGuidance: guidanceMessage.content,
       toolCallApproval: {
         toolCallId: approvalRequest.toolCallId,
         status: "rejected",
@@ -100,16 +91,18 @@ export async function createManualToolApprovalRunInput(params: {
       executeToolCall: params.executeToolCall,
     });
   await params.onApprovedToolCallExecuted?.();
-  const toolResultContent = serializeToolResultContent(toolResult);
   const assistantMessage =
     createManualToolCallAssistantMessage(approvalRequest);
-  const modelToolResultContent = toAgUiToolResultContent(modelToolResult);
   // A successful tool call needs no guidance: the assistant tool call plus its
-  // tool result already carry the outcome. Only the error path needs to tell
-  // the model how to proceed.
-  const guidanceMessage = toolError
-    ? createToolExecutionErrorGuidanceMessage(approvalRequest, toolError)
-    : undefined;
+  // tool result already carry the outcome. A failed one's result tells the
+  // model how to proceed, and is persisted as sent because later runs replay
+  // the persisted result. The UI shows `error` for a failed call.
+  const modelToolResultContent = toolError
+    ? createToolExecutionErrorResultContent(approvalRequest, toolError)
+    : toAgUiToolResultContent(modelToolResult);
+  const toolResultContent = toolError
+    ? modelToolResultContent
+    : serializeToolResultContent(toolResult);
   const toolMessage: AgUiMessage = {
     id: createManualToolResultMessageId(approvalRequest),
     role: "tool",
@@ -126,16 +119,10 @@ export async function createManualToolApprovalRunInput(params: {
   return {
     input: {
       ...params.input,
-      messages: [
-        ...params.input.messages,
-        assistantMessage,
-        toolMessage,
-        ...(guidanceMessage ? [guidanceMessage] : []),
-      ],
+      messages: [...params.input.messages, assistantMessage, toolMessage],
       forwardedProps: {},
     },
     syntheticEvents,
-    developerGuidance: guidanceMessage?.content,
     toolCallApproval: {
       toolCallId: approvalRequest.toolCallId,
       status: "approved",
@@ -143,19 +130,19 @@ export async function createManualToolApprovalRunInput(params: {
   };
 }
 
-function createToolRejectionGuidanceMessage(
+/**
+ * Approval-outcome guidance travels in the tool result rather than the system
+ * prompt, which stays identical across runs so its prompt cache holds.
+ */
+function createToolRejectionResultContent(
   approvalRequest: InAppAgentToolApprovalRequest,
-): DeveloperGuidanceMessage {
-  return {
-    id: `${approvalRequest.toolCallId}-approval-rejection-guidance`,
-    role: "developer",
-    content: [
-      `The user declined the proposed tool call ${approvalRequest.toolName}.`,
-      "The action was not completed.",
-      "Do not retry this tool call or attempt an equivalent action unless the user explicitly requests it.",
-      "Briefly acknowledge that the action was not completed and ask the user how they would like to continue.",
-    ].join("\n"),
-  };
+) {
+  return [
+    `The user declined the proposed tool call ${approvalRequest.toolName}.`,
+    "The action was not completed.",
+    "Do not retry this tool call or attempt an equivalent action unless the user explicitly requests it.",
+    "Briefly acknowledge that the action was not completed and ask the user how they would like to continue.",
+  ].join("\n");
 }
 
 async function executeApprovedToolCall(params: {
@@ -229,23 +216,17 @@ function createManualToolCallAssistantMessage(
   };
 }
 
-function createToolExecutionErrorGuidanceMessage(
+function createToolExecutionErrorResultContent(
   approvalRequest: InAppAgentToolApprovalRequest,
   toolError: string,
-): DeveloperGuidanceMessage {
-  const args = serializeToolCallArgs(approvalRequest.args);
-
-  return {
-    id: `${approvalRequest.toolCallId}-approval-tool-error-guidance`,
-    role: "developer",
-    content: [
-      `The approved tool call ${approvalRequest.toolName} failed during execution.`,
-      `Rejected arguments: ${args}`,
-      `Tool error: ${toolError}`,
-      "Do not call the same tool again with identical arguments.",
-      "Correct the arguments based on the tool error and retry only if a valid correction is clear. If you cannot infer a valid correction, ask the user for clarification or explain why the action could not be completed.",
-    ].join("\n"),
-  };
+) {
+  return [
+    `The approved tool call ${approvalRequest.toolName} failed during execution.`,
+    `Rejected arguments: ${serializeToolCallArgs(approvalRequest.args)}`,
+    `Tool error: ${toolError}`,
+    "Do not call the same tool again with identical arguments.",
+    "Correct the arguments based on the tool error and retry only if a valid correction is clear. If you cannot infer a valid correction, ask the user for clarification or explain why the action could not be completed.",
+  ].join("\n");
 }
 
 function createManualToolApprovalEvents(params: {
@@ -302,9 +283,31 @@ function createManualToolCallParentMessageId(
 }
 
 function createManualToolResultMessageId(
-  approvalRequest: InAppAgentToolApprovalRequest,
+  approvalRequest: Pick<InAppAgentToolApprovalRequest, "toolCallId">,
 ) {
   return `${approvalRequest.toolCallId}-approval-tool-result`;
+}
+
+/**
+ * Tool calls whose result an approval decision fed to the model as text:
+ * earlier ones replayed in the input, plus the one this run resumes.
+ */
+export function getApprovalDecisionToolCallIds(
+  input: AgUiRunAgentInput,
+): Set<string> {
+  const toolCallIds = new Set<string>();
+  for (const message of input.messages) {
+    if (
+      message.role === "tool" &&
+      message.id === createManualToolResultMessageId(message)
+    ) {
+      toolCallIds.add(message.toolCallId);
+    }
+  }
+  const resumedToolCallId =
+    getResumeForwardedProps(input)?.command.resume.approvalRequest.toolCallId;
+  if (resumedToolCallId) toolCallIds.add(resumedToolCallId);
+  return toolCallIds;
 }
 
 function serializeToolCallArgs(args: unknown) {

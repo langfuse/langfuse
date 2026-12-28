@@ -1,14 +1,18 @@
 import {
   ActionId,
   BatchActionType,
+  BatchExportFileFormat,
   BatchExportQuerySchema,
   BatchExportTableName,
+  CreateBatchExportSchema,
+  POSITION_IN_TRACE_EXPORT_MESSAGE,
 } from "@langfuse/shared";
 import {
   CreateObservationAddToDatasetActionSchema,
   CreateObservationBatchEvaluationActionSchema,
 } from "@/src/features/batch-actions/validation";
 import { createBatchActionJob } from "@/src/features/table/server/createBatchActionJob";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { TOPIC_FILTERS_IN_BATCH_JOBS_MESSAGE } from "@langfuse/shared/topics";
 import { describe, expect, it } from "vitest";
 
@@ -57,12 +61,37 @@ describe("topic filters in batch jobs", () => {
         tableName: BatchExportTableName.Traces,
         actionType: BatchActionType.Delete,
         session: {
-          user: { id: "user-a" },
+          ...createSession({ user: { id: "user-a" } }),
           orgId: "org-a",
-          orgRole: "OWNER",
+          projectId: "project-a",
         },
         query,
       }),
     ).rejects.toThrow(message);
+  });
+});
+
+// The events export reads rows without the trace window this filter needs.
+describe("position in trace filters in batch exports", () => {
+  it("rejects them when an events export is created", () => {
+    expect(
+      CreateBatchExportSchema.safeParse({
+        projectId: "project-a",
+        name: "export",
+        format: BatchExportFileFormat.CSV,
+        query: {
+          tableName: BatchExportTableName.Events,
+          orderBy: null,
+          filter: [
+            {
+              type: "positionInTrace",
+              column: "positionInTrace",
+              operator: "=",
+              key: "first",
+            },
+          ],
+        },
+      }).error?.issues.map((issue) => issue.message),
+    ).toEqual([POSITION_IN_TRACE_EXPORT_MESSAGE]);
   });
 });

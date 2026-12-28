@@ -1,0 +1,356 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { type ReactNode, useId } from "react";
+import { type Control, type FieldPath, useForm } from "react-hook-form";
+import { z } from "zod/v4";
+
+import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
+import { Form } from "@/src/components/design-system/Form/Form";
+import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
+import { GATEWAY_MCP_SERVER_NAME_MAX_LENGTH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
+import {
+  GatewayMcpServerNameSchema,
+  GatewayMcpVirtualInstructionsSchema,
+  GatewayMcpVirtualServerCreateSourcesInputSchema,
+  type GatewayMcpVirtualServerSourceInput,
+  type GatewayMcpVirtualServerSourceRow,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
+
+const createVirtualServerFormSchema = z.object({
+  name: GatewayMcpServerNameSchema,
+  instructions: GatewayMcpVirtualInstructionsSchema,
+  sources: GatewayMcpVirtualServerCreateSourcesInputSchema,
+});
+
+const editVirtualServerFormSchema = z.object({
+  name: z.string().trim().min(1),
+  instructions: GatewayMcpVirtualInstructionsSchema,
+});
+
+export function GatewayMcpVirtualServerForm({
+  gatewayBaseUrl,
+  initialValues,
+  readOnly = false,
+  isSubmitting,
+  errorMessage,
+  cancelHref,
+  renderSources,
+  onSubmit,
+}: {
+  gatewayBaseUrl: string;
+  initialValues: {
+    name: string;
+    instructions: string;
+    sources: GatewayMcpVirtualServerSourceRow[];
+  };
+  readOnly?: boolean;
+  isSubmitting: boolean;
+  errorMessage: string | null;
+  cancelHref?: string;
+  renderSources: (params: {
+    sources: GatewayMcpVirtualServerSourceRow[];
+    onChangeSources: (next: GatewayMcpVirtualServerSourceRow[]) => void;
+  }) => ReactNode;
+  onSubmit: (values: {
+    name: string;
+    instructions: string | null;
+    sources: GatewayMcpVirtualServerSourceInput[];
+  }) => void;
+}) {
+  const formId = useId();
+  const form = useForm({
+    resolver: zodResolver(createVirtualServerFormSchema) as never,
+    defaultValues: initialValues,
+    mode: "onChange",
+  });
+
+  const watchedName = form.watch("name");
+  const watchedSources = form.watch("sources");
+  const validation = createVirtualServerFormSchema.safeParse({
+    name: watchedName,
+    instructions: form.watch("instructions"),
+    sources: watchedSources,
+  });
+  const submitDisabledReason = validation.success
+    ? null
+    : (validation.error.issues[0]?.message ?? "Complete required fields.");
+
+  return (
+    <VirtualServerFormShell
+      formId={formId}
+      readOnly={readOnly}
+      isSubmitting={isSubmitting}
+      errorTitle="Could not create virtual server"
+      errorMessage={errorMessage}
+      submitText="Create virtual server"
+      submitDisabledReason={submitDisabledReason}
+      footerStart={
+        cancelHref ? (
+          <Button variant="ghost" text="Cancel" href={cancelHref} />
+        ) : null
+      }
+    >
+      <Stepper
+        number={1}
+        title="Servers and tools"
+        variant="filled"
+        size="md"
+        isCollapsible={false}
+      >
+        {renderSources({
+          sources: watchedSources,
+          onChangeSources: (next) =>
+            form.setValue("sources", next, {
+              shouldDirty: true,
+              shouldValidate: true,
+            }),
+        })}
+      </Stepper>
+
+      <form
+        id={formId}
+        onSubmit={form.handleSubmit((values) => {
+          const instructions = values.instructions.trim();
+          onSubmit({
+            name: values.name.trim(),
+            instructions: instructions.length > 0 ? instructions : null,
+            sources: values.sources.map(({ serverId, tools }) => ({
+              serverId,
+              tools,
+            })),
+          });
+        })}
+      >
+        <Stepper
+          number={2}
+          title="Name it"
+          variant="filled"
+          size="md"
+          isCollapsible={false}
+        >
+          <div className="pt-2">
+            <VirtualServerIdentityFields
+              control={form.control}
+              nameField="name"
+              instructionsField="instructions"
+              endpointUrl={buildGatewayMcpEndpointUrl(
+                gatewayBaseUrl,
+                watchedName,
+              )}
+              nameDisabled={readOnly}
+              instructionsDisabled={readOnly}
+            />
+          </div>
+        </Stepper>
+      </form>
+    </VirtualServerFormShell>
+  );
+}
+
+function GatewayMcpVirtualServerSettingsForm({
+  gatewayBaseUrl,
+  initialValues,
+  readOnly = false,
+  isSubmitting,
+  errorMessage,
+  savedNotice = false,
+  onSubmit,
+}: {
+  gatewayBaseUrl: string;
+  initialValues: { name: string; instructions: string };
+  readOnly?: boolean;
+  isSubmitting: boolean;
+  errorMessage: string | null;
+  savedNotice?: boolean;
+  onSubmit: (values: { instructions: string | null }) => void;
+}) {
+  const formId = useId();
+  const form = useForm({
+    resolver: zodResolver(editVirtualServerFormSchema),
+    defaultValues: initialValues,
+    mode: "onChange",
+  });
+
+  const watchedName = form.watch("name");
+  const isDirty = form.formState.isDirty;
+  const validation = editVirtualServerFormSchema.safeParse({
+    name: watchedName,
+    instructions: form.watch("instructions"),
+  });
+  const submitDisabledReason = getEditSubmitDisabledReason(isDirty, validation);
+
+  return (
+    <VirtualServerFormShell
+      formId={formId}
+      readOnly={readOnly}
+      isSubmitting={isSubmitting}
+      errorTitle="Could not save changes"
+      errorMessage={errorMessage}
+      submitText="Save"
+      submitDisabledReason={submitDisabledReason}
+      footerStart={
+        <>
+          {savedNotice && !isDirty ? (
+            <span className="text-muted-foreground text-xs">Saved</span>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            text="Cancel"
+            disabled={!isDirty || isSubmitting}
+            onClick={() => form.reset(initialValues)}
+          />
+        </>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={form.handleSubmit((values) => {
+          const instructions = values.instructions.trim();
+          onSubmit({
+            instructions: instructions.length > 0 ? instructions : null,
+          });
+        })}
+      >
+        <VirtualServerIdentityFields
+          control={form.control}
+          nameField="name"
+          instructionsField="instructions"
+          endpointUrl={buildGatewayMcpEndpointUrl(gatewayBaseUrl, watchedName)}
+          nameDisabled
+          instructionsDisabled={readOnly}
+        />
+      </form>
+    </VirtualServerFormShell>
+  );
+}
+
+function VirtualServerFormShell({
+  formId,
+  readOnly,
+  isSubmitting,
+  errorTitle,
+  errorMessage,
+  submitText,
+  submitDisabledReason,
+  footerStart,
+  children,
+}: {
+  formId: string;
+  readOnly: boolean;
+  isSubmitting: boolean;
+  errorTitle: string;
+  errorMessage: string | null;
+  submitText: string;
+  submitDisabledReason: string | null;
+  footerStart?: ReactNode;
+  children: ReactNode;
+}) {
+  const submitButton = (
+    <Button
+      type="submit"
+      form={formId}
+      text={submitText}
+      loading={isSubmitting}
+      disabled={Boolean(submitDisabledReason)}
+    />
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex w-full flex-col gap-6">
+          {errorMessage ? (
+            <Banner variant="error" title={errorTitle}>
+              {errorMessage}
+            </Banner>
+          ) : null}
+          {children}
+        </div>
+      </div>
+
+      {!readOnly ? (
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t px-6 py-3">
+          {footerStart}
+          {submitDisabledReason && !isSubmitting ? (
+            <DisabledActionTooltip label={submitDisabledReason}>
+              {submitButton}
+            </DisabledActionTooltip>
+          ) : (
+            submitButton
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function getEditSubmitDisabledReason(
+  isDirty: boolean,
+  validation: ReturnType<typeof editVirtualServerFormSchema.safeParse>,
+): string | null {
+  if (!isDirty) return "No unsaved changes.";
+  if (validation.success) return null;
+  return validation.error.issues[0]?.message ?? "Complete required fields.";
+}
+
+function VirtualServerIdentityFields<
+  T extends { name: string; instructions: string },
+>({
+  control,
+  nameField,
+  instructionsField,
+  endpointUrl,
+  nameDisabled,
+  instructionsDisabled,
+}: {
+  control: Control<T>;
+  nameField: FieldPath<T>;
+  instructionsField: FieldPath<T>;
+  endpointUrl: string;
+  nameDisabled: boolean;
+  instructionsDisabled: boolean;
+}) {
+  return (
+    <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <Form.InputField
+          control={control}
+          name={nameField}
+          label="Name"
+          placeholder="e.g. support-tools"
+          maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
+          disabled={nameDisabled}
+          noCapture
+        />
+        <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+          <span>Endpoint</span>
+          <span className="ph-no-capture inline-flex max-w-full min-w-0">
+            <Badge color="filled" size="sm" text={endpointUrl} />
+          </span>
+        </div>
+      </div>
+
+      <div className="min-w-0">
+        <Form.InputField
+          control={control}
+          name={instructionsField}
+          label="Instructions"
+          description={[
+            { type: "text", text: "Sent to clients as the server's " },
+            { type: "code", text: "instructions" },
+            { type: "text", text: " when they connect." },
+          ]}
+          placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
+          disabled={instructionsDisabled}
+          noCapture
+        />
+      </div>
+    </div>
+  );
+}
+
+GatewayMcpVirtualServerForm.Settings = GatewayMcpVirtualServerSettingsForm;

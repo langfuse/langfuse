@@ -92,7 +92,7 @@ describe("sendRateLimitResponse", () => {
     replacementEndpoint:
       "GET /api/public/v2/observations?fromStartTime=<from>&toStartTime=<to>",
     docsUrl:
-      "https://langfuse.com/docs/api-and-data-platform/features/observations-api",
+      "https://langfuse.com/docs/api-and-data-platform/features/public-api#v2",
   };
   const rateLimitResult = {
     points: 10,
@@ -103,7 +103,6 @@ describe("sendRateLimitResponse", () => {
       projectId: "project-1",
       orgId: "org-1",
       plan: "cloud:hobby",
-      accessLevel: "project",
       rateLimitOverrides: [],
       apiKeyId: "api-key-1",
       publicKey: "pk-test",

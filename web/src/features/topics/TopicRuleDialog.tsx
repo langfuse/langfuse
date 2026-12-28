@@ -6,7 +6,12 @@ import {
   type TopicRule,
 } from "@langfuse/shared/topics";
 import { api } from "@/src/utils/api";
-import { TOPIC_SETUP_BACKFILL_DAYS } from "./topic-setup-flow";
+import {
+  TOPIC_SETUP_BACKFILL_DAYS,
+  topicLiveMapLimits,
+  type TopicLiveMapPolicy,
+} from "./topic-setup-flow";
+import { TopicCostEstimate } from "./TopicCostEstimate";
 import { useTopicTraceFilter } from "./useTopicTraceFilter";
 import { TopicRuleDialogView } from "./TopicRuleDialogView";
 
@@ -21,25 +26,43 @@ type TopicRuleForm = {
 /** Edits a map: filter, facets, live updates, sample rate and name. */
 export function TopicRuleDialog({
   projectId,
+  policy,
+  topicsOff,
   facets,
   rule,
   closeDialog,
+  onCreateFacet,
 }: {
   projectId: string;
+  policy: TopicLiveMapPolicy;
+  topicsOff: boolean;
   facets: TopicFacet[];
   rule: TopicRule;
   closeDialog: () => void;
+  /** Opens the new facet page; absent when the project cannot create facets. */
+  onCreateFacet?: () => void;
 }) {
+  const storedPercent = Math.round(rule.sampling * 1000) / 10;
   const form = useForm<TopicRuleForm>({
     defaultValues: {
       name: rule.name,
       filter: rule.filter,
       facetIds: rule.facetIds,
-      samplingPercent: Math.round(rule.sampling * 1000) / 10,
+      samplingPercent: storedPercent,
       paused: rule.enabled === false,
     },
   });
-  const { name, filter, facetIds, samplingPercent, paused } = form.watch();
+  const {
+    name,
+    filter,
+    facetIds,
+    samplingPercent: requested,
+    paused,
+  } = form.watch();
+  const { samplePercent, maxSamplePercent } = topicLiveMapLimits(
+    policy,
+    requested,
+  );
   // The same rule filter, suggestions and matching-traces preview as setup.
   const traceFilter = useTopicTraceFilter({
     projectId,
@@ -76,7 +99,11 @@ export function TopicRuleDialog({
       name: values.name.trim(),
       filter: values.filter,
       facetIds: values.facetIds,
-      sampling: values.samplingPercent / 100,
+      // An unchanged rate may exceed the organization's cap; saving must not lower it.
+      sampling:
+        values.samplingPercent === storedPercent
+          ? undefined
+          : samplePercent / 100,
     });
     if (values.paused !== (rule.enabled === false))
       await setEnabled.mutateAsync({
@@ -99,11 +126,25 @@ export function TopicRuleDialog({
       filterError={filterError}
       facetIds={facetIds}
       onFacetIdsChange={(next) => form.setValue("facetIds", next)}
+      onCreateFacet={onCreateFacet}
       paused={paused}
       onPausedChange={(next) => form.setValue("paused", next)}
-      samplingPercent={samplingPercent}
+      topicsOff={topicsOff}
+      samplingPercent={samplePercent}
+      maxSamplePercent={maxSamplePercent}
       onSamplingPercentChange={(next) => form.setValue("samplingPercent", next)}
       dailyTraces={dailyTraces}
+      costEstimateField={
+        <TopicCostEstimate
+          projectId={projectId}
+          filter={filter}
+          facetIds={filterError ? [] : facetIds}
+          samplingPercent={samplePercent}
+          dailyTraces={dailyTraces}
+          backfillTraces={null}
+          source="edit_map"
+        />
+      }
       canSave={
         name.trim().length > 0 && traceFilter.ready && facetIds.length > 0
       }

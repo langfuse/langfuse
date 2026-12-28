@@ -1,7 +1,7 @@
 import { type MouseEvent } from "react";
 import { isMap, parseDocument, stringify } from "yaml";
 import { Codeblock } from "@/src/components/design-system/Codeblock/Codeblock";
-import { normalizeCodeblockLanguage } from "@/src/utils/normalizeCodeblockLanguage";
+import { normalizeCodeblockLanguage } from "@/src/fns/normalizeCodeblockLanguage.pure";
 import { MarkdownView } from "@/src/components/ui/MarkdownView";
 
 type SkillFileNavigation = {

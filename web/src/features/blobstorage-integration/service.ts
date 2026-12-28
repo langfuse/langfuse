@@ -1,12 +1,23 @@
 import { type PrismaClient } from "@langfuse/shared/src/db";
 import {
+  auditLog,
+  type AuditLogActor,
+} from "@/src/features/audit-logs/auditLog";
+import {
+  BLOB_STORAGE_INTEGRATION_AUDIT_SELECT,
+  toBlobStorageIntegrationAuditSnapshot,
+} from "@/src/features/analytics-integrations/server/auditSnapshot";
+import {
   BlobStorageExportMode,
   BlobStorageIntegrationType,
   ForbiddenError,
+  InternalServerError,
   InvalidRequestError,
   type AnalyticsIntegrationExportSource,
   BlobStorageIntegrationFileType,
   type ExportFieldGroup,
+  type AuditLogExportFieldGroup,
+  AUDIT_LOG_EXPORT_FIELD_GROUPS,
   BLOB_STORAGE_REGION_INVALID_MESSAGE,
   normalizeBlobStorageRegion,
   GCPServiceAccountKeySchema,
@@ -16,11 +27,11 @@ import {
   STORAGE_ROLE_PREFIX_INVALID_MESSAGE,
   STORAGE_ROLE_PREFIX_REGEX,
   StorageIntegrationAuthType,
+  type AuditRequestContext,
 } from "@langfuse/shared";
 import { assertPersistedExportSourceAllowed } from "@/src/features/analytics-integrations/server/exportSource";
 import { isSameStorageDestination } from "@/src/features/automations/destinationUrl";
 import { encrypt } from "@langfuse/shared/encryption";
-import { env } from "@/src/env.mjs";
 import {
   assertGcsBlobStorageBucketAllowed,
   validateBlobStorageBucketHost,
@@ -35,6 +46,10 @@ import {
   STORAGE_SESSION_POLICY_MAX_LENGTH,
   buildStorageWriteSessionPolicy,
 } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageSessionPolicy";
+import {
+  canUseHostCredentials,
+  secretFamily,
+} from "@/src/features/blobstorage-integration/testUpload";
 
 type UpsertBlobStorageIntegrationInput = {
   type: BlobStorageIntegrationType;
@@ -56,9 +71,34 @@ type UpsertBlobStorageIntegrationInput = {
   exportMode: BlobStorageExportMode;
   exportStartDate: Date | null;
   exportSource?: AnalyticsIntegrationExportSource;
-  exportFieldGroups?: ExportFieldGroup[];
+  // Project rows store the project export's groups; organization rows store
+  // the audit log groups.
+  exportFieldGroups?: ExportFieldGroup[] | AuditLogExportFieldGroup[];
   compressed?: boolean;
 };
+
+/**
+ * Whose export a save writes: a project's tables, or an organization's audit
+ * logs.
+ */
+type BlobStorageIntegrationOwner =
+  | {
+      scope: "PROJECT";
+      projectId: string;
+      // The source a CREATE stores, resolved by resolveExportSource; an UPDATE
+      // uses data.exportSource, where undefined keeps the stored value.
+      createExportSource: AnalyticsIntegrationExportSource;
+    }
+  | { scope: "ORGANIZATION"; orgId: string };
+
+type BlobStorageIntegrationOwnerKey =
+  | { scope: "PROJECT"; projectId: string }
+  | { scope: "ORGANIZATION"; orgId: string };
+
+const toOwnerWhere = (owner: BlobStorageIntegrationOwnerKey) =>
+  owner.scope === "PROJECT"
+    ? { projectId: owner.projectId }
+    : { orgId: owner.orgId };
 
 // Same shape check the Vertex AI LLM connection applies to its JSON key.
 function assertValidGcsServiceAccountKey(secret: string): void {
@@ -72,25 +112,6 @@ function assertValidGcsServiceAccountKey(secret: string): void {
   }
   if (!GCPServiceAccountKeySchema.safeParse(parsed).success) {
     throw new InvalidRequestError("Invalid GCP service account JSON key");
-  }
-}
-
-// Which providers can read each other's stored secret. S3 and S3-compatible
-// share the access key shape; an Azure account key and a GCS JSON key do not.
-function secretFamily(type: BlobStorageIntegrationType) {
-  switch (type) {
-    case BlobStorageIntegrationType.S3:
-    case BlobStorageIntegrationType.S3_COMPATIBLE:
-      return "s3";
-    case BlobStorageIntegrationType.AZURE_BLOB_STORAGE:
-      return "azure";
-    case BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE:
-      return "gcs";
-    default: {
-      const _exhaustive: never = type;
-      _exhaustive;
-      return null;
-    }
   }
 }
 
@@ -166,25 +187,37 @@ function resolveExportStartDate(params: {
   }
 }
 
+/**
+ * Narrows a project row's export source, which only organization rows leave
+ * null. A CHECK constraint enforces this.
+ */
+export function withProjectExportSource<
+  T extends { exportSource: AnalyticsIntegrationExportSource | null },
+>(row: T): T & { exportSource: AnalyticsIntegrationExportSource } {
+  if (!row.exportSource) {
+    throw new InternalServerError(
+      "Project blob storage integration has no export source",
+    );
+  }
+  return { ...row, exportSource: row.exportSource };
+}
+
 export async function upsertBlobStorageIntegration(params: {
   prisma: PrismaClient;
-  projectId: string;
+  owner: BlobStorageIntegrationOwner;
   data: UpsertBlobStorageIntegrationInput;
-  // The source a CREATE lands, already validated and resolved by the caller via
-  // resolveExportSource. Always concrete, so the CREATE branch never falls
-  // through to the Prisma column default (TRACES_OBSERVATIONS). An UPDATE keeps
-  // using data.exportSource, where undefined preserves the persisted value.
-  createExportSource: AnalyticsIntegrationExportSource;
   // Whether the organization's plan includes IAM role auth.
   canUseRoleAuth: boolean;
+  // Who saves, and from which client. The audit log row is written in the
+  // save's transaction, so it exists only for a save that landed.
+  audit: { actor: AuditLogActor; request?: AuditRequestContext };
 }) {
-  const { prisma, projectId, data } = params;
+  const { prisma, owner, data } = params;
+  const ownerWhere = toOwnerWhere(owner);
 
-  const isSelfHosted = !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
   const isGcs = data.type === BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE;
   const usesRole = data.authType === StorageIntegrationAuthType.ROLE_ARN;
-  const canUseHostCredentials =
-    isSelfHosted && data.type === BlobStorageIntegrationType.S3;
+  const hostCredentialsAllowed = canUseHostCredentials(data.type);
 
   // GCS, like the Vertex AI LLM connection, takes either a service account JSON
   // key (stored encrypted, in secretAccessKey) or the default-credentials
@@ -214,7 +247,7 @@ export async function upsertBlobStorageIntegration(params: {
   }
   const storedRole = usesRole
     ? await prisma.blobStorageIntegration.findUnique({
-        where: { projectId },
+        where: ownerWhere,
         select: { authType: true, roleArn: true },
       })
     : null;
@@ -249,7 +282,7 @@ export async function upsertBlobStorageIntegration(params: {
     }
   }
 
-  if (!isGcs && !usesRole && !canUseHostCredentials && !accessKeyId) {
+  if (!isGcs && !usesRole && !hostCredentialsAllowed && !accessKeyId) {
     throw new InvalidRequestError(
       "Access Key ID and Secret Access Key are required",
     );
@@ -286,22 +319,14 @@ export async function upsertBlobStorageIntegration(params: {
 
   return prisma.$transaction(async (tx) => {
     const existing = await tx.blobStorageIntegration.findUnique({
-      where: { projectId },
+      where: ownerWhere,
       // createdAt/exportSource feed the post-upsert backstop below; the
       // destination fields and secretAccessKey decide whether an update keeps
-      // a stored secret.
+      // a stored secret. The audit fields are the audit log row's `before`.
       select: {
-        enabled: true,
-        exportMode: true,
-        lastError: true,
+        ...BLOB_STORAGE_INTEGRATION_AUDIT_SELECT,
         runStartedAt: true,
         createdAt: true,
-        exportSource: true,
-        type: true,
-        bucketName: true,
-        endpoint: true,
-        accessKeyId: true,
-        secretAccessKey: true,
         externalId: true,
       },
     });
@@ -321,7 +346,7 @@ export async function upsertBlobStorageIntegration(params: {
       });
     // Switching a self-hosted S3 integration to host credentials drops the
     // stored secret instead of asking for it again.
-    const isSwitchingToHostCredentials = canUseHostCredentials && !accessKeyId;
+    const isSwitchingToHostCredentials = hostCredentialsAllowed && !accessKeyId;
     if (
       !usesRole &&
       hasStoredSecretOfFamily &&
@@ -358,7 +383,7 @@ export async function upsertBlobStorageIntegration(params: {
     // S3/Azure need a secret (new, or a reusable stored one) unless using host
     // credentials.
     const isUsingHostCredentials =
-      canUseHostCredentials && (!accessKeyId || !secretAccessKey);
+      hostCredentialsAllowed && (!accessKeyId || !secretAccessKey);
     if (
       !isGcs &&
       !usesRole &&
@@ -392,27 +417,32 @@ export async function upsertBlobStorageIntegration(params: {
       ? (existing?.externalId ?? encrypt(generateCustomerRoleExternalId()))
       : undefined;
 
-    // The CREATE payload always carries a concrete source, resolved by the
-    // caller through resolveExportSource. Applying it unconditionally (rather
-    // than behind a `!existing` guard) closes a TOCTOU: under READ COMMITTED,
-    // tx.findUnique and tx.upsert take independent snapshots, so a concurrent
-    // DELETE between the two could otherwise leave this undefined and let
-    // Postgres apply the @default(TRACES_OBSERVATIONS) column default on INSERT.
-    // ON CONFLICT decides CREATE vs UPDATE atomically regardless of what
-    // findUnique saw, and UPDATE uses writeData.exportSource (undefined → Prisma
-    // omits the column → preserves the existing value), so caller intent is
-    // honored on both paths.
+    // A project CREATE always carries the caller's resolved source, also when a
+    // concurrent delete turns this upsert into a CREATE. An UPDATE without a
+    // source keeps the stored one.
     const result = await tx.blobStorageIntegration.upsert({
-      where: { projectId },
+      where: ownerWhere,
       create: {
         ...writeData,
         enabled,
-        exportSource: params.createExportSource,
+        ...(owner.scope === "PROJECT"
+          ? {
+              scope: owner.scope,
+              projectId: owner.projectId,
+              exportSource: owner.createExportSource,
+            }
+          : {
+              scope: owner.scope,
+              orgId: owner.orgId,
+              // A new export without groups exports all of them.
+              exportFieldGroups: data.exportFieldGroups ?? [
+                ...AUDIT_LOG_EXPORT_FIELD_GROUPS,
+              ],
+            }),
         // Parquet is the default export format; apply it when the caller omits
         // fileType on CREATE. This app-level fallback (not the Prisma column
         // default) is the source of truth for the default across every write path.
         fileType: data.fileType ?? BlobStorageIntegrationFileType.PARQUET,
-        projectId,
         secretAccessKey: encryptedSecret,
         externalId,
       },
@@ -430,6 +460,13 @@ export async function upsertBlobStorageIntegration(params: {
         // start-date logic takes effect instead of continuing from the
         // previous mode's lastSyncAt.
         ...(modeChanged ? { lastSyncAt: null, nextSyncAt: new Date() } : {}),
+        // An organization's FROM_TODAY date bounds the event time of every
+        // run, so a save that keeps the mode keeps the date.
+        ...(owner.scope === "ORGANIZATION" &&
+        existing?.exportMode === BlobStorageExportMode.FROM_TODAY &&
+        !modeChanged
+          ? { exportStartDate: existing.exportStartDate }
+          : {}),
         // Both restart the export from history; the worker clears the flag
         // once it reaches the live tail. CREATE gets it from the column default.
         ...(modeChanged || justEnabled ? { backfill: true } : {}),
@@ -444,12 +481,74 @@ export async function upsertBlobStorageIntegration(params: {
     // PostHog and Mixpanel routers. The pre-flight `existing` snapshot (and the
     // router's pre-flight gate) are racy under READ COMMITTED: a concurrent
     // DELETE can flip this upsert to a CREATE after those reads. Throwing here
-    // rolls the transaction back. See export-source-policy.ts.
-    assertPersistedExportSourceAllowed({
-      existingIntegration: existing,
-      result,
-    });
+    // rolls the transaction back. See export-source-policy.ts. Organization
+    // rows have no export source to check.
+    if (owner.scope === "PROJECT") {
+      assertPersistedExportSourceAllowed({
+        existingIntegration: existing && withProjectExportSource(existing),
+        result: withProjectExportSource(result),
+      });
+    }
+
+    await auditLog(
+      {
+        ...params.audit.actor,
+        action: "update",
+        resourceType: "blobStorageIntegration",
+        // Project integrations are identified by their project, as in the
+        // public API.
+        resourceId: owner.scope === "PROJECT" ? owner.projectId : result.id,
+        before: existing
+          ? toBlobStorageIntegrationAuditSnapshot(existing)
+          : undefined,
+        after: {
+          ...toBlobStorageIntegrationAuditSnapshot(result),
+          request: {
+            // Differs from `enabled` when a new IAM role external ID keeps
+            // the integration disabled until the customer finishes setup.
+            requestedEnabled: data.enabled,
+            secretAccessKeyProvided: encryptedSecret !== null,
+          },
+        },
+        request: params.audit.request,
+      },
+      tx,
+    );
 
     return result;
+  });
+}
+
+/**
+ * Deletes the owner's export and writes its audit row in one transaction.
+ * Returns false when the owner has none, also when a concurrent delete won.
+ */
+export async function deleteBlobStorageIntegration(params: {
+  prisma: PrismaClient;
+  owner: BlobStorageIntegrationOwnerKey;
+  audit: { actor: AuditLogActor; request?: AuditRequestContext };
+}): Promise<boolean> {
+  const { owner } = params;
+  return params.prisma.$transaction(async (tx) => {
+    const existing = await tx.blobStorageIntegration.findUnique({
+      where: toOwnerWhere(owner),
+    });
+    if (!existing) return false;
+    const { count } = await tx.blobStorageIntegration.deleteMany({
+      where: { id: existing.id },
+    });
+    if (count === 0) return false;
+    await auditLog(
+      {
+        ...params.audit.actor,
+        action: "delete",
+        resourceType: "blobStorageIntegration",
+        resourceId: owner.scope === "PROJECT" ? owner.projectId : existing.id,
+        before: toBlobStorageIntegrationAuditSnapshot(existing),
+        request: params.audit.request,
+      },
+      tx,
+    );
+    return true;
   });
 }

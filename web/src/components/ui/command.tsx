@@ -3,7 +3,7 @@
 
 import * as React from "react";
 import { DialogTitle, type DialogProps } from "@radix-ui/react-dialog";
-import { Command as CommandPrimitive } from "cmdk";
+import { Command as CommandPrimitive, useCommandState } from "cmdk";
 import { Search } from "@langfuse/icons";
 
 import { cn } from "@/src/utils/tailwind";
@@ -96,7 +96,7 @@ const CommandInput = React.forwardRef<
     <CommandPrimitive.Input
       ref={ref}
       className={cn(
-        "placeholder:text-muted-foreground flex h-8 w-full rounded-md bg-transparent py-3 pr-6 pl-6 text-sm outline-hidden focus:ring-0 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+        "placeholder:text-muted-foreground flex h-7 w-full rounded-md bg-transparent py-3 pr-6 pl-6 text-sm outline-hidden focus:ring-0 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
         variant === "toolbar" && "h-7 text-xs placeholder:font-mono",
         className,
       )}
@@ -200,4 +200,5 @@ export {
   CommandItem,
   CommandSeparator,
   CommandShortcut,
+  useCommandState,
 };

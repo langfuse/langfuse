@@ -12,7 +12,7 @@
  */
 
 import { ObservationLevel } from "@langfuse/shared";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 
@@ -36,12 +36,7 @@ export function TracePanelNavigationHiddenNotice() {
           {hiddenObservationsCount} hidden observations below{" "}
           {minObservationLevel} level.
         </p>
-        <Button
-          variant="text"
-          size="sm"
-          text="Show all"
-          onClick={handleShowAll}
-        />
+        <InlineButton text="Show all" onClick={handleShowAll} />
       </span>
     </div>
   );

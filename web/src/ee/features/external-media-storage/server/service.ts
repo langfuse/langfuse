@@ -253,6 +253,12 @@ export function createExternalMediaStorageService(prisma: PrismaClient) {
       await repository.findOrganizationByProjectId(projectId);
     return organization ? hasExternalMediaStorageAccess(organization) : false;
   };
+  /** isOrganizationFeatureEnabled reports whether an organization's plan or the allowlist grants external media storage. */
+  const isOrganizationFeatureEnabled = async (orgId: string) => {
+    const organization = await repository.findOrganizationById(orgId);
+    if (!organization) return false;
+    return hasExternalMediaStorageAccess(organization);
+  };
   const assertFeatureEnabled = async (projectId: string) => {
     if (!(await isFeatureEnabled(projectId))) {
       throw new ForbiddenError(
@@ -278,6 +284,7 @@ export function createExternalMediaStorageService(prisma: PrismaClient) {
 
   return {
     isFeatureEnabled,
+    isOrganizationFeatureEnabled,
 
     /**
      * The cross-account role is only returned when the organization can use
@@ -426,10 +433,12 @@ export function createExternalMediaStorageService(prisma: PrismaClient) {
 
       const storageService = createStorageService(integration);
       const [url, contentLength] = await Promise.all([
+        // Langfuse does not know the object's real type, so never let a
+        // browser render it inline from the customer's bucket.
         storageService.getSignedUrl(
           parsed.key,
           EXTERNAL_MEDIA_URL_TTL_SECONDS,
-          false,
+          true,
         ),
         storageService
           .getObjectContentLength(parsed.key)
@@ -479,7 +488,7 @@ export function createExternalMediaStorageService(prisma: PrismaClient) {
       const signedUrl = await storageService.getSignedUrl(
         parsed.key,
         EXTERNAL_MEDIA_URL_TTL_SECONDS,
-        false,
+        true,
       );
 
       return { signedUrl };

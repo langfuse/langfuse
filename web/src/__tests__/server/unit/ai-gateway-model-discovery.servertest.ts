@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { encrypt } from "@langfuse/shared/encryption";
 import type * as SharedServer from "@langfuse/shared/src/server";
+import type * as BedrockRoleCredentials from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
 import { VertexTokenExchangeError } from "@langfuse/shared/src/server";
 import type { Redis } from "ioredis";
 
@@ -11,6 +12,7 @@ import {
   __test as gatewayModelsService,
   GatewayModelsService,
 } from "@/src/features/ai-gateway/server/provider/models/gatewayModelsService";
+import { alibabaCloudModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/adapters/alibabaCloud";
 import { anthropicModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/adapters/anthropic";
 import { bedrockModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/adapters/bedrock";
 import { googleAiStudioModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/adapters/googleAiStudio";
@@ -28,13 +30,25 @@ vi.mock("@/src/features/ai-gateway/server/provider/getGatewayFetch", () => ({
 const getVertexAccessToken = vi.hoisted(() =>
   vi.fn(async () => "vertex-access-token"),
 );
-const testModelCall = vi.hoisted(() =>
-  vi.fn<typeof SharedServer.testModelCall>(),
+const assumeGatewayBedrockRole = vi.hoisted(() =>
+  vi.fn(async () => ({
+    accessKeyId: "ASIA-DISCOVERY-KEY",
+    secretAccessKey: "discovery-secret-key",
+    sessionToken: "discovery-session-token",
+  })),
+);
+vi.mock(
+  "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof BedrockRoleCredentials>()),
+    createGatewayBedrockRoleCredentialProvider: vi.fn(
+      () => assumeGatewayBedrockRole,
+    ),
+  }),
 );
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   ...(await importOriginal<typeof SharedServer>()),
   generateVertexAccessTokenForServiceAccount: getVertexAccessToken,
-  testModelCall,
 }));
 
 const openAiModels = [
@@ -206,6 +220,101 @@ describe("AI Gateway model discovery", () => {
       "claude-deprecated",
       "claude-no-lifecycle",
     ]);
+  });
+
+  it("discovers OpenAI-shaped models via Bearer fallback for custom Anthropic base URLs without changing official Anthropic", async () => {
+    const customFetcher = vi.fn<typeof fetch>(async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      if (headers.get("authorization") === "Bearer sk-gateway") {
+        return Response.json({
+          object: "list",
+          data: [
+            {
+              id: "claude-haiku-4-5",
+              object: "model",
+              created: 0,
+              owned_by: "clickhouse",
+            },
+            {
+              id: "claude-sonnet-4-6",
+              object: "model",
+              created: 1_700_000_000,
+              owned_by: "clickhouse",
+            },
+          ],
+        });
+      }
+      return Response.json(
+        { error: { message: "missing bearer token" } },
+        { status: 401 },
+      );
+    });
+
+    const customResult = await anthropicModelDiscoveryAdapter.fetchCatalog({
+      credential: "sk-gateway",
+      config: null,
+      baseURL: "https://inference.example/v1",
+      extraHeaders: {},
+      fetcher: customFetcher,
+    });
+
+    expect(customResult).toEqual({
+      success: true,
+      models: [
+        {
+          id: "claude-haiku-4-5",
+          provider: "ANTHROPIC",
+          canonicalSlug: "claude-haiku-4-5",
+          displayName: "claude-haiku-4-5",
+          createdAt: "1970-01-01T00:00:00.000Z",
+        },
+        {
+          id: "claude-sonnet-4-6",
+          provider: "ANTHROPIC",
+          canonicalSlug: "claude-sonnet-4-6",
+          displayName: "claude-sonnet-4-6",
+          createdAt: "2023-11-14T22:13:20.000Z",
+        },
+      ],
+      expiresAt: undefined,
+    });
+    expect(customFetcher).toHaveBeenCalledTimes(2);
+    expect(
+      new Headers(customFetcher.mock.calls[0]?.[1]?.headers).get("x-api-key"),
+    ).toBe("sk-gateway");
+    expect(
+      new Headers(customFetcher.mock.calls[1]?.[1]?.headers).get(
+        "authorization",
+      ),
+    ).toBe("Bearer sk-gateway");
+
+    // Official Anthropic keeps strict x-api-key auth and schema validation.
+    const officialAuthFetcher = vi.fn<typeof fetch>(
+      async () => new Response(null, { status: 401 }),
+    );
+    await expect(
+      anthropicModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-ant-bad",
+        config: null,
+        baseURL: null,
+        extraHeaders: {},
+        fetcher: officialAuthFetcher,
+      }),
+    ).resolves.toEqual({ success: false, error: "unauthorized" });
+    expect(officialAuthFetcher).toHaveBeenCalledTimes(1);
+
+    await expect(
+      anthropicModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-ant-test",
+        config: null,
+        baseURL: null,
+        extraHeaders: {},
+        fetcher: respondWith({
+          object: "list",
+          data: [{ id: "claude-haiku-4-5", created: 0 }],
+        }),
+      }),
+    ).resolves.toEqual({ success: false, error: "provider_error" });
   });
 
   it("lists active, servable Bedrock foundation models and active inference profiles in the connection's region", async () => {
@@ -643,6 +752,43 @@ describe("AI Gateway model discovery", () => {
     );
   });
 
+  it("lists Vertex AI models from the .rep. hosts for us and eu multi-regions", async () => {
+    for (const [location, expectedUrl] of [
+      [
+        "us",
+        "https://aiplatform.us.rep.googleapis.com/v1beta1/publishers/google/models",
+      ],
+      [
+        "eu",
+        "https://aiplatform.eu.rep.googleapis.com/v1beta1/publishers/google/models",
+      ],
+      [
+        "global",
+        "https://aiplatform.googleapis.com/v1beta1/publishers/google/models",
+      ],
+    ] as const) {
+      const requestedUrls: string[] = [];
+      const result = await vertexModelDiscoveryAdapter.fetchCatalog({
+        credential: JSON.stringify(vertexServiceAccountKey),
+        config: { location },
+        baseURL: null,
+        extraHeaders: {},
+        fetcher: async (input) => {
+          const url = new URL(String(input));
+          requestedUrls.push(url.origin + url.pathname);
+          return Response.json({
+            publisherModels: [
+              { name: "publishers/google/models/gemini-2.5-flash" },
+            ],
+          });
+        },
+      });
+
+      expect(result.success).toBe(true);
+      expect(requestedUrls).toEqual([expectedUrl]);
+    }
+  });
+
   it("lists Google AI Studio's Gemini chat and embedding models under the ids requests use", async () => {
     const fetcher = vi.fn<typeof fetch>(
       respondWith({
@@ -711,6 +857,7 @@ describe("AI Gateway model discovery", () => {
     const findMany = vi.fn().mockResolvedValue([]);
     const prisma = {
       gatewayAiConnection: { findMany },
+      gatewayVirtualModel: { findMany: vi.fn().mockResolvedValue([]) },
     } as unknown as PrismaClient;
     const listedProviders = async (
       apiFormat: "openai.responses" | "anthropic.messages",
@@ -883,17 +1030,11 @@ describe("AI Gateway path credential check", () => {
   });
 });
 
-describe("AI Gateway model credential check", () => {
-  const modelNotServed = Object.assign(new Error("Not Found"), {
-    statusCode: 404,
-    responseBody: JSON.stringify({
-      error: { message: "The model `gpt-4o-mini` does not exist." },
-    }),
-  });
-
+describe("AI Gateway model-list credential check", () => {
   const testKey = (params: {
     provider: "OPENAI" | "ANTHROPIC";
     baseURL: string | null;
+    extraHeaders?: Record<string, string>;
     fetcher: typeof fetch;
   }) => {
     vi.mocked(getGatewayFetch).mockReturnValue(params.fetcher);
@@ -902,28 +1043,22 @@ describe("AI Gateway model credential check", () => {
       provider: params.provider,
       credential: "sk-test",
       baseURL: params.baseURL,
+      extraHeaders: params.extraHeaders,
     });
   };
 
-  beforeEach(() => {
-    testModelCall.mockReset();
-  });
-
-  it("accepts a key an OpenAI-compatible base URL lists its models for when it does not serve the test model", async () => {
-    testModelCall.mockRejectedValue(modelNotServed);
-    const fetcher = vi.fn<typeof fetch>(async () =>
-      Response.json({
-        object: "list",
-        data: [
-          {
-            id: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
-            object: "model",
-            created: 1763251200,
-            owned_by: "vllm",
-          },
-        ],
-      }),
-    );
+  it("checks an OpenAI key with GET /v1/models and rejects non-list 2xx responses", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          object: "list",
+          data: [{ id: "deepseek-ai/DeepSeek-V4.1-Flash-1017" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("<html>not an api</html>", { status: 200 }),
+      );
 
     await expect(
       testKey({
@@ -938,22 +1073,163 @@ describe("AI Gateway model credential check", () => {
     expect(
       new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("authorization"),
     ).toBe("Bearer sk-test");
+
+    await expect(
+      testKey({
+        provider: "OPENAI",
+        baseURL: "https://93.184.215.14/v1",
+        fetcher,
+      }),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      providerResponse: { status: 200 },
+    });
   });
 
-  it("accepts a key an Anthropic-compatible base URL lists its models for when it does not serve the test model", async () => {
-    testModelCall.mockRejectedValue(modelNotServed);
-    const fetcher = vi.fn<typeof fetch>(async () =>
-      Response.json({
-        data: [
-          {
-            id: "claude-sonnet-4-5",
-            display_name: "Claude Sonnet 4.5",
-            created_at: "2026-09-29T00:00:00Z",
-          },
-        ],
-        has_more: false,
-      }),
+  it("accepts a restricted OpenAI key missing api.model.read as modelListingDenied while rejecting other 403s", async () => {
+    const missingScopeBody = {
+      error: {
+        message:
+          "You have insufficient permissions for this operation. Missing scopes: api.model.read.",
+        type: "insufficient_permissions",
+      },
+    };
+    const missingScopeFetcher = vi.fn<typeof fetch>(async () =>
+      Response.json(missingScopeBody, { status: 403 }),
     );
+
+    await expect(
+      testKey({
+        provider: "OPENAI",
+        baseURL: null,
+        fetcher: missingScopeFetcher,
+      }),
+    ).resolves.toEqual({ modelListingDenied: true });
+
+    await expect(
+      openAiModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-restricted",
+        config: null,
+        baseURL: null,
+        extraHeaders: {},
+        fetcher: missingScopeFetcher,
+      }),
+    ).resolves.toEqual({
+      success: true,
+      models: [],
+      modelListingDenied: true,
+    });
+
+    const otherForbiddenFetcher = vi.fn<typeof fetch>(async () =>
+      Response.json(
+        { error: { message: "Country, region, or territory not supported" } },
+        { status: 403 },
+      ),
+    );
+    await expect(
+      testKey({
+        provider: "OPENAI",
+        baseURL: null,
+        fetcher: otherForbiddenFetcher,
+      }),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      providerResponse: { status: 403 },
+    });
+  });
+
+  it("checks an official Anthropic key with x-api-key and anthropic-version without falling back to Bearer", async () => {
+    const invalidKeyBody = {
+      type: "error",
+      error: { type: "authentication_error", message: "invalid x-api-key" },
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [
+            {
+              id: "claude-sonnet-4-5",
+              display_name: "Claude Sonnet 4.5",
+              created_at: "2026-09-29T00:00:00Z",
+            },
+          ],
+          has_more: false,
+        }),
+      )
+      .mockResolvedValueOnce(Response.json(invalidKeyBody, { status: 401 }));
+
+    await expect(
+      testKey({ provider: "ANTHROPIC", baseURL: null, fetcher }),
+    ).resolves.toEqual({ modelListingDenied: false });
+    expect(String(fetcher.mock.calls[0]?.[0])).toBe(
+      "https://api.anthropic.com/v1/models",
+    );
+    const firstHeaders = new Headers(fetcher.mock.calls[0]?.[1]?.headers);
+    expect(firstHeaders.get("x-api-key")).toBe("sk-test");
+    expect(firstHeaders.get("anthropic-version")).toBe("2023-06-01");
+    expect(firstHeaders.get("authorization")).toBeNull();
+
+    await expect(
+      testKey({ provider: "ANTHROPIC", baseURL: null, fetcher }),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      providerResponse: { status: 401, body: JSON.stringify(invalidKeyBody) },
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("falls back to Bearer auth on /models for a custom Anthropic base URL that rejects x-api-key with 401", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      if (headers.get("authorization") === "Bearer sk-test") {
+        return Response.json({
+          object: "list",
+          data: [{ id: "claude-haiku-4-5", object: "model", created: 0 }],
+        });
+      }
+      return Response.json(
+        { error: { message: "missing bearer token" } },
+        { status: 401 },
+      );
+    });
+
+    await expect(
+      testKey({
+        provider: "ANTHROPIC",
+        baseURL: "https://93.184.215.14",
+        fetcher,
+      }),
+    ).resolves.toEqual({ modelListingDenied: false });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(String(fetcher.mock.calls[0]?.[0])).toBe(
+      "https://93.184.215.14/v1/models",
+    );
+    expect(
+      new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("x-api-key"),
+    ).toBe("sk-test");
+    expect(
+      new Headers(fetcher.mock.calls[1]?.[1]?.headers).get("authorization"),
+    ).toBe("Bearer sk-test");
+    expect(
+      new Headers(fetcher.mock.calls[1]?.[1]?.headers).get("x-api-key"),
+    ).toBeNull();
+  });
+
+  it("keeps the primary x-api-key rejection when a custom Anthropic base URL also rejects Bearer", async () => {
+    const primaryBody = {
+      type: "error",
+      error: { type: "authentication_error", message: "invalid x-api-key" },
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(primaryBody, { status: 401 }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: { message: "invalid bearer token" } },
+          { status: 401 },
+        ),
+      );
 
     await expect(
       testKey({
@@ -961,39 +1237,634 @@ describe("AI Gateway model credential check", () => {
         baseURL: "https://93.184.215.14/v1",
         fetcher,
       }),
-    ).resolves.toEqual({ modelListingDenied: false });
-    expect(String(fetcher.mock.calls[0]?.[0])).toBe(
-      "https://93.184.215.14/v1/models?limit=1000",
-    );
-    expect(
-      new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("x-api-key"),
-    ).toBe("sk-test");
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      providerResponse: { status: 401, body: JSON.stringify(primaryBody) },
+    });
   });
 
-  it("keeps the test model's answer when a custom base URL also refuses to list models", async () => {
-    testModelCall.mockRejectedValue(modelNotServed);
+  it("preserves a custom anthropic-version header without duplicating the default", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      Response.json({ data: [], has_more: false }),
+    );
 
+    await expect(
+      testKey({
+        provider: "ANTHROPIC",
+        baseURL: "https://93.184.215.14/v1",
+        extraHeaders: { "Anthropic-Version": "2026-01-01" },
+        fetcher,
+      }),
+    ).resolves.toEqual({ modelListingDenied: false });
+    expect(
+      new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("anthropic-version"),
+    ).toBe("2026-01-01");
+  });
+
+  it("treats 404 from /models as modelListingDenied only for custom OpenAI and Anthropic base URLs", async () => {
+    const notFoundFetcher = vi.fn<typeof fetch>(
+      async () => new Response(null, { status: 404 }),
+    );
+
+    for (const provider of ["OPENAI", "ANTHROPIC"] as const) {
+      await expect(
+        testKey({
+          provider,
+          baseURL: "https://93.184.215.14/v1",
+          fetcher: notFoundFetcher,
+        }),
+      ).resolves.toEqual({ modelListingDenied: true });
+
+      await expect(
+        testKey({ provider, baseURL: null, fetcher: notFoundFetcher }),
+      ).rejects.toMatchObject({
+        httpCode: 400,
+        providerResponse: { status: 404 },
+      });
+    }
+
+    await expect(
+      openAiModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-test",
+        config: null,
+        baseURL: "https://93.184.215.14/v1",
+        extraHeaders: {},
+        fetcher: notFoundFetcher,
+      }),
+    ).resolves.toEqual({
+      success: true,
+      models: [],
+      modelListingDenied: true,
+    });
+    await expect(
+      anthropicModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-test",
+        config: null,
+        baseURL: "https://93.184.215.14/v1",
+        extraHeaders: {},
+        fetcher: notFoundFetcher,
+      }),
+    ).resolves.toEqual({
+      success: true,
+      models: [],
+      modelListingDenied: true,
+    });
+
+    // Official endpoints and non-404 custom-URL failures remain rejected.
+    await expect(
+      openAiModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-test",
+        config: null,
+        baseURL: null,
+        extraHeaders: {},
+        fetcher: notFoundFetcher,
+      }),
+    ).resolves.toEqual({ success: false, error: "provider_error" });
+    await expect(
+      anthropicModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-test",
+        config: null,
+        baseURL: null,
+        extraHeaders: {},
+        fetcher: notFoundFetcher,
+      }),
+    ).resolves.toEqual({ success: false, error: "provider_error" });
+    await expect(
+      testKey({
+        provider: "ANTHROPIC",
+        baseURL: "https://93.184.215.14/v1",
+        fetcher: async () => new Response(null, { status: 403 }),
+      }),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      providerResponse: { status: 403 },
+    });
     await expect(
       testKey({
         provider: "OPENAI",
         baseURL: "https://93.184.215.14/v1",
-        fetcher: async () => new Response(null, { status: 401 }),
+        fetcher: async () => new Response(null, { status: 500 }),
       }),
     ).rejects.toMatchObject({
       httpCode: 400,
-      providerResponse: { status: 404, body: modelNotServed.responseBody },
+      providerResponse: { status: 500 },
     });
   });
 
-  it("does not list models when the official OpenAI endpoint rejects the test model call", async () => {
-    testModelCall.mockRejectedValue(modelNotServed);
+  it("discovers Bedrock models with SigV4 headers when authenticated by IAM role", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes("/foundation-models")) {
+        return Response.json({
+          modelSummaries: [
+            {
+              modelId: "openai.gpt-oss-120b-1:0",
+              modelName: "GPT OSS 120B",
+              modelLifecycle: { status: "ACTIVE" },
+            },
+          ],
+        });
+      }
+      return Response.json({ inferenceProfileSummaries: [] });
+    });
+
+    const result = await bedrockModelDiscoveryAdapter.fetchCatalog({
+      credential: JSON.stringify({
+        roleArn: "arn:aws:iam::123456789012:role/langfuse-bedrock",
+      }),
+      config: { region: "us-east-1" },
+      baseURL: null,
+      extraHeaders: {},
+      organizationId: "org-1",
+      externalId: "encrypted-external-id",
+      fetcher,
+    });
+
+    expect(result).toMatchObject({
+      success: true,
+      modelListingDenied: false,
+      models: [{ id: "openai.gpt-oss-120b-1:0" }],
+    });
+    const headers = new Headers(fetcher.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("authorization")).toMatch(
+      /^AWS4-HMAC-SHA256 Credential=ASIA-DISCOVERY-KEY\/\d{8}\/us-east-1\/bedrock\/aws4_request,/,
+    );
+    expect(headers.get("x-amz-security-token")).toBe("discovery-session-token");
+  });
+
+  it("maps transient Bedrock STS errors to provider_error and AccessDenied to unauthorized", async () => {
+    const fetchCatalog = () =>
+      bedrockModelDiscoveryAdapter.fetchCatalog({
+        credential: JSON.stringify({
+          roleArn: "arn:aws:iam::123456789012:role/langfuse-bedrock",
+        }),
+        config: { region: "us-east-1" },
+        baseURL: null,
+        extraHeaders: {},
+        organizationId: "org-1",
+        externalId: "encrypted-external-id",
+        fetcher: vi.fn<typeof fetch>(),
+      });
+
+    const timeoutError = new Error("STS timed out");
+    timeoutError.name = "TimeoutError";
+    assumeGatewayBedrockRole.mockRejectedValueOnce(timeoutError);
+    await expect(fetchCatalog()).resolves.toEqual({
+      success: false,
+      error: "provider_error",
+    });
+
+    const deniedError = new Error("Not authorized to perform sts:AssumeRole");
+    deniedError.name = "AccessDenied";
+    assumeGatewayBedrockRole.mockRejectedValueOnce(deniedError);
+    await expect(fetchCatalog()).resolves.toEqual({
+      success: false,
+      error: "unauthorized",
+    });
+  });
+
+  it("discovers paginated Alibaba Cloud chat and embedding models and drops offline ones", async () => {
+    const requestedUrls: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      requestedUrls.push(url.toString());
+      const capabilities = url.searchParams.getAll("capabilities");
+      const pageNo = Number(url.searchParams.get("page_no"));
+      if (capabilities.includes("TR")) {
+        return Response.json({
+          success: true,
+          output: {
+            total: 1,
+            page_no: 1,
+            page_size: 100,
+            models: [
+              {
+                model: "text-embedding-v4",
+                name: "Text Embedding v4",
+                published_time: "2026-06-01 00:00:00",
+              },
+            ],
+          },
+        });
+      }
+      if (pageNo === 1) {
+        return Response.json({
+          success: true,
+          output: {
+            total: 2,
+            page_no: 1,
+            page_size: 100,
+            models: [
+              {
+                model: "qwen4-max",
+                name: "Qwen4-Max",
+                published_time: "2026-11-15 00:00:00",
+              },
+            ],
+          },
+        });
+      }
+      return Response.json({
+        success: true,
+        output: {
+          total: 2,
+          page_no: 2,
+          page_size: 100,
+          models: [
+            {
+              model: "deepseek-v4-pro",
+              name: "DeepSeek V4 Pro",
+              published_time: null,
+              inference_offline_info: { offline_time: "2027-01-15" },
+            },
+            {
+              model: "qwen-retired",
+              name: "Qwen Retired",
+              inference_offline_info: { offline_time: "2026-10-01" },
+            },
+            {
+              model: "decision-model",
+              name: "Decision Model",
+              model_info: { max_output_tokens: 0 },
+            },
+            {
+              model: "decision-model-preview",
+              name: "Decision Model Preview",
+              model_info: { max_output_tokens: 0 },
+            },
+          ],
+        },
+      });
+    });
+
+    const result = await alibabaCloudModelDiscoveryAdapter.fetchCatalog({
+      credential: "sk-alibaba-key",
+      config: { region: "eu-central-1", workspaceId: "llm-abc123" },
+      baseURL: null,
+      extraHeaders: {},
+      fetcher,
+    });
+
+    expect(result).toEqual({
+      success: true,
+      models: [
+        {
+          id: "qwen4-max",
+          provider: "ALIBABA_CLOUD",
+          canonicalSlug: "qwen4-max",
+          displayName: "Qwen4-Max",
+          createdAt: "2026-11-15T00:00:00.000Z",
+          apiFormats: [
+            "openai.responses",
+            "openai.chat-completions",
+            "anthropic.messages",
+          ],
+        },
+        {
+          id: "deepseek-v4-pro",
+          provider: "ALIBABA_CLOUD",
+          canonicalSlug: "deepseek-v4-pro",
+          displayName: "DeepSeek V4 Pro",
+          createdAt: new Date(0).toISOString(),
+          apiFormats: [
+            "openai.responses",
+            "openai.chat-completions",
+            "anthropic.messages",
+          ],
+        },
+        {
+          id: "text-embedding-v4",
+          provider: "ALIBABA_CLOUD",
+          canonicalSlug: "text-embedding-v4",
+          displayName: "Text Embedding v4",
+          createdAt: "2026-06-01T00:00:00.000Z",
+          apiFormats: ["openai.embeddings"],
+        },
+      ],
+      expiresAt: Date.parse("2027-01-15T00:00:00Z"),
+    });
+    expect(requestedUrls[0]).toContain(
+      "https://llm-abc123.eu-central-1.maas.aliyuncs.com/api/v1/models",
+    );
+  });
+
+  it("uses legacy DashScope hosts for Alibaba Cloud when workspaceId is omitted", async () => {
     const fetcher = vi.fn<typeof fetch>(async () =>
-      Response.json({ data: [] }),
+      Response.json({
+        success: true,
+        output: { total: 0, page_no: 1, page_size: 100, models: [] },
+      }),
     );
 
+    const result = await alibabaCloudModelDiscoveryAdapter.fetchCatalog({
+      credential: "sk-alibaba-key",
+      config: { region: "ap-southeast-1" },
+      baseURL: null,
+      extraHeaders: {},
+      fetcher,
+    });
+
+    expect(result).toEqual({ success: true, models: [], expiresAt: undefined });
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain(
+      "https://dashscope-intl.aliyuncs.com/api/v1/models",
+    );
+  });
+
+  it("fails Alibaba Cloud discovery when embedding listing fails instead of caching a partial catalog", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (url.searchParams.getAll("capabilities").includes("TR")) {
+        return new Response("upstream error", { status: 503 });
+      }
+      return Response.json({
+        success: true,
+        output: {
+          total: 1,
+          page_no: 1,
+          page_size: 100,
+          models: [{ model: "qwen4-max", name: "Qwen4-Max" }],
+        },
+      });
+    });
+
+    const result = await alibabaCloudModelDiscoveryAdapter.fetchCatalog({
+      credential: "sk-alibaba-key",
+      config: { region: "ap-southeast-1" },
+      baseURL: null,
+      extraHeaders: {},
+      fetcher,
+    });
+
+    expect(result).toEqual({ success: false, error: "provider_error" });
+  });
+
+  it("rejects provider connections whose baseURL matches the gateway's own public origin", async () => {
+    const validateCredential = vi.fn();
+    const prisma = {
+      gatewayAiConnection: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+    } as unknown as PrismaClient;
+    const service = new GatewayProviderService(prisma, validateCredential);
+
     await expect(
-      testKey({ provider: "OPENAI", baseURL: null, fetcher }),
-    ).rejects.toMatchObject({ providerResponse: { status: 404 } });
-    expect(fetcher).not.toHaveBeenCalled();
+      service.create({
+        organizationId: "org-1",
+        name: "loop",
+        provider: "OPENAI",
+        credential: "sk-lf-gateway-key",
+        baseURL: "http://localhost:8080/openai/v1",
+        session: {
+          user: { id: "user-1" },
+          orgId: "org-1",
+        } as Parameters<GatewayProviderService["create"]>[0]["session"],
+      }),
+    ).rejects.toThrow("AI Gateway URL cannot be used as a provider base URL");
+    expect(validateCredential).not.toHaveBeenCalled();
+  });
+
+  it("coalesces concurrent uncached discovery calls and caches failures for 30s until forceRefresh", async () => {
+    const store = new Map<string, string>();
+    const redis = {
+      get: vi.fn(async (key: string) => store.get(key) ?? null),
+      ttl: vi.fn(async () => -2),
+      setex: vi.fn(async (key: string, _ttl: number, value: string) => {
+        store.set(key, value);
+        return "OK";
+      }),
+      del: vi.fn(async (...keys: string[]) => {
+        for (const key of keys) store.delete(key);
+        return keys.length;
+      }),
+    } as unknown as Redis;
+    const prisma = {
+      gatewayAiConnection: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "conn-loop",
+          organizationId: "org-loop",
+          provider: "OPENAI",
+          baseURL: "https://proxy.example.com/v1",
+          extraHeaders: null,
+          config: null,
+          externalId: null,
+          encryptedCredential: encrypt("sk-test"),
+          status: "ENABLED",
+          allowedModels: null,
+          customModels: [],
+          updatedAt: new Date(0),
+        }),
+      },
+    } as unknown as PrismaClient;
+    let releaseFetch!: () => void;
+    const fetchDone = new Promise<void>((resolve) => {
+      releaseFetch = resolve;
+    });
+    const fetcher = vi.fn<typeof fetch>(async () => {
+      await fetchDone;
+      return new Response("upstream error", { status: 503 });
+    });
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+
+    const first = new GatewayModelCatalogService(prisma, redis).getModelCatalog(
+      {
+        organizationId: "org-loop",
+        connectionId: "conn-loop",
+      },
+    );
+    const second = new GatewayModelCatalogService(
+      prisma,
+      redis,
+    ).getModelCatalog({
+      organizationId: "org-loop",
+      connectionId: "conn-loop",
+    });
+    releaseFetch();
+
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      { connectionId: "conn-loop", success: false, error: "provider_error" },
+      { connectionId: "conn-loop", success: false, error: "provider_error" },
+    ]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(redis.setex).toHaveBeenCalledWith(
+      "ai-gateway:models:v3-failure:org-loop:conn-loop",
+      30,
+      "provider_error",
+    );
+
+    // Subsequent uncached read hits the 30s negative cache without calling upstream.
+    await expect(
+      new GatewayModelCatalogService(prisma, redis).getModelCatalog({
+        organizationId: "org-loop",
+        connectionId: "conn-loop",
+      }),
+    ).resolves.toEqual({
+      connectionId: "conn-loop",
+      success: false,
+      error: "provider_error",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    // Explicit forceRefresh clears the failure cache and retries upstream.
+    vi.mocked(getGatewayFetch).mockReturnValue(
+      respondWith({ data: [{ id: "gpt-4o-mini", created: 1 }] }),
+    );
+    await expect(
+      new GatewayModelCatalogService(prisma, redis).refreshModels({
+        organizationId: "org-loop",
+        connectionId: "conn-loop",
+        forceRefresh: true,
+      }),
+    ).resolves.toMatchObject({
+      connectionId: "conn-loop",
+      success: true,
+      models: ["gpt-4o-mini"],
+    });
+  });
+
+  it("evicts stale in-flight discovery on clearModelCache and does not cache failures for an updated connection", async () => {
+    const redis = {
+      get: vi.fn().mockResolvedValue(null),
+      ttl: vi.fn().mockResolvedValue(-2),
+      setex: vi.fn().mockResolvedValue("OK"),
+      del: vi.fn().mockResolvedValue(1),
+    } as unknown as Redis;
+    const findFirst = vi
+      .fn()
+      // 1st call: initial discovery loads the old connection
+      .mockResolvedValueOnce({
+        id: "conn-updated",
+        organizationId: "org-updated",
+        provider: "OPENAI",
+        baseURL: "https://broken.example.com/v1",
+        extraHeaders: null,
+        config: null,
+        externalId: null,
+        encryptedCredential: encrypt("sk-old"),
+        status: "ENABLED",
+        allowedModels: null,
+        customModels: [],
+        updatedAt: new Date("2026-12-15T00:00:00Z"),
+      })
+      // 2nd call: post-update discovery loads the updated connection
+      .mockResolvedValueOnce({
+        id: "conn-updated",
+        organizationId: "org-updated",
+        provider: "OPENAI",
+        baseURL: "https://fixed.example.com/v1",
+        extraHeaders: null,
+        config: null,
+        externalId: null,
+        encryptedCredential: encrypt("sk-new"),
+        status: "ENABLED",
+        allowedModels: null,
+        customModels: [],
+        updatedAt: new Date("2026-12-15T00:01:00Z"),
+      })
+      // 3rd call: isConnectionUnchanged for the new connection returns it
+      .mockResolvedValueOnce({ id: "conn-updated" })
+      // 4th call: isConnectionUnchanged for the stale connection returns null
+      .mockResolvedValueOnce(null);
+    const prisma = {
+      gatewayAiConnection: { findFirst },
+    } as unknown as PrismaClient;
+
+    let markStaleFetchStarted!: () => void;
+    const staleFetchStarted = new Promise<void>((resolve) => {
+      markStaleFetchStarted = resolve;
+    });
+    let releaseStaleFetch!: () => void;
+    const staleFetchDone = new Promise<void>((resolve) => {
+      releaseStaleFetch = resolve;
+    });
+    vi.mocked(getGatewayFetch)
+      .mockReturnValueOnce(async () => {
+        markStaleFetchStarted();
+        await staleFetchDone;
+        return new Response("stale failure", { status: 503 });
+      })
+      .mockReturnValueOnce(
+        respondWith({ data: [{ id: "gpt-4o-mini", created: 1 }] }),
+      );
+
+    const service = new GatewayModelCatalogService(prisma, redis);
+    const stalePromise = service.getModelCatalog({
+      organizationId: "org-updated",
+      connectionId: "conn-updated",
+    });
+    await staleFetchStarted;
+    await service.clearModelCache("org-updated", "conn-updated");
+
+    // A caller arriving after clearModelCache must not join the stale in-flight discovery.
+    await expect(
+      service.getModelCatalog({
+        organizationId: "org-updated",
+        connectionId: "conn-updated",
+      }),
+    ).resolves.toMatchObject({
+      connectionId: "conn-updated",
+      success: true,
+    });
+
+    releaseStaleFetch();
+    await expect(stalePromise).resolves.toEqual({
+      connectionId: "conn-updated",
+      success: false,
+      error: "provider_error",
+    });
+    expect(redis.setex).not.toHaveBeenCalledWith(
+      "ai-gateway:models:v3-failure:org-updated:conn-updated",
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("tags 503 model discovery failures with model_discovery_unavailable", async () => {
+    const prisma = {
+      gatewayAiConnection: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "conn-1",
+            name: "proxy",
+            provider: "OPENAI",
+            allowedModels: null,
+          },
+        ]),
+        findFirst: vi.fn().mockResolvedValue({
+          id: "conn-1",
+          organizationId: "org-1",
+          provider: "OPENAI",
+          baseURL: "https://proxy.example.com/v1",
+          extraHeaders: null,
+          config: null,
+          externalId: null,
+          encryptedCredential: encrypt("sk-test"),
+          status: "ENABLED",
+          allowedModels: null,
+          customModels: [],
+          updatedAt: new Date(0),
+        }),
+      },
+      gatewayVirtualModel: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+    } as unknown as PrismaClient;
+    vi.mocked(getGatewayFetch).mockReturnValue(
+      async () => new Response("upstream error", { status: 503 }),
+    );
+
+    const service = new GatewayModelsService(prisma, null);
+    await expect(
+      service.list({
+        context: {
+          organizationId: "org-1",
+          keyAllowedModels: null,
+          modelAccessPolicies: [],
+        } as unknown as Parameters<GatewayModelsService["list"]>[0]["context"],
+        apiFormat: "openai.responses",
+      }),
+    ).rejects.toMatchObject({
+      status: 503,
+      code: "model_discovery_unavailable",
+    });
   });
 });

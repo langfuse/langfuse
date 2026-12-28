@@ -1,6 +1,8 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { test, expect } from "@playwright/test";
 import { signIn } from "./utils/auth";
+
+const randomEmailAddress = () =>
+  Math.random().toString(36).substring(2, 11) + "@example.com";
 
 test("should redirect to sign-in if not signed in", async ({ page }) => {
   await page.goto("/");
@@ -49,10 +51,6 @@ test("Signup input validation", async ({ page }) => {
   // don't see get started page
   await expect(page).not.toHaveURL("/");
 });
-
-// random email address to be used in tests
-const randomEmailAddress = () =>
-  Math.random().toString(36).substring(2, 11) + "@example.com";
 
 test("Unauthenticated user should be redirected to target URL after login", async ({
   page,

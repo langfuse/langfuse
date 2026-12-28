@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { LATEST_PROMPT_LABEL } from "@langfuse/shared";
+import {
+  LATEST_PROMPT_LABEL,
+  PROMPT_LABELS_MAX_COUNT,
+  PROMPT_LABELS_MAX_COUNT_ERROR,
+} from "@langfuse/shared";
 
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
@@ -18,7 +22,10 @@ const LabelListSchema = z
 
 const UpdatePromptBodySchema = z
   .object({
-    newLabels: LabelListSchema,
+    newLabels: LabelListSchema.refine(
+      (labels) => labels.length <= PROMPT_LABELS_MAX_COUNT,
+      { message: PROMPT_LABELS_MAX_COUNT_ERROR },
+    ),
     removeLabels: LabelListSchema,
   })
   .refine(

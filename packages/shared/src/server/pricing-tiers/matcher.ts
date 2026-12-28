@@ -30,7 +30,7 @@ function evaluateCondition(
           ? attributes.modelParameters
           : attributes.metadata;
 
-      if (!Object.prototype.hasOwnProperty.call(values ?? {}, condition.key)) {
+      if (!Object.hasOwn(values ?? {}, condition.key)) {
         return false;
       }
 

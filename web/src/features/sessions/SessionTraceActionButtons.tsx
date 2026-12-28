@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { getNumberFromMap } from "@/src/utils/map-utils";
 import { ActionButtonCountBadge } from "@/src/components/ui/ActionButtonCountBadge";
@@ -6,7 +5,6 @@ import { Button } from "@/src/components/ui/button";
 import { AnnotateDrawerController } from "@/src/features/scores/components/AnnotateDrawerController";
 import { CommentDrawerController } from "@/src/features/comments/CommentDrawerController";
 import { ConnectedTraceObservationAddToDropdownMenuController } from "@/src/features/traces/components/ConnectedTraceObservationAddToDropdownMenuController";
-import { cn } from "@/src/utils/tailwind";
 import {
   LockIcon,
   MessageSquare,
@@ -27,8 +25,6 @@ export function SessionTraceActionButtons({
   scores,
   traceCommentCounts,
   isV4,
-  density = "default",
-  className,
 }: {
   projectId: string;
   traceId: string;
@@ -37,10 +33,7 @@ export function SessionTraceActionButtons({
   scores: TraceScores;
   traceCommentCounts: Map<string, number> | undefined;
   isV4: boolean;
-  density?: "default" | "compact";
-  className?: string;
 }) {
-  const size = density === "compact" ? "xs" : "default";
   const commentCount = getNumberFromMap(traceCommentCounts, traceId);
   // SessionIO already fetches the trace, so this doesn't add an extra request
   const trace = api.traces.byId.useQuery(
@@ -61,7 +54,7 @@ export function SessionTraceActionButtons({
   );
 
   return (
-    <div className={cn("flex flex-wrap items-start gap-2", className)}>
+    <div className="flex flex-wrap items-start gap-2">
       {trace.data ? (
         <ConnectedTraceObservationAddToDropdownMenuController
           projectId={projectId}
@@ -75,7 +68,7 @@ export function SessionTraceActionButtons({
           {({ getTriggerProps }) => (
             <Button
               variant="outline"
-              size={size}
+              size="default"
               className="gap-1.5"
               {...getTriggerProps()}
             >
@@ -91,7 +84,7 @@ export function SessionTraceActionButtons({
           {({ disabled, openDrawer }) => (
             <Button
               variant="outline"
-              size={size}
+              size="default"
               disabled={disabled}
               onClick={() =>
                 openDrawer({
@@ -128,7 +121,7 @@ export function SessionTraceActionButtons({
           <Button
             type="button"
             variant="outline"
-            size={size}
+            size="default"
             disabled={disabled}
             onClick={() =>
               openDrawer({

@@ -1,7 +1,8 @@
 import { restoreInlineMedia } from "../otel-media/resolveExtractedMedia";
-import type { EarlyOtelBatch } from "@langfuse/native";
+import { PreparedEvent, type EarlyOtelBatch } from "@langfuse/native";
 import { convertEventRecordToObservationForEval } from "@langfuse/shared";
 import {
+  hasUnstorableYear,
   logger,
   OtelIngestionProcessor,
   traceException,
@@ -12,10 +13,13 @@ import {
   createEvalSchedulerDeps,
   scheduleEvals,
 } from "../evaluation/scheduleEvals";
+import { isDispatchSampled } from "../evaluation/deterministicSampling";
+import { resolveTraceDispatchSamplingRate } from "../traceDispatch/traceDispatchSampling";
 import {
-  isTraceBatchSampled,
-  resolveTraceBatchSamplingRate,
-} from "../traceBatching/traceBatchSampling";
+  isSessionDispatchSampled,
+  resolveSessionDispatchSamplingRate,
+  sessionDispatchActivity,
+} from "../sessionDispatch/sessionDispatchSampling";
 import {
   createDirectOtelMediaTargets,
   processOtelEventMedia,
@@ -27,7 +31,10 @@ import { isEventsDispatchEnabled } from "../eventsDispatch/config";
 type ProcessOtelEventsParams = {
   processor: OtelIngestionProcessor;
   resourceSpans: Parameters<OtelIngestionProcessor["processToEvent"]>[0];
-  ingestionService: IngestionService;
+  ingestionService: Pick<
+    IngestionService,
+    "createEventRecord" | "writeEventRecord"
+  >;
   projectId: string;
   fileKey: string;
   shouldWriteToEventsTable: boolean;
@@ -35,6 +42,29 @@ type ProcessOtelEventsParams = {
   mediaPath?: "early" | "reference";
   inputByteLength?: number;
 };
+
+/** The nullable timestamp columns of events_full, from the native row schema. */
+const nullableTimestampColumns = PreparedEvent.columns()
+  .filter(({ columnType }) => columnType.startsWith("Nullable(DateTime64"))
+  .map(({ name }) => name);
+
+/**
+ * Returns the event row with each optional timestamp ClickHouse cannot store
+ * set to null. One such value would fail the insert of every row sent with it.
+ */
+function withoutUnstorableTimestamps<T extends Record<string, unknown>>(
+  eventRecord: T,
+): T {
+  const unstorable = nullableTimestampColumns.filter((column) => {
+    const value = eventRecord[column];
+    return typeof value === "string" && hasUnstorableYear(value);
+  });
+  if (unstorable.length === 0) return eventRecord;
+  return {
+    ...eventRecord,
+    ...Object.fromEntries(unstorable.map((column) => [column, null])),
+  };
+}
 
 /**
  * Processes a resource-spans batch for observation eval scheduling and direct
@@ -56,29 +86,43 @@ export async function processOtelEvents({
   mediaPath,
   inputByteLength,
 }: ProcessOtelEventsParams): Promise<OtelMediaPresence | undefined> {
-  // Evals and direct event writes share the enriched trace attributes.
   const eventInputs = processor.processToEvent(resourceSpans);
   if (eventInputs.length === 0) {
     return;
   }
 
   // Trace recording requires direct events-table writes.
-  const traceBatchSamplingRate =
+  const traceDispatchSamplingRate =
     shouldWriteToEventsTable && isEventsDispatchEnabled()
-      ? await resolveTraceBatchSamplingRate(projectId)
+      ? await resolveTraceDispatchSamplingRate(projectId)
       : 0;
   const includeTraceTranscriptRules = eventInputs.some(({ traceId }) =>
-    isTraceBatchSampled(traceId, traceBatchSamplingRate),
+    isDispatchSampled(traceId, traceDispatchSamplingRate),
+  );
+  // Session recording, like trace recording, requires direct events-table writes.
+  const sessionDispatchSamplingRate =
+    shouldWriteToEventsTable && isEventsDispatchEnabled()
+      ? await resolveSessionDispatchSamplingRate(projectId)
+      : 0;
+  const includeSessionTranscriptRules = eventInputs.some(({ sessionId }) =>
+    isSessionDispatchSampled(sessionId, sessionDispatchSamplingRate),
   );
   const rules = await fetchEvalRules(projectId, {
     includeTraceTranscriptRules,
+    includeSessionTranscriptRules,
   }).catch((error) => {
     traceException(error);
     logger.warn(`Failed to fetch eval rules for project ${projectId}`, error);
-    return { observationRules: [], traceTranscriptRules: [] };
+    return {
+      observationRules: [],
+      traceTranscriptRules: [],
+      sessionTranscriptRules: [],
+    };
   });
   const needsScheduler =
-    rules.observationRules.length > 0 || includeTraceTranscriptRules;
+    rules.observationRules.length > 0 ||
+    includeTraceTranscriptRules ||
+    includeSessionTranscriptRules;
 
   // Early exit if no processing needed
   if (!needsScheduler && !shouldWriteToEventsTable) {
@@ -121,9 +165,8 @@ export async function processOtelEvents({
       // Step 1: Create enriched event record (required for both evals and writes)
       let eventRecord;
       try {
-        eventRecord = await ingestionService.createEventRecord(
-          eventInput,
-          fileKey,
+        eventRecord = withoutUnstorableTimestamps(
+          await ingestionService.createEventRecord(eventInput, fileKey),
         );
       } catch (error) {
         traceException(error);
@@ -136,21 +179,30 @@ export async function processOtelEvents({
       }
 
       // Step 2: Keep transcript matches even if observation scheduling fails.
-      const traceActivity = isTraceBatchSampled(
+      const traceActivity = isDispatchSampled(
         eventInput.traceId,
-        traceBatchSamplingRate,
+        traceDispatchSamplingRate,
       )
         ? {
             traceId: eventInput.traceId,
             spanStartTimeISO: eventInput.startTimeISO,
           }
         : undefined;
-      const matchedRuleIds = schedulerDeps
+      const sessionActivity = sessionDispatchActivity({
+        sessionId: eventRecord.session_id,
+        spanStartTimeISO: eventInput.startTimeISO,
+        samplingRate: sessionDispatchSamplingRate,
+      });
+      const scheduled = schedulerDeps
         ? await scheduleEvals({
-            parseObservation: () =>
-              convertEventRecordToObservationForEval(eventRecord),
+            parseObservation: () => {
+              const observation =
+                convertEventRecordToObservationForEval(eventRecord);
+              return { observation, loadSnapshot: () => observation };
+            },
             environment: eventRecord.environment,
             traceActivity,
+            sessionActivity,
             rules,
             schedulerDeps,
             buildFailureContext: () => ({
@@ -167,14 +219,26 @@ export async function processOtelEvents({
           const persistedRecord =
             await ingestionService.writeEventRecord(eventRecord);
           // Record activity only after the event writer accepts the span.
-          if (traceActivity && schedulerDeps && matchedRuleIds !== undefined) {
-            schedulerDeps.collectTraceActivity({
-              ...traceActivity,
-              ruleIds: matchedRuleIds,
-              serializedEventBytes:
-                persistedRecord.event_bytes ??
-                Buffer.byteLength(JSON.stringify(persistedRecord), "utf8"),
-            });
+          const traceRuleIds = traceActivity && scheduled?.traceRuleIds;
+          const sessionRuleIds = sessionActivity && scheduled?.sessionRuleIds;
+          if (schedulerDeps && (traceRuleIds || sessionRuleIds)) {
+            const serializedEventBytes =
+              persistedRecord.event_bytes ??
+              Buffer.byteLength(JSON.stringify(persistedRecord), "utf8");
+            if (traceActivity && traceRuleIds) {
+              schedulerDeps.collectTraceActivity({
+                ...traceActivity,
+                ruleIds: traceRuleIds,
+                serializedEventBytes,
+              });
+            }
+            if (sessionActivity && sessionRuleIds) {
+              schedulerDeps.collectSessionActivity({
+                ...sessionActivity,
+                ruleIds: sessionRuleIds,
+                serializedEventBytes,
+              });
+            }
           }
         } catch (error) {
           traceException(error);
@@ -190,6 +254,7 @@ export async function processOtelEvents({
   if (schedulerDeps) {
     // Flush this batch's activity; Lua merges updates across workers.
     await schedulerDeps.flushTraceActivity();
+    await schedulerDeps.flushSessionActivity();
   }
   return mediaPresence;
 }

@@ -1,3 +1,4 @@
+/* oxlint-disable prefer-const -- baseline before rule enablement */
 import type { NormalizerContext, ProviderAdapter } from "../types";
 
 function normalizeGoogleMessage(msg: unknown): Record<string, unknown> {

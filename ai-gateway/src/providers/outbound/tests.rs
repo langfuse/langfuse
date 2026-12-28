@@ -57,15 +57,29 @@ fn rejects_internal_hostnames() {
     let policy = OutboundPolicy::default();
     for value in [
         "http://localhost:8080",
+        "http://localhost.:8080",
         "http://api.localhost",
+        "http://api.localhost.",
         "http://metadata.google.internal",
+        "http://metadata.google.internal.",
         "http://service.internal",
+        "http://service.internal.",
+        "http://service.internal..",
+        "http://portal.intranet.",
         "http://host.docker.internal",
+        "http://host.docker.internal.",
     ] {
         assert_eq!(
             policy.check_url(&url(value)),
             Err(OutboundError::Host),
             "{value}"
+        );
+    }
+    for host in ["service.internal.", "Service.Internal.", "LOCALHOST."] {
+        assert_eq!(
+            policy.check_resolved(host, &addrs(&["93.184.216.34"])),
+            Err(OutboundError::Host),
+            "{host}"
         );
     }
 }
@@ -79,6 +93,8 @@ fn rejects_private_and_metadata_addresses() {
         "http://169.254.169.254",
         "http://[::1]",
         "http://[fd00:ec2::254]",
+        "http://[fec0::1]",
+        "http://[feff::1]",
         "http://[::ffff:10.0.0.1]",
     ] {
         assert_eq!(
@@ -87,6 +103,10 @@ fn rejects_private_and_metadata_addresses() {
             "{value}"
         );
     }
+    assert_eq!(
+        policy.check_resolved("legacy.example.com", &addrs(&["fec0::1"])),
+        Err(OutboundError::Address)
+    );
 }
 
 #[test]

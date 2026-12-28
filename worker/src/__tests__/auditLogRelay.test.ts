@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { v7 as uuidv7 } from "uuid";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { prisma } from "@langfuse/shared/src/db";
+import { Prisma, prisma } from "@langfuse/shared/src/db";
 import {
   queryClickhouse,
   redis,
@@ -50,6 +50,13 @@ const sorted = (ids: string[]) => [...ids].sort();
 
 // A lease of its own keeps a test clear of other tests and of a local worker.
 const testLockKey = () => `langfuse:test:audit-log-relay:${randomUUID()}`;
+
+// What Prisma throws when a claimed batch is too large to hand to Node.
+const resultTooLargeError = () =>
+  new Prisma.PrismaClientKnownRequestError(
+    "\nInvalid `prisma.$queryRaw()` invocation:\n\n\nFailed to convert rust `String` into napi `string`",
+    { code: "GenericFailure", clientVersion: Prisma.prismaVersion.client },
+  );
 
 describe("AuditLogRelay", () => {
   // The relay claims every staged row, not only the ones a test staged.
@@ -237,6 +244,67 @@ describe("AuditLogRelay", () => {
     relay.stop();
   });
 
+  it("halves the batch size at most three times while claimed rows are too large, then restores it", async (ctx) => {
+    if (!redis) ctx.skip("Redis must be available for the lease");
+    await stageChangeEvents(randomUUID(), 1);
+    let tooLarge = true;
+    const relay = new AuditLogRelay({
+      lockKey: testLockKey(),
+      lockTtlSeconds: 10,
+      intervalMs: 1_000,
+      insertRecords: async (records, abortSignal) => {
+        if (tooLarge) throw resultTooLargeError();
+        await insertAuditLogRecords(records, abortSignal);
+      },
+    });
+    const batchSize = () => relay["currentBatchSize"];
+
+    // Retries right away, without counting towards the lease handover.
+    await expect(relay.processBatch()).resolves.toBe(0);
+    expect(batchSize()).toBe(2_500);
+    await expect(relay.processBatch()).resolves.toBe(0);
+    expect(batchSize()).toBe(1_250);
+    await expect(relay.processBatch()).resolves.toBe(0);
+    expect(batchSize()).toBe(625);
+    await expect(relay.processBatch()).resolves.toBe(2_000);
+    expect(batchSize()).toBe(625);
+
+    tooLarge = false;
+    await expect(relay.processBatch()).resolves.toBeUndefined();
+    expect(await stagedIds()).toEqual([]);
+    expect(batchSize()).toBe(1_250);
+    await relay.processBatch();
+    await relay.processBatch();
+    expect(batchSize()).toBe(5_000);
+    await relay.processBatch();
+    expect(batchSize()).toBe(5_000);
+    relay.stop();
+  });
+
+  it("keeps draining at the halved size until a batch comes back non-full", async (ctx) => {
+    if (!redis) ctx.skip("Redis must be available for the lease");
+    await stageChangeEvents(randomUUID(), 10);
+    const claims: number[] = [];
+    const relay = new AuditLogRelay({
+      batchSize: 8,
+      lockKey: testLockKey(),
+      insertRecords: async (records, abortSignal) => {
+        claims.push(records.length);
+        if (records.length > 4) throw resultTooLargeError();
+        await insertAuditLogRecords(records, abortSignal);
+      },
+    });
+
+    await expect(relay.processBatch()).resolves.toBe(0);
+    await expect(relay.processBatch()).resolves.toBe(0);
+    await expect(relay.processBatch()).resolves.toBe(0);
+    await expect(relay.processBatch()).resolves.toBeUndefined();
+    expect(claims).toEqual([8, 4, 4, 2]);
+    expect(relay["currentBatchSize"]).toBe(8);
+    expect(await stagedIds()).toEqual([]);
+    relay.stop();
+  });
+
   it("relays only on the task that holds the lease", async (ctx) => {
     if (!redis) ctx.skip("Redis must be available for the lease");
     const lockKey = testLockKey();
@@ -279,6 +347,8 @@ describe("AuditLogRelay", () => {
     await expect(failing.processBatch()).resolves.toBe(4_000);
     await expect(healthy.processBatch()).resolves.toBe(5_000);
     await expect(failing.processBatch()).resolves.toBe(5_000);
+    // Only a claim that is too large to read shrinks the batch.
+    expect(failing["currentBatchSize"]).toBe(5_000);
 
     await expect(healthy.processBatch()).resolves.toBeUndefined();
     expect(await stagedIds()).toEqual([]);

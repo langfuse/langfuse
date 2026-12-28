@@ -1,16 +1,25 @@
 import { type ComponentProps } from "react";
-import { useWidgetChart, type WidgetContent } from "./InlineWidget";
+import { useWidgetChart } from "./InlineWidget";
 import { WidgetChartCard } from "./WidgetChartCard";
+import { type Visualization } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 
 export function ConnectedWidgetChartCard({
   title,
   description,
+  filter,
+  tabs,
   isDisplayLoading = false,
+  displayError,
   ...query
-}: Pick<ComponentProps<typeof WidgetChartCard>, "title" | "description"> &
-  Pick<ComponentProps<typeof WidgetContent>, "layoutHint"> & {
-    isDisplayLoading?: boolean;
-  } & Parameters<typeof useWidgetChart>[0]) {
+}: Pick<
+  ComponentProps<typeof WidgetChartCard>,
+  "title" | "description" | "filter" | "tabs"
+> & {
+  layoutHint?: Extract<Visualization, { type: "loading" }>["layout"];
+  isDisplayLoading?: boolean;
+  /** An error from what the chart depends on, shown like a failed query. */
+  displayError?: { message: string; onRetry: () => void };
+} & Parameters<typeof useWidgetChart>[0]) {
   const { chartProps, chartLoadingState, loadingProgress, onRetry } =
     useWidgetChart(query);
   const { isLoading, ...chart } = chartProps;
@@ -21,6 +30,13 @@ export function ConnectedWidgetChartCard({
         layout: query.layoutHint,
         message: chartLoadingState.hintText ?? "Unable to load chart data",
         onRetry,
+      };
+    }
+    if (displayError) {
+      return {
+        type: "error" as const,
+        layout: query.layoutHint,
+        ...displayError,
       };
     }
     if (isLoading || isDisplayLoading) {
@@ -38,6 +54,8 @@ export function ConnectedWidgetChartCard({
       {...chart}
       title={title}
       description={description}
+      filter={filter}
+      tabs={tabs}
       content={visualization}
     />
   );

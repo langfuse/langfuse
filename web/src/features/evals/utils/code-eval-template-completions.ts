@@ -1,3 +1,4 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import {
   autocompletion,
   type Completion,
@@ -11,6 +12,8 @@ import { syntaxTree } from "@codemirror/language";
 
 import {
   CODE_EVAL_COMPLETION_CONTRACT,
+  CODE_EVAL_SESSION_COMPLETION_PATHS,
+  CODE_EVAL_TRACE_COMPLETION_PATHS,
   type CodeEvalSourceCodeLanguage,
 } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 
@@ -900,54 +903,121 @@ function getPythonDataTypeValueCompletion(
   );
 }
 
-const COMPLETION_CONFIGS: Record<
-  CodeEvalSourceCodeLanguage,
-  {
-    language: typeof javascriptLanguage;
-    // Ordered syntax handlers; the first one returning a result wins.
-    handlers: readonly CompletionHandler[];
-    // Runs before the string/comment guard: enum values complete in strings.
-    dataTypeHandler: CompletionHandler;
+type PathProperties = Record<
+  string,
+  readonly { label: string; detail: string }[]
+>;
+
+function mergePathProperties(base: PathProperties, extra: PathProperties) {
+  const merged: PathProperties = { ...base };
+  for (const [path, properties] of Object.entries(extra)) {
+    merged[path] = [...(merged[path] ?? []), ...properties];
   }
-> = {
-  TYPESCRIPT: {
-    language: javascriptLanguage,
-    handlers: [
-      makePathCompletionHandler(
-        buildPathCompletions(
-          TYPESCRIPT_CONTRACT.pathProperties,
-          TYPESCRIPT_CONTRACT.toolCallProperties,
-          "ctx.observation.toolCalls",
-        ),
-        TYPESCRIPT_PROPERTY_NAME,
-      ),
-      getTypeScriptReturnTypeCompletion,
-      getTypeScriptObjectPropertyCompletion,
-    ],
-    dataTypeHandler: getTypeScriptDataTypeValueCompletion,
-  },
-  PYTHON: {
-    language: pythonLanguage,
-    handlers: [
-      makePathCompletionHandler(
-        buildPathCompletions(
-          PYTHON_CONTRACT.pathProperties,
-          PYTHON_CONTRACT.toolCallProperties,
-          "ctx.observation.tool_calls",
-        ),
-        PYTHON_PROPERTY_NAME,
-      ),
-      getPythonConstructorParameterCompletion,
-      getPythonResultConstructorCompletion,
-    ],
-    dataTypeHandler: getPythonDataTypeValueCompletion,
-  },
+  return merged;
+}
+
+function withTargetPathProperties(
+  base: PathProperties,
+  sourceCodeLanguage: CodeEvalSourceCodeLanguage,
+  traceEvalsAvailable: boolean,
+  sessionEvalsAvailable: boolean,
+) {
+  let pathProperties = base;
+  if (traceEvalsAvailable) {
+    pathProperties = mergePathProperties(
+      pathProperties,
+      CODE_EVAL_TRACE_COMPLETION_PATHS[sourceCodeLanguage],
+    );
+  }
+  if (sessionEvalsAvailable) {
+    pathProperties = mergePathProperties(
+      pathProperties,
+      CODE_EVAL_SESSION_COMPLETION_PATHS[sourceCodeLanguage],
+    );
+  }
+  return pathProperties;
+}
+
+type CompletionConfig = {
+  language: typeof javascriptLanguage;
+  // Ordered syntax handlers; the first one returning a result wins.
+  handlers: readonly CompletionHandler[];
+  // Runs before the string/comment guard: enum values complete in strings.
+  dataTypeHandler: CompletionHandler;
 };
 
+function createCompletionConfigs(
+  traceEvalsAvailable: boolean,
+  sessionEvalsAvailable: boolean,
+): Record<CodeEvalSourceCodeLanguage, CompletionConfig> {
+  return {
+    TYPESCRIPT: {
+      language: javascriptLanguage,
+      handlers: [
+        makePathCompletionHandler(
+          buildPathCompletions(
+            withTargetPathProperties(
+              TYPESCRIPT_CONTRACT.pathProperties,
+              "TYPESCRIPT",
+              traceEvalsAvailable,
+              sessionEvalsAvailable,
+            ),
+            TYPESCRIPT_CONTRACT.toolCallProperties,
+            "ctx.observation.toolCalls",
+          ),
+          TYPESCRIPT_PROPERTY_NAME,
+        ),
+        getTypeScriptReturnTypeCompletion,
+        getTypeScriptObjectPropertyCompletion,
+      ],
+      dataTypeHandler: getTypeScriptDataTypeValueCompletion,
+    },
+    PYTHON: {
+      language: pythonLanguage,
+      handlers: [
+        makePathCompletionHandler(
+          buildPathCompletions(
+            withTargetPathProperties(
+              PYTHON_CONTRACT.pathProperties,
+              "PYTHON",
+              traceEvalsAvailable,
+              sessionEvalsAvailable,
+            ),
+            PYTHON_CONTRACT.toolCallProperties,
+            "ctx.observation.tool_calls",
+          ),
+          PYTHON_PROPERTY_NAME,
+        ),
+        getPythonConstructorParameterCompletion,
+        getPythonResultConstructorCompletion,
+      ],
+      dataTypeHandler: getPythonDataTypeValueCompletion,
+    },
+  };
+}
+
+const COMPLETION_CONFIGS = createCompletionConfigs(false, false);
+const TRACE_COMPLETION_CONFIGS = createCompletionConfigs(true, false);
+const SESSION_COMPLETION_CONFIGS = createCompletionConfigs(true, true);
+
+function getCompletionConfigs(
+  traceEvalsAvailable: boolean,
+  sessionEvalsAvailable: boolean,
+) {
+  if (sessionEvalsAvailable) return SESSION_COMPLETION_CONFIGS;
+  return traceEvalsAvailable ? TRACE_COMPLETION_CONFIGS : COMPLETION_CONFIGS;
+}
+
+/** @internal */
 export function getCodeEvalCompletionSource(
   sourceCodeLanguage: CodeEvalSourceCodeLanguage,
+  traceEvalsAvailable = false,
+  sessionEvalsAvailable = false,
 ): CompletionSource {
-  const config = COMPLETION_CONFIGS[sourceCodeLanguage];
+  const config = getCompletionConfigs(
+    traceEvalsAvailable,
+    sessionEvalsAvailable,
+  )[sourceCodeLanguage];
 
   return (context: CompletionContext) => {
     const inner = syntaxTree(context.state).resolveInner(context.pos, -1);
@@ -967,10 +1037,16 @@ export function getCodeEvalCompletionSource(
 
 export function getCodeEvalCompletionExtension(
   sourceCodeLanguage: CodeEvalSourceCodeLanguage,
+  traceEvalsAvailable = false,
+  sessionEvalsAvailable = false,
 ) {
   return [
     COMPLETION_CONFIGS[sourceCodeLanguage].language.data.of({
-      autocomplete: getCodeEvalCompletionSource(sourceCodeLanguage),
+      autocomplete: getCodeEvalCompletionSource(
+        sourceCodeLanguage,
+        traceEvalsAvailable,
+        sessionEvalsAvailable,
+      ),
     }),
     autocompletion({
       activateOnCompletion: (completion) =>

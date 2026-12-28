@@ -1,6 +1,5 @@
 import { useCallback, useMemo } from "react";
 import { StringParam, useQueryParams, withDefault } from "use-query-params";
-import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import {
   type AggregationFn,
   type ChartViewConfig,
@@ -22,10 +21,9 @@ const orUndefined = <T>(value: T, fallback: T): T | undefined =>
  * URL-driven, reversible state for the chart view: the table↔chart `viewMode`
  * and the visualization `config`. The URL is the single source of truth (the
  * search-bar pattern) — refresh, deep-link, and browser back all just work, and
- * the toggle is a clean revert. Only non-default fields are written to the URL
- * (see `orUndefined`), so the common case stays uncluttered. Everything
- * round-trips through `coerceConfig`, so a hand-edited URL can never yield an
- * invalid query.
+ * the toggle is a clean revert. Default fields are omitted from the URL, but
+ * explicit chart-type choices are kept even if they match the current default.
+ * Everything round-trips through `coerceConfig` to guard against invalid URLs.
  */
 export function useChartViewState(): {
   viewMode: ViewMode;
@@ -40,7 +38,7 @@ export function useChartViewState(): {
     chartMetric: withDefault(StringParam, DEFAULT_CONFIG.metric),
     chartAgg: withDefault(StringParam, DEFAULT_CONFIG.aggregation),
     chartBreakdown: withDefault(StringParam, DEFAULT_CONFIG.breakdown),
-    chartType: withDefault(StringParam, DEFAULT_CONFIG.chartType),
+    chartType: StringParam,
   });
 
   const viewMode: ViewMode = params.eventsView === "chart" ? "chart" : "table";
@@ -51,7 +49,7 @@ export function useChartViewState(): {
         metric: params.chartMetric as MetricKey,
         aggregation: params.chartAgg as AggregationFn,
         breakdown: params.chartBreakdown as DimensionKey,
-        chartType: params.chartType as DashboardWidgetChartType,
+        chartType: params.chartType,
         // Granularity is not user-controllable in production — the chart (and
         // any widget it becomes) always renders auto buckets. Keep the default
         // so `coerceConfig` yields a complete config.
@@ -77,7 +75,7 @@ export function useChartViewState(): {
         chartMetric: orUndefined(next.metric, DEFAULT_CONFIG.metric),
         chartAgg: orUndefined(next.aggregation, DEFAULT_CONFIG.aggregation),
         chartBreakdown: orUndefined(next.breakdown, DEFAULT_CONFIG.breakdown),
-        chartType: orUndefined(next.chartType, DEFAULT_CONFIG.chartType),
+        ...(patch.chartType !== undefined && { chartType: next.chartType }),
       });
     },
     [config, setParams],

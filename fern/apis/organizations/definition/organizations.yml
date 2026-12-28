@@ -7,11 +7,21 @@ service:
   base-path: /api/admin
   endpoints:
     getAll:
-      docs: Get all organizations
+      docs: |
+        Get all organizations.
+
+        With the `email` query parameter, returns only the organizations that user is a member of. Each organization then includes the user's organization `role`, and `projects` is limited to the projects the user can read, through their own or their groups' roles. Returns an empty list if no user matches the email.
       method: GET
       path: /organizations
+      request:
+        name: GetOrganizationsRequest
+        query-parameters:
+          email:
+            type: optional<string>
+            docs: Only return the organizations of the user with this email (case-insensitive)
       response: Organizations
       errors:
+        - commons.Error
         - commons.UnauthorizedError
         - commons.MethodNotAllowedError
 
@@ -112,6 +122,9 @@ service:
             expiresAt:
               type: optional<nullable<datetime>>
               docs: Optional expiration timestamp in ISO 8601 format. Must be in the future. Omit or set to null for a key that does not expire.
+            role:
+              type: optional<nullable<string>>
+              docs: Optional permission set for the API key, one of OWNER, ADMIN, MEMBER, VIEWER, APPLICATION, SCORES_INGEST, or AI_GATEWAY_INFERENCE. Rejected unless role selection is enabled on the deployment. Omit or set to null for the default organization API key permissions (LEGACY_ORGANIZATION_API_KEY).
       response: ApiKeyResponse
       errors:
         - commons.Error
@@ -169,6 +182,9 @@ types:
       metadata:
         type: map<string, unknown>
         docs: Metadata for the organization
+      role:
+        type: optional<MembershipRole>
+        docs: The user's role in the organization. Only set when filtering by `email`.
       projects: list<OrganizationProject>
 
   OrganizationProject:
@@ -181,6 +197,16 @@ types:
         docs: Metadata for the project
       createdAt: datetime
       updatedAt: datetime
+
+  MembershipRole:
+    docs: Role of a user within an organization
+    enum:
+      - OWNER
+      - ADMIN
+      - MEMBER
+      - VIEWER
+      - NONE
+      - AI_GATEWAY
 
   DeleteOrganizationResponse:
     docs: Response for successful organization deletion
@@ -220,6 +246,9 @@ types:
         docs: Deprecated alias for name. Contains the same value as name.
       publicKey: string
       displaySecretKey: string
+      role:
+        type: optional<nullable<string>>
+        docs: Permission set assigned to the API key, such as ADMIN or LEGACY_ORGANIZATION_API_KEY. Null if the key does not have exactly one permission set.
 
   ApiKeyResponse:
     docs: Response for API key creation
@@ -241,3 +270,6 @@ types:
           status: deprecated
           message: Use name instead.
         docs: Deprecated alias for name. Contains the same value as name.
+      role:
+        type: optional<string>
+        docs: Permission set assigned to the API key. LEGACY_ORGANIZATION_API_KEY if no role was requested.

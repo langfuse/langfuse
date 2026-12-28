@@ -33,7 +33,7 @@ export const bothThemeStyles: CreateThemeOptions["styles"] = [
     ],
     color: "hsl(var(--primary-accent))",
   },
-  { tag: t.strong, fontWeight: "bold" },
+  { tag: t.strong, fontWeight: "var(--font-weight-bold)" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.link, textDecoration: "underline" },
 ];

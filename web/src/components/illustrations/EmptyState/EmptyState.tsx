@@ -13,7 +13,7 @@ const emptyStateVariants = cva(
         sm: "px-3 py-4 [&>[data-slot=empty-state-description]]:text-xs [&>[data-slot=empty-state-illustration]]:h-20 [&>[data-slot=empty-state-title]]:text-sm",
         md: "px-4 py-6 [&>[data-slot=empty-state-description]]:text-sm [&>[data-slot=empty-state-illustration]]:h-28 [&>[data-slot=empty-state-title]]:text-base",
         lg: "px-4 py-10 [&>[data-slot=empty-state-description]]:text-sm [&>[data-slot=empty-state-illustration]]:h-40 [&>[data-slot=empty-state-title]]:text-base",
-        xl: "px-6 py-16 [&>[data-slot=empty-state-description]]:text-base [&>[data-slot=empty-state-illustration]]:h-64 [&>[data-slot=empty-state-title]]:text-lg",
+        xl: "px-6 py-16 [&>[data-slot=empty-state-description]]:text-base [&>[data-slot=empty-state-illustration]]:h-64 [&>[data-slot=empty-state-title]]:text-2xl",
       },
     },
   },

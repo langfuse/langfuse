@@ -1,6 +1,6 @@
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
@@ -16,7 +16,7 @@ export function RuleActiveSwitchCell({
   projectId: string;
   hasWriteAccess: boolean;
 }) {
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const utils = api.useUtils();
   const setEnabled = api.evalsV2.rules.setEnabled.useMutation({
     onError: (error) => trpcErrorToast(error, "evaluator_rule.status_update"),
@@ -24,6 +24,7 @@ export function RuleActiveSwitchCell({
       capture("evaluation_rules:status_change", {
         isEnabled: variables.enabled,
         ruleCount: 1,
+        targetObject: rule.targetObject,
       });
       await utils.evalsV2.rules.list.invalidate({ projectId });
     },
@@ -38,7 +39,7 @@ export function RuleActiveSwitchCell({
   const isLegacy = isLegacyEvalTarget(rule.targetObject);
   const legacyDisabledReason =
     isLegacy && !rule.enabled
-      ? "Legacy rules cannot be re-enabled because trace- and dataset-level evaluations are deprecated. Create an observation-based rule instead."
+      ? "Legacy rules cannot be re-enabled because legacy trace and dataset evaluators are deprecated. Create a new rule instead."
       : null;
 
   const switchControl = (

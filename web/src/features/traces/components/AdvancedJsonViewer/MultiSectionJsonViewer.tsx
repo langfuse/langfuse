@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import {
   useMemo,
   useEffect,
@@ -25,7 +24,10 @@ import {
   type SimpleMultiSectionViewerHandle,
 } from "./SimpleMultiSectionViewer";
 import { SectionContextProvider } from "./contexts/SectionContextProvider";
-import { searchInTree, getMatchCountsPerNode } from "./utils/searchJson";
+import { getMatchCountsPerNode } from "./utils/searchJson";
+import { EAGER_JSON_VIRTUALIZE_NODE_THRESHOLD } from "./utils/rowCount";
+import { useTreeSearch } from "./hooks/useJsonSearch";
+import { toggleNodeExpansion } from "./utils/treeExpansion";
 import type { MediaReturnType } from "@/src/features/media/validation";
 import { type CommentedPathsByField } from "./utils/commentRanges";
 
@@ -60,9 +62,6 @@ export interface MultiSectionJsonViewerProps {
   enableCopy?: boolean;
   stringWrapMode?: StringWrapMode;
   truncateStringsAt?: number | null;
-
-  /** Styling */
-  className?: string;
 
   /** Scroll container ref (for virtualization) */
   scrollContainerRef?: RefObject<HTMLDivElement>;
@@ -108,7 +107,6 @@ export const MultiSectionJsonViewer = forwardRef<
     enableCopy = true,
     stringWrapMode = "wrap",
     truncateStringsAt = 100,
-    className,
     scrollContainerRef,
     media,
     commentedPathsByField,
@@ -145,19 +143,39 @@ export const MultiSectionJsonViewer = forwardRef<
     expansionVersion,
     handleToggleExpansion,
     handleToggleSectionExpansion,
+    commitExpansion,
   } = useMultiSectionTreeState({
     sectionConfigs,
-    searchQuery,
     indentSizePx: theme.indentSize,
     externalExpansionState,
     onExpansionChange,
   });
 
-  // Compute search matches
-  const searchMatches = useMemo(() => {
-    if (!searchQuery || !tree) return [];
-    return searchInTree(tree, searchQuery, { caseSensitive: false });
-  }, [tree, searchQuery]);
+  // One search for the tree. Children and section auto-expand reuse it.
+  const searchMatches = useTreeSearch(tree, searchQuery);
+
+  // Open a collapsed section that contains a hit. The tree is mutated in place;
+  // expansionVersion is what tells the row list to repaint.
+  useEffect(() => {
+    if (!tree || searchMatches.length === 0) return;
+
+    const sectionsWithMatches = new Set<string>();
+    for (const match of searchMatches) {
+      const sectionKey = tree.nodeMap.get(match.rowId)?.sectionKey;
+      if (sectionKey) sectionsWithMatches.add(sectionKey);
+    }
+
+    let needsUpdate = false;
+    for (const sectionKey of sectionsWithMatches) {
+      const headerNode = tree.nodeMap.get(`${sectionKey}__header`);
+      if (headerNode && !headerNode.isExpanded) {
+        toggleNodeExpansion(tree, headerNode.id);
+        needsUpdate = true;
+      }
+    }
+
+    if (needsUpdate) commitExpansion();
+  }, [tree, searchMatches, commitExpansion]);
 
   // Calculate match counts for collapsed nodes and multi-match badges
   const matchCounts = useMemo(() => {
@@ -188,7 +206,7 @@ export const MultiSectionJsonViewer = forwardRef<
   const shouldVirtualize = useMemo(() => {
     if (virtualizedProp !== undefined) return virtualizedProp;
     if (!tree) return false;
-    return tree.totalNodeCount > 500;
+    return tree.totalNodeCount > EAGER_JSON_VIRTUALIZE_NODE_THRESHOLD;
   }, [virtualizedProp, tree]);
 
   // Common viewer props (includes both data tree and presentation sections)
@@ -199,7 +217,7 @@ export const MultiSectionJsonViewer = forwardRef<
       expansionVersion,
       theme,
       defaultRenderHeader,
-      searchQuery,
+      searchMatches,
       currentMatchIndex,
       matchCounts,
       showLineNumbers,
@@ -217,7 +235,7 @@ export const MultiSectionJsonViewer = forwardRef<
       expansionVersion,
       theme,
       defaultRenderHeader,
-      searchQuery,
+      searchMatches,
       currentMatchIndex,
       matchCounts,
       showLineNumbers,
@@ -232,13 +250,12 @@ export const MultiSectionJsonViewer = forwardRef<
   );
 
   if (!tree) {
-    return <div className={className}>Building tree...</div>;
+    return <div>Building tree...</div>;
   }
 
   return (
     <SectionContextProvider tree={tree} onToggle={handleToggleSectionExpansion}>
       <div
-        className={className}
         style={{
           display: "flex",
           flexDirection: "column",

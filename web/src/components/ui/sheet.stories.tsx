@@ -4,10 +4,11 @@ import preview from "../../../.storybook/preview";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Button as TriggerButton } from "./button";
+import { PageAreaContext } from "@/src/context/PageAreaContext/PageAreaContext";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "./sheet";
 
 const meta = preview.meta({ component: SheetContent });
@@ -175,5 +176,29 @@ export const EscapeDismissesNestedMenu = meta.story({
         body.queryByRole("dialog", { name: "Setup" }),
       ).not.toBeInTheDocument(),
     );
+  },
+});
+
+export const StaysInsidePageArea = meta.story({
+  name: "(Test) Right Sheet Stays Inside the Page Area",
+  render: () => (
+    <PageAreaContext.Provider value={{ rightInsetPx: 400, isHidden: false }}>
+      <Sheet defaultOpen modal={false}>
+        <SheetContent className="sm:max-w-2xl">
+          <SheetHeader>
+            <SheetTitle>Setup</SheetTitle>
+          </SheetHeader>
+        </SheetContent>
+      </Sheet>
+    </PageAreaContext.Provider>
+  ),
+  play: async ({ canvasElement }) => {
+    const { body } = canvasElement.ownerDocument;
+    const sheet = await within(body).findByRole("dialog", { name: "Setup" });
+    await waitFor(() => {
+      const rect = sheet.getBoundingClientRect();
+      expect(Math.round(window.innerWidth - rect.right)).toBe(400);
+      expect(rect.left).toBeGreaterThanOrEqual(0);
+    });
   },
 });

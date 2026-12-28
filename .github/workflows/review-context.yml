@@ -1,0 +1,23 @@
+name: Review rules
+on:
+  pull_request:
+    paths:
+      - 'context/**'
+      - '.github/workflows/review-context.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'context/**'
+      - '.github/workflows/review-context.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 context/check-rules.py

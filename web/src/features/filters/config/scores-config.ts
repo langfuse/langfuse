@@ -1,5 +1,8 @@
 import { scoresTableCols, type FilterState } from "@langfuse/shared";
-import type { FilterConfig } from "@/src/features/filters/lib/filter-config";
+import {
+  dropNumericMetadataFilters,
+  type FilterConfig,
+} from "@/src/features/filters/lib/filter-config";
 import type { ColumnToBackendKeyMap } from "@/src/features/filters/lib/filter-transform";
 
 // Maps frontend column IDs to backend-expected column IDs
@@ -30,6 +33,8 @@ const scoreFilterConfig: FilterConfig = {
   defaultExpanded: ["environment", "name"],
 
   defaultSidebarCollapsed: true,
+
+  migrateFilterState: dropNumericMetadataFilters,
 
   facets: [
     {

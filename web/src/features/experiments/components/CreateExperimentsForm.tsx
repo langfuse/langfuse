@@ -40,7 +40,6 @@ import { MultiStepExperimentForm } from "@/src/features/experiments/components/M
 import { RemoteExperimentUpsertForm } from "@/src/features/experiments/components/RemoteExperimentUpsertForm";
 import { RemoteExperimentTriggerModal } from "@/src/features/experiments/components/RemoteExperimentTriggerModal";
 import { useExperimentAccess } from "@/src/features/experiments/hooks/useExperimentAccess";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { cn } from "@/src/utils/tailwind";
 
 export const CreateExperimentsForm = ({
@@ -50,6 +49,7 @@ export const CreateExperimentsForm = ({
   promptDefault,
   handleExperimentSettled,
   handleExperimentSuccess,
+  onRemoteExperimentSuccess,
   showSDKRunInfoPage = false,
 }: {
   projectId: string;
@@ -71,6 +71,7 @@ export const CreateExperimentsForm = ({
     runId: string;
     runName: string;
   }) => Promise<void>;
+  onRemoteExperimentSuccess?: () => void;
   showSDKRunInfoPage?: boolean;
 }) => {
   const capture = usePostHogClientCapture();
@@ -97,8 +98,8 @@ export const CreateExperimentsForm = ({
     { id: string; name?: string } | undefined
   >(fixedDatasetId ? { id: fixedDatasetId } : undefined);
   const datasetId = fixedDatasetId ?? remoteExperimentDataset?.id;
-  const remoteExperimentDatasets = api.datasets.allDatasetMeta.useQuery(
-    { projectId },
+  const remoteExperimentDatasets = api.datasets.allNamesAndIds.useQuery(
+    { projectId, recentFirst: false },
     {
       enabled:
         showSDKRunInfoPage && !fixedDatasetId && hasExperimentWriteAccess,
@@ -151,7 +152,7 @@ export const CreateExperimentsForm = ({
     !!datasetId &&
     !showSDKRunInfoPage
   ) {
-    return <Skeleton className="h-48 w-full" />;
+    return <div className="bg-skeleton h-48 w-full rounded-md" />;
   }
 
   if (
@@ -344,9 +345,17 @@ export const CreateExperimentsForm = ({
                     </Button>
                     <Button
                       aria-label="Edit remote trigger settings"
-                      className="rounded-l-none rounded-r-md border-l-2 px-2"
-                      title="Edit remote trigger settings"
-                      onClick={() => setShowRemoteExperimentUpsertForm(true)}
+                      className="rounded-l-none rounded-r-sm border-l-2 px-2"
+                      title={
+                        !hasDatasetAccess
+                          ? "You do not have permission to configure remote experiments"
+                          : "Edit remote trigger settings"
+                      }
+                      disabled={!hasDatasetAccess}
+                      onClick={() => {
+                        if (!hasDatasetAccess) return;
+                        setShowRemoteExperimentUpsertForm(true);
+                      }}
                     >
                       <Cog size="base" />
                     </Button>
@@ -354,9 +363,23 @@ export const CreateExperimentsForm = ({
                 ) : (
                   <Button
                     className="w-full"
-                    disabled={!datasetId || isRemoteExperimentLoading}
+                    disabled={
+                      !datasetId ||
+                      isRemoteExperimentLoading ||
+                      !hasDatasetAccess
+                    }
+                    title={
+                      !hasDatasetAccess
+                        ? "You do not have permission to configure remote experiments"
+                        : undefined
+                    }
                     onClick={() => {
-                      if (!datasetId || isRemoteExperimentLoading) return;
+                      if (
+                        !datasetId ||
+                        isRemoteExperimentLoading ||
+                        !hasDatasetAccess
+                      )
+                        return;
                       setShowRemoteExperimentUpsertForm(true);
                     }}
                   >
@@ -398,11 +421,12 @@ export const CreateExperimentsForm = ({
         datasetId={datasetId}
         remoteExperimentConfig={existingRemoteExperiment.data}
         setShowTriggerModal={setShowRemoteExperimentTriggerModal}
+        onSuccess={onRemoteExperimentSuccess}
       />
     );
   }
 
-  if (showRemoteExperimentUpsertForm && datasetId) {
+  if (showRemoteExperimentUpsertForm && datasetId && hasDatasetAccess) {
     return (
       <RemoteExperimentUpsertForm
         projectId={projectId}

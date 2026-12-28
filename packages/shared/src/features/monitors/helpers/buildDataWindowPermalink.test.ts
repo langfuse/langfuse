@@ -259,6 +259,21 @@ describe("buildDataWindowPermalink", () => {
     },
   );
 
+  it("omits the scores data link when a filter compares metadata as a number", () => {
+    envMock.env.NEXTAUTH_URL = "https://cloud.langfuse.com";
+    expect(
+      link("scores-numeric", [
+        {
+          column: "metadata",
+          type: "numberObject",
+          key: "latency_ms",
+          operator: ">",
+          value: 200,
+        },
+      ]),
+    ).toBeUndefined();
+  });
+
   it("strips a trailing slash on NEXTAUTH_URL", () => {
     envMock.env.NEXTAUTH_URL = "https://cloud.langfuse.com/";
     expect(link("observations")).toBe(

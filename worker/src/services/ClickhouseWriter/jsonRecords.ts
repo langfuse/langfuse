@@ -40,9 +40,12 @@ export function truncateOversizedRecord<
   const truncateField = (value: string | null | undefined): string | null => {
     if (!value) return value || null;
     if (value.length > maxFieldSize) {
+      let end = 500 * 1024;
+      const lastUnit = value.charCodeAt(end - 1);
+      if (lastUnit >= 0xd800 && lastUnit <= 0xdbff) end -= 1;
       return (
         // Keep the first 500KB and append a truncation message
-        value.substring(0, 500 * 1024) + truncationMessage
+        value.substring(0, end) + truncationMessage
       );
     }
     return value;
@@ -101,6 +104,7 @@ export function truncateOversizedRecord<
   return record;
 }
 
+/** @internal */
 export function clampDecimal64Value(value: number): [number, boolean] {
   if (!Number.isFinite(value)) return [0, true];
   if (new Decimal(value).abs().gte(DECIMAL_64_12_LIMIT)) {
@@ -115,6 +119,7 @@ type CostMapContext = {
   fieldName: string;
 };
 
+/** @internal */
 export function clampDecimal64Map(
   map: Record<string, number>,
   context: CostMapContext,

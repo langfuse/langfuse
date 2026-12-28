@@ -6,6 +6,7 @@ import { logger } from "../../../logger";
 import {
   IntegrationExportFailedEmailTemplate,
   type IntegrationExportFailedEmailCopy,
+  type IntegrationExportSubjectKind,
 } from "./IntegrationExportFailedEmailTemplate";
 
 export type SendIntegrationExportFailedEmailParams = {
@@ -18,24 +19,29 @@ export type SendIntegrationExportFailedEmailParams = {
       string | undefined
     >
   >;
-  projectName: string;
+  // Defaults to a project export.
+  subjectKind?: IntegrationExportSubjectKind;
+  // The name of the project or organization the export belongs to.
+  subjectName: string;
   settingsUrl: string;
   receiverEmails: string[];
-  // When true, the export was disabled and needs the customer to fix their
-  // config and re-enable it, rather than a transient failure.
-  disabled?: boolean;
+  // Set when the export was disabled rather than failing transiently; becomes
+  // the email body.
+  disabledMessage?: string;
 };
 
 export const sendIntegrationExportFailedEmail = async (
   copy: IntegrationExportFailedEmailCopy,
   {
     env,
-    projectName,
+    subjectKind,
+    subjectName,
     settingsUrl,
     receiverEmails,
-    disabled = false,
+    disabledMessage,
   }: SendIntegrationExportFailedEmailParams,
 ) => {
+  const disabled = disabledMessage !== undefined;
   if (!env.EMAIL_FROM_ADDRESS || !env.SMTP_CONNECTION_URL) {
     logger.error(
       `Missing environment variables for sending ${copy.inlineLabel} export failed email.`,
@@ -49,16 +55,17 @@ export const sendIntegrationExportFailedEmail = async (
 
   try {
     const mailer = createMailTransport(env.SMTP_CONNECTION_URL);
-    const safeProjectName = sanitizeEmailSubject(projectName);
+    const safeSubjectName = sanitizeEmailSubject(subjectName);
     const subject = disabled
-      ? `${copy.subjectLabel} export disabled for "${safeProjectName}" – action required`
-      : `${copy.subjectLabel} export failed for "${safeProjectName}"`;
+      ? `${copy.subjectLabel} export disabled for "${safeSubjectName}" – action required`
+      : `${copy.subjectLabel} export failed for "${safeSubjectName}"`;
     const html = await render(
       IntegrationExportFailedEmailTemplate({
         copy,
-        projectName: safeProjectName,
+        subjectKind,
+        subjectName: safeSubjectName,
         settingsUrl,
-        disabled,
+        disabledMessage,
       }),
     );
 

@@ -6,10 +6,27 @@ import {
   DataTableToolbar,
   type MultiSelect,
 } from "@/src/components/table/data-table-toolbar";
+import { registerSelectAllBannerSlot } from "@/src/components/table/selectAllBannerSlot";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { useStore } from "zustand";
 
 const captureSpy = vi.fn();
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 vi.mock("posthog-js/react", () => ({
   usePostHog: () => ({ capture: captureSpy }),
 }));
@@ -223,6 +240,62 @@ describe("DataTableToolbar select-all banner gate", () => {
       ).not.toBeInTheDocument();
     });
   });
+
+  it("renders the banner in a following table slot above the header", () => {
+    render(
+      <div>
+        <DataTableToolbar
+          columns={[]}
+          tableName="test-table"
+          multiSelect={baseMultiSelect({
+            totalCount: 500,
+            selectedRowIds: selectedIds(50),
+          })}
+        />
+        <div data-select-all-banner-slot />
+      </div>,
+    );
+
+    const slot = document.querySelector("[data-select-all-banner-slot]");
+    act(() => {
+      registerSelectAllBannerSlot(slot as HTMLElement);
+    });
+
+    const banner = screen.getByRole("button", {
+      name: "Select all 500 items across 10 pages",
+    });
+    expect(slot).toContainElement(banner);
+  });
+
+  it("returns the banner inline when its table slot unregisters", () => {
+    render(
+      <div>
+        <DataTableToolbar
+          columns={[]}
+          tableName="test-table"
+          multiSelect={baseMultiSelect({
+            totalCount: 500,
+            selectedRowIds: selectedIds(50),
+          })}
+        />
+        <div data-select-all-banner-slot />
+      </div>,
+    );
+
+    const slot = document.querySelector("[data-select-all-banner-slot]");
+    let unregister: () => void = () => undefined;
+    act(() => {
+      unregister = registerSelectAllBannerSlot(slot as HTMLElement);
+    });
+    act(() => {
+      unregister();
+    });
+
+    const banner = screen.getByRole("button", {
+      name: "Select all 500 items across 10 pages",
+    });
+    expect(slot).not.toContainElement(banner);
+  });
 });
 
 describe("DataTableToolbar presentation controls", () => {
@@ -246,7 +319,7 @@ describe("DataTableToolbar presentation controls", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("opens display settings independently of the column picker", () => {
+  it("opens display settings independently of the column picker", async () => {
     const onDiffModeChange = vi.fn();
     render(
       <DataTableToolbar
@@ -264,44 +337,32 @@ describe("DataTableToolbar presentation controls", () => {
           />
         }
       />,
+      { wrapper: LayerProvider },
     );
 
     expect(
-      screen.queryByRole("menuitem", { name: "Off — values only" }),
+      screen.queryByRole("menuitemradio", { name: "Off — values only" }),
     ).toBeNull();
-    fireEvent.keyDown(screen.getByRole("button", { name: "Display" }), {
-      key: "Enter",
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Display" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Diff" }));
     fireEvent.click(
-      screen.getByRole("menuitem", { name: "Off — values only" }),
+      await screen.findByRole("menuitemradio", { name: "Off — values only" }),
     );
     expect(onDiffModeChange).toHaveBeenCalledExactlyOnceWith("off");
-    fireEvent.click(screen.getByRole("button", { name: /^Columns/ }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^Columns/ }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Row height" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Display" })).toBeVisible();
   });
 
   function openRowHeightMenu() {
-    const button = screen.getByRole("button", { name: /Row height/ });
-    act(() => {
-      // Radix opens the menu on pointerdown. jsdom has no PointerEvent, so
-      // this is a MouseEvent that still carries button and coordinates.
-      button.dispatchEvent(
-        new MouseEvent("pointerdown", {
-          bubbles: true,
-          cancelable: true,
-          button: 0,
-          clientX: 1,
-          clientY: 1,
-        }),
-      );
-    });
+    fireEvent.click(screen.getByRole("button", { name: /Row height/ }));
+    return screen.findByRole("menu");
   }
 
-  it("keeps the row-height menu to the presets unless a free height is enabled", () => {
-    render(<DataTableToolbar {...settingsProps} />);
-    openRowHeightMenu();
+  it("keeps the row-height menu to the presets unless a free height is enabled", async () => {
+    render(<DataTableToolbar {...settingsProps} />, { wrapper: LayerProvider });
+    await openRowHeightMenu();
 
     expect(
       screen.getByRole("menuitemcheckbox", { name: "Small" }),
@@ -311,7 +372,7 @@ describe("DataTableToolbar presentation controls", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows Custom as its own row-height state and restores it from the menu", () => {
+  it("shows Custom as its own row-height state and restores it from the menu", async () => {
     const setRowHeight = vi.fn();
     const onSelect = vi.fn();
     render(
@@ -325,8 +386,9 @@ describe("DataTableToolbar presentation controls", () => {
           onSelect,
         }}
       />,
+      { wrapper: LayerProvider },
     );
-    openRowHeightMenu();
+    await openRowHeightMenu();
 
     expect(
       screen.getByRole("menuitemcheckbox", { name: "Custom (640px)" }),
@@ -345,7 +407,7 @@ describe("DataTableToolbar presentation controls", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("returns to a remembered custom height from the menu", () => {
+  it("returns to a remembered custom height from the menu", async () => {
     const onSelect = vi.fn();
     render(
       <DataTableToolbar
@@ -357,8 +419,9 @@ describe("DataTableToolbar presentation controls", () => {
           onSelect,
         }}
       />,
+      { wrapper: LayerProvider },
     );
-    openRowHeightMenu();
+    await openRowHeightMenu();
 
     expect(
       screen.getByRole("menuitemcheckbox", { name: "Medium" }),
@@ -371,7 +434,7 @@ describe("DataTableToolbar presentation controls", () => {
     expect(onSelect).toHaveBeenCalledOnce();
   });
 
-  it("hides Custom until a row has been dragged", () => {
+  it("hides Custom until a row has been dragged", async () => {
     render(
       <DataTableToolbar
         {...settingsProps}
@@ -381,8 +444,9 @@ describe("DataTableToolbar presentation controls", () => {
           onSelect: vi.fn(),
         }}
       />,
+      { wrapper: LayerProvider },
     );
-    openRowHeightMenu();
+    await openRowHeightMenu();
 
     expect(
       screen.queryByRole("menuitemcheckbox", { name: /^Custom/ }),

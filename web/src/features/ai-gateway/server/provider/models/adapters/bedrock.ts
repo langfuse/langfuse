@@ -2,10 +2,13 @@ import { z } from "zod/v4";
 
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import {
+  assumeGatewayBedrockRoleCredentials,
   bedrockControlPlaneOrigin,
-  decodeBedrockApiKey,
   GatewayBedrockConfigSchema,
+  isBedrockRoleDenialError,
+  parseGatewayBedrockCredential,
 } from "@/src/features/ai-gateway/server/provider/bedrock";
+import { signGatewayBedrockRequest } from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
 import { requestJson, standardHttpError } from "./shared";
 import type {
   GatewayModelCatalogEntry,
@@ -62,13 +65,56 @@ type ListResult =
 // a `us.`/`global.` profile ID. A key may call models without being allowed to
 // list them, so a denied list contributes nothing instead of failing discovery.
 export const bedrockModelDiscoveryAdapter: ModelDiscoveryAdapter = {
-  async fetchCatalog({ credential, config, fetcher }) {
+  async fetchCatalog({
+    credential,
+    config,
+    fetcher,
+    organizationId,
+    externalId,
+  }) {
     const parsedConfig = GatewayBedrockConfigSchema.safeParse(config);
     if (!parsedConfig.success)
       return { success: false, error: "provider_error" };
-    const request = {
+
+    const parsedCredential = parseGatewayBedrockCredential(credential);
+    let getHeaders: (url: URL) => Promise<Record<string, string>>;
+    if (parsedCredential.type === "api_key") {
+      const headers = { authorization: `Bearer ${parsedCredential.apiKey}` };
+      getHeaders = async () => headers;
+    } else {
+      if (!organizationId || !externalId) {
+        return { success: false, error: "unauthorized" };
+      }
+      let roleCredentials: Awaited<
+        ReturnType<typeof assumeGatewayBedrockRoleCredentials>
+      >;
+      try {
+        roleCredentials = await assumeGatewayBedrockRoleCredentials({
+          organizationId,
+          roleArn: parsedCredential.roleArn,
+          externalId,
+          scope: "discover",
+        });
+      } catch (error) {
+        return {
+          success: false,
+          error: isBedrockRoleDenialError(error)
+            ? "unauthorized"
+            : "provider_error",
+        };
+      }
+      getHeaders = (url: URL) =>
+        signGatewayBedrockRequest({
+          method: "GET",
+          url,
+          region: parsedConfig.data.region,
+          credentials: roleCredentials,
+        });
+    }
+
+    const request: ListRequest = {
       origin: bedrockControlPlaneOrigin(parsedConfig.data),
-      headers: { authorization: `Bearer ${decodeBedrockApiKey(credential)}` },
+      getHeaders,
       fetcher,
     };
 
@@ -94,7 +140,7 @@ export const bedrockModelDiscoveryAdapter: ModelDiscoveryAdapter = {
 
 type ListRequest = {
   origin: string;
-  headers: Record<string, string>;
+  getHeaders: (url: URL) => Promise<Record<string, string>>;
   fetcher: typeof fetch;
 };
 
@@ -102,7 +148,12 @@ async function listFoundationModels(request: ListRequest): Promise<ListResult> {
   const url = new URL(`${request.origin}/foundation-models`);
   url.searchParams.set("byInferenceType", "ON_DEMAND");
   url.searchParams.set("byOutputModality", "TEXT");
-  const response = await requestJson({ ...request, url });
+  const headers = await request.getHeaders(url);
+  const response = await requestJson({
+    fetcher: request.fetcher,
+    url,
+    headers,
+  });
   if (!response.success) return response;
   const error = bedrockHttpError(
     response.response,
@@ -139,7 +190,12 @@ async function listInferenceProfiles(
     url.searchParams.set("maxResults", "1000");
     if (nextToken) url.searchParams.set("nextToken", nextToken);
 
-    const response = await requestJson({ ...request, url });
+    const headers = await request.getHeaders(url);
+    const response = await requestJson({
+      fetcher: request.fetcher,
+      url,
+      headers,
+    });
     if (!response.success) return response;
     const error = bedrockHttpError(
       response.response,

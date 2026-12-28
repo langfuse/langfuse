@@ -89,7 +89,7 @@ export const LargeDataset = meta.story({
   play: async ({ canvas }) => {
     await userEvent.click(
       canvas.getByRole("button", {
-        name: "I understand, proceed to render the chart",
+        name: "Render anyway",
       }),
     );
     await expect(canvas.getByTitle("2001")).toBeVisible();

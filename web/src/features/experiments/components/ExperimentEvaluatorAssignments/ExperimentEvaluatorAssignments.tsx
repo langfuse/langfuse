@@ -1,7 +1,6 @@
 import { subDays } from "date-fns";
 import { forwardRef, useState } from "react";
 
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { buildSelectedSampleObject } from "@/src/features/evals/v2/fns/evaluatorTesting/buildSelectedSampleObject";
 import type {
   RuleDraft,
@@ -102,7 +101,7 @@ export const ExperimentEvaluatorAssignments = forwardRef<
       ? historicalEventDetails.isPending
       : sampleItem.isPending)
   ) {
-    return <Skeleton className="h-20 w-full" />;
+    return <div className="bg-skeleton h-20 w-full rounded-md" />;
   }
 
   const historicalSample = buildSelectedSampleObject({

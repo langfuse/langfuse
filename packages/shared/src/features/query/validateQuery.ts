@@ -1,5 +1,5 @@
 import { type QueryType, type ViewVersion } from "./types";
-import { getViewDeclaration } from "./dataModel";
+import { BILLABLE_UNITS_FILTER_COLUMNS, getViewDeclaration } from "./dataModel";
 
 /**
  * Result of query validation.
@@ -27,10 +27,16 @@ export type QueryValidationResult =
     };
 
 const MAX_ENTITY_DIMENSION_BOUND_VALUES = 50;
+/**
+ * A time series may break down by a high cardinality dimension when a filter
+ * on that dimension bounds it to at most this many values, one series each.
+ */
+export const MAX_TIME_SERIES_BREAKDOWN_VALUES = 10;
 
-function hasSameFieldEntityDimensionBound(
+function hasSameFieldBound(
   filters: QueryType["filters"],
   field: string,
+  maxValues: number,
 ): boolean {
   return filters.some((filter) => {
     if (filter.column !== field) {
@@ -45,7 +51,7 @@ function hasSameFieldEntityDimensionBound(
       return (
         filter.operator === "any of" &&
         filter.value.length > 0 &&
-        filter.value.length <= MAX_ENTITY_DIMENSION_BOUND_VALUES &&
+        filter.value.length <= maxValues &&
         filter.value.every((value) => value.length > 0)
       );
     }
@@ -110,7 +116,9 @@ function validateEntityDimension(
   const view = getViewDeclaration(query.view, version);
 
   const field = query.entityDimension!.field;
-  const dimension = view.dimensions[field];
+  const dimension = Object.hasOwn(view.dimensions, field)
+    ? view.dimensions[field]
+    : undefined;
 
   if (
     !dimension ||
@@ -125,7 +133,7 @@ function validateEntityDimension(
 
   if (
     dimension.highCardinality &&
-    !hasSameFieldEntityDimensionBound(query.filters, field)
+    !hasSameFieldBound(query.filters, field, MAX_ENTITY_DIMENSION_BOUND_VALUES)
   ) {
     return {
       valid: false,
@@ -141,11 +149,44 @@ function validateEntityDimension(
 }
 
 /**
+ * The views whose query builder takes filters only on a fixed list of
+ * columns, with the view's name for the error message. A view not listed
+ * here is not restricted.
+ */
+const VIEW_FILTER_COLUMNS: Partial<
+  Record<QueryType["view"], { label: string; columns: readonly string[] }>
+> = {
+  "billable-units": {
+    label: "Billable units",
+    columns: BILLABLE_UNITS_FILTER_COLUMNS,
+  },
+};
+
+/**
+ * unsupportedFilterReason returns why a filter column can't be queried on the
+ * view, naming the column and the supported ones, or undefined when every
+ * filter can. Only the views of {@link VIEW_FILTER_COLUMNS} reject columns.
+ */
+export function unsupportedFilterReason(
+  view: QueryType["view"],
+  filters: QueryType["filters"],
+): string | undefined {
+  const restriction = VIEW_FILTER_COLUMNS[view];
+  if (!restriction) return undefined;
+  const unsupported = filters.find(
+    (filter) => !restriction.columns.includes(filter.column),
+  );
+  if (!unsupported) return undefined;
+  return `${restriction.label} can't be filtered by '${unsupported.column}'. Supported filters: ${restriction.columns.join(", ")}`;
+}
+
+/**
  * Validates a query for safety before execution.
  * Performs sanity checks for high cardinality dimension validation.
  *
  * High cardinality dimensions (id, traceId, userId, sessionId, etc.) are only allowed when:
- * 1. timeDimension is NOT set (timeseries with high cardinality produces unbounded results)
+ * 1. timeDimension is NOT set (timeseries with high cardinality produces unbounded results),
+ *    unless a same-field filter bounds each to MAX_TIME_SERIES_BREAKDOWN_VALUES values
  * 2. config.row_limit (or chartConfig.row_limit) is explicitly specified (LIMIT)
  * 3. orderBy with direction 'desc' on a measure field is specified (for top-N queries)
  *
@@ -164,6 +205,11 @@ export function validateQuery(
       valid: false,
       reason: "timeDimension and entityDimension are mutually exclusive",
     };
+  }
+
+  const filterReason = unsupportedFilterReason(query.view, query.filters);
+  if (filterReason) {
+    return { valid: false, reason: filterReason };
   }
 
   if (query.entityDimension && version !== "v2") {
@@ -194,14 +240,23 @@ export function validateQuery(
 
   // 2. Reject high cardinality dimensions in timeseries queries
   // A timeseries grouped by e.g. traceId produces unbounded rows (one per ID per time bucket)
-  // and cannot be meaningfully limited with row_limit.
+  // and cannot be meaningfully limited with row_limit, unless a same-field filter bounds it.
   if (query.timeDimension) {
+    const unbounded = highCardDims.filter(
+      (field) =>
+        !hasSameFieldBound(
+          query.filters,
+          field,
+          MAX_TIME_SERIES_BREAKDOWN_VALUES,
+        ),
+    );
+    if (unbounded.length === 0) return { valid: true };
     return {
       valid: false,
-      reason: `High cardinality dimension(s) '${highCardDims.join(", ")}' cannot be used with timeDimension. Time series queries with high cardinality dimensions produce unbounded result sets.`,
+      reason: `High cardinality dimension(s) '${unbounded.join(", ")}' cannot be used with timeDimension unless an 'any of' filter on the same field bounds each to at most ${MAX_TIME_SERIES_BREAKDOWN_VALUES} values. Time series queries with high cardinality dimensions produce unbounded result sets.`,
       highCardinality: {
         code: "time_dimension",
-        dimensions: highCardDims,
+        dimensions: unbounded,
       },
     };
   }

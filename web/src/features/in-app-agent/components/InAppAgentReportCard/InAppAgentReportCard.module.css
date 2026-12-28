@@ -1,0 +1,35 @@
+.miniBarViolet {
+  background: oklch(0.75 0.14 293 / 0.8);
+}
+
+.miniBarBlue {
+  background: oklch(0.75 0.12 252 / 0.8);
+}
+
+.miniBarAmber {
+  background: oklch(0.78 0.14 70 / 0.8);
+}
+
+:global(.dark) .miniBarViolet {
+  background: color-mix(
+    in oklab,
+    var(--category-violet-highlight) 80%,
+    transparent
+  );
+}
+
+:global(.dark) .miniBarBlue {
+  background: color-mix(
+    in oklab,
+    var(--category-blue-highlight) 80%,
+    transparent
+  );
+}
+
+:global(.dark) .miniBarAmber {
+  background: color-mix(
+    in oklab,
+    var(--category-amber-highlight) 80%,
+    transparent
+  );
+}

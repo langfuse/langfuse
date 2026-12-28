@@ -1,21 +1,23 @@
 import dns from "node:dns/promises";
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import type * as SharedServer from "@langfuse/shared/src/server";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { automationsRouter } from "@/src/features/automations/server/router";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { type Prisma, prisma } from "@langfuse/shared/src/db";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
   createOrgProjectAndApiKey,
   SLACK_CHANNEL_NOT_FOUND_MESSAGE,
 } from "@langfuse/shared/src/server";
-import type { Session } from "next-auth";
 import { v4 } from "uuid";
 import {
   ActionExecutionStatus,
   JobConfigState,
   type SafeWebhookActionConfig,
   TriggerEventSource,
+  type Role,
   type WebhookActionConfigWithSecrets,
   isWebhookAction,
 } from "@langfuse/shared";
@@ -26,6 +28,9 @@ import {
 } from "@langfuse/shared/encryption";
 import { TRPCError } from "@trpc/server";
 import { type MockInstance } from "vitest";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ automations: automationsRouter });
 
 // Fake Slack workspace: the bot is in private channels "G_PRIVATE" and archived
 // "G_ARCHIVED". Slack API calls are faked; the access logic is real.
@@ -94,49 +99,45 @@ vi.mock("@langfuse/shared/src/server", async () => {
 
 const __orgIds: string[] = [];
 
+function automationsSession({
+  org,
+  project,
+  orgRole,
+  projectRole,
+  user,
+}: {
+  org: { id: string; name: string };
+  project: { id: string; name: string };
+  orgRole: Role;
+  projectRole: Role;
+  user?: { id: string };
+}) {
+  return createSession({
+    user,
+    organizations: [
+      {
+        id: org.id,
+        role: orgRole,
+        name: org.name,
+        projects: [{ id: project.id, role: projectRole, name: project.name }],
+      },
+    ],
+    environment: { selfHostedInstancePlan: "cloud:hobby" },
+  });
+}
+
 async function prepare() {
   const { project, org } = await createOrgProjectAndApiKey();
 
-  const session: Session = {
-    expires: "1",
-    user: {
-      id: "user-1",
-      canCreateOrganizations: true,
-      name: "Demo User",
-      organizations: [
-        {
-          id: org.id,
-          name: org.name,
-          role: "OWNER",
-          plan: "cloud:hobby",
-          cloudConfig: undefined,
-          metadata: {},
-          aiFeaturesEnabled: false,
-          aiTelemetryEnabled: false,
-          projects: [
-            {
-              id: project.id,
-              role: "ADMIN",
-              retentionDays: 30,
-              deletedAt: null,
-              hasTraces: false,
-              name: project.name,
-              metadata: {},
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        },
-      ],
-      featureFlags: testFeatureFlags(),
-    },
-    environment: {
-      enableExperimentalFeatures: false,
-      selfHostedInstancePlan: "cloud:hobby",
-    },
-  };
+  const session = automationsSession({
+    org,
+    project,
+    orgRole: "OWNER",
+    projectRole: "ADMIN",
+  });
 
   const ctx = createInnerTRPCContext({ session, headers: {} });
-  const caller = appRouter.createCaller({ ...ctx, prisma });
+  const caller = testRouter.createCaller({ ...ctx, prisma });
 
   __orgIds.push(org.id);
 
@@ -339,33 +340,21 @@ describe("automations trpc", () => {
     });
 
     it("should return empty array for user with read access but no automations", async () => {
-      const { project, session } = await prepare();
+      const { project, org } = await prepare();
 
       // Create a session with limited permissions (VIEWER can read but not create)
-      const limitedSession: Session = {
-        ...session,
-        user: {
-          ...session.user!,
-          organizations: [
-            {
-              ...session.user!.organizations[0],
-              role: "MEMBER",
-              projects: [
-                {
-                  ...session.user!.organizations[0].projects[0],
-                  role: "VIEWER", // VIEWER role can read automations but not create/update/delete
-                },
-              ],
-            },
-          ],
-        },
-      };
+      const limitedSession = automationsSession({
+        org,
+        project,
+        orgRole: "MEMBER",
+        projectRole: "VIEWER", // VIEWER role can read automations but not create/update/delete
+      });
 
       const limitedCtx = createInnerTRPCContext({
         session: limitedSession,
         headers: {},
       });
-      const limitedCaller = appRouter.createCaller({ ...limitedCtx, prisma });
+      const limitedCaller = testRouter.createCaller({ ...limitedCtx, prisma });
 
       const response = await limitedCaller.automations.getAutomations({
         projectId: project.id,
@@ -1097,33 +1086,21 @@ describe("automations trpc", () => {
     });
 
     it("should throw error when user lacks automations:CUD access", async () => {
-      const { project, session } = await prepare();
+      const { project, org } = await prepare();
 
       // Create a session with limited permissions
-      const limitedSession: Session = {
-        ...session,
-        user: {
-          ...session.user!,
-          organizations: [
-            {
-              ...session.user!.organizations[0],
-              role: "MEMBER",
-              projects: [
-                {
-                  ...session.user!.organizations[0].projects[0],
-                  role: "VIEWER", // VIEWER role doesn't have automations:CUD scope
-                },
-              ],
-            },
-          ],
-        },
-      };
+      const limitedSession = automationsSession({
+        org,
+        project,
+        orgRole: "MEMBER",
+        projectRole: "VIEWER", // VIEWER role doesn't have automations:CUD scope
+      });
 
       const limitedCtx = createInnerTRPCContext({
         session: limitedSession,
         headers: {},
       });
-      const limitedCaller = appRouter.createCaller({ ...limitedCtx, prisma });
+      const limitedCaller = testRouter.createCaller({ ...limitedCtx, prisma });
 
       await expect(
         limitedCaller.automations.createAutomation({
@@ -1384,12 +1361,15 @@ describe("automations trpc", () => {
           installerSlackUserId: "U_INSTALLER",
         },
       });
-      const otherUserCaller = appRouter.createCaller({
+      const otherUserCaller = testRouter.createCaller({
         ...createInnerTRPCContext({
-          session: {
-            ...prepared.session,
-            user: { ...prepared.session.user!, id: "user-2" },
-          },
+          session: automationsSession({
+            org: prepared.org,
+            project: prepared.project,
+            orgRole: "OWNER",
+            projectRole: "ADMIN",
+            user: { id: "user-2" },
+          }),
           headers: {},
         }),
         prisma,
@@ -2958,7 +2938,7 @@ describe("automations trpc", () => {
     });
 
     it("should throw error when user lacks automations:CUD access", async () => {
-      const { project, session } = await prepare();
+      const { project, org } = await prepare();
 
       // Create webhook action
       const { secretKey, displaySecretKey } = generateWebhookSecret();
@@ -2981,30 +2961,18 @@ describe("automations trpc", () => {
       });
 
       // Create a session with limited permissions
-      const limitedSession: Session = {
-        ...session,
-        user: {
-          ...session.user!,
-          organizations: [
-            {
-              ...session.user!.organizations[0],
-              role: "MEMBER",
-              projects: [
-                {
-                  ...session.user!.organizations[0].projects[0],
-                  role: "VIEWER", // VIEWER role doesn't have automations:CUD scope
-                },
-              ],
-            },
-          ],
-        },
-      };
+      const limitedSession = automationsSession({
+        org,
+        project,
+        orgRole: "MEMBER",
+        projectRole: "VIEWER", // VIEWER role doesn't have automations:CUD scope
+      });
 
       const limitedCtx = createInnerTRPCContext({
         session: limitedSession,
         headers: {},
       });
-      const limitedCaller = appRouter.createCaller({ ...limitedCtx, prisma });
+      const limitedCaller = testRouter.createCaller({ ...limitedCtx, prisma });
 
       await expect(
         limitedCaller.automations.regenerateWebhookSecret({
@@ -3408,34 +3376,25 @@ describe("automations trpc", () => {
     }
 
     // VIEWER holds automations:read, the only scope both read routes require.
-    function viewerCaller(session: Session) {
-      const viewerSession: Session = {
-        ...session,
-        user: {
-          ...session.user!,
-          organizations: [
-            {
-              ...session.user!.organizations[0],
-              role: "MEMBER",
-              projects: [
-                {
-                  ...session.user!.organizations[0].projects[0],
-                  role: "VIEWER",
-                },
-              ],
-            },
-          ],
-        },
-      };
+    function viewerCaller(
+      org: { id: string; name: string },
+      project: { id: string; name: string },
+    ) {
+      const viewerSession = automationsSession({
+        org,
+        project,
+        orgRole: "MEMBER",
+        projectRole: "VIEWER",
+      });
 
-      return appRouter.createCaller({
+      return testRouter.createCaller({
         ...createInnerTRPCContext({ session: viewerSession, headers: {} }),
         prisma,
       });
     }
 
     it("should not expose the stored githubToken to a project VIEWER", async () => {
-      const { project, session } = await prepare();
+      const { project, org } = await prepare();
 
       const automation = await createGitHubDispatchAutomation(project.id, {
         type: "GITHUB_DISPATCH",
@@ -3445,7 +3404,7 @@ describe("automations trpc", () => {
         displayGitHubToken: "ghp_...123",
       });
 
-      const caller = viewerCaller(session);
+      const caller = viewerCaller(org, project);
 
       const automations = await caller.automations.getAutomations({
         projectId: project.id,
@@ -3470,7 +3429,7 @@ describe("automations trpc", () => {
     });
 
     it("should not expose the githubToken of a config that fails to parse", async () => {
-      const { project, session } = await prepare();
+      const { project, org } = await prepare();
 
       // displayGitHubToken is missing, so the config does not parse as a
       // GITHUB_DISPATCH config and only the field allowlist can strip it.
@@ -3481,7 +3440,7 @@ describe("automations trpc", () => {
         githubToken: encrypt("ghp_read_path_token_456"),
       });
 
-      const caller = viewerCaller(session);
+      const caller = viewerCaller(org, project);
 
       const single = await caller.automations.getAutomation({
         projectId: project.id,
@@ -3521,26 +3480,17 @@ describe("automations trpc", () => {
       return action.config as Record<string, string>;
     }
 
-    function viewerCaller(session: Session) {
-      const viewerSession: Session = {
-        ...session,
-        user: {
-          ...session.user!,
-          organizations: [
-            {
-              ...session.user!.organizations[0],
-              role: "MEMBER",
-              projects: [
-                {
-                  ...session.user!.organizations[0].projects[0],
-                  role: "VIEWER",
-                },
-              ],
-            },
-          ],
-        },
-      };
-      return appRouter.createCaller({
+    function viewerCaller(
+      org: { id: string; name: string },
+      project: { id: string; name: string },
+    ) {
+      const viewerSession = automationsSession({
+        org,
+        project,
+        orgRole: "MEMBER",
+        projectRole: "VIEWER",
+      });
+      return testRouter.createCaller({
         ...createInnerTRPCContext({ session: viewerSession, headers: {} }),
         prisma,
       });
@@ -3622,12 +3572,12 @@ describe("automations trpc", () => {
     });
 
     it("never returns the routing key on any read path to a project VIEWER", async () => {
-      const { project, session, caller } = await prepare();
+      const { project, org, caller } = await prepare();
       const created = await caller.automations.createAutomation(
         createInput(project.id),
       );
       const storedKey = (await storedConfig(created.action.id)).routingKey;
-      const viewer = viewerCaller(session);
+      const viewer = viewerCaller(org, project);
 
       const responses = [
         await viewer.automations.getAutomations({ projectId: project.id }),

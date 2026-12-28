@@ -1,5 +1,5 @@
 import { CustomMappingEditor } from "./components/CustomMappingEditor";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { DatasetSchemaHoverCard } from "@/src/features/datasets/components/DatasetSchemaHoverCard";
 import type {
   FieldMappingConfig,

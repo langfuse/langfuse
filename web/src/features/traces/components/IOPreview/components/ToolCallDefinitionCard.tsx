@@ -1,9 +1,8 @@
-/* eslint-disable @repo/no-style-props */
-
 import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
 import { ChevronDown, ChevronRight, Wrench } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { useState } from "react";
@@ -21,8 +20,16 @@ export interface ToolCallDefinitionCardProps {
   /** Rendered in order and numbered from 1. */
   tools: ToolDefinition[];
   toolCallsByName?: Map<string, ToolCallInvocation[]>;
-  className?: string;
+  /** Deferred tools that tool search did not load into the model's context. */
+  deferredToolNames?: ReadonlySet<string>;
+  /** The search result was not recorded, so a deferred tool may have loaded. */
+  deferredMayHaveLoaded?: boolean;
 }
+
+const DEFERRED_TOOL_HINT =
+  "Provided to the model as a deferred tool, but tool search did not load it into context";
+const DEFERRED_TOOL_UNKNOWN_HINT =
+  "Provided to the model as a deferred tool. The tool search result was not recorded, so it may have been loaded into context";
 
 function parseToolCallArguments(argumentsValue: unknown): unknown {
   if (typeof argumentsValue !== "string") {
@@ -46,13 +53,11 @@ function hasToolCallArguments(argumentsValue: unknown): boolean {
 
 function ToolCallArgumentsList({
   toolCalls,
-  className,
 }: {
   toolCalls: ToolCallInvocation[];
-  className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col gap-3", className)}>
+    <div className="flex flex-col gap-3">
       {toolCalls.map((toolCall) => {
         const hasArguments = hasToolCallArguments(toolCall.arguments);
 
@@ -97,10 +102,13 @@ function ToolDefinitionRow({
   onToggle,
   toolCalls,
   rowNumber,
+  deferredHint,
   currentView,
   setCurrentView,
 }: {
   tool: ToolDefinition;
+  /** Tooltip of the Deferred tag; no tag when undefined. */
+  deferredHint: string | undefined;
   isExpanded: boolean;
   onToggle: () => void;
   toolCalls: ToolCallInvocation[];
@@ -125,12 +133,22 @@ function ToolDefinitionRow({
         <Caret size="base" color="default" aria-hidden />
         <Wrench size="base" color="muted" />
         <span
-          className="ph-no-capture text-foreground block truncate text-sm"
+          className="ph-no-capture text-foreground block min-w-0 truncate text-sm"
           title={tool.name}
         >
           <span className="mr-1">{rowNumber}.</span>
           {tool.name}
         </span>
+        {deferredHint && (
+          <span className="ml-auto shrink-0">
+            <Badge
+              size="sm"
+              color="outline"
+              text="Deferred"
+              title={deferredHint}
+            />
+          </span>
+        )}
       </button>
 
       {isExpanded && (
@@ -205,8 +223,12 @@ function ToolDefinitionRow({
 export function ToolCallDefinitionCard({
   tools,
   toolCallsByName,
-  className,
+  deferredToolNames,
+  deferredMayHaveLoaded = false,
 }: ToolCallDefinitionCardProps) {
+  const deferredHint = deferredMayHaveLoaded
+    ? DEFERRED_TOOL_UNKNOWN_HINT
+    : DEFERRED_TOOL_HINT;
   const [expandedToolKey, setExpandedToolKey] = useState<string | null>(null);
   const [currentView, setCurrentView] = useLocalStorage<"formatted" | "json">(
     "toolCallPillViewPreference",
@@ -214,7 +236,7 @@ export function ToolCallDefinitionCard({
   );
 
   return (
-    <div className={cn("divide-border flex flex-col divide-y", className)}>
+    <div className="divide-border flex flex-col divide-y">
       {tools.map((tool, index) => {
         const toolKey = `${tool.name}-${index}`;
 
@@ -230,6 +252,9 @@ export function ToolCallDefinitionCard({
             }
             toolCalls={toolCallsByName?.get(tool.name) ?? []}
             rowNumber={index + 1}
+            deferredHint={
+              deferredToolNames?.has(tool.name) ? deferredHint : undefined
+            }
             currentView={currentView}
             setCurrentView={setCurrentView}
           />

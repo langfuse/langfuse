@@ -94,7 +94,7 @@ export default function SlackIntegrationPage() {
     >
       <div className="space-y-6">
         {/* Connection Configuration */}
-        <SlackConnectionCard projectId={projectId} showConnectButton={true} />
+        <SlackConnectionCard projectId={projectId} />
 
         {/* Test Channel Section - Only show when connected */}
         {integrationStatus?.isConnected && (

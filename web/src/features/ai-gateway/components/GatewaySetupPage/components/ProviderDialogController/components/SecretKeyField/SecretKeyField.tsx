@@ -1,12 +1,12 @@
 import type { ChangeEvent, ReactNode } from "react";
 
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { FieldHeader } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/FieldHeader";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 
 const keyCopy = {
   OPENAI: {
-    label: "OpenAI API key",
+    label: "API key",
     description: (
       <>
         Create one under{" "}
@@ -16,10 +16,10 @@ const keyCopy = {
         in the OpenAI platform.
       </>
     ),
-    placeholder: "Enter OpenAI API key",
+    placeholder: "Enter API key",
   },
   ANTHROPIC: {
-    label: "Anthropic API key",
+    label: "API key",
     description: (
       <>
         Create one under{" "}
@@ -29,7 +29,7 @@ const keyCopy = {
         in the Claude Console.
       </>
     ),
-    placeholder: "Enter Anthropic API key",
+    placeholder: "Enter API key",
   },
   BEDROCK: {
     label: "Bedrock API key",
@@ -118,6 +118,20 @@ const keyCopy = {
       </>
     ),
     placeholder: "Paste service account key JSON",
+  },
+  ALIBABA_CLOUD: {
+    label: "Alibaba Cloud API key",
+    description: (
+      <>
+        Create one under{" "}
+        <DocsLink href="https://www.alibabacloud.com/help/en/model-studio/get-api-key">
+          API keys
+        </DocsLink>{" "}
+        in Alibaba Cloud Model Studio. The key must belong to the selected
+        region.
+      </>
+    ),
+    placeholder: "Enter Alibaba Cloud API key",
   },
 } satisfies Record<
   GatewayProvider,

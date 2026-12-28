@@ -1,10 +1,8 @@
 import preview from "../../../../../.storybook/preview";
 
-import {
-  DataTable,
-  type AsyncTableData,
-} from "@/src/components/table/data-table";
-import { numberFormatter } from "@/src/utils/numbers";
+import { DataTable } from "@/src/components/table/data-table";
+import type { AsyncTableData } from "@/src/components/table/types";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { createNumberTableColumn } from "./createNumberTableColumn";
 
 type Row = {
@@ -31,7 +29,7 @@ function NumberTableColumnStory({
       header: "Number",
       emptyValue,
       formatter: (value, { row }) =>
-        `${numberFormatter(value, fractionDigits, fractionDigits)}${row.original.suffix ?? ""}`,
+        `${formatNumber(value, { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits })}${row.original.suffix ?? ""}`,
       getValue: (value, { row }) => {
         if (row.original.isNumberLoading) return { type: "loading" };
         if (value === null || value === undefined) return undefined;

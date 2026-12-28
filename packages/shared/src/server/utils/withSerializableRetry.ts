@@ -1,5 +1,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 
+import { withTransaction } from "./withTransaction";
+
 const maxAttempts = 3;
 
 /** withSerializableRetry runs a Serializable transaction, retrying serialization failures. */
@@ -9,7 +11,7 @@ export async function withSerializableRetry<T>(
 ): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await prisma.$transaction(operation, {
+      return await withTransaction(prisma, operation, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       });
     } catch (error) {

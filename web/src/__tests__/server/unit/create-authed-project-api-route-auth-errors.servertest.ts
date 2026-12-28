@@ -3,10 +3,17 @@ import { createMocks } from "node-mocks-http";
 import { z } from "zod";
 import type * as PrismaClientModule from "@prisma/client";
 import type * as StructuredPublicApiErrorContract from "@/src/features/public-api/server/structuredPublicApiErrorContract";
+import { ServiceUnavailableError, UnauthorizedError } from "@langfuse/shared";
+import {
+  OrganizationId,
+  ProjectId,
+  SystemRoleId,
+  type Action,
+} from "@langfuse/shared/rbac";
+import type { AuthorizationContext } from "@/src/features/auth/policy/types";
 
 const {
   mockAuthenticate,
-  mockVerifyAuthHeaderAndReturnScope,
   mockIsPrismaException,
   mockRateLimitRequest,
   mockTraceException,
@@ -20,7 +27,6 @@ const {
   mockEnv,
 } = vi.hoisted(() => ({
   mockAuthenticate: vi.fn(),
-  mockVerifyAuthHeaderAndReturnScope: vi.fn(),
   mockIsPrismaException: vi.fn(),
   mockRateLimitRequest: vi.fn(),
   mockTraceException: vi.fn(),
@@ -43,7 +49,6 @@ const {
   mockSendStructuredPublicApiErrorResponse: vi.fn(),
   mockEnv: {
     NODE_ENV: "test",
-    API_AUTH_MIGRATION: "legacy" as "legacy" | "enforce",
     NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined as string | undefined,
     LANGFUSE_API_ORGANIZATION_CUTOFF_ENABLED: "false" as "true" | "false",
     LANGFUSE_API_ORGANIZATION_CUTOFF_DATE: "2026-09-16T00:00:00.000Z",
@@ -59,12 +64,6 @@ const {
 
 vi.mock("@/src/features/apiKey/authenticator", () => ({
   authenticator: { authenticate: mockAuthenticate },
-}));
-
-vi.mock("@/src/features/public-api/server/apiAuth", () => ({
-  ApiAuthService: class {
-    verifyAuthHeaderAndReturnScope = mockVerifyAuthHeaderAndReturnScope;
-  },
 }));
 
 vi.mock("@langfuse/shared/src/db", async () => {
@@ -147,28 +146,80 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
     message: "This endpoint is deprecated. Use the replacement.",
     replacement: "GET /api/public/v2/observations",
     docsUrl:
-      "https://langfuse.com/docs/api-and-data-platform/features/observations-api",
+      "https://langfuse.com/docs/api-and-data-platform/features/public-api#v2",
     sunsetAt: "2026-11-16",
   };
   const validAuth = {
-    validKey: true,
     scope: {
       projectId: "project-1",
       orgId: "org-1",
       organizationCreatedAt: "2026-09-16T00:00:00.000Z",
-      plan: "cloud:hobby",
-      accessLevel: "project",
-      rateLimitOverrides: [],
-      apiKeyId: "api-key-1",
-      publicKey: "pk-test",
-      isIngestionSuspended: false,
-      isInAppAgentKey: false,
     },
   };
+  const routeActions: Action[] = [
+    "project:read",
+    "traces:create",
+    "traces:read",
+    "prompts:CUD",
+  ];
+
+  /** authenticated is the authenticator's success for a project key of org-1 granted the given actions on project-1. */
+  function authenticated({
+    organizationCreatedAt = validAuth.scope.organizationCreatedAt,
+    actions = routeActions,
+  }: { organizationCreatedAt?: string; actions?: Action[] } = {}): {
+    success: true;
+    context: AuthorizationContext;
+  } {
+    return {
+      success: true,
+      context: {
+        principal: {
+          kind: "apiKey",
+          apiKeyId: "api-key-1",
+          publicKey: "pk-test",
+          userId: null,
+          isInAppAgentKey: false,
+          scope: "PROJECT",
+          presentation: "privateKey",
+          boundResource: {
+            orgId: validAuth.scope.orgId,
+            projectId: validAuth.scope.projectId,
+          },
+          organizations: [
+            {
+              orgId: validAuth.scope.orgId,
+              projectIds: [validAuth.scope.projectId],
+              organizationCreatedAt,
+              plan: "cloud:hobby",
+              rateLimitOverrides: [],
+              isIngestionSuspended: false,
+              accessAuditLogEnabled: false,
+              supportAccess: false,
+            },
+          ],
+        },
+        policies:
+          actions.length === 0
+            ? []
+            : [
+                [
+                  {
+                    id: "route-actions",
+                    tenantId: OrganizationId(validAuth.scope.orgId),
+                    roleId: SystemRoleId("ADMIN"),
+                    effect: "ALLOW",
+                    actions,
+                    resources: [ProjectId(validAuth.scope.projectId)],
+                  },
+                ],
+              ],
+      },
+    };
+  }
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockEnv.API_AUTH_MIGRATION = "legacy";
     mockIsPrismaException.mockReturnValue(false);
     mockRateLimitRequest.mockResolvedValue({
       isRateLimited: () => false,
@@ -237,7 +288,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
   it("rejects deprecated GET routes using cached organization data with actionable guidance", async () => {
     mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "US";
     mockEnv.LANGFUSE_API_ORGANIZATION_CUTOFF_ENABLED = "true";
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+    mockAuthenticate.mockResolvedValueOnce(authenticated());
 
     const res = await callRoute({ deprecation });
 
@@ -245,11 +296,11 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
     expect(res._getJSONData()).toEqual({
       error: "LEGACY_API_UNAVAILABLE_FOR_NEW_ORGANIZATION",
       message:
-        "GET /api/public/test is a legacy API that is not available to organizations created on or after September 16, 2026. Migrate this request to GET /api/public/v2/observations. See the migration documentation at https://langfuse.com/docs/api-and-data-platform/features/observations-api.",
+        "GET /api/public/test is a legacy API that is not available to organizations created on or after September 16, 2026. Migrate this request to GET /api/public/v2/observations. See the migration documentation at https://langfuse.com/docs/api-and-data-platform/features/public-api#v2.",
       requestedEndpoint: "GET /api/public/test",
       replacementEndpoint: "GET /api/public/v2/observations",
       documentationUrl:
-        "https://langfuse.com/docs/api-and-data-platform/features/observations-api",
+        "https://langfuse.com/docs/api-and-data-platform/features/public-api#v2",
     });
     expect(mockRateLimitRequest).toHaveBeenCalledOnce();
     expect(mockRecordIncrement).toHaveBeenCalledWith(
@@ -287,7 +338,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
   it("keeps a caller-controlled user agent out of the rejection counter tags", async () => {
     mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "US";
     mockEnv.LANGFUSE_API_ORGANIZATION_CUTOFF_ENABLED = "true";
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+    mockAuthenticate.mockResolvedValueOnce(authenticated());
     const unrecognizedClient = `curl/${"x".repeat(251)}`;
     mockExtractPublicApiCallerAttribution.mockReturnValueOnce({
       userAgent: unrecognizedClient,
@@ -309,26 +360,24 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
 
   it("keeps deprecated GET routes available when the cutoff is disabled", async () => {
     mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "US";
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+    mockAuthenticate.mockResolvedValueOnce(authenticated());
 
     const res = await callRoute({ deprecation });
 
     expect(res.statusCode).toBe(200);
     expect(mockFindOrganization).not.toHaveBeenCalled();
-    expect(mockRecordIncrement).not.toHaveBeenCalled();
+    expect(mockRecordIncrement.mock.calls.map(([stat]) => stat)).not.toContain(
+      "langfuse.public_api.legacy_get_rejected",
+    );
     expect(mockLoggerInfo).not.toHaveBeenCalled();
   });
 
   it("keeps deprecated GET routes available to older Cloud organizations", async () => {
     mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "US";
     mockEnv.LANGFUSE_API_ORGANIZATION_CUTOFF_ENABLED = "true";
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce({
-      ...validAuth,
-      scope: {
-        ...validAuth.scope,
-        organizationCreatedAt: "2026-09-15T23:59:59.999Z",
-      },
-    });
+    mockAuthenticate.mockResolvedValueOnce(
+      authenticated({ organizationCreatedAt: "2026-09-15T23:59:59.999Z" }),
+    );
 
     const res = await callRoute({ deprecation });
 
@@ -351,7 +400,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
 
   it("does not apply the organization cutoff outside Langfuse Cloud", async () => {
     mockEnv.LANGFUSE_API_ORGANIZATION_CUTOFF_ENABLED = "true";
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+    mockAuthenticate.mockResolvedValueOnce(authenticated());
 
     const res = await callRoute({ deprecation });
 
@@ -362,7 +411,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
   it("does not apply the organization cutoff to current GET routes", async () => {
     mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "US";
     mockEnv.LANGFUSE_API_ORGANIZATION_CUTOFF_ENABLED = "true";
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+    mockAuthenticate.mockResolvedValueOnce(authenticated());
 
     const res = await callRoute();
 
@@ -373,7 +422,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
   it("does not apply the organization cutoff to deprecated write routes", async () => {
     mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "US";
     mockEnv.LANGFUSE_API_ORGANIZATION_CUTOFF_ENABLED = "true";
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+    mockAuthenticate.mockResolvedValueOnce(authenticated());
 
     const res = await callRoute({ deprecation, method: "POST" });
 
@@ -382,35 +431,9 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
   });
 
   it.each([false, true])(
-    "preserves the required permission in enforce-mode 403 responses with structured=%s",
+    "preserves the required permission in 403 responses with structured=%s",
     async (useStructuredErrorContract) => {
-      mockEnv.API_AUTH_MIGRATION = "enforce";
-      mockAuthenticate.mockResolvedValueOnce({
-        success: true,
-        context: {
-          principal: {
-            kind: "apiKey",
-            apiKeyId: "api-key-1",
-            publicKey: "pk-test",
-            userId: null,
-            isInAppAgentKey: false,
-            scope: "PROJECT",
-            presentation: "privateKey",
-            boundResource: { orgId: "org-1", projectId: "project-1" },
-            organizations: [
-              {
-                orgId: "org-1",
-                projectIds: ["project-1"],
-                organizationCreatedAt: "2026-09-16T00:00:00.000Z",
-                plan: "cloud:hobby",
-                rateLimitOverrides: [],
-                isIngestionSuspended: false,
-              },
-            ],
-          },
-          policies: [],
-        },
-      });
+      mockAuthenticate.mockResolvedValueOnce(authenticated({ actions: [] }));
       if (useStructuredErrorContract) {
         const contract = await vi.importActual<
           typeof StructuredPublicApiErrorContract
@@ -434,16 +457,16 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
           : { error: "ForbiddenError" }),
       });
       expect(mockAuthenticate).toHaveBeenCalledOnce();
-      expect(mockVerifyAuthHeaderAndReturnScope).not.toHaveBeenCalled();
       expect(mockRateLimitRequest).not.toHaveBeenCalled();
     },
   );
 
   it("returns 401 for invalid credentials", async () => {
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce({
-      validKey: false,
-      error:
+    mockAuthenticate.mockResolvedValueOnce({
+      success: false,
+      error: new UnauthorizedError(
         "Invalid credentials. Confirm that you've configured the correct host.",
+      ),
     });
 
     const res = await callRoute();
@@ -456,25 +479,25 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
     });
   });
 
-  it("returns 503 when auth fails with a prisma exception", async () => {
-    const prismaLikeError = new Error("Can't reach database server");
-    mockVerifyAuthHeaderAndReturnScope.mockRejectedValueOnce(prismaLikeError);
-    mockIsPrismaException.mockReturnValue(true);
+  it("returns 503 when auth fails on unavailable infrastructure", async () => {
+    mockAuthenticate.mockResolvedValueOnce({
+      success: false,
+      error: new ServiceUnavailableError(),
+    });
 
     const res = await callRoute();
 
     expect(res.statusCode).toBe(503);
     expect(res._getJSONData()).toEqual({
-      message: "Service Unavailable",
+      message: "Service Temporarily Unavailable",
       error: "ServiceUnavailableError",
     });
-    expect(mockTraceException).toHaveBeenCalledWith(prismaLikeError);
   });
 
   it("returns structured authentication errors", async () => {
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce({
-      validKey: false,
-      error: "Invalid credentials",
+    mockAuthenticate.mockResolvedValueOnce({
+      success: false,
+      error: new UnauthorizedError("Invalid credentials"),
     });
 
     await callRoute({ useStructuredErrorContract: true });
@@ -486,17 +509,17 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
     expect(mockSendStructuredPublicApiErrorResponse).toHaveBeenCalledTimes(1);
   });
 
-  it("returns structured errors and traces prisma auth failures", async () => {
-    const prismaLikeError = new Error("Can't reach database server");
-    mockVerifyAuthHeaderAndReturnScope.mockRejectedValueOnce(prismaLikeError);
-    mockIsPrismaException.mockReturnValue(true);
+  it("returns structured errors for unavailable auth infrastructure", async () => {
+    mockAuthenticate.mockResolvedValueOnce({
+      success: false,
+      error: new ServiceUnavailableError(),
+    });
 
     await callRoute({ useStructuredErrorContract: true });
 
-    expect(mockTraceException).toHaveBeenCalledWith(prismaLikeError);
     expect(mockCreateStructuredPublicApiAuthError).toHaveBeenCalledWith({
       statusCode: 503,
-      message: "Service Unavailable",
+      message: "Service Temporarily Unavailable",
     });
     expect(mockSendStructuredPublicApiErrorResponse).toHaveBeenCalledTimes(1);
   });
@@ -506,7 +529,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
       res.status(429).json({ message: "rate limited" });
     });
 
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+    mockAuthenticate.mockResolvedValueOnce(authenticated());
     mockRateLimitRequest.mockResolvedValueOnce({
       isRateLimited: () => true,
       sendRestResponseIfLimited,
@@ -528,7 +551,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
 
     mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "US";
     mockEnv.LANGFUSE_API_ORGANIZATION_CUTOFF_ENABLED = "true";
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+    mockAuthenticate.mockResolvedValueOnce(authenticated());
     mockRateLimitRequest.mockResolvedValueOnce({
       isRateLimited: () => true,
       sendRestResponseIfLimited,
@@ -549,10 +572,10 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
       replacementEndpoint:
         "GET /api/public/v2/observations?fromStartTime=<from>&toStartTime=<to>",
       docsUrl:
-        "https://langfuse.com/docs/api-and-data-platform/features/observations-api",
+        "https://langfuse.com/docs/api-and-data-platform/features/public-api#v2",
     };
 
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+    mockAuthenticate.mockResolvedValueOnce(authenticated());
     mockRateLimitRequest.mockResolvedValueOnce({
       isRateLimited: () => true,
       sendRestResponseIfLimited,
@@ -570,7 +593,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
   });
 
   it("does not include request query or body data in debug logs", async () => {
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+    mockAuthenticate.mockResolvedValueOnce(authenticated());
 
     const handler = createAuthedProjectAPIRoute({
       name: "Sensitive Route",
@@ -608,7 +631,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
   });
 
   it("throws a 422 payload error when response serialization exceeds V8 string limits", async () => {
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+    mockAuthenticate.mockResolvedValueOnce(authenticated());
 
     await expect(
       callRoute({ mockResponseSerializationError: true }),
@@ -620,7 +643,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
   });
 
   it("sends a bodyless 204 when successStatusCode is 204", async () => {
-    mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+    mockAuthenticate.mockResolvedValueOnce(authenticated());
 
     const handler = createAuthedProjectAPIRoute({
       name: "Delete Route",
@@ -656,7 +679,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
         isLegacyTraceWrite: true,
         fn,
       });
-      mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+      mockAuthenticate.mockResolvedValueOnce(authenticated());
       const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
         method: "POST",
         url: "/api/public/traces",
@@ -694,7 +717,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
         rejectInEventsOnlyMode: true,
         fn,
       });
-      mockVerifyAuthHeaderAndReturnScope.mockResolvedValueOnce(validAuth);
+      mockAuthenticate.mockResolvedValueOnce(authenticated());
       const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
         method: "GET",
         url: "/api/public/traces",
@@ -711,7 +734,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
       mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
       mockEnv.LANGFUSE_V4_CUTOFF_PUBLIC_API = "true";
       mockEnv.LANGFUSE_V4_CUTOFF_INGESTION = "true";
-      mockVerifyAuthHeaderAndReturnScope.mockResolvedValue(validAuth);
+      mockAuthenticate.mockResolvedValue(authenticated());
 
       const cut = await callRoute({ deprecation });
       expect(cut.statusCode).toBe(410);
@@ -737,7 +760,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
     it("cuts legacy trace writes with the ingestion switch only", async () => {
       mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
       mockEnv.LANGFUSE_V4_CUTOFF_PUBLIC_API = "true";
-      mockVerifyAuthHeaderAndReturnScope.mockResolvedValue(validAuth);
+      mockAuthenticate.mockResolvedValue(authenticated());
 
       const open = await callRoute({
         method: "POST",
@@ -753,7 +776,7 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
     it("returns the 410 to a caller over the legacy rate limit", async () => {
       mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
       mockEnv.LANGFUSE_V4_CUTOFF_PUBLIC_API = "true";
-      mockVerifyAuthHeaderAndReturnScope.mockResolvedValue(validAuth);
+      mockAuthenticate.mockResolvedValue(authenticated());
       mockRateLimitRequest.mockResolvedValue({
         isRateLimited: () => true,
         sendRestResponseIfLimited: (res: NextApiResponse) =>

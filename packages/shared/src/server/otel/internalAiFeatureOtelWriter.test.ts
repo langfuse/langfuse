@@ -8,6 +8,7 @@ import {
 } from "./attributes";
 import type { ResourceSpan } from "./OtelIngestionProcessor";
 import { publishAiFeatureTraceViaOtelIngestion } from "./internalAiFeatureOtelWriter";
+import { flattenJsonToPathArrays } from "./utils";
 
 const publishToOtelIngestionQueue = vi.fn().mockResolvedValue(undefined);
 const processorConstructor = vi.fn();
@@ -217,6 +218,39 @@ describe("publishAiFeatureTraceViaOtelIngestion", () => {
       input: 10,
       output: 5,
       total: 15,
+    });
+  });
+
+  it("stores the agent name and marks only the agent observation as its invoke_agent run", async () => {
+    const { eventInputs } = buildInternalTraceEventInputs({
+      processedEvents,
+      traceId: TRACE_ID,
+      projectId: "project-1",
+    });
+    await publishAiFeatureTraceViaOtelIngestion({
+      projectId: "project-1",
+      eventInputs: eventInputs.map((eventInput) => ({
+        ...eventInput,
+        agentName: "halo",
+      })),
+    });
+
+    const events = await processPublishedSpans();
+    expect(events).toHaveLength(4);
+    const operationNames: Record<string, string | null | undefined> = {};
+    for (const event of events) {
+      const { names, values } = flattenJsonToPathArrays(event.metadata);
+      expect(values[names.indexOf("attributes.gen_ai.agent.name")]).toBe(
+        "halo",
+      );
+      operationNames[event.type] =
+        values[names.indexOf("attributes.gen_ai.operation.name")];
+    }
+    expect(operationNames).toEqual({
+      SPAN: undefined,
+      AGENT: "invoke_agent",
+      TOOL: undefined,
+      GENERATION: undefined,
     });
   });
 

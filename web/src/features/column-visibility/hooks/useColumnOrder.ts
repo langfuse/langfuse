@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   type Dispatch,
   type SetStateAction,
 } from "react";
@@ -16,6 +17,12 @@ import {
 // array on every render (the value is a dependency of the effect below).
 const EMPTY_COLUMN_ORDER: string[] = [];
 
+function normalizeColumnOrder(value: unknown): string[] {
+  if (!Array.isArray(value)) return EMPTY_COLUMN_ORDER;
+  const isColumnId = (id: unknown): id is string => typeof id === "string";
+  return value.every(isColumnId) ? value : value.filter(isColumnId);
+}
+
 // returns deep copy of local storage object
 const readStoredColumnOrder = (localStorageKey: string): string[] => {
   if (typeof window === "undefined") {
@@ -24,11 +31,7 @@ const readStoredColumnOrder = (localStorageKey: string): string[] => {
   try {
     const storedValue = localStorage.getItem(localStorageKey);
     if (!storedValue) return [];
-    const parsed: unknown = JSON.parse(storedValue);
-    // Local storage is hand-editable and keys get reused, so the parsed value
-    // can be any shape. Anything but a list of column ids is discarded.
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((id): id is string => typeof id === "string");
+    return normalizeColumnOrder(JSON.parse(storedValue));
   } catch (error) {
     console.warn("Error reading from local storage", error);
     return [];
@@ -36,7 +39,7 @@ const readStoredColumnOrder = (localStorageKey: string): string[] => {
 };
 
 function useColumnOrder<TData>(
-  localStorageKey: string,
+  localStorageKey: string | undefined,
   columns: LangfuseColumnDef<TData>[],
   migrations?: OneTimeMigration<string[]>[],
 ) {
@@ -48,9 +51,10 @@ function useColumnOrder<TData>(
   // same-tab listeners parse and set without checking — so coerce here: the
   // value this hook exposes is always an array. The effect below rewrites the
   // key, which heals a wrong-shaped one.
-  const columnOrder = Array.isArray(storedColumnOrder)
-    ? storedColumnOrder
-    : EMPTY_COLUMN_ORDER;
+  const columnOrder = useMemo(
+    () => normalizeColumnOrder(storedColumnOrder),
+    [storedColumnOrder],
+  );
 
   // The setter is coerced too: callers pass an updater (the picker's drag
   // handler calls `.indexOf` on the previous order), and an updater reads the
@@ -59,13 +63,14 @@ function useColumnOrder<TData>(
     (next) =>
       setStoredColumnOrder((previous) =>
         typeof next === "function"
-          ? next(Array.isArray(previous) ? previous : EMPTY_COLUMN_ORDER)
+          ? next(normalizeColumnOrder(previous))
           : next,
       ),
     [setStoredColumnOrder],
   );
 
   useEffect(() => {
+    if (localStorageKey === undefined) return;
     const appColumnIds = columns.map((c) => c.accessorKey);
     const storedColumnIds = readStoredColumnOrder(localStorageKey);
 
@@ -105,7 +110,10 @@ function useColumnOrder<TData>(
     }
   }, [columns, localStorageKey, columnOrder, setColumnOrder, migrations]);
 
-  return [columnOrder, setColumnOrder] as const;
+  return [
+    localStorageKey === undefined ? EMPTY_COLUMN_ORDER : columnOrder,
+    setColumnOrder,
+  ] as const;
 }
 
 export default useColumnOrder;

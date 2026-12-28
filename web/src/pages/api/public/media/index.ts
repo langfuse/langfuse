@@ -25,8 +25,6 @@ export default withMiddlewares({
         );
       }
 
-      if (auth.scope.accessLevel !== "project") throw new ForbiddenError();
-
       const { projectId } = auth.scope;
       const {
         contentLength,

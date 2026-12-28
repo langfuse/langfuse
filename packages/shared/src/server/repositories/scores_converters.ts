@@ -11,18 +11,32 @@ export type ScoreAggregation = {
   id: string;
   name: string;
   string_value: string | null;
-  value: string;
+  value: number;
   source: string;
   data_type: string;
   comment: string | null;
-  timestamp: Date;
+  timestamp: string;
 };
+
+/**
+ * The score columns {@link convertClickhouseScoreToDomain} reads: a full
+ * score row, or one without the ingestion columns and `long_string_value`
+ * (read as `""` when absent), such as the experiment item scores read.
+ */
+type ScoreConverterInput = Omit<
+  ScoreRecordReadType,
+  | "long_string_value"
+  | "ingestion_api_key"
+  | "ingestion_sdk_name"
+  | "ingestion_sdk_version"
+> &
+  Partial<Pick<ScoreRecordReadType, "long_string_value">>;
 
 export const convertClickhouseScoreToDomain = <
   ExcludeMetadata extends boolean = false,
   DataType extends ScoreDataTypeType = ScoreDataTypeType,
 >(
-  record: ScoreRecordReadType,
+  record: ScoreConverterInput,
   includeMetadataPayload = true,
 ): ScoreByDataType<DataType> => {
   const baseScore = {
@@ -91,6 +105,6 @@ export const convertScoreAggregation = <DataType extends ScoreDataTypeType>(
     source: row.source as ScoreSourceType,
     dataType: row.data_type as DataType,
     comment: row.comment,
-    timestamp: row.timestamp,
+    timestamp: parseClickhouseUTCDateTimeFormat(row.timestamp),
   };
 };

@@ -1,6 +1,7 @@
 import {
   EvalTargetObject,
   type EvalTargetObject as EvalTargetObjectType,
+  type LegacyEvalTargetObject,
 } from "@langfuse/shared";
 
 const partnerIdentifierToName = new Map([["ragas", "Ragas"]]);
@@ -28,7 +29,9 @@ export const getMaintainer = (evalTemplate: {
  * @param targetObject - The eval target object type
  * @returns true if the target object is legacy (trace or dataset)
  */
-export const isLegacyEvalTarget = (targetObject: string): boolean => {
+export const isLegacyEvalTarget = (
+  targetObject: string,
+): targetObject is LegacyEvalTargetObject => {
   return (
     targetObject === EvalTargetObject.TRACE ||
     targetObject === EvalTargetObject.DATASET

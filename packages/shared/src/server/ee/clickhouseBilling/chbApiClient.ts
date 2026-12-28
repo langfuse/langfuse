@@ -54,6 +54,9 @@ const ChbAttachedPlanScheduledSchema = z.object({
 
 const ChbAttachedPlanSchema = z.object({
   id: z.string(),
+  // When the plan starts. m3ter keeps plan dates without a time, so this is
+  // midnight UTC of the start day.
+  startDate: z.string().nullish(),
   plan: z
     .object({
       code: z.string().nullish(),
@@ -151,7 +154,18 @@ const ChbPortalSessionSchema = z.object({
   portalUrl: z.string(),
 });
 
+const ChbMigrationSchema = z.object({
+  // The CHB organization the plans are attached to, the same one on every
+  // call for a Stripe customer.
+  organizationId: z.uuid(),
+});
+
 const REQUEST_TIMEOUT_MS = 25_000;
+// `/migrate` provisions the organization and attaches the plans before it
+// answers, polling m3ter along the way, so a call can take over a minute. The
+// cap stays below the load balancer's idle timeout, so whoever asked for the
+// migration still gets the answer.
+const MIGRATE_TIMEOUT_MS = 90_000;
 
 type ChbRequestOptions = {
   /**
@@ -167,6 +181,7 @@ type ChbRequestOptions = {
   body?: unknown;
   idempotencyKey?: string;
   searchParams?: Record<string, string>;
+  timeoutMs?: number;
 };
 
 export class ChbApiClient {
@@ -233,7 +248,7 @@ export class ChbApiClient {
           // The base URL is operator-configured; an unexpected redirect is an
           // error, not something to follow with a bearer token attached.
           redirect: "error",
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal: AbortSignal.timeout(opts.timeoutMs ?? REQUEST_TIMEOUT_MS),
         });
 
         span.setAttribute("http.status_code", response.status);
@@ -369,6 +384,12 @@ export class ChbApiClient {
    */
   async getAttachedPlan(params: {
     chOrganizationId: string;
+    /**
+     * Billing-page reads only. An incomplete `scheduled` object becomes null
+     * so the page still renders. The webhook omits this so a bad payload
+     * stays a 500 and CHB retries it.
+     */
+    degradeIncompleteScheduled?: boolean;
   }): Promise<ChbAttachedPlan> {
     const body = await this.request({
       operation: "chb.attachedplan.get",
@@ -377,7 +398,38 @@ export class ChbApiClient {
       chOrganizationId: params.chOrganizationId,
       searchParams: { fields: "plan,period,payment,scheduled" },
     });
-    return ChbAttachedPlanSchema.parse(body);
+    const parsed = ChbAttachedPlanSchema.safeParse(body);
+    if (parsed.success) return parsed.data;
+    if (!params.degradeIncompleteScheduled) {
+      throw parsed.error;
+    }
+    const scheduledFailed = parsed.error.issues.some(
+      (issue) => issue.path[0] === "scheduled",
+    );
+    if (!scheduledFailed) {
+      throw parsed.error;
+    }
+    const record =
+      typeof body === "object" && body !== null && !Array.isArray(body)
+        ? (body as Record<string, unknown>)
+        : {};
+    const stripped = ChbAttachedPlanSchema.safeParse({
+      ...record,
+      scheduled: null,
+    });
+    if (!stripped.success) {
+      throw parsed.error;
+    }
+    logger.warn(
+      "[CHB API] Dropped incomplete attached-plan scheduled payload",
+      {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path,
+          code: issue.code,
+        })),
+      },
+    );
+    return stripped.data;
   }
 
   /** Upgrade now, schedule a downgrade for the cycle end, or cancel the plan. */
@@ -451,6 +503,40 @@ export class ChbApiClient {
       searchParams: { organizationId: params.chOrganizationId },
     });
     return ChbInvoiceListSchema.parse(body).invoices;
+  }
+
+  /**
+   * Moves a Langfuse Stripe customer to CHB: creates or recovers its
+   * organization and attaches the plan from `startDate`. CHB keys the call on
+   * the Stripe customer, so a repeat finishes an earlier call and answers with
+   * the same organization; once a migration completed, a repeat changes
+   * nothing, whatever plan or start it names.
+   */
+  async migrate(params: {
+    stripeCustomerId: string;
+    planCode: string;
+    startDate: string;
+    /** Used only when CHB creates the organization. */
+    email: string;
+    /** Names the organization when CHB creates it. */
+    name?: string;
+  }): Promise<{ organizationId: string }> {
+    // CHB rejects a blank name (400), as it does on checkout.
+    const name = params.name?.trim();
+    const body = await this.request({
+      operation: "chb.migrate",
+      method: "POST",
+      path: "migrate",
+      body: {
+        stripeCustomerId: params.stripeCustomerId,
+        planCode: params.planCode,
+        startDate: params.startDate,
+        email: params.email,
+        ...(name ? { name } : {}),
+      },
+      timeoutMs: MIGRATE_TIMEOUT_MS,
+    });
+    return ChbMigrationSchema.parse(body);
   }
 
   async createPortalSession(params: {

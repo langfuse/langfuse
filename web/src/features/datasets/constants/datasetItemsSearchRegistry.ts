@@ -14,7 +14,7 @@ export const DATASET_ITEMS_FIELD_REGISTRY = fieldRegistryFromColumns(
     searchExamples: [
       "item ID",
       'content:"refund policy"',
-      "metadata.region:eu",
+      "metadata.region:=eu",
     ],
     searchScopes: {
       content: {

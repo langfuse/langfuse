@@ -1,9 +1,12 @@
+/* oxlint-disable prefer-const -- baseline before rule enablement */
 import { IBackgroundMigration } from "./IBackgroundMigration";
 import {
   buildClickHouseLogComment,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   convertDateToClickhouseDateTime,
   logger,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   sleep,
   TupleParam,

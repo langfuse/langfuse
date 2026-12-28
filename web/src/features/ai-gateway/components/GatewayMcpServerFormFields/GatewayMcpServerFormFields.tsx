@@ -1,0 +1,212 @@
+import { useState } from "react";
+import type { UseFormReturn } from "react-hook-form";
+
+import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { CopyIconButton } from "@/src/components/design-system/CopyIconButton/CopyIconButton";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { Form } from "@/src/components/design-system/Form/Form";
+import { FormField } from "@/src/components/design-system/FormField/FormField";
+import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
+import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
+import { GATEWAY_MCP_CAPABILITY_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
+import {
+  GATEWAY_MCP_CAPABILITIES,
+  GATEWAY_MCP_SERVER_NAME_MAX_LENGTH,
+} from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import { getEnabledGatewayMcpCapabilities } from "@/src/features/ai-gateway/fns/getEnabledGatewayMcpCapabilities";
+import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
+import type { GatewayMcpCapability } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import { McpServerAuthSection } from "./components/McpServerAuthSection";
+
+type SectionKey = "server" | "capabilities";
+
+const SERVER_SLUG_HINT =
+  "URL-safe slug used in the gateway endpoint. Letters, numbers, hyphens, and underscores only (max 32 characters, no __, no trailing _).";
+const CAPABILITY_OPTIONS = GATEWAY_MCP_CAPABILITIES.map((capability) => ({
+  value: capability,
+  label: GATEWAY_MCP_CAPABILITY_LABELS[capability],
+}));
+
+export type GatewayMcpServerFormFieldsProps = {
+  form: UseFormReturn<GatewayMcpServerFormValues>;
+  endpointUrl: string;
+  oauthCallbackUrl?: string;
+  readOnly?: boolean;
+  isEditMode?: boolean;
+  requiresSharedApiKey?: boolean;
+  requiresOAuthClientSecret?: boolean;
+  hasExistingSharedApiKey?: boolean;
+  hasExistingOAuthClientSecret?: boolean;
+  willClearUserCredentials?: boolean;
+  errorMessage: string | null;
+};
+
+/** Shared numbered collapsible sections for adding and editing an MCP server. */
+export function GatewayMcpServerFormFields({
+  form,
+  endpointUrl,
+  oauthCallbackUrl,
+  readOnly = false,
+  isEditMode = false,
+  requiresSharedApiKey = true,
+  requiresOAuthClientSecret = true,
+  hasExistingSharedApiKey = false,
+  hasExistingOAuthClientSecret = false,
+  willClearUserCredentials = false,
+  errorMessage,
+}: GatewayMcpServerFormFieldsProps) {
+  const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>(
+    { server: true, capabilities: true },
+  );
+
+  const hasServerName = form.watch("name").trim().length > 0;
+  const enabledCapabilities = getEnabledGatewayMcpCapabilities(
+    form.watch("disabledCapabilities"),
+  );
+  const capabilitiesSummary =
+    enabledCapabilities.length > 0
+      ? enabledCapabilities
+          .map((capability) => GATEWAY_MCP_CAPABILITY_LABELS[capability])
+          .join(", ")
+      : "Nothing exposed";
+
+  const toggleSection = (key: SectionKey, nextOpen: boolean) => {
+    setOpenSections((current) => ({ ...current, [key]: nextOpen }));
+  };
+
+  return (
+    <div className="flex flex-col">
+      <Stepper
+        number={1}
+        title="Server"
+        size="md"
+        open={openSections.server}
+        onOpenChange={(nextOpen) => toggleSection("server", nextOpen)}
+      >
+        <div className="flex flex-col gap-4 pt-2">
+          <div className="flex flex-col gap-1.5">
+            <CustomTooltip
+              content={<div className="max-w-xs">{SERVER_SLUG_HINT}</div>}
+            >
+              {({ getTriggerProps }) => (
+                <Form.InputField
+                  control={form.control}
+                  name="name"
+                  label="Name"
+                  required
+                  registerLabelTooltip={getTriggerProps}
+                  placeholder="github"
+                  maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
+                  disabled={readOnly || isEditMode}
+                  noCapture
+                />
+              )}
+            </CustomTooltip>
+            <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
+              <span>Gateway endpoint:</span>
+              <span className="ph-no-capture inline-flex max-w-full min-w-0">
+                <Badge color="filled" size="sm" text={endpointUrl} />
+              </span>
+              {hasServerName ? (
+                <CopyIconButton
+                  value={endpointUrl}
+                  tooltipLabel="Copy endpoint"
+                />
+              ) : null}
+            </div>
+          </div>
+
+          <Form.InputField
+            control={form.control}
+            name="url"
+            label="Server URL"
+            required
+            description={
+              isEditMode
+                ? "Server name, URL, and authentication method cannot be changed after creation. Delete and recreate the server to change them."
+                : "Remote Streamable HTTP MCP endpoint the gateway forwards to."
+            }
+            placeholder="https://mcp.example.com/mcp"
+            disabled={readOnly || isEditMode}
+            noCapture
+          />
+        </div>
+      </Stepper>
+
+      <McpServerAuthSection
+        form={form}
+        readOnly={readOnly}
+        isEditMode={isEditMode}
+        requiresSharedApiKey={requiresSharedApiKey}
+        requiresOAuthClientSecret={requiresOAuthClientSecret}
+        hasExistingSharedApiKey={hasExistingSharedApiKey}
+        hasExistingOAuthClientSecret={hasExistingOAuthClientSecret}
+        oauthCallbackUrl={oauthCallbackUrl}
+        willClearUserCredentials={willClearUserCredentials}
+      />
+
+      <Stepper
+        number={3}
+        title="Capabilities"
+        size="md"
+        open={openSections.capabilities}
+        onOpenChange={(nextOpen) => toggleSection("capabilities", nextOpen)}
+        headerEnd={
+          openSections.capabilities ? undefined : (
+            <span
+              className="text-muted-foreground truncate text-xs"
+              title={capabilitiesSummary}
+            >
+              {capabilitiesSummary}
+            </span>
+          )
+        }
+      >
+        <div className="pt-2">
+          <FormField
+            control={form.control}
+            name="disabledCapabilities"
+            label="Expose"
+            description="Disabled capabilities are dropped from list responses and blocked on call."
+          >
+            {({ id, inputDescribedById, error, value, onChange }) => {
+              const enabledValue = getEnabledGatewayMcpCapabilities(value);
+              const handleEnabledChange = (enabled: GatewayMcpCapability[]) => {
+                const enabledSet = new Set(enabled);
+                onChange(
+                  GATEWAY_MCP_CAPABILITIES.filter(
+                    (capability) => !enabledSet.has(capability),
+                  ),
+                );
+              };
+
+              return (
+                <MultiSelectTagInput<GatewayMcpCapability>
+                  id={id}
+                  aria-describedby={inputDescribedById}
+                  aria-invalid={Boolean(error)}
+                  value={enabledValue}
+                  options={CAPABILITY_OPTIONS}
+                  onValueChange={handleEnabledChange}
+                  placeholder="Select capabilities"
+                  searchPlaceholder="Search capabilities"
+                  emptyMessage="No capabilities found."
+                  selectAllLabel="Select all"
+                  disabled={readOnly}
+                  error={Boolean(error)}
+                />
+              );
+            }}
+          </FormField>
+        </div>
+      </Stepper>
+
+      {errorMessage ? (
+        <div className="pt-4">
+          <Banner variant="error">{errorMessage}</Banner>
+        </div>
+      ) : null}
+    </div>
+  );
+}

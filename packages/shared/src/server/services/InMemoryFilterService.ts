@@ -1,6 +1,6 @@
 import { FilterCondition, FilterState } from "../../types";
 import { logger } from "../logger";
-import { encodeBooleanScoreEntry } from "../queries/clickhouse-sql/clickhouse-filter";
+import { encodeBooleanScoreEntry } from "../repositories/events-score-aggregates";
 
 export type InMemoryFilterOptions = {
   emptyEqualsNullColumns?: ReadonlySet<string>;
@@ -338,17 +338,14 @@ export class InMemoryFilterService {
     filterValue: string,
     operator: string,
   ): boolean {
-    // Use hasOwnProperty rather than bracket-access-is-undefined: a key that
+    // Use Object.hasOwn rather than bracket-access-is-undefined: a key that
     // collides with an Object.prototype name (e.g. "toString", "constructor")
     // would otherwise resolve the inherited property instead of undefined,
     // silently bypassing this guard.
     const hasKey =
       !!fieldValue &&
       typeof fieldValue === "object" &&
-      Object.prototype.hasOwnProperty.call(
-        fieldValue as Record<string, unknown>,
-        key,
-      );
+      Object.hasOwn(fieldValue as Record<string, unknown>, key);
 
     // Presence operators only care whether the key exists, mirroring the
     // ClickHouse `has(names, k)` / `mapContains(column, k)` conditions.
@@ -467,7 +464,9 @@ export class InMemoryFilterService {
     const isNull =
       fieldValue === null ||
       fieldValue === undefined ||
-      (emptyEqualsNull && fieldValue === "");
+      (emptyEqualsNull &&
+        (fieldValue === "" ||
+          (Array.isArray(fieldValue) && fieldValue.length === 0)));
 
     switch (operator) {
       case "is null":

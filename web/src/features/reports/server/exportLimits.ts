@@ -1,0 +1,2 @@
+export const MAX_EXPORT_LIVE_BLOCKS = 50;
+export const MAX_EXPORT_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;

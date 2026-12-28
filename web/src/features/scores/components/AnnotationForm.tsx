@@ -1,10 +1,9 @@
 /* eslint-disable @repo/component-file-structure */
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { ExternalLink, Plus } from "@langfuse/icons";
+import { SquareArrowOutUpRight, Plus } from "@langfuse/icons";
 import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import Header from "@/src/components/layouts/header";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { KeyboardShortcut } from "@/src/components/design-system/KeyboardShortcut/KeyboardShortcut";
@@ -32,7 +31,7 @@ import { createAnnotationFormActions } from "@/src/features/scores/actions/annot
 import { AnnotationScoreRow } from "@/src/features/scores/components/AnnotationScoreRow";
 import { ScoreConfigRowTooltip } from "@/src/features/scores/components/ScoreConfigRowTooltip";
 import { AnnotationSaveStatus } from "@/src/features/scores/components/AnnotationSaveStatus";
-import { CreateScoreConfigDialogController } from "@/src/features/score-configs/components/UpsertScoreConfigDialogController";
+import { CreateScoreConfigDialogController } from "@/src/features/score-configs/components/CreateScoreConfigDialogController";
 import type {
   AnnotateFormSchemaType,
   AnnotationScoreSchemaType,
@@ -56,7 +55,7 @@ function AnnotateHeader({
     <div className="relative">
       <Header
         title="Annotate"
-        titleClassName="text-foreground text-[16px] leading-6"
+        titleClassName="text-foreground leading-6"
         help={
           description
             ? {
@@ -334,7 +333,7 @@ export function AnnotationFormContent({
                           type: "item",
                           id: "view-score-config-settings",
                           title: "Score settings",
-                          icon: ExternalLink,
+                          icon: SquareArrowOutUpRight,
                           searchBehavior: "hide",
                           href: `/project/${scoreMetadata.projectId}/settings/scores`,
                           linkTarget: "_blank",
@@ -354,6 +353,7 @@ export function AnnotationFormContent({
                           variant="outline"
                           size="sm"
                           className="gap-1.5 text-xs"
+                          aria-keyshortcuts="s"
                           {...getTriggerProps()}
                         >
                           <Plus
@@ -445,6 +445,10 @@ export function AnnotationFormContent({
           // chips inside it — the shortcuts themselves still
           // work if a physical keyboard is attached.
           <div className="text-muted-foreground hidden flex-wrap items-center gap-x-2 gap-y-1 px-0.5 text-[11px] md:flex">
+            <span className="flex items-center gap-1">
+              <KeyboardShortcut size="sm" keys={["S"]} />
+              select score
+            </span>
             {rowCount > 1 && (
               <span className="flex items-center gap-1">
                 <KeyboardShortcut size="sm" keys={["ArrowUp"]} />
@@ -546,7 +550,7 @@ export function AnnotationForm<Target extends ScoreTarget>(
 ) {
   const { isLoading, target } = usePreparedAnnotationFormTarget(props);
   return isLoading ? (
-    <Skeleton className="h-full w-full" />
+    <div className="bg-skeleton h-full w-full rounded-md" />
   ) : (
     <AnnotationFormContent
       key={target.key}

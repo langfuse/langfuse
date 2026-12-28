@@ -1,8 +1,7 @@
 import { type ReactNode } from "react";
 
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { cn } from "@/src/utils/tailwind";
 
 import type { DetailTab } from "../contexts/SelectionProvider";
 
@@ -14,8 +13,6 @@ const labels: Record<DetailTab, string> = {
 };
 
 const rowClassName = "flex h-9 shrink-0 items-center border-b";
-
-const LOADING_TAB_WIDTHS = ["w-14", "w-16", "w-12"];
 
 type TraceDetailTabsBarListProps = {
   tabs: DetailTab[];
@@ -40,15 +37,15 @@ export function TraceDetailTabsBarList(
 function TraceDetailTabsBarListLoading() {
   return (
     <div className={rowClassName}>
-      <div className="flex min-w-0 flex-1 items-center overflow-hidden">
-        {LOADING_TAB_WIDTHS.map((width) => (
-          <div key={width} className="px-4">
-            <Skeleton className={cn("h-3.5", width)} />
+      <div className="flex min-w-0 flex-1 items-center overflow-hidden text-sm">
+        {(["preview", "attributes", "scores"] as const).map((tab) => (
+          <div key={tab} className="px-4">
+            <SkeletonText length={labels[tab].length} />
           </div>
         ))}
       </div>
       <div className="h-fit shrink-0 py-0.5 pr-4 pl-2">
-        <Skeleton className="h-6 w-32 rounded-md" />
+        <div className="bg-skeleton h-6 w-32 rounded-md" />
       </div>
     </div>
   );

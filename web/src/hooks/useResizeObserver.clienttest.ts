@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { useResizeObserver } from "./useResizeObserver";
+import { useResizeObserver } from "./useResizeObserver.pure";
 
 describe("useResizeObserver", () => {
   afterEach(() => {

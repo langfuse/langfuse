@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { prisma } from "../../../src/db";
 import {
   convertCallsToArrays,

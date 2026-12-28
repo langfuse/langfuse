@@ -1,9 +1,10 @@
-import { useId, type ComponentProps } from "react";
+import { useId, useState, type ComponentProps } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import {
   Form,
   FormControl,
@@ -13,11 +14,14 @@ import {
   FormMessage,
 } from "@/src/components/ui/form";
 import { Input } from "@/src/components/ui/input";
-import { api, reportNonTrpcError, type RouterOutputs } from "@/src/utils/api";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+  type RouterOutputs,
+} from "@/src/utils/api";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { showToast } from "@/src/features/notifications/showToast";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { Info } from "@langfuse/icons";
 
 const spendAlertSchema = z.object({
@@ -56,8 +60,12 @@ export function ConnectedSpendAlertDialogController({
   >["children"];
 }) {
   const capture = usePostHogClientCapture();
-  const createMutation = api.spendAlerts.createSpendAlert.useMutation();
-  const updateMutation = api.spendAlerts.updateSpendAlert.useMutation();
+  const createMutation = api.spendAlerts.createSpendAlert.useMutation({
+    onError: (error) => reportTrpcErrorWithoutToast(error, "billing"),
+  });
+  const updateMutation = api.spendAlerts.updateSpendAlert.useMutation({
+    onError: (error) => reportTrpcErrorWithoutToast(error, "billing"),
+  });
   const isSubmitting = createMutation.isPending || updateMutation.isPending;
 
   const onSubmit = async (
@@ -78,11 +86,6 @@ export function ConnectedSpendAlertDialogController({
           alertId: state.alert.id,
           limit: data.limit,
         });
-        showSuccessToast({
-          operation: "spend_alert.update",
-          title: "Spend alert updated successfully",
-          description: "",
-        });
       } else {
         await createMutation.mutateAsync({
           orgId,
@@ -93,24 +96,12 @@ export function ConnectedSpendAlertDialogController({
           orgId,
           limit: data.limit,
         });
-        showSuccessToast({
-          operation: "spend_alert.create",
-          title: "Spend alert created successfully",
-          description: "",
-        });
       }
       closeDialog();
       onSuccess();
     } catch (error) {
       reportNonTrpcError(error, "billing");
-      showToast({
-        type: "ERROR",
-        title: `Failed to ${state.mode === "edit" ? "update" : "create"} spend alert. Please try again.`,
-        analytics: classifyTrpcToastError(
-          error,
-          state.mode === "edit" ? "spend_alert.update" : "spend_alert.create",
-        ),
-      });
+      throw error;
     }
   };
 
@@ -140,6 +131,7 @@ function SpendAlertDialog({
   onSubmit: (data: SpendAlertFormOutput) => Promise<void>;
 }) {
   const formId = useId();
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const form = useForm<SpendAlertFormInput, undefined, SpendAlertFormOutput>({
     resolver: zodResolver(spendAlertSchema),
     defaultValues: {
@@ -150,6 +142,22 @@ function SpendAlertDialog({
           : undefined,
     },
   });
+
+  const handleSubmit = async (data: SpendAlertFormOutput) => {
+    setSubmitError(null);
+    try {
+      await onSubmit(data);
+    } catch (error) {
+      setSubmitError(
+        formatActionError(
+          error,
+          state.mode === "edit"
+            ? "Couldn't update spend alert. Try again."
+            : "Couldn't create spend alert. Try again.",
+        ),
+      );
+    }
+  };
 
   return (
     <Dialog
@@ -171,7 +179,7 @@ function SpendAlertDialog({
         <Form {...form}>
           <form
             id={formId}
-            onSubmit={form.handleSubmit(onSubmit)}
+            onSubmit={form.handleSubmit(handleSubmit)}
             className="space-y-4"
           >
             <FormField
@@ -231,6 +239,7 @@ function SpendAlertDialog({
                 <li>Alerts are evaluated with a 90 minute delay.</li>
               </ul>
             </div>
+            <FormError message={submitError} announce />
           </form>
         </Form>
       </Dialog.Body>

@@ -1,7 +1,7 @@
 import {
   EvaluatorBlockReason,
   type LlmApiKeys,
-  type Prisma,
+  Prisma,
   type TopicConfig,
 } from "@prisma/client";
 import { prisma } from "../../db";
@@ -18,14 +18,33 @@ import { findProjectLlmApiKeyCandidates } from "../services/LLMApiKeys/LlmApiKey
 import {
   TOPICS_MODEL_SLOT_DETAILS,
   TOPICS_MODEL_SLOTS,
+  organizationTopicsSettingsSchema,
+  type OrganizationTopicsSettings,
   type TopicsModelSettings,
   type TopicsModelSlotName,
 } from "../../topics";
 import { hasTopicEmbeddings } from "./clickhouse";
 import { generateTopicEmbeddings } from "./embeddings";
-import { generateTopicText } from "./text";
+import {
+  generateTopicText,
+  needsReasoningCheck,
+  TOPICS_REASONING_OUTPUT_TOKENS,
+} from "./text";
+import { redis } from "../redis/redis";
 import { invalidateTopicsProcessingActive } from "./processing-gate";
+import {
+  managesTopicModels,
+  topicModelProviders,
+  topicModelSettings,
+  topicPolicyLimits,
+} from "./organization-settings";
 import { z } from "zod";
+
+/** Stored per text slot by the setup model check; null keeps Topics' own defaults. */
+const topicModelParamsSchema = z.object({
+  reasoning_effort: z.enum(["none", "low"]).optional(),
+});
+export type TopicModelParams = z.infer<typeof topicModelParamsSchema>;
 
 export type TopicsModel = {
   slot: TopicsModelSlotName;
@@ -33,12 +52,15 @@ export type TopicsModel = {
   adapter: LLMAdapter;
   model: string;
   connection: LLMConnection;
+  modelParams?: TopicModelParams;
 };
 
 /** Resolved models of a project whose three slots are all configured. */
 export type TopicsModels = {
   projectId: string;
   enabled: boolean;
+  /** A provider block also stops explicit work, unlike a user pause. */
+  blockedAt?: Date | null;
   summary: TopicsModel;
   embedding: TopicsModel & { dimensions: number };
   clustering: TopicsModel;
@@ -71,27 +93,25 @@ function effectiveConnection(
   );
 }
 
-const storedProvider = { select: { provider: true } } as const;
+const withOrganizationSettings = {
+  select: { topicConfig: { include: topicModelProviders } },
+} as const;
 const withStoredProviders = {
-  project: { select: { orgId: true } },
-  summaryLlmApiKey: storedProvider,
-  embeddingLlmApiKey: storedProvider,
-  clusteringLlmApiKey: storedProvider,
+  project: { select: { orgId: true, organization: withOrganizationSettings } },
+  ...topicModelProviders,
 } as const;
 
 type StoredConnection = { provider: string } | null;
-type ConfigWithProviders = TopicConfig & {
-  project: { orgId: string };
-  summaryLlmApiKey: StoredConnection;
-  embeddingLlmApiKey: StoredConnection;
-  clusteringLlmApiKey: StoredConnection;
-};
+type ConfigWithProviders = Prisma.TopicConfigGetPayload<{
+  include: typeof withStoredProviders;
+}>;
 
 function resolveSlot(
   slot: TopicsModelSlotName,
   key: LlmApiKeys | null,
   model: string | null,
   projectId?: string,
+  storedParams?: Prisma.JsonValue,
 ): TopicsModel | null {
   if (!key || !model) return null;
   return {
@@ -99,9 +119,15 @@ function resolveSlot(
     provider: key.provider,
     adapter: key.adapter as LLMAdapter,
     model,
+    // Null was never checked; values this version can't read count as checked.
+    modelParams:
+      storedParams == null
+        ? undefined
+        : (topicModelParamsSchema.safeParse(storedParams).data ?? {}),
     connection: {
       projectId: projectId ?? key.projectId ?? undefined,
       secretKey: key.secretKey,
+      externalId: key.externalId,
       extraHeaders: key.extraHeaders,
       baseURL: key.baseURL,
       config: key.config as LLMConnection["config"],
@@ -109,23 +135,35 @@ function resolveSlot(
   };
 }
 
-/** The stored connection only names the provider; it resolves again on every run, like evals. */
+/** Project slots resolve by provider. Managed slots pin the exact organization key. */
 function resolveModels(
-  row: ConfigWithProviders,
+  row: ConfigWithProviders & { projectId: string },
   candidates: LlmApiKeyCandidates,
 ): TopicsModels | null {
+  const managed = row.organizationId != null;
   const slot = (
     name: TopicsModelSlotName,
     stored: StoredConnection,
     model: string | null,
+    params?: Prisma.JsonValue,
   ) =>
     resolveSlot(
       name,
-      stored && effectiveConnection(candidates, stored.provider),
+      managed
+        ? (candidates.organizationConnections.find(
+            (key) => key.id === row[`${name}LlmApiKeyId`],
+          ) ?? null)
+        : stored && effectiveConnection(candidates, stored.provider),
       model,
       row.projectId,
+      params,
     );
-  const summary = slot("summary", row.summaryLlmApiKey, row.summaryModel);
+  const summary = slot(
+    "summary",
+    row.summaryLlmApiKey,
+    row.summaryModel,
+    row.summaryModelParams,
+  );
   const embedding = slot(
     "embedding",
     row.embeddingLlmApiKey,
@@ -135,21 +173,30 @@ function resolveModels(
     "clustering",
     row.clusteringLlmApiKey,
     row.clusteringModel,
+    row.clusteringModelParams,
   );
   if (!summary || !embedding || !clustering) return null;
   return {
     projectId: row.projectId,
     enabled: row.enabled,
+    blockedAt: row.blockedAt,
     summary,
     embedding: { ...embedding, dimensions: row.embeddingDimensions },
     clustering,
   };
 }
 
-/** Like evals, loads only the connections of the stored providers, in one query for all configs. */
+/** Overlay model slots, never the project's processing state. */
 async function resolveConfigs(
-  rows: ConfigWithProviders[],
+  configs: ConfigWithProviders[],
 ): Promise<TopicsModels[]> {
+  const rows = configs.flatMap((config) => {
+    const { project, projectId, enabled, blockedAt } = config;
+    if (!project || !projectId) return [];
+    const org = project.organization.topicConfig;
+    const source = org && managesTopicModels(org) ? org : config;
+    return [{ ...source, project, projectId, enabled, blockedAt }];
+  });
   const providers = [
     ...new Set(
       rows.flatMap((row) =>
@@ -159,17 +206,18 @@ async function resolveConfigs(
       ),
     ),
   ];
-  const keys = providers.length
-    ? await prisma.llmApiKeys.findMany({
-        where: {
-          provider: { in: providers },
-          OR: [
-            { projectId: { in: rows.map((row) => row.projectId) } },
-            { organizationId: { in: rows.map((row) => row.project.orgId) } },
-          ],
-        },
-      })
-    : [];
+  const keys =
+    providers.length > 0
+      ? await prisma.llmApiKeys.findMany({
+          where: {
+            provider: { in: providers },
+            OR: [
+              { projectId: { in: rows.map((row) => row.projectId) } },
+              { organizationId: { in: rows.map((row) => row.project.orgId) } },
+            ],
+          },
+        })
+      : [];
   return rows.flatMap((row) => {
     const resolved = resolveModels(row, {
       projectConnections: keys.filter((key) => key.projectId === row.projectId),
@@ -192,13 +240,26 @@ export async function getTopicsModels(
   return row ? ((await resolveConfigs([row]))[0] ?? null) : null;
 }
 
-/** Loads the enabled, fully configured projects of a trace batch in two queries. */
+/** Loads the enabled, fully configured projects of a dispatch batch in two queries. */
 export async function getEnabledTopicsModels(
   projectIds: string[],
 ): Promise<Map<string, TopicsModels>> {
-  if (!projectIds.length) return new Map();
+  if (projectIds.length === 0) return new Map();
+  return findEnabledTopicsModels({ projectId: { in: projectIds } });
+}
+
+/** Every project with automatic processing on, for deployment-wide schedulers. */
+export async function getAllEnabledTopicsModels(): Promise<
+  Map<string, TopicsModels>
+> {
+  return findEnabledTopicsModels({ projectId: { not: null } });
+}
+
+async function findEnabledTopicsModels(
+  where: Prisma.TopicConfigWhereInput,
+): Promise<Map<string, TopicsModels>> {
   const rows = await prisma.topicConfig.findMany({
-    where: { projectId: { in: projectIds }, enabled: true },
+    where: { ...where, enabled: true, blockedAt: null },
     include: withStoredProviders,
   });
   return new Map(
@@ -206,14 +267,13 @@ export async function getEnabledTopicsModels(
   );
 }
 
-/** Turns automatic processing off and records why, for the Topics page. */
-/** Returns whether this call paused an enabled configuration. */
+/** Records the first provider block, including when a manual job fails during a user pause. */
 export async function pauseTopicsModels(
   projectId: string,
   block: { blockReason: EvaluatorBlockReason; blockMessage: string },
 ): Promise<boolean> {
   const { count } = await prisma.topicConfig.updateMany({
-    where: { projectId, enabled: true },
+    where: { projectId, blockedAt: null },
     data: {
       enabled: false,
       blockedAt: new Date(),
@@ -237,7 +297,7 @@ export async function handleTopicsLlmApiKeyDeletion(params: {
   adapter: string;
 }): Promise<string[]> {
   const { tx, llmApiKeyId, llmApiKeyOwner, provider, adapter } = params;
-  const configs = await tx.topicConfig.findMany({
+  const references = await tx.topicConfig.findMany({
     where: {
       OR: [
         {
@@ -257,6 +317,14 @@ export async function handleTopicsLlmApiKeyDeletion(params: {
     select: {
       id: true,
       projectId: true,
+      organizationId: true,
+      project: {
+        select: {
+          organization: {
+            select: { topicConfig: { select: { summaryModel: true } } },
+          },
+        },
+      },
       enabled: true,
       summaryLlmApiKeyId: true,
       embeddingLlmApiKeyId: true,
@@ -264,6 +332,22 @@ export async function handleTopicsLlmApiKeyDeletion(params: {
     },
   });
 
+  // A deleted managed key stays missing (SET NULL), never rebinds to a
+  // project key. Dormant project slots must not pause managed configurations.
+  const configs = references.flatMap((config) =>
+    config.projectId && !config.project?.organization.topicConfig?.summaryModel
+      ? [{ ...config, projectId: config.projectId }]
+      : [],
+  );
+  const managedOrg = references.find(
+    (config) => config.organizationId,
+  )?.organizationId;
+  const affected = managedOrg
+    ? await tx.project.findMany({
+        where: { orgId: managedOrg, TopicConfig: { isNot: null } },
+        select: { id: true },
+      })
+    : [];
   const replacements = await findCompatibleLlmApiKeysForProjects({
     tx,
     projectIds: configs.map(({ projectId }) => projectId),
@@ -303,14 +387,51 @@ export async function handleTopicsLlmApiKeyDeletion(params: {
     });
   }
 
-  return configs.map(({ projectId }) => projectId);
+  return [
+    ...configs.map(({ projectId }) => projectId),
+    ...affected.map(({ id }) => id),
+  ];
+}
+
+/**
+ * Managed projects record the organization's vector space, so it stays theirs
+ * when management ends. Older keys must not bind to a different model.
+ */
+async function recordManagedEmbedding(
+  tx: Prisma.TransactionClient,
+  where: Prisma.TopicConfigWhereInput,
+  {
+    embeddingModel,
+    embeddingDimensions,
+  }: { embeddingModel: string | null; embeddingDimensions: number },
+) {
+  await tx.topicConfig.updateMany({
+    where: {
+      ...where,
+      OR: [
+        { embeddingModel: null },
+        { embeddingModel: { not: embeddingModel } },
+        { embeddingDimensions: { not: embeddingDimensions } },
+      ],
+    },
+    data: { embeddingModel, embeddingDimensions, embeddingLlmApiKeyId: null },
+  });
 }
 
 /** Rebinds inherited Topics connections after a project changes organization. */
 export async function reconcileTopicsConnectionsForProject(
   projectId: string,
 ): Promise<void> {
-  const changed = await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx) => {
+    const project = await tx.project.findUnique({
+      where: { id: projectId },
+      select: { organization: withOrganizationSettings },
+    });
+    const org = project?.organization.topicConfig;
+    const managed = org && managesTopicModels(org);
+    // Existing topics stay readable; the nightly refit rebuilds maps in the new vector space.
+    if (managed) await recordManagedEmbedding(tx, { projectId }, org);
+
     const config = await tx.topicConfig.findUnique({
       where: { projectId },
       include: {
@@ -320,7 +441,8 @@ export async function reconcileTopicsConnectionsForProject(
         clusteringLlmApiKey: true,
       },
     });
-    if (!config) return false;
+    if (!config?.project) return;
+    const { orgId } = config.project;
 
     const keys = [
       config.summaryLlmApiKey,
@@ -329,11 +451,9 @@ export async function reconcileTopicsConnectionsForProject(
     ];
     const inaccessibleKeys = keys.filter(
       (key) =>
-        key &&
-        key.projectId !== projectId &&
-        key.organizationId !== config.project.orgId,
+        key && key.projectId !== projectId && key.organizationId !== orgId,
     );
-    if (inaccessibleKeys.length === 0) return false;
+    if (inaccessibleKeys.length === 0) return;
 
     const uniqueInaccessibleKeys = [
       ...new Map(
@@ -357,10 +477,7 @@ export async function reconcileTopicsConnectionsForProject(
 
     const resolveKeyId = (key: LlmApiKeys | null) => {
       if (!key) return null;
-      if (
-        key.projectId === projectId ||
-        key.organizationId === config.project.orgId
-      )
+      if (key.projectId === projectId || key.organizationId === orgId)
         return key.id;
       return replacementByLlmApiKeyId.get(key.id) ?? null;
     };
@@ -376,7 +493,8 @@ export async function reconcileTopicsConnectionsForProject(
         summaryLlmApiKeyId,
         embeddingLlmApiKeyId,
         clusteringLlmApiKeyId,
-        ...(hasMissingConnection
+        // Managed projects run on the organization's connections, not these.
+        ...(hasMissingConnection && !managed
           ? {
               enabled: false,
               blockedAt: new Date(),
@@ -387,10 +505,10 @@ export async function reconcileTopicsConnectionsForProject(
           : {}),
       },
     });
-    return true;
   });
 
-  if (changed) await invalidateTopicsProcessingActive(projectId);
+  // A transfer also changes the inherited policy, even without local keys.
+  await invalidateTopicsProcessingActive(projectId);
 }
 
 /**
@@ -398,27 +516,20 @@ export async function reconcileTopicsConnectionsForProject(
  * until the project saves Topics for the first time.
  */
 export async function readTopicsModelSettings(projectId: string) {
-  const row = await prisma.topicConfig.findUnique({
-    where: { projectId },
-    include: {
-      summaryLlmApiKey: storedProvider,
-      embeddingLlmApiKey: storedProvider,
-      clusteringLlmApiKey: storedProvider,
+  const project = await prisma.project.findUniqueOrThrow({
+    where: { id: projectId },
+    select: {
+      organization: withOrganizationSettings,
+      TopicConfig: { include: topicModelProviders },
     },
   });
-  const slot = (connection: StoredConnection, model: string | null) =>
-    connection && model ? { provider: connection.provider, model } : null;
+  const row = project.TopicConfig;
+  const org = project.organization.topicConfig;
+  const managedByOrganization = managesTopicModels(org);
   return {
-    summary: slot(row?.summaryLlmApiKey ?? null, row?.summaryModel ?? null),
-    embedding: slot(
-      row?.embeddingLlmApiKey ?? null,
-      row?.embeddingModel ?? null,
-    ),
-    embeddingDimensions: row?.embeddingDimensions ?? 1024,
-    clustering: slot(
-      row?.clusteringLlmApiKey ?? null,
-      row?.clusteringModel ?? null,
-    ),
+    ...topicModelSettings(managedByOrganization ? org : row),
+    ...topicPolicyLimits(org),
+    managedByOrganization,
     enabled: row ? row.enabled : null,
     blockedAt: row?.blockedAt ?? null,
     blockReason: row?.blockReason ?? null,
@@ -426,43 +537,87 @@ export async function readTopicsModelSettings(projectId: string) {
   };
 }
 
-/** Resolves each slot's provider to the project's effective connection, or throws. */
-async function resolveModelSettings(
+/**
+ * Whether summaries were embedded with the stored embedding model and
+ * dimensions, which locks both. Mirrors the check in `prepareTopicsModelSettings`.
+ */
+export async function hasCurrentTopicEmbeddings(
   projectId: string,
+): Promise<boolean> {
+  const row = await readTopicsModelSettings(projectId);
+  if (!row.embedding) return false;
+  return hasTopicEmbeddings(projectId, {
+    embeddingModel: row.embedding.model,
+    embeddingDimensions: row.embeddingDimensions,
+  });
+}
+
+function resolveModelSettings(
+  candidates: LlmApiKeyCandidates | null,
   settings: TopicsModelSettings,
-): Promise<{ settings: ResolvedModelSettings; keys: LlmApiKeys[] }> {
-  const candidates = await findProjectLlmApiKeyCandidates({ projectId });
+  owner: "project" | "organization",
+): { settings: ResolvedModelSettings; keys: LlmApiKeys[] } {
   const keys: LlmApiKeys[] = [];
-  const slot = (
-    requested: TopicsModelSettings[TopicsModelSlotName],
-  ): ConnectionSlot => {
+  const slot = (name: TopicsModelSlotName): ConnectionSlot => {
+    const requested = settings[name];
     if (!requested) return null;
-    const key = effectiveConnection(candidates, requested.provider);
-    if (!key)
+    const key =
+      owner === "organization"
+        ? candidates?.organizationConnections.find(
+            (key) => key.provider === requested.provider,
+          )
+        : effectiveConnection(candidates, requested.provider);
+    if (!key) {
       throw new InvalidRequestError(
-        "LLM connection not found in this project.",
+        owner === "organization"
+          ? "Choose an organization connection for each Topics model."
+          : "LLM connection not found in this project.",
       );
+    }
     keys.push(key);
     return { llmApiKeyId: key.id, model: requested.model };
   };
   return {
     settings: {
-      summary: slot(settings.summary),
-      embedding: slot(settings.embedding),
+      summary: slot("summary"),
+      embedding: slot("embedding"),
       embeddingDimensions: settings.embeddingDimensions,
-      clustering: slot(settings.clustering),
+      clustering: slot("clustering"),
     },
     keys,
   };
 }
+
+async function managedSettingsForProject(projectId: string) {
+  const project = await prisma.project.findUnique({
+    where: { id: projectId, deletedAt: null },
+    select: { organization: withOrganizationSettings },
+  });
+  const org = project?.organization.topicConfig;
+  return org && managesTopicModels(org) ? topicModelSettings(org) : null;
+}
+
+const managedSettingsMessage =
+  "Topics models are managed by your organization. Contact an organization admin to change them.";
 
 /** Real call per configured slot. The message is the provider error for that row. */
 export async function checkTopicsModelSettings(
   projectId: string,
   settings: TopicsModelSettings,
 ): Promise<Partial<Record<TopicsModelSlotName, string>>> {
-  const resolved = await resolveModelSettings(projectId, settings);
-  return testTopicsModelSlots(projectId, resolved.settings, resolved.keys);
+  if (await managedSettingsForProject(projectId))
+    throw new InvalidRequestError(managedSettingsMessage);
+  const resolved = resolveModelSettings(
+    await findProjectLlmApiKeyCandidates({ projectId }),
+    settings,
+    "project",
+  );
+  const { errors } = await testTopicsModelSlots(
+    projectId,
+    resolved.settings,
+    resolved.keys,
+  );
+  return errors;
 }
 
 /**
@@ -474,9 +629,28 @@ export async function prepareTopicsModelSettings(
   projectId: string,
   settings: TopicsModelSettings,
 ) {
-  const { settings: resolved, keys } = await resolveModelSettings(
-    projectId,
+  const managed = await managedSettingsForProject(projectId);
+  if (managed) {
+    if (
+      managed.embeddingDimensions !== settings.embeddingDimensions ||
+      TOPICS_MODEL_SLOTS.some(
+        (name) =>
+          !managed[name] ||
+          managed[name].provider !== settings[name]?.provider ||
+          managed[name].model !== settings[name]?.model,
+      )
+    )
+      throw new InvalidRequestError(managedSettingsMessage);
+    // Keep the project's embedding identity when management ends or the project moves.
+    return {
+      embeddingModel: managed.embedding!.model,
+      embeddingDimensions: managed.embeddingDimensions,
+    };
+  }
+  const { settings: resolved, keys } = resolveModelSettings(
+    await findProjectLlmApiKeyCandidates({ projectId }),
     settings,
+    "project",
   );
   const current = await prisma.topicConfig.findUnique({
     where: { projectId },
@@ -491,29 +665,157 @@ export async function prepareTopicsModelSettings(
     );
 
   const slots = resolveSavedSlots(resolved, current);
-  const embeddingChanged =
+  // Vectors of different models or sizes cannot be clustered together.
+  if (
     current?.embeddingModel &&
     (slots.embedding.model !== current.embeddingModel ||
-      slots.embeddingDimensions !== current.embeddingDimensions);
-  if (embeddingChanged && (await hasTopicEmbeddings(projectId)))
+      slots.embeddingDimensions !== current.embeddingDimensions) &&
+    (await hasTopicEmbeddings(projectId, {
+      embeddingModel: current.embeddingModel,
+      embeddingDimensions: current.embeddingDimensions,
+    }))
+  )
     throw new InvalidRequestError(
-      "The embedding model and dimensions cannot change after summaries were embedded; existing vectors could no longer be clustered together.",
+      `The embedding model and dimensions can't change once summaries are embedded: vectors from another model or size can't be grouped with the existing ones. Keep ${current.embeddingModel} at ${current.embeddingDimensions} dimensions; it can still move to another connection.`,
     );
 
+  return prepareModelSlots(projectId, resolved, current, keys);
+}
+
+async function prepareModelSlots(
+  projectId: string | undefined,
+  resolved: ResolvedModelSettings,
+  current: TopicConfig | null,
+  keys: LlmApiKeys[],
+) {
+  const slots = resolveSavedSlots(resolved, current);
   // Only changed models are tested: the dialog tests each pick, turning
   // processing on tests all three, and a broken stored connection pauses Topics.
-  await testTopicsModels(projectId, changedSlots(resolved, current), keys);
+  const changed = changedSlots(resolved, current);
+  const params = await testTopicsModels(projectId, changed, keys);
+  // Retested slots store what their check found; untouched slots keep theirs.
+  const storedParams = (name: "summary" | "clustering") =>
+    changed[name] ? (params[name] ?? Prisma.DbNull) : undefined;
 
   const data = {
     summaryLlmApiKeyId: slots.summary.llmApiKeyId,
     summaryModel: slots.summary.model,
+    summaryModelParams: storedParams("summary"),
     embeddingLlmApiKeyId: slots.embedding.llmApiKeyId,
     embeddingModel: slots.embedding.model,
     embeddingDimensions: slots.embeddingDimensions,
     clusteringLlmApiKeyId: slots.clustering.llmApiKeyId,
     clusteringModel: slots.clustering.model,
+    clusteringModelParams: storedParams("clustering"),
   };
   return data;
+}
+
+/**
+ * An organization owns all three model slots together, independently of its limits.
+ * Returns the names of projects whose maps need a rebuild for another vector
+ * space; unless `rebuildMaps` confirms that, nothing is saved.
+ */
+export async function saveOrganizationTopicsSettings(
+  organizationId: string,
+  input: OrganizationTopicsSettings,
+  userId: string | null,
+  { rebuildMaps = false }: { rebuildMaps?: boolean } = {},
+): Promise<{ saved: boolean; projectsToRebuild: string[] }> {
+  const { models, ...limits } = organizationTopicsSettingsSchema.parse(input);
+  if (models && (!models.summary || !models.embedding || !models.clustering))
+    throw new InvalidRequestError("Choose all three organization models.");
+  const projects = await prisma.topicConfig.findMany({
+    where: { project: { orgId: organizationId } },
+    select: {
+      projectId: true,
+      embeddingModel: true,
+      embeddingDimensions: true,
+      project: { select: { name: true, deletedAt: true } },
+    },
+  });
+  const projectsToRebuild: string[] = [];
+  for (const { projectId, project, ...stored } of projects) {
+    if (!models?.embedding || !projectId || !stored.embeddingModel) continue;
+    if (!project || project.deletedAt) continue;
+    if (
+      (stored.embeddingModel !== models.embedding.model ||
+        stored.embeddingDimensions !== models.embeddingDimensions) &&
+      (await hasTopicEmbeddings(projectId, {
+        embeddingModel: stored.embeddingModel,
+        embeddingDimensions: stored.embeddingDimensions,
+      }))
+    )
+      projectsToRebuild.push(project.name);
+  }
+  if (projectsToRebuild.length > 0 && !rebuildMaps)
+    return { saved: false, projectsToRebuild };
+  const current = await prisma.topicConfig.findUnique({
+    where: { organizationId },
+  });
+  const organizationConnections = models
+    ? await prisma.llmApiKeys.findMany({
+        where: {
+          organizationId,
+          provider: {
+            in: TOPICS_MODEL_SLOTS.map((name) => models[name]!.provider),
+          },
+        },
+      })
+    : [];
+  const resolved = resolveModelSettings(
+    { projectConnections: [], organizationConnections },
+    models ?? {
+      summary: null,
+      embedding: null,
+      embeddingDimensions: 1024,
+      clustering: null,
+    },
+    "organization",
+  );
+  const slots = await prepareModelSlots(
+    undefined,
+    resolved.settings,
+    models ? current : null,
+    resolved.keys,
+  );
+  const data = {
+    ...limits,
+    ...slots,
+    ...(!models
+      ? {
+          summaryModelParams: Prisma.DbNull,
+          clusteringModelParams: Prisma.DbNull,
+        }
+      : {}),
+    updatedBy: userId,
+  };
+  await prisma.$transaction(async (tx) => {
+    await tx.topicConfig.upsert({
+      where: { organizationId },
+      create: { organizationId, ...data, createdBy: userId },
+      update: data,
+    });
+    if (models) {
+      await recordManagedEmbedding(
+        tx,
+        { project: { orgId: organizationId } },
+        slots,
+      );
+    } else if (managesTopicModels(current)) {
+      await tx.topicConfig.updateMany({
+        where: { project: { orgId: organizationId }, enabled: true },
+        data: { enabled: false },
+      });
+    }
+  });
+  await Promise.all(
+    projects.map(
+      ({ projectId }) =>
+        projectId && invalidateTopicsProcessingActive(projectId),
+    ),
+  );
+  return { saved: true, projectsToRebuild };
 }
 
 type StoredTopicConfig = Awaited<
@@ -600,6 +902,8 @@ function changedSlots(
 export async function checkStoredTopicsModels(
   config: NonNullable<StoredTopicConfig>,
 ): Promise<void> {
+  if (!config.projectId)
+    throw new InvalidRequestError("Only projects can enable Topics.");
   const stored = await readTopicsModelSettings(config.projectId);
   if (!stored.summary || !stored.embedding || !stored.clustering)
     throw new InvalidRequestError(
@@ -607,7 +911,11 @@ export async function checkStoredTopicsModels(
     );
   // Saved models were tested on save; a pause means a connection failed since.
   if (!config.blockedAt) return;
-  const resolved = await resolveModelSettings(config.projectId, stored);
+  const resolved = resolveModelSettings(
+    await findProjectLlmApiKeyCandidates({ projectId: config.projectId }),
+    stored,
+    stored.managedByOrganization ? "organization" : "project",
+  );
   await testTopicsModels(config.projectId, resolved.settings, resolved.keys);
 }
 
@@ -635,16 +943,129 @@ const TEST_SCHEMAS = {
 };
 
 /**
+ * Without a known reasoning setting, tries none, then low when the provider
+ * rejects none or ignores it and still reasons, then no setting, and returns
+ * what worked ({} for no setting).
+ * Returns undefined for models Topics already knows; throws when every try fails.
+ */
+async function findTopicModelParams(
+  model: TopicsModel,
+  name: "summary" | "clustering",
+): Promise<TopicModelParams | undefined> {
+  const schema: z.ZodType = TEST_SCHEMAS[name];
+  const efforts = needsReasoningCheck(model)
+    ? (["none", "low", undefined] as const)
+    : null;
+  for (const [index, effort] of (efforts ?? [undefined]).entries()) {
+    const modelParams = effort ? { reasoning_effort: effort } : {};
+    try {
+      const result = await generateTopicText({
+        model: { ...model, modelParams },
+        system: [
+          { text: "Return a brief example matching the schema.", cache: true },
+        ],
+        input: "The user needs help signing in.",
+        schema,
+        // A model that ignores none must not run out of tokens before the JSON.
+        maxOutputTokens: efforts ? TOPICS_REASONING_OUTPUT_TOKENS : 512,
+        timeoutMs: getClientInitiatedNonStreamingLlmTimeoutMs(),
+      });
+      schema.parse(result.output);
+      if (effort === "none" && result.reasoned) continue;
+      return efforts ? modelParams : undefined;
+    } catch (error) {
+      const status = getLLMErrorInfo(error)?.statusCode;
+      const rejected = status === 400 || status === 422;
+      if (!efforts || !rejected || index === efforts.length - 1) throw error;
+    }
+  }
+}
+
+/**
+ * Runs the setup check for text slots whose params were never stored (null)
+ * and stores the result. A failed check keeps the provider default and is
+ * retried by the next caller, the nightly refit.
+ */
+export async function checkUnsetTopicModelParams(
+  models: TopicsModels,
+): Promise<TopicsModels> {
+  const checked = { ...models };
+  const unset = (["summary", "clustering"] as const).filter((name) =>
+    needsReasoningCheck(models[name]),
+  );
+  // Every refit job of the night calls this; one check per project is enough.
+  if (
+    unset.length === 0 ||
+    (redis &&
+      !(await redis
+        .set(
+          `topics:model-params-check:${models.projectId}`,
+          "1",
+          "EX",
+          20 * 60 * 60,
+          "NX",
+        )
+        .catch(() => null)))
+  )
+    return checked;
+  for (const name of unset) {
+    const model = models[name];
+    try {
+      const params = await findTopicModelParams(model, name);
+      if (!params) continue;
+      // Only the model and connection that were checked; a concurrent save keeps its own result.
+      const connection = {
+        is: { provider: model.provider, adapter: model.adapter },
+      };
+      await prisma.topicConfig.updateMany({
+        where:
+          name === "summary"
+            ? {
+                projectId: models.projectId,
+                summaryModel: model.model,
+                summaryLlmApiKey: connection,
+                summaryModelParams: { equals: Prisma.DbNull },
+              }
+            : {
+                projectId: models.projectId,
+                clusteringModel: model.model,
+                clusteringLlmApiKey: connection,
+                clusteringModelParams: { equals: Prisma.DbNull },
+              },
+        data:
+          name === "summary"
+            ? { summaryModelParams: params }
+            : { clusteringModelParams: params },
+      });
+      checked[name] = { ...model, modelParams: params };
+    } catch (error) {
+      logger.warn("Topics model params check failed", {
+        projectId: models.projectId,
+        slot: name,
+        model: model.model,
+        kind: getLLMErrorInfo(error)?.kind,
+        status: getLLMErrorInfo(error)?.statusCode,
+      });
+    }
+  }
+  return checked;
+}
+
+/**
  * Makes one real call per configured slot, like the evaluator model check:
  * structured output for summaries and clustering, and an embedding whose
  * length must match the configured dimensions. A slot with no error is omitted.
  */
 async function testTopicsModelSlots(
-  projectId: string,
+  projectId: string | undefined,
   settings: ResolvedModelSettings,
   keys: LlmApiKeys[],
-): Promise<Partial<Record<TopicsModelSlotName, string>>> {
+): Promise<{
+  errors: Partial<Record<TopicsModelSlotName, string>>;
+  params: Partial<Record<TopicsModelSlotName, TopicModelParams>>;
+}> {
   const errors: Partial<Record<TopicsModelSlotName, string>> = {};
+  const params: Partial<Record<TopicsModelSlotName, TopicModelParams>> = {};
   await Promise.all(
     TOPICS_MODEL_SLOTS.map(async (name) => {
       const slot = settings[name];
@@ -652,32 +1073,35 @@ async function testTopicsModelSlots(
       const llmApiKey = keys.find(
         (candidate) => candidate.id === slot.llmApiKeyId,
       );
+      // Provider messages can echo credentials, so only our own check messages are logged.
+      const logFailure = (details: Record<string, unknown>) =>
+        logger.error("Topics setup model test failed", {
+          projectId,
+          slot: name,
+          adapter: llmApiKey?.adapter,
+          provider: llmApiKey?.provider,
+          model: slot.model,
+          baseUrlHost:
+            llmApiKey?.baseURL && URL.canParse(llmApiKey.baseURL)
+              ? new URL(llmApiKey.baseURL).hostname
+              : undefined,
+          ...details,
+        });
       if (!llmApiKey) {
         errors[name] = "LLM connection not found in this project.";
+        logFailure({ kind: "connection_not_found" });
         return;
       }
       try {
-        const resolved = resolveSlot(name, llmApiKey, slot.model);
+        const resolved = resolveSlot(name, llmApiKey, slot.model, projectId);
         if (!resolved) {
           errors[name] = "LLM connection not found in this project.";
+          logFailure({ kind: "connection_not_found" });
           return;
         }
         if (name !== "embedding") {
-          const schema: z.ZodType = TEST_SCHEMAS[name];
-          const result = await generateTopicText({
-            model: resolved,
-            system: [
-              {
-                text: "Return a brief example matching the schema.",
-                cache: true,
-              },
-            ],
-            input: "The user needs help signing in.",
-            schema,
-            maxOutputTokens: 512,
-            timeoutMs: getClientInitiatedNonStreamingLlmTimeoutMs(),
-          });
-          schema.parse(result.output);
+          const found = await findTopicModelParams(resolved, name);
+          if (found) params[name] = found;
           return;
         }
         // Two texts, because processing embeds a trace's facets in one call.
@@ -687,21 +1111,17 @@ async function testTopicsModelSlots(
           dimensions: settings.embeddingDimensions,
         });
         if (embeddings.length !== 2)
-          throw new Error(
+          throw new ModelCheckError(
             "The model must embed several texts in one request. Choose an embedding model or endpoint that supports batched input.",
           );
         const wrong = embeddings.find(
           (vector) => vector.length !== settings.embeddingDimensions,
         );
         if (wrong)
-          throw new Error(
+          throw new ModelCheckError(
             `The model returned ${wrong.length} dimensions instead of ${settings.embeddingDimensions}. Choose a size this model supports.`,
           );
       } catch (error) {
-        errors[name] =
-          error instanceof Error
-            ? error.message.slice(0, 300)
-            : "The test call failed.";
         const info = getLLMErrorInfo(error);
         // Bedrock InvokeModel failures are plain errors that carry `status`.
         const status =
@@ -713,30 +1133,40 @@ async function testTopicsModelSlots(
           status === 408 ||
           status === 429 ||
           (typeof status === "number" && status >= 500);
-        // The test prompt is static, so provider messages carry no customer content.
-        if (!transient)
-          logger.warn("Topics setup model test failed", {
-            projectId,
-            slot: name,
-            adapter: llmApiKey.adapter,
-            provider: llmApiKey.provider,
-            model: slot.model,
-            baseUrlHost:
-              llmApiKey.baseURL && URL.canParse(llmApiKey.baseURL)
-                ? new URL(llmApiKey.baseURL).hostname
-                : undefined,
-            status,
-            kind: info?.kind,
-            error: errors[name],
-            ...providerErrorCode(info?.providerError?.data),
-          });
+        const detail =
+          error instanceof Error
+            ? error.message.slice(0, 300)
+            : "The test call failed.";
+        const hint = modelTestHint(status, transient);
+        errors[name] = hint ? `${hint} Provider error: ${detail}` : detail;
+        logFailure({
+          status,
+          kind: info?.kind,
+          transient,
+          ...(error instanceof ModelCheckError && { error: detail }),
+          ...providerErrorCode(info?.providerError?.data),
+        });
       }
     }),
   );
-  return errors;
+  return { errors, params };
+}
+
+/** How to fix the common failures; other provider errors speak for themselves. */
+function modelTestHint(status: unknown, transient: boolean) {
+  if (transient)
+    return "The provider is busy or unreachable right now. Try again in a moment.";
+  if (status === 401 || status === 403)
+    return "Check the connection's API key and that it may use this model.";
+  if (status === 404)
+    return "The connection's endpoint doesn't serve this model. Choose another model or check the connection's base URL.";
+  return null;
 }
 
 /** OpenAI-style `error.code` and `error.param` only; free-text bodies can echo request details. */
+/** A model check failure Topics itself detected, whose message is safe to log. */
+class ModelCheckError extends Error {}
+
 function providerErrorCode(data: unknown): { code?: string; param?: string } {
   const error = (data as { error?: { code?: unknown; param?: unknown } } | null)
     ?.error;
@@ -749,11 +1179,15 @@ function providerErrorCode(data: unknown): { code?: string; param?: string } {
 }
 
 async function testTopicsModels(
-  projectId: string,
+  projectId: string | undefined,
   settings: ResolvedModelSettings,
   keys: LlmApiKeys[],
-): Promise<void> {
-  const errors = await testTopicsModelSlots(projectId, settings, keys);
+): Promise<Partial<Record<TopicsModelSlotName, TopicModelParams>>> {
+  const { errors, params } = await testTopicsModelSlots(
+    projectId,
+    settings,
+    keys,
+  );
   const failures = TOPICS_MODEL_SLOTS.flatMap((name) => {
     const message = errors[name];
     const slot = settings[name];
@@ -761,8 +1195,9 @@ async function testTopicsModels(
       ? [`${TOPICS_MODEL_SLOT_DETAILS[name].label} (${slot.model}): ${message}`]
       : [];
   });
-  if (failures.length)
+  if (failures.length > 0)
     throw new InvalidRequestError(
       `The test call failed for ${failures.join("; ")}`,
     );
+  return params;
 }

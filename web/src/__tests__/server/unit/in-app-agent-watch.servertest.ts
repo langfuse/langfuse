@@ -351,6 +351,36 @@ describe("watchConversationFrames", () => {
     });
   });
 
+  it("never relays a reasoning signature, which only the model replays", async () => {
+    const frames = await collect(
+      fakePrisma([
+        {
+          events: [
+            runStarted("run-1", 0),
+            {
+              sequenceNumber: 1,
+              runId: "run-1",
+              event: {
+                type: EventType.REASONING_ENCRYPTED_VALUE,
+                subtype: "message",
+                entityId: "reasoning-1",
+                encryptedValue: "signature-1",
+              },
+            },
+            runFinished("run-1", 2),
+          ],
+          run: succeeded,
+        },
+      ]),
+      -1,
+    );
+
+    expect(eventTypes(frames)).toEqual([
+      EventType.RUN_STARTED,
+      EventType.RUN_FINISHED,
+    ]);
+  });
+
   it("closes immediately when the conversation has no run with a readable status", async () => {
     // Legacy rows predate the status column, and the column is deliberately
     // still nullable. Polling such a conversation forever would reconnect in a

@@ -7,9 +7,7 @@ const mocks = vi.hoisted(() => ({
   env: { NEXTAUTH_URL: "https://cloud.langfuse.com" },
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   auditLog: vi.fn(),
-  traceCounts: vi.fn(),
-  observationCounts: vi.fn(),
-  scoreCounts: vi.fn(),
+  billableUnitCounts: vi.fn(),
 }));
 
 vi.mock("@/src/env.mjs", () => ({ env: mocks.env }));
@@ -25,19 +23,19 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
   return {
     ...actual,
     logger: mocks.logger,
-    getTraceCountsByProjectInCreationInterval: mocks.traceCounts,
-    getObservationCountsByProjectInCreationInterval: mocks.observationCounts,
-    getScoreCountsByProjectInCreationInterval: mocks.scoreCounts,
+    getBillableUnitCountsByProjectAndBucket: mocks.billableUnitCounts,
   };
 });
 
 import {
   type ChbApiClient,
+  ChbApiError,
   ChbPaymentRequiredError,
 } from "@/src/ee/features/billing/server/chb/chbApiClient";
 import { ChbBillingService } from "@/src/ee/features/billing/server/chb/chbBillingService";
 import { mapChbPlanCodeToStripeProductId } from "@/src/ee/features/billing/utils/chbCatalogue";
 import { type OrgAuthedContext } from "@/src/server/api/trpc";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const ORG_ID = "org-1";
 const CH_ORG_ID = "6dd6ab1d-9e8d-4c1a-8b4f-9a3d1e2c4b5a";
@@ -75,9 +73,11 @@ const ctx = {
     $executeRaw: executeRaw,
   },
   session: {
+    ...createSession({
+      user: { id: "user-1", email: "user@example.com" },
+      organizations: [{ id: ORG_ID, role: "OWNER" }],
+    }),
     orgId: ORG_ID,
-    orgRole: "OWNER",
-    user: { id: "user-1", email: "user@example.com" },
   },
 } as unknown as OrgAuthedContext;
 
@@ -162,6 +162,7 @@ describe("chbBillingService", () => {
 
       expect(clientMock.getAttachedPlan).toHaveBeenCalledWith({
         chOrganizationId: CH_ORG_ID,
+        degradeIncompleteScheduled: true,
       });
       expect(info.billingPeriod).toEqual({
         start: new Date("2026-08-01T00:00:00Z"),
@@ -256,6 +257,23 @@ describe("chbBillingService", () => {
       });
       expect(info.scheduledChange).toBeNull();
     });
+
+    it("treats a CHB 404 as no attached plan instead of failing the billing page", async () => {
+      withOrg(chbConfig());
+      clientMock.getAttachedPlan.mockRejectedValue(
+        new ChbApiError("CHB API GET attachedplan failed with status 404", 404),
+      );
+
+      const info = await service().getSubscriptionInfo(ORG_ID);
+
+      expect(info.cancellation).toBeNull();
+      expect(info.scheduledChange).toBeNull();
+      expect(info.hasValidPaymentMethod).toBe(false);
+      expect(info.billingPeriod?.start.getUTCDate()).toBe(15);
+      expect(info.billingPeriod!.end.getTime()).toBeGreaterThan(
+        info.billingPeriod!.start.getTime(),
+      );
+    });
   });
 
   describe("createCheckoutSession", () => {
@@ -280,7 +298,7 @@ describe("chbBillingService", () => {
         name: "Org",
         email: "user@example.com",
         planCode: "LANGFUSE_PRO",
-        returnUrl: `https://cloud.langfuse.com/organization/${ORG_ID}/settings/billing`,
+        returnUrl: `https://cloud.langfuse.com/organization/${ORG_ID}/settings/billing?checkout=return`,
         idempotencyKey: `chb.checkout.create:orgId=${ORG_ID}:planCode=LANGFUSE_PRO:op=op-checkout`,
       });
       // Claimed with the guarded statement, never a blind read-then-write.
@@ -442,6 +460,19 @@ describe("chbBillingService", () => {
       expect(clientMock.createCheckoutSession).not.toHaveBeenCalled();
     });
 
+    it("answers a conflict for an org whose plan is already attached", async () => {
+      // The billing page still offers checkout while its session predates the
+      // webhook that attached the plan: a stale view, not a server fault.
+      withOrg(chbConfig());
+
+      expect(
+        await trpcCode(
+          service().createCheckoutSession(ORG_ID, productIdFor("LANGFUSE_PRO")),
+        ),
+      ).toBe("CONFLICT");
+      expect(clientMock.createCheckoutSession).not.toHaveBeenCalled();
+    });
+
     it.each([
       ["a stripe customer", { customerId: "cus_1" }],
       ["an active stripe subscription", { activeSubscriptionId: "sub_1" }],
@@ -586,6 +617,20 @@ describe("chbBillingService", () => {
       await expect(
         service().changePlan(ORG_ID, productIdFor("LANGFUSE_PRO_TEAMS")),
       ).rejects.toBe(boom);
+    });
+
+    it("fails a plan change when CHB has no attached plan", async () => {
+      withOrg(chbConfig({ planCode: "LANGFUSE_CORE" }));
+      const missing = new ChbApiError(
+        "CHB API GET attachedplan failed with status 404",
+        404,
+      );
+      clientMock.getAttachedPlan.mockRejectedValue(missing);
+
+      await expect(
+        service().changePlan(ORG_ID, productIdFor("LANGFUSE_PRO_TEAMS")),
+      ).rejects.toBe(missing);
+      expect(clientMock.setScheduledChange).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -804,15 +849,38 @@ describe("chbBillingService", () => {
         { id: "project-1" },
         { id: "project-2" },
       ]);
-      mocks.traceCounts.mockResolvedValue([
-        { projectId: "project-1", count: 10 },
-      ]);
-      mocks.observationCounts.mockResolvedValue([
-        { projectId: "project-1", count: 100 },
-        { projectId: "project-2", count: 50 },
-      ]);
-      mocks.scoreCounts.mockResolvedValue([
-        { projectId: "project-2", count: 5 },
+      const day = (date: string) => new Date(`2026-10-${date}T00:00:00Z`);
+      mocks.billableUnitCounts.mockResolvedValue([
+        {
+          bucket: day("01"),
+          projectId: "project-1",
+          eventType: "trace",
+          count: 10,
+        },
+        {
+          bucket: day("01"),
+          projectId: "project-1",
+          eventType: "observation",
+          count: 60,
+        },
+        {
+          bucket: day("05"),
+          projectId: "project-1",
+          eventType: "observation",
+          count: 40,
+        },
+        {
+          bucket: day("05"),
+          projectId: "project-2",
+          eventType: "observation",
+          count: 50,
+        },
+        {
+          bucket: day("06"),
+          projectId: "project-2",
+          eventType: "score",
+          count: 5,
+        },
       ]);
 
       const usage = await service().getUsage(ORG_ID);
@@ -830,14 +898,12 @@ describe("chbBillingService", () => {
       expect(projectFindMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { orgId: ORG_ID, deletedAt: null } }),
       );
-      const interval = {
-        start: new Date("2026-10-01T00:00:00Z"),
-        end: new Date("2026-10-06T12:00:00Z"),
+      expect(mocks.billableUnitCounts).toHaveBeenCalledWith({
         projectIds: ["project-1", "project-2"],
-      };
-      expect(mocks.traceCounts).toHaveBeenCalledWith(interval);
-      expect(mocks.observationCounts).toHaveBeenCalledWith(interval);
-      expect(mocks.scoreCounts).toHaveBeenCalledWith(interval);
+        from: new Date("2026-10-01T00:00:00Z"),
+        to: new Date("2026-10-06T12:00:00Z"),
+        granularity: "day",
+      });
     });
 
     it("falls back to the cached cycle counter without an attached plan", async () => {
@@ -846,7 +912,21 @@ describe("chbBillingService", () => {
       const usage = await service().getUsage(ORG_ID);
 
       expect(clientMock.getAttachedPlan).not.toHaveBeenCalled();
-      expect(mocks.traceCounts).not.toHaveBeenCalled();
+      expect(mocks.billableUnitCounts).not.toHaveBeenCalled();
+      expect(usage.usageCount).toBe(4_200);
+      expect(usage.usageType).toBe("units");
+      expect(usage.billingPeriod.start.getUTCDate()).toBe(15);
+    });
+
+    it("falls back to the cached cycle counter when CHB has no attached plan", async () => {
+      withOrg(chbConfig());
+      clientMock.getAttachedPlan.mockRejectedValue(
+        new ChbApiError("CHB API GET attachedplan failed with status 404", 404),
+      );
+
+      const usage = await service().getUsage(ORG_ID);
+
+      expect(mocks.billableUnitCounts).not.toHaveBeenCalled();
       expect(usage.usageCount).toBe(4_200);
       expect(usage.usageType).toBe("units");
       expect(usage.billingPeriod.start.getUTCDate()).toBe(15);

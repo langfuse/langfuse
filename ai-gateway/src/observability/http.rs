@@ -13,7 +13,7 @@ use tower_http::trace::TraceLayer;
 use tracing::Span;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
-use super::request::{ErrorOrigin, RequestObservation, Summary};
+use super::request::{ErrorOrigin, RequestObservation};
 use crate::server::ConnectionId;
 
 /// Instrument application routes; mount health probes outside this router.
@@ -24,7 +24,7 @@ pub fn instrument(router: Router) -> Router {
             TraceLayer::new_for_http()
                 .make_span_with(|request: &Request<Body>| {
                     let (method, route) = request_labels(request);
-                    let span = tracing::info_span!(parent: None, "http.server", otel.name = %format_args!("{method} {route}"), otel.kind = "server", http.request.method = method, http.route = route, http.request.body.size = tracing::field::Empty, http.response.status_code = tracing::field::Empty, otel.status_code = tracing::field::Empty, otel.status_description = tracing::field::Empty, error.type = tracing::field::Empty, error.origin = tracing::field::Empty, gateway.request.id = tracing::field::Empty, gateway.connection.id = tracing::field::Empty, gateway.client.request.id = tracing::field::Empty, langfuse.organization.id = tracing::field::Empty, langfuse.project.id = tracing::field::Empty, gateway.provider = tracing::field::Empty, gateway.provider.connection.id = tracing::field::Empty, gateway.provider.connection.name = tracing::field::Empty, gateway.upstream.model = tracing::field::Empty, provider_request_id = tracing::field::Empty, gateway.outcome = tracing::field::Empty, gateway.first_byte_ms = tracing::field::Empty);
+                    let span = tracing::info_span!(parent: None, "http.server", otel.name = %format_args!("{method} {route}"), otel.kind = "server", http.request.method = method, http.route = route, http.request.body.size = tracing::field::Empty, http.response.status_code = tracing::field::Empty, otel.status_code = tracing::field::Empty, otel.status_description = tracing::field::Empty, error.type = tracing::field::Empty, error.origin = tracing::field::Empty, gateway.request.id = tracing::field::Empty, gateway.connection.id = tracing::field::Empty, gateway.client.request.id = tracing::field::Empty, langfuse.organization.id = tracing::field::Empty, langfuse.project.id = tracing::field::Empty, gateway.provider = tracing::field::Empty, gateway.provider.connection.id = tracing::field::Empty, gateway.provider.connection.name = tracing::field::Empty, gateway.upstream.model = tracing::field::Empty, provider_request_id = tracing::field::Empty, gateway.outcome = tracing::field::Empty, gateway.first_byte_ms = tracing::field::Empty, gateway.has_guardrails = tracing::field::Empty);
                     if let Some(ConnectInfo(ConnectionId(id))) = request.extensions().get::<ConnectInfo<ConnectionId>>() {
                         span.record("gateway.connection.id", id.as_str());
                     }
@@ -68,6 +68,7 @@ async fn observe_request(mut request: Request<Body>, next: Next) -> Response {
     let status = response.status();
     let summary = observation.summary();
     let (origin, reason) = summary.error.unwrap_or_else(|| fallback_error(status));
+    Span::current().record("gateway.has_guardrails", summary.has_guardrails);
     record_span_error(origin, reason, status);
     super::metrics::http_response(
         elapsed,
@@ -80,7 +81,9 @@ async fn observe_request(mut request: Request<Body>, next: Next) -> Response {
             provider: summary.provider,
         },
     );
-    record_overhead(&route, &summary, elapsed);
+    if let Some(overhead) = summary.overhead(elapsed) {
+        super::metrics::overhead(&route, summary.provider, summary.has_guardrails, overhead);
+    }
     if let Some(bytes) = summary.request_bytes {
         super::metrics::request_body_size(&route, summary.provider, bytes);
     }
@@ -105,16 +108,6 @@ fn record_span_error(origin: ErrorOrigin, reason: &'static str, status: StatusCo
     span.record("error.type", reason);
     if status.is_server_error() {
         span.record("otel.status_description", reason);
-    }
-}
-
-/// Overhead is only defined for requests that waited on a provider.
-fn record_overhead(route: &str, summary: &Summary, elapsed: Duration) {
-    if let Some(provider_headers) = summary.provider_headers {
-        let total = elapsed
-            .saturating_sub(summary.request_body.unwrap_or_default())
-            .saturating_sub(provider_headers);
-        super::metrics::overhead(route, summary.provider, total);
     }
 }
 

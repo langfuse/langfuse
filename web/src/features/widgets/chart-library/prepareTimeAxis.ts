@@ -15,6 +15,7 @@
  * The exact date+time always lives in the tooltip, so nothing is lost.
  */
 
+import { truncateWithSuffix } from "@langfuse/shared";
 import { getEvenTickInterval } from "@/src/features/widgets/chart-library/utils";
 
 const MINUTE = 60_000;
@@ -63,8 +64,10 @@ const TEMPORAL_TICK_RIGHT_PADDING_PX = 16;
  * dropping the tail preserves what tells ticks apart; the tooltip has the full
  * name. Short labels pass through untouched. */
 function truncateCategoryLabel(label: string): string {
-  if (label.length <= MAX_CATEGORY_LABEL_CHARS) return label;
-  return `${label.slice(0, MAX_CATEGORY_LABEL_CHARS - 1)}…`;
+  return truncateWithSuffix(label, MAX_CATEGORY_LABEL_CHARS, {
+    suffix: "…",
+    limitIncludesSuffix: true,
+  });
 }
 
 /**
@@ -190,6 +193,11 @@ export type PrepareTimeAxisOptions = {
    * whose timestamp labels are always useful.
    */
   hideCategoryTickLabels?: boolean;
+  /**
+   * Read every label in UTC, whatever the bucket size. For a chart that says
+   * its buckets are UTC.
+   */
+  utcLabels?: boolean;
 };
 
 /**
@@ -274,14 +282,6 @@ export function prepareTimeAxis(
   const minTs = Math.min(...timestamps);
   const maxTs = Math.max(...timestamps);
   const span = count >= 2 ? maxTs - minTs : 0;
-  // Date ticks normally omit the year (one unit per scale), but show it when the
-  // range straddles a year boundary so "Dec 29 → Jan 5" stays unambiguous.
-  // UTC year to match date/month formatters (buckets are UTC-aligned; local
-  // midnight would otherwise drop the year on a range that only crosses Jan 1
-  // in the browser timezone).
-  const crossesYear =
-    new Date(minTs).getUTCFullYear() !== new Date(maxTs).getUTCFullYear();
-
   const mode: AxisMode =
     span > 0 && span <= TIME_SCALE_MAX
       ? "time"
@@ -306,15 +306,28 @@ export function prepareTimeAxis(
   const subHour = bucketMs > 0 && bucketMs < HOUR;
   const subDay = bucketMs > 0 && bucketMs < DAY;
 
-  // Date/month labels use UTC so a UTC-midnight bucket is not formatted as the
-  // previous local evening. Intraday time ticks stay in the browser timezone.
-  const calendarTimeZone = mode === "time" ? undefined : "UTC";
+  // Buckets of a day or more are UTC-aligned, so their date/month labels use
+  // UTC: a UTC-midnight bucket is not formatted as the previous local evening.
+  // Sub-day buckets are instants and stay in the browser timezone, whether the
+  // tick shows a time or the date above it.
+  const calendarTimeZone =
+    !options.utcLabels && (mode === "time" || subDay) ? undefined : "UTC";
+
+  // Date ticks normally omit the year (one unit per scale), but show it when the
+  // range straddles a year boundary so "Dec 29 → Jan 5" stays unambiguous. The
+  // year is read in the timezone the labels use.
+  const yearOf = (timestamp: number) =>
+    calendarTimeZone
+      ? new Date(timestamp).getUTCFullYear()
+      : new Date(timestamp).getFullYear();
+  const crossesYear = yearOf(minTs) !== yearOf(maxTs);
 
   const formatTick = (raw: unknown): string => {
     const date = parseChartTimestamp(raw);
     if (!date) return typeof raw === "string" ? raw : "";
     if (mode === "time") {
       return date.toLocaleTimeString("en-US", {
+        timeZone: calendarTimeZone,
         hour: "numeric",
         ...(subHour ? { minute: "2-digit" } : {}),
       });

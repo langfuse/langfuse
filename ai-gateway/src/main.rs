@@ -2,6 +2,7 @@ use std::{error::Error, io, net::SocketAddr, process::ExitCode};
 
 use ai_gateway::{
     config::GatewayConfig,
+    crypto::{self, FipsMode},
     http,
     inference::InferenceService,
     observability,
@@ -27,7 +28,17 @@ async fn main() -> ExitCode {
 
 async fn run() -> Result<(), Box<dyn Error>> {
     let mut config = GatewayConfig::from_env()?;
+    crypto::init(config.fips_mode)?;
     let observability = observability::init(&config)?;
+    if config.fips_mode == FipsMode::Required {
+        let module = crypto::fips_module_info();
+        tracing::info!(
+            fips_module = module.name,
+            awslc_version = module.version,
+            fips_version = module.fips_version,
+            "FIPS 140-3 mode active"
+        );
+    }
     if config.uses_deprecated_connection_drain_timeout_name {
         tracing::warn!(
             "LANGFUSE_AI_GATEWAY_SHUTDOWN_TIMEOUT_SECONDS is deprecated; set LANGFUSE_AI_GATEWAY_CONNECTION_DRAIN_TIMEOUT_SECONDS instead"
@@ -63,6 +74,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     }
     let inference_enabled = inference.is_some();
     let telemetry = inference.as_ref().and_then(InferenceService::telemetry);
+    let spend_tasks = inference.as_ref().map(InferenceService::spend_tasks);
     let state = if inference_enabled {
         GatewayLifecycleState::default()
     } else {
@@ -85,9 +97,18 @@ async fn run() -> Result<(), Box<dyn Error>> {
     .await;
     // Starts after draining so a drain that hits its deadline cannot consume the flush.
     let flush_deadline = tokio::time::Instant::now() + config.telemetry_shutdown_timeout;
-    if let Some(telemetry) = telemetry {
-        telemetry.shutdown(flush_deadline).await;
-    }
+    tokio::join!(
+        async {
+            if let Some(spend_tasks) = &spend_tasks {
+                spend_tasks.shutdown(flush_deadline).await;
+            }
+        },
+        async {
+            if let Some(telemetry) = &telemetry {
+                telemetry.shutdown(flush_deadline).await;
+            }
+        },
+    );
     if result.is_err() {
         tracing::error!("gateway shutdown failed");
     } else {

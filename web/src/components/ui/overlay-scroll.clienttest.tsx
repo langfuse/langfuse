@@ -7,7 +7,7 @@
  * for wheel and touch while keyboard navigation still works.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Combobox } from "@/src/components/ui/Combobox";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
   Popover,
   PopoverContent,
@@ -48,7 +48,7 @@ describe("overlay content keeps scroll events local", () => {
     fireEvent.touchMove(element);
   };
 
-  it("popover: neither event reaches the document", () => {
+  it("popover: neither event reaches the document", async () => {
     render(
       <Popover open>
         <PopoverTrigger>open</PopoverTrigger>
@@ -58,12 +58,12 @@ describe("overlay content keeps scroll events local", () => {
       </Popover>,
     );
 
-    scroll(screen.getByRole("button", { name: "option" }));
+    scroll(await screen.findByRole("button", { name: "option" }));
 
     expect(atDocument).toEqual([]);
   });
 
-  it("hover card: neither event reaches the document", () => {
+  it("hover card: neither event reaches the document", async () => {
     render(
       <ControlledHoverCard
         open
@@ -75,7 +75,7 @@ describe("overlay content keeps scroll events local", () => {
       { wrapper: LayerProvider },
     );
 
-    scroll(screen.getByText("preview"));
+    scroll(await screen.findByText("preview"));
 
     expect(atDocument).toEqual([]);
   });
@@ -91,7 +91,10 @@ describe("overlay content keeps scroll events local", () => {
   it("disabling a combobox suspends an already open portal", async () => {
     const onValueChange = vi.fn();
     const selector = (disabled: boolean) => (
-      <Combobox
+      <SelectInput
+        value=""
+        placeholder="Select an option"
+        search={{ placeholder: "Search options" }}
         options={[{ value: "one", label: "First option" }]}
         onValueChange={onValueChange}
         disabled={disabled}

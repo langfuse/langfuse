@@ -25,6 +25,7 @@ const BLOCKED_CIDRS = [
   "::ffff:0:0/96", // IPv4-mapped IPv6
   "fc00::/7", // unique-local
   "fe80::/10", // link-local
+  "fec0::/10", // deprecated site-local (RFC 3879)
   "ff00::/8", // multicast
   "100::/64", // discard-only
   "64:ff9b::/96", // NAT64 IPv4 embedded in IPv6
@@ -113,6 +114,7 @@ export function isIPAddress(hostname: string): boolean {
  * Check if hostname should be blocked based on patterns
  */
 export function isHostnameBlocked(hostname: string): boolean {
+  const normalizedHostname = stripTrailingDots(hostname.trim().toLowerCase());
   const blockedPatterns = [
     // Localhost variations
     "localhost",
@@ -138,10 +140,13 @@ export function isHostnameBlocked(hostname: string): boolean {
   for (const pattern of blockedPatterns) {
     if (pattern.startsWith("*.")) {
       const suffix = pattern.slice(2);
-      if (hostname === suffix || hostname.endsWith(`.${suffix}`)) {
+      if (
+        normalizedHostname === suffix ||
+        normalizedHostname.endsWith(`.${suffix}`)
+      ) {
         return true;
       }
-    } else if (hostname === pattern) {
+    } else if (normalizedHostname === pattern) {
       return true;
     }
   }
@@ -165,4 +170,12 @@ function normalizeIPAddress(ipString: string): string {
     .toLowerCase()
     .trim()
     .replace(/^\[|\]$/g, "");
+}
+
+function stripTrailingDots(hostname: string): string {
+  let end = hostname.length;
+  while (end > 0 && hostname.charCodeAt(end - 1) === 46) {
+    end -= 1;
+  }
+  return end === hostname.length ? hostname : hostname.slice(0, end);
 }

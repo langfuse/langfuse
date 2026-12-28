@@ -1,4 +1,4 @@
-import { type ComponentProps, useMemo } from "react";
+import { type ComponentProps, useMemo, useState } from "react";
 import { startCase } from "lodash";
 import { type UseFormReturn } from "react-hook-form";
 
@@ -10,11 +10,13 @@ import {
   FormMessage,
 } from "@/src/components/ui/form";
 import { Label } from "@/src/components/ui/label";
-import { SelectDropdown } from "@/src/components/design-system/SelectDropdown/SelectDropdown";
+// eslint-disable-next-line boundaries/dependencies, eslint-js/no-restricted-imports -- Existing standalone select trigger; migrate to InlineSelect/SelectInput later.
+import { SelectDropdown } from "@/src/components/design-system/internal/SelectDropdown/SelectDropdown";
 import { CompactConnectorRow } from "@/src/features/filters/components/CompactConnectorRow";
 import { CompactPickerButton } from "@/src/features/filters/components/CompactPickerButton";
 import { ConnectedMetricsFilterBuilder } from "@/src/features/metrics/components/ConnectedMetricsFilterBuilder";
 import { viewDeclarations, type FilterState } from "@langfuse/shared";
+import { measureLabelOverride } from "@langfuse/shared/query";
 import {
   type CreateMonitor,
   getValidMonitorAggregationsForMeasure,
@@ -48,6 +50,10 @@ export const MonitorMetricDefinition = ({
     () => getMeasuresByAggregation(view),
     [view],
   );
+
+  const [openPicker, setOpenPicker] = useState<
+    "view" | "aggregation" | "measure"
+  >();
 
   /** changeAggregation snaps the measure to the first one the new aggregation supports. */
   const changeAggregation = (next: MonitorAggregation) => {
@@ -87,7 +93,12 @@ export const MonitorMetricDefinition = ({
             render={({ field }) => (
               <FormItem className="min-w-0 flex-1 space-y-0">
                 <FormControl>
-                  <SelectDropdown
+                  <SelectDropdown<MonitorView>
+                    openState={{
+                      open: openPicker === "view",
+                      onOpenChange: (open) =>
+                        setOpenPicker(open ? "view" : undefined),
+                    }}
                     value={field.value as MonitorView}
                     onValueChange={changeView}
                     options={MonitorViewSchema.options.map(viewOption)}
@@ -113,7 +124,12 @@ export const MonitorMetricDefinition = ({
             render={({ field }) => (
               <FormItem className="min-w-0 flex-1 space-y-0">
                 <FormControl>
-                  <SelectDropdown
+                  <SelectDropdown<MonitorAggregation>
+                    openState={{
+                      open: openPicker === "aggregation",
+                      onOpenChange: (open) =>
+                        setOpenPicker(open ? "aggregation" : undefined),
+                    }}
                     value={field.value}
                     onValueChange={changeAggregation}
                     options={[...measuresByAggregation.keys()].map((a) => ({
@@ -141,6 +157,11 @@ export const MonitorMetricDefinition = ({
               <FormItem className="min-w-0 flex-1 space-y-0">
                 <FormControl>
                   <SelectDropdown
+                    openState={{
+                      open: openPicker === "measure",
+                      onOpenChange: (open) =>
+                        setOpenPicker(open ? "measure" : undefined),
+                    }}
                     value={field.value}
                     onValueChange={field.onChange}
                     options={measureOptions(
@@ -249,7 +270,7 @@ function measureOption(
 /** measureLabel renders a measure name, with the row count as "All <view>", e.g. "All observations". */
 function measureLabel(measure: string, view: MonitorView): string {
   if (measure === countMeasure) return `All ${viewLabels[view].toLowerCase()}`;
-  return startCase(measure);
+  return startCase(measureLabelOverride(measure) ?? measure);
 }
 
 /** getMeasuresByAggregation maps each aggregation to the view's measures it is valid for, count first. */
@@ -299,5 +320,5 @@ type SelectDropdownOption<V extends string> = Exclude<
 /** MonitorAggregation is an aggregation a monitor metric can use. */
 type MonitorAggregation = CreateMonitor["metric"]["aggregation"];
 
-/** __test exposes private helpers to co-located tests without widening the module API. */
+/** @internal */
 export const __test = { getMeasuresByAggregation };

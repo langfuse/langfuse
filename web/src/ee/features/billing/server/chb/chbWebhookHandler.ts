@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
+import { syncOrgPlanChangeToSfdc } from "@/src/ee/features/sfdc-sync/server/planChangeSync";
 import { env } from "@/src/env.mjs";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -11,6 +12,7 @@ import {
   type ChbPlanCode,
   chbPlanCodes,
   chbPlanCodeToPlan,
+  CloudConfigMigrationSchema,
   CloudConfigSchema,
   parseDbOrg,
   type ParsedOrganization,
@@ -35,9 +37,11 @@ import { sendChbProjectEvent } from "./chbProjectEvents";
  * this handler is the single writer of `cloudConfig.clickhouse` (plus the
  * checkout-session write of `organizationId`).
  *
- * Pipeline: verify HMAC → dedupe → resolve org (region fan-out) → ordering
- * guard → per-event effect (created/updated read the plan back from CHB) →
- * invalidateCachedOrgApiKeys + auditLog.
+ * Pipeline: verify HMAC → ack created → dedupe → resolve org (region fan-out)
+ * → ordering guard → per-event effect (updated/scheduled read the plan back
+ * from CHB) → invalidateCachedOrgApiKeys + auditLog. An org that is moving
+ * from Stripe resolves through its migration instead and takes its own path,
+ * see handleMigrationEvent.
  */
 
 const CHB_SIGNATURE_HEADER = "x-chb-signature";
@@ -57,9 +61,9 @@ const DEDUPE_TTL_SECONDS = 24 * 60 * 60;
 // but neither the attached plan id nor payment or billing-period details, so
 // the handler reads the attached plan back from CHB's REST API on receipt.
 
-// The detail-types CHB's billing-api emits for an attached plan. The switch
-// in the handler is exhaustive over this list; a type outside it fails the
-// schema and is answered 400.
+// The detail-types CHB's billing-api emits for an attached plan. Created is
+// acknowledged without effect; the switch in the handler is exhaustive over
+// the rest. A type outside the list fails the schema and is answered 400.
 const ChbWebhookEventTypeSchema = z.enum([
   "BILLING_ATTACHEDPLAN_CREATED",
   "BILLING_ATTACHEDPLAN_UPDATED",
@@ -138,6 +142,7 @@ function digestsMatch(expectedHex: string, candidateHex: string): boolean {
  * The dispatcher re-signs on every delivery attempt, so the short window stays
  * compatible with its multi-day retry budget. One local secret is enough for a
  * rotation: while CHB signs with both keys, any `v1` matching ours passes.
+ * @internal
  */
 export function verifyChbSignature(params: {
   rawBody: string | Buffer;
@@ -184,6 +189,22 @@ async function getOrgByChbOrganizationId(
     where: {
       cloudConfig: {
         path: ["clickhouse", "organizationId"],
+        equals: chbOrganizationId,
+      },
+    },
+  });
+  return org ? parseDbOrg(org) : null;
+}
+
+/** The org whose scheduled migration from Stripe attached the plan of this CHB
+ * organization. Until the switch only the migration names it. */
+async function getOrgByMigration(
+  chbOrganizationId: string,
+): Promise<ParsedOrganization | null> {
+  const org = await prisma.organization.findFirst({
+    where: {
+      cloudConfig: {
+        path: ["migration", "chbOrganizationId"],
         equals: chbOrganizationId,
       },
     },
@@ -295,6 +316,17 @@ export async function chbWebhookHandler(req: NextRequest) {
 
   logger.info(`[CHB Webhook] Start ${event.type}`, { payload: event });
 
+  // CHB reports every attached-plan state, the first one included, on
+  // BILLING_ATTACHEDPLAN_UPDATED, which the handler applies as an upsert.
+  // Created carries nothing beyond that, so it is acknowledged without touching
+  // the org: no state, no ordering-guard advance, no dedupe claim.
+  if (event.type === "BILLING_ATTACHEDPLAN_CREATED") {
+    logger.info(
+      `[CHB Webhook] Acknowledging ${event.type} ${event.eventId} without applying it`,
+    );
+    return NextResponse.json({ received: true }, { status: 200 });
+  }
+
   if (await isDuplicateEvent(event.eventId)) {
     logger.info(
       `[CHB Webhook] Duplicate event ${event.eventId} (${event.type}), skipping`,
@@ -306,6 +338,10 @@ export async function chbWebhookHandler(req: NextRequest) {
   const chOrganizationId = event.data.payload.organizationId;
   const parsedOrg = await getOrgByChbOrganizationId(chOrganizationId);
   if (!parsedOrg) {
+    const migratingOrg = await getOrgByMigration(chOrganizationId);
+    if (migratingOrg) {
+      return await handleMigrationEvent(migratingOrg, event);
+    }
     logger.info(
       `[CHB Webhook] No org for CHB organization ${chOrganizationId} in this region, ignoring`,
     );
@@ -362,12 +398,9 @@ export async function chbWebhookHandler(req: NextRequest) {
 
   try {
     switch (event.type) {
-      case "BILLING_ATTACHEDPLAN_CREATED":
-        await handleAttachedPlanCreated(parsedOrg, event);
-        break;
       case "BILLING_ATTACHEDPLAN_UPDATED":
       case "BILLING_ATTACHEDPLAN_SCHEDULED":
-        await handleAttachedPlanChanged(parsedOrg, event);
+        await handleAttachedPlanUpsert(parsedOrg, event);
         break;
       case "BILLING_ATTACHEDPLAN_CANCELLED":
         await handleAttachedPlanCancelled(parsedOrg, event);
@@ -399,7 +432,8 @@ export async function chbWebhookHandler(req: NextRequest) {
 /**
  * Persist a new clickhouse block + org columns, then propagate: the resolved
  * plan and suspension flag are baked into the Redis-cached API-key record, so
- * every write ends with a cache invalidation.
+ * every write ends with a cache invalidation, and a resolved plan that moved
+ * is pushed to SFDC like the Stripe webhook does.
  *
  * The organization update is the commit point. It persists this event's
  * occurredAt as lastEventCreatedAt, after which the ordering guard drops any
@@ -412,6 +446,9 @@ async function persistAndPropagate(params: {
   parsedOrg: ParsedOrganization;
   event: ChbWebhookEvent;
   clickhouse: unknown;
+  // The switch of an org migrated from Stripe: the same write drops its Stripe
+  // state, whose ids the migration block keeps.
+  completedMigration?: unknown;
   orgColumns?: {
     cloudBillingCycleAnchor?: Date;
     cloudFreeTierUsageThresholdState?: null;
@@ -424,6 +461,14 @@ async function persistAndPropagate(params: {
   const updatedCloudConfig = {
     ...parsedOrg.cloudConfig,
     clickhouse: CloudConfigSchema.shape.clickhouse.parse(params.clickhouse),
+    ...(params.completedMigration === undefined
+      ? {}
+      : {
+          stripe: null,
+          migration: CloudConfigMigrationSchema.parse(
+            params.completedMigration,
+          ),
+        }),
   };
 
   await prisma.organization.update({
@@ -451,10 +496,7 @@ async function persistAndPropagate(params: {
   // surfaced rather than retried.
   try {
     await auditLog({
-      session: {
-        user: { id: "clickhouse-webhook" },
-        orgId: parsedOrg.id,
-      },
+      userId: "clickhouse-webhook",
       orgId: parsedOrg.id,
       resourceType: "organization",
       resourceId: parsedOrg.id,
@@ -465,6 +507,26 @@ async function persistAndPropagate(params: {
   } catch (error) {
     logger.error(
       `[CHB Webhook] Failed to write the audit log for ${event.type} on org ${parsedOrg.id}`,
+      error,
+    );
+    traceException(error);
+  }
+
+  // Post-commit too. The sync compares the plan resolved before and after this
+  // write, so payment-status flaps and scheduled-change snapshots push nothing.
+  // The anchor is the one this write persisted, else the stored one; SFDC
+  // ignores it on a downgrade to hobby.
+  try {
+    await syncOrgPlanChangeToSfdc({
+      orgBeforeUpdate: parsedOrg,
+      updatedCloudConfig,
+      billingCycleAnchor:
+        params.orgColumns?.cloudBillingCycleAnchor ??
+        parsedOrg.cloudBillingCycleAnchor,
+    });
+  } catch (error) {
+    logger.error(
+      `[CHB Webhook] Failed to sync the plan change to SFDC for org ${parsedOrg.id} after applying ${event.type}`,
       error,
     );
     traceException(error);
@@ -493,8 +555,8 @@ async function fetchAttachedPlan(
 }
 
 /**
- * What an event implies for the stored block, read back from CHB. Created and
- * updated both start here: the event only announces the attached plan, its
+ * What an event implies for the stored block, read back from CHB. Updated and
+ * scheduled both start here: the event only announces the attached plan, its
  * id, payment state and billing period live on CHB's REST side.
  */
 async function readAttachedPlanState(
@@ -529,8 +591,8 @@ async function readAttachedPlanState(
     // Same gate as the Stripe path: only clear the free-tier suspension once
     // payment is credibly current. A plan whose payment is pending or failed
     // must not un-block ingestion for an org that was suspended at the
-    // free-tier limit; BILLING_ATTACHEDPLAN_UPDATED lifts it once the payment
-    // goes active.
+    // free-tier limit; a later BILLING_ATTACHEDPLAN_UPDATED lifts it once the
+    // payment goes active.
     isPaidAndCurrent: attachedPlan.payment?.status === "active",
     // A full snapshot, not a merge: CHB is the source of truth, so a
     // re-subscription cannot inherit state from a previously cancelled plan.
@@ -552,25 +614,49 @@ async function readAttachedPlanState(
   };
 }
 
-async function handleAttachedPlanCreated(
+/** A new plan anchors the billing cycle on its start, or on today when CHB
+ * reports no period. */
+function planStartAnchor(attachedPlan: ChbAttachedPlan): Date {
+  const startDate = attachedPlan.period?.startDate;
+  return startDate ? new Date(startDate) : startOfDayUTC(new Date());
+}
+
+/**
+ * BILLING_ATTACHEDPLAN_UPDATED and BILLING_ATTACHEDPLAN_SCHEDULED: an upsert of
+ * the attached plan. Both re-read the plan and overwrite the snapshot.
+ *
+ * When no attached plan is stored yet -- a first subscription, or a
+ * re-subscription after a cancellation dropped the old one -- the event also
+ * sets the new plan up: it anchors the billing cycle on the plan start, seeds
+ * the default spend alerts and backfills project events. Whichever of the two
+ * events lands first does that, so an out-of-order delivery cannot skip it.
+ * Afterwards the billing cycle anchor stays put.
+ *
+ * A scheduled change is only a snapshot: the plan itself flips when the
+ * terminal updated or cancelled event lands, and we never execute scheduled
+ * changes locally on a timer -- CHB owns that moment.
+ */
+async function handleAttachedPlanUpsert(
   parsedOrg: ParsedOrganization,
   event: ChbWebhookEvent,
 ) {
   const { attachedPlan, isPaidAndCurrent, clickhouse } =
     await readAttachedPlanState(parsedOrg, event);
+  const isNewAttachedPlan = !parsedOrg.cloudConfig?.clickhouse?.attachedPlanId;
 
   await persistAndPropagate({
     parsedOrg,
     event,
     clickhouse,
     orgColumns: {
-      // First paid subscription anchors the billing cycle on the plan start
-      cloudBillingCycleAnchor: attachedPlan.period?.startDate
-        ? new Date(attachedPlan.period.startDate)
-        : startOfDayUTC(new Date()),
+      ...(isNewAttachedPlan
+        ? { cloudBillingCycleAnchor: planStartAnchor(attachedPlan) }
+        : {}),
       ...(isPaidAndCurrent ? { cloudFreeTierUsageThresholdState: null } : {}),
     },
   });
+
+  if (!isNewAttachedPlan) return;
 
   // Seed the plan's default spend alerts, as the Stripe path does on a first
   // subscription. Post-commit and best-effort: the plan is already applied, and
@@ -606,33 +692,6 @@ async function handleAttachedPlanCreated(
 }
 
 /**
- * BILLING_ATTACHEDPLAN_UPDATED and BILLING_ATTACHEDPLAN_SCHEDULED: plan,
- * payment or scheduled-change state moved on CHB's side. Both re-read and
- * overwrite the snapshot. A scheduled change is only a snapshot as well: the
- * plan itself flips when the terminal updated or cancelled event lands, and
- * we never execute scheduled changes locally on a timer -- CHB owns that
- * moment. The billing cycle anchor stays where the created event put it.
- */
-async function handleAttachedPlanChanged(
-  parsedOrg: ParsedOrganization,
-  event: ChbWebhookEvent,
-) {
-  const { isPaidAndCurrent, clickhouse } = await readAttachedPlanState(
-    parsedOrg,
-    event,
-  );
-
-  await persistAndPropagate({
-    parsedOrg,
-    event,
-    clickhouse,
-    orgColumns: isPaidAndCurrent
-      ? { cloudFreeTierUsageThresholdState: null }
-      : undefined,
-  });
-}
-
-/**
  * Terminal: the plan is gone, so there is nothing to read back -- CHB may
  * already answer 404 for the organization. Keep organizationId (the customer
  * and CH org survive cancellation) and stripeCustomerId (support tooling);
@@ -660,9 +719,127 @@ async function handleAttachedPlanCancelled(
   });
 }
 
+type Migration = z.infer<typeof CloudConfigMigrationSchema>;
+
+/**
+ * An event for an org moving from Stripe to CHB billing. Until the switch the
+ * org bills through Stripe, so neither the interlock nor the upsert of the
+ * regular path applies. `/migrate` may announce the plan days ahead; only
+ * BILLING_ATTACHEDPLAN_UPDATED once the migration's start has come switches
+ * the org, and anything earlier is acknowledged without effect.
+ */
+async function handleMigrationEvent(
+  parsedOrg: ParsedOrganization,
+  event: ChbWebhookEvent,
+): Promise<NextResponse> {
+  const migration = parsedOrg.cloudConfig?.migration;
+
+  // The stored migration names this CHB organization, yet it does not parse
+  // as a scheduled one. A human has to look; the 500 keeps the event inside
+  // CHB's retry budget while they do.
+  if (migration?.status !== "scheduled") {
+    await releaseEventClaim(event.eventId);
+    const message = `[CHB Webhook] Org ${parsedOrg.id} matches CHB organization ${event.data.payload.organizationId} by its migration, but holds no scheduled migration; refusing ${event.type}`;
+    logger.error(message);
+    traceException(message);
+    return NextResponse.json(
+      { message: "Webhook error: unreadable migration" },
+      { status: 500 },
+    );
+  }
+
+  // CHB withdrew the plan, but the Stripe subscription still ends at the
+  // start, so the org needs a human before then.
+  if (event.type === "BILLING_ATTACHEDPLAN_CANCELLED") {
+    const message = `[CHB Webhook] CHB cancelled the plan of org ${parsedOrg.id}'s migration; its Stripe subscription still ends at ${migration.startDate}`;
+    logger.error(message);
+    traceException(message);
+    return NextResponse.json({ received: true }, { status: 200 });
+  }
+
+  const hasStarted =
+    Date.now() >=
+    Date.parse(migration.startDate) - MAX_CLOCK_SKEW_SECONDS * 1000;
+  if (event.type !== "BILLING_ATTACHEDPLAN_UPDATED" || !hasStarted) {
+    logger.info(
+      `[CHB Webhook] ${event.type} for org ${parsedOrg.id}, whose migration starts at ${migration.startDate}; acknowledging without effect`,
+    );
+    return NextResponse.json({ received: true }, { status: 200 });
+  }
+
+  try {
+    await switchMigratedOrg(parsedOrg, migration, event);
+  } catch (error) {
+    await releaseEventClaim(event.eventId);
+    logger.error(
+      `[CHB Webhook] Failed to switch org ${parsedOrg.id} to CHB billing on ${event.type} (${event.eventId})`,
+      error,
+    );
+    traceException(error);
+    return NextResponse.json(
+      { message: "Failed to apply webhook event" },
+      { status: 500 },
+    );
+  }
+
+  return NextResponse.json({ received: true }, { status: 200 });
+}
+
+/**
+ * The switch: one write moves the org onto the attached plan and drops its
+ * Stripe state, then the org's projects are registered with CHB as of the
+ * migration's start, so CHB meters from the cutover however late this event
+ * arrived.
+ *
+ * Unlike a first subscription, the switch keeps the billing cycle anchor and
+ * seeds no spend alerts. The CHB plan starts where the Stripe period ended, on
+ * the same day of the month; the anchor is also the conversion date SFDC
+ * holds; and the org's own spend alerts carry over.
+ */
+async function switchMigratedOrg(
+  parsedOrg: ParsedOrganization,
+  migration: Migration,
+  event: ChbWebhookEvent,
+) {
+  const { isPaidAndCurrent, clickhouse } = await readAttachedPlanState(
+    parsedOrg,
+    event,
+  );
+
+  await persistAndPropagate({
+    parsedOrg,
+    event,
+    clickhouse,
+    completedMigration: {
+      ...migration,
+      status: "switched",
+      switchedAt: new Date().toISOString(),
+    },
+    orgColumns: isPaidAndCurrent
+      ? { cloudFreeTierUsageThresholdState: null }
+      : {},
+  });
+
+  // Post-commit and best-effort, like the backfill on a first subscription.
+  try {
+    await backfillProjectEvents(
+      parsedOrg,
+      clickhouse.organizationId,
+      new Date(migration.startDate),
+    );
+  } catch (error) {
+    logger.error(
+      `[CHB Webhook] Project backfill failed for org ${parsedOrg.id} after its switch`,
+      error,
+    );
+    traceException(error);
+  }
+}
+
 async function backfillProjectEvents(
   parsedOrg: ParsedOrganization,
   chbOrganizationId: string,
+  effectiveAt?: Date,
 ) {
   const projects = await prisma.project.findMany({
     where: { orgId: parsedOrg.id, deletedAt: null },
@@ -674,6 +851,7 @@ async function backfillProjectEvents(
         type: "LANGFUSE_PROJECT_CREATED",
         chbOrganizationId,
         projectId: project.id,
+        effectiveAt,
       }),
     ),
   );

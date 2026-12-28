@@ -11,15 +11,12 @@ import {
 import {
   createOrgProjectAndApiKey,
   isValidJSONSchema,
+  DatasetSchemaValidator,
   DatasetItemValidator,
   getDatasetItems,
   createDatasetItemFilterState,
 } from "@langfuse/shared/src/server";
 import { validateFieldAgainstSchema } from "@langfuse/shared";
-
-process.env.LANGFUSE_DATASET_SERVICE_READ_FROM_VERSIONED_IMPLEMENTATION =
-  "true";
-process.env.LANGFUSE_DATASET_SERVICE_WRITE_TO_VERSIONED_IMPLEMENTATION = "true";
 
 // Test schemas
 const TEST_SCHEMAS = {
@@ -94,6 +91,33 @@ const DATA = {
 // ============================================================================
 
 describe("Unit Tests - isValidJSONSchema", () => {
+  it("only resolves schema references through own properties at save and use time", () => {
+    for (const $ref of [
+      "isPrototypeOf",
+      "propertyIsEnumerable",
+      "#/isPrototypeOf",
+      "#/definitions/%74oString",
+    ]) {
+      const schema = { definitions: {}, $ref };
+      expect(isValidJSONSchema(schema)).toBe(false);
+      expect(
+        () => new DatasetSchemaValidator({ inputSchema: schema }),
+      ).toThrow();
+      expect(
+        () => new DatasetSchemaValidator({ expectedOutputSchema: schema }),
+      ).toThrow();
+    }
+
+    const schema = {
+      definitions: { toString: { type: "string" } },
+      $ref: "#/definitions/toString",
+    };
+    expect(isValidJSONSchema(schema)).toBe(true);
+    const validator = new DatasetSchemaValidator({ inputSchema: schema });
+    expect(validator.validateInput("ok").isValid).toBe(true);
+    expect(validator.validateInput(42).isValid).toBe(false);
+  });
+
   it("should return true for valid JSON Schema", () => {
     expect(isValidJSONSchema(TEST_SCHEMAS.simpleText)).toBe(true);
     expect(isValidJSONSchema(TEST_SCHEMAS.chatMessages)).toBe(true);
@@ -656,6 +680,50 @@ describe("Public API - Dataset Schema Enforcement", () => {
   });
 
   describe("POST /api/public/dataset-items - Schema Validation", () => {
+    it("rejects NUL in JSON keys and identifiers while sanitizing string values", async () => {
+      const datasetName = uniqueDatasetName("nul-validation");
+      await makeZodVerifiedAPICall(
+        PostDatasetsV2Response,
+        "POST",
+        "/api/public/v2/datasets",
+        { name: datasetName },
+        auth,
+      );
+
+      const nestedNulKey = { items: [{ "bad\u0000key": true }] };
+      const invalidFields = {
+        input: nestedNulKey,
+        expectedOutput: JSON.stringify(nestedNulKey),
+        metadata: nestedNulKey,
+        id: "bad\u0000id",
+        datasetName: "bad\u0000name",
+        sourceTraceId: "bad\u0000trace",
+        sourceObservationId: "bad\u0000observation",
+      };
+
+      for (const [field, value] of Object.entries(invalidFields)) {
+        const response = await makeAPICall<{ message: string }>(
+          "POST",
+          "/api/public/dataset-items",
+          { datasetName, input: { text: "hello" }, [field]: value },
+          auth,
+        );
+
+        expect(response.status, field).toBe(400);
+        expect(response.body.message).toContain(field);
+      }
+
+      const response = await makeZodVerifiedAPICall(
+        PostDatasetItemsV1Response,
+        "POST",
+        "/api/public/dataset-items",
+        { datasetName, input: { text: "hello\u0000world" } },
+        auth,
+      );
+
+      expect(response.body.input).toEqual({ text: "helloworld" });
+    });
+
     it("should create item with valid input (schema enforced)", async () => {
       const validInputTestDatasetName = uniqueDatasetName("valid-input-test");
       await makeAPICall(

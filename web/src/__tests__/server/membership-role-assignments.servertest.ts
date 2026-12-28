@@ -3,13 +3,14 @@ import { createMocks } from "node-mocks-http";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import type { Session } from "next-auth";
 
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { env } from "@/src/env.mjs";
 import { createProjectMembershipsOnSignup } from "@/src/features/auth/lib/createProjectMembershipsOnSignup";
 import { provisionStarterOrganizationForNewUser } from "@/src/features/onboarding/server/onboardingService";
 import {
   createOrgMembership,
   createProjectMembership,
+  deleteOrgMembership,
   deleteProjectMemberships,
   findOrCreateOrgMembership,
   findOrCreateProjectMembership,
@@ -40,9 +41,6 @@ vi.mock("@/src/env.mjs", async (importOriginal) => {
   const actual = await importOriginal<{ env: typeof env }>();
   return { ...actual, env: { ...actual.env } };
 });
-
-type SessionUser = NonNullable<Session["user"]>;
-type SessionOrganization = SessionUser["organizations"][number];
 
 const plan: Plan = "cloud:team";
 
@@ -128,41 +126,19 @@ describe("membership role assignments", () => {
       ? [
           {
             id: ownedOrgId,
-            name: ownedOrgId,
             role: Role.OWNER,
+            name: ownedOrgId,
             plan,
-            cloudConfig: undefined,
-            metadata: {},
-            aiFeaturesEnabled: false,
             aiTelemetryEnabled: true,
-            projects: [
-              {
-                id: projectId,
-                name: projectId,
-                role: Role.OWNER,
-                retentionDays: 30,
-                deletedAt: null,
-                metadata: {},
-              },
-            ],
-          } as unknown as SessionOrganization,
+            projects: [{ id: projectId, name: projectId }],
+          },
         ]
       : [];
-    return {
-      expires: "1",
-      user: {
-        id: userId,
-        email: `${userId}@example.com`,
-        name: userId,
-        canCreateOrganizations: true,
-        organizations,
-        featureFlags: testFeatureFlags(),
-      } as SessionUser,
-      environment: {
-        enableExperimentalFeatures: false,
-        selfHostedInstancePlan: plan,
-      },
-    };
+    return createSession({
+      user: { id: userId, email: `${userId}@example.com`, name: userId },
+      organizations,
+      environment: { selfHostedInstancePlan: plan },
+    });
   }
 
   /** callerFor calls tRPC as a user who may own an organization. */
@@ -240,8 +216,10 @@ describe("membership role assignments", () => {
       data: { name: randomUUID(), orgId: org.id },
     });
     const owner = await createUser();
-    await prisma.organizationMembership.create({
-      data: { orgId: org.id, userId: owner.id, role: Role.OWNER },
+    await createOrgMembership(prisma, {
+      orgId: org.id,
+      userId: owner.id,
+      role: Role.OWNER,
     });
     orgId = org.id;
     projectId = project.id;
@@ -405,8 +383,10 @@ describe("membership role assignments", () => {
         const otherOrg = await prisma.organization.create({
           data: { name: randomUUID() },
         });
-        const otherMembership = await prisma.organizationMembership.create({
-          data: { orgId: otherOrg.id, userId: user.id, role: Role.VIEWER },
+        const otherMembership = await createOrgMembership(prisma, {
+          orgId: otherOrg.id,
+          userId: user.id,
+          role: Role.VIEWER,
         });
 
         await expect(
@@ -421,9 +401,66 @@ describe("membership role assignments", () => {
         expect(
           await prisma.projectMembership.count({ where: { userId: user.id } }),
         ).toBe(0);
-        expect(await rolesOf(user.id)).toEqual([]);
+        expect(await rolesOf(user.id)).toEqual([org(otherOrg.id, "VIEWER")]);
       },
     );
+
+    it.each([
+      ["saveProjectMembership", saveProjectMembership],
+      ["createProjectMembership", createProjectMembership],
+      ["findOrCreateProjectMembership", findOrCreateProjectMembership],
+    ])(
+      "%s rejects an organization membership in another organization",
+      async (_, writeProjectMembership) => {
+        const user = await createUser();
+        const otherOrg = await prisma.organization.create({
+          data: { name: randomUUID() },
+        });
+        const otherMembership = await createOrgMembership(prisma, {
+          orgId: otherOrg.id,
+          userId: user.id,
+          role: Role.VIEWER,
+        });
+
+        await expect(
+          writeProjectMembership(prisma, {
+            orgId,
+            orgMembershipId: otherMembership.id,
+            projectId,
+            userId: user.id,
+            role: Role.ADMIN,
+          }),
+        ).rejects.toBeInstanceOf(LangfuseNotFoundError);
+        expect(
+          await prisma.projectMembership.count({ where: { userId: user.id } }),
+        ).toBe(0);
+        expect(await rolesOf(user.id)).toEqual([org(otherOrg.id, "VIEWER")]);
+      },
+    );
+
+    it("rejects a membership role change that skips its role assignment", async () => {
+      const user = await createUser();
+      await createOrgMembership(prisma, {
+        orgId,
+        userId: user.id,
+        role: Role.VIEWER,
+      });
+
+      await expect(
+        prisma.$executeRaw`
+          UPDATE organization_memberships SET role = 'ADMIN'
+          WHERE org_id = ${orgId} AND user_id = ${user.id}
+        `,
+      ).rejects.toThrow(/do not match membership role ADMIN/);
+      expect(await rolesOf(user.id)).toEqual([org(orgId, "VIEWER")]);
+
+      await updateOrgMembership(prisma, {
+        orgId,
+        userId: user.id,
+        role: Role.ADMIN,
+      });
+      expect(await rolesOf(user.id)).toEqual([org(orgId, "ADMIN")]);
+    });
 
     it("saveProjectMembership waits for a concurrent project transfer", async () => {
       const user = await createUser();
@@ -507,7 +544,7 @@ describe("membership role assignments", () => {
 
       await ownerCaller().members.create({
         orgId,
-        email: user.email!,
+        emails: [user.email!],
         orgRole: Role.MEMBER,
         projectId,
         projectRole: Role.VIEWER,
@@ -522,13 +559,13 @@ describe("membership role assignments", () => {
       const user = await createUser();
       await ownerCaller().members.create({
         orgId,
-        email: user.email!,
+        emails: [user.email!],
         orgRole: Role.NONE,
       });
 
       await ownerCaller().members.create({
         orgId,
-        email: user.email!,
+        emails: [user.email!],
         orgRole: Role.NONE,
         projectId,
         projectRole: Role.ADMIN,
@@ -543,7 +580,7 @@ describe("membership role assignments", () => {
       const user = await createUser();
       await ownerCaller().members.create({
         orgId,
-        email: user.email!,
+        emails: [user.email!],
         orgRole: Role.MEMBER,
       });
 
@@ -560,7 +597,7 @@ describe("membership role assignments", () => {
       const user = await createUser();
       await ownerCaller().members.create({
         orgId,
-        email: user.email!,
+        emails: [user.email!],
         orgRole: Role.VIEWER,
       });
       const input = {
@@ -597,7 +634,7 @@ describe("membership role assignments", () => {
       const user = await createUser();
       await ownerCaller().members.create({
         orgId,
-        email: user.email!,
+        emails: [user.email!],
         orgRole: Role.MEMBER,
         projectId,
         projectRole: Role.VIEWER,
@@ -605,12 +642,14 @@ describe("membership role assignments", () => {
       const otherOrg = await prisma.organization.create({
         data: { name: randomUUID() },
       });
-      await prisma.organizationMembership.create({
-        data: { orgId: otherOrg.id, userId: ownerId, role: Role.OWNER },
+      await createOrgMembership(prisma, {
+        orgId: otherOrg.id,
+        userId: ownerId,
+        role: Role.OWNER,
       });
       await callerFor(ownerId, otherOrg.id).members.create({
         orgId: otherOrg.id,
-        email: user.email!,
+        emails: [user.email!],
         orgRole: Role.VIEWER,
       });
 
@@ -651,13 +690,12 @@ describe("membership role assignments", () => {
       });
       expect(await rolesOf(user.id)).toEqual([org(orgId, "VIEWER")]);
 
-      await prisma.projectMembership.create({
-        data: {
-          projectId,
-          userId: user.id,
-          role: Role.ADMIN,
-          orgMembershipId: await orgMembershipId(user.id),
-        },
+      await createProjectMembership(prisma, {
+        orgId,
+        projectId,
+        userId: user.id,
+        role: Role.ADMIN,
+        orgMembershipId: await orgMembershipId(user.id),
       });
       await callOrgMemberships("DELETE", authorization, { userId: user.id });
       expect(await rolesOf(user.id)).toEqual([]);
@@ -769,6 +807,7 @@ describe("membership role assignments", () => {
       "LANGFUSE_DEFAULT_ORG_ID",
       "LANGFUSE_DEFAULT_ORG_ROLE",
       "LANGFUSE_DEFAULT_PROJECT_ID",
+      "LANGFUSE_DEFAULT_PROJECT_ROLE",
     ] as const;
     const savedEnv: Record<string, unknown> = {};
     const mutableEnv = env as Record<string, unknown>;
@@ -838,6 +877,89 @@ describe("membership role assignments", () => {
       expect(
         await prisma.membershipInvitation.count({
           where: { email: user.email! },
+        }),
+      ).toBe(0);
+    });
+
+    it("lets invited roles win over default org config while preserving pre-existing memberships without rolling back", async () => {
+      mutableEnv.LANGFUSE_DEFAULT_ORG_ID = [orgId];
+      mutableEnv.LANGFUSE_DEFAULT_ORG_ROLE = Role.VIEWER;
+      mutableEnv.LANGFUSE_DEFAULT_PROJECT_ID = [projectId];
+      mutableEnv.LANGFUSE_DEFAULT_PROJECT_ROLE = Role.VIEWER;
+      const existingOrg = await prisma.organization.create({
+        data: { name: randomUUID() },
+      });
+      const existingOrgProject = await prisma.project.create({
+        data: { name: randomUUID(), orgId: existingOrg.id },
+      });
+      const otherOrg = await prisma.organization.create({
+        data: { name: randomUUID() },
+      });
+      const user = await createUser();
+      await createOrgMembership(prisma, {
+        userId: user.id,
+        orgId: existingOrg.id,
+        role: Role.OWNER,
+      });
+      await prisma.membershipInvitation.createMany({
+        data: [
+          {
+            email: user.email!,
+            orgId,
+            orgRole: Role.MEMBER,
+          },
+          {
+            email: user.email!,
+            orgId: existingOrg.id,
+            orgRole: Role.VIEWER,
+            projectId: existingOrgProject.id,
+            projectRole: Role.VIEWER,
+          },
+          {
+            email: user.email!,
+            orgId: otherOrg.id,
+            orgRole: Role.AI_GATEWAY,
+          },
+        ],
+      });
+
+      await createProjectMembershipsOnSignup(user);
+
+      // Existing OWNER keeps full org access without a lower VIEWER project override.
+      expect(await rolesOf(user.id)).toEqual(
+        sorted([
+          org(orgId, "MEMBER"),
+          org(existingOrg.id, "OWNER"),
+          org(otherOrg.id, "AI_GATEWAY"),
+        ]),
+      );
+      expect(
+        await prisma.membershipInvitation.count({
+          where: { email: user.email! },
+        }),
+      ).toBe(0);
+    });
+
+    it("deletes leftover pending invitations for the org when removing an org membership", async () => {
+      const user = await createUser();
+      await createOrgMembership(prisma, {
+        userId: user.id,
+        orgId,
+        role: Role.MEMBER,
+      });
+      await prisma.membershipInvitation.create({
+        data: {
+          email: user.email!,
+          orgId,
+          orgRole: Role.ADMIN,
+        },
+      });
+
+      await deleteOrgMembership(prisma, { orgId, userId: user.id });
+
+      expect(
+        await prisma.membershipInvitation.count({
+          where: { orgId, email: user.email! },
         }),
       ).toBe(0);
     });

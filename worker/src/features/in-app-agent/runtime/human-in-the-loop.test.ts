@@ -60,29 +60,22 @@ describe("createManualToolApprovalRunInput", () => {
       content: [{ type: "text", text: message }],
       isError: true,
     };
-    const { input, syntheticEvents, developerGuidance } =
-      await createManualToolApprovalRunInput({
-        input: resumeInput(),
-        executeToolCall: async () => ({ result, modelResult: result }),
-      });
+    const { input, syntheticEvents } = await createManualToolApprovalRunInput({
+      input: resumeInput(),
+      executeToolCall: async () => ({ result, modelResult: result }),
+    });
+    const toolMessage = input.messages.find((entry) => entry.role === "tool");
 
-    expect(input.messages.find((entry) => entry.role === "tool")).toMatchObject(
-      {
-        error: message,
-      },
+    expect(toolMessage).toMatchObject({ error: message });
+    expect(toolMessage?.content).toContain(`Tool error: ${message}`);
+    expect(toolMessage?.content).toContain(
+      "Do not call the same tool again with identical arguments.",
     );
     expect(
       syntheticEvents.find(
         (event) => event.type === EventType.TOOL_CALL_RESULT,
       ),
-    ).toMatchObject({
-      error: message,
-      content: JSON.stringify(result),
-    });
-    expect(developerGuidance).toContain(message);
-    expect(developerGuidance).toContain(
-      "Do not call the same tool again with identical arguments.",
-    );
+    ).toMatchObject({ error: message, content: toolMessage?.content });
   });
 
   it("resumes a non-silent approval with the inner payload, not the LanguageModelV3 wrapper", async () => {

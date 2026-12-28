@@ -6,6 +6,7 @@ import {
   filterAndValidateDbScoreList,
   type timeFilter,
   type FilterState,
+  type AgentScope,
 } from "@langfuse/shared";
 import {
   getObservationsCountsFromEventsTable,
@@ -22,11 +23,17 @@ import {
   getScoresForObservations,
   getScoresForTraces,
   logger,
-  EVENTS_APPROX_TOTAL_COUNT_MARKER,
   type EventBatchIOResult,
-  type EventFilterOptionColumn,
+  type EventsToolData,
   type ClickhouseQueryOpts,
+  agentScopeConditions,
+  agentEventSelection,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  EVENTS_APPROX_TOTAL_COUNT_MARKER,
+  type EventFilterOptionColumn,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { aggregateScores } from "@/src/features/scores/lib/aggregateScores";
 type TimeFilter = z.infer<typeof timeFilter>;
 
@@ -77,6 +84,7 @@ const TRACE_SCOPED_SCORE_FILTER: FilterCondition[] = [
 
 interface GetObservationsListBaseParams {
   projectId: string;
+  agentScope?: AgentScope;
   filter: any[];
   searchQuery?: string;
   searchType: any[];
@@ -86,6 +94,8 @@ interface GetObservationsListBaseParams {
 interface GetObservationsListParams extends GetObservationsListBaseParams {
   orderBy: any;
   page: number;
+  /** Tool fields to return; defaults to `"none"`. */
+  toolData?: EventsToolData;
 }
 
 interface GetObservationsCursorListParams extends GetObservationsListBaseParams {
@@ -98,6 +108,7 @@ interface GetObservationsCursorListParams extends GetObservationsListBaseParams 
 
 interface GetObservationsCountParams {
   projectId: string;
+  agentScope?: AgentScope;
   filter: any[];
   searchQuery?: string;
   searchType: any[];
@@ -114,6 +125,7 @@ interface GetObservationsFilterOptionsParams {
 }
 
 interface GetEventFilterOptionsParams extends GetObservationsFilterOptionsParams {
+  agentScope?: AgentScope;
   /**
    * Full-text search is intentionally not part of facet refinement: repeating
    * that scan for filter options is prohibitively expensive.
@@ -261,6 +273,7 @@ const toScoreTimestampFilters = (
 export async function getEventList(params: GetObservationsListParams) {
   const queryOpts = {
     projectId: params.projectId,
+    ...agentEventSelection(params.agentScope),
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -268,6 +281,7 @@ export async function getEventList(params: GetObservationsListParams) {
     limit: params.limit + 1,
     offset: (params.page - 1) * params.limit, // Page is 1-indexed (page 1 = offset 0)
     selectIOAndMetadata: false, // Exclude I/O for performance - fetched separately via batchIO endpoint
+    toolData: params.toolData,
     renderingProps: { truncated: true, shouldJsonParse: false },
   };
 
@@ -279,6 +293,7 @@ export async function getEventListCursor(
 ) {
   const page = await getEventListPage(params, {
     projectId: params.projectId,
+    extraEventsConditions: agentScopeConditions(params.agentScope),
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -318,7 +333,7 @@ async function getEventListPage(
     : fetchedObservations;
 
   if (observations.length === 0) {
-    return { observations, hasMore };
+    return { observations: [], hasMore };
   }
 
   const traceIds = Array.from(
@@ -412,23 +427,26 @@ async function getEventListPage(
     }
   }
 
-  const observationsWithScores = observations.map((observation) => {
-    const observationScores = scoresByObservationId.get(observation.id) ?? [];
-    const traceScores = observation.traceId
-      ? (scoresByTraceId.get(observation.traceId) ?? [])
-      : [];
-    return {
-      ...observation,
-      // Level-agnostic "Scores": roll up this observation's scores together with
-      // the trace's trace-level scores into a single aggregate, so a trace-level
-      // score (e.g. CSAT) shows in the one "Scores" column — matching the
-      // level-agnostic score filter (LFE-10596). aggregateScores groups by
-      // name/source/dataType, so a score present at both levels merges cleanly.
-      scores: aggregateScores([...observationScores, ...traceScores]),
-      // Trace-only aggregate, retained for callers that need the breakdown.
-      traceScores: aggregateScores(traceScores),
-    };
-  });
+  const observationsWithScores = observations.map(
+    ({ rowFlag, ...observation }) => {
+      const observationScores = scoresByObservationId.get(observation.id) ?? [];
+      const traceScores = observation.traceId
+        ? (scoresByTraceId.get(observation.traceId) ?? [])
+        : [];
+      return {
+        ...observation,
+        ...(rowFlag === undefined ? {} : { isInferred: rowFlag }),
+        // Level-agnostic "Scores": roll up this observation's scores together with
+        // the trace's trace-level scores into a single aggregate, so a trace-level
+        // score (e.g. CSAT) shows in the one "Scores" column — matching the
+        // level-agnostic score filter (LFE-10596). aggregateScores groups by
+        // name/source/dataType, so a score present at both levels merges cleanly.
+        scores: aggregateScores([...observationScores, ...traceScores]),
+        // Trace-only aggregate, retained for callers that need the breakdown.
+        traceScores: aggregateScores(traceScores),
+      };
+    },
+  );
 
   return { observations: observationsWithScores, hasMore };
 }
@@ -440,6 +458,7 @@ async function getEventListPage(
 export async function getEventCount(params: GetObservationsCountParams) {
   const queryOpts = {
     projectId: params.projectId,
+    ...agentEventSelection(params.agentScope),
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -488,6 +507,7 @@ const EVENT_FILTER_OPTIONS_NON_PARTICIPATING_COLUMNS = new Set([
   "topics",
 ]);
 
+/** @internal */
 export const partitionEventFilterOptionsFilter = (
   filter: FilterState = [],
 ): {
@@ -795,6 +815,7 @@ export async function getEventFilterOptions(
     eventColumns.length > 0
       ? getEventsFilterOptionsForColumns({
           projectId,
+          extraEventsConditions: agentScopeConditions(scopedParams.agentScope),
           filter: refinedEventsFilter,
           columns: eventColumns,
           // Only the eager bulk request sets includeApproxCount, so the

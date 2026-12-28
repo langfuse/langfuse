@@ -14,6 +14,8 @@ export default function useCommandEnter(
       if (isEnabled && hasRunAllModifier && event.key === "Enter") {
         event.preventDefault();
         event.stopPropagation();
+        if (event.repeat) return;
+
         callback().catch((err) => captureUnknownError("playground.run", err));
       }
     }

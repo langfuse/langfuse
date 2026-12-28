@@ -2,7 +2,6 @@ import { PrismaClient, ApiKeyScope, type Prisma } from "@prisma/client";
 import { compare, hash } from "bcryptjs";
 import { randomUUID } from "crypto";
 import * as crypto from "crypto";
-import type { Cluster, Redis } from "ioredis";
 import { env } from "../../env";
 import {
   ApiKeyId,
@@ -18,29 +17,26 @@ import {
   type TenantId,
   type UserId,
 } from "../../features/rbac/types";
-import { logger } from "../logger";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { publicKeyPrefix, secretKeyPrefix } from "../../constants";
 import { assignRole } from "../../features/rbac/roleAssignmentService";
+import { afterCommit, withTransaction } from "../utils/withTransaction";
 import { invalidateCachedApiKeys } from "./invalidateApiKeys";
-import { withTransaction } from "../utils/withTransaction";
 
 /** orgBoundApiKeyScopes are the scopes of keys that belong to an organization through their orgId. */
 export const orgBoundApiKeyScopes: ApiKeyScope[] = ["ORGANIZATION", "USER"];
 
-export function getDisplaySecretKey(secretKey: string) {
-  return secretKey.slice(0, 6) + "..." + secretKey.slice(-4);
+/** redactApiKey masks an API key to its last four characters, keeping only a Langfuse prefix: `sk-lf-...abcd`, `...abcd`. */
+export function redactApiKey(value: string): string {
+  const prefix = value.startsWith(secretKeyPrefix) ? secretKeyPrefix : "";
+  return `${prefix}...${value.slice(-4)}`;
 }
 
-const LANGFUSE_SECRET_KEY_PATTERN = /sk-lf-[A-Za-z0-9_-]+/g;
+const secretKeyPattern = new RegExp(`${secretKeyPrefix}[A-Za-z0-9_-]+`, "g");
 
-/**
- * Replaces every Langfuse secret key inside a user-controlled string with its
- * display form (`sk-lf-...abcd`), so the value can be logged or attached to a
- * span without exposing the secret.
- */
+/** redactLangfuseSecretKeys masks every Langfuse secret key in a text, so it can be logged or attached to a span. */
 export function redactLangfuseSecretKeys(value: string): string {
-  return value.replace(LANGFUSE_SECRET_KEY_PATTERN, (match) =>
-    getDisplaySecretKey(match),
-  );
+  return value.replace(secretKeyPattern, redactApiKey);
 }
 
 const MAX_LOGGED_PUBLIC_KEY_LENGTH = 64;
@@ -48,9 +44,9 @@ const MAX_LOGGED_PUBLIC_KEY_LENGTH = 64;
 /** formatSubmittedPublicKeyForLog masks values without a pk-lf- prefix and sanitizes untrusted input for logging. */
 export function formatSubmittedPublicKeyForLog(value: string): string {
   let formatted: string;
-  if (value.startsWith("pk-lf-")) formatted = value;
+  if (value.startsWith(publicKeyPrefix)) formatted = value;
   else if (value.length < 12) formatted = "****";
-  else formatted = getDisplaySecretKey(value);
+  else formatted = redactApiKey(value);
 
   return JSON.stringify(
     formatted
@@ -77,8 +73,8 @@ export function createLegacySecretKeyPlaceholder(): string {
 
 export async function generateKeySet() {
   return {
-    pk: `pk-lf-${randomUUID()}`,
-    sk: `sk-lf-${randomUUID()}`,
+    pk: `${publicKeyPrefix}${randomUUID()}`,
+    sk: `${secretKeyPrefix}${randomUUID()}`,
   };
 }
 
@@ -220,11 +216,21 @@ async function generateKeyMaterial({
     const { pk, sk } = await generateKeySet();
     keys = { publicKey: pk, secretKey: sk };
   }
+  if (!keys.publicKey.startsWith(publicKeyPrefix)) {
+    throw new InvalidRequestError(
+      `Public keys must start with '${publicKeyPrefix}'`,
+    );
+  }
+  if (!keys.secretKey.startsWith(secretKeyPrefix)) {
+    throw new InvalidRequestError(
+      `Secret keys must start with '${secretKeyPrefix}'`,
+    );
+  }
   return {
     publicKey: keys.publicKey,
     hashedSecretKey: createLegacySecretKeyPlaceholder(),
     fastHashedSecretKey: createShaHash(keys.secretKey, salt),
-    displaySecretKey: getDisplaySecretKey(keys.secretKey),
+    displaySecretKey: redactApiKey(keys.secretKey),
     secretKey: keys.secretKey,
   };
 }
@@ -299,69 +305,59 @@ function apiKeyRole({
   };
 }
 
-export async function deleteApiKeyFromDb(p: {
-  prisma: PrismaClient;
-  id: string;
-  entityId: string;
-  scope: ApiKeyScope;
-  redis?: Redis | Cluster | null;
-  /**
-   * When true, only delete keys minted for in-app agent MCP sessions.
-   * A matching project key that is not an agent key is left intact.
-   */
-  isInAppAgentKey?: boolean;
-}) {
-  const entity =
-    p.scope === "PROJECT" ? { projectId: p.entityId } : { orgId: p.entityId };
-
-  const apiKey = await p.prisma.apiKey.findFirstOrThrow({
-    where: {
-      ...entity,
-      id: p.id,
-      scope: p.scope,
-    },
-  });
-
-  if (p.isInAppAgentKey === true && apiKey.isInAppAgentKey !== true) {
-    logger.warn(
-      "Refusing to delete API key that is not an in-app agent MCP key",
-      {
-        apiKeyId: p.id,
-        entityId: p.entityId,
-        scope: p.scope,
+/** deleteApiKeys deletes the api keys the params select, invalidates their cache entries once the delete commits, and returns them */
+export async function deleteApiKeys(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  params: DeleteApiKeysParams,
+) {
+  return withTransaction(prisma, async (tx) => {
+    const apiKeys = await tx.apiKey.findMany({
+      where: toWhere(params),
+      // every field an audit record may hold; hashedSecretKey stays out
+      select: {
+        id: true,
+        publicKey: true,
+        displaySecretKey: true,
+        fastHashedSecretKey: true,
+        note: true,
+        scope: true,
+        orgId: true,
+        projectId: true,
+        userId: true,
+        isInAppAgentKey: true,
+        createdAt: true,
+        expiresAt: true,
+        lastUsedAt: true,
+        createdByUserId: true,
+        createdByApiKeyId: true,
+        gatewayAssociation: { select: { metadata: true } },
+        // project keys carry no orgId of their own
+        project: { select: { orgId: true } },
       },
-    );
-    return false;
-  }
-
-  // The row goes first, then the cache. In the other order, a request
-  // authenticating with this key in between misses the cache, still finds the
-  // row, and writes the key back into the cache after the eviction. `apiKey` is
-  // already loaded above, so eviction does not need the row to still exist.
-  await p.prisma.apiKey.delete({
-    where: {
-      id: apiKey.id,
-    },
-  });
-
-  await invalidateCachedApiKeys([apiKey], `key ${p.id}`, p.redis);
-
-  return true;
-}
-
-/** Delete an in-app agent MCP session key. Skips user project keys. */
-export async function deleteInAppAgentMcpApiKeyFromDb(p: {
-  prisma: PrismaClient;
-  id: string;
-  projectId: string;
-  redis?: Redis | Cluster | null;
-}) {
-  return deleteApiKeyFromDb({
-    prisma: p.prisma,
-    id: p.id,
-    entityId: p.projectId,
-    scope: "PROJECT",
-    redis: p.redis,
-    isInAppAgentKey: true,
+    });
+    if (apiKeys.length === 0) return apiKeys;
+    // by id, so a key created concurrently in scope survives
+    await tx.apiKey.deleteMany({
+      where: { id: { in: apiKeys.map((apiKey) => apiKey.id) } },
+    });
+    afterCommit(tx, () => invalidateCachedApiKeys(apiKeys));
+    return apiKeys;
   });
 }
+
+/** toWhere filters the api keys the params select */
+function toWhere(params: DeleteApiKeysParams): Prisma.ApiKeyWhereInput {
+  if (!("projectIds" in params)) return params;
+  return { projectId: { in: params.projectIds } };
+}
+
+/** DeleteApiKeysParams selects one api key, the keys of one or several projects, or a user's keys, optionally in one organization */
+export type DeleteApiKeysParams =
+  // a delete by id names the project or organization the key must belong to
+  | ({ id: string; isInAppAgentKey: boolean } & (
+      | { projectId: string }
+      | { orgId: string }
+    ))
+  | { projectId: string }
+  | { projectIds: string[] }
+  | { userId: string; orgId?: string };

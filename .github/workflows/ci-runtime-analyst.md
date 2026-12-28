@@ -13,8 +13,9 @@ permissions:
   actions: read
   pull-requests: read
 
-# Repo environment holding this agent's secrets (CLAUDE_API_KEY,
-# GH_AW_GITHUB_TOKEN), isolating them from ordinary CI jobs.
+# Repo environment holding this agent's secrets (GH_AW_GITHUB_TOKEN, etc.),
+# isolating them from ordinary CI jobs. LANGFUSE_AI_GATEWAY_KEY is inherited
+# from repository secrets.
 environment: github-agent-workflows
 
 checkout:
@@ -36,7 +37,8 @@ engine:
   version: "2.1.277"
   max-turns: 200
   env:
-    ANTHROPIC_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+    ANTHROPIC_BASE_URL: https://gateway.cloud.langfuse.com/anthropic
+    ANTHROPIC_API_KEY: ${{ secrets.LANGFUSE_AI_GATEWAY_KEY }}
 
 # Bumped from 60: with the Actions MCP tool actually working (rather than
 # being blocked by a secrecy-filter bug), a full weekly analysis run now
@@ -92,6 +94,7 @@ network:
     # prisma postinstall/generate downloads query engines from here; needed
     # so `pnpm install` + shared-package tests work inside the sandbox.
     - "binaries.prisma.sh"
+    - "gateway.cloud.langfuse.com"
 
 tools:
   github:
@@ -318,7 +321,7 @@ below sit at the very end of the step, so pass
 default is 500) rather than pulling the whole log.
 
 Every job that runs the `web` or `worker` vitest config emits these blocks —
-`tests-web (…)`, `tests-web-client`, `tests-worker (…)`, `tests-storybook`,
+`tests-web (…)`, `tests-worker (…)`, `tests-storybook`,
 `e2e-server-tests`, `test-worker-llm-connections`, `test-ai-gateway-e2e`, and
 `tests-fips (…)` (whose step also runs the `shared` suite, which emits
 nothing). Jobs with their own config do NOT (`tests-shared`,
@@ -472,7 +475,10 @@ capped.
    a confident wrong answer.
 4. For test failures, read the tail of the failing step and parse it
    ("Extracting bulk data without bloating your own context"):
-   - vitest-backed jobs (`tests-web`, `tests-worker`, `tests-web-client`,
+   - `tests-web-client` runs Bun in two batches, unit tests first and then
+     client tests. Check each batch for `(fail)` entries, unhandled errors and
+     the pass/skip/fail counts. A failed first batch stops the run.
+   - vitest-backed jobs (`tests-web`, `tests-worker`,
      `tests-storybook`, `e2e-server-tests`) — the blocks in
      "Vitest output analysis". `Failed tests (N):` lists every non-passed
      *test case*; suite-level failures (`beforeAll`/`afterAll` hooks or

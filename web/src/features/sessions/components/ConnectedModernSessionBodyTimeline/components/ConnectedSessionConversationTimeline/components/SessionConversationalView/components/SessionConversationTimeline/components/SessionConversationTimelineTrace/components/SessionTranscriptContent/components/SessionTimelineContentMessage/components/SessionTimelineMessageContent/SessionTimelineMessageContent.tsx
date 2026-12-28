@@ -1,5 +1,5 @@
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
-import { useResizeObserver } from "@/src/hooks/useResizeObserver";
+import { useResizeObserver } from "@/src/hooks/useResizeObserver.pure";
 import { cn } from "@/src/utils/tailwind";
 
 const MESSAGE_PREVIEW_HEIGHT = 384;

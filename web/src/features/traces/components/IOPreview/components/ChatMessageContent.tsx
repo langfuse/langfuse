@@ -3,6 +3,7 @@ import {
   hasThinkingContent,
   hasRedactedThinkingContent,
 } from "../../../fns/chatMessageUtils";
+import { cn } from "@/src/utils/tailwind";
 import { ThinkingBlock } from "../../ThinkingBlock";
 import { RedactedThinkingBlock } from "../../RedactedThinkingBlock";
 import { type ChatMessageBody } from "./ChatMessageController";
@@ -18,7 +19,8 @@ export function ChatMessageContent({
   >["renderResponse"];
   children?: React.ReactNode;
 }) {
-  const { message, toolCallNumbers, showThinking, showToolCalls } = body;
+  const { message, toolCallNumbers, toolCalls, showThinking, showToolCalls } =
+    body;
 
   return (
     <>
@@ -40,13 +42,15 @@ export function ChatMessageContent({
           />
         ))}
       {children}
-      {showToolCalls && (
-        <ToolCallInvocationsView
-          className={showThinking ? "mt-2" : undefined}
-          message={message}
-          toolCallNumbers={toolCallNumbers}
-          renderResponse={renderToolResponse}
-        />
+      {showToolCalls && toolCalls.length > 0 && (
+        <div className={cn(showThinking && "mt-2")}>
+          <ToolCallInvocationsView
+            message={message}
+            toolCalls={toolCalls}
+            toolCallNumbers={toolCallNumbers}
+            renderResponse={renderToolResponse}
+          />
+        </div>
       )}
     </>
   );

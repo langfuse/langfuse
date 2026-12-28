@@ -15,6 +15,7 @@ export function showInviteOutcome({
     });
     return;
   }
+  // oxlint-disable-next-line typescript/no-deprecated -- Team invite emails sent after dialog closes.
   showSuccessToast({
     operation: "aiGateway.inviteTeam",
     title: "Team notified",

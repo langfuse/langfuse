@@ -1,7 +1,8 @@
 import { render, screen } from "@testing-library/react";
 
 import { Layer } from "@/src/components/design-system/Layer/Layer";
-import { LayerProvider, useLayerContainer } from "./LayerContext";
+import { LayerContainerProvider, LayerProvider } from "./LayerContext";
+import { useLayerContainer } from "./useLayerContainer.pure";
 
 function LayerContainerProbe() {
   const container = useLayerContainer("modal");
@@ -44,21 +45,28 @@ describe("LayerProvider", () => {
     ).toEqual(["panel", "agent", "modal", "popover", "tooltip", "toast"]);
   });
 
-  it("hands portals a body-contained layer after the overlay root is gone", () => {
-    const { unmount } = render(
-      <LayerProvider>
-        <LayerContainerProbe />
-      </LayerProvider>,
-    );
-    unmount();
-    expect(document.querySelector("[data-overlay-root]")).toBeNull();
+  it("warns and returns null without a layer provider", () => {
+    using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     render(<LayerContainerProbe />);
 
-    const layer = document.querySelector("[data-layer='modal']");
-    expect(layer).not.toBeNull();
-    expect(document.body.contains(layer)).toBe(true);
-    expect(screen.getByText("modal")).toBeInTheDocument();
+    expect(screen.getByText("missing")).toBeInTheDocument();
+    expect(warn).toHaveBeenCalledWith(
+      'useLayerContainer("modal") was called without a layer provider.',
+    );
+  });
+
+  it("does not warn when a scoped provider supplies null", () => {
+    using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    render(
+      <LayerContainerProvider name="modal" container={null}>
+        <LayerContainerProbe />
+      </LayerContainerProvider>,
+    );
+
+    expect(screen.getByText("missing")).toBeInTheDocument();
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("recreates a body-contained layer when the provider snapshot is detached", () => {

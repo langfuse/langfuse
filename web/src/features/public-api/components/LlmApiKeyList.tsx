@@ -2,8 +2,8 @@ import { useMemo } from "react";
 import { Building2, Plug } from "@langfuse/icons";
 
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import Header from "@/src/components/layouts/header";
 import { LlmConnectionEmptyState } from "@/src/features/public-api/components/LlmConnectionEmptyState/LlmConnectionEmptyState";
 import { ConnectedLLMApiKeySettingsTable } from "./LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
@@ -53,12 +53,9 @@ export function LlmApiKeyList(props: {
 
   if (!hasAccess) {
     return (
-      <Alert>
-        <Alert.Title>Access Denied</Alert.Title>
-        <Alert.Description>
-          You do not have permission to view LLM API keys for this project.
-        </Alert.Description>
-      </Alert>
+      <Banner title="Access denied">
+        You do not have permission to view LLM API keys for this project.
+      </Banner>
     );
   }
 
@@ -81,10 +78,10 @@ export function LlmApiKeyList(props: {
           toolbarContent={
             <div className="flex items-center gap-1">
               <Header title="Organization connections" className="mb-0!" />
-              <InfoTooltip label="About organization connections">
-                Organization connections are inherited by this project. Project
-                connections with the same provider name take precedence.
-              </InfoTooltip>
+              <InfoHint
+                label="About organization connections"
+                content="Organization connections are inherited by this project. Project connections with the same provider name take precedence."
+              />
             </div>
           }
         />

@@ -1,3 +1,4 @@
+/* oxlint-disable prefer-const -- baseline before rule enablement */
 import {
   queryClickhouse,
   queryClickhouseStream,
@@ -47,7 +48,14 @@ describe("ClickHouse Resource Error Handling", () => {
 
       const read = async () => {
         if (adapter === "buffered") {
-          await queryClickhouse(opts);
+          // Return the limit error before the HTTP response starts streaming.
+          await queryClickhouse({
+            ...opts,
+            clickhouseSettings: {
+              ...opts.clickhouseSettings,
+              wait_end_of_query: 1,
+            },
+          });
           return;
         }
         for await (const event of queryClickhouseWithProgress(opts)) {

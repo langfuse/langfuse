@@ -68,9 +68,9 @@ export function readWorkspaceConfig(path) {
   const raw = readFileSync(path, "utf8");
   const lines = raw.split(/\r?\n/);
   let minimumReleaseAge = 0;
+  let referenceTime = null;
   const minimumReleaseAgeExclude = [];
-  const overrides = {};
-  const patchedDependencies = {};
+  const maps = { overrides: {}, patchedDependencies: {}, catalog: {} };
   let activeBlock = null;
 
   for (const line of lines) {
@@ -91,13 +91,18 @@ export function readWorkspaceConfig(path) {
       continue;
     }
 
-    if (/^overrides:\s*$/.test(trimmed)) {
-      activeBlock = "overrides";
+    const timeMatch = uncommented.match(/^referenceTime:\s*(.+?)\s*$/);
+    if (timeMatch) {
+      referenceTime = unquoteYamlScalar(timeMatch[1]);
+      activeBlock = null;
       continue;
     }
 
-    if (/^patchedDependencies:\s*$/.test(trimmed)) {
-      activeBlock = "patchedDependencies";
+    const blockMatch = uncommented.match(
+      /^(overrides|patchedDependencies|catalog):\s*$/,
+    );
+    if (blockMatch) {
+      activeBlock = blockMatch[1];
       continue;
     }
 
@@ -114,25 +119,21 @@ export function readWorkspaceConfig(path) {
       continue;
     }
 
-    if (activeBlock === "overrides" || activeBlock === "patchedDependencies") {
+    if (activeBlock && maps[activeBlock]) {
       const entryMatch = uncommented.match(/^\s+(.+?):\s+(.+?)\s*$/);
       if (!entryMatch) continue;
 
       const selector = unquoteYamlScalar(entryMatch[1]);
       const value = unquoteYamlScalar(entryMatch[2]);
-      if (activeBlock === "overrides") {
-        overrides[selector] = value;
-      } else {
-        patchedDependencies[selector] = value;
-      }
+      maps[activeBlock][selector] = value;
     }
   }
 
   return {
     minimumReleaseAge,
     minimumReleaseAgeExclude,
-    overrides,
-    patchedDependencies,
+    referenceTime,
+    ...maps,
   };
 }
 
@@ -141,6 +142,7 @@ export function collectPackageJsonPaths(repoRoot) {
     "package.json",
     "web/package.json",
     "worker/package.json",
+    "ai-gateway/package.json",
     "ee/package.json",
   ];
   const packagesRoot = join(repoRoot, "packages");
@@ -175,6 +177,7 @@ export function collectPackageJsonPaths(repoRoot) {
 }
 
 export function matchesPackageSelector(selector, wantedPackage) {
+  selector = selector.replace(/:(prod|peer|optional)$/, "");
   if (selector === wantedPackage) return true;
   if (selector.startsWith(`${wantedPackage}@`)) return true;
   if (selector.endsWith(`>${wantedPackage}`)) return true;
@@ -226,12 +229,9 @@ export function findLocalPackageReferences(repoRoot, wantedPackage) {
   return results;
 }
 
-export function getRootPnpmControls(repoRoot, packageName) {
-  const workspaceConfig = readWorkspaceConfig(
-    join(repoRoot, "pnpm-workspace.yaml"),
-  );
-
+export function getRootPnpmControls(workspaceConfig, packageName) {
   return {
+    catalogSpec: workspaceConfig.catalog[packageName] ?? null,
     overrideMatches: Object.entries(workspaceConfig.overrides)
       .filter(([selector]) => matchesPackageSelector(selector, packageName))
       .map(([selector, value]) => ({ selector, value })),

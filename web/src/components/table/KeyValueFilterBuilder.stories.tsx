@@ -263,3 +263,109 @@ export const TestSessionReplayBlock = meta.story({
     await expect(suggestionBlock).not.toContain(draftKey);
   },
 });
+
+export const TestReplacesFilledValue = meta.story({
+  name: "(Test) Replaces a filled value",
+  args: {
+    mode: "string",
+    keyOptions: ["kind"],
+    valueOptions: { kind: ["AgentProfile", "ToolCall"] },
+    activeFilters: [{ key: "kind", operator: "=", value: "AgentProfile" }],
+    onChange: fn(),
+  },
+  render: (args) => {
+    const [filters, setFilters] = useState<StringKeyValueFilterEntry[]>(
+      args.activeFilters as StringKeyValueFilterEntry[],
+    );
+    return (
+      <div className="w-80">
+        <KeyValueFilterBuilder
+          mode="string"
+          keyOptions={args.keyOptions}
+          valueOptions={args.mode === "string" ? args.valueOptions : undefined}
+          activeFilters={filters}
+          onChange={setFilters}
+        />
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const value = canvas.getByDisplayValue("AgentProfile");
+
+    await userEvent.click(value);
+    await expect(
+      body.queryByRole("option", { name: "AgentProfile" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      await body.findByRole("option", { name: "ToolCall" }),
+    );
+
+    // The parent keeps the picked value. A press on that filled field offers
+    // the other suggestion. The pick itself can land on the field once the
+    // list closes, so this does not require the list to be shut in between.
+    const filled = await canvas.findByDisplayValue("ToolCall");
+    await userEvent.click(filled);
+    await expect(
+      await body.findByRole("option", { name: "AgentProfile" }),
+    ).toBeInTheDocument();
+    await expect(
+      body.queryByRole("option", { name: "ToolCall" }),
+    ).not.toBeInTheDocument();
+  },
+});
+
+export const TestFlagsNonNumericValue = meta.story({
+  name: "(Test) Flags a value that is not a number",
+  args: {
+    mode: "string",
+    numericValues: true,
+    activeFilters: [
+      { key: "attempt", valueType: "number", operator: ">", value: "2" },
+      { key: "zip", valueType: "number", operator: "=", value: "7" },
+    ],
+    onChange: fn(),
+  },
+  render: (args) => {
+    const [filters, setFilters] = useState<StringKeyValueFilterEntry[]>(
+      args.activeFilters as StringKeyValueFilterEntry[],
+    );
+    return (
+      <div className="w-80">
+        <KeyValueFilterBuilder
+          mode="string"
+          numericValues
+          activeFilters={filters}
+          onChange={setFilters}
+        />
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const comparison = canvas.getByDisplayValue("2");
+    const equality = canvas.getByDisplayValue("7");
+
+    // The error shows once the input loses focus, not while typing.
+    await userEvent.clear(comparison);
+    await userEvent.type(comparison, "abc");
+    await expect(
+      canvas.queryByText("Expects a number"),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvasElement);
+    await expect(canvas.getAllByText("Expects a number")).toHaveLength(1);
+    await expect(comparison).toHaveAttribute("aria-invalid", "true");
+
+    // Equality takes any finite number (`007` is 7) and flags anything else.
+    await userEvent.clear(equality);
+    await userEvent.type(equality, "007");
+    await userEvent.click(canvasElement);
+    await expect(canvas.getAllByText("Expects a number")).toHaveLength(1);
+    await userEvent.clear(equality);
+    await userEvent.type(equality, "7x");
+    await userEvent.click(canvasElement);
+    await expect(canvas.getAllByText("Expects a number")).toHaveLength(2);
+    await expect(equality).toHaveAttribute("aria-invalid", "true");
+  },
+});

@@ -45,6 +45,7 @@ const BLOCKED_CIDRS: &[&str] = &[
     "::ffff:0:0/96",
     "fc00::/7",
     "fe80::/10",
+    "fec0::/10",
     "ff00::/8",
     "100::/64",
     "64:ff9b::/96",
@@ -163,11 +164,13 @@ impl OutboundPolicy {
         if self.whitelisted_hosts.iter().any(|allowed| allowed == host) {
             return Ok(HostDecision::Trusted);
         }
-        let blocked = BLOCKED_HOSTNAMES.contains(&host)
-            || BLOCKED_HOSTNAME_SUFFIXES.iter().any(|suffix| {
-                host.strip_suffix(suffix)
-                    .is_some_and(|rest| rest.ends_with('.'))
-            });
+        let normalized = host.trim_end_matches('.');
+        let blocked = BLOCKED_HOSTNAMES
+            .iter()
+            .any(|blocked| normalized.eq_ignore_ascii_case(blocked))
+            || BLOCKED_HOSTNAME_SUFFIXES
+                .iter()
+                .any(|suffix| has_hostname_suffix(normalized, suffix));
         if blocked {
             return Err(OutboundError::Host);
         }
@@ -193,6 +196,16 @@ impl OutboundPolicy {
         }
         Ok(())
     }
+}
+
+fn has_hostname_suffix(host: &str, suffix: &str) -> bool {
+    let Some(prefix_len) = host.len().checked_sub(suffix.len()) else {
+        return false;
+    };
+    let Some((prefix, tail)) = host.split_at_checked(prefix_len) else {
+        return false;
+    };
+    prefix.ends_with('.') && tail.eq_ignore_ascii_case(suffix)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,22 +1,25 @@
 /* eslint-disable @repo/no-style-props */
 import { type FilterState } from "@langfuse/shared";
+import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import {
   type DashboardDateRangeAggregationOption,
   dashboardDateRangeAggregationSettings,
 } from "@/src/utils/date-range-utils";
 import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { useMemo } from "react";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
+import { useMemo, useState } from "react";
 
 export const TracesAndObservationsTimeSeriesCard = ({
   actions,
+  actionsForSelection,
   className,
   projectId,
   globalFilterState,
@@ -30,6 +33,7 @@ export const TracesAndObservationsTimeSeriesCard = ({
   sync,
 }: {
   actions?: DataCardActions;
+  actionsForSelection?: PresetSelectionActions;
   className?: string;
   projectId: string;
   globalFilterState: FilterState;
@@ -46,9 +50,9 @@ export const TracesAndObservationsTimeSeriesCard = ({
   };
 }) => {
   const isV2 = metricsVersion === "v2";
+  const [retryCount, setRetryCount] = useState(0);
 
-  const tracesQuery: QueryType = {
-    view: "traces",
+  const tracesQuery = dashboardQuery(metricsVersion, "traces", {
     dimensions: [],
     metrics: [{ measure: "count", aggregation: "count" }],
     filters: mapLegacyUiTableFilterToView("traces", globalFilterState),
@@ -59,7 +63,7 @@ export const TracesAndObservationsTimeSeriesCard = ({
     fromTimestamp: fromTimestamp.toISOString(),
     toTimestamp: toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
 
   const traces = useScheduledDashboardExecuteQuery(
     {
@@ -73,6 +77,8 @@ export const TracesAndObservationsTimeSeriesCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:traces-time-series"}:traces`,
       enabled: !isLoading && !isV2,
     },
@@ -101,8 +107,7 @@ export const TracesAndObservationsTimeSeriesCard = ({
     return acc + Number(item.count_count);
   }, 0);
 
-  const observationsQuery: QueryType = {
-    view: "observations",
+  const observationsQuery = dashboardQuery(metricsVersion, "observations", {
     dimensions: [{ field: "level" }],
     metrics: [{ measure: "count", aggregation: "count" }],
     filters: mapLegacyUiTableFilterToView("observations", globalFilterState),
@@ -113,7 +118,7 @@ export const TracesAndObservationsTimeSeriesCard = ({
     fromTimestamp: fromTimestamp.toISOString(),
     toTimestamp: toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
 
   const observations = useScheduledDashboardExecuteQuery(
     {
@@ -127,6 +132,8 @@ export const TracesAndObservationsTimeSeriesCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:traces-time-series"}:observations`,
       enabled: !isLoading,
     },
@@ -179,14 +186,20 @@ export const TracesAndObservationsTimeSeriesCard = ({
         },
       ] as const);
 
-  const { selectedItem: item, tabs } = useDashboardCardTabs(data);
+  const {
+    selectedItem: item,
+    selectedIndex,
+    tabs,
+  } = useDashboardCardTabs(data);
   const chartData = item.data;
+  const activeQuery = !isV2 && selectedIndex === 0 ? traces : observations;
+  const isActiveTabError = activeQuery.isError && !activeQuery.data;
 
   return (
     <div className={className}>
       <WidgetChartCard
         chartType="LINE_TIME_SERIES"
-        actions={actions}
+        actions={actionsForSelection?.({ activeTab: tabs.value }) ?? actions}
         title={isV2 ? "Observations by time" : "Traces by time"}
         tabs={tabs}
         content={(() => {
@@ -196,6 +209,15 @@ export const TracesAndObservationsTimeSeriesCard = ({
             (!isV2 && traces.isPending)
           )
             return { type: "loading", progress: { type: "spinner" } };
+          if (isActiveTabError)
+            return {
+              type: "error",
+              title: "Couldn't load this chart",
+              message: formatDashboardQueryError(
+                activeQuery.errorCause ?? activeQuery.error,
+              ),
+              onRetry: () => setRetryCount((c) => c + 1),
+            };
           if (
             isChartDataEmpty(chartData) ||
             chartData.every(
@@ -213,8 +235,8 @@ export const TracesAndObservationsTimeSeriesCard = ({
         metric={{
           description: item.metricDescription,
           value: item.totalMetric
-            ? compactNumberFormatter(item.totalMetric)
-            : compactNumberFormatter(0),
+            ? formatNumber(item.totalMetric, { notation: "compact" })
+            : formatNumber(0, { notation: "compact" }),
         }}
         data={chartData}
         label={item.chartMetricLabel}

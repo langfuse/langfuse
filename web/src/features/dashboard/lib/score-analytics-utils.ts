@@ -1,3 +1,4 @@
+/* oxlint-disable unicorn/no-useless-length-check -- baseline before rule enablement */
 import { type DashboardDateRangeAggregationOption } from "@/src/utils/date-range-utils";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import type { CategoryCounts, ChartBin } from "@/src/features/scores/types";
@@ -55,7 +56,7 @@ export function createHistogramData(
   maxBins = 10,
 ) {
   const numericScoreValues = data.map((item) => item.value as number);
-  if (!Boolean(numericScoreValues.length))
+  if (!Boolean(numericScoreValues.length > 0))
     return { chartData: [], chartLabels: [] };
 
   // Bin edges are derived from the RAW min/max, and values are assigned by their

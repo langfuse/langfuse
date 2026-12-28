@@ -1,25 +1,28 @@
 import { format } from "date-fns";
-import { ChevronLeft, CircleAlert } from "@langfuse/icons";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { ChevronLeft } from "@langfuse/icons";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
-import { type RouterOutputs } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
 import {
+  orderByFacetIds,
   type TopicFacet,
   type TopicFacetOutcome,
 } from "@langfuse/shared/topics";
 import { TopicsErrorMessage } from "./TopicsErrorMessage";
 import {
   busy,
+  createsSummaries,
   executionBadgeTypes,
   executionLabels,
+  formatTopicCost,
   formatTopicRunCost,
   runLabel,
+  estimatedTopicCostDescription,
+  estimatedTopicCostLabel,
+  type TopicRunWithCost as Run,
 } from "./topic-run-labels";
 
-type Run = RouterOutputs["topics"]["execution"];
 type FacetProgress = Run["facets"][number];
 
 type TopicRunDetailsProps = {
@@ -58,7 +61,7 @@ const questionStatuses: Record<
     label: "No topics found",
     dot: "bg-muted-foreground",
   },
-  failed: { label: "Stopped", dot: "bg-dark-red" },
+  failed: { label: "Stopped", dot: "bg-destructive" },
 };
 
 function formatCount(count: number) {
@@ -66,7 +69,6 @@ function formatCount(count: number) {
 }
 
 function canResume(execution: Run) {
-  if (execution.input.operation === "process") return false;
   return (
     execution.status === "failed" ||
     (execution.status === "completed_with_errors" &&
@@ -76,22 +78,18 @@ function canResume(execution: Run) {
   );
 }
 
-/** Regenerate topics groups stored summaries, so its counts are summaries, not traces summarized by the run. */
+/** A snapshot groups stored summaries, so its counts are summaries, not traces summarized by the run. */
 function questionStats(progress: FacetProgress, execution: Run) {
   const c = progress.counts;
   const runStatus = execution.status;
-  const isUpdate = execution.input.operation === "update";
-  if (isUpdate && busy(runStatus) && progress.outcome === "pending")
+  if (busy(runStatus) && progress.outcome === "pending")
     return c.requested > 0
       ? `Grouping ${formatCount(c.complete)} summaries into topics`
       : null;
-  if (!isUpdate && runStatus === "failed")
-    return `${formatCount(c.complete)} of ${formatCount(c.requested)} summarized · ${formatCount(Math.max(0, c.requested - c.complete))} left`;
-  const summaryNoun = isUpdate ? "summaries" : "summarized";
   const parts = [
     c.assigned > 0
       ? `${formatCount(c.assigned)} in topics`
-      : `${formatCount(c.complete)} ${summaryNoun}`,
+      : `${formatCount(c.complete)} summaries`,
   ];
   if (c.outlier > 0) parts.push(`${formatCount(c.outlier)} didn’t fit a topic`);
   if (c.insufficientInput > 0)
@@ -177,10 +175,8 @@ export function TopicRunDetails({
   retry,
   onBack,
 }: TopicRunDetailsProps) {
-  const isUpdate = execution.input.operation === "update";
-  // A summarizing snapshot counts traces, as a process run does.
-  const summarizing = execution.phase === "summarizing";
-  const perTrace = !isUpdate || summarizing;
+  // A summarizing snapshot counts traces.
+  const perTrace = execution.phase === "summarizing";
   const counts = execution.facets.map((facet) => facet.counts);
   const total = perTrace
     ? Math.max(0, ...counts.map((c) => c.requested))
@@ -189,31 +185,20 @@ export function TopicRunDetails({
     ? Math.min(total, ...counts.map((c) => c.complete))
     : counts.reduce((sum, c) => sum + c.complete, 0);
   const isBusy = busy(execution.status);
-  const costLabel = (() => {
-    return isUpdate ? "Estimated cost" : "Estimated processing cost";
-  })();
-  const costDescription = (() => {
-    if (isUpdate) return "Topic naming costs aren’t tracked yet.";
-    if (execution.estimatedCost == null)
-      return "No estimate is available for this run’s summaries and embeddings.";
-    return "Total for this run’s stored summaries and embeddings. Excludes topic naming and failed calls. May temporarily overcount or change when summaries are replaced or deleted.";
-  })();
+  const costs = execution.costBreakdown;
+  const expectsSummaries = createsSummaries(execution.input);
+  const summaryCost = expectsSummaries
+    ? formatTopicCost(costs == null ? costs : costs.summaries)
+    : "No new summaries";
+  const namingCost = costs == null ? costs : costs.naming;
+  const namingValue = formatTopicCost(namingCost);
   const failed = execution.status === "failed";
   const resumable = canWrite && !isBusy && canResume(execution);
-  const minimum =
-    execution.input.operation === "update"
-      ? (execution.input.minimumTraceCount ??
-        (execution.input.exploratory ? 10 : 100))
-      : null;
+  const minimum = execution.input.minimumTraceCount ?? 100;
   const name = runLabel(execution.input);
   const meta = [
     format(new Date(execution.createdAt), "MMM d, HH:mm"),
-    isUpdate
-      ? `${formatCount(total)} summaries`
-      : `${formatCount(total)} traces`,
-    ...(execution.input.operation === "update" && execution.input.exploratory
-      ? ["small sample"]
-      : []),
+    `${formatCount(total)} summaries`,
   ].join(" · ");
   const showBar = perTrace && total > 0 && (isBusy || failed);
   const summaryLabel = (() => {
@@ -221,8 +206,7 @@ export function TopicRunDetails({
       return (
         phaseLabels[execution.phase] ?? execution.phase.replaceAll("_", " ")
       );
-    if (failed) return isUpdate ? "Summaries" : "Summarized before it stopped";
-    return isUpdate ? "Summaries" : "Summarized";
+    return "Summaries";
   })();
   const summaryValue = (() => {
     if (!perTrace) return formatCount(total);
@@ -260,32 +244,27 @@ export function TopicRunDetails({
       </header>
       {(failed || resumable) && (
         <div className="px-4 pt-4">
-          <Alert variant="destructive" icon={CircleAlert}>
-            <Alert.Title>Run stopped</Alert.Title>
-            <Alert.Description>
-              <div className="text-foreground-secondary flex flex-col gap-0.5">
-                {execution.error && (
-                  <p className="break-words">{execution.error}</p>
-                )}
-                {!isUpdate && complete > 0 && (
-                  <p>
-                    {formatCount(complete)} traces are already summarized and
-                    will be kept.
-                  </p>
-                )}
-              </div>
-              {resumable && (
-                <div className="pt-2.5">
-                  <Button
-                    text="Resume run"
-                    size="sm"
-                    loading={retry.isPending}
-                    onClick={() => retry.onRetry()}
-                  />
-                </div>
+          <Banner
+            variant="error"
+            title="Run stopped"
+            actions={
+              resumable
+                ? [
+                    {
+                      text: "Resume run",
+                      disabled: retry.isPending,
+                      onClick: () => retry.onRetry(),
+                    },
+                  ]
+                : undefined
+            }
+          >
+            <div className="flex flex-col gap-0.5">
+              {execution.error && (
+                <p className="break-words">{execution.error}</p>
               )}
-            </Alert.Description>
-          </Alert>
+            </div>
+          </Banner>
         </div>
       )}
       {retry.errorMessage && (
@@ -302,7 +281,7 @@ export function TopicRunDetails({
             <div
               className={cn(
                 "h-full rounded-sm",
-                failed ? "bg-dark-red" : "bg-foreground",
+                failed ? "bg-destructive" : "bg-foreground",
               )}
               style={{ width: `${(complete / total) * 100}%` }}
             />
@@ -314,23 +293,26 @@ export function TopicRunDetails({
             <span className="font-mono text-xs">{summaryValue}</span>
           )}
         </div>
-        <div className="flex items-center justify-between gap-2.5">
-          <span className="text-muted-foreground text-xs">{costLabel}</span>
-          <span className="font-mono text-xs">
-            {formatTopicRunCost(
-              execution.input.operation,
-              execution.estimatedCost,
-            )}
-          </span>
-        </div>
-        <p className="text-muted-foreground text-xs">{costDescription}</p>
+        <dl className="grid grid-cols-[1fr_auto] gap-x-2.5 gap-y-1 text-xs">
+          <dt className="font-bold">{estimatedTopicCostLabel}</dt>
+          <dd className="text-right font-mono font-bold">
+            {formatTopicRunCost(costs)}
+          </dd>
+          <dt className="text-muted-foreground">Summaries and embeddings</dt>
+          <dd className="text-right font-mono">{summaryCost}</dd>
+          <dt className="text-muted-foreground">Topic naming</dt>
+          <dd className="text-right font-mono">{namingValue}</dd>
+        </dl>
+        <p className="text-muted-foreground text-xs">
+          {estimatedTopicCostDescription}
+        </p>
       </div>
       <div className="flex flex-col">
         <h3 className="text-muted-foreground px-4 pt-3.5 pb-0.5 text-xs font-bold">
           Questions
         </h3>
         <div className="divide-y">
-          {execution.facets.map((progress) => (
+          {orderByFacetIds(execution.facets, facets).map((progress) => (
             <QuestionRow
               key={`${progress.facetId}:${progress.facetVersion}`}
               progress={progress}

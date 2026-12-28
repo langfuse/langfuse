@@ -21,7 +21,7 @@ vi.mock("@/src/features/v4-migration/V4MigrationPanelProvider", () => ({
   useV4MigrationPanel: () => ({ setOpen: mocks.setMigrationPanelOpen }),
 }));
 
-vi.mock("@/src/hooks/useCopyToClipboard", () => ({
+vi.mock("@/src/hooks/useCopyToClipboard.pure", () => ({
   useCopyToClipboard: () => ({ copy: mocks.copy, isCopied: false }),
 }));
 

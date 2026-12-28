@@ -1,4 +1,4 @@
-import type { McpFeatureModule } from "../registry";
+import type { McpFeatureModule } from "../tools";
 import { createModelTool, handleCreateModel } from "./tools/createModel";
 import { deleteModelTool, handleDeleteModel } from "./tools/deleteModel";
 import { getModelTool, handleGetModel } from "./tools/getModel";
@@ -6,6 +6,7 @@ import { handleListModels, listModelsTool } from "./tools/listModels";
 
 export const modelsFeature = {
   name: "models",
+  toolset: "models",
   description: "Manage model definitions",
   tools: [
     {

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import type { Mock } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 
@@ -14,6 +13,29 @@ afterEach(cleanup);
 vi.mock("next/router", () => ({
   useRouter: vi.fn(),
 }));
+
+const UseOrderByStateExample = () => {
+  const [orderBy, setOrderBy] = useOrderByState({
+    column: "Column 1",
+    order: "DESC",
+  });
+
+  return (
+    <>
+      <h1>{`column ${orderBy?.column}, order ${orderBy?.order}`}</h1>
+      <button
+        onClick={() => {
+          setOrderBy({
+            column: "Column 2",
+            order: "ASC",
+          });
+        }}
+      >
+        Set Order
+      </button>
+    </>
+  );
+};
 
 // The test for the useOrderByState hook
 // Skipped: jsdom v26 (Jest 30) makes window.location non-configurable
@@ -84,26 +106,3 @@ describe.skip("useOrderByState hook", () => {
     expect(result.queryByText(/column Column 3, order DESC/)).toBeTruthy();
   });
 });
-
-const UseOrderByStateExample = () => {
-  const [orderBy, setOrderBy] = useOrderByState({
-    column: "Column 1",
-    order: "DESC",
-  });
-
-  return (
-    <>
-      <h1>{`column ${orderBy?.column}, order ${orderBy?.order}`}</h1>
-      <button
-        onClick={() => {
-          setOrderBy({
-            column: "Column 2",
-            order: "ASC",
-          });
-        }}
-      >
-        Set Order
-      </button>
-    </>
-  );
-};

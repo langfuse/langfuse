@@ -4,7 +4,6 @@ import {
   Eye,
   History,
   Plus,
-  RefreshCw,
   Settings,
   type IconComponent,
 } from "@langfuse/icons";
@@ -16,7 +15,7 @@ export type AutomaticProcessingState =
   | { status: "paused"; shortLabel: string };
 
 type TopicAction = {
-  id: "new-map" | "new-snapshot" | "refresh" | "configure" | "history";
+  id: "new-map" | "new-snapshot" | "configure" | "history";
   label: string;
   icon: IconComponent;
   onSelect: () => void;
@@ -24,10 +23,16 @@ type TopicAction = {
   badge?: string;
 };
 
-const NO_WRITE_ACCESS = "You need permission to edit Topics.";
+export const NO_WRITE_ACCESS = "You need permission to edit Topics.";
 
-function createDisabledReason(state: AutomaticProcessingState) {
+function createDisabledReason(
+  state: AutomaticProcessingState,
+  kind: "live maps" | "snapshots",
+) {
   if (state.status === "unconfigured") return "Set up Topics first.";
+  if (state.status === "paused") return "Topics is paused.";
+  if (state.status === "off")
+    return `Turn on Topics in Settings to create ${kind}.`;
   return undefined;
 }
 
@@ -50,7 +55,7 @@ export function refreshMapDisabledReason({
   if (!canWrite) return NO_WRITE_ACCESS;
   if (state.status === "paused") return "Topics is paused.";
   if (state.status !== "on")
-    return "Turn on automatic processing to refresh this map.";
+    return "Turn on Topics in Settings to refresh this map.";
   if (rule.enabled === false)
     return "Turn on live updates to refresh this map.";
   if (setupActive) return "This map's first topics are still being built.";
@@ -63,7 +68,12 @@ export function refreshMapDisabledReason({
   return undefined;
 }
 
-/** One action policy for the Edit map button and both overflow-menu presentations. */
+/**
+ * One action policy for the Edit map button, the map picker and both
+ * overflow-menu presentations. Creating, refreshing and deleting maps live in
+ * the map picker, so the overflow menu keeps page-wide actions; it offers
+ * creating only while the picker is hidden, e.g. during onboarding.
+ */
 export function prepareTopicsActions({
   automaticProcessing,
   canWrite,
@@ -75,8 +85,10 @@ export function prepareTopicsActions({
   mapDisabledReason,
   onEditRun,
   refreshMap,
+  mapPickerShown,
   showUnassigned,
   onShowUnassignedChange,
+  onGiveFeedback,
 }: {
   automaticProcessing: { state: AutomaticProcessingState; saving: boolean };
   canWrite: boolean;
@@ -90,26 +102,24 @@ export function prepareTopicsActions({
   mapDisabledReason?: string;
   /** Opens the selected map's settings; absent for snapshots. */
   onEditRun?: () => void;
-  /** Refreshes the selected map; absent for snapshots. */
-  refreshMap?: { onSelect: () => void; disabledReason?: string };
+  /** Refreshes a live map, e.g. the one the map picker previews. */
+  refreshMap?: (rule: TopicRuleMap) => {
+    onSelect: () => void;
+    disabledReason?: string;
+  };
+  /** The map picker, which carries New map and New snapshot, is on screen. */
+  mapPickerShown: boolean;
   showUnassigned: boolean;
   onShowUnassignedChange: (show: boolean) => void;
+  /** Opens the support form as Topics feedback. */
+  onGiveFeedback?: () => void;
 }) {
   const { state } = automaticProcessing;
   const editDisabledReason = canWrite ? undefined : NO_WRITE_ACCESS;
-  const menu: TopicAction[] = [];
-  if (refreshMap)
-    menu.push({
-      id: "refresh",
-      label: "Refresh map",
-      icon: RefreshCw,
-      disabledReason: refreshMap.disabledReason,
-      onSelect: refreshMap.onSelect,
-    });
-  menu.push(
+  const menu: TopicAction[] = [
     {
       id: "history",
-      label: "History",
+      label: "Snapshot history",
       icon: History,
       onSelect: onHistory,
     },
@@ -122,7 +132,7 @@ export function prepareTopicsActions({
         : "Topics settings are still loading.",
       onSelect: onConfigure,
     },
-  );
+  ];
   const display = {
     id: "show-unassigned",
     label: "Show unassigned",
@@ -135,7 +145,7 @@ export function prepareTopicsActions({
         onSelect: onNewMap,
         disabledReason: !canWrite
           ? NO_WRITE_ACCESS
-          : (createDisabledReason(state) ?? mapDisabledReason),
+          : (createDisabledReason(state, "live maps") ?? mapDisabledReason),
       }
     : null;
   const newSnapshot = onNewSnapshot
@@ -143,23 +153,27 @@ export function prepareTopicsActions({
         onSelect: onNewSnapshot,
         disabledReason: !canWrite
           ? NO_WRITE_ACCESS
-          : createDisabledReason(state),
+          : createDisabledReason(state, "snapshots"),
       }
     : null;
-  if (newSnapshot)
-    menu.unshift({
-      id: "new-snapshot",
-      label: "New snapshot",
-      icon: CalendarRange,
-      ...newSnapshot,
-    });
-  if (newMap)
-    menu.unshift({
-      id: "new-map",
-      label: "New live map",
-      icon: Plus,
-      ...newMap,
-    });
+  if (!mapPickerShown) {
+    const create: TopicAction[] = [];
+    if (newMap)
+      create.push({
+        id: "new-map",
+        label: "New live map",
+        icon: Plus,
+        ...newMap,
+      });
+    if (newSnapshot)
+      create.push({
+        id: "new-snapshot",
+        label: "New snapshot",
+        icon: CalendarRange,
+        ...newSnapshot,
+      });
+    menu.unshift(...create);
+  }
   const editRun = onEditRun
     ? { onSelect: onEditRun, disabledReason: editDisabledReason }
     : null;
@@ -167,8 +181,10 @@ export function prepareTopicsActions({
     editRun,
     newMap,
     newSnapshot,
+    refreshMap: refreshMap ?? null,
     menu,
     display,
+    giveFeedback: onGiveFeedback ?? null,
   };
 }
 

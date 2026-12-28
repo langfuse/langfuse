@@ -1,3 +1,4 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import {
   logger,
   isInternalEvalEnvironment,
@@ -10,23 +11,32 @@ import {
   isObservationAllowedForQueuedObservationEvals,
   scheduleObservationEvals,
 } from "./observationEval/scheduleObservationEvals";
-import type { ObservationForEval } from "./observationEval/types";
+import type { ObservationForScheduling } from "./observationEval/types";
 import type { EvalRules } from "./fetchEvalRules";
+import type { TranscriptDispatchRule } from "./transcriptDispatchRules";
 import {
-  getTraceBatchExperimentRuleIds,
-  scheduleTraceTranscriptEvals,
-} from "./traceTranscriptEval/scheduleTraceTranscriptEvals";
-import { prepareTraceBatchRules } from "../traceBatching/traceBatchRules";
+  getMatchingTraceDispatchRuleIds,
+  prepareTraceDispatchRules,
+} from "../traceDispatch/traceDispatchRules";
 import {
   recordTraceActivity,
   type TraceSpanActivity,
-} from "../traceBatching/traceRuleRecording";
+} from "../traceDispatch/traceRuleRecording";
+import {
+  getMatchingSessionDispatchRuleIds,
+  prepareSessionDispatchRules,
+} from "../sessionDispatch/sessionDispatchRules";
+import {
+  recordSessionActivity,
+  type SessionSpanActivity,
+} from "../sessionDispatch/sessionRecording";
 
-/** Prepare rules and own the trace-activity buffer for one ingestion batch. */
+/** Prepare rules and own the trace and session activity buffers for one ingestion batch. */
 export function createEvalSchedulerDeps(projectId: string, rules: EvalRules) {
-  // The caller flushes this buffer before returning.
+  // The caller flushes these buffers before returning.
   const traceActivity: TraceSpanActivity[] = [];
-  const traceTranscriptRules = prepareTraceBatchRules(
+  const sessionActivity: SessionSpanActivity[] = [];
+  const traceTranscriptRules = prepareTraceDispatchRules(
     projectId,
     rules.traceTranscriptRules,
   ).catch((error) => {
@@ -37,10 +47,23 @@ export function createEvalSchedulerDeps(projectId: string, rules: EvalRules) {
     });
     return [];
   });
+  let sessionTranscriptRules: TranscriptDispatchRule[] = [];
+  try {
+    sessionTranscriptRules = prepareSessionDispatchRules(
+      projectId,
+      rules.sessionTranscriptRules,
+    );
+  } catch (error) {
+    logger.warn("Failed to prepare session transcript rules", {
+      projectId,
+      error,
+    });
+  }
 
   return {
     ...createObservationEvalSchedulerDeps(),
     traceTranscriptRules,
+    sessionTranscriptRules,
     collectTraceActivity: (activity: TraceSpanActivity): void => {
       traceActivity.push(activity);
     },
@@ -68,6 +91,33 @@ export function createEvalSchedulerDeps(projectId: string, rules: EvalRules) {
         );
       }
     },
+    collectSessionActivity: (activity: SessionSpanActivity): void => {
+      sessionActivity.push(activity);
+    },
+    flushSessionActivity: async (): Promise<void> => {
+      if (sessionActivity.length === 0) return;
+      const startedAt = performance.now();
+      let outcome = "success";
+      try {
+        await recordSessionActivity(projectId, sessionActivity);
+        sessionActivity.length = 0;
+      } catch (error) {
+        outcome = "error";
+        logger.warn("Failed to record session rule selections", {
+          projectId,
+          error,
+        });
+      } finally {
+        recordIncrement("langfuse.session_dispatch.recording_batches", 1, {
+          outcome,
+        });
+        recordDistribution(
+          "langfuse.session_dispatch.recording_duration_ms",
+          performance.now() - startedAt,
+          { outcome, unit: "milliseconds" },
+        );
+      }
+    },
   };
 }
 
@@ -79,51 +129,91 @@ type SchedulingFailureContext = {
   fileKey?: string;
 };
 
+/** Rule IDs to record after the event write; undefined skips recording. */
+type ScheduledEvals = {
+  traceRuleIds?: readonly string[];
+  sessionRuleIds?: readonly string[];
+};
+
 /**
  * Match transcript rules and schedule observation evals.
- * Return rule IDs for recording after the event write; undefined skips recording.
+ * Return rule IDs for recording after the event write.
  */
 export async function scheduleEvals({
   parseObservation,
   environment,
   traceActivity,
+  sessionActivity,
   rules,
   schedulerDeps,
   buildFailureContext,
 }: {
-  /** Convert the payload only when an evaluation rule needs it. */
-  parseObservation: () => ObservationForEval;
+  /** Called only when an evaluation rule needs the observation. */
+  parseObservation: () => ObservationForScheduling;
   environment: string;
   /** Present only for sampled direct event writes. */
   traceActivity?: Omit<TraceSpanActivity, "ruleIds" | "serializedEventBytes">;
+  /** Present only for direct event writes of admitted sessions. */
+  sessionActivity?: Omit<
+    SessionSpanActivity,
+    "ruleIds" | "serializedEventBytes"
+  >;
   rules: EvalRules;
   schedulerDeps: EvalSchedulerDeps;
   /** Read identifiers on failure, without requiring observation conversion. */
   buildFailureContext: () => SchedulingFailureContext;
-}): Promise<readonly string[] | undefined> {
-  if (isInternalEvalEnvironment(environment)) traceActivity = undefined;
-  let matchedRuleIds: readonly string[] | undefined =
-    traceActivity && rules.traceTranscriptRules.length === 0
-      ? getTraceBatchExperimentRuleIds(traceActivity.traceId)
+}): Promise<ScheduledEvals> {
+  // Internal traces, including prompt experiments, never enter transcript recording.
+  if (isInternalEvalEnvironment(environment)) {
+    traceActivity = undefined;
+    sessionActivity = undefined;
+  }
+  // Admitted spans without rules still record [], which updates bounds.
+  let traceRuleIds: readonly string[] | undefined =
+    traceActivity && rules.traceTranscriptRules.length === 0 ? [] : undefined;
+  let sessionRuleIds: readonly string[] | undefined =
+    sessionActivity && rules.sessionTranscriptRules.length === 0
+      ? []
       : undefined;
   if (
     rules.observationRules.length === 0 &&
-    !(traceActivity && rules.traceTranscriptRules.length > 0)
+    !(traceActivity && rules.traceTranscriptRules.length > 0) &&
+    !(sessionActivity && rules.sessionTranscriptRules.length > 0)
   ) {
-    return matchedRuleIds;
+    return { traceRuleIds, sessionRuleIds };
   }
 
   try {
-    const observation = parseObservation();
+    const { observation, loadSnapshot } = parseObservation();
     if (traceActivity && rules.traceTranscriptRules.length > 0) {
-      matchedRuleIds = await matchTranscriptRules(
-        { observation, traceActivity, schedulerDeps },
+      traceRuleIds = await matchTranscriptRules(
+        "trace",
         buildFailureContext,
+        async () => {
+          const traceRules = await schedulerDeps.traceTranscriptRules;
+          return traceRules.length > 0
+            ? getMatchingTraceDispatchRuleIds(observation, traceRules)
+            : [];
+        },
+      );
+    }
+    if (sessionActivity && rules.sessionTranscriptRules.length > 0) {
+      const { sessionId } = sessionActivity;
+      sessionRuleIds = await matchTranscriptRules(
+        "session",
+        buildFailureContext,
+        () =>
+          getMatchingSessionDispatchRuleIds(
+            observation,
+            sessionId,
+            schedulerDeps.sessionTranscriptRules,
+          ),
       );
     }
     if (isObservationAllowedForQueuedObservationEvals(observation)) {
       await scheduleObservationEvals({
         observation,
+        loadSnapshot,
         configs: rules.observationRules,
         schedulerDeps,
       });
@@ -131,17 +221,19 @@ export async function scheduleEvals({
   } catch (error) {
     reportSchedulingFailure(error, rules, buildFailureContext());
   }
-  return matchedRuleIds;
+  return { traceRuleIds, sessionRuleIds };
 }
 
+/** A matching failure skips recording for this span; observation evals still run. */
 async function matchTranscriptRules(
-  params: Parameters<typeof scheduleTraceTranscriptEvals>[0],
+  kind: "trace" | "session",
   buildFailureContext: () => SchedulingFailureContext,
-) {
+  match: () => readonly string[] | Promise<readonly string[]>,
+): Promise<readonly string[] | undefined> {
   try {
-    return await scheduleTraceTranscriptEvals(params);
+    return await match();
   } catch (error) {
-    logger.warn("Failed to match trace transcript rules", {
+    logger.warn(`Failed to match ${kind} transcript rules`, {
       error,
       ...buildFailureContext(),
     });
@@ -157,7 +249,7 @@ function reportSchedulingFailure(
     traceException(error);
     logger.error("Failed to schedule observation evals", { error, ...context });
   } else {
-    logger.warn("Failed to normalize observation for trace transcript rules", {
+    logger.warn("Failed to normalize observation for transcript rules", {
       error,
       ...context,
     });

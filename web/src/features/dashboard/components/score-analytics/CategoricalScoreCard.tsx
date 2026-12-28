@@ -4,10 +4,10 @@ import {
   type DashboardDateRangeAggregationOption,
   dashboardDateRangeAggregationSettings,
 } from "@/src/utils/date-range-utils";
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { DashboardCategoricalScoreAdapter } from "@/src/features/scores/adapters/index";
 import type { ScoreData } from "@/src/features/scores/types";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { useVerticalBarChart } from "@/src/features/widgets/chart-library/useVerticalBarChart";
@@ -19,6 +19,7 @@ import {
 import { scoreChartDataToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
 import { isEmptyChart } from "@/src/features/dashboard/lib/score-analytics-utils";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 export function CategoricalScoreCard(props: {
   projectId: string;
@@ -30,44 +31,50 @@ export function CategoricalScoreCard(props: {
   metricsVersion: ViewVersion;
   schedulerId?: string;
 }) {
-  const scoresQuery: QueryType = {
-    view: "scores-categorical",
-    dimensions: [{ field: "name" }, { field: "stringValue" }],
-    metrics: [{ measure: "count", aggregation: "count" }],
-    filters: [
-      ...mapLegacyUiTableFilterToView(
-        "scores-categorical",
-        createTracesTimeFilter(props.globalFilterState, "scoreTimestamp"),
-      ),
-      {
-        column: "name",
-        operator: "=",
-        value: props.scoreData.name,
-        type: "string",
-      },
-      {
-        column: "source",
-        operator: "=",
-        value: props.scoreData.source,
-        type: "string",
-      },
-      {
-        column: "dataType",
-        operator: "=",
-        value: props.scoreData.dataType,
-        type: "string",
-      },
-    ],
-    timeDimension: props.agg
-      ? {
-          granularity:
-            dashboardDateRangeAggregationSettings[props.agg].dateTrunc ?? "day",
-        }
-      : null,
-    fromTimestamp: props.fromTimestamp.toISOString(),
-    toTimestamp: props.toTimestamp.toISOString(),
-    orderBy: null,
-  };
+  const scoresQuery = dashboardQuery(
+    props.metricsVersion,
+    "scores-categorical",
+    {
+      dimensions: [{ field: "name" }, { field: "stringValue" }],
+      metrics: [{ measure: "count", aggregation: "count" }],
+      filters: [
+        ...mapLegacyUiTableFilterToView(
+          "scores-categorical",
+          createTracesTimeFilter(props.globalFilterState, "scoreTimestamp"),
+        ),
+        {
+          column: "name",
+          operator: "=",
+          value: props.scoreData.name,
+          type: "string",
+        },
+        {
+          column: "source",
+          operator: "=",
+          value: props.scoreData.source,
+          type: "string",
+        },
+        {
+          column: "dataType",
+          operator: "=",
+          value: props.scoreData.dataType,
+          type: "string",
+        },
+      ],
+      timeDimension: props.agg
+        ? {
+            granularity:
+              dashboardDateRangeAggregationSettings[props.agg].dateTrunc ??
+              "day",
+          }
+        : null,
+      fromTimestamp: props.fromTimestamp.toISOString(),
+      toTimestamp: props.toTimestamp.toISOString(),
+      orderBy: null,
+    },
+  );
+
+  const [retryCount, setRetryCount] = useState(0);
 
   const scores = useScheduledDashboardExecuteQuery(
     {
@@ -81,6 +88,8 @@ export function CategoricalScoreCard(props: {
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${props.schedulerId ?? "home:score-analytics"}:categorical:${props.scoreData.source}:${props.scoreData.name}:${props.agg ?? "aggregate"}`,
     },
   );
@@ -102,9 +111,10 @@ export function CategoricalScoreCard(props: {
 
   const points = scoreChartDataToDataPoints(chartData, chartLabels);
   const { shouldWarn, proceed } = useLargeDatasetGuard(points.length, false);
+  const hasFatalError = scores.isError && !scores.data;
   const prepared = useVerticalBarChart({
     data:
-      !scores.isPending && !scores.isError && !shouldWarn
+      !scores.isPending && !hasFatalError && !shouldWarn
         ? points.slice(0, 100)
         : [],
   });
@@ -119,13 +129,15 @@ export function CategoricalScoreCard(props: {
         content={{ type: "loading", progress: { type: "spinner" } }}
       />
     );
-  if (scores.isError)
+  if (hasFatalError)
     return (
       <DataCard
         {...card}
         content={{
           type: "error",
-          message: scores.error ?? "Failed to load scores",
+          title: "Couldn't load scores",
+          message: formatDashboardQueryError(scores.errorCause ?? scores.error),
+          onRetry: () => setRetryCount((c) => c + 1),
         }}
       />
     );

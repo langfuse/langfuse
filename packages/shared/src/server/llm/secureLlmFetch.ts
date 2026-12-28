@@ -5,9 +5,11 @@ import {
   RedirectValidationError,
 } from "../outbound-url/fetch";
 import {
+  addSecureOutboundConnectionValidation,
   getOutboundProxyDispatcher,
   type RequestInitWithDispatcher,
 } from "../outbound-url/connection";
+import { withoutBaggage } from "../instrumentation";
 import { OutboundUrlValidationError } from "../outbound-url/validation";
 
 import {
@@ -21,11 +23,14 @@ const MAX_LLM_REDIRECTS = 10;
 type SecureLlmFetchParams = {
   logContext: string;
   additionalSensitiveHeaders?: string[];
+  /** When false, returns 3xx responses unfollowed so callers (such as `@modelcontextprotocol/client`'s internal `fetchWithinOrigin`) enforce their own redirect policy. Defaults to true. */
+  followRedirects?: boolean;
 };
 
 export function createSecureLlmFetch({
   logContext,
   additionalSensitiveHeaders,
+  followRedirects = true,
 }: SecureLlmFetchParams): typeof fetch {
   return async (input, init) => {
     try {
@@ -34,6 +39,7 @@ export function createSecureLlmFetch({
       return await fetchSecureLlmUrl(url, options, {
         logContext,
         additionalSensitiveHeaders,
+        followRedirects,
       });
     } catch (cause) {
       const validationError = findSecureLlmValidationError(cause);
@@ -52,10 +58,15 @@ export function createSecureLlmFetch({
   };
 }
 
+/** @internal */
 export async function fetchSecureLlmUrl(
   url: string,
   options: RequestInit,
-  { logContext, additionalSensitiveHeaders }: SecureLlmFetchParams,
+  {
+    logContext,
+    additionalSensitiveHeaders,
+    followRedirects = true,
+  }: SecureLlmFetchParams,
 ): Promise<Response> {
   const whitelist = llmBaseUrlWhitelistFromEnv();
   await validateLlmConnectionBaseURL(url, whitelist);
@@ -63,10 +74,8 @@ export async function fetchSecureLlmUrl(
   // If the operator configured HTTPS_PROXY, attach the NO_PROXY-aware proxy
   // dispatcher: proxied origins traverse the operator's proxy while NO_PROXY
   // matches connect directly through the secure-lookup dispatcher. Without a
-  // proxy, fetchWithSecureRedirects will inject the secure-lookup dispatcher.
-  // Typed as unknown at this boundary: fetch's RequestInit types dispatcher
-  // via undici-types, which structurally drifts from the undici package's
-  // Dispatcher across versions.
+  // proxy, fetchWithSecureRedirects / addSecureOutboundConnectionValidation
+  // injects the secure-lookup dispatcher.
   const proxyDispatcher: unknown = getOutboundProxyDispatcher({
     whitelist,
     logContext,
@@ -77,6 +86,14 @@ export async function fetchSecureLlmUrl(
         dispatcher: proxyDispatcher,
       } as RequestInit)
     : optionsWithoutDispatcher;
+
+  if (!followRedirects) {
+    const manualOptions = addSecureOutboundConnectionValidation(
+      { ...fetchOptions, redirect: "manual" },
+      { whitelist, logContext },
+    );
+    return withoutBaggage(() => fetch(url, manualOptions));
+  }
 
   const { response } = await fetchWithSecureRedirects(url, fetchOptions, {
     maxRedirects: MAX_LLM_REDIRECTS,

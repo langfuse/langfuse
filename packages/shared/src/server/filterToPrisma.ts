@@ -1,6 +1,10 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { Prisma } from "@prisma/client";
-import { ColumnDefinition, type TableNames } from "../tableDefinitions/types";
+import {
+  ColumnDefinition,
+  type PostgresEnum,
+  type TableNames,
+} from "../tableDefinitions/types";
 
 import { FilterState } from "../types";
 import { filterOperators, timeFilter } from "../interfaces/filters";
@@ -66,12 +70,20 @@ export function tableColumnsToSqlFilter(
       logger.error("Invalid filter column", filter.column);
       throw new InvalidRequestError("Invalid filter column: " + filter.column);
     }
-    const colPrisma = Prisma.raw(col.internal);
+    const postgresEnum =
+      col.type === "stringOptions" ? col.postgresEnum : undefined;
+    // Only option lists compare as the enum; other filter types keep text semantics.
+    const colPrisma = Prisma.raw(
+      postgresEnum && filter.type !== "stringOptions"
+        ? `${col.internal}::text`
+        : col.internal,
+    );
     return {
       condition: filter,
       internalColumn: colPrisma,
       column: col,
       table: table,
+      postgresEnum,
     };
   });
 
@@ -84,6 +96,13 @@ export function tableColumnsToSqlFilter(
 
   const statements = activeFilters.map((filterAndColumn) => {
     const filter = filterAndColumn.condition;
+    if (filter.type === "stringOptions" && filterAndColumn.postgresEnum) {
+      return enumOptionsFilterToSql(
+        filterAndColumn.internalColumn,
+        filter,
+        filterAndColumn.postgresEnum,
+      );
+    }
     const operatorPrisma = (() => {
       if (filter.type === "arrayOptions") {
         return Prisma.raw(
@@ -215,6 +234,27 @@ const castValueToPostgresTypes = (
     : Prisma.empty;
 };
 
+/**
+ * Compares an enum column with each option cast to the enum. Prisma binds
+ * values as text, and Postgres has no `enum = text` operator.
+ */
+const enumOptionsFilterToSql = (
+  column: Prisma.Sql,
+  filter: Extract<FilterState[number], { type: "stringOptions" }>,
+  postgresEnum: PostgresEnum,
+): Prisma.Sql => {
+  // Unknown values match no row, and Postgres rejects them as enum literals.
+  const known = filter.value.filter((v) => postgresEnum.values.includes(v));
+  if (known.length === 0) {
+    return Prisma.raw(filter.operator === "none of" ? "TRUE" : "FALSE");
+  }
+  const enumType = Prisma.raw(`"${postgresEnum.typeName}"`);
+  const operator = Prisma.raw(filter.operator === "none of" ? "NOT IN" : "IN");
+  return Prisma.sql`${column} ${operator} (${Prisma.join(
+    known.map((v) => Prisma.sql`${v}::${enumType}`),
+  )})`;
+};
+
 const dateOperators = filterOperators["datetime"];
 
 export const datetimeFilterToPrismaSql = (
@@ -226,7 +266,7 @@ export const datetimeFilterToPrismaSql = (
     throw new Error("Invalid operator: " + operator);
   }
   if (isNaN(value.getTime())) {
-    throw new Error("Invalid date: " + value.toString());
+    throw new TypeError("Invalid date: " + value.toString());
   }
 
   return Prisma.sql`AND ${Prisma.raw(safeColumn)} ${Prisma.raw(

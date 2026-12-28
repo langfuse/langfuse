@@ -75,7 +75,7 @@ export const VariantMatrix = meta.story({
           {allShapes.map((shape) => (
             <Avatar
               key={`${size}-${shape}`}
-              displayName="Lang Fuse"
+              displayName="Mia Wong"
               shape={shape}
               size={size}
             />

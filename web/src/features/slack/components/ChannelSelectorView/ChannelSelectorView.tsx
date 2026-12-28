@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from "react";
-import { RefreshCw, Hash, Lock, AlertTriangle } from "@langfuse/icons";
-import { AsyncSelectInput } from "@/src/components/design-system/AsyncSelectInput/AsyncSelectInput";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { RefreshCw, Hash, Lock } from "@langfuse/icons";
+import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { type SlackChannel } from "@langfuse/shared/src/server";
 
@@ -64,6 +64,7 @@ export const ChannelSelectorView: React.FC<ChannelSelectorViewProps> = ({
   showRefreshButton = true,
 }) => {
   const [searchValue, setSearchValue] = useState("");
+  const [open, setOpen] = useState(false);
   const trimmedSearch = searchValue.trim();
   const effectiveName = trimmedSearch.replace(/^#/, "");
 
@@ -118,7 +119,8 @@ export const ChannelSelectorView: React.FC<ChannelSelectorViewProps> = ({
     <div className="space-y-2">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <AsyncSelectInput
+          <ControlledSelectInput
+            openState={{ open, onOpenChange: setOpen }}
             id={id}
             aria-describedby={describedBy}
             aria-invalid={invalid}
@@ -190,36 +192,32 @@ export const ChannelSelectorView: React.FC<ChannelSelectorViewProps> = ({
       </div>
 
       {hasError && (
-        <Alert>
-          <Alert.Description>
-            Failed to load channels. You can still enter a channel name
-            manually, or check your Slack connection and try again.
-          </Alert.Description>
-        </Alert>
+        <Banner variant="error">
+          Failed to load channels. You can still enter a channel name manually,
+          or check your Slack connection and try again.
+        </Banner>
       )}
 
       {/* Private channel scope warning */}
       {channelsData && !channelsData.hasPrivateChannelAccess && (
-        <Alert icon={AlertTriangle} variant="warning" size="sm">
-          <Alert.Title>Private channels are not visible</Alert.Title>
-          <Alert.Description>
-            {onReauthenticate ? (
-              <>
-                To access private channels,{" "}
-                <button
-                  type="button"
-                  className="font-bold underline"
-                  onClick={onReauthenticate}
-                >
-                  re-authenticate your Slack integration
-                </button>{" "}
-                to grant the required permissions.
-              </>
-            ) : (
-              "To access private channels, ask a project admin to re-authenticate the Slack integration."
-            )}
-          </Alert.Description>
-        </Alert>
+        <Banner
+          variant="warning"
+          title="Private channels are not visible"
+          actions={
+            onReauthenticate
+              ? [
+                  {
+                    text: "Re-authenticate your Slack integration",
+                    onClick: onReauthenticate,
+                  },
+                ]
+              : undefined
+          }
+        >
+          {onReauthenticate
+            ? "To access private channels, re-authenticate your Slack integration to grant the required permissions."
+            : "To access private channels, ask a project admin to re-authenticate the Slack integration."}
+        </Banner>
       )}
     </div>
   );

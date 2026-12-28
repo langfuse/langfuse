@@ -51,10 +51,7 @@ function DatasetItemRuns({
   if (isExperimentsBetaActive) return <RouteParamsPendingFallback />;
 
   return (
-    <DatasetItemDetailPage
-      withPadding={false}
-      activeTab={DATASET_ITEM_TABS.RUNS}
-    >
+    <DatasetItemDetailPage activeTab={DATASET_ITEM_TABS.RUNS}>
       <DatasetRunItemsByItemTable
         projectId={projectId}
         datasetItemId={itemId}

@@ -45,29 +45,26 @@ import {
   MoreVertical,
   Plus,
   Terminal,
+  Trash,
 } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { Button } from "@/src/components/ui/button";
 import { ActionButtonCountBadge } from "@/src/components/ui/ActionButtonCountBadge";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import {
-  Dialog,
-  DialogContent,
-  DialogTrigger,
-} from "@/src/components/ui/dialog";
+import { DialogContent } from "@/src/components/ui/dialog";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { CreateExperimentsForm } from "@/src/features/experiments/components/CreateExperimentsForm";
+import { ExperimentLaunchStatus } from "@/src/features/experiments/components/ExperimentLaunchStatus";
+import { useExperimentAccess } from "@/src/features/experiments/hooks/useExperimentAccess";
+import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
+import { singleRunToExperimentsUrl } from "@/src/features/experiments/utils/experimentUrlTranslation";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { useMemo, useState } from "react";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { DuplicatePromptButton } from "@/src/features/prompts/components/DuplicatePromptButton";
 import Page from "@/src/components/layouts/Page";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from "@/src/components/ui/dropdown-menu";
-import { DeletePromptVersion } from "@/src/features/prompts/components/DeletePromptVersion";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { DeletePromptVersionDialogController } from "@/src/features/prompts/components/DeletePromptVersionDialogController";
 import { TagPromptDetailsPopover } from "@/src/features/tag/components/TagPromptDetailsPopover";
 import { SetPromptVersionLabels } from "@/src/features/prompts/components/SetPromptVersionLabels";
 import {
@@ -158,8 +155,6 @@ export const PromptDetail = ({
     withDefault(StringParam, "prompt"),
   );
   const [isLabelPopoverOpen, setIsLabelPopoverOpen] = useState(false);
-  const [isCreateExperimentDialogOpen, setIsCreateExperimentDialogOpen] =
-    useState(false);
   const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
   const [resolutionMode, setResolutionMode] = useState<"tagged" | "resolved">(
     "tagged",
@@ -233,6 +228,8 @@ export const PromptDetail = ({
   ]);
 
   const utils = api.useUtils();
+  const { isExperimentsBetaActive } = useExperimentAccess();
+  const experimentLaunch = useExperimentLaunchStatus(prompt?.id);
 
   const handleExperimentSuccess = async (data?: {
     success: boolean;
@@ -240,18 +237,14 @@ export const PromptDetail = ({
     runId: string;
     runName: string;
   }) => {
-    setIsCreateExperimentDialogOpen(false);
     if (!data) return;
     utils.datasets.baseRunDataByDatasetId.invalidate();
     utils.datasets.runsByDatasetId.invalidate();
-    showSuccessToast({
-      operation: "experiment.trigger",
-      title: "Experiment triggered successfully",
-      description: "Waiting for experiment to complete...",
-      link: {
-        text: "View experiment",
-        href: `/project/${projectId}/datasets/${data.datasetId}/compare?runs=${data.runId}`,
-      },
+    experimentLaunch.markStarted({
+      label: "Started",
+      href: isExperimentsBetaActive
+        ? singleRunToExperimentsUrl(projectId as string, data.runId)
+        : `/project/${projectId}/datasets/${data.datasetId}/compare?runs=${data.runId}`,
     });
   };
 
@@ -342,7 +335,7 @@ export const PromptDetail = ({
           className={cn(
             "shrink-0",
             mobile
-              ? "h-8 w-fit px-3"
+              ? "h-7 w-fit px-2.5"
               : "h-6 w-6 px-1 lg:h-7 lg:w-fit lg:px-2.5",
           )}
         >
@@ -413,6 +406,51 @@ export const PromptDetail = ({
       </CommentDrawerController>
     </Command>
   );
+
+  const renderRunExperimentTrigger = (
+    openDialogFrom: (opener: HTMLElement) => void,
+  ) => {
+    if (experimentLaunch.status.kind === "started") {
+      return (
+        <ExperimentLaunchStatus
+          ref={experimentLaunch.setStatusRef}
+          size="sm"
+          label={experimentLaunch.status.label}
+          title="Experiment started"
+          href={experimentLaunch.status.href}
+          onDismiss={experimentLaunch.dismiss}
+          onPauseReset={experimentLaunch.onPauseReset}
+          onResumeReset={experimentLaunch.onResumeReset}
+        />
+      );
+    }
+
+    if (!hasExperimentWriteAccess) {
+      return (
+        <DisabledActionTooltip label="You don't have permission to run experiments">
+          <Button variant="ghost" size="sm" disabled>
+            <FlaskConical size="base" color="default" />
+            <span className="hidden md:ml-2 md:inline">Run experiment</span>
+          </Button>
+        </DisabledActionTooltip>
+      );
+    }
+
+    return (
+      <Button
+        ref={experimentLaunch.setTriggerRef}
+        variant="ghost"
+        size="sm"
+        onClick={(event) => {
+          capture("dataset_run:new_form_open");
+          openDialogFrom(event.currentTarget);
+        }}
+      >
+        <FlaskConical size="base" color="default" />
+        <span className="hidden md:ml-2 md:inline">Run experiment</span>
+      </Button>
+    );
+  };
 
   return (
     <Page
@@ -489,7 +527,7 @@ export const PromptDetail = ({
                     <History size="base" color="default" />
                     <span className="shrink-0">Version #{prompt.version}</span>
                     <span
-                      className="text-muted-foreground min-w-0 flex-1 truncate text-left font-normal"
+                      className="ph-no-capture text-muted-foreground min-w-0 flex-1 truncate text-left font-normal"
                       title={prompt.commitMessage ?? prompt.name}
                     >
                       {prompt.commitMessage ?? prompt.name}
@@ -522,7 +560,7 @@ export const PromptDetail = ({
                     # {prompt.version}
                   </BadgeShell>
                   <span
-                    className="text-primary min-w-0 truncate text-lg leading-6 font-bold"
+                    className="ph-no-capture text-primary min-w-0 truncate text-lg leading-6 font-bold"
                     title={prompt.commitMessage ?? prompt.name}
                   >
                     {prompt.commitMessage ?? prompt.name}
@@ -544,61 +582,61 @@ export const PromptDetail = ({
                   }}
                   analyticsEventName="prompt_detail:test_in_playground_button_click"
                 >
-                  {({ Trigger, disabled, title }) => (
-                    <Trigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={disabled}
-                        title={title}
-                        className={cn(
-                          "flex items-center gap-1",
-                          disabled
-                            ? "cursor-not-allowed opacity-50"
-                            : "cursor-pointer",
-                        )}
-                      >
-                        <Terminal size="base" color="default" />
-                        <span className="hidden md:inline">Playground</span>
-                        <DropdownIndicator size="sm" nudge />
-                      </Button>
-                    </Trigger>
+                  {({ getTriggerProps, disabled, title }) => (
+                    <Button
+                      {...getTriggerProps()}
+                      aria-label="Playground"
+                      variant="ghost"
+                      size="sm"
+                      disabled={disabled}
+                      title={title}
+                      className={cn(
+                        "flex items-center gap-1",
+                        disabled
+                          ? "cursor-not-allowed opacity-50"
+                          : "cursor-pointer",
+                      )}
+                    >
+                      <Terminal size="base" color="default" />
+                      <span className="hidden md:inline">Playground</span>
+                      <DropdownIndicator size="sm" nudge />
+                    </Button>
                   )}
                 </JumpToPlaygroundDropdownMenuController>
                 {hasAccess && (
-                  <Dialog
-                    open={isCreateExperimentDialogOpen}
-                    onOpenChange={setIsCreateExperimentDialogOpen}
-                  >
-                    <DialogTrigger asChild disabled={!hasExperimentWriteAccess}>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={!hasExperimentWriteAccess}
-                        onClick={() => capture("dataset_run:new_form_open")}
+                  <DialogController
+                    renderDialog={({ closeDialog }) => (
+                      <DialogContent
+                        className="max-h-[90vh] max-w-3xl overflow-y-auto"
+                        onCloseAutoFocus={
+                          experimentLaunch.onDialogCloseAutoFocus
+                        }
                       >
-                        <FlaskConical size="base" color="default" />
-                        <span className="hidden md:ml-2 md:inline">
-                          Run experiment
-                        </span>
-                      </Button>
-                    </DialogTrigger>
-                    <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-                      <CreateExperimentsForm
-                        key={`create-experiment-form-${prompt.id}`}
-                        projectId={projectId as string}
-                        setFormOpen={setIsCreateExperimentDialogOpen}
-                        defaultValues={{
-                          promptId: prompt.id,
-                        }}
-                        promptDefault={{
-                          name: prompt.name,
-                          version: prompt.version,
-                        }}
-                        handleExperimentSuccess={handleExperimentSuccess}
-                      />
-                    </DialogContent>
-                  </Dialog>
+                        <CreateExperimentsForm
+                          key={`create-experiment-form-${prompt.id}`}
+                          projectId={projectId as string}
+                          setFormOpen={(open) => {
+                            if (!open) closeDialog();
+                          }}
+                          defaultValues={{
+                            promptId: prompt.id,
+                          }}
+                          promptDefault={{
+                            name: prompt.name,
+                            version: prompt.version,
+                          }}
+                          handleExperimentSuccess={async (data) => {
+                            closeDialog();
+                            await handleExperimentSuccess(data);
+                          }}
+                        />
+                      </DialogContent>
+                    )}
+                  >
+                    {({ openDialogFrom }) =>
+                      renderRunExperimentTrigger(openDialogFrom)
+                    }
+                  </DialogController>
                 )}
                 <CommentDrawerController
                   projectId={projectId as string}
@@ -643,27 +681,43 @@ export const PromptDetail = ({
                     </Button>
                   )}
                 </CommentDrawerController>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <IconButton
-                      icon={MoreVertical}
-                      label="More actions"
-                      size="sm"
-                    />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="end"
-                    className="flex flex-col *:w-full *:justify-start"
-                  >
-                    <DropdownMenuItem asChild>
-                      <DeletePromptVersion
-                        promptVersionId={prompt.id}
-                        version={prompt.version}
-                        countVersions={promptHistory.data.totalCount}
-                      />
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <DeletePromptVersionDialogController
+                  key={prompt.id}
+                  promptVersionId={prompt.id}
+                  version={prompt.version}
+                  countVersions={promptHistory.data.totalCount}
+                >
+                  {({ disabled, onClick }) => (
+                    <DropdownMenu
+                      placement="bottom-end"
+                      items={[
+                        {
+                          type: "item",
+                          id: "delete-version",
+                          title: "Delete version",
+                          icon: Trash,
+                          variant: "destructive",
+                          disabled: disabled
+                            ? {
+                                reason:
+                                  "Prompt version deletion is not available.",
+                              }
+                            : undefined,
+                          onClick,
+                        },
+                      ]}
+                    >
+                      {({ getTriggerProps }) => (
+                        <IconButton
+                          {...getTriggerProps()}
+                          icon={MoreVertical}
+                          label="More actions"
+                          size="sm"
+                        />
+                      )}
+                    </DropdownMenu>
+                  )}
+                </DeletePromptVersionDialogController>
               </div>
             </div>
           </DetailViewHeaderShell>
@@ -692,6 +746,7 @@ export const PromptDetail = ({
                     promptVersion={prompt.version}
                     omittedFilter={["promptName"]}
                     isolateTableState
+                    errorMessage="Couldn't load generations"
                   />
                 ) : (
                   <LegacyGenerations

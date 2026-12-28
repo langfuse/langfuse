@@ -3,7 +3,7 @@
 import {
   Check,
   Copy,
-  ExternalLink,
+  SquareArrowOutUpRight,
   type IconComponent,
   Link,
   MoreHorizontal,
@@ -15,7 +15,7 @@ import {
 } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Button } from "@/src/components/ui/button";
 import { env } from "@/src/env.mjs";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { type RouterOutputs } from "@/src/utils/api";
 
 type TelemetryProjectQuery = {
@@ -109,7 +109,7 @@ function getOpenSessionItem(link: SessionLink): DropdownMenuItemDefinition {
   const item = {
     id: "open-session",
     title: "Open session in Langfuse",
-    icon: ExternalLink,
+    icon: SquareArrowOutUpRight,
   };
   if (link.path === null) {
     return disabledItem(item, link.disabledReason);

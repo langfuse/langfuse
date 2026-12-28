@@ -1,7 +1,7 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "@/.storybook/preview";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 
 import {
   DeleteOrganizationDialog,
@@ -10,21 +10,17 @@ import {
 
 const defaultArgs = {
   confirmMessage: "acme",
-  hasProjects: false,
-  isPending: false,
+  isSubmitting: false,
   onConfirm: fn(),
+  status: "confirm",
 } satisfies DeleteOrganizationDialogProps;
 
 const renderDialog = (args: DeleteOrganizationDialogProps) => (
-  <DialogController
-    initialState={() => true}
-    renderDialog={() => <DeleteOrganizationDialog {...args} />}
-  >
-    {() => null}
-  </DialogController>
+  <DeleteOrganizationDialog {...args} />
 );
 
 const meta = preview.meta({
+  decorators: [withOpenOverlay],
   component: DeleteOrganizationDialog,
 });
 
@@ -38,7 +34,23 @@ export const Default = meta.story({
 export const WithProjects = meta.story({
   args: {
     ...defaultArgs,
-    hasProjects: true,
+    status: "has-projects",
+  },
+  render: renderDialog,
+});
+
+export const ProjectsStillDeleting = meta.story({
+  args: {
+    ...defaultArgs,
+    status: "projects-deleting",
+  },
+  render: renderDialog,
+});
+
+export const CheckingDeletion = meta.story({
+  args: {
+    ...defaultArgs,
+    status: "loading",
   },
   render: renderDialog,
 });
@@ -46,7 +58,7 @@ export const WithProjects = meta.story({
 export const Loading = meta.story({
   args: {
     ...defaultArgs,
-    isPending: true,
+    isSubmitting: true,
   },
   render: renderDialog,
 });

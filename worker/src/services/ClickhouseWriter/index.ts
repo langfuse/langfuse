@@ -1,4 +1,5 @@
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   ClickhouseClientType,
   getCurrentSpan,
@@ -72,7 +73,8 @@ export class ClickhouseWriter<
     this.strategyFactory = strategyFactory;
     this.allowedTable = allowedTable;
     this.logger = logger.child({ format: strategyFactory.format });
-    this.logPrefix = strategyFactory.format === "native" ? "[native] " : "";
+    this.logPrefix =
+      strategyFactory.format === "json" ? "" : `[${strategyFactory.format}] `;
     this.batchSize = env.LANGFUSE_INGESTION_CLICKHOUSE_WRITE_BATCH_SIZE;
     this.writeInterval = env.LANGFUSE_INGESTION_CLICKHOUSE_WRITE_INTERVAL_MS;
     this.maxAttempts = env.LANGFUSE_INGESTION_CLICKHOUSE_MAX_ATTEMPTS;
@@ -130,7 +132,7 @@ export class ClickhouseWriter<
     return instance;
   }
 
-  /** Stop every writer instance created in this process. */
+  /** Stop every production writer instance created in this process. */
   public static async shutdownAll(): Promise<void> {
     await Promise.all([
       ClickhouseWriter.instance?.shutdown(),

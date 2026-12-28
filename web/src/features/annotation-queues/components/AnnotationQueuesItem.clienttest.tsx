@@ -8,6 +8,7 @@ import {
 import { StrictMode, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { vi } from "vitest";
+import { DetailPageListsProvider } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { AnnotationQueuesItem } from "./AnnotationQueuesItem";
 
 function render(ui: ReactNode) {
@@ -16,7 +17,9 @@ function render(ui: ReactNode) {
   });
   const rendered = renderWithTestingLibrary(ui, {
     wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={client}>
+        <DetailPageListsProvider>{children}</DetailPageListsProvider>
+      </QueryClientProvider>
     ),
   });
   return { ...rendered, queryClient: client };
@@ -58,11 +61,6 @@ vi.mock("@/src/features/events/hooks/useReadPath", () => ({
 }));
 vi.mock("@/src/components/layouts/Page", () => ({
   default: ({ children }: { children: ReactNode }) => children,
-}));
-vi.mock("@/src/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: ReactNode }) => children,
-  TooltipTrigger: ({ children }: { children: ReactNode }) => children,
-  TooltipContent: () => null,
 }));
 vi.mock("@/src/features/scores/lib/keyboardShortcuts", () => ({
   hasModifier: () => false,

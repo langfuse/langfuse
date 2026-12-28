@@ -85,4 +85,4 @@ because `parseSSEBuffer` has non-dashboard consumers).
 
 ## Development Context
 
-Read `.agents/skills/frontend-large-feature-architecture/SKILL.md` (and its `references/local-feature-state.md`) before adding state or effects here. For chart/formatting work, read `web/src/features/widgets/components/usePreparedWidgetChart.ts` and `web/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame.tsx` for the data → preparer → visualiser contract.
+Read `.agents/skills/frontend-large-feature-architecture/SKILL.md` (and its `references/local-feature-state.md`) before adding state or effects here. For chart/formatting work, read `web/src/features/widgets/components/usePreparedWidgetChart.ts` and `web/src/components/design-system/charts/VisualizationFrame/VisualizationFrame.tsx` for the data → preparer → visualiser contract.

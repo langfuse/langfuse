@@ -13,7 +13,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast:
-            "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
+            "group toast border-1x group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
           description: "group-[.toast]:text-muted-foreground",
           actionButton:
             "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
@@ -23,6 +23,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }}
       {...props}
       className={cn("toaster group ph-no-capture", props.className)}
+      // Inline: the library's own font rule is unlayered and beats utilities.
+      style={{ fontFamily: "var(--font-sans)", ...props.style }}
     />
   );
 };

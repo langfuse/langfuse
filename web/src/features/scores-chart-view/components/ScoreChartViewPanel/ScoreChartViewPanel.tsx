@@ -47,7 +47,6 @@ export const ScoreChartViewPanel = React.memo(function ScoreChartViewPanel({
   data,
   isLoading = false,
   error = null,
-  emptyMessage,
   chartActions,
 }: {
   config: ScoreChartViewConfig;
@@ -55,7 +54,6 @@ export const ScoreChartViewPanel = React.memo(function ScoreChartViewPanel({
   data: DataPoint[];
   isLoading?: boolean;
   error?: string | null;
-  emptyMessage?: string;
   /** Right-aligned actions next to the chart subtitle (e.g. "Add to dashboard"). */
   chartActions?: React.ReactNode;
 }) {
@@ -113,9 +111,7 @@ export const ScoreChartViewPanel = React.memo(function ScoreChartViewPanel({
               aggregation={config.aggregation}
               metricLabel={metric.label}
               metricUnit={metric.unit}
-              emptyMessage={
-                emptyMessage ?? "No scores match the current filters."
-              }
+              emptyMessage="No scores match the current filters."
             />
           )}
         </div>

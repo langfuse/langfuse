@@ -87,7 +87,7 @@ vi.mock("./DatasetSchemaHoverCard", () => ({
   DatasetSchemaHoverCard: () => <span />,
 }));
 vi.mock(
-  "@/src/components/design-system/MultiSelectTagInput/MultiSelectTagInput",
+  "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput",
   () => ({
     MultiSelectTagInput: ({
       value,
