@@ -169,18 +169,6 @@ export const WITH_FILL_STEPS: Record<
   "1w": { sql: "INTERVAL 7 DAY", approxMs: 7 * DAY_MS },
 };
 
-/**
- * A query's time window, bound as {@link utcDateTime}, and its length.
- * `instants` holds the bounds unbound, for a column `utcDateTime` does not
- * match (the ledger's `DateTime('UTC')`).
- */
-export type TimeWindow = {
-  from: Expression<Date>;
-  to: Expression<Date>;
-  instants: { from: Date; to: Date };
-  durationMs: number;
-};
-
 /** A time granularity after `auto` is resolved to one of the others. */
 type Granularity = Exclude<z.infer<typeof granularities>, "auto">;
 
