@@ -366,6 +366,54 @@ describe("applyFieldMapping", () => {
   });
 
   describe("applyFieldMappingConfig - custom keyValueMap mode (dot notation / nested keys)", () => {
+    it("only writes to mapping-owned containers, including below JSONPath values", () => {
+      const input = { nested: { keep: true } };
+      const entries = [
+        ["isPrototypeOf.mappingProbe", "one"],
+        ["copy", "$"],
+        ["copy.nested.mappingProbe", "two"],
+        ['copy.nested["propertyIsEnumerable"].mappingProbe', "three"],
+        ["rows[0].name", "ok"],
+        ["rows.map.mappingProbe", "four"],
+        ["__proto__", "$"],
+        ["blocked[constructor].key", "five"],
+      ].map(([key, value]) => ({
+        id: key,
+        key,
+        value,
+        sourceField: "input" as const,
+      }));
+
+      const { value } = applyFieldMappingConfig({
+        observation: { ...sampleObservation, input },
+        config: {
+          mode: "custom",
+          custom: { type: "keyValueMap", keyValueMapConfig: { entries } },
+        },
+        defaultSourceField: "input",
+      });
+
+      for (const fn of [
+        Object.prototype.isPrototypeOf,
+        Object.prototype.propertyIsEnumerable,
+        Array.prototype.map,
+      ]) {
+        expect(Object.hasOwn(fn, "mappingProbe")).toBe(false);
+      }
+      expect(input).toEqual({ nested: { keep: true } });
+      expect(value).toEqual({
+        isPrototypeOf: { mappingProbe: "one" },
+        copy: {
+          nested: {
+            keep: true,
+            mappingProbe: "two",
+            propertyIsEnumerable: { mappingProbe: "three" },
+          },
+        },
+        rows: [{ name: "ok" }],
+      });
+    });
+
     it("should build nested objects using dot notation keys", () => {
       const result = applyFieldMappingConfig({
         observation: sampleObservation,

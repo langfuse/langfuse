@@ -6,9 +6,14 @@ import { v4 as uuidv4 } from "uuid";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { env } from "@/src/env.mjs";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { accessAuditLogRouter } from "@/src/ee/features/access-audit-log/server/accessAuditLogRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ accessAuditLog: accessAuditLogRouter });
 
 async function accessAuditLogEnabled(orgId: string) {
   const org = await prisma.organization.findUniqueOrThrow({
@@ -51,7 +56,7 @@ async function setup({ role, plan }: { role: Role; plan: Plan }) {
     ],
   });
   const ctx = createInnerTRPCContext({ session, headers: {} });
-  return { orgId, caller: appRouter.createCaller({ ...ctx, prisma }) };
+  return { orgId, caller: testRouter.createCaller({ ...ctx, prisma }) };
 }
 
 describe("accessAuditLog.setEnabled", () => {

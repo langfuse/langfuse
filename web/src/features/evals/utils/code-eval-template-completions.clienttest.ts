@@ -3,8 +3,9 @@ import { acceptCompletion, CompletionContext } from "@codemirror/autocomplete";
 import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
 import { basicSetup, EditorView } from "@uiw/react-codemirror";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { mockRangeClientRects } from "@/src/__tests__/mocks/rangeClientRects";
 import {
   getCodeEvalCompletionExtension,
   getCodeEvalCompletionSource,
@@ -14,15 +15,7 @@ import {
   type CodeEvalSourceCodeLanguage,
 } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 
-const originalGetClientRects = Range.prototype.getClientRects;
-
-beforeAll(() => {
-  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
-});
-
-afterAll(() => {
-  Range.prototype.getClientRects = originalGetClientRects;
-});
+beforeAll(mockRangeClientRects);
 
 const TOOL_CALL_LABELS = ["id", "name", "arguments", "type", "index"];
 

@@ -100,6 +100,7 @@ packageExtensionsChecksum: sha256-YfSEJ77WsZ6FPVANv4xDoUXzC+mXPU4dyuunI90Kblw=
 patchedDependencies:
   '@radix-ui/react-roving-focus@1.1.11': fb2bc2e96ad2c31dcb5860e509374a512fa08b1fade5805e3ae2dc72dcd68a0b
   '@radix-ui/react-select@2.2.6': c82ebbf31f9b961dce52b75bdeb703852ddf4a1ecea0b96b284218f0c1c07f23
+  ajv@8.20.0: 5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594
   next-auth@4.24.15: 298683aaa31566643f1899990a065b342ad777d8613f50a25ddc44dd46fb5b4d
   react-resizable-panels@4.8.0: 5f2272750f29fd57f381259bac55b841f6f8c7257472c1c7204c92ba44e77140
 
@@ -426,10 +427,10 @@ importers:
         version: 7.0.170(zod@4.6.6)
       ajv:
         specifier: ^8.18.0
-        version: 8.20.0
+        version: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
       ajv-formats:
         specifier: ^3.0.1
-        version: 3.0.1(ajv@8.20.0)
+        version: 3.0.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594))
       bcryptjs:
         specifier: ^2.4.3
         version: 2.4.3
@@ -19109,21 +19110,21 @@ snapshots:
       '@ai-sdk/provider-utils': 5.0.79(zod@4.6.6)
       zod: 4.6.6
 
-  ajv-formats@2.1.1(ajv@8.20.0):
+  ajv-formats@2.1.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)):
     optionalDependencies:
-      ajv: 8.20.0
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
 
-  ajv-formats@3.0.1(ajv@8.20.0):
+  ajv-formats@3.0.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)):
     optionalDependencies:
-      ajv: 8.20.0
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
 
   ajv-keywords@3.5.2(ajv@6.15.0):
     dependencies:
       ajv: 6.15.0
 
-  ajv-keywords@5.1.0(ajv@8.20.0):
+  ajv-keywords@5.1.0(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)):
     dependencies:
-      ajv: 8.20.0
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
       fast-deep-equal: 3.1.3
 
   ajv@6.15.0:
@@ -19133,7 +19134,7 @@ snapshots:
       json-schema-traverse: 0.4.1
       uri-js: 4.4.1
 
-  ajv@8.20.0:
+  ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594):
     dependencies:
       fast-deep-equal: 3.1.3
       fast-uri: 3.1.9
@@ -23752,9 +23753,9 @@ snapshots:
   schema-utils@4.3.3:
     dependencies:
       '@types/json-schema': 7.0.15
-      ajv: 8.20.0
-      ajv-formats: 2.1.1(ajv@8.20.0)
-      ajv-keywords: 5.1.0(ajv@8.20.0)
+      ajv: 8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594)
+      ajv-formats: 2.1.1(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594))
+      ajv-keywords: 5.1.0(ajv@8.20.0(patch_hash=5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594))
 
   selderee@0.12.0:
     dependencies:

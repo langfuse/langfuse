@@ -29,8 +29,15 @@ import { redis } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { REQUEST_DEBOUNCE_SECONDS } from "@/src/features/feature-enablement-requests/features";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { featureEnablementRequestsRouter } from "@/src/features/feature-enablement-requests/server/router";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
+
+const testRouter = createTRPCRouter({
+  featureEnablementRequests: featureEnablementRequestsRouter,
+});
 
 function callerFor(params: {
   orgId: string;
@@ -56,7 +63,7 @@ function callerFor(params: {
       },
     ],
   });
-  return appRouter.createCaller(
+  return testRouter.createCaller(
     createInnerTRPCContext({ session, headers: {} }),
   );
 }
