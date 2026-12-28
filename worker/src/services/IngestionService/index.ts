@@ -14,6 +14,7 @@ import {
   toClickhouseDateTime,
   parseClickhouseUTCDateTimeFormat,
   convertObservationReadToInsert,
+  NON_TOKEN_USAGE_KEYS,
   convertScoreReadToInsert,
   convertTraceReadToInsert,
   convertTraceToStagingObservation,
@@ -1392,8 +1393,9 @@ export class IngestionService {
 
     const usageDetails = { ...providedUsageDetails };
     if (Object.keys(usageDetails).length > 0 && !("total" in usageDetails)) {
-      usageDetails.total = Object.values(providedUsageDetails).reduce(
-        (acc, value) => acc + value,
+      usageDetails.total = Object.entries(providedUsageDetails).reduce(
+        (acc, [key, value]) =>
+          NON_TOKEN_USAGE_KEYS.has(key) ? acc : acc + value,
         0,
       );
     }

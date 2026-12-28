@@ -4310,7 +4310,7 @@
     "modelName": "claude-haiku-4-5-20251001",
     "matchPattern": "(?i)^(anthropic\/)?(claude-haiku-4-5(-20251001)?|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-haiku-4-5((-20251001)?-v1(:0)?)?|claude-haiku-4-5@20251001|claude-4-5-haiku@20251001)$",
     "createdAt": "2025-10-16T08:20:44.558Z",
-    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerId": "claude",
     "pricingTiers": [
       {
@@ -4333,7 +4333,8 @@
           "input_cache_creation_1h": 2e-6,
           "cache_read_input_tokens": 0.1e-6,
           "input_cached_tokens": 0.1e-6,
-          "input_cache_read": 0.1e-6
+          "input_cache_read": 0.1e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4521,7 +4522,7 @@
     "modelName": "claude-opus-4-5-20251101",
     "matchPattern": "(?i)^(anthropic\/)?(claude-opus-4-5(-20251101)?|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-opus-4-5(-20251101)?-v1(:0)?|claude-opus-4-5(@20251101)?)$",
     "createdAt": "2025-11-24T20:53:27.571Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4545,7 +4546,8 @@
           "input_cache_creation_1h": 10e-6,
           "cache_read_input_tokens": 0.5e-6,
           "input_cached_tokens": 0.5e-6,
-          "input_cache_read": 0.5e-6
+          "input_cache_read": 0.5e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4555,7 +4557,7 @@
     "modelName": "claude-sonnet-4-6",
     "matchPattern": "(?i)^(anthropic\\/)?(claude-sonnet-4-6|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-sonnet-4-6(-v1(:0)?)?|claude-sonnet-4-6)$",
     "createdAt": "2026-02-18T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4579,7 +4581,8 @@
           "input_cache_creation_1h": 6e-6,
           "cache_read_input_tokens": 0.3e-6,
           "input_cached_tokens": 0.3e-6,
-          "input_cache_read": 0.3e-6
+          "input_cache_read": 0.3e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4589,7 +4592,7 @@
     "modelName": "claude-opus-4-6",
     "matchPattern": "(?i)^(anthropic\/)?(claude-opus-4-6|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-opus-4-6-v1(:0)?|claude-opus-4-6)$",
     "createdAt": "2026-02-09T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4613,7 +4616,8 @@
           "input_cache_creation_1h": 10e-6,
           "cache_read_input_tokens": 0.5e-6,
           "input_cached_tokens": 0.5e-6,
-          "input_cache_read": 0.5e-6
+          "input_cache_read": 0.5e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4623,7 +4627,7 @@
     "modelName": "claude-opus-4-7",
     "matchPattern": "(?i)^(anthropic\/)?(claude-opus-4-7|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-opus-4-7-v1(:0)?|(eu\\.|us\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-opus-4-7)$",
     "createdAt": "2026-04-16T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4647,7 +4651,8 @@
           "input_cache_creation_1h": 10e-6,
           "cache_read_input_tokens": 0.5e-6,
           "input_cached_tokens": 0.5e-6,
-          "input_cache_read": 0.5e-6
+          "input_cache_read": 0.5e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4657,7 +4662,7 @@
     "modelName": "claude-opus-4-8",
     "matchPattern": "(?i)^((anthropic\/)?claude-opus-4-8|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-opus-4-8(-v1(:0)?)?)$",
     "createdAt": "2026-05-28T00:00:00.000Z",
-    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4681,7 +4686,8 @@
           "input_cache_creation_1h": 10e-6,
           "cache_read_input_tokens": 0.5e-6,
           "input_cached_tokens": 0.5e-6,
-          "input_cache_read": 0.5e-6
+          "input_cache_read": 0.5e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4691,7 +4697,7 @@
     "modelName": "claude-fable-5",
     "matchPattern": "(?i)^((anthropic\/)?claude-fable-5|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-fable-5(-v1(:0)?)?)$",
     "createdAt": "2026-06-09T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4715,7 +4721,8 @@
           "input_cache_creation_1h": 20e-6,
           "cache_read_input_tokens": 1e-6,
           "input_cached_tokens": 1e-6,
-          "input_cache_read": 1e-6
+          "input_cache_read": 1e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4725,7 +4732,7 @@
     "modelName": "claude-mythos-5",
     "matchPattern": "(?i)^((anthropic\/)?claude-mythos-5|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-mythos-5(-v1(:0)?)?)$",
     "createdAt": "2026-06-09T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4749,7 +4756,8 @@
           "input_cache_creation_1h": 20e-6,
           "cache_read_input_tokens": 1e-6,
           "input_cached_tokens": 1e-6,
-          "input_cache_read": 1e-6
+          "input_cache_read": 1e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4759,7 +4767,7 @@
     "modelName": "claude-fable-5-1",
     "matchPattern": "(?i)^((anthropic\/)?claude-fable-5-1|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-fable-5-1(-v1(:0)?)?)$",
     "createdAt": "2026-09-02T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4783,7 +4791,8 @@
           "input_cache_creation_1h": 20e-6,
           "cache_read_input_tokens": 0.25e-6,
           "input_cached_tokens": 0.25e-6,
-          "input_cache_read": 0.25e-6
+          "input_cache_read": 0.25e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4793,7 +4802,7 @@
     "modelName": "claude-mythos-5-1",
     "matchPattern": "(?i)^((anthropic\/)?claude-mythos-5-1|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-mythos-5-1(-v1(:0)?)?)$",
     "createdAt": "2026-09-02T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4817,7 +4826,8 @@
           "input_cache_creation_1h": 20e-6,
           "cache_read_input_tokens": 0.25e-6,
           "input_cached_tokens": 0.25e-6,
-          "input_cache_read": 0.25e-6
+          "input_cache_read": 0.25e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4827,7 +4837,7 @@
     "modelName": "claude-fable-5-2",
     "matchPattern": "(?i)^((anthropic\/)?claude-fable-5-2|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-fable-5-2(-v1(:0)?)?)$",
     "createdAt": "2026-11-10T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4851,7 +4861,8 @@
           "input_cache_creation_1h": 16e-6,
           "cache_read_input_tokens": 0.2e-6,
           "input_cached_tokens": 0.2e-6,
-          "input_cache_read": 0.2e-6
+          "input_cache_read": 0.2e-6,
+          "web_search_requests": 10e-3
         }
       },
       {
@@ -4881,7 +4892,8 @@
           "input_cache_creation_1h": 32e-6,
           "cache_read_input_tokens": 0.4e-6,
           "input_cached_tokens": 0.4e-6,
-          "input_cache_read": 0.4e-6
+          "input_cache_read": 0.4e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4891,7 +4903,7 @@
     "modelName": "claude-mythos-5-2",
     "matchPattern": "(?i)^((anthropic\/)?claude-mythos-5-2|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-mythos-5-2(-v1(:0)?)?)$",
     "createdAt": "2026-11-10T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4915,7 +4927,8 @@
           "input_cache_creation_1h": 16e-6,
           "cache_read_input_tokens": 0.2e-6,
           "input_cached_tokens": 0.2e-6,
-          "input_cache_read": 0.2e-6
+          "input_cache_read": 0.2e-6,
+          "web_search_requests": 10e-3
         }
       },
       {
@@ -4945,7 +4958,8 @@
           "input_cache_creation_1h": 32e-6,
           "cache_read_input_tokens": 0.4e-6,
           "input_cached_tokens": 0.4e-6,
-          "input_cache_read": 0.4e-6
+          "input_cache_read": 0.4e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4955,7 +4969,7 @@
     "modelName": "claude-sonnet-5",
     "matchPattern": "(?i)^((anthropic\\/)?claude-sonnet-5|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-sonnet-5(-v1(:0)?)?)$",
     "createdAt": "2026-07-01T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4979,7 +4993,8 @@
           "input_cache_creation_1h": 4e-6,
           "cache_read_input_tokens": 0.2e-6,
           "input_cached_tokens": 0.2e-6,
-          "input_cache_read": 0.2e-6
+          "input_cache_read": 0.2e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -4989,7 +5004,7 @@
     "modelName": "claude-sonnet-5-5",
     "matchPattern": "(?i)^((anthropic\\/)?claude-sonnet-5-5|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-sonnet-5-5(-v1(:0)?)?)$",
     "createdAt": "2026-09-29T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -5013,7 +5028,8 @@
           "input_cache_creation_1h": 4e-6,
           "cache_read_input_tokens": 0.1e-6,
           "input_cached_tokens": 0.1e-6,
-          "input_cache_read": 0.1e-6
+          "input_cache_read": 0.1e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -5023,7 +5039,7 @@
     "modelName": "claude-sonnet-5-6",
     "matchPattern": "(?i)^((anthropic\\/)?claude-sonnet-5-6|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|in\\.|ca\\.|global\\.)?anthropic\\.claude-sonnet-5-6(-v1(:0)?)?)$",
     "createdAt": "2026-12-21T00:00:00.000Z",
-    "updatedAt": "2026-12-21T21:30:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -5047,7 +5063,8 @@
           "input_cache_creation_1h": 4e-6,
           "cache_read_input_tokens": 0.1e-6,
           "input_cached_tokens": 0.1e-6,
-          "input_cache_read": 0.1e-6
+          "input_cache_read": 0.1e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -5057,7 +5074,7 @@
     "modelName": "claude-opus-5",
     "matchPattern": "(?i)^((anthropic\\/)?claude-opus-5|(global\\.)?anthropic\\.claude-opus-5(-v1(:0)?)?)$",
     "createdAt": "2026-07-25T00:00:00.000Z",
-    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -5081,7 +5098,8 @@
           "input_cache_creation_1h": 10e-6,
           "cache_read_input_tokens": 0.5e-6,
           "input_cached_tokens": 0.5e-6,
-          "input_cache_read": 0.5e-6
+          "input_cache_read": 0.5e-6,
+          "web_search_requests": 10e-3
         }
       },
       {
@@ -5111,7 +5129,8 @@
           "input_cache_creation_1h": 20e-6,
           "cache_read_input_tokens": 1e-6,
           "input_cached_tokens": 1e-6,
-          "input_cache_read": 1e-6
+          "input_cache_read": 1e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -5155,7 +5174,7 @@
     "modelName": "claude-opus-5-5",
     "matchPattern": "(?i)^((anthropic\\/)?claude-opus-5-5|(global\\.)?anthropic\\.claude-opus-5-5(-v1(:0)?)?)$",
     "createdAt": "2026-09-22T00:00:00.000Z",
-    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -5179,7 +5198,8 @@
           "input_cache_creation_1h": 8e-6,
           "cache_read_input_tokens": 0.2e-6,
           "input_cached_tokens": 0.2e-6,
-          "input_cache_read": 0.2e-6
+          "input_cache_read": 0.2e-6,
+          "web_search_requests": 10e-3
         }
       },
       {
@@ -5209,7 +5229,8 @@
           "input_cache_creation_1h": 16e-6,
           "cache_read_input_tokens": 0.4e-6,
           "input_cached_tokens": 0.4e-6,
-          "input_cache_read": 0.4e-6
+          "input_cache_read": 0.4e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -5253,7 +5274,7 @@
     "modelName": "claude-opus-5-5-fast",
     "matchPattern": "(?i)^(anthropic\\/)?claude-opus-5-5-fast$",
     "createdAt": "2026-12-04T00:00:00.000Z",
-    "updatedAt": "2026-12-04T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -5277,7 +5298,8 @@
           "input_cache_creation_1h": 16e-6,
           "cache_read_input_tokens": 0.4e-6,
           "input_cached_tokens": 0.4e-6,
-          "input_cache_read": 0.4e-6
+          "input_cache_read": 0.4e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -5287,7 +5309,7 @@
     "modelName": "claude-opus-5-6",
     "matchPattern": "(?i)^((anthropic\\/)?claude-opus-5-6|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|in\\.|ca\\.|global\\.)?anthropic\\.claude-opus-5-6(-v1(:0)?)?)$",
     "createdAt": "2026-12-21T00:00:00.000Z",
-    "updatedAt": "2026-12-21T21:30:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -5311,7 +5333,8 @@
           "input_cache_creation_1h": 8e-6,
           "cache_read_input_tokens": 0.2e-6,
           "input_cached_tokens": 0.2e-6,
-          "input_cache_read": 0.2e-6
+          "input_cache_read": 0.2e-6,
+          "web_search_requests": 10e-3
         }
       },
       {
@@ -5341,7 +5364,8 @@
           "input_cache_creation_1h": 16e-6,
           "cache_read_input_tokens": 0.4e-6,
           "input_cached_tokens": 0.4e-6,
-          "input_cache_read": 0.4e-6
+          "input_cache_read": 0.4e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]
@@ -5351,7 +5375,7 @@
     "modelName": "claude-haiku-5-5",
     "matchPattern": "(?i)^((anthropic\\/)?claude-haiku-5-5|(eu\\.|us\\.|ca\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-haiku-5-5(-v1(:0)?)?)$",
     "createdAt": "2026-10-07T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-28T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -5375,7 +5399,8 @@
           "input_cache_creation_1h": 0.2e-6,
           "cache_read_input_tokens": 0.01e-6,
           "input_cached_tokens": 0.01e-6,
-          "input_cache_read": 0.01e-6
+          "input_cache_read": 0.01e-6,
+          "web_search_requests": 10e-3
         }
       },
       {
@@ -5405,7 +5430,8 @@
           "input_cache_creation_1h": 1e-6,
           "cache_read_input_tokens": 0.05e-6,
           "input_cached_tokens": 0.05e-6,
-          "input_cache_read": 0.05e-6
+          "input_cache_read": 0.05e-6,
+          "web_search_requests": 10e-3
         }
       }
     ]

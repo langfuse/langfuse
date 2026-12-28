@@ -39,12 +39,20 @@ impl UsageDetails {
     pub(crate) fn usage_units(&self) -> UsageCostType {
         let mut usage = self.provided_usage_details();
         if !usage.is_empty() && !usage.contains_key("total") {
-            let total = usage.values().sum();
+            let total = usage
+                .iter()
+                .filter(|(key, _)| !NON_TOKEN_USAGE_KEYS.contains(&key.as_str()))
+                .map(|(_, units)| units)
+                .sum();
             usage.insert("total".into(), total);
         }
         usage
     }
 }
+
+/// Usage keys that count tool calls rather than tokens: priced per call and left
+/// out of the computed `total`. `NON_TOKEN_USAGE_KEYS` in the TypeScript.
+const NON_TOKEN_USAGE_KEYS: [&str; 1] = ["web_search_requests"];
 
 /// `z.number().int().nonnegative()`
 fn count(value: &Value) -> Option<f64> {
@@ -70,7 +78,19 @@ fn extract_usage_counts(value: &Map<String, Value>) -> UsageCostType {
         }
     }
     split_anthropic_cache_creation(value.get("cache_creation"), &mut result);
+    flatten_anthropic_server_tool_use(value.get("server_tool_use"), &mut result);
     result
+}
+
+/// Native Anthropic usage nests server tool calls under `server_tool_use`. Web
+/// searches are billed per call, so their count is kept as the top-level
+/// `web_search_requests` key that model prices refer to.
+fn flatten_anthropic_server_tool_use(server_tool_use: Option<&Value>, result: &mut UsageCostType) {
+    if let Some(Value::Object(tools)) = server_tool_use
+        && let Some(searches) = tools.get("web_search_requests").and_then(count)
+    {
+        result.insert("web_search_requests".into(), searches);
+    }
 }
 
 /// JavaScript `parseInt(text, 10)`: leading whitespace, an optional sign, then
@@ -425,6 +445,7 @@ mod tests {
                 ("cache_read_input_tokens", 7.0),
                 ("input_cache_creation_5m", 20.0),
                 ("input_cache_creation_1h", 10.0),
+                ("web_search_requests", 1.0),
                 ("total", 52.0),
             ])
         );

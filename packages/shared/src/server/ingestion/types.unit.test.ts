@@ -169,3 +169,26 @@ describe("OpenAI usage schemas with nested cache_write_tokens_details", () => {
     });
   });
 });
+
+describe("Anthropic usage with server tool calls", () => {
+  it("keeps the nested web search count as a top-level usage key", () => {
+    const parsed = UsageDetails.parse({
+      input_tokens: 20820,
+      output_tokens: 310,
+      cache_creation: {
+        ephemeral_5m_input_tokens: 0,
+        ephemeral_1h_input_tokens: 0,
+      },
+      service_tier: "standard",
+      server_tool_use: { web_search_requests: 1, web_fetch_requests: 0 },
+    });
+
+    expect(parsed).toEqual({
+      input_tokens: 20820,
+      output_tokens: 310,
+      input_cache_creation_5m: 0,
+      input_cache_creation_1h: 0,
+      web_search_requests: 1,
+    });
+  });
+});
