@@ -1,10 +1,10 @@
 import type { ObservationEvalFilterFields } from "@langfuse/shared";
-import type { SessionTranscriptEvalRule } from "../evaluation/observationEval/types";
+import type { SessionTranscriptEvalRule } from "../../evaluation/observationEval/types";
 import {
   getMatchingTranscriptRuleIds,
   prepareTranscriptDispatchRule,
   type TranscriptDispatchRule,
-} from "../evaluation/transcriptDispatchRules";
+} from "../../evaluation/transcriptDispatchRules";
 
 /** Validate persisted predicates once per batch, before matching observations. */
 export function prepareSessionDispatchRules(
