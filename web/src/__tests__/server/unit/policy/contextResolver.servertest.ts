@@ -462,6 +462,50 @@ describe("resolves an ephemeral credential", () => {
         .success,
     ).toBe(false);
   });
+
+  it("binds an OAuth grant's credential to the grant's organization, where the project wildcard covers its projects", async () => {
+    const orgs = [
+      orgRow(),
+      orgRow({ id: "org_2", projects: [{ id: "prj_3" }] }),
+    ];
+    const db = {
+      ...mockPrisma(orgRow()),
+      organization: {
+        findMany: async ({ where }: { where: { id?: string } }) =>
+          orgs.filter((org) => !where.id || org.id === where.id),
+      },
+    } as unknown as PrismaClient;
+    const resolver = new ContextResolver(new OrganizationRepository(db), db);
+    const credential = {
+      authorization: "ephemeral" as const,
+      userId: MEMBER_USER,
+      actions: ["prompts:read" as const],
+      resources: [ProjectId("*")],
+    };
+    const oauthGrant = { grantId: "grant_1", clientId: "client_1", orgId: ORG };
+
+    const bound = await resolver.resolve({ ...credential, oauthGrant });
+    if (!bound.success) throw bound.error;
+    expect(bound.context.principal).toMatchObject({
+      kind: "ephemeral",
+      oauthGrant,
+      organizations: [{ orgId: ORG }],
+    });
+    expect(
+      authorize(bound.context, TENANT, "prompts:read", ProjectId(OTHER_PRJ))
+        .success,
+    ).toBe(true);
+    expect(
+      authorize(bound.context, TENANT, "datasets:read", ProjectId(PRJ)).success,
+    ).toBe(false);
+
+    const unbound = await resolver.resolve(credential);
+    if (!unbound.success) throw unbound.error;
+    expect(
+      authorize(unbound.context, TENANT, "prompts:read", ProjectId(PRJ))
+        .success,
+    ).toBe(false);
+  });
 });
 
 describe("resolves a session", () => {

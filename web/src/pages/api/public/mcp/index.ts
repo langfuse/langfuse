@@ -238,8 +238,8 @@ type McpCredential = {
 
 /** requireMcpCredential admits an API key presented with its secret key, or an OAuth access token, which covers its organization. */
 function requireMcpCredential(principal: Principal): McpCredential {
-  if (principal.kind === "oauth") {
-    const { orgId } = principal.boundResource;
+  if (principal.kind === "ephemeral" && principal.oauthGrant) {
+    const { orgId } = principal.oauthGrant;
     const { apiKeyId, publicKey } = toApiAccessScope(principal, {
       orgId,
       projectId: null,

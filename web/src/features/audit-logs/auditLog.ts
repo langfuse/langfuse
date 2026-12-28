@@ -386,7 +386,6 @@ function toAuditLogActor(
         access: principalAccess(ctx, principal.organizations, orgId, projectId),
       };
     case "ephemeral":
-    case "oauth":
       return {
         userId: principal.userId,
         orgId,

@@ -45,6 +45,7 @@ import {
   type BoundResource,
   type ErrorResult,
   type Principal,
+  type OAuthGrantBinding,
   type PrincipalOrganization,
   type Success,
 } from "./types";
@@ -88,14 +89,15 @@ export class ContextResolver {
     return { success: true, context: adminContext() };
   }
 
-  /** resolveEphemeral narrows a user to an ephemeral credential's actions on its resources, as the intersection of its and the user's policy sets. */
+  /** resolveEphemeral narrows a user to an ephemeral credential's actions on its resources, as the intersection of its and the user's policy sets. An OAuth grant binds the credential to the grant's organization. */
   private async resolveEphemeral({
     userId,
     actions,
     resources,
+    oauthGrant,
   }: EphemeralCredential): Promise<Resolved> {
     const [found, userPolicies] = await Promise.all([
-      this.orgs.getOrganizationsByUserId(userId),
+      this.orgs.getOrganizationsByUserId(userId, oauthGrant?.orgId),
       getPoliciesForUser(this.prisma, userId),
     ]);
     if (!found.success) return found;
@@ -103,9 +105,14 @@ export class ContextResolver {
     return {
       success: true,
       context: {
-        principal: { kind: "ephemeral", userId, organizations },
+        principal: {
+          kind: "ephemeral",
+          userId,
+          organizations,
+          ...(oauthGrant && { oauthGrant }),
+        },
         policies: [
-          ephemeralPolicies(actions, resources, organizations),
+          ephemeralPolicies(actions, resources, organizations, oauthGrant),
           userPolicies,
         ],
       },
@@ -293,9 +300,10 @@ function ephemeralPolicies(
   actions: Action[],
   resources: ResourceId[],
   organizations: PrincipalOrganization[],
+  oauthGrant?: OAuthGrantBinding,
 ): Policy[] {
   return resources.flatMap((resource) => {
-    const tenantId = tenantOf(resource, organizations);
+    const tenantId = tenantOf(resource, organizations, oauthGrant);
     const scoped = actions.filter(
       (action) => isOrgAction(action) === hasOrganizationKind(resource),
     );
@@ -313,14 +321,16 @@ function ephemeralPolicies(
   });
 }
 
-/** tenantOf is the tenant of the user org owning resource, or undefined for a wildcard or a resource outside them. */
+/** tenantOf is the tenant of the user org owning resource, or undefined for a resource outside them. The project wildcard belongs to the grant's organization, and to no tenant without a grant. */
 function tenantOf(
   resource: ResourceId,
   organizations: PrincipalOrganization[],
+  oauthGrant?: OAuthGrantBinding,
 ): TenantId | undefined {
   const id = untag(resource);
   const owner = organizations.find((org) => {
     if (hasOrganizationKind(resource)) return org.orgId === id;
+    if (id === "*") return org.orgId === oauthGrant?.orgId;
     return org.projectIds.includes(id);
   });
   if (!owner) return undefined;
@@ -353,7 +363,7 @@ function boundResourceFor(
 }
 
 /** toPrincipalOrganization maps an org row to its PrincipalOrganization */
-export function toPrincipalOrganization(
+function toPrincipalOrganization(
   org: OrganizationWithProjects,
 ): PrincipalOrganization {
   const cloudConfig = getCloudConfig(org);
@@ -412,6 +422,8 @@ export type EphemeralCredential = {
   userId: string;
   actions: Action[];
   resources: ResourceId[];
+  /** Binds the credential to the grant's organization, where the project wildcard covers every live project. */
+  oauthGrant?: OAuthGrantBinding;
 };
 
 /** SessionCredential is a signed-in user with their org memberships */

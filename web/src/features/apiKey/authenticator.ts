@@ -50,6 +50,7 @@ export class Authenticator {
       const oauth = await authenticateOAuthAccessToken(
         credential.token,
         params.oauthResource,
+        this.authz,
       );
       if (oauth.success) return oauth;
       // Secret keys created before the sk-lf- prefix was required have none.
