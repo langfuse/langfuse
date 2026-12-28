@@ -195,19 +195,16 @@ export async function declarePendingDatasetItemMedia(props: {
 /**
  * Writes the dataset_item_media rows for an item version (enroll in the item
  * write transaction). Associations are derived from the item JSON; a matching
- * pending row declared at upload is consumed. `replaceExisting` unlinks removed
- * references for in-place (STATEFUL) updates where the version is unchanged.
+ * pending row declared at upload is consumed.
  */
 export async function linkDatasetItemMedia(
   tx: Prisma.TransactionClient,
   props: {
     projectId: string;
     items: DatasetItemMediaSource[];
-    // true for in-place (STATEFUL) updates, false when inserting a fresh version
-    replaceExisting: boolean;
   },
 ) {
-  const { projectId, items, replaceExisting } = props;
+  const { projectId, items } = props;
   addTagsToCurrentSpan({
     "langfuse.dataset_item_media.link.item_count": items.length,
   });
@@ -230,68 +227,28 @@ export async function linkDatasetItemMedia(
     "langfuse.dataset_item_media.link.reference_count": rowsToInsert.length,
   });
 
-  // Hot path: items without media still need the replaceExisting delete.
-  if (rowsToInsert.length === 0 && !replaceExisting) return;
+  if (rowsToInsert.length === 0) return;
 
-  if (replaceExisting) {
-    await deleteDatasetItemMediaLinks(tx, { projectId, itemVersions: items });
-  }
-
-  if (rowsToInsert.length > 0) {
-    const createResult = await tx.datasetItemMedia.createMany({
-      data: rowsToInsert,
-      skipDuplicates: true,
-    });
-    addTagsToCurrentSpan({
-      "langfuse.dataset_item_media.link.created_count": createResult.count,
-    });
-    // Consume the claimed pending rows; unclaimed ones are swept by retention.
-    const pendingDeleteResult = await tx.datasetItemMedia.deleteMany({
-      where: {
-        projectId,
-        datasetItemValidFrom: null,
-        OR: rowsToInsert.map((row) => ({
-          datasetItemId: row.datasetItemId,
-          mediaId: row.mediaId,
-        })),
-      },
-    });
-    addTagsToCurrentSpan({
-      "langfuse.dataset_item_media.link.pending_deleted_count":
-        pendingDeleteResult.count,
-    });
-  }
-}
-
-export async function deleteDatasetItemMediaLinks(
-  tx: Prisma.TransactionClient,
-  props: {
-    projectId: string;
-    itemVersions: Pick<
-      DatasetItemMediaSource,
-      "datasetItemId" | "datasetItemValidFrom"
-    >[];
-  },
-) {
-  const { projectId, itemVersions } = props;
-  addTagsToCurrentSpan({
-    "langfuse.dataset_item_media.delete.item_version_count":
-      itemVersions.length,
+  const createResult = await tx.datasetItemMedia.createMany({
+    data: rowsToInsert,
+    skipDuplicates: true,
   });
-  if (itemVersions.length === 0) return;
-
-  const versionFilters = itemVersions.map((itemVersion) => ({
-    datasetItemId: itemVersion.datasetItemId,
-    datasetItemValidFrom: itemVersion.datasetItemValidFrom,
-  }));
-
-  const deleteResult = await tx.datasetItemMedia.deleteMany({
+  addTagsToCurrentSpan({
+    "langfuse.dataset_item_media.link.created_count": createResult.count,
+  });
+  // Consume the claimed pending rows; unclaimed ones are swept by retention.
+  const pendingDeleteResult = await tx.datasetItemMedia.deleteMany({
     where: {
       projectId,
-      OR: versionFilters,
+      datasetItemValidFrom: null,
+      OR: rowsToInsert.map((row) => ({
+        datasetItemId: row.datasetItemId,
+        mediaId: row.mediaId,
+      })),
     },
   });
   addTagsToCurrentSpan({
-    "langfuse.dataset_item_media.delete.deleted_count": deleteResult.count,
+    "langfuse.dataset_item_media.link.pending_deleted_count":
+      pendingDeleteResult.count,
   });
 }

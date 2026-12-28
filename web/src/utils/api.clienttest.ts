@@ -704,14 +704,28 @@ describe("isExpectedTrpcClientError", () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  it("treats a duplicate guardrail name as expected", () => {
+    // create/update throw CONFLICT only for the unique name constraint.
+    // The create dialog already shows that sentence inline.
     expect(
       isExpectedTrpcClientError(
         trpcServerError({
           code: "CONFLICT",
           httpStatus: 409,
-          path: "topics.applyFacetUpdates",
-          message:
-            "A live map using these facets is being refreshed. Try again once it finishes.",
+          path: "aiGateway.guardrails.create",
+          message: "A guardrail with this name already exists",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isExpectedTrpcClientError(
+        trpcServerError({
+          code: "CONFLICT",
+          httpStatus: 409,
+          path: "aiGateway.guardrails.update",
+          message: "A guardrail with this name already exists",
         }),
       ),
     ).toBe(true);

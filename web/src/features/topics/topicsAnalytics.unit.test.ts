@@ -2,7 +2,6 @@ import { expect, it } from "vitest";
 import {
   facetBackfillProperties,
   facetCreationSource,
-  facetUpdateAppliedProperties,
   stripFacetCreationPageProperties,
 } from "./topicsAnalytics";
 
@@ -61,14 +60,4 @@ it("removes facet links from SDK-added metadata only on creation events", () => 
   expect(sanitized.$set_once).toEqual({});
   expect(event.properties.$current_url).toBe(url);
   expect(event.$set_once.$initial_referrer).toBe(url);
-});
-
-it("keeps a requested backfill distinct from a forward-only result without sending facet IDs", () => {
-  const input = { mode: "backfill", facetIds: ["private-id"] } as const;
-  expect(facetUpdateAppliedProperties(input, { backfill: false }, 1)).toEqual({
-    targetVersion: 2,
-    facetCount: 1,
-    requestedMode: "backfill",
-    mode: "going_forward",
-  });
 });

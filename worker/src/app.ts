@@ -69,6 +69,9 @@ import { topicsTraceQueueProcessorBuilder } from "./queues/topicsTraceQueue";
 import { eventsDispatchQueueProcessor } from "./queues/eventsDispatchQueue";
 import { TraceDispatcher } from "./features/traceDispatch/traceDispatcher";
 import { TraceDispatchMetricsRunner } from "./features/traceDispatch/TraceDispatchMetricsRunner";
+import { SessionDispatcher } from "./features/sessionDispatch/sessionDispatcher";
+import { SessionDispatchMetricsRunner } from "./features/sessionDispatch/SessionDispatchMetricsRunner";
+import { isSessionDispatchEnabled } from "./features/sessionDispatch/config";
 import { projectDeleteProcessor } from "./queues/projectDelete";
 import {
   postHogIntegrationProcessingProcessor,
@@ -185,6 +188,17 @@ export let traceDispatchMetricsRunner: TraceDispatchMetricsRunner | null = null;
 if (eventsDispatchConsumerEnabled) {
   traceDispatchMetricsRunner = new TraceDispatchMetricsRunner();
   traceDispatchMetricsRunner.start();
+}
+
+// Session batches go to the same queue; the dispatcher waits for an allowlisted project.
+export let sessionDispatcher: SessionDispatcher | null = null;
+export let sessionDispatchMetricsRunner: SessionDispatchMetricsRunner | null =
+  null;
+if (eventsDispatchConsumerEnabled && isSessionDispatchEnabled()) {
+  sessionDispatcher = new SessionDispatcher();
+  sessionDispatcher.start();
+  sessionDispatchMetricsRunner = new SessionDispatchMetricsRunner();
+  sessionDispatchMetricsRunner.start();
 }
 
 if (env.QUEUE_CONSUMER_TRACE_UPSERT_QUEUE_IS_ENABLED === "true") {

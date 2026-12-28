@@ -285,18 +285,14 @@ describe("buildV2FilterColumnsParams", () => {
       } as Parameters<typeof buildV2FilterColumnsParams>[0]["filterOptions"],
       datasets: undefined,
     });
-    const column = getMetricsFilterColumns(params).find(
-      (c) => c.id === "observationName",
-    );
+    const column = getMetricsFilterColumns(params).find((c) => c.id === "name");
     expect(column?.type).toBe("stringOptions");
     const values =
       column?.type === "stringOptions"
         ? column.options.map((o) => o.value)
         : [];
     expect(values).toEqual(["generation-alpha", "generation-beta"]);
-    expect(getMetricsColumnsWithCustomSelect(params)).toContain(
-      "observationName",
-    );
+    expect(getMetricsColumnsWithCustomSelect(params)).toContain("name");
   });
 
   it("maps user/session/version/release into searchable stringOptions columns", () => {
@@ -313,12 +309,12 @@ describe("buildV2FilterColumnsParams", () => {
     const columns = getMetricsFilterColumns(params);
     const custom = getMetricsColumnsWithCustomSelect(params);
 
-    for (const id of ["user", "session", "version", "release"]) {
+    for (const id of ["userId", "sessionId", "version", "release"]) {
       const column = columns.find((c) => c.id === id);
       expect(column?.type).toBe("stringOptions");
       expect(custom).toContain(id);
     }
-    const userColumn = columns.find((c) => c.id === "user");
+    const userColumn = columns.find((c) => c.id === "userId");
     const userValues =
       userColumn?.type === "stringOptions"
         ? userColumn.options.map((o) => o.value)

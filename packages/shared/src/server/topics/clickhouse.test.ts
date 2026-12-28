@@ -589,7 +589,7 @@ describe("Topics summary storage", () => {
     expect(mocks.insert).not.toHaveBeenCalled();
   });
 
-  it("bounds embedding-heavy inserts by serialized bytes and waits for durable async writes", async () => {
+  it("bounds embedding-heavy inserts by serialized bytes", async () => {
     const rows = Array.from({ length: 512 }, (_, index) => {
       const row = {
         ...summaryFixture,
@@ -612,10 +612,6 @@ describe("Topics summary storage", () => {
         0,
       );
       expect(bytes).toBeLessThanOrEqual(8 * 1024 * 1024);
-      expect(request.clickhouse_settings).toMatchObject({
-        async_insert: 1,
-        wait_for_async_insert: 1,
-      });
     }
   });
 

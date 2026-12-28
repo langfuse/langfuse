@@ -144,8 +144,8 @@ async function insertTopicRows<T extends { projectId: string }>(
       format: "JSONEachRow",
       values,
       clickhouse_settings: {
-        async_insert: 1,
-        wait_for_async_insert: 1,
+        // Callers batch rows, so an async insert would only wait for the server's flush timer.
+        async_insert: 0,
         log_comment: buildClickHouseLogComment({
           surface: "worker",
           route: {

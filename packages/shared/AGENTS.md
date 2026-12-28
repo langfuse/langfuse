@@ -36,7 +36,7 @@
 - Eval-rule caches: `src/server/evalJobConfigCache.ts` keeps observation/experiment
   absence (`eventBased`) separate from transcript absence (`traceTranscriptBased`).
   Invalidate through `invalidateProjectEvalConfigCaches` after rule or assignment changes.
-- Trace evals gate: `src/server/evals/traceEvalsProcessingGate.ts` holds the cached "has an active judge rule" lookup, which fails closed like the Topics gate. It is a parallel copy of the Topics processing gate and shares no state with it; `invalidateProjectEvalConfigCaches` clears the lookup. Trace evals have no deployment gate: Langfuse Cloud and self-hosted run them alike.
+- Trace evals gate: `src/server/evals/traceEvalsProcessingGate.ts` holds the cached "has an active judge rule" lookup, which fails closed like the Topics gate. The trace evals, session evals and Topics gates are built on `src/server/evals/createProcessingGate.ts` (Redis cache, lookup timeout, last known fallback) and share no state; `invalidateProjectEvalConfigCaches` clears each lookup. Trace evals have no deployment gate: Langfuse Cloud and self-hosted run them alike.
 - Session evals gate: `isSessionEvalsProjectEnabled` checks the Langfuse Cloud project allowlist (`LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS`); self-hosted deployments fail closed. Web stamps it on each session project as `sessionEvalsEnabled`.
 - Transcript assembly: pass the enriched result of `orderObservations` into
   `assembleTranscript`. `currentTurn.nestingLevel` uses the first contributing
@@ -60,7 +60,7 @@
   Trace-transcript jobs carry `traceId`, `revision`, and `transcriptS3Path`
   (the object key returned when the envelope was stored). Session-transcript
   jobs carry `sessionId` instead of `traceId`; nothing enqueues them yet, and
-  the worker fails them as unrecoverable.
+  the worker scores them on the session (`traceId` null).
   `BlobStorageIntegrationProcessingQueue` jobs are a union on `name`: project
   exports and organization audit log exports share the queue.
 - Queue helpers: `src/server/redis/*`

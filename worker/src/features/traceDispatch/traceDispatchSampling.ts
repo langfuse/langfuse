@@ -4,10 +4,6 @@ import {
   recordIncrement,
 } from "@langfuse/shared/src/server";
 import { getTopicsProcessingSampling } from "@langfuse/shared/topics/server";
-import {
-  getDeterministicSamplingValue,
-  shouldSampleEvaluation,
-} from "../evaluation/deterministicSampling";
 import { isEventsDispatchEnabled } from "../eventsDispatch/config";
 
 /**
@@ -56,16 +52,4 @@ async function resolveTraceEvalsRate(projectId: string): Promise<number> {
     );
     return 0;
   }
-}
-
-export function isTraceDispatchSampled(
-  traceId: string,
-  samplingRate: number,
-): boolean {
-  if (samplingRate <= 0) return false;
-  if (samplingRate >= 1) return true;
-  return shouldSampleEvaluation({
-    samplingValue: getDeterministicSamplingValue(traceId),
-    samplingRate,
-  });
 }

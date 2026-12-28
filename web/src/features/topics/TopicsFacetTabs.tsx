@@ -1,4 +1,4 @@
-import { Pencil } from "@langfuse/icons";
+import { Plus } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 
@@ -6,10 +6,9 @@ export function TopicsFacetTabs({
   facets,
   selectedFacet,
   onSelectFacet,
-  onCustomize,
+  onAddFacet,
   inactiveReason,
 }: TopicsFacetTabsProps) {
-  const selected = facets.find((facet) => facet.facetId === selectedFacet);
   return (
     <div className="ph-no-capture flex items-center gap-1 text-sm">
       <Tabs
@@ -29,14 +28,13 @@ export function TopicsFacetTabs({
           ))}
         </Tabs.List>
       </Tabs>
-      {onCustomize && selected && (
+      {onAddFacet && (
         <Button
-          text="Customize facets"
-          icon={Pencil}
+          text="Add facet"
+          icon={Plus}
           variant="ghost"
           size="sm"
-          disabled={Boolean(inactiveReason)}
-          onClick={onCustomize}
+          onClick={onAddFacet}
         />
       )}
     </div>
@@ -47,8 +45,8 @@ type TopicsFacetTabsProps = {
   facets: readonly { facetId: string; name: string }[];
   selectedFacet: string;
   onSelectFacet: (facetId: string) => void;
-  /** Opens the selected facet's page, where it is viewed, edited or duplicated. */
-  onCustomize?: () => void;
-  /** Shows the tabs with none selected and none selectable, and Customize disabled, e.g. while a view shows every facet. */
+  /** Opens the empty new facet page. */
+  onAddFacet?: () => void;
+  /** Shows the tabs with none selected and none selectable, e.g. while a view shows every facet. */
   inactiveReason?: string;
 };

@@ -617,6 +617,7 @@ export enum QueueJobs {
   V4LegacyApiUsageJob = "v4-legacy-api-usage-job",
   TopicsTraceJob = "topics-trace-job",
   EventsDispatchJob = "events-dispatch-job",
+  EventsDispatchSessionJob = "events-dispatch-session-job",
 }
 
 export const EventsDispatchTraceSchema = z.object({
@@ -657,6 +658,29 @@ export const EventsDispatchEventSchema = z.object({
     traces: z.array(EventsDispatchTraceSchema).min(1),
     // Set by a snapshot, which enqueues its traces directly instead of through the dispatch maps.
     batchActionId: z.string().min(1).optional(),
+  }),
+});
+
+export const EventsDispatchSessionSchema = z.object({
+  projectId: z.string(),
+  sessionId: z.string(),
+  minStart: z.number(),
+  maxStart: z.number(),
+  revision: z.string(),
+  // Rule IDs recorded at ingestion and prior per-session failures.
+  ruleIds: z.array(z.string()).optional(),
+  failedCount: z.number().int().nonnegative(),
+  // Dispatcher estimate of the session's retained serialized event bytes.
+  serializedEventBytes: z.number().nonnegative(),
+});
+
+/** Ready sessions with the rule IDs recorded at ingestion; shares the trace batches' queue. */
+export const EventsDispatchSessionEventSchema = z.object({
+  timestamp: z.coerce.date(),
+  id: z.string(),
+  name: z.literal(QueueJobs.EventsDispatchSessionJob),
+  payload: z.object({
+    sessions: z.array(EventsDispatchSessionSchema).min(1),
   }),
 });
 
@@ -763,7 +787,9 @@ export type TQueueJobTypes = {
     name: QueueJobs.TopicsTraceJob;
     retryBaggage?: RetryBaggage;
   };
-  [QueueName.EventsDispatch]: z.infer<typeof EventsDispatchEventSchema>;
+  [QueueName.EventsDispatch]:
+    | z.infer<typeof EventsDispatchEventSchema>
+    | z.infer<typeof EventsDispatchSessionEventSchema>;
   [QueueName.CodeEvalExecution]: {
     timestamp: Date;
     id: string;

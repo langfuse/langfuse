@@ -16,6 +16,7 @@ import { InlineNameField } from "./InlineNameField";
 import { seriesColor } from "@/src/features/widgets/chart-library/seriesColors";
 import { type MultiQueryWidgetContext } from "./useMultiQueryWidget";
 import {
+  multiQueryDimensionLabel,
   readableMultiQueryField,
   readableMultiQueryMeasure,
 } from "./multiQueryModel";
@@ -377,14 +378,16 @@ export function MultiQuerySourceEditor({
                           disabledReason:
                             "Choose one field to replace the saved breakdowns",
                           label: source.dimensions
-                            .map(({ field }) => readableMultiQueryField(field))
+                            .map(({ field }) =>
+                              multiQueryDimensionLabel(source.view, field),
+                            )
                             .join(" + "),
                         },
                       ]
                     : []),
                   ...groupingFields.map((field) => ({
                     value: field,
-                    label: readableMultiQueryField(field),
+                    label: multiQueryDimensionLabel(source.view, field),
                   })),
                 ]}
                 placeholder="None"

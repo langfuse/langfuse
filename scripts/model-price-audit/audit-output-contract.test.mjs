@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   buildPullRequestTitle,
   collectTypeModelChanges,
+  officialSourceHosts,
   renderAuditSummary,
   renderPullRequestBody,
 } from "./audit-output-contract.mjs";
@@ -783,6 +784,31 @@ test("limits the pull request body to changed rows, reasons, and sources", () =>
   );
   assert.match(bodyStep, /render-pull-request-body\.mjs/);
   assert.doesNotMatch(bodyStep, /claude-model-price-audit\.txt/);
+});
+
+test("gives the audit prompt every host the validator approves", () => {
+  const workflow = fs.readFileSync(workflowPath, "utf8");
+  const listHostsScript = workflow.match(
+    /id: approved-source-hosts\n\s+run: \|\n([\s\S]*?)\n\n/,
+  )[1];
+  const outputDirectory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "model-price-audit-hosts-"),
+  );
+  const outputPath = path.join(outputDirectory, "github-output");
+  const result = spawnSync("bash", ["-e", "-c", listHostsScript], {
+    cwd: path.join(import.meta.dirname, "../.."),
+    encoding: "utf8",
+    env: { ...process.env, GITHUB_OUTPUT: outputPath },
+  });
+  const stepOutput = fs.readFileSync(outputPath, "utf8");
+  fs.rmSync(outputDirectory, { force: true, recursive: true });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(stepOutput, `hosts=${officialSourceHosts.join(", ")}\n`);
+  assert.match(
+    workflow,
+    /Approved source hosts: \$\{\{ steps\.approved-source-hosts\.outputs\.hosts \}\}/,
+  );
 });
 
 test("runs formatting cleanup before the extracted output contract", () => {

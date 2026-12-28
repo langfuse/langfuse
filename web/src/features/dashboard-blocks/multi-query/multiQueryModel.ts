@@ -1,3 +1,4 @@
+import { startCase } from "lodash";
 import { InvalidRequestError, type FilterState } from "@langfuse/shared";
 import { homeCategoryQuery } from "./homeCategoryQuery";
 import { homeScoreAggregate } from "./homeScoreAggregate";
@@ -15,7 +16,10 @@ import {
   type QueryType,
   type ViewVersion,
 } from "@langfuse/shared/query";
-import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
+import {
+  displayNameForViewField,
+  mapLegacyUiTableFilterToView,
+} from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { mergeWidgetAndDashboardFilters } from "@/src/features/widgets/utils";
 import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import {
@@ -139,10 +143,20 @@ export type MultiQuerySeries = {
 };
 
 export const readableMultiQueryField = (field: string) => {
-  if (field === "providedModelName") return "Model";
-  if (field === "aiGatewayMcpServerName") return "Server";
   const words = field.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** The breakdown field's name: the filter name of the same field, if it has one. */
+export const multiQueryDimensionLabel = (
+  view: MultiQuerySource["view"],
+  field: string,
+) => {
+  if (field === "aiGatewayMcpServerName") return "Server";
+  return (
+    displayNameForViewField(getWidgetQueryView(view), field) ??
+    startCase(field).replace(/\bId\b/g, "ID")
+  );
 };
 export const readableMultiQueryMeasure = (measure: string) =>
   measureLabelOverride(measure) ?? readableMultiQueryField(measure);

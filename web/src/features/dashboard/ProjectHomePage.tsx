@@ -245,17 +245,19 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
       internal: "internalValue",
     },
     {
-      name: "Tags",
+      name: "Trace Tags",
       id: "tags",
       type: "arrayOptions",
       options: tagsOptions,
       internal: "internalValue",
+      aliases: ["Tags"],
     },
     {
-      name: "User",
+      name: "User ID",
       id: "user",
       type: "string",
       internal: "internalValue",
+      aliases: ["User"],
     },
     {
       name: "Release",

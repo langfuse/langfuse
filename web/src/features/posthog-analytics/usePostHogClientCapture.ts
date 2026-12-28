@@ -510,7 +510,6 @@ const events = {
     "snapshot_started",
     "map_selected",
     "facet_update_offer_viewed",
-    "facet_update_dialog_opened",
     "facet_update_applied",
     "facet_creation_started",
     "facet_creation_test_started",
