@@ -235,7 +235,13 @@ const configuration: Configuration = {
   },
 };
 
-/** unusedSigningKeys satisfies the provider, which needs a key to start; nothing is signed with it, as access tokens are opaque and no ID tokens are issued. */
+/**
+ * unusedSigningKeys satisfies the provider, which needs a key to start;
+ * nothing is signed with it, as access tokens are opaque and no ID tokens are
+ * issued. It is P-256 rather than post-quantum ML-DSA because the OpenSSL FIPS
+ * provider of the FIPS images cannot generate ML-DSA keys, so the server
+ * would not start there.
+ */
 function unusedSigningKeys(): JWKS {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   return { keys: [{ ...privateKey.export({ format: "jwk" }), alg: "ES256" }] };
