@@ -20,7 +20,7 @@ export const DASHBOARD_FILTER_QUERY_PARAM = "filter";
  * `[]` is an explicit empty view. `null` means the value was present but
  * contained no usable filter, so the caller keeps the saved filters.
  */
-export function decodeDashboardUrlFilters(query: string): FilterState | null {
+function decodeDashboardUrlFilters(query: string): FilterState | null {
   if (query === "") return [];
   try {
     const filters = decodeFiltersGeneric(query);

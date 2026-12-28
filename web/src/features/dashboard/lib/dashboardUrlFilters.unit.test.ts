@@ -6,7 +6,6 @@ import {
 } from "@langfuse/shared";
 import {
   dashboardFilterQueryForUpdate,
-  decodeDashboardUrlFilters,
   resolveDashboardFilters,
   withoutQueryParam,
 } from "./dashboardUrlFilters";
@@ -80,7 +79,6 @@ describe("resolveDashboardFilters", () => {
       status: "ready",
       filters: savedFilters,
     });
-    expect(decodeDashboardUrlFilters("%")).toBeNull();
   });
 
   it("keeps the valid filters in a mixed param", () => {
@@ -108,7 +106,10 @@ describe("dashboardFilterQueryForUpdate", () => {
     ];
     const query = dashboardFilterQueryForUpdate(filters, []);
     expect(query.dropped).toBe(0);
-    expect(decodeDashboardUrlFilters(query.value ?? "")).toEqual(filters);
+    expect(resolveDashboardFilters(query.value, [])).toEqual({
+      status: "ready",
+      filters,
+    });
   });
 
   it("omits the param when the next view matches the saved filters", () => {
@@ -141,7 +142,10 @@ describe("dashboardFilterQueryForUpdate", () => {
     expect(query.value!.length).toBeLessThanOrEqual(
       MAX_URL_FILTER_QUERY_LENGTH,
     );
-    expect(decodeDashboardUrlFilters(query.value ?? "")).toEqual(savedFilters);
+    expect(resolveDashboardFilters(query.value, [])).toEqual({
+      status: "ready",
+      filters: savedFilters,
+    });
   });
 });
 
