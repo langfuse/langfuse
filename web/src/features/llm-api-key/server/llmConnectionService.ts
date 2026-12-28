@@ -19,6 +19,7 @@ import {
   ChatMessageRole,
   EvaluatorBlockReason,
   GCPServiceAccountKeySchema,
+  getConnectionDefaultModels,
   InvalidRequestError,
   INVALID_LLM_BASE_URL_PREFIX,
   InternalServerError,
@@ -441,7 +442,10 @@ async function testLlmConnection(
     const usesCustomModels = (params.customModels?.length ?? 0) > 0;
     const model = usesCustomModels
       ? params.customModels?.[0]
-      : supportedModels[params.adapter][0];
+      : getConnectionDefaultModels({
+          adapter: params.adapter,
+          baseURL: params.baseURL,
+        })[0];
     if (!model) {
       throw new Error("No model found");
     }
