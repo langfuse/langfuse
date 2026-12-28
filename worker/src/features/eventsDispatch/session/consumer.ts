@@ -132,6 +132,7 @@ async function selectSessions(sessions: DispatchSession[]) {
 function dispatchSession(
   { session, assignments }: ReadableSession,
   rows: EventsDispatchEventRow[],
+  onAssembled: (durationMs: number) => void,
 ): Promise<SessionOutcome> {
   const { projectId, sessionId, revision } = session;
   const allRuleIds = [
@@ -168,10 +169,22 @@ function dispatchSession(
       const reference = { projectId, sessionId, revision };
       let stored;
       try {
+        const assemblyStartedAt = performance.now();
         const assembled = assembleSessionTranscript(
           { sessionId, timestamp: new Date(session.minStart) },
           evaluated.map(toTraceEventObservation),
         );
+        const assemblyMs = performance.now() - assemblyStartedAt;
+        onAssembled(assemblyMs);
+        recordDistribution(
+          "langfuse.session_dispatch.assembly_duration_ms",
+          assemblyMs,
+        );
+        if (assembled.jsonLength !== undefined)
+          recordDistribution(
+            "langfuse.session_dispatch.transcript_json_characters",
+            assembled.jsonLength,
+          );
         if (assembled.unavailableReason === "no_messages")
           return finish({ outcome: "skipped", reason: "no_messages" });
         if (assembled.unavailableReason !== null)
@@ -194,10 +207,6 @@ function dispatchSession(
           retryRuleIds: allRuleIds,
         });
       }
-      recordDistribution(
-        "langfuse.session_dispatch.transcript_json_characters",
-        stored.jsonLength,
-      );
       if (stored.outcome === "too_large")
         return finish({
           outcome: "too_large",
@@ -244,19 +253,27 @@ async function readSessions(
     ]),
   );
   const tasks: Promise<void>[] = [];
+  let assemblyMs = 0;
   const start = (
     key: string,
     rows: EventsDispatchEventRow[],
+    observationCount: number,
     overflow: SessionOverflow | undefined,
   ) => {
     const entry = unstarted.get(key)!;
     unstarted.delete(key);
+    recordDistribution(
+      "langfuse.session_dispatch.observations",
+      observationCount,
+    );
     if (overflow) {
       outcomes.push({ outcome: "too_large", reason: overflow });
       return;
     }
     tasks.push(
-      dispatchSession(entry, rows).then((result) => {
+      dispatchSession(entry, rows, (durationMs) => {
+        assemblyMs += durationMs;
+      }).then((result) => {
         outcomes.push(result);
       }),
     );
@@ -267,6 +284,7 @@ async function readSessions(
     let current: EventsDispatchEventRow[] = [];
     let currentKey: string | undefined;
     let currentBytes = 0;
+    let observationCount = 0;
     let overflow: SessionOverflow | undefined;
     for await (const row of getEventsDispatchSessionEventStream(
       entries.map(({ session }) => session),
@@ -277,12 +295,14 @@ async function readSessions(
     )) {
       const key = sessionKey(row.project_id, row.session_id);
       if (currentKey !== undefined && key !== currentKey) {
-        start(currentKey, current, overflow);
+        start(currentKey, current, observationCount, overflow);
         current = [];
         currentBytes = 0;
+        observationCount = 0;
         overflow = undefined;
       }
       currentKey = key;
+      observationCount++;
       if (overflow) continue;
       current.push(row);
       currentBytes += sessionRowBytes(row);
@@ -294,12 +314,14 @@ async function readSessions(
       if (overflow) current = [];
     }
     // Reaching EOF completes the last session; a failed stream must not dispatch it.
-    if (currentKey !== undefined) start(currentKey, current, overflow);
+    if (currentKey !== undefined)
+      start(currentKey, current, observationCount, overflow);
     failed = false;
   } finally {
+    // Sessions assembled between rows blocked the read; the last one assembles after it.
     recordDistribution(
       "langfuse.session_dispatch.read_duration_ms",
-      performance.now() - startedAt,
+      performance.now() - startedAt - assemblyMs,
       { query: "payload" },
     );
     if (failed)

@@ -103,6 +103,16 @@ const processSessionJob: Processor<
   );
 };
 
+/** eventsDispatchQueueMetricTags tags events-dispatch queue metrics with the batch type a job carries. */
+export function eventsDispatchQueueMetricTags(
+  data: TQueueJobTypes[QueueName.EventsDispatch],
+): Record<string, string> {
+  return {
+    job_type:
+      data.name === QueueJobs.EventsDispatchSessionJob ? "session" : "trace",
+  };
+}
+
 export const eventsDispatchQueueProcessor: Processor<
   TQueueJobTypes[QueueName.EventsDispatch]
 > = async (job) => {

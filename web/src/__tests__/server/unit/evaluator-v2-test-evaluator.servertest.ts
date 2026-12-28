@@ -69,6 +69,7 @@ const sessionTranscript = (timestamp: Date) => ({
     traceName: null,
   },
   unavailableReason: null,
+  jsonLength: 500,
 });
 
 describe("testEvaluator", () => {

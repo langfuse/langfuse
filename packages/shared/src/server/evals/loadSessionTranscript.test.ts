@@ -119,11 +119,13 @@ it.each([
       ],
     },
     reason: "too_large",
+    jsonLength: expect.any(Number),
   },
-])("returns no transcript for $name", async ({ read, reason }) => {
+])("returns no transcript for $name", async ({ read, reason, jsonLength }) => {
   mocks.read.mockResolvedValue(read);
   await expect(loadSessionTranscript(session)).resolves.toEqual({
     transcript: null,
     unavailableReason: reason,
+    jsonLength,
   });
 });
