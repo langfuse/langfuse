@@ -61,7 +61,7 @@ const NOT_CALLED: Adapter = {
   revokeByGrantId: notCalled,
 };
 
-export const GRANT_TTL_SECONDS = 365 * 24 * 60 * 60;
+export const GRANT_TTL_SECONDS = 90 * 24 * 60 * 60;
 
 /** ResourceScopes are scopes per API, keyed by the API's resource indicator. */
 export type ResourceScopes = Record<string, string[]>;
