@@ -23,6 +23,11 @@ import {
   getTraceDispatchShard,
   recordTraceActivity,
 } from "../../features/eventsDispatch/trace/recording";
+import {
+  getSessionRecordingKeys,
+  recordSessionActivity,
+  sessionMaps,
+} from "../../features/eventsDispatch/session/recording";
 import { eventsDispatchQueueProcessor } from "../eventsDispatchQueue";
 
 // Keys share the local Redis, so each run uses its own project. Shared code
@@ -107,6 +112,15 @@ const keysOf = (traceId: string) =>
   getRecordingKeys(getTraceDispatchShard(member(traceId)));
 const readPending = async (traceId: string) => {
   const value = await redis!.hget(keysOf(traceId).pending, member(traceId));
+  return value === null ? null : JSON.parse(value);
+};
+const sessionKeysOf = (sessionId: string) =>
+  getSessionRecordingKeys(sessionMaps.shard(member(sessionId)));
+const readSessionPending = async (sessionId: string) => {
+  const value = await redis!.hget(
+    sessionKeysOf(sessionId).pending,
+    member(sessionId),
+  );
   return value === null ? null : JSON.parse(value);
 };
 
@@ -216,7 +230,6 @@ const MiB = 1024 * 1024;
 /** Sizes the listed sessions; others have no rows. Each read yields one message row per session. */
 function mockSessionReads(
   sizes: Record<string, { eventBytes: number; observationCount?: number }>,
-  failBatchedRead = false,
 ) {
   vi.mocked(
     prisma.evaluationRuleEvaluatorAssignment.findMany,
@@ -269,8 +282,6 @@ function mockSessionReads(
           tool_calls: [],
           tool_call_names: [],
         };
-      if (failBatchedRead && sessions.length > 1)
-        throw new Error("read timed out");
     },
   );
 }
@@ -285,6 +296,7 @@ describe("events dispatch consumer", () => {
     env.LANGFUSE_EVENTS_DISPATCH_ENABLED = "true";
     vi.clearAllMocks();
     finishedSpans.reset();
+    judgeAdd.mockResolvedValue(undefined);
     inputStorage.put.mockResolvedValue({
       outcome: "stored",
       jsonLength: 10,
@@ -491,30 +503,54 @@ describe("events dispatch consumer", () => {
     );
   });
 
-  it("reads the sessions a failed batched read did not reach one at a time, without reading a dispatched session again", async () => {
+  it("returns sessions whose transcript store or eval enqueue failed to Redis with backoff", async () => {
+    const sessionIds = ["stored", "upload-failed", "enqueue-failed"];
+    await recordSessionActivity(
+      projectId,
+      sessionIds.map((sessionId) => ({
+        sessionId,
+        spanStartTimeISO: new Date(1_000_000).toISOString(),
+        ruleIds: ["session-rule"],
+        serializedEventBytes: 100,
+      })),
+    );
+    // The dispatcher acknowledges a session once its job is enqueued.
+    for (const sessionId of sessionIds) {
+      await redis!.hdel(sessionKeysOf(sessionId).pending, member(sessionId));
+      await redis!.zrem(sessionKeysOf(sessionId).due, member(sessionId));
+    }
     mockSessionReads(
-      { first: { eventBytes: MiB }, second: { eventBytes: MiB } },
-      true,
+      Object.fromEntries(sessionIds.map((id) => [id, { eventBytes: MiB }])),
     );
+    inputStorage.put.mockImplementation(async (reference) => {
+      if ("sessionId" in reference && reference.sessionId === "upload-failed")
+        throw new Error("SlowDown");
+      return { outcome: "stored", jsonLength: 10, key: "stored.json" };
+    });
+    judgeAdd.mockImplementation(async (_name, { payload }) => {
+      if (payload.sessionId === "enqueue-failed")
+        throw new Error("Command timed out");
+    });
+    const startedAt = Date.now();
 
-    const result = await eventsDispatchQueueProcessor(
-      sessionJob(["first", "second"]),
-    );
+    const result = await eventsDispatchQueueProcessor(sessionJob(sessionIds));
 
-    expect(result).toEqual({ enqueued: 2 });
-    expect(
-      sessionIdsOf(vi.mocked(getEventsDispatchSessionEventStream).mock.calls),
-    ).toEqual([["first", "second"], ["second"]]);
-    expect(
-      inputStorage.put.mock.calls.map(([reference]) =>
-        "sessionId" in reference ? reference.sessionId : null,
-      ),
-    ).toEqual(["first", "second"]);
-    expect(recordIncrement).toHaveBeenCalledWith(
-      "langfuse.session_dispatch.read_failures",
-      1,
-      { query: "payload", mode: "batch" },
-    );
+    expect(result).toEqual({ enqueued: 1, failed: 2 });
+    expect(await readSessionPending("stored")).toBeNull();
+    for (const sessionId of ["upload-failed", "enqueue-failed"]) {
+      const restored = await readSessionPending(sessionId);
+      expect(restored).toMatchObject({
+        rules: ["session-rule"],
+        failed_cnt: 1,
+      });
+      // A fresh revision keeps the retry's transcript separate from the failed attempt.
+      expect(restored.revision).not.toBe("r1");
+      const due = Number(
+        await redis!.zscore(sessionKeysOf(sessionId).due, member(sessionId)),
+      );
+      expect(due).toBeGreaterThanOrEqual(startedAt + 5 * MINUTE_MS - 1_000);
+      expect(due).toBeLessThanOrEqual(Date.now() + 5 * MINUTE_MS + 1_000);
+    }
   });
 
   it("skips a trace whose transcript is too large without marking its span as an error", async () => {

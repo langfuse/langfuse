@@ -57,65 +57,52 @@ export function loadSessionEvalAssignments(
 }
 
 /**
- * Writes one pending execution per assignment, then adds its queue job. The
- * execution carries no session ID; the job does. Every assignment is
- * attempted; any failure is thrown afterwards.
+ * Writes the assignment's pending execution, then adds its queue job. The
+ * execution carries no session ID; the job does.
  */
-export async function enqueueSessionTranscriptEvals(
+export async function enqueueSessionTranscriptEval(
   reference: SessionTranscriptReference,
-  assignments: SessionTranscriptEvalAssignment[],
+  assignment: SessionTranscriptEvalAssignment,
   transcriptS3Path: string,
 ): Promise<void> {
-  const attempts = await Promise.allSettled(
-    assignments.map(async (assignment) => {
-      // A retried or repeated revision maps to the same execution and job.
-      const jobExecutionId = createW3CTraceId(
-        JSON.stringify([
-          "session-transcript-eval",
-          assignment.evaluationRule.id,
-          assignment.id,
-          reference.sessionId,
-          reference.revision,
-        ]),
-      );
-      await prisma.jobExecution.upsert({
-        where: { id: jobExecutionId, projectId: reference.projectId },
-        create: {
-          id: jobExecutionId,
-          projectId: reference.projectId,
-          jobConfigurationId: assignment.evaluationRule.id,
-          jobInputTraceId: null,
-          jobInputObservationId: null,
-          jobTemplateId: null,
-          status: JobExecutionStatus.PENDING,
-          startTime: new Date(),
-        },
-        update: { status: JobExecutionStatus.PENDING },
-      });
-      await addSessionTranscriptEvalJob({
-        payload: {
-          type: "session-transcript",
-          projectId: reference.projectId,
-          jobExecutionId,
-          sessionId: reference.sessionId,
-          revision: reference.revision,
-          transcriptS3Path,
-          evaluatorId: assignment.evaluatorId,
-          evaluationRuleId: assignment.evaluationRule.id,
-        },
-        evaluatorType: assignment.evaluator.type,
-        delay: assignment.evaluationRule.delay ?? 0,
-      });
-    }),
+  // A retried or repeated revision maps to the same execution and job.
+  const jobExecutionId = createW3CTraceId(
+    JSON.stringify([
+      "session-transcript-eval",
+      assignment.evaluationRule.id,
+      assignment.id,
+      reference.sessionId,
+      reference.revision,
+    ]),
   );
-  const failed = attempts.flatMap((result) =>
-    result.status === "rejected" ? [result.reason] : [],
-  );
-  if (failed.length > 0)
-    throw new AggregateError(
-      failed,
-      `Failed to schedule ${failed.length} of ${attempts.length} session transcript eval assignment(s)`,
-    );
+  await prisma.jobExecution.upsert({
+    where: { id: jobExecutionId, projectId: reference.projectId },
+    create: {
+      id: jobExecutionId,
+      projectId: reference.projectId,
+      jobConfigurationId: assignment.evaluationRule.id,
+      jobInputTraceId: null,
+      jobInputObservationId: null,
+      jobTemplateId: null,
+      status: JobExecutionStatus.PENDING,
+      startTime: new Date(),
+    },
+    update: { status: JobExecutionStatus.PENDING },
+  });
+  await addSessionTranscriptEvalJob({
+    payload: {
+      type: "session-transcript",
+      projectId: reference.projectId,
+      jobExecutionId,
+      sessionId: reference.sessionId,
+      revision: reference.revision,
+      transcriptS3Path,
+      evaluatorId: assignment.evaluatorId,
+      evaluationRuleId: assignment.evaluationRule.id,
+    },
+    evaluatorType: assignment.evaluator.type,
+    delay: assignment.evaluationRule.delay ?? 0,
+  });
 }
 
 async function addSessionTranscriptEvalJob({
