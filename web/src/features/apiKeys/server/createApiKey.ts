@@ -135,11 +135,7 @@ function rolesForScope(scope: CreateApiKeyInput["scope"]): SystemRole[] {
     case "ORGANIZATION":
       return getSystemRoles({ owner: "organization", principal: "apiKey" });
     case "USER":
-      return getSystemRoles({
-        owner: "organization",
-        principal: "apiKey",
-        legacy: false,
-      }).filter((role) => role !== "OWNER");
+      return getSystemRoles({ owner: "user", principal: "apiKey" });
   }
 }
 
