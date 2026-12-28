@@ -241,7 +241,6 @@ describe("coreDataTableExports", () => {
     prisma.organization,
     prisma.organizationMembership,
     prisma.projectMembership,
-    prisma.billingMeterBackup,
     prisma.survey,
     prisma.blobStorageIntegration,
     prisma.posthogIntegration,

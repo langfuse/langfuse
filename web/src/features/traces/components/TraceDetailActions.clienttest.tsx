@@ -47,6 +47,8 @@ vi.mock("@/src/features/traces/hooks/useDownloadTraceAsJson", () => ({
   useDownloadTraceAsJson: () => ({
     handleDownload: vi.fn(),
     isDownloading: false,
+    handleCopyJson: vi.fn(),
+    copyStatus: { kind: "idle" },
   }),
 }));
 vi.mock("./TraceTranscriptDialogController", () => ({
@@ -140,7 +142,7 @@ it.each(["fullscreen", "peek"] as const)(
         screen.getByText(
           aggregation === "session"
             ? "Session actions"
-            : "Download JSON, More actions",
+            : "Download, More actions",
         ),
       ).toBeInTheDocument();
     }

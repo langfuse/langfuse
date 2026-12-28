@@ -56,7 +56,6 @@ Current `QueueName` values:
 | `blobstorage-integration-queue` | Schedules blob storage jobs. |
 | `blobstorage-integration-processing-queue` | Processes blob storage projects. |
 | `core-data-s3-export-queue` | Cloud export feature gate. |
-| `metering-data-postgres-export-queue` | Cloud export feature gate. |
 | `data-retention-queue` | Schedules data retention jobs. |
 | `data-retention-processing-queue` | Processes data retention projects. |
 | `batch-action-queue` | Batch actions. |
@@ -91,7 +90,6 @@ queues or every shard for a sharded queue.
 | `QUEUE_CONSUMER_TRACE_UPSERT_QUEUE_IS_ENABLED` | `trace-upsert` shards |
 | `QUEUE_CONSUMER_CREATE_EVAL_QUEUE_IS_ENABLED` | `create-eval-queue` |
 | `LANGFUSE_S3_CORE_DATA_EXPORT_IS_ENABLED` | `core-data-s3-export-queue` |
-| `LANGFUSE_POSTGRES_METERING_DATA_EXPORT_IS_ENABLED` | `metering-data-postgres-export-queue` |
 | `QUEUE_CONSUMER_TRACE_DELETE_QUEUE_IS_ENABLED` | `trace-delete` |
 | `QUEUE_CONSUMER_SCORE_DELETE_QUEUE_IS_ENABLED` | `score-delete` |
 | `QUEUE_CONSUMER_DATASET_DELETE_QUEUE_IS_ENABLED` | `dataset-delete-queue` |

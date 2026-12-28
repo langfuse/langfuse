@@ -14,6 +14,7 @@ export {
 } from "@langfuse/shared";
 import {
   TIME_RANGES,
+  rangeToString,
   TABLE_AGGREGATION_OPTIONS,
   type TableDateRangeAggregationOption,
   type TimeRange,
@@ -356,6 +357,17 @@ export function rangeFromString<T extends string>(
   allowedRanges: readonly T[],
   fallback: T,
 ): TimeRange {
+  return parseTimeRange(abbreviatedRange, allowedRanges) ?? { range: fallback };
+}
+
+/**
+ * Parses a `dateRange` token (see {@link rangeFromString}); null when it is
+ * neither an allowed named range nor a valid custom range.
+ */
+export function parseTimeRange<T extends string>(
+  abbreviatedRange: string,
+  allowedRanges: readonly T[],
+): TimeRange | null {
   // Named range
   const fullRange = getFullTimeRangeFromAbbreviated(abbreviatedRange);
   if (allowedRanges.includes(fullRange as T)) {
@@ -380,17 +392,36 @@ export function rangeFromString<T extends string>(
       }
     }
   } catch {
-    // Continue to fallback
+    // Not a custom range
   }
 
-  return { range: fallback };
+  return null;
 }
 
 /**
- * Resolves the active time range from its two possible sources using the
+ * The range a dashboard opens on, as a `dateRange` URL token. Stricter than
+ * {@link parseTimeRange}: everyone opening the dashboard gets this range, so it
+ * must be canonical and not empty.
+ */
+export const dashboardDefaultDateRangeSchema = z
+  .string()
+  .max(64)
+  .refine(
+    (token) => {
+      const range = parseTimeRange(token, DASHBOARD_AGGREGATION_OPTIONS);
+      if (!range || rangeToString(range) !== token) return false;
+      return "range" in range || range.from < range.to;
+    },
+    `Use one of ${DASHBOARD_AGGREGATION_OPTIONS.map((option) => TIME_RANGES[option].abbreviation).join(", ")}, or "<fromMs>-<toMs>" in Unix milliseconds`,
+  );
+
+/**
+ * Resolves the active time range from its possible sources using the
  * presence-XOR rule (no merging):
  * - If the URL carries an explicit `dateRange` value, it wins outright — shared
  *   links are authoritative and we ignore the persisted preference.
+ * - Otherwise a saved view default (a dashboard's default range), so everyone
+ *   opening that view sees the same range.
  * - Otherwise we fall back to the per-user stored default (relative
  *   meta-format), so clean navigations keep the last chosen range.
  * - Otherwise the view's fallback preset.
@@ -400,20 +431,19 @@ export function rangeFromString<T extends string>(
  * than merging.
  */
 export function resolveTimeRange<T extends string>(
-  sources: { urlValue?: string | null; storedValue?: string | null },
+  sources: {
+    urlValue?: string | null;
+    viewDefault?: string | null;
+    storedValue?: string | null;
+  },
   allowedRanges: readonly T[],
   fallback: T,
 ): TimeRange {
-  const fromUrl =
-    sources.urlValue != null && sources.urlValue !== ""
-      ? sources.urlValue
-      : null;
-  const fromStorage =
-    sources.storedValue != null && sources.storedValue !== ""
-      ? sources.storedValue
-      : null;
-
-  const source = fromUrl ?? fromStorage;
+  const source = [
+    sources.urlValue,
+    sources.viewDefault,
+    sources.storedValue,
+  ].find((value) => value != null && value !== "");
   if (source == null) {
     return { range: fallback };
   }

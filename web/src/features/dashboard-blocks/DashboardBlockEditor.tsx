@@ -24,6 +24,7 @@ export function DashboardBlockEditor({
   canEdit,
   readPath,
   dateRange,
+  dashboardDefaultRange,
   filterState,
   onSaved,
   onConversion,
@@ -36,6 +37,7 @@ export function DashboardBlockEditor({
   canEdit: boolean;
   readPath: ResolvedReadPath;
   dateRange: { from: Date; to: Date } | undefined;
+  dashboardDefaultRange?: string | null;
   filterState: FilterState;
   onSaved: () => void;
   onConversion?: (
@@ -227,6 +229,7 @@ export function DashboardBlockEditor({
       chartType={request.chartType}
       projectId={projectId}
       dateRange={dateRange}
+      dashboardDefaultRange={dashboardDefaultRange}
       filterState={filterState}
       readPath={readPath}
       savePending={mutation.isPending}

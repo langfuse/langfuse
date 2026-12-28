@@ -30,10 +30,14 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/router", () => ({ useRouter: () => mocks.router }));
 vi.mock("next-auth/react", () => ({ useSession: () => mocks.session }));
-vi.mock("use-query-params", () => ({
-  StringParam: {},
-  useQueryParams: () => mocks.queryParams,
-}));
+vi.mock("use-query-params", async () => {
+  const { useState } = await import("react");
+  return {
+    StringParam: {},
+    useQueryParam: () => useState<string | null>(),
+    useQueryParams: () => mocks.queryParams,
+  };
+});
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
   useHasProjectAccess: () => true,
 }));
