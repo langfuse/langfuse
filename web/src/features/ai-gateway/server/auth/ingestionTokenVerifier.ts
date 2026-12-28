@@ -204,15 +204,17 @@ export async function verifyGatewayIngestionAuthorization(
       isIngestionSuspended: false,
       isInAppAgentKey: false,
       accessAuditLogEnabled: project.organization.accessAuditLogEnabled,
-      ingestionLimits: project.organization.ingestionLimits.map((l) => ({
-        id: l.id,
-        orgId: l.orgId,
-        projectId: l.projectId,
-        metric: l.metric,
-        interval: l.interval,
-        limitValue: Number(l.limitValue),
-        enforcedByOrg: l.enforcedByOrg,
-      })),
+      ingestionLimits: (project.organization.ingestionLimits ?? []).map(
+        (l) => ({
+          id: l.id,
+          orgId: l.orgId,
+          projectId: l.projectId,
+          metric: l.metric,
+          interval: l.interval,
+          limitValue: Number(l.limitValue),
+          enforcedByOrg: l.enforcedByOrg,
+        }),
+      ),
     },
   };
 }
