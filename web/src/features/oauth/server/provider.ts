@@ -57,7 +57,7 @@ function isCimdRedirectUri(uri: string): boolean {
 
 const MINUTE = 60;
 const DAY = 24 * 60 * MINUTE;
-const ACCESS_TOKEN_TTL = 15 * MINUTE;
+const ACCESS_TOKEN_TTL = 60 * MINUTE;
 
 /** METADATA_FIELDS are the RFC 8414 server metadata Langfuse serves; OpenID Connect fields are left out. */
 const METADATA_FIELDS = [
@@ -202,7 +202,7 @@ const configuration: Configuration = {
   },
   ttl: {
     AccessToken: ACCESS_TOKEN_TTL,
-    AuthorizationCode: MINUTE,
+    AuthorizationCode: 2 * MINUTE,
     Interaction: 10 * MINUTE,
     Session: 60 * MINUTE,
     Grant: GRANT_TTL_SECONDS,

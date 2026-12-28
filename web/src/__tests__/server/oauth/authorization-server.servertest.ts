@@ -100,7 +100,7 @@ describe("OAuth authorization server", () => {
       expect(tokens).toMatchObject({
         token_type: "Bearer",
         scope: "prompts:read",
-        expires_in: 900,
+        expires_in: 3600,
       });
 
       const grant = await prisma.oAuthGrant.findFirstOrThrow({
