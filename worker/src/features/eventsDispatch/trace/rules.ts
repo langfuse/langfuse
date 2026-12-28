@@ -9,12 +9,12 @@ import {
   recordIncrement,
 } from "@langfuse/shared/src/server";
 import { getTopicsProcessingSampling } from "@langfuse/shared/topics/server";
-import type { TraceTranscriptEvalRule } from "../evaluation/observationEval/types";
+import type { TraceTranscriptEvalRule } from "../../evaluation/observationEval/types";
 import {
   getMatchingTranscriptRuleIds,
   prepareTranscriptDispatchRule,
   type TranscriptDispatchRule,
-} from "../evaluation/transcriptDispatchRules";
+} from "../../evaluation/transcriptDispatchRules";
 
 /** Validate persisted predicates once per batch, before matching observations. */
 export async function prepareTraceDispatchRules(

@@ -17,7 +17,7 @@ const sharedExclude = ["**/node_modules/**", "**/.next/**", "**/dist/**"];
 // (projects "server-isolated" and "server-unit-isolated"). Classification is content-based at config
 // load so new test files sort themselves into the right project.
 const GLOBAL_STATE_PATTERN =
-  /vi\.(mock|doMock|unmock|spyOn|useFakeTimers|setSystemTime|resetModules|stubEnv|stubGlobal|unstubAllEnvs|unstubAllGlobals)|process\.env\.[A-Z0-9_]+\s*=[^=]|process\.env\[[^\]]+\]\s*=[^=]|delete\s+process\.env|\(env as any\)\.\w+\s*=[^=]|\.(disconnect|quit|shutdown)\(|disconnectQueues/;
+  /vi\.(mock|doMock|unmock|spyOn|useFakeTimers|setSystemTime|resetModules|stubEnv|stubGlobal|unstubAllEnvs|unstubAllGlobals)|process\.env\.[A-Z0-9_]+\s*=[^=]|process\.env\[[^\]]+\]\s*=[^=]|delete\s+process\.env|\(env as any\)\.\w+\s*=[^=]|\.(disconnect|quit|shutdown)\(|disconnectQueues|setGlobalTracerProvider/;
 
 const allServerTestFiles = globSync(
   [

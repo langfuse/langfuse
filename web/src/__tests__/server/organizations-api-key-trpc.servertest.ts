@@ -2,8 +2,11 @@ import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import type { Session } from "next-auth";
 import { type Plan } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { organizationApiKeysRouter } from "@/src/features/public-api/server/organizationApiKeyRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { TRPCError } from "@trpc/server";
 import { createApiKey } from "@langfuse/shared/src/server";
 import {
@@ -18,6 +21,10 @@ import { env } from "@/src/env.mjs";
 import { randomUUID } from "crypto";
 import { GatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { gatewayApiFormats } from "@/src/features/ai-gateway/server/provider/registry";
+
+const testRouter = createTRPCRouter({
+  organizationApiKeys: organizationApiKeysRouter,
+});
 
 vi.mock("@/src/env.mjs", async (importOriginal) => {
   const actual = await importOriginal<{ env: typeof env }>();
@@ -86,22 +93,22 @@ describe("organization API keys trpc", () => {
     session: ownerSession,
     headers: {},
   });
-  const ownerCaller = appRouter.createCaller({ ...ownerCtx, prisma });
+  const ownerCaller = testRouter.createCaller({ ...ownerCtx, prisma });
 
   const memberCtx = createInnerTRPCContext({
     session: memberSession,
     headers: {},
   });
-  const memberCaller = appRouter.createCaller({ ...memberCtx, prisma });
+  const memberCaller = testRouter.createCaller({ ...memberCtx, prisma });
 
   const adminCtx = createInnerTRPCContext({
     session: adminSession,
     headers: {},
   });
-  const adminCaller = appRouter.createCaller({ ...adminCtx, prisma });
+  const adminCaller = testRouter.createCaller({ ...adminCtx, prisma });
 
   const unAuthedCtx = createInnerTRPCContext({ session: null, headers: {} });
-  const unAuthedCaller = appRouter.createCaller({ ...unAuthedCtx, prisma });
+  const unAuthedCaller = testRouter.createCaller({ ...unAuthedCtx, prisma });
 
   // Organization-scoped API keys are a paid feature (`admin-api` entitlement).
   const ownerSessionOnPlan = (plan: Plan) =>
@@ -110,7 +117,7 @@ describe("organization API keys trpc", () => {
     });
 
   const callerForSession = (session: Session) =>
-    appRouter.createCaller({
+    testRouter.createCaller({
       ...createInnerTRPCContext({ session, headers: {} }),
       prisma,
     });

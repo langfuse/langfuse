@@ -248,6 +248,9 @@ patchedDependencies:
   # menu, a sibling field remounting items), the ref is null and throws.
   # Fixed upstream in 2.3.7; remove this patch when we bump.
   "@radix-ui/react-select@2.2.6": patches/@radix-ui__react-select@2.2.6.patch
+  # Resolve schema references only through own registry entries and JSON
+  # Pointer segments. Keep until Ajv guards both lookups upstream.
+  ajv@8.20.0: patches/ajv@8.20.0.patch
   next-auth@4.24.15: patches/next-auth@4.24.15.patch
   # Document pointer handlers throw while a group is mid-drag or mid-hover:
   # setPointerCapture on a detached separator (InvalidStateError), pointerup
