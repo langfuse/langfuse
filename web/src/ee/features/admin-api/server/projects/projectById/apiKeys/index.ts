@@ -1,8 +1,8 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 import { z } from "zod";
 import { createApiKey } from "@/src/features/apiKeys/server/createApiKey";
+import { listApiKeys } from "@/src/features/apiKeys/server/listApiKeys";
 import { type ServerContext } from "@/src/features/context/server";
 import {
   projectApiKeyCreationSchema,
@@ -21,29 +21,20 @@ export const validateQueryAndExtractId = (query: unknown): string | null => {
   return validation.data.projectId;
 };
 
+/** handleGetApiKeys responds with the project's keys the caller may see */
 export async function handleGetApiKeys(
-  req: NextApiRequest,
   res: NextApiResponse,
-  projectId: string,
+  ctx: ServerContext,
+  { orgId, projectId }: { orgId: string; projectId: string },
 ) {
-  const apiKeys = await prisma.apiKey.findMany({
-    where: {
+  const { apiKeys } = await listApiKeys({
+    ctx,
+    input: {
+      orgId,
+      scopes: ["PROJECT"],
       projectId,
-      scope: "PROJECT",
-      isInAppAgentKey: false,
-    },
-    select: {
-      id: true,
-      createdAt: true,
-      expiresAt: true,
-      lastUsedAt: true,
-      note: true,
-      publicKey: true,
-      displaySecretKey: true,
-      roleAssignments: { select: { systemRole: true } },
-    },
-    orderBy: {
-      createdAt: "asc",
+      includeGatewayKeys: true,
+      orderBy: { column: "createdAt", order: "ASC" },
     },
   });
 
