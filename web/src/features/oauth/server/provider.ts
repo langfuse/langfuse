@@ -25,11 +25,7 @@ import {
   isApiScope,
   MCP_SCOPES,
 } from "../scopes";
-import {
-  findBuiltInClient,
-  GRANT_TTL_SECONDS,
-  PrismaOidcAdapter,
-} from "./storage";
+import { findBuiltInClient, PrismaOidcAdapter, TTL_SECONDS } from "./storage";
 import {
   getGatewayResource,
   getIssuer,
@@ -56,8 +52,6 @@ function isCimdRedirectUri(uri: string): boolean {
 }
 
 const MINUTE = 60;
-const DAY = 24 * 60 * MINUTE;
-const ACCESS_TOKEN_TTL = 60 * MINUTE;
 
 /** METADATA_FIELDS are the RFC 8414 server metadata Langfuse serves; OpenID Connect fields are left out. */
 const METADATA_FIELDS = [
@@ -109,7 +103,7 @@ function resourceServerInfo(
     scope: scopes.join(" "),
     audience: resource,
     accessTokenFormat: "opaque",
-    accessTokenTTL: ACCESS_TOKEN_TTL,
+    accessTokenTTL: TTL_SECONDS.AccessToken,
   };
 }
 
@@ -200,14 +194,7 @@ const configuration: Configuration = {
       getResourceServerInfo: resourceServerInfo,
     },
   },
-  ttl: {
-    AccessToken: ACCESS_TOKEN_TTL,
-    AuthorizationCode: 2 * MINUTE,
-    Interaction: 10 * MINUTE,
-    Session: 60 * MINUTE,
-    Grant: GRANT_TTL_SECONDS,
-    RefreshToken: 30 * DAY,
-  },
+  ttl: TTL_SECONDS,
   rotateRefreshToken: true,
   // OAuth clients expect refresh tokens without asking for offline_access,
   // and tokens that last as long as their grant, not the browser session.
