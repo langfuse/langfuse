@@ -45,10 +45,10 @@ const errorOf = async (response: Response) =>
   (await response.json()).error as string | undefined;
 
 describe("lifetimes of codes, consents, tokens and grants", () => {
-  it("accepts an access token for 15 minutes, after which the client refreshes it", async () => {
+  it("accepts an access token for 1 hour, after which the client refreshes it", async () => {
     const { client, tokens } = await connected();
 
-    advanceClock(15 * MINUTE - 10 * SECOND);
+    advanceClock(60 * MINUTE - 10 * SECOND);
     expect(await mcpAccepts(tokens.access_token)).toBe(true);
     advanceClock(20 * SECOND);
     expect(await mcpAccepts(tokens.access_token)).toBe(false);
@@ -73,7 +73,7 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     );
   });
 
-  it("ends a connection 365 days after the user approved it, however often the client refreshes", async () => {
+  it("ends a connection 90 days after the user approved it, however often the client refreshes", async () => {
     const { client, tokens } = await connected();
     const { refresh } = tokenClient(client);
     let current = tokens;
@@ -84,10 +84,10 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
       current = await response.json();
     };
 
-    // Every four weeks, within each refresh token's 30 days, up to day 364.
-    for (let week = 4; week <= 52; week += 4) await refreshAfter(28 * DAY);
+    // Every four weeks, within each refresh token's 30 days, up to day 84.
+    for (let week = 4; week <= 12; week += 4) await refreshAfter(28 * DAY);
     // Five minutes before the end, so this access token outlives the grant.
-    await refreshAfter(DAY - 5 * MINUTE);
+    await refreshAfter(6 * DAY - 5 * MINUTE);
     expect(await mcpAccepts(current.access_token)).toBe(true);
 
     advanceClock(10 * MINUTE);
@@ -118,7 +118,7 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     ).toBe(410);
   });
 
-  it("redeems an authorization code within 60 seconds, not after", async () => {
+  it("redeems an authorization code within 2 minutes, not after", async () => {
     const { orgId } = await newMember();
     const client = documentClient();
     const approved = async () => {
@@ -131,7 +131,7 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     const early = await approved();
     const late = await approved();
 
-    advanceClock(55 * SECOND);
+    advanceClock(2 * MINUTE - 5 * SECOND);
     expect((await redeem(early.consent, early.callback)).status).toBe(200);
     advanceClock(10 * SECOND);
     expect(await errorOf(await redeem(late.consent, late.callback))).toBe(
