@@ -8,10 +8,9 @@ import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import { deleteExpiredOAuthRows } from "../features/oauth-cleanup";
 
-const HOUR = 60 * 60 * 1000;
-/** past is beyond the cleanup's one-day grace. */
-const past = () => new Date(Date.now() - 48 * HOUR);
-const future = () => new Date(Date.now() + HOUR);
+const MINUTE = 60 * 1000;
+const past = () => new Date(Date.now() - MINUTE);
+const future = () => new Date(Date.now() + MINUTE);
 
 /** connection creates a grant for a new member, with the given expiry. */
 async function connection(expiresAt: Date) {
@@ -71,16 +70,11 @@ const flowState = (expiresAt: Date) =>
   });
 
 describe("daily OAuth cleanup", () => {
-  it("deletes tokens, grants and flow state expired over a day ago, and keeps the rest, including used refresh tokens that have not expired", async () => {
+  it("deletes tokens, grants and flow state once expired, whatever the database's timezone, and keeps the rest, including used refresh tokens that have not expired", async () => {
     // A connection whose client never came back: one expired token.
     const live = await connection(future());
     const expiredAccess = await token(live.id, "ACCESS", past());
     const liveAccess = await token(live.id, "ACCESS", future());
-    const recentlyExpiredAccess = await token(
-      live.id,
-      "ACCESS",
-      new Date(Date.now() - HOUR),
-    );
     // Kept to detect a replay until it expires.
     const usedRefresh = await token(live.id, "REFRESH", future(), past());
 
@@ -94,7 +88,11 @@ describe("daily OAuth cleanup", () => {
     const expiredFlow = await flowState(past());
     const liveFlow = await flowState(future());
 
-    await deleteExpiredOAuthRows();
+    // Expiry is stored in UTC; a session 14 hours ahead must not shift it.
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL TIME ZONE 'Pacific/Kiritimati'`;
+      await deleteExpiredOAuthRows(new Date(), tx);
+    });
 
     const tokenIds = (
       await prisma.oAuthToken.findMany({
@@ -103,7 +101,6 @@ describe("daily OAuth cleanup", () => {
             in: [
               expiredAccess.id,
               liveAccess.id,
-              recentlyExpiredAccess.id,
               usedRefresh.id,
               tokenOfExpiredGrant.id,
             ],
@@ -112,9 +109,7 @@ describe("daily OAuth cleanup", () => {
         select: { id: true },
       })
     ).map((row) => row.id);
-    expect(tokenIds.sort()).toEqual(
-      [liveAccess.id, recentlyExpiredAccess.id, usedRefresh.id].sort(),
-    );
+    expect(tokenIds.sort()).toEqual([liveAccess.id, usedRefresh.id].sort());
 
     expect(
       await prisma.oAuthGrant.count({
