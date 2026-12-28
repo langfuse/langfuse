@@ -56,9 +56,9 @@ import { useTheme } from "next-themes";
 import { usePanZoomGestures } from "@/src/hooks/usePanZoomGestures";
 import { Scan, Minus, Plus, UnfoldVertical } from "@langfuse/icons";
 import {
-  ItemTypeIcon,
+  LangfuseEntityTypeIcon,
   type LangfuseItemType,
-} from "@/src/components/ItemBadge";
+} from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import { tooltipPlacement } from "./fns/tooltipPlacement";
 import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
@@ -2323,7 +2323,7 @@ function TypeIcon({ type }: { type: string }) {
   return (
     <span className="flex shrink-0 items-center">
       {type in TYPE_COLOR ? (
-        <ItemTypeIcon type={type as LangfuseItemType} size="sm" />
+        <LangfuseEntityTypeIcon type={type as LangfuseItemType} size="sm" />
       ) : (
         <span className={cn("h-2 w-2 rounded-[1px]", FALLBACK_COLOR)} />
       )}
@@ -2469,7 +2469,10 @@ function GutterContent({
           }}
         >
           <span className="shrink-0">
-            <ItemTypeIcon type={node.type as LangfuseItemType} size="sm" />
+            <LangfuseEntityTypeIcon
+              type={node.type as LangfuseItemType}
+              size="sm"
+            />
           </span>
           <span
             className="ph-no-capture text-foreground truncate text-xs"

@@ -62,7 +62,7 @@ export function ApiKeyList(props: { entityId: string; scope: ApiKeyScope }) {
           href:
             scope === "project"
               ? "https://langfuse.com/docs/api#authentication"
-              : "https://langfuse.com/docs/api#org-scoped-routes",
+              : "https://langfuse.com/docs/administration/scim-and-org-api",
         }}
         actionButtons={
           hasWriteAccess ? (

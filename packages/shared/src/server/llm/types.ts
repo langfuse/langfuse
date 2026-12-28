@@ -422,12 +422,14 @@ export type OpenAIModel = (typeof openAIModels)[number];
 export const anthropicModels = [
   "claude-sonnet-5",
   "claude-sonnet-5-5",
+  "claude-sonnet-5-6",
   "claude-fable-5",
   "claude-fable-5-1",
   "claude-fable-5-2",
   "claude-mythos-5",
   "claude-mythos-5-1",
   "claude-mythos-5-2",
+  "claude-opus-5-6",
   "claude-opus-5-5",
   "claude-opus-5",
   "claude-haiku-5-5",
@@ -448,6 +450,7 @@ export const vertexAIModels = [
   "gemini-2.5-flash",
   "gemini-2.5-pro",
   "gemini-4-carbon",
+  "gemini-helium",
   "gemini-4-neon",
   "gemini-4-hydrogen",
   "gemini-4-argon",
@@ -464,6 +467,7 @@ export const vertexAIModels = [
 // WARNING: The first entry in the array is chosen as the default model to add LLM API keys. Make sure it supports top_p, max_tokens and temperature.
 export const googleAIStudioModels = [
   "gemini-4-carbon",
+  "gemini-helium",
   "gemini-4-neon",
   "gemini-4-hydrogen",
   "gemini-3.8-flash",

@@ -1,10 +1,18 @@
-import { BookOpen, type IconComponent } from "@langfuse/icons";
+import {
+  BookOpen,
+  Contact,
+  ShieldCheck,
+  TextSearch,
+  type IconComponent,
+} from "@langfuse/icons";
 import { LangfuseMark } from "@langfuse/icons/brand";
 import {
   SiAsana,
   SiBox,
   SiClerk,
+  SiClickhouse,
   SiCloudflare,
+  SiDatadog,
   SiGithub,
   SiHubspot,
   SiIntercom,
@@ -14,7 +22,6 @@ import {
   SiPaypal,
   SiPrisma,
   SiSentry,
-  SiSlack,
   SiSquare,
   SiStripe,
   SiUpstash,
@@ -68,7 +75,6 @@ export type GatewayMcpServerTemplate = {
   name: string;
   description: string;
   category: GatewayMcpServerTemplateCategory;
-  recommended?: boolean;
   logo: GatewayMcpServerTemplateLogo;
   docsUrl: string;
   setupNote?: string;
@@ -112,7 +118,6 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "GitHub",
       description: "Repositories, pull requests, issues and code search.",
       category: "developer",
-      recommended: true,
       logo: iconLogo(SiGithub),
       docsUrl:
         "https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/set-up-the-github-mcp-server",
@@ -127,7 +132,6 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Linear",
       description: "Find, create and update issues, cycles and projects.",
       category: "productivity",
-      recommended: true,
       logo: iconLogo(SiLinear),
       docsUrl: "https://linear.app/docs/mcp",
       defaultName: "linear",
@@ -139,7 +143,6 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Notion",
       description: "Search, read and update workspace pages and databases.",
       category: "productivity",
-      recommended: true,
       logo: iconLogo(SiNotion),
       docsUrl: "https://developers.notion.com/guides/mcp/build-mcp-client",
       defaultName: "notion",
@@ -163,7 +166,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Slack",
       description: "Search messages, read channels and post replies.",
       category: "productivity",
-      logo: iconLogo(SiSlack),
+      logo: mcpSvgLogo("slack"),
       docsUrl: "https://docs.slack.dev/ai/slack-mcp-server/",
       setupNote:
         "Slack requires a pre-registered Slack app for OAuth (automatic client discovery is not supported).",
@@ -209,6 +212,51 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       docsUrl: "https://posthog.com/docs/model-context-protocol",
       defaultName: "posthog",
       url: "https://mcp.posthog.com/mcp",
+      auth: OAUTH_USER_AUTOMATIC,
+    },
+    {
+      id: "datadog",
+      name: "Datadog",
+      description: "Logs, metrics, traces, monitors, dashboards and incidents.",
+      category: "observability",
+      logo: iconLogo(SiDatadog),
+      docsUrl: "https://docs.datadoghq.com/mcp_server/setup/",
+      setupNote:
+        "Defaults to Datadog US1. Update Server URL for other sites, for example https://mcp.datadoghq.eu/v1/mcp for EU1 or https://mcp.us5.datadoghq.com/v1/mcp for US5.",
+      defaultName: "datadog",
+      url: "https://mcp.datadoghq.com/v1/mcp",
+      auth: OAUTH_USER_AUTOMATIC,
+    },
+    {
+      id: "splunk",
+      name: "Splunk",
+      description: "SPL searches, indexed data, saved searches and lookups.",
+      category: "observability",
+      // Splunk trademark guidelines prohibit third-party use of its logos without written consent.
+      logo: iconLogo(TextSearch),
+      docsUrl:
+        "https://help.splunk.com/en/splunk-cloud-platform/mcp-server-for-splunk-platform/2.2/set-up-and-connect-to-splunk-mcp-server/connecting-to-the-mcp-server-and-settings",
+      setupNote:
+        "Requires the Splunk MCP Server app 1.3.1 or later. Replace Server URL with the endpoint shown in the app. Each user enters their own encrypted MCP token.",
+      defaultName: "splunk",
+      url: "https://<MCP_SERVER_ENDPOINT>",
+      auth: {
+        type: "API_KEY_USER",
+        headerName: GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
+        headerPrefix: GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX,
+      },
+    },
+    {
+      id: "incident-io",
+      name: "incident.io",
+      description: "Incidents, alerts, on-call schedules and post-mortems.",
+      category: "observability",
+      logo: mcpSvgLogo("incident-io"),
+      docsUrl: "https://docs.incident.io/ai/remote-mcp",
+      setupNote:
+        "An incident.io admin must enable MCP under Settings > MCP and add your Langfuse domain to the allowed redirect domains.",
+      defaultName: "incident-io",
+      url: "https://mcp.incident.io/mcp",
       auth: OAUTH_USER_AUTOMATIC,
     },
     {
@@ -282,6 +330,33 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       auth: OAUTH_USER_AUTOMATIC,
     },
     {
+      id: "clickhouse",
+      name: "ClickHouse",
+      description: "ClickHouse Cloud services, tables, SQL queries and costs.",
+      category: "cloud",
+      logo: iconLogo(SiClickhouse),
+      docsUrl:
+        "https://clickhouse.com/docs/products/cloud/features/ai-ml/mcp/remote-mcp",
+      setupNote:
+        "Enable the remote MCP server for each service in the ClickHouse Cloud console under Connect > MCP before connecting.",
+      defaultName: "clickhouse",
+      url: "https://mcp.clickhouse.cloud/mcp",
+      auth: OAUTH_USER_AUTOMATIC,
+    },
+    {
+      id: "hex",
+      name: "Hex",
+      description: "Data questions, projects and analyses in your workspace.",
+      category: "cloud",
+      logo: mcpSvgLogo("hex"),
+      docsUrl: "https://learn.hex.tech/docs/api-integrations/mcp-server",
+      setupNote:
+        "Defaults to app.hex.tech. Update Server URL to https://eu.hex.tech/mcp for EU workspaces, https://hc.hex.tech/mcp for HIPAA, or https://<tenant>.hex.tech/mcp for single-tenant deployments.",
+      defaultName: "hex",
+      url: "https://app.hex.tech/mcp",
+      auth: OAUTH_USER_AUTOMATIC,
+    },
+    {
       id: "clerk",
       name: "Clerk",
       description: "Applications, users, organizations and Clerk SDK snippets.",
@@ -329,6 +404,38 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       defaultName: "hubspot",
       url: "https://mcp.hubspot.com",
       auth: OAUTH_USER_STATIC,
+    },
+    {
+      id: "salesforce",
+      name: "Salesforce",
+      description: "Query, create and update CRM records and custom objects.",
+      category: "business",
+      // Salesforce trademark guidelines prohibit third-party use of its logos without written permission.
+      logo: iconLogo(Contact),
+      docsUrl:
+        "https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/client-connection-overview.html",
+      setupNote:
+        "Salesforce requires an activated SObject All server and an agent registered in the Headless Toolkit App. For sandboxes, update Server URL to https://api.salesforce.com/platform/mcp/v1/sandbox/platform/sobject-all.",
+      defaultName: "salesforce",
+      url: "https://api.salesforce.com/platform/mcp/v1/platform/sobject-all",
+      auth: OAUTH_USER_STATIC,
+    },
+    {
+      id: "gong",
+      name: "Gong",
+      description: "Sales calls, transcripts and account and deal insights.",
+      category: "business",
+      logo: mcpSvgLogo("gong"),
+      docsUrl:
+        "https://help.gong.io/docs/create-an-integration-to-connect-to-the-mcp-server",
+      setupNote:
+        "Gong requires a tech admin to create an MCP server integration with registration type Manual. Enter its client ID and secret.",
+      defaultName: "gong",
+      url: "https://mcp.gong.io/mcp",
+      auth: {
+        ...OAUTH_USER_STATIC,
+        scopes: "mcp:read mcp:write",
+      },
     },
     {
       id: "asana",
@@ -381,6 +488,34 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       auth: OAUTH_USER_AUTOMATIC,
     },
     {
+      id: "ashby",
+      name: "Ashby",
+      description: "Candidates, jobs, applications and interview schedules.",
+      category: "business",
+      logo: mcpSvgLogo("ashby"),
+      docsUrl: "https://docs.ashbyhq.com/ashby-mcp-server-beta",
+      setupNote:
+        "An Ashby org admin must first enable MCP Server under Admin > Organization Setup > Opt-In Features.",
+      defaultName: "ashby",
+      url: "https://mcp.ashbyhq.com/mcp/v1",
+      auth: OAUTH_USER_AUTOMATIC,
+    },
+    {
+      id: "vanta",
+      name: "Vanta",
+      description:
+        "Compliance tests, controls, vulnerabilities and frameworks.",
+      category: "business",
+      // Vanta trademark guidelines prohibit third-party use of its logos without express permission.
+      logo: iconLogo(ShieldCheck),
+      docsUrl: "https://developer.vanta.com/docs/vanta-mcp",
+      setupNote:
+        "Defaults to Vanta US. Update Server URL to https://mcp.eu.vanta.com/mcp for EU or https://mcp.aus.vanta.com/mcp for Australia.",
+      defaultName: "vanta",
+      url: "https://mcp.vanta.com/mcp",
+      auth: OAUTH_USER_AUTOMATIC,
+    },
+    {
       id: "miro",
       name: "Miro",
       description: "Collaborative boards, diagrams, sticky notes and docs.",
@@ -414,6 +549,17 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       defaultName: "box",
       url: "https://mcp.box.com",
       auth: OAUTH_USER_STATIC,
+    },
+    {
+      id: "circleback",
+      name: "Circleback",
+      description: "Meeting notes, transcripts, action items and calendar.",
+      category: "productivity",
+      logo: { kind: "image", src: `${MCP_LOGOS}/circleback.png` },
+      docsUrl: "https://circleback.ai/docs/support/platform/circleback-mcp",
+      defaultName: "circleback",
+      url: "https://circleback.ai/api/mcp",
+      auth: OAUTH_USER_AUTOMATIC,
     },
     {
       id: "square",

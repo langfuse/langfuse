@@ -6,6 +6,11 @@ import {
   type AsyncAutocompleteNotice,
   type AsyncAutocompleteOption,
 } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
+import { describeGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
+import {
+  describeGatewayWordMatch,
+  type GatewayPatternNouns,
+} from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayWordMatch";
 import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
 
 const ALL_ITEMS_VALUE = "__all_gateway_items__";
@@ -26,7 +31,7 @@ export type GatewayPatternsInputProps = {
   emptyMessage: string;
   /** True when empty patterns mean all items (API keys); false when `*` must be explicit (policies). */
   emptyRepresentsAll?: boolean;
-  describePattern: (pattern: string) => string;
+  nouns: GatewayPatternNouns;
   getSuggestions: (query: string) => GatewayPatternSuggestionOption[];
   loadingMessage?: string;
   notice?: AsyncAutocompleteNotice;
@@ -49,7 +54,7 @@ export function GatewayPatternsInput({
   placeholder,
   emptyMessage,
   emptyRepresentsAll = false,
-  describePattern,
+  nouns,
   getSuggestions,
   loadingMessage,
   notice,
@@ -59,6 +64,18 @@ export function GatewayPatternsInput({
   inputRef,
 }: GatewayPatternsInputProps) {
   const [query, setQuery] = useState("");
+  const [editedPattern, setEditedPattern] = useState<string | null>(null);
+  const typedPatternOptions = {
+    matchItemNameOnly: nouns.matchItemNameOnly,
+    editedPattern,
+  };
+  const isUnchangedEdit =
+    editedPattern !== null && query.trim() === editedPattern;
+
+  const resetQuery = () => {
+    setQuery("");
+    setEditedPattern(null);
+  };
 
   const selectedItems = useMemo<AsyncAutocompleteOption[]>(
     () =>
@@ -67,38 +84,63 @@ export function GatewayPatternsInput({
           return {
             value: pattern,
             label: allLabel,
-            title: describePattern(pattern),
+            title: describeGatewayPattern(pattern, nouns),
+          };
+        }
+        const wordLabel = toWordLabel(pattern, nouns);
+        if (wordLabel !== null) {
+          return {
+            value: pattern,
+            label: wordLabel,
+            title: describeGatewayPattern(pattern, nouns),
           };
         }
         const isExclude = pattern.startsWith("-");
         return {
           value: pattern,
           label: isExclude ? pattern.slice(1) : pattern,
-          title: describePattern(pattern),
+          title: describeGatewayPattern(pattern, nouns),
           strikethrough: isExclude,
         };
       }),
-    [patterns, allLabel, describePattern],
+    [patterns, allLabel, nouns],
   );
 
-  const options = useMemo<AsyncAutocompleteOption[]>(
-    () =>
-      getSuggestions(query).map((suggestion) => ({
-        value: suggestion.pattern ?? ALL_ITEMS_VALUE,
-        label: suggestion.pattern ?? allLabel,
-        icon: suggestion.icon,
-        mono: suggestion.pattern !== null,
-        checked: isSuggestionChecked(
-          suggestion.pattern,
-          patterns,
-          emptyRepresentsAll,
-        ),
-      })),
-    [query, getSuggestions, allLabel, patterns, emptyRepresentsAll],
-  );
+  const options = useMemo<AsyncAutocompleteOption[]>(() => {
+    const suggestions = getSuggestions(query);
+    const [first] = suggestions;
+    // Enter picks the first option, so an unchanged edit must offer the original pattern first.
+    const ordered =
+      isUnchangedEdit && editedPattern !== "*" && first
+        ? [
+            { pattern: editedPattern, icon: first.icon },
+            ...suggestions.filter(({ pattern }) => pattern !== editedPattern),
+          ]
+        : suggestions;
+    return ordered.map(({ pattern, icon }) => {
+      const wordLabel = pattern === null ? null : toWordLabel(pattern, nouns);
+      return {
+        value: pattern ?? ALL_ITEMS_VALUE,
+        label: wordLabel ?? pattern ?? allLabel,
+        secondaryLabel: wordLabel === null ? undefined : (pattern ?? undefined),
+        icon,
+        mono: pattern !== null && wordLabel === null,
+        checked: isSuggestionChecked(pattern, patterns, emptyRepresentsAll),
+      };
+    });
+  }, [
+    query,
+    getSuggestions,
+    allLabel,
+    nouns,
+    patterns,
+    emptyRepresentsAll,
+    isUnchangedEdit,
+    editedPattern,
+  ]);
 
   const handleOptionSelect = (option: AsyncAutocompleteOption) => {
-    setQuery("");
+    resetQuery();
     if (option.value === ALL_ITEMS_VALUE) {
       if (emptyRepresentsAll) {
         onPatternsChange([]);
@@ -133,30 +175,35 @@ export function GatewayPatternsInput({
       onQueryChange?.(value);
       return;
     }
-    onPatternsChange(addGatewayPatterns(patterns, value));
-    setQuery("");
+    onPatternsChange(addGatewayPatterns(patterns, value, typedPatternOptions));
+    resetQuery();
     onQueryChange?.("");
   };
 
   const handleEditItem = (item: AsyncAutocompleteOption) => {
     const remaining = patterns.filter((candidate) => candidate !== item.value);
     onPatternsChange(
-      query.trim() ? addGatewayPatterns(remaining, query) : remaining,
+      query.trim()
+        ? addGatewayPatterns(remaining, query, typedPatternOptions)
+        : remaining,
     );
     setQuery(item.value);
+    setEditedPattern(item.value);
   };
 
   const handleBlur = (currentQuery: string) => {
     if (currentQuery.trim()) {
-      onPatternsChange(addGatewayPatterns(patterns, currentQuery));
+      onPatternsChange(
+        addGatewayPatterns(patterns, currentQuery, typedPatternOptions),
+      );
     }
-    setQuery("");
+    resetQuery();
     onBlur();
   };
 
   const handleClear = () => {
     onPatternsChange([]);
-    setQuery("");
+    resetQuery();
   };
 
   return (
@@ -185,6 +232,14 @@ export function GatewayPatternsInput({
   );
 }
 
+function toWordLabel(pattern: string, nouns: GatewayPatternNouns) {
+  const match = describeGatewayWordMatch(pattern, nouns);
+  if (match === null) return null;
+  return pattern.startsWith("-")
+    ? `Exclude: ${match}`
+    : `${match.charAt(0).toUpperCase()}${match.slice(1)}`;
+}
+
 function isSuggestionChecked(
   pattern: string | null,
   patterns: readonly string[],
@@ -201,11 +256,12 @@ function isSuggestionChecked(
 function addGatewayPatterns(
   patterns: readonly string[],
   draft: string,
+  options: Parameters<typeof toTypedGatewayPattern>[1],
 ): string[] {
   const seen = new Set(patterns.map((pattern) => pattern.toLowerCase()));
   const next = [...patterns];
   for (const text of draft.split(",")) {
-    const pattern = toTypedGatewayPattern(text);
+    const pattern = toTypedGatewayPattern(text, options);
     if (pattern === null) continue;
     const lower = pattern.toLowerCase();
     if (seen.has(lower)) continue;

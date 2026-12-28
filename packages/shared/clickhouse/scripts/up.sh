@@ -64,6 +64,9 @@ export CLICKHOUSE_DB="${CLICKHOUSE_DB:-default}"
 # Ensure CLICKHOUSE_CLUSTER_NAME is set
 export CLICKHOUSE_CLUSTER_NAME="${CLICKHOUSE_CLUSTER_NAME:-default}"
 
+# Export so prepare-migrations.mjs sees a value loaded from .env.
+export CLICKHOUSE_MIGRATION_REPLICA_SYNC="${CLICKHOUSE_MIGRATION_REPLICA_SYNC:-}"
+
 MIGRATION_MODE="clustered"
 MIGRATIONS_TABLE_ENGINE="ReplicatedMergeTree"
 CLICKHOUSE_CLUSTER_NAME_ENCODED=""
@@ -95,6 +98,10 @@ if [ -f "$DELIVERED_MIGRATIONS_DIRECTORY/0001_traces.up.sql" ]; then
   if [ "$MIGRATION_MODE" = "unclustered" ] || [ "$CLICKHOUSE_CLUSTER_NAME" = "default" ]; then
     USE_DELIVERED_MIGRATIONS="true"
   fi
+fi
+# Delivered trees use the default replica wait level 2; render for any other.
+if [ -n "${CLICKHOUSE_MIGRATION_REPLICA_SYNC:-}" ] && [ "$CLICKHOUSE_MIGRATION_REPLICA_SYNC" != "2" ]; then
+  USE_DELIVERED_MIGRATIONS="false"
 fi
 
 MIGRATIONS_DIRECTORY_IS_TEMP="false"

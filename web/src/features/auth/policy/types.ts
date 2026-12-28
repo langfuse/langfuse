@@ -24,8 +24,8 @@ export type PrincipalOrganization = {
   rateLimitOverrides: z.infer<typeof CloudConfigRateLimit>;
   projectIds: string[];
   isIngestionSuspended: boolean;
-  /** Absent on authz contexts cached before the field existed; no org could have opted in then. */
-  accessAuditLogEnabled?: boolean;
+  accessAuditLogEnabled: boolean;
+  supportAccess: boolean;
 };
 
 /** Principal is an authorized admin, user, ephemeral credential, or api key, discriminated on kind. */

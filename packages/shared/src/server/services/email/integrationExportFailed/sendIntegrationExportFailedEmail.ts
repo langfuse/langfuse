@@ -6,6 +6,7 @@ import { logger } from "../../../logger";
 import {
   IntegrationExportFailedEmailTemplate,
   type IntegrationExportFailedEmailCopy,
+  type IntegrationExportSubjectKind,
 } from "./IntegrationExportFailedEmailTemplate";
 
 export type SendIntegrationExportFailedEmailParams = {
@@ -18,7 +19,10 @@ export type SendIntegrationExportFailedEmailParams = {
       string | undefined
     >
   >;
-  projectName: string;
+  // Defaults to a project export.
+  subjectKind?: IntegrationExportSubjectKind;
+  // The name of the project or organization the export belongs to.
+  subjectName: string;
   settingsUrl: string;
   receiverEmails: string[];
   // Set when the export was disabled rather than failing transiently; becomes
@@ -30,7 +34,8 @@ export const sendIntegrationExportFailedEmail = async (
   copy: IntegrationExportFailedEmailCopy,
   {
     env,
-    projectName,
+    subjectKind,
+    subjectName,
     settingsUrl,
     receiverEmails,
     disabledMessage,
@@ -50,14 +55,15 @@ export const sendIntegrationExportFailedEmail = async (
 
   try {
     const mailer = createMailTransport(env.SMTP_CONNECTION_URL);
-    const safeProjectName = sanitizeEmailSubject(projectName);
+    const safeSubjectName = sanitizeEmailSubject(subjectName);
     const subject = disabled
-      ? `${copy.subjectLabel} export disabled for "${safeProjectName}" – action required`
-      : `${copy.subjectLabel} export failed for "${safeProjectName}"`;
+      ? `${copy.subjectLabel} export disabled for "${safeSubjectName}" – action required`
+      : `${copy.subjectLabel} export failed for "${safeSubjectName}"`;
     const html = await render(
       IntegrationExportFailedEmailTemplate({
         copy,
-        projectName: safeProjectName,
+        subjectKind,
+        subjectName: safeSubjectName,
         settingsUrl,
         disabledMessage,
       }),

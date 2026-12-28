@@ -28,6 +28,7 @@ import { posthogIntegrationRouter } from "@/src/features/posthog-integration/pos
 import { mixpanelIntegrationRouter } from "@/src/features/mixpanel-integration/mixpanel-integration-router";
 import { blobStorageIntegrationRouter } from "@/src/features/blobstorage-integration/blobstorage-integration-router";
 import { externalMediaStorageRouter } from "@/src/ee/features/external-media-storage/server/router";
+import { auditLogExportRouter } from "@/src/ee/features/audit-log-export/server/auditLogExportRouter";
 import { llmApiKeyRouter } from "@/src/features/llm-api-key/server/router";
 import { organizationLlmApiKeyRouter } from "@/src/features/llm-api-key/server/organizationRouter";
 import { llmSchemaRouter } from "@/src/features/llm-schemas/server/router";
@@ -73,6 +74,7 @@ import { inAppAgentRouter } from "@/src/features/in-app-agent/server/router";
 import { v4TransitionRouter } from "@/src/features/v4/server/v4TransitionRouter";
 import { aiGatewayRouter } from "@/src/features/ai-gateway/server/router";
 import { topicsRouter } from "@/src/features/topics/server/topicsRouter";
+import { organizationTopicsRouter } from "@/src/features/topics/server/organizationTopicsRouter";
 import { skillRouter } from "@/src/features/skills/server/skill-router";
 import { featureEnablementRequestsRouter } from "@/src/features/feature-enablement-requests/server/router";
 
@@ -125,6 +127,7 @@ export const appRouter = createTRPCRouter({
   llmApiKey: llmApiKeyRouter,
   organizationLlmApiKey: organizationLlmApiKeyRouter,
   organizationModels: organizationModelRouter,
+  organizationTopics: organizationTopicsRouter,
   llmSchemas: llmSchemaRouter,
   llmTools: llmToolRouter,
   public: publicRouter,
@@ -138,6 +141,7 @@ export const appRouter = createTRPCRouter({
   telemetry: telemetryRouter,
   auditLogs: auditLogsRouter,
   accessAuditLog: accessAuditLogRouter,
+  auditLogExport: auditLogExportRouter,
   publicSharing: publicSharingRouter,
   table: tableRouter,
   batchAction: batchActionRouter,

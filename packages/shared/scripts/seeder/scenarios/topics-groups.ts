@@ -30,9 +30,12 @@ type SeedGroup = { name: string; share: number; topics: string[] };
 type SeedFacet = {
   key: string;
   facetName: string;
-  kind: "parent" | "label";
+  /** Groups are parent topics, category labels, or (flat) one ungrouped topic each. */
+  kind: "parent" | "label" | "flat";
   /** Labels hidden by default in the facet's display settings. */
   hiddenLabels: string[];
+  /** Share of traces the facet applies to, all by default. The rest get a not_applicable summary and no assignment. */
+  applicableShare?: number;
   groups: SeedGroup[];
 };
 
@@ -316,6 +319,18 @@ const OUTCOME: [string, number, ((subject: string) => string)[]][] = [
   ["Not completed", 0.12, [(s) => `Gave up on ${s}`]],
 ];
 
+// Issues: a few ungrouped topics on the traces where something went wrong.
+const ISSUES_SHARE = 0.3;
+const ISSUES: [string, number][] = [
+  ["Wrong or outdated answer", 0.28],
+  ["Tool call failed", 0.2],
+  ["Missing context", 0.18],
+  ["Slow response", 0.14],
+  ["Ignored instructions", 0.1],
+  ["Policy refusal", 0.06],
+  ["Lost conversation state", 0.04],
+];
+
 const FACETS: SeedFacet[] = [
   {
     key: "intent",
@@ -332,19 +347,28 @@ const FACETS: SeedFacet[] = [
   },
   labelFacet("sentiment", "Sentiment", SENTIMENT, ["Neutral"]),
   labelFacet("outcome", "Outcome", OUTCOME, ["Completed"]),
+  {
+    key: "issues",
+    facetName: "Issues",
+    kind: "flat",
+    hiddenLabels: [],
+    applicableShare: ISSUES_SHARE,
+    groups: ISSUES.map(([name, share]) => ({ name, share, topics: [name] })),
+  },
 ];
 
 export const topicsGroupsScenario: ScenarioDefinition = {
   name: "topics-groups",
   description:
-    "Dense grouped Topics maps on one live rule: Intent with ~200 topics under 15 generated parent topics, Sentiment and Outcome with ~200 topics under category labels (Neutral and Completed hidden by default). Needs Topics enabled and the topic hierarchy migrations. Makes no model calls.",
+    "Dense grouped Topics maps on one live rule: Intent with ~200 topics under 15 generated parent topics, Sentiment and Outcome with ~200 topics under category labels (Neutral and Completed hidden by default), Issues with 7 ungrouped topics on ~30% of the traces. Needs Topics enabled and the topic hierarchy migrations. Makes no model calls.",
   supportsV4: true,
   flags: [
     {
       flag: "traces",
       type: "number",
       default: 10_000,
-      description: "traces to seed; each gets one topic per facet",
+      description:
+        "traces to seed; each gets one topic per facet, ~30% of them an Issues topic",
     },
   ],
   run: async (ctx, params) => {
@@ -369,7 +393,7 @@ export const topicsGroupsScenario: ScenarioDefinition = {
       traces: traceCount,
       maps: FACETS.length,
       summaries: traceCount * FACETS.length,
-      assignments: traceCount * FACETS.length,
+      assignments: layouts.reduce((sum, layout) => sum + layout.applicable, 0),
     };
     const summary = {
       scenario: "topics-groups",
@@ -549,7 +573,10 @@ export const topicsGroupsScenario: ScenarioDefinition = {
           createdAt: definitionCreatedAt,
           labels: facet.kind === "label" ? [facet.groups[g]!.name] : [],
           name,
-          description: `${facet.groups[g]!.name}: ${name.toLowerCase()}.`,
+          description:
+            facet.kind === "flat"
+              ? `Runs with this problem: ${name.toLowerCase()}.`
+              : `${facet.groups[g]!.name}: ${name.toLowerCase()}.`,
           centroid: unit(k),
           radius: 0.4,
           representativeSummaries: [],
@@ -578,6 +605,11 @@ export const topicsGroupsScenario: ScenarioDefinition = {
 
       const summaries: TopicSummary[] = traceIds.map((_, index) => {
         const k = layout.topicOf[index];
+        const applies = layout.applies[index]!;
+        const text =
+          k === undefined
+            ? `Unrelated request ${index + 1}.`
+            : `${layout.names[k]}: ${requests[index]}`;
         return {
           ...source(index),
           facetId: ref.id,
@@ -585,12 +617,9 @@ export const topicsGroupsScenario: ScenarioDefinition = {
           triggerType: "rule",
           ruleIds: [rule.id],
           executionId: null,
-          state: "complete",
-          summary:
-            k === undefined
-              ? `Unrelated request ${index + 1}.`
-              : `${layout.names[k]}: ${requests[index]}`,
-          embedding: embedding(k ?? layout.names.length, rng),
+          state: applies ? "complete" : "not_applicable",
+          summary: applies ? text : "",
+          embedding: applies ? embedding(k ?? layout.names.length, rng) : [],
           transcriptId: traceIds[index]!,
           transcriptVersion: "seed",
           transcriptBytes: 0,
@@ -630,7 +659,10 @@ export const topicsGroupsScenario: ScenarioDefinition = {
         topics: [...leafDefinitions, ...parentDefinitions],
         ruleId: rule.id,
       });
-      const assignments: TopicAssignment[] = traceIds.map((_, index) => {
+      const members = traceIds.flatMap((_, index) =>
+        layout.applies[index] ? [index] : [],
+      );
+      const assignments: TopicAssignment[] = members.map((index) => {
         const k = layout.topicOf[index];
         const definition = k === undefined ? undefined : leafDefinitions[k];
         return {
@@ -731,7 +763,8 @@ function labelFacet(
  * long tail, so tiles range from dominant to a handful of traces.
  */
 function layoutFacet(facet: SeedFacet, traceCount: number, rng: Rng) {
-  const assigned = Math.round(traceCount * (1 - OUTLIER_SHARE));
+  const applicable = Math.round(traceCount * (facet.applicableShare ?? 1));
+  const assigned = Math.round(applicable * (1 - OUTLIER_SHARE));
   const totalShare = facet.groups.reduce((sum, group) => sum + group.share, 0);
   const names: string[] = [];
   const groupOfTopic: number[] = [];
@@ -754,11 +787,13 @@ function layoutFacet(facet: SeedFacet, traceCount: number, rng: Rng) {
     sizes[k]! += 1;
     remaining -= 1;
   }
-  const order: (number | undefined)[] = sizes.flatMap((size, k) =>
+  // undefined: an outlier without a topic; null: the facet does not apply.
+  const order: (number | undefined | null)[] = sizes.flatMap((size, k) =>
     Array.from({ length: size }, () => k),
   );
-  while (order.length < traceCount) order.push(undefined);
-  order.length = traceCount;
+  while (order.length < applicable) order.push(undefined);
+  order.length = applicable;
+  while (order.length < traceCount) order.push(null);
   // Shuffled per facet, so a trace's topics are independent across facets.
   for (let i = order.length - 1; i > 0; i--) {
     const j = Math.floor(rng.next() * (i + 1));
@@ -773,7 +808,9 @@ function layoutFacet(facet: SeedFacet, traceCount: number, rng: Rng) {
   return {
     names,
     groupOfTopic,
-    topicOf: order,
+    applicable,
+    applies: order.map((k) => k !== null),
+    topicOf: order.map((k) => k ?? undefined),
     coordinates(k: number | undefined, random: Rng): [number, number] {
       const theta = random.next() * Math.PI * 2;
       if (k === undefined) {

@@ -17,6 +17,7 @@ export { getMediaBucketPath } from "./media/mediaService";
 export { getMediaDownloadUrl } from "./media/getMediaDownloadUrl";
 export { upsertMediaRecord } from "./media/mediaService";
 export { linkMediaToTraceOrObservation } from "./media/mediaService";
+export { findMediaByHash } from "./media/mediaService";
 export { type UploadMediaForTraceResult } from "./media/mediaService";
 export { uploadMediaForTrace } from "./media/mediaService";
 export { otelMediaUploads } from "./media/otelMediaUploads";
@@ -71,6 +72,8 @@ export * from "./evals/llmEvaluatorExecution";
 export * from "./evals/decisionModelEvaluatorExecution";
 export * from "./evals/traceEvalsProcessingGate";
 export * from "./evals/sessionEvalsConfig";
+export * from "./evals/sessionEvalsProcessingGate";
+export * from "./evals/loadSessionTranscript";
 export * from "./llm/createDecisionModelClient";
 export * from "./llm/typesafe/typeSafeDecisionModelClient";
 export * from "./utils/traceId";
@@ -172,7 +175,7 @@ export { type NormalizedEvalRecord } from "./normalized-io/projections/eval-reco
 export { toEvalRecord } from "./normalized-io/projections/eval-record";
 export { toToolColumns } from "./normalized-io/projections/tool-call-columns";
 export { toEvalVariables } from "./transcript/eval-threads";
-export { type CodeEvalTraceThread } from "./transcript/eval-threads";
+export { type CodeEvalThread } from "./transcript/eval-threads";
 export { orderObservations } from "./transcript/ordering";
 export { assembleTranscript } from "./transcript/transcript";
 export { type TranscriptOptions } from "./transcript/types";
@@ -181,16 +184,17 @@ export { type ThreadMessage } from "./transcript/types";
 export { type Turn } from "./transcript/types";
 export { type Thread } from "./transcript/types";
 export { type Transcript } from "./transcript/types";
-export { createTraceTranscriptStorage } from "./eventsDispatch/storage";
-export { getTraceTranscriptMaxCharacters } from "./eventsDispatch/storage";
-export { serializeTraceTranscriptInputs } from "./eventsDispatch/storage";
-export { TRACE_TRANSCRIPT_MAX_CHARACTERS } from "./eventsDispatch/storage";
+export { createTranscriptStorage } from "./eventsDispatch/storage";
+export { getTranscriptMaxCharacters } from "./eventsDispatch/storage";
+export { serializeTranscriptInputs } from "./eventsDispatch/storage";
+export { TRANSCRIPT_MAX_CHARACTERS } from "./eventsDispatch/storage";
 export { TRACE_TRANSCRIPT_PREFIX } from "./eventsDispatch/storage";
-export { TRACE_TRANSCRIPT_RETENTION_MS } from "./eventsDispatch/storage";
-export { UnsupportedTraceTranscriptVersionError } from "./eventsDispatch/storage";
+export { SESSION_TRANSCRIPT_PREFIX } from "./eventsDispatch/storage";
+export { TRANSCRIPT_RETENTION_MS } from "./eventsDispatch/storage";
+export { UnsupportedTranscriptVersionError } from "./eventsDispatch/storage";
 export { type TraceTranscriptReference } from "./eventsDispatch/storage";
-export { type TraceTranscriptData } from "./eventsDispatch/storage";
-export { type TraceTranscriptStorage } from "./eventsDispatch/storage";
+export { type TranscriptData } from "./eventsDispatch/storage";
+export { type TranscriptStorage } from "./eventsDispatch/storage";
 export { type PricingTierMatchAttributes } from "./pricing-tiers/types";
 export { type PricingTierMatchResult } from "./pricing-tiers/types";
 export { type PricingTierWithPrices } from "./pricing-tiers/types";
@@ -252,6 +256,7 @@ export { ProjectNotificationWebhookQueueEventSchema } from "./notifications/type
 export { type ProjectNotificationWebhookQueueEvent } from "./notifications/types";
 export { buildProjectNotificationSlackMessage } from "./notifications/buildProjectNotificationSlackMessage";
 export { dispatchProjectNotification } from "./notifications/dispatchProjectNotification";
+export { notifyAuditLogExportFailed } from "./notifications/notifyAuditLogExportFailed";
 export * from "./orderByToPrisma";
 export * from "./filterToPrisma";
 export * from "./prismaFilter";
@@ -611,9 +616,6 @@ export { type PayloadError } from "./repositories/dataset-items";
 export { type CreateManyItemsPayload } from "./repositories/dataset-items";
 export { type CreateManyItemsInsert } from "./repositories/dataset-items";
 export { type CreateManyValidationError } from "./repositories/dataset-items";
-export { type ItemBase } from "./repositories/dataset-items";
-export { type ItemWithIO } from "./repositories/dataset-items";
-export { type ItemWithDatasetName } from "./repositories/dataset-items";
 export { createDatasetItemFilterState } from "./repositories/dataset-items";
 export { getDatasetItemById } from "./repositories/dataset-items";
 export { getDatasetItems } from "./repositories/dataset-items";
@@ -633,7 +635,6 @@ export { validateDatasetItemMediaReferences } from "./repositories/dataset-item-
 export { markDatasetMediaUploadComplete } from "./repositories/dataset-item-media";
 export { declarePendingDatasetItemMedia } from "./repositories/dataset-item-media";
 export { linkDatasetItemMedia } from "./repositories/dataset-item-media";
-export { deleteDatasetItemMediaLinks } from "./repositories/dataset-item-media";
 export { type CommentObjectType } from "./repositories/comments";
 export { type CommentCountOperator } from "./repositories/comments";
 export { type CommentContentOperator } from "./repositories/comments";
@@ -681,6 +682,10 @@ export { type AuditLogEntry } from "./repositories/auditLogs";
 export { getAuditLogs } from "./repositories/auditLogs";
 export { getAuditLogsCount } from "./repositories/auditLogs";
 export { getAuditLogsForExport } from "./repositories/auditLogs";
+export {
+  getAuditLogsForBlobStorageExport,
+  getOldestAuditLogInsertedAt,
+} from "./repositories/auditLogs";
 export { toAuditLogExportRow } from "./repositories/auditLogs";
 export { convertPostgresAuditLogToClickhouse } from "./repositories/auditLogs";
 export { getAuditLogResourceRefs } from "./repositories/auditLogs";
@@ -705,6 +710,7 @@ export {
 export { getTopicSetupTraceNames } from "./repositories/topic-setup-events";
 export { getTopicCostEstimateSample } from "./repositories/topic-setup-events";
 export {
+  getTopicFacetFlowCounts,
   getTopicFacetSummaryCountsByProjectInCreationInterval,
   getTopicResultCounts,
   type TopicResultCounts,
@@ -829,7 +835,6 @@ export { publishInternalOtelSpans } from "./otel/internalTraceOtelWriter";
 export { type InternalOtelSpanInput } from "./otel/internalTraceOtelWriter";
 export { writeInternalTraceViaOtelIngestion } from "./otel/internalTraceOtelWriter";
 export { publishAiFeatureTraceViaOtelIngestion } from "./otel/internalAiFeatureOtelWriter";
-export * from "./datasets/executeWithDatasetServiceStrategy";
 
 export * from "./data-deletion/ingestionFileDeletion";
 export * from "./media-deletion";
@@ -859,7 +864,6 @@ export * from "./utils/headerUtils";
 export * from "./utils/formatAuthProvider";
 export * from "./traceDeletionProcessor";
 export * from "./deletionGuard";
-export * from "./forceV3Experience";
 export * from "./v4/legacyApiUsage";
 export * from "./analytics-integrations/types";
 export {

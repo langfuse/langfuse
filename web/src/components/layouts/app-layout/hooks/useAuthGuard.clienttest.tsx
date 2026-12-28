@@ -150,4 +150,62 @@ describe("useAuthGuard", () => {
       message: "Redirecting",
     });
   });
+
+  test("prompts to switch accounts when an authenticated user opens an invite link for a different email", () => {
+    mockRouter({
+      pathname: "/auth/sign-up",
+      asPath:
+        "/auth/sign-up?targetPath=%2Forganization%2Forg-1&email=other%40example.com",
+      query: {
+        targetPath: "/organization/org-1",
+        email: "other@example.com",
+      },
+      isReady: true,
+    });
+
+    const { result } = renderHook(() => useAuthGuard(authenticated(), false));
+
+    expect(result.current).toEqual({
+      action: "switch-account",
+      currentEmail: "a@b.c",
+      requestedEmail: "other@example.com",
+    });
+  });
+
+  test("redirects normally when the invite email matches the signed-in user or is invalid", () => {
+    mockRouter({
+      pathname: "/auth/sign-in",
+      asPath: "/auth/sign-in?targetPath=%2Forganization%2Forg-1&email=A%40B.C",
+      query: {
+        targetPath: "/organization/org-1",
+        email: "A@B.C",
+      },
+      isReady: true,
+    });
+
+    const matching = renderHook(() => useAuthGuard(authenticated(), false));
+    expect(matching.result.current).toEqual({
+      action: "redirect",
+      url: "/organization/org-1",
+      message: "Redirecting",
+    });
+
+    mockRouter({
+      pathname: "/auth/sign-in",
+      asPath:
+        "/auth/sign-in?targetPath=%2Forganization%2Forg-1&email=not-an-email",
+      query: {
+        targetPath: "/organization/org-1",
+        email: "not-an-email",
+      },
+      isReady: true,
+    });
+
+    const invalid = renderHook(() => useAuthGuard(authenticated(), false));
+    expect(invalid.result.current).toEqual({
+      action: "redirect",
+      url: "/organization/org-1",
+      message: "Redirecting",
+    });
+  });
 });

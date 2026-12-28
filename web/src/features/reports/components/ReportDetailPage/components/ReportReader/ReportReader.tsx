@@ -19,7 +19,13 @@ import { DisabledActionTooltip } from "@/src/components/design-system/DisabledAc
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Sheet, SheetTrigger } from "@/src/components/ui/sheet";
 import Page from "@/src/components/layouts/Page";
-import { type ComponentProps, useMemo, useRef } from "react";
+import {
+  type ComponentProps,
+  type RefCallback,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { readingColumnClassName } from "@/src/components/layouts/reading-column";
 import { type RouterOutputs } from "@/src/utils/api";
@@ -32,7 +38,8 @@ import { type ReportCtaConfig } from "./components/ReportDocument/components/Rep
 import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxSidebar";
 import { ReportTableOfContents } from "./components/ReportTableOfContents/ReportTableOfContents";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { extractReportHeadings } from "./fns/extractReportHeadings";
+import { extractReportTocItems } from "./fns/extractReportTocItems";
+import { useShouldShowReportToc } from "./hooks/useShouldShowReportToc";
 import { getReportProperties } from "../../../../fns/getReportProperties";
 import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
 import {
@@ -161,17 +168,42 @@ export function ReportReader({
   onPeekEntity?: (target: ReportPeekTarget) => void;
 }) {
   const scrollContainerRef = useRef<HTMLElement>(null);
+  const sectionTargetsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const registerSectionTarget = useCallback(
+    (
+      id: string,
+      options?: { isTocTarget?: boolean },
+    ): RefCallback<HTMLElement> =>
+      (element) => {
+        if (!element) return;
+        if (options?.isTocTarget || !sectionTargetsRef.current.has(id)) {
+          sectionTargetsRef.current.set(id, element);
+        }
+        return () => {
+          if (sectionTargetsRef.current.get(id) === element) {
+            sectionTargetsRef.current.delete(id);
+          }
+        };
+      },
+    [],
+  );
   const documentJsonl =
     state.type === "ready" ? state.document?.jsonl : undefined;
-  const { headings, headingIdsByPath } = useMemo(
+  const { items: tocItems, tocIdsByPath } = useMemo(
     () =>
       documentJsonl
-        ? extractReportHeadings(documentJsonl)
+        ? extractReportTocItems(documentJsonl)
         : {
-            headings: [],
-            headingIdsByPath: new Map<string, string>(),
+            items: [],
+            tocIdsByPath: new Map<string, string>(),
           },
     [documentJsonl],
+  );
+  const showToc = useShouldShowReportToc(
+    scrollContainerRef,
+    sectionTargetsRef,
+    tocItems,
+    documentJsonl,
   );
   const title = state.type === "ready" ? state.report.title : "Report";
   const visibilityBadge =
@@ -347,11 +379,7 @@ export function ReportReader({
               <div className="@container/report relative flex min-h-0 min-w-0 flex-1">
                 <article
                   ref={scrollContainerRef}
-                  className={cn(
-                    "min-h-0 w-full min-w-0 flex-1 overflow-y-auto",
-                    headings.length > 0 &&
-                      "@[32rem]/report:pr-8 @[64rem]/report:pr-0",
-                  )}
+                  className="min-h-0 w-full min-w-0 flex-1 overflow-y-auto"
                 >
                   <div
                     className={cn(
@@ -403,7 +431,9 @@ export function ReportReader({
                     <ReportDocument
                       key={`${state.report.number}:${state.document.id}`}
                       jsonl={state.document.jsonl}
-                      headingIdsByPath={headingIdsByPath}
+                      tocIdsByPath={tocIdsByPath}
+                      sectionTargetsRef={sectionTargetsRef}
+                      registerSectionTarget={registerSectionTarget}
                       renderBlock={renderBlock}
                       cta={cta}
                       promptContext={{
@@ -434,11 +464,12 @@ export function ReportReader({
                     />
                   </div>
                 </article>
-                {headings.length > 0 && (
+                {showToc && (
                   <ReportTableOfContents
                     key={`${state.report.number}:${state.document.id}`}
-                    headings={headings}
+                    items={tocItems}
                     scrollContainerRef={scrollContainerRef}
+                    sectionTargetsRef={sectionTargetsRef}
                   />
                 )}
               </div>

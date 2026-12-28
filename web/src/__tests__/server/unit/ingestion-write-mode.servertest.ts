@@ -115,6 +115,8 @@ function projectContext({
           plan: "cloud:hobby",
           rateLimitOverrides: [],
           isIngestionSuspended: false,
+          accessAuditLogEnabled: false,
+          supportAccess: false,
         },
       ],
       boundResource: { orgId: "org", projectId: "project" },

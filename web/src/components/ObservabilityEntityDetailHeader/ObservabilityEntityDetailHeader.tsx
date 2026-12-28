@@ -155,6 +155,7 @@ export type EntityDetailHeaderAction = {
       disabled?: boolean;
       count?: number;
       isLoading?: boolean;
+      shortcut?: React.ComponentProps<typeof HeaderActionButton>["shortcut"];
       onClick: () => void;
     }
   | {
@@ -456,6 +457,7 @@ function EntityDetailHeaderChrome({
             : undefined
         }
         icon={icon}
+        shortcut={action.shortcut}
         count={action.count}
         showLabel={!action.iconOnly && !iconOnly}
         disabled={action.disabled}

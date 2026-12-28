@@ -15,10 +15,15 @@ import {
 } from "@langfuse/shared/src/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { env } from "@/src/env.mjs";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { evaluatorRouter } from "@/src/features/evals/v2/server/evaluators/evaluatorRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ evalsV2: evaluatorRouter });
 
 const orgIds: string[] = [];
 let projectId = "";
@@ -26,14 +31,14 @@ let otherProjectId = "";
 let userId = "";
 let firstOrg: { id: string; name: string };
 let firstProject: { id: string; name: string; createdAt: Date };
-let caller: ReturnType<typeof appRouter.createCaller>;
+let caller: ReturnType<typeof testRouter.createCaller>;
 
 function callerFor(callerSession: Session) {
   const ctx = createInnerTRPCContext({
     session: callerSession,
     headers: {},
   });
-  return appRouter.createCaller({ ...ctx, prisma });
+  return testRouter.createCaller({ ...ctx, prisma });
 }
 
 function sessionWithProjectRole(
@@ -751,7 +756,7 @@ describe("evaluation rule v2 tRPC", () => {
       });
     });
 
-    it.each(["traces:read", "sessions:read"] as const)(
+    it.each(["evaluationRule:read", "traces:read", "sessions:read"] as const)(
       "rejects a caller without %s",
       async (scope) => {
         const session = sessionWithProjectRole(
@@ -984,6 +989,16 @@ describe("evaluation rule v2 tRPC", () => {
       sessionEvalsCaller.evalsV2.rules.createOrAttachFromEvaluatorFilters({
         ...foreignSessionTarget,
         evaluatorId: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    const now = Date.now();
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.listMatchingSessions({
+        projectId: otherProjectId,
+        filter: [],
+        fromTimestamp: new Date(now - 3_600_000),
+        toTimestamp: new Date(now),
+        limit: 1,
       }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   });

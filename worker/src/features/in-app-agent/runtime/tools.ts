@@ -261,6 +261,12 @@ const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
   value !== null &&
   typeof (value as { then?: unknown }).then === "function";
 
+/** Prefix of the Langfuse MCP tools, the ones whose result `_meta` the model never sees. */
+export const LANGFUSE_MCP_TOOLSET_NAME = "langfuse";
+
+export const isLangfuseMcpToolName = (toolName: string) =>
+  toolName.startsWith(`${LANGFUSE_MCP_TOOLSET_NAME}_`);
+
 /**
  * Keeps MCP result `_meta` (UI-only data such as `renderWidget`'s chart rows)
  * away from the model; `execute` still returns it for the persisted result.

@@ -1,0 +1,169 @@
+name: FIPS test suites
+
+on:
+  workflow_call:
+    secrets:
+      DOCKERHUB_USERNAME_READ:
+        required: true
+      DOCKERHUB_TOKEN_READ:
+        required: true
+
+permissions: {}
+
+env:
+  NODE_VERSION: 26
+  GOLANG_MIGRATE_VERSION: v4.19.1
+  CARGO_PROFILE_RELEASE_LTO: thin
+
+jobs:
+  tests-fips:
+    # Runs the web and worker suites the way a FIPS host would: on the UBI
+    # toolchain from worker/Dockerfile with OPENSSL_FORCE_FIPS_MODE=1, which
+    # puts Red Hat's OpenSSL in FIPS mode without a FIPS kernel. Code paths
+    # that need an algorithm FIPS refuses (md5, ...) fail with
+    # ERR_OSSL_EVP_UNSUPPORTED. Databases and migrations run on the runner as
+    # in tests-web/tests-worker; install, build, the web and worker processes
+    # and the tests run in the container (scripts/ci/fips-tests.sh).
+    timeout-minutes: 45
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    name: tests-fips (${{ matrix.suite }})
+    env:
+      VITEST_MAX_WORKERS: ${{ matrix.max-workers }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: web
+            runner: blacksmith-16vcpu-ubuntu-2404
+            max-workers: "12"
+          - suite: worker
+            runner: blacksmith-8vcpu-ubuntu-2404
+            max-workers: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
+        with:
+          install: false
+          cache: false
+      - name: Login to Docker Hub
+        if: github.repository == 'langfuse/langfuse'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME_READ }}
+          password: ${{ secrets.DOCKERHUB_TOKEN_READ }}
+      - name: Use Node.js ${{ env.NODE_VERSION }} with pnpm cache
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # zizmor: ignore[cache-poisoning] test job dependency cache only; no released artifacts are built or published from this cached state
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "pnpm"
+          cache-dependency-path: "pnpm-lock.yaml"
+      - name: install dependencies
+        # For the migrations and seeding on the runner; the container installs
+        # its own copy for UBI.
+        run: |
+          pnpm install
+      - name: Restore golang-migrate cache
+        id: migrate-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # zizmor: ignore[cache-poisoning] test-only migrate binary; not part of any artifact build or publishing flow
+        with:
+          path: ~/.cache/golang-migrate/${{ env.GOLANG_MIGRATE_VERSION }}
+          key: golang-migrate-${{ env.GOLANG_MIGRATE_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Install golang-migrate for Clickhouse migrations
+        env:
+          MIGRATE_CACHE_HIT: ${{ steps.migrate-cache.outputs.cache-hit }}
+        run: |
+          bash scripts/ci/install-golang-migrate.sh
+          which migrate
+      - name: Load default env
+        run: |
+          if [ "${{ matrix.suite }}" = "web" ]; then
+            bash scripts/ci/write-web-test-env.sh .env.dev.example .env
+            cp .env .env.runtime
+            echo "LANGFUSE_OTEL_INGESTION_WORKER_SHADOW_ENABLED=true" >> .env.runtime
+          else
+            cp .env.dev.example .env
+            cp .env.dev.example web/.env
+            cp .env.dev.example worker/.env
+          fi
+      - name: Setup Blacksmith Builder
+        uses: useblacksmith/setup-docker-builder@1e75355f81cbb3f93cba1eb5dd5e5b05110ca8f9 # v2.0.1
+        with:
+          cache-key: langfuse/test-fips-toolchain
+      - name: Build UBI toolchain image
+        run: docker buildx build --load --target toolchain -f worker/Dockerfile -t langfuse-fips-toolchain .
+      - name: Run + migrate
+        run: |
+          docker compose -f docker-compose.dev.yml up -d --wait --wait-timeout 180
+          docker compose -f docker-compose.dev.yml ps
+          pnpm run db:migrate
+          if [ "${{ matrix.suite }}" = "worker" ]; then
+            pnpm --filter=shared run db:seed
+          fi
+          pnpm --filter=shared ch:up
+        env:
+          POSTGRES_VERSION: 15
+          # The worker's code-eval tests need the extra floci container.
+          COMPOSE_PROFILES: ${{ matrix.suite == 'worker' && 'worker-tests' || '' }}
+      - name: Provide ClickHouse client via dev container for dev-tables setup
+        # The clickhouse-server container already ships the client binary;
+        # a shim avoids re-downloading the ~300MB client package every run.
+        run: |
+          sudo tee /usr/local/bin/clickhouse > /dev/null <<'EOF'
+          #!/bin/bash
+          exec docker exec -i langfuse-clickhouse clickhouse "$@"
+          EOF
+          sudo chmod +x /usr/local/bin/clickhouse
+      - name: Setup Dev Tables
+        run: |
+          pnpm --filter=shared ch:dev-tables
+      - name: Run ${{ matrix.suite }} tests under forced FIPS
+        env:
+          LANGFUSE_CODE_EVAL_AWS_LAMBDA_ENDPOINT: ${{ matrix.suite == 'worker' && 'http://localhost:4566' || '' }}
+          LANGFUSE_TEST_FLOCI_ENDPOINT: ${{ matrix.suite == 'worker' && 'http://localhost:4566' || '' }}
+          SUITE: ${{ matrix.suite }}
+        run: |
+          docker run --rm --network host \
+            -e OPENSSL_FORCE_FIPS_MODE=1 \
+            -e CI -e VITEST_MAX_WORKERS -e CARGO_PROFILE_RELEASE_LTO -e LANGFUSE_CODE_EVAL_AWS_LAMBDA_ENDPOINT -e LANGFUSE_TEST_FLOCI_ENDPOINT \
+            -e PNPM_STORE_DIR=/pnpm-store \
+            -v "$(pnpm store path --silent):/pnpm-store" \
+            -v "$PWD:/src:ro" \
+            langfuse-fips-toolchain \
+            bash /src/scripts/ci/fips-tests.sh "$SUITE"
+
+  tests-fips-ai-gateway:
+    # Runs the gateway suite with --features fips (AWS-LC-FIPS) on the UBI
+    # toolchain from ai-gateway/Dockerfile. It needs no databases. Clippy runs
+    # on the runner because that toolchain image does not include it.
+    timeout-minutes: 30
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    permissions:
+      contents: read
+    name: tests-fips (ai-gateway)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Setup Blacksmith Builder
+        uses: useblacksmith/setup-docker-builder@1e75355f81cbb3f93cba1eb5dd5e5b05110ca8f9 # v2.0.1
+        with:
+          cache-key: langfuse/test-ai-gateway
+      - name: Build UBI toolchain image
+        run: docker buildx build --load --target toolchain -f ai-gateway/Dockerfile -t langfuse-ai-gateway-fips-toolchain .
+      - name: Run ai-gateway tests in FIPS mode
+        run: |
+          docker run --rm -e CI -v "$PWD:/src:ro" \
+            langfuse-ai-gateway-fips-toolchain \
+            bash /src/scripts/ci/fips-tests.sh ai-gateway
+      - name: Install pinned Rust toolchain
+        working-directory: ai-gateway
+        run: rustup toolchain install --no-self-update
+      - name: Lint Rust targets with the fips feature
+        working-directory: ai-gateway
+        run: cargo clippy --locked --all-targets --features fips -- -D warnings

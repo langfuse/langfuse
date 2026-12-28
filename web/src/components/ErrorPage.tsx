@@ -6,7 +6,7 @@ import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
 import { signOutCleanly } from "@/src/features/auth/lib/signOut";
 import { reportError } from "@/src/utils/reportError";
-import { stripBasePath } from "@/src/utils/redirect";
+import { buildSignInRedirectUrl } from "@/src/utils/redirect";
 
 type ErrorPageButton =
   | {
@@ -50,19 +50,24 @@ export const ErrorPage = ({
   const [switchAccountError, setSwitchAccountError] = useState<string | null>(
     null,
   );
-  const newTargetPath = stripBasePath(router.asPath || "/");
-  // Only include targetPath if it's not the root (since "/" is the default anyway)
-  const targetPathQuery =
-    newTargetPath !== "/"
-      ? `?targetPath=${encodeURIComponent(newTargetPath)}`
-      : "";
+  const signInUrl = buildSignInRedirectUrl({
+    asPath: router.asPath,
+    pathname: router.pathname,
+  });
   const buttons =
     additionalButtons ?? (additionalButton ? [additionalButton] : []);
 
   const handleSwitchAccount = () => {
     setSwitchAccountError(null);
     setIsSwitchingAccount(true);
-    signOutCleanly({ targetPath: router.asPath }).catch((error) => {
+    const isAuthRoute =
+      router.pathname === "/auth/sign-in" ||
+      router.pathname === "/auth/sign-up";
+    signOutCleanly(
+      isAuthRoute
+        ? { callbackPath: router.asPath }
+        : { targetPath: router.asPath },
+    ).catch((error) => {
       reportError(error, { area: "auth.signOut" });
       setSwitchAccountError("Could not sign out. Please try again.");
       setIsSwitchingAccount(false);
@@ -73,13 +78,10 @@ export const ErrorPage = ({
     <div className="flex h-full flex-col items-center justify-center">
       <AlertCircle __rawClassName="text-dark-red mb-4 h-12 w-12" />
       <h1 className="mb-4 text-xl font-bold">{title}</h1>
-      <p className="mb-6 text-center">{message}</p>
+      <p className="ph-no-capture mb-6 text-center">{message}</p>
       <div className="flex gap-3">
         {session.status === "unauthenticated" ? (
-          <Button
-            text="Sign In"
-            onClick={() => router.push(`/auth/sign-in${targetPathQuery}`)}
-          />
+          <Button text="Sign In" onClick={() => router.push(signInUrl)} />
         ) : null}
         {showSwitchAccount && session.status === "authenticated" ? (
           <Button

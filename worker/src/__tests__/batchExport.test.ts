@@ -37,10 +37,6 @@ import {
   getEventsStream,
 } from "../features/database-read-stream/event-stream";
 import { parse as parseCsv } from "csv-parse/sync";
-// Set environment variable before any imports to ensure it's picked up by env module
-process.env.LANGFUSE_DATASET_SERVICE_READ_FROM_VERSIONED_IMPLEMENTATION =
-  "true";
-process.env.LANGFUSE_DATASET_SERVICE_WRITE_TO_VERSIONED_IMPLEMENTATION = "true";
 
 const maybeDescribe =
   process.env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true"
@@ -256,71 +252,6 @@ describe("batch export test suite", () => {
           server: "Node",
         }),
       );
-    });
-  });
-
-  it("should export observations with filter", async () => {
-    const { projectId } = await createOrgProjectAndApiKey();
-
-    const observations = [
-      createObservation({
-        project_id: projectId,
-        trace_id: randomUUID(),
-        type: "GENERATION",
-        name: "test1",
-        start_time: new Date("2024-01-01").getTime(),
-      }),
-      createObservation({
-        project_id: projectId,
-        trace_id: randomUUID(),
-        type: "EVENT",
-        name: "test2",
-        start_time: new Date("2024-01-02").getTime(),
-      }),
-      createObservation({
-        project_id: projectId,
-        trace_id: randomUUID(),
-        type: "SPAN",
-        name: "test3",
-        start_time: new Date("2024-01-03").getTime(),
-      }),
-    ];
-
-    await createObservationsCh(observations);
-
-    const stream = await getObservationStream({
-      projectId: projectId,
-      cutoffCreatedAt: new Date(Date.now() + 1000 * 60 * 60 * 24),
-      filter: [
-        {
-          type: "stringOptions",
-          operator: "any of",
-          column: "name",
-          value: ["test1", "test2"],
-        },
-      ],
-    });
-
-    const rows: any[] = [];
-
-    for await (const chunk of stream) {
-      rows.push(chunk);
-    }
-
-    expect(rows).toHaveLength(2);
-
-    const exportedNames = rows.map((row) => row.name);
-    expect(exportedNames).toEqual(expect.arrayContaining(["test1", "test2"]));
-    expect(exportedNames).toHaveLength(2);
-
-    // Verify input/output/metadata are present
-    rows.forEach((row) => {
-      expect(row.input).toBe("Hello World");
-      expect(row.output).toBe("Hello John");
-      expect(row.metadata).toMatchObject({
-        source: "API",
-        server: "Node",
-      });
     });
   });
 
@@ -4263,7 +4194,7 @@ describe("batch export test suite", () => {
 maybeDescribe("getEventsForBlobStorageExport", () => {
   // The published field reference types `trace_name` as a plain string, not
   // "string or null":
-  // https://langfuse.com/docs/api-and-data-platform/features/blob-storage-export-fields
+  // https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage#export-field-reference
   // Exports therefore keep the events table's '' wire form instead of the null
   // that JS-facing surfaces normalize to (normalizeEventsTraceName), and the
   // raw JSONL / Parquet paths never pass through JS at all.

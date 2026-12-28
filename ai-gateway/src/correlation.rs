@@ -10,7 +10,7 @@ use axum::{
 };
 
 use crate::{
-    observability::RequestObservation,
+    observability::{RequestObservation, Wait},
     resolution::{
         McpResolvedContext, OrganizationId, ProjectId, ProviderConnection, RateLimit,
         ResolvedRequestContext,
@@ -140,6 +140,9 @@ impl RequestCorrelation {
     pub(crate) fn record_mcp_resolution(&mut self, context: &McpResolvedContext) {
         let attribution = context.attribution();
         self.record_tenant(attribution.organization_id(), attribution.project_id());
+        if let Some(wait) = context.login_provider_wait() {
+            self.observation().record_wait(Wait::LoginProvider, wait);
+        }
     }
 
     fn record_tenant(&mut self, organization_id: &OrganizationId, project_id: Option<&ProjectId>) {

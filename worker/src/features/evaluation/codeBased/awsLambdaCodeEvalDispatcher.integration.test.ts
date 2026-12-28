@@ -3,6 +3,7 @@ import {
   AwsLambdaCodeEvalDispatcher,
   CodeEvalDispatcherError,
   type CodeEvalRuntimeLanguage,
+  type CodeEvalThread,
   type DispatchInput,
 } from "@langfuse/shared/src/server";
 
@@ -285,62 +286,73 @@ def evaluate(ctx):
     FLOCI_TEST_TIMEOUT_MS,
   );
 
-  const tracePayload: DispatchInput["payload"] = {
-    targetType: "trace",
-    trace: {
-      threads: [
+  const threads: CodeEvalThread[] = [
+    {
+      messages: [
         {
-          messages: [
-            {
-              role: "user",
-              parts: [{ type: "text", text: "Weather in Zurich?" }],
-            },
-            {
-              role: "assistant",
-              parts: [
-                {
-                  type: "tool-call",
-                  toolCallId: "call-1",
-                  toolName: "get_weather",
-                  input: { city: "Zurich" },
-                },
-              ],
-            },
-          ],
+          role: "user",
+          parts: [{ type: "text", text: "Weather in Zurich?" }],
         },
         {
-          messages: [
+          role: "assistant",
+          parts: [
             {
-              role: "assistant",
-              parts: [
-                {
-                  type: "tool-call",
-                  toolCallId: "call-0",
-                  toolName: "search",
-                  input: {},
-                },
-              ],
+              type: "tool-call",
+              toolCallId: "call-1",
+              toolName: "get_weather",
+              input: { city: "Zurich" },
             },
           ],
         },
       ],
     },
+    {
+      messages: [
+        {
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-call",
+              toolCallId: "call-0",
+              toolName: "search",
+              input: {},
+            },
+          ],
+        },
+      ],
+    },
+  ];
+  const tracePayload: DispatchInput["payload"] = {
+    targetType: "trace",
+    trace: { threads },
   };
+  const transcriptPayloads = {
+    trace: tracePayload,
+    session: { targetType: "session", session: { threads } },
+  } satisfies Record<string, DispatchInput["payload"]>;
 
-  it.each<CodeEvalRuntimeLanguage>(["TYPESCRIPT", "PYTHON"])(
-    "passes trace threads to the %s runner",
-    async (language) => {
+  it.each(
+    (["trace", "session"] as const).flatMap((targetType) =>
+      (["TYPESCRIPT", "PYTHON"] as const).map((language) => ({
+        targetType,
+        language,
+      })),
+    ),
+  )(
+    "passes $targetType threads to the $language runner",
+    async ({ targetType, language }) => {
       const source: Record<CodeEvalRuntimeLanguage, string> = {
         TYPESCRIPT: `
 function evaluate(ctx: any) {
-  const messages = ctx.trace.threads.flatMap((t: any) => t.messages);
+  const { threads } = ctx.${targetType};
+  const messages = threads.flatMap((t: any) => t.messages);
   const calls = messages
     .flatMap((m: any) => m.parts)
     .filter((p: any) => p.type === "tool-call");
   return {
     scores: [
       { name: "target", value: ctx.targetType, dataType: "CATEGORICAL" },
-      { name: "threads", value: ctx.trace.threads.length, dataType: "NUMERIC" },
+      { name: "threads", value: threads.length, dataType: "NUMERIC" },
       { name: "tool-calls", value: calls.length, dataType: "NUMERIC" },
       { name: "first-role", value: messages[0].role, dataType: "CATEGORICAL" },
     ],
@@ -349,12 +361,13 @@ function evaluate(ctx: any) {
 `,
         PYTHON: `
 def evaluate(ctx):
-    messages = [m for t in ctx.trace.threads for m in t["messages"]]
+    threads = ctx.${targetType}.threads
+    messages = [m for t in threads for m in t["messages"]]
     calls = [p for m in messages for p in m["parts"] if p["type"] == "tool-call"]
     return {
         "scores": [
             {"name": "target", "value": ctx.target_type, "dataType": "CATEGORICAL"},
-            {"name": "threads", "value": len(ctx.trace.threads), "dataType": "NUMERIC"},
+            {"name": "threads", "value": len(threads), "dataType": "NUMERIC"},
             {"name": "tool-calls", "value": len(calls), "dataType": "NUMERIC"},
             {"name": "first-role", "value": messages[0]["role"], "dataType": "CATEGORICAL"},
         ]
@@ -367,11 +380,11 @@ def evaluate(ctx):
           ...baseInput,
           runtime: { language },
           code: { source: source[language] },
-          payload: tracePayload,
+          payload: transcriptPayloads[targetType],
         }),
       ).resolves.toEqual({
         scores: [
-          { name: "target", value: "trace", dataType: "CATEGORICAL" },
+          { name: "target", value: targetType, dataType: "CATEGORICAL" },
           { name: "threads", value: 2, dataType: "NUMERIC" },
           { name: "tool-calls", value: 2, dataType: "NUMERIC" },
           { name: "first-role", value: "user", dataType: "CATEGORICAL" },

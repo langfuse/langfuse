@@ -20,6 +20,9 @@ describe("GatewayMcpServerNameSchema", () => {
     expect(GatewayMcpServerNameSchema.safeParse("my__server").success).toBe(
       false,
     );
+    expect(GatewayMcpServerNameSchema.safeParse("trailing_").success).toBe(
+      false,
+    );
     expect(GatewayMcpServerNameSchema.safeParse("-leading").success).toBe(
       false,
     );

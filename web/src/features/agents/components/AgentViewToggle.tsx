@@ -24,7 +24,7 @@ export function AgentViewToggle() {
         );
       }}
     >
-      <Tabs.List variant="inset" size="sm" aria-label="Agent layout">
+      <Tabs.List variant="inset" size="md" aria-label="Agent layout">
         <Tabs.Trigger value="cards" label="Cards" />
         <Tabs.Trigger value="list" label="Sankey" />
         <Tabs.Trigger value="table" label="Table" />

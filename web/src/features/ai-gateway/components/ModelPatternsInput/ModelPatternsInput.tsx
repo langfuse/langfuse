@@ -12,12 +12,19 @@ import {
   type GatewayPatternSuggestionOption,
 } from "@/src/features/ai-gateway/components/GatewayPatternsInput/GatewayPatternsInput";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
-import { describeGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
+import type { GatewayPatternNouns } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayWordMatch";
 import { getGatewayModelPatternSuggestions } from "@/src/features/ai-gateway/fns/getGatewayModelPatternSuggestions";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
 import type { GatewayModelPatternSuggestion } from "@/src/features/ai-gateway/types/gatewayModelPatternSuggestion";
 
 const NO_ENABLED_MODELS: GatewayEnabledModels = { models: [], connections: [] };
+
+const MODEL_PATTERN_NOUNS: GatewayPatternNouns = {
+  itemSingular: "model",
+  itemPlural: "models",
+  sourceSingular: "connection",
+  supportVirtualModels: true,
+};
 
 type ModelPatternsInputProps = {
   label: string;
@@ -64,21 +71,13 @@ export function ModelPatternsInput({
       placeholder="Add models, connections or patterns"
       emptyMessage="No matching models."
       emptyRepresentsAll={emptyRepresentsAll}
-      describePattern={describeModelPattern}
+      nouns={MODEL_PATTERN_NOUNS}
       getSuggestions={getSuggestions}
       onPatternsChange={onPatternsChange}
       onBlur={onBlur}
       inputRef={inputRef}
     />
   );
-}
-
-function describeModelPattern(pattern: string): string {
-  return describeGatewayPattern(pattern, {
-    itemPlural: "models",
-    sourceSingular: "connection",
-    supportVirtualModels: true,
-  });
 }
 
 function toSuggestionIcon(

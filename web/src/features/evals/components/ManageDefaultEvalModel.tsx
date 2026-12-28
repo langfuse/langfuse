@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import { Button } from "@/src/components/ui/button";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
@@ -11,13 +10,14 @@ export function ManageDefaultEvalModel({
   setUpMessage,
   variant = "default",
   showEditButton = true,
-  className,
+  labelEmphasis = "strong",
 }: {
   projectId: string;
   setUpMessage?: React.ReactNode;
   variant?: "default" | "color-coded";
   showEditButton?: boolean;
-  className?: string;
+  /** `strong` matches default banner styling; `normal` suits inline form descriptions. */
+  labelEmphasis?: "strong" | "normal";
 }) {
   const hasDefaultModelReadAccess = useHasProjectAccess({
     projectId,
@@ -44,9 +44,10 @@ export function ManageDefaultEvalModel({
       {defaultModel ? (
         <span
           className={cn(
-            "text-sm font-bold text-nowrap",
+            "text-sm text-nowrap",
+            labelEmphasis === "strong" && "font-bold",
+            labelEmphasis === "normal" && "font-normal",
             variant === "color-coded" && "text-dark-green",
-            className,
           )}
         >
           {"Default model: "}
@@ -55,9 +56,10 @@ export function ManageDefaultEvalModel({
       ) : (
         <span
           className={cn(
-            "text-sm font-bold",
+            "text-sm",
+            labelEmphasis === "strong" && "font-bold",
+            labelEmphasis === "normal" && "font-normal",
             variant === "color-coded" && "text-dark-yellow",
-            className,
           )}
         >
           {setUpMessage ?? "No default model set"}

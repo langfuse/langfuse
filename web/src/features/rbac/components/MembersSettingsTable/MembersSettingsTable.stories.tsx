@@ -330,7 +330,9 @@ export const TestRoleDialogStaysOpenOnSaveError = meta.story({
     await userEvent.click(
       adaRow.getByRole("button", { name: /Open role details/ }),
     );
-    const dialog = within(await screen.findByRole("dialog"));
+    const dialogElement = await screen.findByRole("dialog");
+    await waitFor(() => expect(dialogElement).toBeVisible());
+    const dialog = within(dialogElement);
     await userEvent.click(dialog.getByRole("combobox"));
     await userEvent.click(
       await screen.findByRole("option", { name: /^Member/ }),

@@ -732,7 +732,17 @@ struct AnthropicErrorDetail<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
     message: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    details: Option<AnthropicErrorDetails>,
 }
+#[derive(Serialize)]
+struct AnthropicErrorDetails {
+    error_code: &'static str,
+}
+
+/// Tells Claude Code that a guardrail rejection is final. It resends a 400 it does not recognize
+/// in several variants, also on older models. Anthropic does not document this value.
+const ANTHROPIC_FINAL_REJECTION_ERROR_CODE: &str = "dlp_request_denied";
 
 impl InferenceHttpError {
     fn category(&self) -> (&'static str, &'static str) {
@@ -757,7 +767,6 @@ impl InferenceHttpError {
                     R::ReasoningLevelNotAllowed => "reasoning_level_not_allowed",
                     R::FastModeNotAllowed => "fast_mode_not_allowed",
                     R::NoRoute => "no_route",
-                    R::McpNotEnabled => "mcp_not_enabled",
                     R::McpServerNotAllowed => "mcp_server_not_allowed",
                     R::McpServerNotFound => "mcp_server_not_found",
                     R::RateLimited(limit) => rate_limited_reason(limit.kind()),
@@ -913,6 +922,14 @@ impl InferenceHttpError {
         }
     }
 
+    fn is_final_guardrail_rejection(&self) -> bool {
+        matches!(
+            self,
+            Self::Resolution(ResolutionError::GuardrailBlocked(rejection))
+                if rejection.is_final()
+        )
+    }
+
     fn into_native_response(
         self,
         api_format: ApiFormat,
@@ -962,6 +979,11 @@ impl InferenceHttpError {
                     error: AnthropicErrorDetail {
                         kind: anthropic_error_type(status),
                         message,
+                        details: self.is_final_guardrail_rejection().then_some(
+                            AnthropicErrorDetails {
+                                error_code: ANTHROPIC_FINAL_REJECTION_ERROR_CODE,
+                            },
+                        ),
                     },
                     request_id,
                 }),
@@ -1072,13 +1094,6 @@ pub(crate) fn resolution_rejection(error: &ResolutionError) -> GatewayRejection 
 /// Status, message, error type and error code of a rejection.
 type Classification = (StatusCode, &'static str, &'static str, &'static str);
 
-const MCP_NOT_ENABLED: Classification = (
-    StatusCode::FORBIDDEN,
-    "MCP gateway is not enabled in this environment",
-    "permission_error",
-    "mcp_not_enabled",
-);
-
 const MCP_SERVER_NOT_ALLOWED: Classification = (
     StatusCode::FORBIDDEN,
     "MCP server is not allowed by your access policy",
@@ -1140,7 +1155,6 @@ fn classify_resolution(error: &ResolutionError) -> Classification {
             "invalid_request_error",
             "no_route",
         ),
-        R::McpNotEnabled => MCP_NOT_ENABLED,
         R::McpServerNotAllowed => MCP_SERVER_NOT_ALLOWED,
         R::McpServerNotFound => MCP_SERVER_NOT_FOUND,
         R::SpendLimitUnpricedModel => SPEND_LIMIT_UNPRICED_MODEL,

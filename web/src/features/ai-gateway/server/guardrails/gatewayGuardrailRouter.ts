@@ -18,9 +18,9 @@ import { requireGroupsEntitlementIfAssigned } from "@/src/features/ai-gateway/se
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
 import {
+  areGuardrailTargetsSupportedByAction,
   GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS,
   GATEWAY_EXTERNAL_GUARDRAIL_TYPES,
-  GATEWAY_GUARDRAIL_ACTION_SCOPES,
   GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
   GatewayExternalGuardrailApiKeySchema,
@@ -29,10 +29,12 @@ import {
   GatewayGuardrailCustomRegexSchema,
   GatewayGuardrailPresetSchema,
   GatewayGuardrailRedactionLabelSchema,
-  GatewayGuardrailScopeSchema,
   GatewayGuardrailSecretPrefixesSchema,
+  GatewayGuardrailTargetsSchema,
   type GatewayExternalGuardrailType,
   type GatewayGuardrailActionForType,
+  type GatewayGuardrailTarget,
+  type GatewayGuardrailUiAction,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import { hasEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
@@ -60,7 +62,7 @@ const commonWriteFields = {
     .trim()
     .min(1, "Guardrails need a name")
     .max(GATEWAY_GUARDRAIL_MAX_NAME_LENGTH),
-  scope: GatewayGuardrailScopeSchema.optional(),
+  targets: GatewayGuardrailTargetsSchema,
   assignments: assignmentsInput,
 };
 
@@ -86,6 +88,14 @@ const hasGuardrailRule = (value: {
 const GUARDRAIL_RULE_REQUIRED_MESSAGE =
   "Configure at least one pattern, prefix, keyword, or custom regex to detect";
 
+const hasSupportedTargets = (value: {
+  action: GatewayGuardrailUiAction;
+  targets: GatewayGuardrailTarget[];
+}) => areGuardrailTargetsSupportedByAction(value.action, value.targets);
+
+const TARGETS_NOT_SUPPORTED_MESSAGE =
+  "Block guardrails only evaluate the last turn";
+
 const regexWriteSchema = z
   .discriminatedUnion("action", [
     z.object({
@@ -98,7 +108,6 @@ const regexWriteSchema = z
       ...commonWriteFields,
       ...regexRuleFields,
       action: z.literal("BLOCK"),
-      scope: z.enum(GATEWAY_GUARDRAIL_ACTION_SCOPES.BLOCK).optional(),
     }),
     z.object({
       ...commonWriteFields,
@@ -107,18 +116,6 @@ const regexWriteSchema = z
     }),
   ])
   .refine(hasGuardrailRule, GUARDRAIL_RULE_REQUIRED_MESSAGE);
-
-const isScopeSupportedByAction = (value: {
-  action: keyof typeof GATEWAY_GUARDRAIL_ACTION_SCOPES;
-  scope?: z.infer<typeof GatewayGuardrailScopeSchema>;
-}) =>
-  value.scope === undefined ||
-  (GATEWAY_GUARDRAIL_ACTION_SCOPES[value.action] as readonly string[]).includes(
-    value.scope,
-  );
-
-const SCOPE_NOT_SUPPORTED_MESSAGE =
-  "Block guardrails only evaluate the last turn";
 
 type ExternalGuardrailAction =
   GatewayGuardrailActionForType<GatewayExternalGuardrailType>;
@@ -145,41 +142,37 @@ const CONNECTION_EXTERNAL_GUARDRAIL_TYPES =
     (type) => GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type].usesGatewayConnection,
   );
 
-const createGuardrailInput = z.union([
-  organizationInput.and(regexWriteSchema),
-  ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
-    organizationInput
-      .extend({
+const createGuardrailInput = z
+  .union([
+    organizationInput.and(regexWriteSchema),
+    ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+      organizationInput.extend({
         ...externalGuardrailWriteFields(type),
         apiKey: GatewayExternalGuardrailApiKeySchema,
         bedrockExternalIdNonce: z.uuid().optional(),
-      })
-      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
-  ),
-  ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
-    organizationInput
-      .extend(externalGuardrailWriteFields(type))
-      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
-  ),
-]);
+      }),
+    ),
+    ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+      organizationInput.extend(externalGuardrailWriteFields(type)),
+    ),
+  ])
+  .refine(hasSupportedTargets, TARGETS_NOT_SUPPORTED_MESSAGE);
 
-const updateGuardrailInput = z.union([
-  guardrailIdInput.and(regexWriteSchema),
-  ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
-    guardrailIdInput
-      .extend({
+const updateGuardrailInput = z
+  .union([
+    guardrailIdInput.and(regexWriteSchema),
+    ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+      guardrailIdInput.extend({
         ...externalGuardrailWriteFields(type),
         apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
         bedrockExternalIdNonce: z.uuid().optional(),
-      })
-      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
-  ),
-  ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
-    guardrailIdInput
-      .extend(externalGuardrailWriteFields(type))
-      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
-  ),
-]);
+      }),
+    ),
+    ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+      guardrailIdInput.extend(externalGuardrailWriteFields(type)),
+    ),
+  ])
+  .refine(hasSupportedTargets, TARGETS_NOT_SUPPORTED_MESSAGE);
 
 const DECISION_MODEL_TEST_SAMPLE_MAX_LENGTH = 16_000;
 
@@ -415,7 +408,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
           type: input.type,
           name: input.name,
           action: input.action,
-          scope: input.scope,
+          targets: input.targets,
           config: input.config,
           apiKey: "apiKey" in input ? input.apiKey : undefined,
           bedrockExternalIdNonce:
@@ -431,7 +424,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         type: "REGEX",
         name: input.name,
         action: input.action,
-        scope: input.scope,
+        targets: input.targets,
         redactionLabel:
           input.action === "REDACT" ? input.redactionLabel : undefined,
         presets: input.presets,
@@ -463,7 +456,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
           type: input.type,
           name: input.name,
           action: input.action,
-          scope: input.scope,
+          targets: input.targets,
           config: input.config,
           apiKey: "apiKey" in input ? input.apiKey : undefined,
           bedrockExternalIdNonce:
@@ -480,7 +473,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         type: "REGEX",
         name: input.name,
         action: input.action,
-        scope: input.scope,
+        targets: input.targets,
         redactionLabel:
           input.action === "REDACT" ? input.redactionLabel : undefined,
         presets: input.presets,

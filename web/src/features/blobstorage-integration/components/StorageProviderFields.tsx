@@ -11,10 +11,10 @@ import { RoleAuthSetupInstructions } from "@/src/ee/features/storage-role-auth/c
 import { buildStorageRolePermissionPolicyPreview } from "@/src/ee/features/storage-role-auth/fns/buildStorageRolePermissionPolicyPreview";
 import { type RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
 import {
-  type BlobStorageFieldChange,
-  type BlobStorageFieldErrors,
+  type BlobStorageSharedFieldChange,
+  type BlobStorageSharedFieldErrors,
   fieldControlProps,
-  type BlobStorageFormValues,
+  type BlobStorageSharedFormValues,
 } from "@/src/features/blobstorage-integration/components/formValues";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 
@@ -32,17 +32,17 @@ const PROVIDER_OPTIONS = [
 ];
 
 type StorageProviderFieldsProps = {
-  values: BlobStorageFormValues;
-  errors: BlobStorageFieldErrors;
+  values: BlobStorageSharedFormValues;
+  errors: BlobStorageSharedFieldErrors;
   isSelfHosted: boolean;
   crossAccountRoleArn: string | null;
   roleAuthRequiresUpgrade: boolean;
   externalId: RevealableExternalId;
-  onFieldChange: BlobStorageFieldChange;
+  onFieldChange: BlobStorageSharedFieldChange;
 };
 
 function bucketNameSublabel(
-  integrationType: BlobStorageFormValues["type"],
+  integrationType: BlobStorageSharedFormValues["type"],
   isGcsDefaultCredentials: boolean,
 ): string {
   if (integrationType === "AZURE_BLOB_STORAGE") {
@@ -58,7 +58,7 @@ function bucketNameSublabel(
 }
 
 function accessKeyIdLabel(
-  integrationType: BlobStorageFormValues["type"],
+  integrationType: BlobStorageSharedFormValues["type"],
 ): string {
   if (integrationType === "AZURE_BLOB_STORAGE") return "Storage Account Name";
   if (integrationType === "S3") return "AWS Access Key ID";
@@ -66,7 +66,7 @@ function accessKeyIdLabel(
 }
 
 function accessKeyIdSublabel(
-  integrationType: BlobStorageFormValues["type"],
+  integrationType: BlobStorageSharedFormValues["type"],
   isSelfHosted: boolean,
 ): string {
   if (integrationType === "AZURE_BLOB_STORAGE") {
@@ -81,7 +81,7 @@ function accessKeyIdSublabel(
 }
 
 function secretAccessKeyLabel(
-  integrationType: BlobStorageFormValues["type"],
+  integrationType: BlobStorageSharedFormValues["type"],
 ): string {
   if (integrationType === "AZURE_BLOB_STORAGE") return "Storage Account Key";
   if (integrationType === "S3") return "AWS Secret Access Key";
@@ -89,7 +89,7 @@ function secretAccessKeyLabel(
 }
 
 function secretAccessKeySublabel(
-  integrationType: BlobStorageFormValues["type"],
+  integrationType: BlobStorageSharedFormValues["type"],
   isSelfHosted: boolean,
 ): string {
   if (integrationType === "AZURE_BLOB_STORAGE") {
@@ -104,7 +104,7 @@ function secretAccessKeySublabel(
 }
 
 function exportPrefixSublabel(
-  integrationType: BlobStorageFormValues["type"],
+  integrationType: BlobStorageSharedFormValues["type"],
 ): string {
   if (integrationType === "AZURE_BLOB_STORAGE") {
     return 'Optional prefix path for exported files in your Azure container (e.g., "langfuse-exports/")';

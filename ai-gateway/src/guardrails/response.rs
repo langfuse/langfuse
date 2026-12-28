@@ -20,11 +20,10 @@ use axum::http::{HeaderMap, header};
 use tokio::sync::Semaphore;
 
 use crate::{
-    capture,
     guardrails::spec::{self, walker},
     guardrails::text::Unreadable,
     inference::MemoryReservation,
-    resolution::{ApiFormat, ResolutionError},
+    resolution::ResolutionError,
     transport::identity_encoding,
 };
 
@@ -166,6 +165,7 @@ pub(crate) enum RedactionApply {
 pub(crate) struct ParsedResponse {
     body: Body,
     blocks: Vec<ResponseBlock>,
+    fixed: FixedTexts,
     /// Memory budget held for the retained blocks across external guardrail
     /// I/O until `finalize_response` consumes `self`.
     _reservation: Option<MemoryReservation>,
@@ -175,16 +175,32 @@ impl ParsedResponse {
     /// Parses the buffered `chunks` of a response according to `api_format` and
     /// `format`, charging parse and retained memory against `budget`, and keeps
     /// only the raw bytes plus the spans of the text found.
+    #[cfg(test)]
     pub(crate) fn parse(
-        api_format: ApiFormat,
+        api_format: crate::resolution::ApiFormat,
         format: ResponseFormat,
         chunks: Vec<Bytes>,
         budget: Option<&Arc<Semaphore>>,
     ) -> Result<Self, ResponseParseError> {
-        let spec = capture::response_spec(api_format).ok_or(ResponseParseError::Unreadable)?;
+        let spec =
+            crate::capture::response_spec(api_format).ok_or(ResponseParseError::Unreadable)?;
+        let node = match format {
+            ResponseFormat::Json => &spec.json,
+            ResponseFormat::Sse => &spec.sse,
+        };
+        Self::parse_node(node, format, chunks, budget)
+    }
+
+    /// Parses a buffered JSON or SSE payload according to an explicit [`spec::Node`] tree.
+    pub(crate) fn parse_node(
+        node: &spec::Node,
+        format: ResponseFormat,
+        chunks: Vec<Bytes>,
+        budget: Option<&Arc<Semaphore>>,
+    ) -> Result<Self, ResponseParseError> {
         match format {
-            ResponseFormat::Json => parse_json(&spec.json, Body::new(chunks), budget),
-            ResponseFormat::Sse => parse_sse(&spec.sse, Body::new(chunks), budget),
+            ResponseFormat::Json => parse_json(node, Body::new(chunks), budget),
+            ResponseFormat::Sse => parse_sse(node, Body::new(chunks), budget),
         }
     }
 
@@ -192,8 +208,17 @@ impl ParsedResponse {
         &self.blocks
     }
 
+    /// Texts that cannot be rewritten, so a match blocks.
+    pub(crate) fn fixed(&self) -> impl Iterator<Item = &str> {
+        self.fixed.iter()
+    }
+
     pub(crate) fn text_bytes(&self) -> usize {
-        self.blocks.iter().map(|block| block.text.len()).sum()
+        self.blocks
+            .iter()
+            .map(|block| block.text.len())
+            .sum::<usize>()
+            + self.fixed.text.len()
     }
 
     /// Replaces the strings of every modified `(block_index, redacted_text)`:
@@ -520,6 +545,7 @@ fn parse_sse(
         if complete
             && !data.is_empty()
             && let Some(payload) = frame_payload(frame, range.start, data)
+            && !payload.trim_ascii().is_empty()
             && payload != "[DONE]"
         {
             // Owned only when the frame spans chunks or has several data lines.
@@ -550,9 +576,11 @@ fn finish(
     if !retained.charge(collector.take_growth_bytes()) || !retained.flush() {
         return Err(ResponseParseError::Busy);
     }
+    let fixed = std::mem::take(&mut collector.fixed);
     Ok(ParsedResponse {
         body,
         blocks: collector.finish(),
+        fixed,
         _reservation: retained.reservation,
     })
 }
@@ -565,10 +593,32 @@ pub(crate) struct StreamKey {
     pub(in crate::guardrails) index: [u64; 2],
 }
 
+/// Texts kept back to back, since a result can hold a million distinct numbers
+/// and a [`ResponseBlock`] each would take many times the body's memory.
+#[derive(Default)]
+struct FixedTexts {
+    text: String,
+    ends: Vec<usize>,
+}
+
+impl FixedTexts {
+    fn iter(&self) -> impl Iterator<Item = &str> {
+        let mut start = 0;
+        self.ends
+            .iter()
+            .filter_map(move |&end| self.text.get(std::mem::replace(&mut start, end)..end))
+    }
+
+    fn capacity_bytes(&self) -> usize {
+        self.text.capacity() + self.ends.capacity() * size_of::<usize>()
+    }
+}
+
 /// Collects the [`ResponseBlock`]s of one response as [`spec::read`] finds text.
 #[derive(Default)]
 pub(crate) struct StreamCollector {
     blocks: Vec<ResponseBlock>,
+    fixed: FixedTexts,
     by_key: HashMap<StreamKey, usize>,
     signed_thinking: HashSet<u64>,
     /// The last delta's stream and block, which most deltas repeat.
@@ -655,6 +705,19 @@ impl StreamCollector {
             deltas: Vec::new(),
             leaves: vec![span],
         });
+    }
+
+    /// Text without a span, since it cannot be rewritten.
+    pub(in crate::guardrails) fn push_fixed(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let before = self.fixed.capacity_bytes();
+        self.fixed.text.push_str(text);
+        self.fixed.ends.push(self.fixed.text.len());
+        self.growth_bytes = self
+            .growth_bytes
+            .saturating_add(self.fixed.capacity_bytes() - before);
     }
 
     /// Attaches a duplicate summary field (e.g. `output_text`) to an already

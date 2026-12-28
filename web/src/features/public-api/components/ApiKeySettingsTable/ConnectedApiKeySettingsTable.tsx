@@ -7,7 +7,7 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
-import { SEPARATE_GATEWAY_API_KEYS } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
+import { SEPARATE_GATEWAY_API_KEYS } from "@/src/features/ai-gateway/constants/gatewayApiKeySeparation";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
 import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";

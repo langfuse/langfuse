@@ -123,7 +123,7 @@ describe("useEventsTraceData across a trace switch", () => {
     expect(result.current.data?.observations[0]?.id).toBe("new-root");
   });
 
-  it("silences 404 on both queries only when silenceNotFound is enabled and exits loading on trace error", () => {
+  it("silences 401 and 404 on both queries only when silenceNotFound is enabled and exits loading on trace error", () => {
     const refetchEvents = vi.fn();
     const refetchScores = vi.fn();
     mockByTraceId.mockReturnValue({
@@ -160,10 +160,10 @@ describe("useEventsTraceData across a trace switch", () => {
     rerender({ silenceNotFound: true });
 
     expect(mockByTraceId.mock.calls.at(-1)?.[1]).toMatchObject({
-      meta: { silentHttpCodes: [404] },
+      meta: { silentHttpCodes: [401, 404] },
     });
     expect(mockScoresForTrace.mock.calls.at(-1)?.[1]).toMatchObject({
-      meta: { silentHttpCodes: [404] },
+      meta: { silentHttpCodes: [401, 404] },
     });
     expect(mockBatchIO.mock.calls.at(-1)?.[1]).toMatchObject({
       meta: { silentAllErrors: true },

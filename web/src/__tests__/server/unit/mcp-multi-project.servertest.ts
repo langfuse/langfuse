@@ -18,6 +18,7 @@ import {
 
 vi.mock("@/src/features/mcp/server/tools", () => ({
   getEnabledTool: vi.fn(),
+  getEnabledTaskKinds: async () => [],
   canCallTool: () => true,
   projectIdArgument: "projectId",
 }));

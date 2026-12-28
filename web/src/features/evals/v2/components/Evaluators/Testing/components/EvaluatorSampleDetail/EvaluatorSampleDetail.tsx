@@ -23,7 +23,7 @@ import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailP
 import { TraceDetailBody } from "@/src/features/traces/components/TraceDetailBody";
 import { TracePresentationProvider } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
-import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
 
 const SAMPLE_LIST_KEY = "evaluator-samples";
 
@@ -193,7 +193,7 @@ export function EvaluatorSampleDetail({
               </TracePresentationProvider>
             </div>
           ) : (
-            <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-sm">
+            <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-base">
               No samples in this time range.
             </div>
           )}

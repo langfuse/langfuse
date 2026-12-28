@@ -15,6 +15,33 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 const SHORTCUT_PULSE_MS = 160;
 
+function pathnameOf(path: string): string | undefined {
+  try {
+    const pathname = new URL(path, "http://langfuse.local").pathname;
+    return pathname.length > 1 && pathname.endsWith("/")
+      ? pathname.slice(0, -1)
+      : pathname;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A peek change only swaps the query. That skips the pages router's
+ * `/_next/data` fetch, which is what a row click already does. A new
+ * pathname is a full navigation and scrolls to the top.
+ */
+function navigationOptions(currentAsPath: string, href: string) {
+  const currentPath = pathnameOf(currentAsPath);
+  const nextPath = pathnameOf(href);
+  const samePage =
+    currentPath !== undefined &&
+    nextPath !== undefined &&
+    currentPath === nextPath;
+
+  return { shallow: samePage, scroll: !samePage };
+}
+
 type ShortcutPulse = "previous" | "next" | null;
 
 function isEarlierOrClosedPeek(dialog: Element, owningPeek: Element | null) {
@@ -125,12 +152,11 @@ export const DetailPageNav = (props: {
         return;
       }
 
-      router.push(
-        path({
-          id: encodeURIComponent(entry.id),
-          params: entry.params,
-        }),
-      );
+      const href = path({
+        id: encodeURIComponent(entry.id),
+        params: entry.params,
+      });
+      router.push(href, undefined, navigationOptions(router.asPath, href));
     },
     [onNavigate, path, router, capture, listKey, isV4],
   );

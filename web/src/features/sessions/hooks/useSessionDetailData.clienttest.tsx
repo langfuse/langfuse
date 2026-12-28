@@ -75,7 +75,7 @@ describe("session detail data hooks", () => {
     mockCommentsCount.mockReturnValue(idleQuery);
   });
 
-  it("silences only 404 across every session detail query caller", () => {
+  it("silences 401 and 404 on every observer of the session detail query", () => {
     renderHook(() =>
       useLegacySessionDetailData({ projectId: "p", sessionId: "missing" }),
     );
@@ -107,13 +107,13 @@ describe("session detail data hooks", () => {
 
     expect(mockByIdWithScores).toHaveBeenCalledTimes(1);
     expect(mockByIdWithScores.mock.calls[0]?.[1]).toMatchObject({
-      meta: { silentHttpCodes: [404] },
+      meta: { silentHttpCodes: [401, 404] },
     });
 
     expect(mockByIdWithScoresFromEvents).toHaveBeenCalledTimes(4);
     for (const call of mockByIdWithScoresFromEvents.mock.calls) {
       expect(call[1]).toMatchObject({
-        meta: { silentHttpCodes: [404] },
+        meta: { silentHttpCodes: [401, 404] },
       });
     }
   });

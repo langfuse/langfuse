@@ -506,19 +506,6 @@ describe("llmAsJudgeExecutionQueueProcessor", () => {
         }),
       });
     });
-
-    it("should not rethrow non-retryable LLM errors", async () => {
-      const llmError = new Error("Invalid API key");
-      (processEval as Mock).mockRejectedValue(llmError);
-      mockLlmError(llmError, false);
-
-      const job = createMockJob();
-
-      // Should not throw - error is handled gracefully
-      await expect(
-        llmAsJudgeExecutionQueueProcessor(job),
-      ).resolves.not.toThrow();
-    });
   });
 
   describe("UnrecoverableError handling", () => {

@@ -214,7 +214,7 @@ When none of 1–4 fits, the read is a **raw-SQL read**: it imports `queryClickh
 
 ### Recipes in this README compile
 
-Every `ts` code block here is a `// #region <name>` of `query-ast-readme.types.assert.ts`, which `tsc` checks; the block's free variables (`db`, `from`, `input`, …) are parameters of the function around the region. `query-ast-readme.test.ts` fails when a block, after its `<!-- region: <name> -->` marker, is not its region verbatim (dedented). To change a recipe, edit the region, run `pnpm exec oxfmt --write` on the file, and copy the region here.
+Every `ts` code block here is a `// #region <name>` of `query-ast-readme.types.assert.ts`, which `tsc` checks; the block's free variables (`db`, `from`, `input`, …) are parameters of the function around the region. `query-ast-readme.unit.test.ts` fails when a block, after its `<!-- region: <name> -->` marker, is not its region verbatim (dedented). To change a recipe, edit the region, run `pnpm exec oxfmt --write` on the file, and copy the region here.
 
 ### Recipes
 

@@ -7,6 +7,7 @@ import {
 import { Prisma } from "@langfuse/shared/src/db";
 import { logger, recordIncrement } from "@langfuse/shared/src/server";
 import { createEvalSchedulerDeps, scheduleEvals } from "../scheduleEvals";
+import { prepareTraceDispatchRules } from "../../traceDispatch/traceDispatchRules";
 import type { EvalRules } from "../fetchEvalRules";
 import {
   createMockSchedulerDeps,
@@ -16,7 +17,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   env: {},
-  topicsActive: vi.fn(),
+  topicsSampling: vi.fn(),
   createObservationDeps: vi.fn(),
   record: vi.fn(),
 }));
@@ -25,11 +26,10 @@ vi.mock("../../../env", () => ({ env: mocks.env }));
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@langfuse/shared/src/server")>()),
   recordIncrement: vi.fn(),
+  isTraceEvalsProcessingActive: async () => true,
 }));
 vi.mock("@langfuse/shared/topics/server", () => ({
-  isTopicsProcessingActive: mocks.topicsActive,
-  getTopicsProcessingSampling: async (projectId: string) =>
-    (await mocks.topicsActive(projectId)) ? 1 : 0,
+  getTopicsProcessingSampling: mocks.topicsSampling,
 }));
 vi.mock("../observationEval/createSchedulerDeps", () => ({
   createObservationEvalSchedulerDeps: mocks.createObservationDeps,
@@ -76,8 +76,35 @@ const facetRule: EvalRules["traceTranscriptRules"][number] = {
 describe("scheduleEvals", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.topicsActive.mockResolvedValue(true);
+    mocks.topicsSampling.mockResolvedValue(1);
     mocks.record.mockResolvedValue(undefined);
+  });
+
+  it("caps each live Topics rule independently of higher-rate transcript evals", async () => {
+    mocks.topicsSampling.mockResolvedValue(0.2);
+    const rules = await prepareTraceDispatchRules(projectId, [
+      facetRule,
+      { ...facetRule, id: "lower", sampling: new Prisma.Decimal(0.1) },
+      { ...facetRule, id: "unfiltered", filter: [] },
+      {
+        ...facetRule,
+        id: "judge",
+        filter: [],
+        assignments: facetRule.assignments.map((assignment) => ({
+          ...assignment,
+          evaluator: {
+            ...assignment.evaluator,
+            type: EvalTemplateType.LLM_AS_JUDGE,
+          },
+        })),
+      },
+    ]);
+    expect(rules.map(({ id, sampling }) => [id, sampling])).toEqual([
+      [facetRule.id, 0.2],
+      ["lower", 0.1],
+      ["unfiltered", 0.2],
+      ["judge", 1],
+    ]);
   });
 
   it.each([true, false])(
@@ -88,6 +115,7 @@ describe("scheduleEvals", () => {
       const rules: EvalRules = {
         observationRules: [createTestEvalConfig()],
         traceTranscriptRules: recordTraces ? [facetRule] : [],
+        sessionTranscriptRules: [],
       };
       const schedulerDeps = createEvalSchedulerDeps(projectId, rules);
       const observation = createTestObservation({ name: "selected" });
@@ -140,18 +168,22 @@ describe("scheduleEvals", () => {
       // Matching holds rule IDs. It does not buffer them for Redis.
       expect(mocks.record).not.toHaveBeenCalled();
       if (recordTraces) {
-        expect(selected).toEqual([facetRule.id]);
-        expect(unmatched).toEqual([]);
+        expect(selected.traceRuleIds).toEqual([facetRule.id]);
+        expect(unmatched.traceRuleIds).toEqual([]);
       } else {
-        expect(selected).toBeUndefined();
-        expect(unmatched).toBeUndefined();
-        expect(mocks.topicsActive).not.toHaveBeenCalled();
+        expect(selected.traceRuleIds).toBeUndefined();
+        expect(unmatched.traceRuleIds).toBeUndefined();
+        expect(mocks.topicsSampling).not.toHaveBeenCalled();
       }
     },
   );
 
   it("records sampled traces without converting payloads when no rules need them", async () => {
-    const rules = { observationRules: [], traceTranscriptRules: [] };
+    const rules = {
+      observationRules: [],
+      traceTranscriptRules: [],
+      sessionTranscriptRules: [],
+    };
     const parseObservation = vi.fn(() => loaded(createTestObservation()));
     const buildFailureContext = vi.fn();
     const matched = await scheduleEvals({
@@ -162,7 +194,7 @@ describe("scheduleEvals", () => {
       rules,
       schedulerDeps: createEvalSchedulerDeps(projectId, rules),
     });
-    expect(matched).toEqual([]);
+    expect(matched.traceRuleIds).toEqual([]);
     expect(parseObservation).not.toHaveBeenCalled();
     expect(buildFailureContext).not.toHaveBeenCalled();
   });
@@ -175,6 +207,7 @@ describe("scheduleEvals", () => {
       const rules: EvalRules = {
         observationRules: level === "error" ? [createTestEvalConfig()] : [],
         traceTranscriptRules: [facetRule],
+        sessionTranscriptRules: [],
       };
       try {
         await scheduleEvals({
@@ -208,6 +241,7 @@ describe("scheduleEvals", () => {
     const rules: EvalRules = {
       observationRules: [],
       traceTranscriptRules: [facetRule],
+      sessionTranscriptRules: [],
     };
     const firstBatch = createEvalSchedulerDeps(projectId, rules);
     const secondBatch = createEvalSchedulerDeps(projectId, rules);
@@ -231,12 +265,12 @@ describe("scheduleEvals", () => {
     expect(mocks.record).not.toHaveBeenCalled();
     firstBatch.collectTraceActivity({
       ...createTraceActivity("trace-0"),
-      ruleIds: matched[0] ?? [],
+      ruleIds: matched[0].traceRuleIds ?? [],
       serializedEventBytes: 120,
     });
     secondBatch.collectTraceActivity({
       ...createTraceActivity("trace-1"),
-      ruleIds: matched[1] ?? [],
+      ruleIds: matched[1].traceRuleIds ?? [],
       serializedEventBytes: 240,
     });
 
@@ -271,6 +305,7 @@ describe("scheduleEvals", () => {
       const schedulerDeps = createEvalSchedulerDeps(projectId, {
         observationRules: [],
         traceTranscriptRules: [],
+        sessionTranscriptRules: [],
       });
       schedulerDeps.collectTraceActivity({
         ...createTraceActivity("trace"),
@@ -309,23 +344,23 @@ describe("scheduleEvals", () => {
         const rules: EvalRules = {
           observationRules: hasObservationRule ? [observationRule] : [],
           traceTranscriptRules,
+          sessionTranscriptRules: [],
         };
         const schedulerDeps = createEvalSchedulerDeps(projectId, rules);
         const matchedRuleIds = [];
         for (const span_id of ["root", "child"]) {
-          matchedRuleIds.push(
-            await scheduleEvals({
-              buildFailureContext: () => ({
-                projectId,
-                observationId: span_id,
-              }),
-              parseObservation: () => loaded({ ...observation, span_id }),
-              environment: observation.environment,
-              traceActivity: createTraceActivity(observation.trace_id),
-              rules,
-              schedulerDeps,
+          const matched = await scheduleEvals({
+            buildFailureContext: () => ({
+              projectId,
+              observationId: span_id,
             }),
-          );
+            parseObservation: () => loaded({ ...observation, span_id }),
+            environment: observation.environment,
+            traceActivity: createTraceActivity(observation.trace_id),
+            rules,
+            schedulerDeps,
+          });
+          matchedRuleIds.push(matched.traceRuleIds);
         }
         await schedulerDeps.flushTraceActivity();
         expect(matchedRuleIds).toEqual([undefined, undefined]);

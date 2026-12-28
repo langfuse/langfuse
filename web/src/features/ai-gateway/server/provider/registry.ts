@@ -23,6 +23,7 @@ import {
   vertexOpenAICompatibleBaseUrl,
 } from "@/src/features/ai-gateway/server/provider/vertex";
 import { GatewayResolveRateLimitsSchema } from "@/src/features/ai-gateway/types/gatewayRateLimit";
+import { GATEWAY_GUARDRAIL_TARGETS } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import {
   GATEWAY_PROVIDER_IDS,
   GATEWAY_PROVIDER_NAMES,
@@ -95,16 +96,15 @@ const GatewayResolveGuardrailScopeSchema = z.enum([
   "entire_input",
 ]);
 
-const GatewayCachedGuardrailScopeSchema = z.enum([
-  "last_turn",
-  "entire_input",
-  "output",
-  "last_turn_and_output",
-  "entire_input_and_output",
-]);
-export type GatewayCachedGuardrailScope = z.infer<
-  typeof GatewayCachedGuardrailScopeSchema
->;
+/** Absent on model calls before version 3, which list request and response guardrails separately. */
+const GatewayResolveGuardrailRunsOnSchema = z
+  .array(z.enum(["request", "response"]))
+  .min(1);
+
+// Required on every cached guardrail so entries written by older pods without `targets` are refetched.
+const GatewayCachedGuardrailTargetsSchema = z.array(
+  z.enum(GATEWAY_GUARDRAIL_TARGETS),
+);
 
 const GatewayRegexResolveGuardrailSchema = z
   .object({
@@ -113,6 +113,7 @@ const GatewayRegexResolveGuardrailSchema = z
     type: z.literal("regex"),
     action: GatewayResolveGuardrailActionSchema,
     scope: GatewayResolveGuardrailScopeSchema.optional(),
+    runs_on: GatewayResolveGuardrailRunsOnSchema.optional(),
     // Regex patterns; the guardrail matches when any of them does.
     patterns: z.array(z.string()),
     redaction_label: z.string().min(1).optional(),
@@ -126,20 +127,21 @@ const GatewayFailClosedResolveGuardrailSchema = z
     type: z.literal("fail_closed"),
     action: GatewayResolveGuardrailActionSchema,
     scope: GatewayResolveGuardrailScopeSchema.optional(),
+    runs_on: GatewayResolveGuardrailRunsOnSchema.optional(),
     // Sent empty so gateways predating external guardrails decode and skip it.
     patterns: z.tuple([]),
   })
   .strict();
 
 const GatewayRegexCachedGuardrailSchema =
-  GatewayRegexResolveGuardrailSchema.extend({
-    scope: GatewayCachedGuardrailScopeSchema.optional(),
-  }).strict();
+  GatewayRegexResolveGuardrailSchema.omit({ scope: true, runs_on: true })
+    .extend({ targets: GatewayCachedGuardrailTargetsSchema })
+    .strict();
 
 const GatewayFailClosedCachedGuardrailSchema =
-  GatewayFailClosedResolveGuardrailSchema.extend({
-    scope: GatewayCachedGuardrailScopeSchema.optional(),
-  }).strict();
+  GatewayFailClosedResolveGuardrailSchema.omit({ scope: true, runs_on: true })
+    .extend({ targets: GatewayCachedGuardrailTargetsSchema })
+    .strict();
 
 const GatewayResolveAwsSigV4AuthSchema = z
   .object({
@@ -174,7 +176,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         name: z.string(),
         type: z.literal("bedrock"),
         action: GatewayResolveGuardrailActionSchema,
-        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        targets: GatewayCachedGuardrailTargetsSchema,
         guardrail_id: z.string(),
         guardrail_version: z.string(),
         region: z.string(),
@@ -188,7 +190,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         name: z.string(),
         type: z.literal("openai_moderation"),
         action: GatewayResolveGuardrailActionSchema,
-        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        targets: GatewayCachedGuardrailTargetsSchema,
         region: z.string(),
         encrypted_credential: z.string(),
       })
@@ -199,7 +201,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         name: z.string(),
         type: z.literal("lakera"),
         action: GatewayResolveGuardrailActionSchema,
-        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        targets: GatewayCachedGuardrailTargetsSchema,
         region: z.string(),
         project_id: z.string().optional(),
         encrypted_credential: z.string(),
@@ -211,7 +213,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         name: z.string(),
         type: z.literal("decision_model"),
         action: GatewayResolveGuardrailActionSchema,
-        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        targets: GatewayCachedGuardrailTargetsSchema,
         provider: z.enum(GATEWAY_PROVIDER_IDS),
         base_url: z.url(),
         model: z.string(),
@@ -227,7 +229,7 @@ export type GatewayCachedGuardrails = z.infer<
 >;
 
 /** Wire shape sent from `/resolve` to `ai-gateway`. */
-const GatewayResolveGuardrailsSchema = z.array(
+export const GatewayResolveGuardrailsSchema = z.array(
   z.discriminatedUnion("type", [
     GatewayRegexResolveGuardrailSchema,
     GatewayFailClosedResolveGuardrailSchema,
@@ -238,6 +240,7 @@ const GatewayResolveGuardrailsSchema = z.array(
         type: z.literal("bedrock"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayResolveGuardrailScopeSchema.optional(),
+        runs_on: GatewayResolveGuardrailRunsOnSchema.optional(),
         // Sent empty so gateways predating external guardrails decode and skip it.
         patterns: z.tuple([]),
         guardrail_id: z.string(),
@@ -254,6 +257,7 @@ const GatewayResolveGuardrailsSchema = z.array(
         type: z.literal("openai_moderation"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayResolveGuardrailScopeSchema.optional(),
+        runs_on: GatewayResolveGuardrailRunsOnSchema.optional(),
         // Sent empty so gateways predating external guardrails decode and skip it.
         patterns: z.tuple([]),
         region: z.string(),
@@ -267,6 +271,7 @@ const GatewayResolveGuardrailsSchema = z.array(
         type: z.literal("lakera"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayResolveGuardrailScopeSchema.optional(),
+        runs_on: GatewayResolveGuardrailRunsOnSchema.optional(),
         // Sent empty so gateways predating external guardrails decode and skip it.
         patterns: z.tuple([]),
         region: z.string(),
@@ -281,6 +286,7 @@ const GatewayResolveGuardrailsSchema = z.array(
         type: z.literal("decision_model"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayResolveGuardrailScopeSchema.optional(),
+        runs_on: GatewayResolveGuardrailRunsOnSchema.optional(),
         // Sent empty so gateways predating external guardrails decode and skip it.
         patterns: z.tuple([]),
         provider: z.enum(GATEWAY_PROVIDER_IDS),
@@ -297,8 +303,8 @@ export type GatewayResolveGuardrails = z.infer<
   typeof GatewayResolveGuardrailsSchema
 >;
 
-export const MAX_GATEWAY_RESOLVE_VERSION = 2;
-export type GatewayResolveVersion = 1 | 2;
+export const MAX_GATEWAY_RESOLVE_VERSION = 3;
+export type GatewayResolveVersion = 1 | 2 | 3;
 
 export const GatewayResolveUserGroupsSchema = z.array(
   z.object({ id: z.string(), name: z.string() }).strict(),
@@ -500,9 +506,17 @@ const GatewayResolveResponseV2Schema = z
   })
   .strict();
 
+// Lists each guardrail once in `guardrails`, with `runs_on` naming the checked sides.
+const GatewayResolveResponseV3Schema = GatewayResolveResponseV2Schema.omit({
+  response_guardrails: true,
+})
+  .extend({ version: z.literal(3) })
+  .strict();
+
 export const GatewayResolveResponseSchema = z.discriminatedUnion("version", [
   GatewayResolveResponseV1Schema,
   GatewayResolveResponseV2Schema,
+  GatewayResolveResponseV3Schema,
 ]);
 export type GatewayResolveResponseV1 = z.infer<
   typeof GatewayResolveResponseV1Schema

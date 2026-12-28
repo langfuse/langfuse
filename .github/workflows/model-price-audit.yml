@@ -168,6 +168,15 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The prompt reads the host list from the output validator, so the two cannot drift.
+      - name: List approved source hosts
+        id: approved-source-hosts
+        run: |
+          node --input-type=module -e '
+            import { officialSourceHosts } from "./scripts/model-price-audit/audit-output-contract.mjs";
+            console.log("hosts=" + officialSourceHosts.join(", "));
+          ' >> "$GITHUB_OUTPUT"
+
       - name: Run Claude price audit
         id: claude-audit
         if: steps.validate-inputs.outputs.dry_run_mode == 'disabled'
@@ -232,6 +241,7 @@ jobs:
             - Do not grant the audit job write permissions, `id-token: write`, package-manager tools, arbitrary shell tools, arbitrary network tools, `gh`, or `git push`.
             - Do not change official provider WebFetch domains. Report a required domain change as unresolved so the workflow and deterministic source validation can be updated together.
             - Only add or change a pricing entry for a model served by a covered provider (OpenAI, Anthropic, Google Gemini, AWS Bedrock, Azure OpenAI, Vertex AI, or TypeSafe for its Jev models), confirmed via an allowed WebFetch domain. Verify `jev` against TypeSafe's own docs (`https://docs.typesafe.ai/models`), not gateway or reseller prices. Do not add or modify a pricing entry for any other internal, partner-routed, or gateway-only model without official evidence from an allowed provider domain; report it as unresolved instead.
+            - Approved source hosts: ${{ steps.approved-source-hosts.outputs.hosts }}. In `officialSources`, cite only exact URLs on these hosts or their subdomains (such as `docs.typesafe.ai`) that you successfully fetched with WebFetch during this run and that support the row. One URL on any other host fails the whole run, even if it is an official provider page or redirects to an approved host. For example, never cite `https://openai.com/api/pricing/`, `https://www.anthropic.com/pricing`, or `https://typesafe.dev/jev/pricing`. Never cite a URL from memory, a link on another page, or the audit memory without fetching it. If no approved page you fetched supports a row, leave its `officialSources` empty, set its confirmations to `no`, and do not change that model.
             - Never remove a pricing entry from `default-model-prices.json`. Removal is only allowed for selectable model array entries in `types.ts`.
             - Do not reorder selectable model arrays. Keep the first entry in every array unchanged, because it is the default model and the connection test model. The only exception is when that first model itself meets the removal criteria; then the next remaining entry becomes the default. If that next entry is itself deprecated with an announced retirement date, report it as unresolved so a human can choose a new default.
             - Use the allowed exact `date -u +%Y-%m-%dT00:00:00.000Z` command if you need the current timestamp.
@@ -244,7 +254,7 @@ jobs:
             - Set `priceConfirmed` to `yes` only when an official source fetched during this run confirms the exact current prices. Otherwise set it to `no` and explain why in `comments`.
             - Set `tieringCorrect` to `yes` only when all applicable price tiers, thresholds, and tier-specific prices are confirmed. Use `not_applicable` only when the provider has no applicable tiering dimension, otherwise use `no` and explain the gap in `comments`.
             - For every model removed from a selectable model array, add exactly one row with `change` set to `removed`, the provider's own retirement, shutdown, or model-listing URL in `officialSources`, and a comment naming the arrays it was removed from, its retirement status or date, and its successor if one exists. Price, usage-key, and tiering confirmations may be `no` for removed rows. A model ID listed in several arrays gets one row, but every distinct removed ID gets its own row: an alias and its dated snapshot (for example `o1-preview` and `o1-preview-2024-09-12`) are two rows, not one row with the snapshot named in `comments`. Set `model` to the exact string from the selectable array, even when its pricing `modelName` is spelled differently (for example `claude-3-7-sonnet-20250219` in the array versus `claude-3.7-sonnet-20250219` in the pricing file), and set `provider` to `OpenAI`, `Anthropic`, or `Google` to match the array.
-            - Put the official evidence URLs used for each model in that row. Comments should capture price units and conversions, tier thresholds, corrections, uncertainty, or why no change was made. For `added`, `updated`, and `removed` rows, start `comments` with the old and new values and the reason for the change, because the pull request body shows only these rows' `pricingChecked`, `comments`, and `officialSources`.
+            - Put the official evidence URLs you fetched for each model in that row, following the approved source hosts constraint. Comments should capture price units and conversions, tier thresholds, corrections, uncertainty, or why no change was made. For `added`, `updated`, and `removed` rows, start `comments` with the old and new values and the reason for the change, because the pull request body shows only these rows' `pricingChecked`, `comments`, and `officialSources`.
             - If you did not change `default-model-prices.json` or the selectable model arrays in `types.ts`, set `pullRequestTitle` to an empty string, say in `summary` that no prices or selectable models changed, and list notable unresolved findings.
             - If you did change them, set `pullRequestTitle` to a Conventional Commit title starting with `chore(pricing): ` that names the affected models or model families, for example `chore(pricing): remove retired gemini-2.0 models from pickers`. Never use a generic title such as `update default model prices`.
             - If you did change them, also list every changed model, every workflow or skill-reference update, and the validation commands run.

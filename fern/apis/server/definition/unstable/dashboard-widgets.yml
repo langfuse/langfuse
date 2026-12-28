@@ -269,6 +269,8 @@ types:
       a raw metric value, an operator, a Tailwind palette colour, and an
       optional label. A strict operator leaves an equal value in the less
       severe band. Missing measurements stay neutral.
+      `yScale` applies to line, area, and vertical bar charts. Absent means
+      linear. Log draws a symmetric log axis so wide ranges stay readable.
     properties:
       type:
         type: DashboardWidgetChartType
@@ -282,6 +284,13 @@ types:
         type: optional<DashboardWidgetDefaultSort>
       thresholds:
         type: optional<list<DashboardWidgetChartThreshold>>
+      yScale:
+        type: optional<DashboardWidgetYScale>
+
+  DashboardWidgetYScale:
+    enum:
+      - linear
+      - log
 
   DashboardWidgetChartThreshold:
     docs: |
@@ -336,6 +345,8 @@ types:
         type: optional<DashboardWidgetDefaultSort>
       thresholds:
         type: optional<list<DashboardWidgetChartThreshold>>
+      yScale:
+        type: optional<DashboardWidgetYScale>
 
   CreateDashboardWidgetRequest:
     properties:

@@ -34,13 +34,14 @@ type PieChartProps = {
 
 const VIEWBOX_SIZE = 280;
 const CENTER = VIEWBOX_SIZE / 2;
-const INNER_RADIUS = VIEWBOX_SIZE * (2 / 7);
+const INNER_RADIUS = VIEWBOX_SIZE * (23 / 70);
 const OUTER_RADIUS = VIEWBOX_SIZE * (3 / 7);
 const ACTIVE_OUTER_RADIUS = VIEWBOX_SIZE * (13 / 28);
 const SMALL_SLICE_THRESHOLD = 0.02;
-const PAD_ANGLE = (2 * Math.PI) / 360;
-const MIN_VISIBLE_ANGLE = 2 * Math.PI * 0.01;
-const MIN_SLICE_ANGLE = PAD_ANGLE + MIN_VISIBLE_ANGLE;
+const MIN_SLICE_GAP_PX = 2;
+const MAX_SLICE_GAP_PX = 4;
+const SLICE_GAP_SIZE_RATIO = 0.01;
+const MIN_SLICE_ANGLE = 2 * Math.PI * 0.0125;
 const MIN_CENTER_LABEL_CHART_SIZE = 160;
 const CENTER_LABEL_SIZES = [
   "2xlarge",
@@ -141,8 +142,7 @@ function PieChartContent({
         if (flexibleValue === 0) return (2 * Math.PI) / chartData.length;
         return (datum.value / flexibleValue) * flexibleAngle;
       })
-      .sort(null)
-      .padAngle(PAD_ANGLE)(chartData)
+      .sort(null)(chartData)
       .flatMap((slice, index) => {
         const path = arc<PieArcDatum<(typeof chartData)[number]>>()
           .innerRadius(INNER_RADIUS)
@@ -165,6 +165,14 @@ function PieChartContent({
         ];
       });
   }, [data, totalValue]);
+
+  const sliceGap = Math.min(
+    MAX_SLICE_GAP_PX,
+    Math.max(
+      MIN_SLICE_GAP_PX,
+      Math.round(availableSize * SLICE_GAP_SIZE_RATIO),
+    ),
+  );
 
   const centerLabelSize = useMemo(() => {
     if (availableSize >= 420) return "2xlarge";
@@ -261,7 +269,8 @@ function PieChartContent({
                     d={isActive ? activePath : path}
                     fill={fill}
                     stroke="hsl(var(--background))"
-                    strokeWidth={isActive ? 4 : 3}
+                    strokeWidth={sliceGap}
+                    vectorEffect="non-scaling-stroke"
                     className="outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2"
                     style={{
                       transitionDuration: CHART_TRANSITION_DURATION,
@@ -305,7 +314,8 @@ function PieChartContent({
                 fittedCenterLabelSize === "2xlarge" && "translate-y-1.5 gap-2",
                 fittedCenterLabelSize === "xlarge" && "translate-y-1 gap-1.5",
                 fittedCenterLabelSize === "large" && "translate-y-1 gap-1",
-                fittedCenterLabelSize === "medium" && "translate-y-0.5 gap-0.5",
+                fittedCenterLabelSize === "medium" && "translate-y-0.5 gap-1",
+                fittedCenterLabelSize === "small" && "gap-1",
               )}
             >
               <span

@@ -5,7 +5,6 @@ import {
   type GatewayPageSlug,
 } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { canReadGatewayModels } from "@/src/features/ai-gateway/fns/canReadGatewayModels";
-import { isGatewayMcpEnabled } from "@/src/features/ai-gateway/fns/isGatewayMcpEnabled";
 
 /** Which AI Gateway pages a member sees in an organization. */
 export function gatewayPageAccess({
@@ -31,11 +30,6 @@ export function gatewayPageAccess({
       canReadGateway,
       canManageGateway,
     });
-  const isMcpEnabled = isGatewayMcpEnabled({
-    nodeEnv: process.env.NODE_ENV,
-    cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
-    previewPrUrl: env.NEXT_PUBLIC_PREVIEW_PR_URL,
-  });
 
   return {
     /** Self-hosted without a gateway: managers get a pointer to the docs. */
@@ -44,8 +38,7 @@ export function gatewayPageAccess({
     /** Members manage their own gateway keys; managers see every key. */
     showApiKeys: isAiGatewayEnabled && canInvokeGateway,
     showModels: isAiGatewayEnabled && canRead,
-    showMcp:
-      isAiGatewayEnabled && isMcpEnabled && (canRead || canManageGateway),
+    showMcp: isAiGatewayEnabled && (canRead || canManageGateway),
     showGuardrails: isAiGatewayEnabled && (canRead || canManageGateway),
   };
 }

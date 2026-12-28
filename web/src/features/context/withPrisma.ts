@@ -4,6 +4,8 @@ import {
   type PrismaClient,
 } from "@langfuse/shared/src/db";
 
+import { type PrismaContext } from "@/src/features/context/prisma";
+
 /** withPrisma returns ctx with its writes routed through client, the default client when unset */
 export function withPrisma<C extends object>(
   ctx: C,
@@ -11,8 +13,3 @@ export function withPrisma<C extends object>(
 ): C & PrismaContext {
   return { ...ctx, prisma: client };
 }
-
-/** PrismaContext is the client or transaction a context's writes go through */
-export type PrismaContext = {
-  prisma: PrismaClient | Prisma.TransactionClient;
-};

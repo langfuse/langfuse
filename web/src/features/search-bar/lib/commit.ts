@@ -152,7 +152,7 @@ export function classifySearchError(
   } else if (
     ast === null ||
     has(
-      /\bUnclosed\b|\bMissing (value|grouped)\b|\bMissing value\b|\bEmpty value\b|\bNested groups\b|\bIncomplete field\b/,
+      /\bUnclosed\b|\bMissing (value|grouped)\b|\bMissing value\b|\bEmpty value\b|\bNested groups\b|\bIncomplete field\b|\bExpected OR\b/,
     )
   ) {
     reason = "parse_error";

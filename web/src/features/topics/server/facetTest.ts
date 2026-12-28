@@ -33,7 +33,7 @@ type FacetOutput = {
   notes?: string;
   summary: string;
   status: "applicable" | "not_applicable" | "insufficient_input";
-  label?: string;
+  label?: string | null;
 };
 
 const DRAFT_KEY = "draft";

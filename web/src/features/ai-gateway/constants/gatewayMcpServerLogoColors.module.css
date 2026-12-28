@@ -6,13 +6,6 @@
   color: #7a86f5;
 }
 
-.slack {
-  color: #4a154b;
-}
-:global(.dark) .slack {
-  color: #e01e5a;
-}
-
 .sentry {
   color: #6c5fc7;
 }
@@ -29,6 +22,13 @@
 
 .cloudflare {
   color: #f38020;
+}
+
+.datadog {
+  color: #632ca6;
+}
+:global(.dark) .datadog {
+  color: #fff;
 }
 
 .clerk {

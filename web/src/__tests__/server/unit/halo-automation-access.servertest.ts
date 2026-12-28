@@ -8,6 +8,7 @@ import { EventType } from "@ag-ui/core";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { isHaloAutomationSchedulerReady } from "@langfuse/shared/in-app-agent/server/automationReadiness";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 
 vi.mock("@/src/features/audit-logs/auditLog", () => ({ auditLog: vi.fn() }));
 vi.mock("@langfuse/shared/in-app-agent/server/automationReadiness", () => ({
@@ -36,6 +37,7 @@ function requestAutomation(
   email: string | null,
   prisma?: PrismaClient,
   role: Role = "OWNER",
+  haloAutomations = true,
 ) {
   return fetchRequestHandler({
     endpoint: "/api/trpc",
@@ -48,7 +50,11 @@ function requestAutomation(
           email === null
             ? null
             : createSession({
-                user: { id: "user-1", email },
+                user: {
+                  id: "user-1",
+                  email,
+                  featureFlags: testFeatureFlags({ haloAutomations }),
+                },
                 organizations: [
                   {
                     id: "org-1",
@@ -72,6 +78,23 @@ it("returns 403 for an automation request from a project member outside the inte
       `http://localhost/api/trpc/preview?${new URLSearchParams({ input })}`,
     ),
     "member@example.com",
+  );
+
+  expect(response.status).toBe(403);
+});
+
+it("returns 403 for an internal user without the haloAutomations preview flag", async () => {
+  const input = JSON.stringify({
+    json: { projectId, cron: "0 9 * * *", timeZone: "UTC" },
+  });
+  const response = await requestAutomation(
+    new Request(
+      `http://localhost/api/trpc/preview?${new URLSearchParams({ input })}`,
+    ),
+    "staff@langfuse.com",
+    undefined,
+    "OWNER",
+    false,
   );
 
   expect(response.status).toBe(403);

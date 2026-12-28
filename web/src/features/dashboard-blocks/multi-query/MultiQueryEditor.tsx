@@ -15,6 +15,7 @@ import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { supportsLogYAxis } from "@/src/features/widgets/chart-library/supportsLogYAxis.pure";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
 import {
@@ -284,7 +285,8 @@ export function MultiQueryEditor({
           <div
             className={
               active.display.chartType === "HISTOGRAM" ||
-              active.display.chartType === "PIVOT_TABLE"
+              active.display.chartType === "PIVOT_TABLE" ||
+              supportsLogYAxis(active.display.chartType)
                 ? "flex min-w-0 flex-col gap-2"
                 : "hidden"
             }
@@ -300,7 +302,7 @@ export function MultiQueryEditor({
               ) : (
                 <ChevronRight color="inherit" aria-hidden />
               )}
-              More options
+              Display options
             </button>
             {displayOpen && (
               <MultiQueryDisplayOptions
@@ -392,6 +394,12 @@ export function MultiQueryEditor({
                   key={active.id}
                   config={runtime.config}
                   runtime={runtime}
+                  yScale={
+                    supportsLogYAxis(active.display.chartType) &&
+                    active.display.yScale === "log"
+                      ? "symlog"
+                      : "linear"
+                  }
                 />
               </div>
             ))}

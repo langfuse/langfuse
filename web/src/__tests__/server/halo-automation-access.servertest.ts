@@ -6,6 +6,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { haloAutomationRouter } from "@/src/features/in-app-agent/server/automationRouter";
 import { getBackgroundConversationSnapshot } from "@/src/features/in-app-agent/server/backgroundRunService";
 import type { Policy } from "@/src/features/rbac/types";
@@ -88,7 +89,11 @@ it("enforces project and owner access against persisted automations and transcri
     });
 
     const baseSession = createSession({
-      user: { id: member.id, email: member.email },
+      user: {
+        id: member.id,
+        email: member.email,
+        featureFlags: testFeatureFlags({ haloAutomations: true }),
+      },
       organizations: [
         {
           id: first.orgId,

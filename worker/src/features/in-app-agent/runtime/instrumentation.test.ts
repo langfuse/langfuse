@@ -1914,6 +1914,56 @@ describe("InAppAgentInstrumentation", () => {
     expect(finalAgentCreate).not.toHaveProperty("model");
   });
 
+  it("records provider-executed tool search results on the generation output", () => {
+    const instrumentation = createInstrumentation();
+    const toolReferences = [
+      { type: "tool_reference", toolName: "langfuse_createChatPrompt" },
+      { type: "tool_reference", toolName: "langfuse_createTextPrompt" },
+    ];
+
+    instrumentation.recordModelCallStart({
+      prompt: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+    });
+    instrumentation.recordModelStreamPart({
+      type: "tool-call",
+      toolCallId: "srvtoolu_1",
+      toolName: "toolSearch",
+      input: '{"query":"create prompt"}',
+      providerExecuted: true,
+    });
+    instrumentation.recordModelStreamPart({
+      type: "tool-result",
+      toolCallId: "srvtoolu_1",
+      toolName: "toolSearch",
+      result: toolReferences,
+    });
+    instrumentation.recordModelStreamPart({
+      type: "finish",
+      finishReason: "tool-calls",
+    });
+    instrumentation.end({});
+
+    const generation = mocks.recordObservation.mock.calls.find(
+      ([type]) => type === "GENERATION",
+    )?.[1];
+    expect(generation?.output).toEqual({
+      tool_calls: [
+        {
+          toolCallId: "srvtoolu_1",
+          toolName: "toolSearch",
+          args: { query: "create prompt" },
+        },
+      ],
+      tool_results: [
+        {
+          toolCallId: "srvtoolu_1",
+          toolName: "toolSearch",
+          result: toolReferences,
+        },
+      ],
+    });
+  });
+
   it("drops circular provider options from model call input", () => {
     const instrumentation = createInstrumentation();
     const providerOptions: Record<string, unknown> = {};

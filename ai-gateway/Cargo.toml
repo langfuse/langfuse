@@ -5,14 +5,15 @@ edition = "2024"
 publish = false
 license = "MIT"
 
+[features]
+fips = ["aws-lc-rs/fips", "rustls/fips"]
+
 [dependencies]
+aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
-aws-credential-types = "1.3"
-aws-sigv4 = { version = "1.6", default-features = false, features = ["sign-http", "http1"] }
 base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 flate2 = "1.1"
-hmac = "0.13"
 http-body-util = "0.1"
 ipnet = "2.12"
 futures-util = "0.3"
@@ -23,9 +24,9 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = ["
 reqwest = { version = "0.13.5", default-features = false, features = ["http2", "rustls", "stream"] }
 reqwest-middleware = "0.5"
 reqwest-tracing = { version = "0.7", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
-sha2 = "0.11"
 tokio = { version = "1.53.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.7", features = ["timeout", "trace"] }
 tracing = "0.1.44"

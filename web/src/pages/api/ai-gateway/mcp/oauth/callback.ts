@@ -31,7 +31,7 @@ export default async function handler(
   res.setHeader("Cache-Control", "no-store");
 
   const session = await getServerAuthSession({ req, res });
-  if (!session?.user) {
+  if (!session?.user || !session.principal) {
     res.status(401).json({ error: "Authentication required" });
     return;
   }
@@ -99,7 +99,12 @@ export default async function handler(
       errorParam,
       issParam,
       browserNonce: matchedCookie?.nonce ?? null,
-      session: { ...session, user: session.user, orgId: "" },
+      session: {
+        ...session,
+        user: session.user,
+        principal: session.principal,
+        orgId: "",
+      },
     });
 
     res.redirect(302, getSafeRedirectPath(redirectPath));

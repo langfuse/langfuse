@@ -74,7 +74,7 @@ export default async function handler(
       const { projectIds } = body.data;
       await withTransaction(
         withPrisma(adminContext()),
-        (txCtx) => deleteApiKeys(txCtx, { projectIds }),
+        (txCtx) => deleteApiKeys({ ctx: txCtx, input: { projectIds } }),
         { timeout: deleteProjectApiKeysTimeoutMs },
       );
 

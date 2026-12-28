@@ -38,6 +38,7 @@ const entityLabels = {
   organizationLlmApiKeys: "Organization LLM API keys",
   langfuseCloudBilling: "Billing",
   orgAuditLogs: "Organization audit logs",
+  orgAuditLogExport: "Organization audit log export",
   projectAuditLogs: "Project audit logs",
   projectMembers: "Project members",
   projectGroups: "Project groups",

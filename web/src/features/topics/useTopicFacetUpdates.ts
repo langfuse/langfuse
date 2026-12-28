@@ -1,9 +1,7 @@
 import { useCallback, useRef } from "react";
-import { api } from "@/src/utils/api";
-import {
-  FACET_UPDATE_TARGET_VERSION,
-  facetUpdateAppliedProperties,
-} from "./topicsAnalytics";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
+import { FACET_UPDATE_TARGET_VERSION } from "./topicsAnalytics";
 import { useTopicsCapture } from "./useTopicsCapture";
 
 const POLL_MS = 5_000;
@@ -30,22 +28,21 @@ export function useTopicFacetUpdates(projectId: string) {
     data?.updates.filter(
       (update) => update.latestVersion === FACET_UPDATE_TARGET_VERSION,
     ) ?? [];
-  const { offerRef, recordDialogOpen } = useFacetUpdateOffer(
-    offered.length,
-    capture,
-  );
+  const { offerRef, recordView } = useFacetUpdateOffer(offered.length, capture);
   const apply = api.topics.applyFacetUpdates.useMutation({
     // Snapshot the selection before a refetch can remove the pending versions.
     onMutate: ({ facetIds }) => ({
       facetCount: offered.filter(({ facetId }) => facetIds.includes(facetId))
         .length,
     }),
-    onSuccess: (result, input, context) => {
+    // Shown next to the button instead of a toast.
+    onError: (error) => reportTrpcErrorWithoutToast(error, "topics"),
+    onSuccess: (_result, _input, context) => {
       if (context && context.facetCount > 0) {
-        capture(
-          "topics:facet_update_applied",
-          facetUpdateAppliedProperties(input, result, context.facetCount),
-        );
+        capture("topics:facet_update_applied", {
+          targetVersion: FACET_UPDATE_TARGET_VERSION,
+          facetCount: context.facetCount,
+        });
       }
       return Promise.all([
         utils.topics.facetUpdates.invalidate({ projectId }),
@@ -73,17 +70,26 @@ export function useTopicFacetUpdates(projectId: string) {
   // A clean finish needs no notice; failures stay visible while the record lasts.
   const backfillStatus =
     status && (isActive(status.phase) || status.error) ? status : null;
+  const offeredUpdates =
+    backfillStatus && isActive(backfillStatus.phase)
+      ? []
+      : (data?.updates ?? []);
   return {
-    data,
     offerRef,
-    recordDialogOpen,
-    error: query.error?.message ?? null,
     backfillStatus,
-    offerLabel:
-      backfillStatus && isActive(backfillStatus.phase)
-        ? null
-        : offerLabel(data?.updates),
-    apply,
+    offeredFacets: offeredUpdates.map(({ name }) => name),
+    updating: apply.isPending,
+    updateError: apply.error
+      ? formatActionError(apply.error, "Could not update the facets.")
+      : null,
+    update: () => {
+      // A click can precede the first observer callback.
+      recordView();
+      apply.mutate({
+        projectId,
+        facetIds: offeredUpdates.map(({ facetId }) => facetId),
+      });
+    },
   };
 }
 
@@ -110,16 +116,7 @@ function useFacetUpdateOffer(
     [facetCount, recordView],
   );
 
-  function recordDialogOpen() {
-    if (facetCount === 0) return;
-    // A click can precede the first observer callback.
-    recordView();
-    capture("topics:facet_update_dialog_opened", {
-      targetVersion: FACET_UPDATE_TARGET_VERSION,
-      facetCount,
-    });
-  }
-  return { offerRef, recordDialogOpen };
+  return { offerRef, recordView };
 }
 
 /** Observe the actual button only while this tab is visible. React cleans up the ref on detach. */
@@ -146,12 +143,4 @@ function observeOffer(button: HTMLButtonElement, onView: () => void) {
   document.addEventListener("visibilitychange", observeWhenVisible);
   observeWhenVisible();
   return disconnect;
-}
-
-function offerLabel(
-  updates: readonly { name: string; latestVersion: number }[] = [],
-): string | null {
-  if (updates.length === 0) return null;
-  if (updates.length > 1) return `${updates.length} facet updates available`;
-  return `${updates[0].name} v${updates[0].latestVersion} available`;
 }

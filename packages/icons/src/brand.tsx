@@ -223,7 +223,7 @@ function RawHaloMark({
 }: SVGProps<SVGSVGElement> & { size?: number }) {
   return (
     <svg
-      viewBox="0 0 24 24"
+      viewBox="1.5 2.25 21 21"
       fill="none"
       stroke="currentColor"
       strokeLinecap="round"
@@ -244,7 +244,7 @@ function RawHaloMark({
 export const HaloMark = /* @__PURE__ */ createIcon(
   RawHaloMark,
   "HaloMark",
-  1.25,
+  1.55,
 );
 
 export type {

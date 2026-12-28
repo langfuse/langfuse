@@ -1,7 +1,7 @@
 /* Experiment comparison runs use a finite palette (`getExperimentColorStyles`);
    the grid cell accepts the palette token and maps it locally. */
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
-import { EMPTY_VALUE_PLACEHOLDER } from "@/src/components/design-system/table/constants";
+import { EMPTY_VALUE_PLACEHOLDER } from "@/src/components/design-system/table/constants.pure";
 import { ConnectedIOTableCell } from "@/src/components/table/ConnectedIOTableCell";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Metric } from "@/src/components/design-system/Metric/Metric";
@@ -25,7 +25,7 @@ import {
   getVisibleCellRows,
 } from "@/src/features/experiments/components/table/types";
 import { markerColors } from "@/src/components/design-system/Tag/Tag";
-import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { SquarePen } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";

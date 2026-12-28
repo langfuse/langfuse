@@ -1,9 +1,10 @@
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
+import { supportsLogYAxis } from "@/src/features/widgets/chart-library/supportsLogYAxis.pure";
 import { EditorFieldRow } from "./EditorFieldRow";
 
-/** Chart settings that depend on the chart type: histogram bins, missing table values. */
+/** Chart settings that depend on the chart type: histogram bins, missing table values, axis scale. */
 export function MultiQueryDisplayOptions({
   tab,
   onChange,
@@ -27,6 +28,25 @@ export function MultiQueryDisplayOptions({
             value={tab.display.bins ?? 10}
             onChange={(e) => display({ bins: Number(e.target.value) })}
           />
+        </EditorFieldRow>
+      )}
+      {supportsLogYAxis(tab.display.chartType) && (
+        <EditorFieldRow label="Y-axis scale">
+          <div className="min-w-0 flex-1">
+            <SelectInput
+              aria-label="Y-axis scale"
+              placeholder="Choose a scale"
+              value={tab.display.yScale === "log" ? "log" : "linear"}
+              options={[
+                { value: "linear", label: "Linear" },
+                { value: "log", label: "Log" },
+              ]}
+              onValueChange={(value) => {
+                display({ yScale: value === "log" ? "log" : undefined });
+                track("multi_query_y_scale_changed");
+              }}
+            />
+          </div>
         </EditorFieldRow>
       )}
       {tab.display.chartType === "PIVOT_TABLE" && (

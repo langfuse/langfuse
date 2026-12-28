@@ -8,7 +8,7 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
-import { createItemBadgeTableColumn } from "@/src/components/design-system/table/columns/createItemBadgeTableColumn";
+import { createLangfuseEntityBadgeTableColumn } from "@/src/components/design-system/table/columns/createLangfuseEntityBadgeTableColumn.pure";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { DataTable } from "@/src/components/table/data-table";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
@@ -31,7 +31,7 @@ const COLUMNS: LangfuseColumnDef<AgentExampleRow>[] = [
     header: getEventsColumnName("startTime"),
     size: 150,
   }),
-  createItemBadgeTableColumn<AgentExampleRow>({
+  createLangfuseEntityBadgeTableColumn<AgentExampleRow>({
     accessorKey: "type",
     header: getEventsColumnName("type"),
     size: 50,

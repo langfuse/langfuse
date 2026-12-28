@@ -489,21 +489,21 @@ export type ClickhouseExecRawResult = {
 };
 
 /**
- * Raw binary read for the blob-export Parquet path (LFE-10463). Runs the query
+ * Raw byte read for blob exports whose file ClickHouse formats. Runs the query
  * via `clickhouseClient().exec()` (returns the unparsed HTTP body as a
  * {@link Readable}) and appends `FORMAT <format>` to the SQL — exec has no
- * `format` param. Streams ClickHouse-native Parquet bytes straight to upload,
- * offloading columnar encoding + compression to ClickHouse.
+ * `format` param. Streams the formatted bytes (e.g. Parquet) straight to upload,
+ * offloading encoding and compression to ClickHouse.
  *
  * `exec()` skips the ResultSet machinery and its mid-stream exception detection,
  * so we restore it by piping through {@link ClickhouseExecExceptionTagTransform}
  * — the stream errors on a failed query, aborting the upload before any commit.
- * Detection needs CH >= 25.11 (exception-tag header); the only caller is an
- * experimental per-project opt-in with the same caveat as raw passthrough — see
- * RAW_PASSTHROUGH_MIN_CLICKHOUSE_VERSION. Pass Parquet tuning via `clickhouseSettings`.
+ * Detection needs CH >= 25.11 (exception-tag header), the same caveat as raw
+ * passthrough — see RAW_PASSTHROUGH_MIN_CLICKHOUSE_VERSION. Pass format
+ * settings via `clickhouseSettings`.
  */
 export async function queryClickhouseExecRaw(
-  opts: ClickhouseQueryOpts & { format: string },
+  opts: ClickhouseQueryOpts & { format: string; abortSignal?: AbortSignal },
 ): Promise<ClickhouseExecRawResult> {
   if (!opts.allowLegacyEventsRead) assertNoLegacyEventsRead(opts.query);
   const normalizedTags = normalizeClickHouseQueryTags(opts.tags);
@@ -541,6 +541,7 @@ export async function queryClickhouseExecRaw(
             ...opts.clickhouseSettings,
             log_comment: JSON.stringify(normalizedTags),
           },
+          abort_signal: opts.abortSignal,
         });
         span.setAttribute(
           "ch.client.time_to_headers_ms",
@@ -681,6 +682,19 @@ function parseClickHouseSummary(
     );
     return undefined;
   }
+}
+
+/**
+ * The number of result rows from the summary header, or null when it is
+ * missing. Exact only for queries run with `wait_end_of_query`.
+ */
+export function getClickHouseResultRowCount(
+  responseHeaders: Record<string, string | string[] | undefined>,
+): number | null {
+  const resultRows = Number(
+    parseClickHouseSummary(responseHeaders)?.result_rows,
+  );
+  return Number.isSafeInteger(resultRows) ? resultRows : null;
 }
 
 export function recordSummaryOnSpan(

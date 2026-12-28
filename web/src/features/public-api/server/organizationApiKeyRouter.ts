@@ -21,7 +21,7 @@ import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gatewa
 import {
   GATEWAY_KEY_ROLES,
   GATEWAY_ROLE,
-} from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
+} from "@/src/features/ai-gateway/constants/gatewayApiKeySeparation";
 
 // Gateway traffic from keys without a bound user reports the key name as its user ID.
 const GATEWAY_KEY_NAME_REQUIRED = "Gateway keys need a name";
@@ -222,14 +222,14 @@ export const organizationApiKeysRouter = createTRPCRouter({
         organizationId: input.orgId,
         scope: "organization:CRUD_apiKeys",
       });
-      const [deleted] = await deleteApiKeys(
-        withPrisma(ctx.session, ctx.prisma),
-        {
+      const [deleted] = await deleteApiKeys({
+        ctx: withPrisma(ctx.session, ctx.prisma),
+        input: {
           id: input.id,
           isInAppAgentKey: false,
           orgId: input.orgId,
         },
-      );
+      });
 
       if (!deleted) {
         throw new LangfuseNotFoundError("API key not found");

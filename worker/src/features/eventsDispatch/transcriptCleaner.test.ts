@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getS3EventStorageClient,
+  SESSION_TRANSCRIPT_PREFIX,
   TRACE_TRANSCRIPT_PREFIX,
 } from "@langfuse/shared/src/server";
 import { env } from "../../env";
@@ -14,7 +15,7 @@ const retention = vi.hoisted(() => ({ ms: 0 }));
 
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@langfuse/shared/src/server")>()),
-  get TRACE_TRANSCRIPT_RETENTION_MS() {
+  get TRANSCRIPT_RETENTION_MS() {
     return retention.ms;
   },
 }));
@@ -47,22 +48,68 @@ describe("EventsDispatchTranscriptCleaner", () => {
       data: "{}",
     });
 
-  it("deletes expired transcripts across list pages and keeps newer ones", async () => {
-    const prefix = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${TRACE_TRANSCRIPT_PREFIX}`;
-    const expired = ["a1", "a2", "a3"].map((name) => `${prefix}${name}.json`);
-    const fresh = `${prefix}b.json`;
+  it("deletes expired trace and session transcripts across list pages and keeps newer ones", async () => {
+    const prefixes = [TRACE_TRANSCRIPT_PREFIX, SESSION_TRANSCRIPT_PREFIX].map(
+      (prefix) => `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${prefix}`,
+    );
+    const expired = prefixes.flatMap((prefix) =>
+      ["a1", "a2", "a3"].map((name) => `${prefix}${name}.json`),
+    );
+    const fresh = prefixes.map((prefix) => `${prefix}b.json`);
 
     await Promise.all(expired.map(upload));
     // Object timestamps have one-second precision.
     await sleep(1_100);
     const cutoff = Date.now();
     await sleep(1_100);
-    await upload(fresh);
+    await Promise.all(fresh.map(upload));
 
     retention.ms = Date.now() - cutoff;
     await new EventsDispatchTranscriptCleaner().processBatch();
 
-    const remaining = await storage.listFiles(prefix);
-    expect(remaining.map((f) => f.file)).toEqual([fresh]);
+    const remaining = await Promise.all(
+      prefixes.map((prefix) => storage.listFiles(prefix)),
+    );
+    expect(remaining.flat().map((f) => f.file)).toEqual(fresh);
   });
+
+  it.each([
+    [TRACE_TRANSCRIPT_PREFIX, SESSION_TRANSCRIPT_PREFIX],
+    [SESSION_TRANSCRIPT_PREFIX, TRACE_TRANSCRIPT_PREFIX],
+  ])(
+    "reruns at once while %s has pages left and resumes it from its own cursor",
+    async (backlogPrefix, otherPrefix) => {
+      const backlog = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${backlogPrefix}`;
+      const other = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${otherPrefix}`;
+      // Lists after the fresh objects, which fill one run's 50 pages of 2 keys.
+      const backlogTail = `${backlog}z.json`;
+      const backlogFresh = Array.from(
+        { length: 100 },
+        (_, i) => `${backlog}a${String(i).padStart(3, "0")}.json`,
+      );
+
+      await Promise.all([backlogTail, `${other}a.json`].map(upload));
+      await sleep(1_100);
+      const cutoff = Date.now();
+      await sleep(1_100);
+      await Promise.all([...backlogFresh, `${other}b.json`].map(upload));
+
+      const cleaner = new EventsDispatchTranscriptCleaner();
+      const run = () => {
+        retention.ms = Date.now() - cutoff;
+        return cleaner.processBatch();
+      };
+
+      expect(await run()).toBe(0);
+      expect(await storage.listFiles(backlogTail)).toHaveLength(1);
+      expect((await storage.listFiles(other)).map((f) => f.file)).toEqual([
+        `${other}b.json`,
+      ]);
+
+      expect(await run()).not.toBe(0);
+      expect(await storage.listFiles(backlogTail)).toEqual([]);
+      expect(await storage.listFiles(`${backlog}a000`)).toHaveLength(1);
+    },
+    30_000,
+  );
 });

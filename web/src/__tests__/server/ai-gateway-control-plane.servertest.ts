@@ -515,6 +515,7 @@ describe("AI gateway control plane", () => {
       gatewayBaseUrl: expect.any(String),
       providers: ["OPENAI"],
       apiProviders: ["OPENAI"],
+      mcpServers: [],
     });
     await expect(
       viewer.aiGateway.getClientSetup({ orgId: owner.org.id }),

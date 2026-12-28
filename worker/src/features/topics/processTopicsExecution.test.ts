@@ -34,6 +34,7 @@ const { topicSourceKey } = vi.hoisted(() => ({
     ]),
 }));
 const state = vi.hoisted(() => ({
+  windowAssignment: vi.fn(async (_projectId: string, _runId: string) => {}),
   executions: new Map<string, TopicExecution>(),
   summaries: new Map<string, TopicSummary>(),
   runs: new Map<string, TopicRun>(),
@@ -132,6 +133,7 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     }),
     getTopicTextResponseMetadata: () => undefined,
     checkUnsetTopicModelParams: async (models: unknown) => models,
+    enqueueTopicWindowAssignment: state.windowAssignment,
     // A refit's rule selects every trace unless the test marks it deleted.
     getTopicRule: async () => {
       if (state.ruleLookupError) throw state.ruleLookupError;
@@ -1432,6 +1434,10 @@ describe("Topics execution", () => {
     expect(second.topics).toHaveLength(3);
     for (const topic of first.topics)
       expect(second.topics).toContainEqual(topic);
+    expect(state.windowAssignment).toHaveBeenLastCalledWith(
+      "project",
+      second.id,
+    );
     const added = second.topics.find(
       (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
     )!;
@@ -1692,6 +1698,59 @@ describe("Topics execution", () => {
         runId: first.id,
       });
       expect(entry(lagging, "claimState", "Positive")).toBeDefined();
+    });
+
+    it("counts per label how many traces kept their topic, moved to another or lost it", async () => {
+      // Negative: topics of 51 and 98 summaries, plus one without a topic. Positive: 1 topic of 50.
+      seedSummaries(200, undefined, [labeled]);
+      label((i) => i < 150);
+      await firstMap();
+      // One Positive summary no longer matches any topic.
+      const lost = [...state.summaries.values()].at(-1)!;
+      lost.embedding.fill(0);
+      lost.embedding[5] = 1;
+      // Another one was summarized again without a label.
+      [...state.summaries.values()].at(-2)!.labels = [];
+      // Negative rebases: its topic of 98 splits into new ones, which leave 16 of its traces out.
+      state.numeric.mockImplementation(async (vectors: number[][]) => {
+        const split = await splitSecondGroup(vectors);
+        return {
+          ...split,
+          labels: split.labels.map((group, i) =>
+            vectors[i][5] === 1 ? -1 : group,
+          ),
+        };
+      });
+      vi.mocked(recordIncrement).mockClear();
+      await refit("second");
+
+      const counted = vi
+        .mocked(recordIncrement)
+        .mock.calls.filter(([name]) => name === "langfuse.topics.refit_traces")
+        .map(([, count, tags]) => ({ count, ...tags }));
+      const rebuilt = {
+        applied: "false",
+        reason: "granularity_lag",
+        per_label: "true",
+      };
+      const carried = { applied: "true", per_label: "true" };
+      expect(counted).toHaveLength(6);
+      expect(counted).toEqual(
+        expect.arrayContaining([
+          { ...rebuilt, result: "kept", count: 51 },
+          { ...rebuilt, result: "moved", count: 82 },
+          { ...rebuilt, result: "unassigned", count: 16 },
+          { ...carried, result: "kept", count: 48 },
+          { ...carried, result: "unassigned", count: 1 },
+          {
+            applied: "false",
+            reason: "unlabeled",
+            per_label: "true",
+            result: "unassigned",
+            count: 1,
+          },
+        ]),
+      );
     });
 
     it("keeps a label under 30 summaries as one topic that continues across refits", async () => {
@@ -2382,7 +2441,16 @@ describe("Topics execution", () => {
     expect(negative(state.runs.get("lagging")!).baseRunId).toBe("lagging");
   });
 
-  it("with parent topics on, a refit keeps the previous parents above its leaves and assigns traces only to leaves", async () => {
+  const splitParents = (run: TopicRun) => ({
+    leaves: run.topics.filter((topic) => topic.type !== "parent"),
+    parentIds: run.topics
+      .filter((topic) => topic.type === "parent")
+      .map((topic) => topic.topicId)
+      .sort(),
+  });
+
+  /** Publishes a map of six leaves under two parents. */
+  async function publishMapWithParents() {
     state.hierarchy.mockImplementation(
       async (_system: string, input: string) => ({
         output: {
@@ -2405,21 +2473,20 @@ describe("Topics execution", () => {
       }),
       coordinates: vectors.map((vector) => vector.slice(0, 2)),
     }));
-    const split = (run: TopicRun) => ({
-      leaves: run.topics.filter((topic) => topic.type !== "parent"),
-      parentIds: run.topics
-        .filter((topic) => topic.type === "parent")
-        .map((topic) => topic.topicId)
-        .sort(),
-    });
     seedSummaries(300);
     await updateSelection("first");
-    const first = split([...state.runs.values()].at(-1)!);
+    const run = [...state.runs.values()].at(-1)!;
+    const first = splitParents(run);
     expect(first.leaves).toHaveLength(6);
     expect(first.parentIds).toHaveLength(2);
+    return { run, first };
+  }
+
+  it("with parent topics on, a refit keeps the previous parents above its leaves and assigns traces only to leaves", async () => {
+    const { first } = await publishMapWithParents();
 
     await refitContinuing("refit");
-    const refit = split(state.runs.get("refit")!);
+    const refit = splitParents(state.runs.get("refit")!);
     expect(refit.parentIds).toEqual(first.parentIds);
     expect(refit.leaves.map((leaf) => leaf.topicId).sort()).toEqual(
       first.leaves.map((leaf) => leaf.topicId).sort(),
@@ -2433,6 +2500,25 @@ describe("Topics execution", () => {
     expect(assigned.length).toBeGreaterThan(0);
     for (const row of assigned)
       expect(leafVersions).toContain(row.topicVersionId);
+  });
+
+  it("starts a refit from scratch when the published map used another embedding model", async () => {
+    const { run, first } = await publishMapWithParents();
+    run.config.embeddingModel = "text-embedding-3-large";
+
+    await refitContinuing("refit");
+    const refit = splitParents(state.runs.get("refit")!);
+    expect(refit.leaves).toHaveLength(6);
+    expect(refit.parentIds).toHaveLength(2);
+    const previousIds = [
+      ...first.parentIds,
+      ...first.leaves.map((leaf) => leaf.topicId),
+    ];
+    for (const id of [
+      ...refit.parentIds,
+      ...refit.leaves.map((leaf) => leaf.topicId),
+    ])
+      expect(previousIds).not.toContain(id);
   });
 
   it.each(["renamed", "repeated", "failed"] as const)(

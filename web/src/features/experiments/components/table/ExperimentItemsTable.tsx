@@ -53,7 +53,7 @@ import {
 } from "@/src/components/table/data-table-row-height-switch";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
-import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { formatLatency } from "@/src/fns/formatting/formatLatency.pure";
 import { type RowSelectionState } from "@tanstack/react-table";

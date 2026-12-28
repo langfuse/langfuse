@@ -1,9 +1,8 @@
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { prisma } from "@langfuse/shared/src/db";
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
-import { toBlobStorageIntegrationAuditSnapshot } from "@/src/features/analytics-integrations/server/auditSnapshot";
+import { deleteBlobStorageIntegration } from "@/src/features/blobstorage-integration/service";
 import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import type { BlobStorageIntegrationStatusResponseType } from "@/src/features/public-api/types/blob-storage-integrations";
 import { deriveSyncStatus } from "@/src/features/blobstorage-integration/deriveSyncStatus";
@@ -42,24 +41,17 @@ async function handleDeleteBlobStorageIntegration(
     throw new LangfuseNotFoundError("Blob storage integration not found");
   }
 
-  await prisma.$transaction(async (tx) => {
-    const deleted = await tx.blobStorageIntegration.delete({
-      where: { projectId: id },
-    });
-    await auditLog(
-      {
-        action: "delete",
-        resourceType: "blobStorageIntegration",
-        resourceId: id,
-        projectId: id,
-        orgId: scope.orgId,
-        apiKeyId: scope.apiKeyId,
-        before: toBlobStorageIntegrationAuditSnapshot(deleted),
-        request: getAuditRequestContext(req.headers, req.socket.remoteAddress),
-      },
-      tx,
-    );
+  const deleted = await deleteBlobStorageIntegration({
+    prisma,
+    owner: { scope: "PROJECT", projectId: id },
+    audit: {
+      actor: { apiKeyId: scope.apiKeyId, orgId: scope.orgId, projectId: id },
+      request: getAuditRequestContext(req.headers, req.socket.remoteAddress),
+    },
   });
+  if (!deleted) {
+    throw new LangfuseNotFoundError("Blob storage integration not found");
+  }
 
   return res.status(200).json({
     message: "Blob storage integration successfully deleted",

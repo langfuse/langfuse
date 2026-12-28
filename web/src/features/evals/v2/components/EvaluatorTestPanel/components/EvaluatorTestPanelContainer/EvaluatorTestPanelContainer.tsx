@@ -7,10 +7,12 @@ import { EvaluatorTestPanel } from "@/src/features/evals/v2/components/Evaluator
 import { TestSectionContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TestSection/components/TestSectionContainer/TestSectionContainer";
 import { EvaluatorTestStrip } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorTestStrip/EvaluatorTestStrip";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 /** Off the trace-evals gate the panel tests observations; on it, `heading` picks the target. */
 export function EvaluatorTestPanelContainer({
   projectId,
+  timeRange,
   sampleSelector,
   traceSampleSelector,
   sessionSampleSelector,
@@ -20,6 +22,7 @@ export function EvaluatorTestPanelContainer({
   onRunTest,
 }: {
   projectId: string;
+  timeRange: AbsoluteTimeRange | null;
   sampleSelector: ReactNode;
   traceSampleSelector: ReactNode;
   sessionSampleSelector: ReactNode;
@@ -39,6 +42,7 @@ export function EvaluatorTestPanelContainer({
         testSection={
           <TestSectionContainer
             projectId={projectId}
+            timeRange={timeRange}
             testResult={testResult}
             testPending={testPending}
             onRunTest={onRunTest}
@@ -65,6 +69,7 @@ export function EvaluatorTestPanelContainer({
       testSection={
         <EvaluatorTestStrip
           projectId={projectId}
+          timeRange={timeRange}
           testResult={testResult}
           testPending={testPending}
           onRunTest={onRunTest}

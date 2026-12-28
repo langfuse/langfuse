@@ -196,9 +196,11 @@ const resolveNullFilterEmptiness = (
     return {
       emptyEqualsNull:
         column.emptyEqualsNull ||
+        column.nullEmptyEqualsNull ||
         lowering.emptyEqualsNull ||
         lowering.kind === "string",
-      emptyArrayEqualsNull: lowering.kind === "array",
+      emptyArrayEqualsNull:
+        column.emptyArrayEqualsNull || lowering.kind === "array",
     };
   }
   const columnType = (
@@ -208,8 +210,9 @@ const resolveNullFilterEmptiness = (
       : undefined)
   )?.type;
   return {
-    emptyEqualsNull: column.emptyEqualsNull,
-    emptyArrayEqualsNull: columnType === "arrayOptions",
+    emptyEqualsNull: column.emptyEqualsNull || column.nullEmptyEqualsNull,
+    emptyArrayEqualsNull:
+      column.emptyArrayEqualsNull || columnType === "arrayOptions",
   };
 };
 

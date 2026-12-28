@@ -258,7 +258,8 @@ pub struct FinalizedOtelEvent {
     pub trace_id: String,
     pub start_time_iso: String,
     pub environment: String,
-    /// Estimated dispatch weight after field overflow, present only for sampled traces.
+    /// Estimated dispatch weight after field overflow, present only for rows of sampled traces
+    /// or sampled sessions.
     pub serialized_event_bytes: Option<f64>,
 }
 
@@ -303,6 +304,7 @@ pub struct PreparedOtelBatch {
     pub media_requests: Vec<OtelMediaRequest>,
     pub lookup_requests: Vec<OtelLookupRequest>,
     pub trace_ids: Vec<String>,
+    pub session_ids: Vec<String>,
 }
 
 #[napi(object, object_from_js = false)]
@@ -344,6 +346,7 @@ impl EarlyOtelBatch {
             let mut events = parse_events(&source, &build_config)?;
             media::restore_lookup_fields(&mut events, &source.media)?;
             let trace_ids = unique_trace_ids(&events);
+            let session_ids = unique_session_ids(&events);
             let mut pipeline = Pipeline::new(source, events, storage_context, pipeline_memory);
             let media_requests = media::collect_media_requests(&mut pipeline)?;
             let (lookup_requests, lookups) = rows::collect_lookup_requests(&pipeline);
@@ -358,6 +361,7 @@ impl EarlyOtelBatch {
                 media_requests,
                 lookup_requests,
                 trace_ids,
+                session_ids,
             })
         }))
     }
@@ -462,8 +466,10 @@ impl RustOtelBatch {
     /// Apply media results and one lookup result per lookup request; return final handles or
     /// oversized-field upload requests. With `evaluationFilterColumns`, the batch keeps an
     /// evaluation snapshot of every row and returns those columns of each as filter rows.
+    /// Rows whose trace is in `traceActivityIds` or whose session is in `sessionActivityIds`
+    /// get `serializedEventBytes`.
     #[napi(
-        ts_args_type = "mediaResults: OtelMediaResolution[], lookups: EncodedOtelLookups, overflowLimitBytes: number | undefined, evaluationFilterColumns: string[] | undefined, traceActivityIds?: string[]",
+        ts_args_type = "mediaResults: OtelMediaResolution[], lookups: EncodedOtelLookups, overflowLimitBytes: number | undefined, evaluationFilterColumns: string[] | undefined, traceActivityIds?: string[], sessionActivityIds?: string[]",
         ts_return_type = "Promise<OtelCompletion>"
     )]
     pub fn complete(
@@ -473,6 +479,7 @@ impl RustOtelBatch {
         overflow_limit_bytes: Option<f64>,
         evaluation_filter_columns: Option<Vec<String>>,
         trace_activity_ids: Option<Vec<String>>,
+        session_activity_ids: Option<Vec<String>>,
     ) -> AsyncTask<OwnedTask<OtelCompletion>> {
         // The typed arrays in `lookups` remain JavaScript's memory, which it can write to while
         // the task runs off the main thread. The task therefore gets its own copy of them.
@@ -492,6 +499,7 @@ impl RustOtelBatch {
                 overflow_limit_bytes,
                 evaluation,
                 trace_activity_ids,
+                session_activity_ids,
             )
         })
     }
@@ -510,16 +518,24 @@ impl RustOtelBatch {
     }
 
     /// Apply oversized-field upload results and return immutable handles to the ClickHouse writer.
+    /// Takes the same `traceActivityIds` and `sessionActivityIds` as `complete`.
     #[napi(ts_return_type = "Promise<FinalizedOtelBatch>")]
     pub fn finalize(
         &self,
         overflow: Vec<OtelMediaResolution>,
         evaluation_filter_columns: Option<Vec<String>>,
         trace_activity_ids: Option<Vec<String>>,
+        session_activity_ids: Option<Vec<String>>,
     ) -> AsyncTask<OwnedTask<FinalizedOtelBatch>> {
         let evaluation = self.evaluation_request(evaluation_filter_columns);
         self.run(Some("finalize"), move |state| {
-            rows::finalize_inner(state, overflow, evaluation, trace_activity_ids)
+            rows::finalize_inner(
+                state,
+                overflow,
+                evaluation,
+                trace_activity_ids,
+                session_activity_ids,
+            )
         })
     }
 }
@@ -571,11 +587,21 @@ fn thread_cpu_time() -> Option<Duration> {
 }
 
 fn unique_trace_ids(events: &[OwnedEvent]) -> Vec<String> {
-    events
-        .iter()
-        .map(|event| event.trace_id.clone())
-        .collect::<HashSet<_>>()
+    unique(events.iter().map(|event| event.trace_id.as_str()))
+}
+
+fn unique_session_ids(events: &[OwnedEvent]) -> Vec<String> {
+    unique(
+        events
+            .iter()
+            .filter_map(|event| event.session_id.as_deref()),
+    )
+}
+
+fn unique<'a>(ids: impl Iterator<Item = &'a str>) -> Vec<String> {
+    ids.collect::<HashSet<_>>()
         .into_iter()
+        .map(str::to_owned)
         .collect()
 }
 

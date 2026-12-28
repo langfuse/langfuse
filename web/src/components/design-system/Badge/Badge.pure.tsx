@@ -6,7 +6,7 @@ import { type IconComponent } from "@langfuse/icons";
 import { type ComponentPropsWithoutRef, type ElementType } from "react";
 
 const badgeVariants = cva(
-  "group/badge inline-flex w-fit max-w-full min-w-0 shrink-0 items-center rounded-sm border font-mono text-xs font-normal",
+  "group/badge inline-flex w-fit max-w-full min-w-0 shrink-0 items-center rounded-xs border font-mono text-xs font-normal",
   {
     variants: {
       size: {

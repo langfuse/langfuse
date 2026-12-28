@@ -198,9 +198,12 @@ export async function handleDeleteMembership(
       },
       tx,
     );
-    await deleteApiKeys(txCtx, {
-      userId: before.userId,
-      orgId,
+    await deleteApiKeys({
+      ctx: txCtx,
+      input: {
+        userId: before.userId,
+        orgId,
+      },
     });
     await deleteSessionViewsWithoutProjectAccess(tx, {
       userId: validatedBody.data.userId,

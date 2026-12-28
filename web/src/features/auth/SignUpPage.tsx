@@ -155,6 +155,7 @@ function StandardSignupFlow({
   const targetPath = queryTargetPath
     ? getSafeRedirectPath(queryTargetPath)
     : undefined;
+  const ssoCallbackUrl = targetPath ?? getSafeRedirectPath("/");
 
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -227,10 +228,7 @@ function StandardSignupFlow({
         // Store the SSO provider as the last used auth method
         setLastUsedAuthMethod(providerId as NextAuthProvider);
 
-        signIn(
-          providerId,
-          targetPath ? { callbackUrl: targetPath } : undefined,
-        );
+        signIn(providerId, { callbackUrl: ssoCallbackUrl });
         return; // stop further execution – page redirect expected
       }
 
@@ -431,7 +429,7 @@ function StandardSignupFlow({
       <SSOButtons
         authProviders={authProviders}
         action="sign up"
-        callbackUrl={targetPath}
+        callbackUrl={ssoCallbackUrl}
         lastUsedMethod={lastUsedAuthMethod}
         onProviderSelect={setLastUsedAuthMethod}
       />
@@ -451,6 +449,7 @@ function VerifiedSignupFlow({
   const targetPath = queryTargetPath
     ? getSafeRedirectPath(queryTargetPath)
     : undefined;
+  const ssoCallbackUrl = targetPath ?? getSafeRedirectPath("/");
   const setupTargetPath = getOnboardingTargetPath({
     targetPath,
     isLangfuseCloud,
@@ -525,10 +524,7 @@ function VerifiedSignupFlow({
 
       capture("sign_up:button_click", { provider: "sso" });
       setLastUsedAuthMethod(providerId as NextAuthProvider);
-      await signIn(
-        providerId,
-        targetPath ? { callbackUrl: targetPath } : undefined,
-      );
+      await signIn(providerId, { callbackUrl: ssoCallbackUrl });
       return true;
     } catch (error) {
       // Fall through to the regular sign-up, which rejects SSO domains itself.
@@ -671,7 +667,7 @@ function VerifiedSignupFlow({
       <SSOButtons
         authProviders={authProviders}
         action="sign up"
-        callbackUrl={targetPath}
+        callbackUrl={ssoCallbackUrl}
         lastUsedMethod={lastUsedAuthMethod}
         onProviderSelect={setLastUsedAuthMethod}
       />

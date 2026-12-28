@@ -32,7 +32,7 @@ use crate::{
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuWork},
     guardrails::{
-        BlockReason, Guardrail, GuardrailRejection, Guardrails, response::ResponseFormat,
+        BlockReason, GuardrailLocation, GuardrailRejection, Guardrails, response::ResponseFormat,
     },
     inference::MemoryReservation,
     observability::{ErrorOrigin, RequestObservation, provider_status_reason},
@@ -443,9 +443,9 @@ fn has_active_response_guardrails(
     status.is_success()
         && route.evaluates_response_guardrails()
         && context
-            .response_guardrails()
+            .guardrails()
             .iter()
-            .any(Guardrail::is_active)
+            .any(|guardrail| guardrail.is_active_on(GuardrailLocation::Response))
 }
 
 fn build_downstream_response(status: StatusCode, headers: HeaderMap, body: Body) -> Response<Body> {
@@ -570,9 +570,9 @@ impl InFlight {
         // Response guardrails never ran on this output, so it is not recorded.
         if self
             .context
-            .response_guardrails()
+            .guardrails()
             .iter()
-            .any(Guardrail::is_active)
+            .any(|guardrail| guardrail.is_active_on(GuardrailLocation::Response))
         {
             self.capture.suppress_output();
         }
@@ -823,7 +823,7 @@ impl ResponseGuardrailRun {
         reason: BlockReason,
     ) -> Result<Response<Body>, ForwardError> {
         let outcome = crate::guardrails::fail_closed_response_outcome(
-            self.execution.context.response_guardrails(),
+            self.execution.context.guardrails(),
             reason,
         );
         if let Some(rejection) = outcome.rejection() {
@@ -1022,7 +1022,7 @@ async fn read_bounded_response(
 
 /// Provider error statuses are relayed unchanged, so the handler's rejection log
 /// and error classification never see them.
-fn record_provider_status(observation: &RequestObservation, status: StatusCode) {
+pub(crate) fn record_provider_status(observation: &RequestObservation, status: StatusCode) {
     if !(status.is_client_error() || status.is_server_error()) {
         return;
     }

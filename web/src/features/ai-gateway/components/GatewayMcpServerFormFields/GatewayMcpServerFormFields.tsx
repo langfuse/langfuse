@@ -22,7 +22,7 @@ import { McpServerAuthSection } from "./components/McpServerAuthSection";
 type SectionKey = "server" | "capabilities";
 
 const SERVER_SLUG_HINT =
-  "URL-safe slug used in the gateway endpoint. Letters, numbers, hyphens, and underscores only (max 32 characters, no __).";
+  "URL-safe slug used in the gateway endpoint. Letters, numbers, hyphens, and underscores only (max 32 characters, no __, no trailing _).";
 const CAPABILITY_OPTIONS = GATEWAY_MCP_CAPABILITIES.map((capability) => ({
   value: capability,
   label: GATEWAY_MCP_CAPABILITY_LABELS[capability],

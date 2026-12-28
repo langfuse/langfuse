@@ -172,10 +172,11 @@ function LangfuseRefMediaTag({
   );
 }
 
+/** Blocked from session replay: the URI is customer data and may carry signed tokens. */
 function MediaUriText({ uri }: { uri: string }) {
   return (
     <span
-      className="inline-block max-w-full min-w-0 truncate align-middle"
+      className="ph-no-capture inline-block max-w-full min-w-0 truncate align-middle"
       title={uri}
     >
       {uri}

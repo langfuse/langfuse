@@ -38,11 +38,12 @@ type ObservationDispatchPayload = Extract<
  * Wire contract for executors. Observation runs keep the original `v1` body
  * with no `targetType`, so executors written before trace targets see no
  * change. `v2` carries a payload discriminated by a required `targetType`:
- * `{ targetType: "observation", observation, experiment? }` or
- * `{ targetType: "trace", trace }`, each member holding the one key named
- * after its `targetType`. A new member keeps `v2`; executors ignore unknown
- * fields and answer 4xx for an unknown `apiVersion` or `targetType`. Removing
- * a field or changing its meaning needs a new version.
+ * `{ targetType: "observation", observation, experiment? }`,
+ * `{ targetType: "trace", trace }` or `{ targetType: "session", session }`,
+ * each member holding the one key named after its `targetType`. A new member
+ * keeps `v2`; executors ignore unknown fields and answer 4xx for an unknown
+ * `apiVersion` or `targetType`. Removing a field or changing its meaning needs
+ * a new version.
  */
 type ExternalCodeEvalRequest =
   | (Omit<DispatchInput, "payload"> & {
@@ -54,6 +55,9 @@ type ExternalCodeEvalRequest =
 function toExternalRequest(input: DispatchInput): ExternalCodeEvalRequest {
   const { payload } = input;
   if (payload.targetType === "trace") {
+    return { apiVersion: "v2", ...input };
+  }
+  if (payload.targetType === "session") {
     return { apiVersion: "v2", ...input };
   }
   return {

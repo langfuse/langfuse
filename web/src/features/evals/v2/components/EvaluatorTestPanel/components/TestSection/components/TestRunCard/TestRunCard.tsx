@@ -1,12 +1,15 @@
 import { TestRunButton } from "@/src/features/evals/v2/components/Evaluators/Testing/components/TestRunButton/TestRunButton";
 import { useEvaluatorTestAvailability } from "@/src/features/evals/v2/hooks/useEvaluatorTestAvailability";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 export function TestRunCard({
   projectId,
+  timeRange,
   onRunTest,
 }: {
   projectId: string;
+  timeRange: AbsoluteTimeRange | null;
   onRunTest: () => void;
 }) {
   const selectedSampleLabel = useEvaluatorSetupStore((state) => {
@@ -15,7 +18,10 @@ export function TestRunCard({
       ? (observation.name ?? observation.traceName ?? observation.id)
       : null;
   });
-  const disabledReason = useEvaluatorTestAvailability(projectId);
+  const disabledReason = useEvaluatorTestAvailability({
+    projectId,
+    timeRange,
+  });
 
   return (
     <div className="bg-card text-card-foreground flex min-h-40 flex-col items-center justify-center gap-3 rounded-md border p-6 text-center">

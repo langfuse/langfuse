@@ -5,7 +5,7 @@ import { Sheet, SheetPortal } from "@/src/components/ui/sheet";
 import { Drawer, DrawerContent, DrawerTitle } from "@/src/components/ui/drawer";
 import { Separator } from "@/src/components/ui/separator";
 import { type LayerName } from "@/src/context/LayerContext/layers";
-import { type LangfuseItemType } from "@/src/components/ItemBadge";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import type { ListEntry } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { cn } from "@/src/utils/tailwind";
 import { memo, useCallback, useEffect, useState } from "react";
@@ -117,6 +117,8 @@ type TablePeekViewProps = Pick<
    * Useful for navigation controls or contextual actions.
    */
   footer?: React.ReactNode;
+  /** Optional strip above the header, e.g. naming the list the item belongs to. */
+  banner?: React.ReactNode;
 };
 
 // Shared DataTable selection controls live outside the peek but must never
@@ -377,6 +379,7 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
               <div className="flex w-full shrink-0 items-center justify-center pt-2 pb-1">
                 <div className="bg-muted h-1.5 w-12 rounded-full" />
               </div>
+              {props.banner}
               {header}
               {content}
             </DrawerContent>
@@ -424,6 +427,7 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
               <SheetPrimitive.Title className="sr-only">
                 {resolvedTitle}
               </SheetPrimitive.Title>
+              {props.banner}
               {header}
               {content}
               {/* Rendered last so it is not the dialog's initial focus target.

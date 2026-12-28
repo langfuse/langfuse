@@ -51,12 +51,21 @@ export type TopicClaimSkipReason =
   | "no_previous_topics"
   | ClaimRebaseReason;
 
+type TopicClaim =
+  | { applied: true }
+  | { applied: false; reason: TopicClaimSkipReason };
+
 export type TopicRefitMapMetrics = {
   /** One decision per map, or per label of a per-label map. */
-  claims: (
-    | { applied: true }
-    | { applied: false; reason: TopicClaimSkipReason }
-  )[];
+  claims: TopicClaim[];
+  /** Per decision, the traces that had a topic on the previous map: still in it, in another one, or in none. */
+  traceMoves: {
+    /** `unlabeled`: traces without a label on a per-label map, which no label's decision covers. */
+    claim: TopicClaim | { applied: false; reason: "unlabeled" };
+    kept: number;
+    moved: number;
+    unassigned: number;
+  }[];
   perLabel: boolean;
   claimCounts?: {
     carried: number;
@@ -314,12 +323,22 @@ export class TopicMetrics {
   /** Per-refit claim decision, topic transitions, and published map shape. */
   refitMap(input: TopicRefitMapMetrics): void {
     const per_label = String(input.perLabel);
+    const claimTags = (
+      claim: TopicRefitMapMetrics["traceMoves"][number]["claim"],
+    ) => ({
+      applied: String(claim.applied),
+      per_label,
+      ...(claim.applied ? {} : { reason: claim.reason }),
+    });
     for (const claim of input.claims)
-      recordIncrement("langfuse.topics.refit_claim", 1, {
-        applied: String(claim.applied),
-        per_label,
-        ...(claim.applied ? {} : { reason: claim.reason }),
-      });
+      recordIncrement("langfuse.topics.refit_claim", 1, claimTags(claim));
+    for (const { claim, ...counts } of input.traceMoves)
+      for (const [result, count] of Object.entries(counts))
+        if (count > 0)
+          recordIncrement("langfuse.topics.refit_traces", count, {
+            ...claimTags(claim),
+            result,
+          });
     const claimApplied = String(input.claims.some((claim) => claim.applied));
     if (input.claimCounts) {
       const actions = [

@@ -47,7 +47,10 @@ const { envMock, prismaMock, loggerMock, fetchMock } = vi.hoisted(() => {
         count: vi.fn(async () => 1),
         create: vi.fn(async (args: { data: unknown }) => args.data),
         update: vi.fn(async (): Promise<unknown> => ({})),
-        upsert: vi.fn(async (): Promise<unknown> => ({})),
+        upsert: vi.fn(
+          async (args?: { create?: unknown }): Promise<unknown> =>
+            args?.create ?? {},
+        ),
       },
       sessionView: {
         findMany: vi.fn(async (): Promise<unknown[]> => []),
@@ -55,11 +58,22 @@ const { envMock, prismaMock, loggerMock, fetchMock } = vi.hoisted(() => {
       },
       projectMembership: {
         create: vi.fn(async (args: { data: unknown }) => args.data),
+        upsert: vi.fn(
+          async (args?: { create?: unknown }): Promise<unknown> =>
+            args?.create ?? {},
+        ),
       },
       membershipInvitation: {
         findFirst: vi.fn(async (): Promise<unknown> => null),
         findMany: vi.fn(async (): Promise<unknown[]> => []),
-        deleteMany: vi.fn(async () => ({ count: 0 })),
+        deleteMany: vi.fn(
+          async (args?: { where?: { id?: string | { in?: unknown[] } } }) => ({
+            count:
+              typeof args?.where?.id === "string"
+                ? 1
+                : (args?.where?.id?.in?.length ?? 0),
+          }),
+        ),
       },
       project: {
         findUnique: vi.fn(async (): Promise<unknown> => null),
@@ -1003,6 +1017,7 @@ describe("call site: admin API handleUpdateMembership", () => {
           projectIds: [],
           isIngestionSuspended: false,
           accessAuditLogEnabled: false,
+          supportAccess: false,
         },
       ],
       boundResource: { orgId: "org-1" },
@@ -1241,6 +1256,44 @@ describe("call site: createProjectMembershipsOnSignup", () => {
       userId: "user-invited",
       email: "invitee@test.com",
       role: "DEVELOPER", // MEMBER -> DEVELOPER
+    });
+  });
+
+  it("syncs the preserved org role instead of sending removeUser for a leftover NONE invite", async () => {
+    prismaMock.organizationMembership.findFirst.mockResolvedValueOnce({
+      id: "org-membership-existing",
+    });
+    prismaMock.membershipInvitation.findMany.mockResolvedValueOnce([
+      {
+        id: "inv-stale",
+        orgId: "org-9",
+        orgRole: "NONE",
+        projectId: null,
+        projectRole: null,
+        email: "existing@test.com",
+      },
+    ]);
+    prismaMock.organizationMembership.findUnique.mockResolvedValueOnce({
+      id: "org-membership-existing",
+      orgId: "org-9",
+      userId: "user-existing",
+      role: "OWNER",
+    });
+
+    await createProjectMembershipsOnSignup({
+      id: "user-existing",
+      email: "existing@test.com",
+      name: "Existing",
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const bridgeBody = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(bridgeBody).toMatchObject({
+      type: "setUserRole",
+      orgId: "org-9",
+      userId: "user-existing",
+      email: "existing@test.com",
+      role: "ADMIN", // preserved OWNER -> ADMIN, not removeUser
     });
   });
 });

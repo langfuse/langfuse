@@ -26,9 +26,26 @@ export type BlobStorageFieldErrors = Partial<
   Record<keyof BlobStorageFormValues, string>
 >;
 
-export function fieldControlProps(
-  name: keyof BlobStorageFormValues,
-  errors: BlobStorageFieldErrors,
+// The destination and schedule fields every export shares.
+export type BlobStorageSharedFormValues = Omit<
+  BlobStorageFormValues,
+  "exportSource" | "exportFieldGroups"
+>;
+
+export type BlobStorageSharedFieldChange = <
+  K extends keyof BlobStorageSharedFormValues,
+>(
+  name: K,
+  value: BlobStorageSharedFormValues[K],
+) => void;
+
+export type BlobStorageSharedFieldErrors = Partial<
+  Record<keyof BlobStorageSharedFormValues, string>
+>;
+
+export function fieldControlProps<K extends string>(
+  name: K,
+  errors: Partial<Record<K, string>>,
 ) {
   const invalid = errors[name] !== undefined;
   return {
@@ -65,12 +82,13 @@ export function toStoredFieldGroups(
     : groups;
 }
 
-export function buildBlobStorageFormValues(
-  state:
-    | (Partial<BlobStorageIntegration> & { hasSecretAccessKey?: boolean })
-    | undefined,
-  exportSourceCtx: ExportSourceContext,
-): BlobStorageFormValues {
+export type StoredBlobStorageIntegration =
+  | (Partial<BlobStorageIntegration> & { hasSecretAccessKey?: boolean })
+  | undefined;
+
+export function buildBlobStorageSharedFormValues(
+  state: StoredBlobStorageIntegration,
+): BlobStorageSharedFormValues {
   // A saved GCS integration with no stored key uses default credentials;
   // preselect that so re-saving does not demand a key.
   const isKeylessGcs =
@@ -95,6 +113,16 @@ export function buildBlobStorageFormValues(
     fileType: state?.fileType || "PARQUET",
     exportMode: state?.exportMode || "FULL_HISTORY",
     exportStartDate: state?.exportStartDate || null,
+    compressed: state?.compressed ?? true,
+  };
+}
+
+export function buildBlobStorageFormValues(
+  state: StoredBlobStorageIntegration,
+  exportSourceCtx: ExportSourceContext,
+): BlobStorageFormValues {
+  return {
+    ...buildBlobStorageSharedFormValues(state),
     exportSource: getExportSourceFormValue(
       state?.exportSource,
       exportSourceCtx,
@@ -106,6 +134,5 @@ export function buildBlobStorageFormValues(
         ? (state.exportFieldGroups as ExportFieldGroup[])
         : [...OBSERVATION_FIELD_GROUPS_FULL],
     ),
-    compressed: state?.compressed ?? true,
   };
 }

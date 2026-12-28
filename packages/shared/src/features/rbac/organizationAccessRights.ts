@@ -23,6 +23,7 @@ export const organizationScopes = [
   "langfuseCloudBilling:CRUD",
   "organizationUsage:read",
   "orgAuditLogs:read",
+  "orgAuditLogExport:CRUD",
 ] as const;
 
 // type string of all Resource:Action, e.g. "organizationMembers:read"
@@ -51,6 +52,7 @@ export const organizationRoleAccessRights: Record<Role, OrganizationScope[]> = {
     "langfuseCloudBilling:CRUD",
     "organizationUsage:read",
     "orgAuditLogs:read",
+    "orgAuditLogExport:CRUD",
     // used for api keys
     "projects:read",
   ],
@@ -72,6 +74,7 @@ export const organizationRoleAccessRights: Record<Role, OrganizationScope[]> = {
     "groups:CUD",
     "organizationUsage:read",
     "orgAuditLogs:read",
+    "orgAuditLogExport:CRUD",
     // used for api keys
     "projects:read",
   ],

@@ -303,6 +303,16 @@ describe("useOrganizationSettingsPages", () => {
       expect(visibleSlugs()).not.toContain("models");
     });
 
+    it("shows the audit log export page to owners and admins, not to members", () => {
+      for (const role of [Role.OWNER, Role.ADMIN]) {
+        grantScopesOf(role);
+        expect(visibleSlugs()).toContain("audit-log-export");
+      }
+
+      grantScopesOf(Role.MEMBER);
+      expect(visibleSlugs()).not.toContain("audit-log-export");
+    });
+
     it("shows Projects to AI_GATEWAY members with a project", () => {
       grantScopesOf(Role.AI_GATEWAY);
       vi.mocked(useQueryProjectOrOrganization).mockReturnValue({

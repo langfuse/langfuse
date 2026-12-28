@@ -39,6 +39,7 @@ import {
   query as analyticsQuery,
 } from "@langfuse/shared/query";
 
+import { GatewayApiKeyRepository } from "./apiKey/gatewayApiKeyRepository";
 import {
   GatewayApiKeyService,
   gatewayApiKeyCreatorScopes,
@@ -62,6 +63,7 @@ import {
 import { gatewayGuardrailRouter } from "./guardrails/gatewayGuardrailRouter";
 import { gatewayMcpAccessPolicyRouter } from "./mcp/accessPolicies/gatewayMcpAccessPolicyRouter";
 import { gatewayMcpServerRouter } from "./mcp/servers/gatewayMcpServerRouter";
+import { GatewayMcpServerService } from "./mcp/servers/gatewayMcpServerService";
 import { gatewayModelAccessPolicyRouter } from "./modelAccess/gatewayModelAccessPolicyRouter";
 import { gatewayRateLimitRouter } from "./rateLimits/gatewayRateLimitRouter";
 import { gatewayVirtualModelRouter } from "./virtualModels/gatewayVirtualModelRouter";
@@ -373,13 +375,50 @@ export const aiGatewayRouter = createTRPCRouter({
 
   /** What a key owner needs to point a client at the gateway; no connection details. */
   getClientSetup: protectedOrganizationProcedure
-    .input(organizationInput)
+    .input(
+      organizationInput.extend({
+        apiKeyId: z.string().min(1).optional(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
-      const connections = await new GatewayProviderService(ctx.prisma).listAll(
-        input.orgId,
-        GatewayConnectionStatus.ENABLED,
-      );
+      const resolveMcpServers = async () => {
+        const mcpServerService = new GatewayMcpServerService(ctx.prisma);
+        const includeGroups = hasGroupsEntitlement(ctx.session, input.orgId);
+        if (!input.apiKeyId) {
+          return mcpServerService.listAccessibleNames({
+            organizationId: input.orgId,
+            userId: ctx.session.user.id,
+            includeGroups,
+          });
+        }
+        const usageScope = getGatewayUsageScope({
+          session: ctx.session,
+          orgId: input.orgId,
+        });
+        const subject = await new GatewayApiKeyRepository(
+          ctx.prisma,
+        ).getGatewayApiKeySubject({
+          organizationId: input.orgId,
+          ownerUserId: getKeyOwnerFilter(usageScope),
+          apiKeyId: input.apiKeyId,
+        });
+        if (!subject) return [];
+        return mcpServerService.listAccessibleNames({
+          organizationId: input.orgId,
+          apiKeyId: subject.id,
+          userId: subject.userId,
+          includeGroups,
+        });
+      };
+
+      const [connections, mcpServers] = await Promise.all([
+        new GatewayProviderService(ctx.prisma).listAll(
+          input.orgId,
+          GatewayConnectionStatus.ENABLED,
+        ),
+        resolveMcpServers(),
+      ]);
       const families = (connection: (typeof connections)[number]) => {
         if (
           connection.provider === "BEDROCK" ||
@@ -418,6 +457,7 @@ export const aiGatewayRouter = createTRPCRouter({
           ),
         ],
         apiProviders: [...new Set(connections.flatMap(families))],
+        mcpServers,
       };
     }),
 
