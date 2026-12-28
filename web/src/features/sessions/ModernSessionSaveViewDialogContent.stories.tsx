@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { type ComponentProps } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
 
 import preview from "@/.storybook/preview";
 import { ModernSessionSaveViewDialogContent } from "@/src/features/sessions/ModernSessionSaveViewDialogContent";
@@ -74,5 +74,23 @@ export const LegacyPreset = meta.story({
       "Session filters",
       "PROJECT",
     );
+  },
+});
+
+export const ImeConfirmEnterDoesNotSave = meta.story({
+  name: "(Test) An Enter that confirms an IME composition does not save",
+  args: defaultArgs,
+  play: async ({ args }) => {
+    const input = within(document.body).getByRole("textbox", {
+      name: "View name",
+    });
+    await userEvent.type(input, "東京");
+    await fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    // Safari reports the confirming Enter with isComposing already false.
+    await fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    await expect(args.onSave).not.toHaveBeenCalled();
+
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await expect(args.onSave).toHaveBeenCalledWith("東京", "PRIVATE");
   },
 });
