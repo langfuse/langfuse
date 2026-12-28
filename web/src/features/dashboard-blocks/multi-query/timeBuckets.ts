@@ -1,4 +1,6 @@
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
+import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
+import { type DashboardDateRangeAggregationOption } from "@/src/utils/date-range-utils";
 
 export type WidgetTimeBuckets = NonNullable<
   MultiQueryTab["display"]["timeBuckets"]
@@ -68,6 +70,30 @@ export function applyTimeBucketLimit(
         Math.floor(durationMs / BUCKET_MS[size]) + 1 <= MAX_FIXED_TIME_BUCKETS,
     ) ?? "month"
   );
+}
+
+const PREVIEW_PRESETS: Record<
+  FixedTimeBucket,
+  DashboardDateRangeAggregationOption
+> = {
+  hour: "last7Days",
+  day: "last30Days",
+  week: "last90Days",
+  month: "last1Year",
+};
+
+/**
+ * The preset a chart is previewed over when no dashboard provides a range: one
+ * its interval reads well on, or 30 days without one or when the plan locks it.
+ */
+export function previewPresetFor(
+  { chartType, timeBuckets }: MultiQueryTab["display"],
+  isLocked: (preset: DashboardDateRangeAggregationOption) => boolean,
+): DashboardDateRangeAggregationOption {
+  if (!isTimeSeriesChart(chartType) || !isFixedTimeBucket(timeBuckets))
+    return "last30Days";
+  const preset = PREVIEW_PRESETS[timeBuckets];
+  return isLocked(preset) ? "last30Days" : preset;
 }
 
 /** Why a chart shows a coarser bucket size than it is set to. */

@@ -19,6 +19,7 @@ import {
 } from "@/src/features/widgets/chart-library/chart-props";
 import { type FilterState, type OrderByState } from "@langfuse/shared";
 import { buildWidgetQuery } from "@/src/features/widgets/fns/buildWidgetQuery";
+import { dashboardWidgetEditorPath } from "@/src/features/widgets/fns/dashboardWidgetEditorPath";
 import {
   getWidgetRowLimit,
   toWidgetChartDataPoints,
@@ -535,7 +536,12 @@ function ClassicDashboardWidget({
 
   const handleEdit = () => {
     router.push(
-      `/project/${projectId}/widgets/${placement.widgetId}?dashboardId=${dashboardId}`,
+      dashboardWidgetEditorPath({
+        projectId,
+        widgetId: placement.widgetId,
+        dashboardId,
+        dateRange,
+      }),
     );
   };
 
@@ -548,7 +554,12 @@ function ClassicDashboardWidget({
       });
       utils.dashboard.getDashboard.invalidate().then(() => {
         router.push(
-          `/project/${projectId}/widgets/${data.widgetId}?dashboardId=${dashboardId}`,
+          dashboardWidgetEditorPath({
+            projectId,
+            widgetId: data.widgetId,
+            dashboardId,
+            dateRange,
+          }),
         );
       });
     },

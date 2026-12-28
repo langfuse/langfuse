@@ -40,7 +40,8 @@ import { NumberTileThresholdFields } from "./NumberTileThresholdFields";
 import { numberTileBandError } from "@/src/features/widgets/chart-library/prepareBigNumber";
 import { MultiQueryTabSources } from "./MultiQueryTabSources";
 import { MultiQueryTimeBuckets } from "./MultiQueryTimeBuckets";
-import { coarsenedTimeBucketsMessage } from "./timeBuckets";
+import { CoarsenedTimeBucketsHint } from "./CoarsenedTimeBucketsHint";
+import { previewPresetFor } from "./timeBuckets";
 import {
   incompatibleTabUnits,
   numberFormatForUnitFormulas,
@@ -106,8 +107,22 @@ export function MultiQueryEditor({
   const active = singleChart(config);
   // What is checked, previewed and saved. The inputs keep editing `active`.
   const checked = numberFormatForUnitFormulas(active, readPath);
+  const lookbackLimit = useEntitlementLimit("data-access-days");
+  const presetLockedOn = usePresetLockedOn();
+  const presetsFooterLock = usePresetsFooterLock();
   // The preview has its own range. The page keeps the one it had.
-  const [previewTimeRange, setPreviewTimeRange] = useState<TimeRange>();
+  const [pickedTimeRange, setPickedTimeRange] = useState<TimeRange>();
+  // Without a page range, the preview follows the interval until a range is picked.
+  const followedPreset = dateRange
+    ? undefined
+    : previewPresetFor(
+        active.display,
+        (preset) => presetLockedOn(preset) !== null,
+      );
+  const previewTimeRange = useMemo<TimeRange | undefined>(
+    () => pickedTimeRange ?? (followedPreset && { range: followedPreset }),
+    [pickedTimeRange, followedPreset],
+  );
   const previewRange = useMemo(
     () =>
       (previewTimeRange && toAbsoluteTimeRange(previewTimeRange)) ?? undefined,
@@ -116,14 +131,10 @@ export function MultiQueryEditor({
   const pageTimeRange = useDashboardDateRange({
     dashboardDefault: dashboardDefaultRange,
   }).timeRange;
-  const lookbackLimit = useEntitlementLimit("data-access-days");
-  const presetLockedOn = usePresetLockedOn();
-  const presetsFooterLock = usePresetsFooterLock();
   // Until a range is picked, the page's preset shows only when the editor was handed that window.
   // A preset's two ends are read from the clock separately, so its length can be off by a few milliseconds.
   const openedOn = (() => {
-    if (!dateRange) return pageTimeRange;
-    if (!("range" in pageTimeRange)) return dateRange;
+    if (!dateRange || !("range" in pageTimeRange)) return dateRange;
     const minutes =
       dashboardDateRangeAggregationSettings[
         pageTimeRange.range as keyof typeof dashboardDateRangeAggregationSettings
@@ -292,17 +303,56 @@ export function MultiQueryEditor({
           </div>
         )}
       </div>
-      <div className="p-4 pb-0 md:hidden">
-        <Tabs value={mobileArea} onValueChange={setMobileArea}>
-          <Tabs.List variant="inset" size="sm" aria-label="Chart editor areas">
-            <Tabs.Trigger value="series" label="Queries" />
-            <Tabs.Trigger value="preview" label="Preview" />
-          </Tabs.List>
-        </Tabs>
-      </div>
-      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(24rem,2fr)_minmax(0,3fr)]">
+      <div className="grid min-h-0 flex-1 grid-rows-[auto_1fr] md:grid-cols-[minmax(24rem,2fr)_minmax(0,3fr)]">
+        <div className="flex min-w-0 items-center gap-1.5 px-5 py-4 md:col-start-2 md:pt-5 md:pb-0">
+          <div className="shrink-0 md:hidden">
+            <Tabs value={mobileArea} onValueChange={setMobileArea}>
+              <Tabs.List
+                variant="inset"
+                size="sm"
+                aria-label="Chart editor areas"
+              >
+                <Tabs.Trigger value="series" label="Queries" />
+                <Tabs.Trigger value="preview" label="Preview" />
+              </Tabs.List>
+            </Tabs>
+          </div>
+          <h3 className="hidden text-sm font-bold lg:block">Preview</h3>
+          <div
+            className={`${mobileArea === "preview" ? "flex" : "hidden"} ml-auto min-w-0 items-center gap-1.5 md:flex`}
+          >
+            {scopeNotes.length > 0 ? (
+              <InfoHint label="Filter scope" content={scopeNotes.join(" ")} />
+            ) : null}
+            {coarsened && <CoarsenedTimeBucketsHint coarsened={coarsened} />}
+            <TimeRangePicker
+              compact
+              presetLockedOn={presetLockedOn}
+              presetsFooter={
+                presetsFooterLock && <PresetLockFooter {...presetsFooterLock} />
+              }
+              timeRange={previewTimeRange ?? openedOn}
+              onTimeRangeChange={(timeRange) => {
+                setPickedTimeRange(timeRange);
+                track("multi_query_preview_range_changed");
+              }}
+              timeRangePresets={DASHBOARD_AGGREGATION_OPTIONS}
+              className="my-0 min-w-0"
+              triggerClassName="h-6 max-w-full px-2 text-xs"
+              disabled={
+                lookbackLimit
+                  ? {
+                      before: new Date(
+                        Date.now() - lookbackLimit * 24 * 60 * 60 * 1000,
+                      ),
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        </div>
         <div
-          className={`${mobileArea === "series" ? "flex" : "hidden"} bg-muted/50 min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-5 md:flex md:border-r`}
+          className={`${mobileArea === "series" ? "flex" : "hidden"} bg-muted/50 min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-5 md:col-start-1 md:row-span-2 md:row-start-1 md:flex md:border-r`}
         >
           {active.display.chartType === "NUMBER" && (
             <NumberTileThresholdFields
@@ -357,49 +407,8 @@ export function MultiQueryEditor({
           </div>
         </div>
         <div
-          className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-5 md:flex`}
+          className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-5 pt-0 md:col-start-2 md:flex md:pt-5`}
         >
-          <div className="flex shrink-0 flex-col gap-1 pb-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="text-sm font-bold">Preview over</h3>
-              <TimeRangePicker
-                presetLockedOn={presetLockedOn}
-                presetsFooter={
-                  presetsFooterLock && (
-                    <PresetLockFooter {...presetsFooterLock} />
-                  )
-                }
-                timeRange={previewTimeRange ?? openedOn}
-                onTimeRangeChange={(timeRange) => {
-                  setPreviewTimeRange(timeRange);
-                  track("multi_query_preview_range_changed");
-                }}
-                timeRangePresets={DASHBOARD_AGGREGATION_OPTIONS}
-                className="my-0"
-                disabled={
-                  lookbackLimit
-                    ? {
-                        before: new Date(
-                          Date.now() - lookbackLimit * 24 * 60 * 60 * 1000,
-                        ),
-                      }
-                    : undefined
-                }
-              />
-              {scopeNotes.length > 0 ? (
-                <InfoHint label="Filter scope" content={scopeNotes.join(" ")} />
-              ) : null}
-            </div>
-            <p className="text-muted-foreground text-xs">
-              This range is not saved. On a dashboard, the widget uses the
-              dashboard&apos;s range.
-            </p>
-            {coarsened && (
-              <p className="text-xs">
-                {coarsenedTimeBucketsMessage(coarsened)}
-              </p>
-            )}
-          </div>
           {plotUnits.length > 1 && (
             <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-2 text-center">
               <p className="text-muted-foreground text-base">

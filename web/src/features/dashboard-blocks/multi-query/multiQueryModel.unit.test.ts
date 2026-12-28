@@ -22,6 +22,8 @@ import {
   multiQueryLoadingProgress,
   normalizeMultiQueryResults,
 } from "./multiQueryModel";
+import { previewPresetFor } from "./timeBuckets";
+import { toAbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 const config: MultiQueryTab = {
   id: "main",
@@ -120,6 +122,29 @@ describe("multi-query ordinary query composition", () => {
       granularity: "week",
       coarsened: { requested: "day", applied: "week" },
     });
+  });
+  it("previews each interval over a preset that shows it, within the plan's history", () => {
+    const line = "LINE_TIME_SERIES" as const;
+    const open = () => false;
+    for (const timeBuckets of ["hour", "day", "week", "month"] as const) {
+      const preset = previewPresetFor({ chartType: line, timeBuckets }, open);
+      const plan = buildMultiQueryPlan(
+        { ...config, display: { chartType: line, timeBuckets } },
+        { ...context, dateRange: toAbsoluteTimeRange({ range: preset })! },
+      );
+      expect(plan.coarsenedTimeBuckets).toBeUndefined();
+    }
+    const locksLongRanges = (preset: string) => preset !== "last30Days";
+    expect(
+      previewPresetFor(
+        { chartType: line, timeBuckets: "month" },
+        locksLongRanges,
+      ),
+    ).toBe("last30Days");
+    // A saved interval outlives a change to a chart type that doesn't use it.
+    expect(
+      previewPresetFor({ chartType: "NUMBER", timeBuckets: "hour" }, open),
+    ).toBe("last30Days");
   });
   it("keeps source queries running while a formula is incomplete, but rejects invalid queries and saves", () => {
     const draft: MultiQueryTab = {
