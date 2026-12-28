@@ -1040,7 +1040,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1079,7 +1079,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1108,7 +1108,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1182,7 +1182,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1211,7 +1211,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1242,7 +1242,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1272,7 +1272,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1307,7 +1307,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1339,7 +1339,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1371,7 +1371,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1445,7 +1445,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1477,7 +1477,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1509,7 +1509,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1547,7 +1547,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1581,7 +1581,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportPar
     "fn": "queryClickhouseExecRaw",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1656,7 +1656,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportPar
     "fn": "queryClickhouseExecRaw",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1731,7 +1731,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportRaw
     "fn": "queryClickhouseStreamRawText",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1762,7 +1762,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportRaw
     "fn": "queryClickhouseStreamRawText",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1836,7 +1836,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportRaw
     "fn": "queryClickhouseStreamRawText",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1910,7 +1910,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportRaw
     "fn": "queryClickhouseStreamRawText",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -5575,8 +5575,8 @@ exports[`golden: events metadata map and session resolution > getEventsForAnalyt
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
-      "param3": "2026-01-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
     },
     "route": "analytics_integration",
     "sql": "SELECT
