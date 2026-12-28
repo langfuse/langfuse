@@ -3759,16 +3759,18 @@ export class OtelIngestionProcessor {
     if (reported) return reported;
 
     // Vercel AI SDK: <= v6 reports milliseconds, v7 reports the GenAI
-    // semconv metric name in seconds.
+    // semconv metric name in seconds. The GenAI semconv span attribute is in
+    // seconds too; Strands Agents reports milliseconds.
     try {
       const secondsToFirstChunk =
-        attributes["gen_ai.client.operation.time_to_first_chunk"];
+        attributes["gen_ai.client.operation.time_to_first_chunk"] ||
+        attributes["gen_ai.response.time_to_first_chunk"];
       const msToFirstChunk =
         attributes["ai.response.msToFirstChunk"] ??
         attributes["ai.stream.msToFirstChunk"] ??
-        (secondsToFirstChunk != null && secondsToFirstChunk !== ""
+        (secondsToFirstChunk
           ? Number(secondsToFirstChunk) * 1000
-          : undefined);
+          : attributes["gen_ai.server.time_to_first_token"]);
       if (msToFirstChunk && startTimeISO) {
         const msToFirstChunkNumber = Math.ceil(Number(msToFirstChunk));
 

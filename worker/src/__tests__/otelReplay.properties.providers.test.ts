@@ -1105,6 +1105,8 @@ const attributeKeysReadDifferently = new Set([
   "ai.response.msToFirstChunk",
   "ai.stream.msToFirstChunk",
   "gen_ai.client.operation.time_to_first_chunk",
+  "gen_ai.response.time_to_first_chunk",
+  "gen_ai.server.time_to_first_token",
   // Token counts of the Vercel AI SDK scope that are not plain numbers.
   "gen_ai.usage.completion_tokens",
   "gen_ai.usage.input_tokens",

@@ -18,8 +18,8 @@ use crate::otel::value::{JsString, Value};
 
 mod rules;
 use rules::{
-    AI_PARAM_RULES, EXPLICIT_OBSERVATION_TYPES, FIRST_CHUNK_MS_KEYS, GENERATION_MODEL_KEYS,
-    GENKIT_CONFIG_SOURCES, GOOGLE_METADATA_KEYS, INFERRED_OBSERVATION_TYPES,
+    AI_PARAM_RULES, EXPLICIT_OBSERVATION_TYPES, FIRST_CHUNK_MS_KEYS, FIRST_CHUNK_SECONDS_KEYS,
+    GENERATION_MODEL_KEYS, GENKIT_CONFIG_SOURCES, GOOGLE_METADATA_KEYS, INFERRED_OBSERVATION_TYPES,
     LEGACY_GENERATION_KEYS, LEGACY_PARAM_KEYS, MODEL_NAME_KEYS, NAME_RULES, PARAM_PREFIXES,
     PROMPT_VERSION_KEYS, PROVIDER_OBSERVATION_TYPES, PUBLIC_KEYS, TAG_RULES, VERCEL_MODEL_KEYS,
     VERCEL_MODEL_OPERATIONS,
@@ -207,12 +207,16 @@ pub fn extract_completion_start_time(
     let offset = match primary_offset {
         Some(value) if is_js_truthy(value) => value_as_f64(Some(value)),
         Some(_) => None,
-        None => attributes
-            .get("gen_ai.client.operation.time_to_first_chunk")
-            .filter(|value| is_js_truthy(value))
-            .and_then(|value| value_as_f64(Some(value)))
-            .map(|seconds| seconds * 1000.0)
-            .filter(|milliseconds| milliseconds.is_finite()),
+        None => match select_first(attributes, FIRST_CHUNK_SECONDS_KEYS, is_js_truthy) {
+            Some(value) => value_as_f64(Some(value))
+                .map(|seconds| seconds * 1000.0)
+                .filter(|milliseconds| milliseconds.is_finite()),
+            // Strands Agents reports milliseconds.
+            None => attributes
+                .get("gen_ai.server.time_to_first_token")
+                .filter(|value| is_js_truthy(value))
+                .and_then(|value| value_as_f64(Some(value))),
+        },
     }?;
     let start = chrono::DateTime::parse_from_rfc3339(start_time).ok()?;
     let milliseconds = offset.ceil();
@@ -692,19 +696,28 @@ mod tests {
     }
 
     #[test]
-    fn completion_start_time_accepts_gen_ai_time_to_first_chunk_seconds() {
-        let attributes = json!({
-            "gen_ai.client.operation.time_to_first_chunk": 1.18922124899996
-        });
-
-        assert_eq!(
-            extract_completion_start_time(
-                attributes.as_object().unwrap(),
-                "2024-01-01T00:00:00.000Z",
-                &mut JsonParseCache::default(),
+    fn completion_start_time_accepts_gen_ai_time_to_first_chunk() {
+        for (key, value) in [
+            (
+                "gen_ai.client.operation.time_to_first_chunk",
+                1.18922124899996,
             ),
-            Some("2024-01-01T00:00:01.190Z".to_owned())
-        );
+            ("gen_ai.response.time_to_first_chunk", 1.18922124899996),
+            // Strands Agents reports milliseconds.
+            ("gen_ai.server.time_to_first_token", 1189.22124899996),
+        ] {
+            let attributes = json!({ key: value });
+
+            assert_eq!(
+                extract_completion_start_time(
+                    attributes.as_object().unwrap(),
+                    "2024-01-01T00:00:00.000Z",
+                    &mut JsonParseCache::default(),
+                ),
+                Some("2024-01-01T00:00:01.190Z".to_owned()),
+                "{key}"
+            );
+        }
     }
 
     #[test]

@@ -89,6 +89,11 @@ pub(super) const TAG_RULES: &[TagRule] = &[
 pub(super) const FIRST_CHUNK_MS_KEYS: &[&str] =
     &["ai.response.msToFirstChunk", "ai.stream.msToFirstChunk"];
 
+pub(super) const FIRST_CHUNK_SECONDS_KEYS: &[&str] = &[
+    "gen_ai.client.operation.time_to_first_chunk",
+    "gen_ai.response.time_to_first_chunk",
+];
+
 pub(super) const PROMPT_VERSION_KEYS: &[&str] = &[
     "langfuse.observation.prompt.version",
     "langfuse.prompt.version",
