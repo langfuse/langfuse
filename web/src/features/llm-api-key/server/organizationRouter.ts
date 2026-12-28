@@ -9,7 +9,6 @@ import {
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
-  protectedOrganizationProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 
 import {
@@ -69,7 +68,7 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
       });
     }),
 
-  create: protectedOrganizationProcedureWithoutTracing
+  create: protectedOrganizationProcedure
     .input(CreateOrganizationLlmApiKey)
     .mutation(async ({ input, ctx }) => {
       requireAccess({
@@ -90,7 +89,7 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
       });
     }),
 
-  update: protectedOrganizationProcedureWithoutTracing
+  update: protectedOrganizationProcedure
     .input(UpdateOrganizationLlmApiKey)
     .mutation(async ({ input, ctx }) => {
       requireAccess({
@@ -130,7 +129,7 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
       return { success: true };
     }),
 
-  test: protectedOrganizationProcedureWithoutTracing
+  test: protectedOrganizationProcedure
     .input(CreateOrganizationLlmApiKey)
     .mutation(async ({ input, ctx }) => {
       requireAccess({
@@ -148,7 +147,7 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
       });
     }),
 
-  testUpdate: protectedOrganizationProcedureWithoutTracing
+  testUpdate: protectedOrganizationProcedure
     .input(UpdateOrganizationLlmApiKey)
     .mutation(async ({ input, ctx }) => {
       requireAccess({
@@ -184,7 +183,7 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
       };
     }),
 
-  bedrockExternalId: protectedOrganizationProcedureWithoutTracing
+  bedrockExternalId: protectedOrganizationProcedure
     .input(
       z.object({
         orgId: z.string(),

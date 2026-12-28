@@ -551,11 +551,6 @@ const EnvSchema = z.object({
     .positive()
     .default(2 * 1024 * 1024),
 
-  // Metering data Postgres export - Langfuse Cloud
-  LANGFUSE_POSTGRES_METERING_DATA_EXPORT_IS_ENABLED: z
-    .enum(["true", "false"])
-    .default("false"),
-
   // When disabled: Usage is still tracked in DB but no emails are sent and no orgs are blocked
   // When enabled: Full enforcement (emails + blocking)
   LANGFUSE_FREE_TIER_USAGE_THRESHOLD_ENFORCEMENT_ENABLED: z

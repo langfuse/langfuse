@@ -14,7 +14,6 @@ import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAc
 import {
   createTRPCRouter,
   protectedProjectProcedure,
-  protectedProjectProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 
 function asBadRequest(error: unknown): never {
@@ -63,8 +62,7 @@ export const externalMediaStorageRouter = createTRPCRouter({
       };
     }),
 
-  // Untraced: the response is the decrypted external ID.
-  getExternalId: protectedProjectProcedureWithoutTracing
+  getExternalId: protectedProjectProcedure
     .input(z.object({ projectId: z.string() }))
     .query(async ({ input, ctx }) => {
       throwIfNoProjectAccess({
@@ -77,7 +75,7 @@ export const externalMediaStorageRouter = createTRPCRouter({
       );
     }),
 
-  update: protectedProjectProcedureWithoutTracing
+  update: protectedProjectProcedure
     .input(
       externalMediaStorageFormSchema.extend({
         projectId: z.string(),

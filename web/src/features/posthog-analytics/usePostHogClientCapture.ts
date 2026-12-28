@@ -52,6 +52,9 @@ const events = {
     "test_in_playground_button_click",
     "display_mode_switch",
     "download_button_click",
+    // Same JSON as the download action, usually pasted into a coding agent.
+    // `outcome` is copied, too_large, or failed — never the payload.
+    "copy_json",
     "view_mode_switch",
     "tree_panel_toggle",
     "graph_view_toggle",
@@ -336,6 +339,7 @@ const events = {
     "widget_added",
     "chart_tab_switch",
     "date_range_changed",
+    "default_date_range_saved",
     "new_widget_form_open",
     "new_dashboard_form_open",
     // Fired from the New dashboard dialog; `source` is blank | template | halo.

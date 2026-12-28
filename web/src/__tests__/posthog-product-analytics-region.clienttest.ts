@@ -15,6 +15,11 @@ const { postHogInitMock } = vi.hoisted(() => ({
   postHogInitMock: vi.fn(),
 }));
 
+vi.mock("@sentry/nextjs", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getReplay: vi.fn(),
+}));
+
 vi.mock("posthog-js", () => ({
   default: {
     init: postHogInitMock,

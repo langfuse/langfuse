@@ -1,7 +1,10 @@
 import type { Session } from "next-auth";
 import { prisma, Prisma } from "@langfuse/shared/src/db";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { mixpanelIntegrationRouter } from "@/src/features/mixpanel-integration/mixpanel-integration-router";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import {
   LEGACY_ANALYTICS_EXPORTER_CUTOFF,
@@ -11,6 +14,10 @@ import {
 import { decrypt } from "@langfuse/shared/encryption";
 import { env } from "@/src/env.mjs";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({
+  mixpanelIntegration: mixpanelIntegrationRouter,
+});
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const PRE_CUTOFF = new Date(
@@ -59,7 +66,7 @@ describe("Mixpanel Integration delete", () => {
       session: buildSession(orgId, project.id),
       headers: {},
     });
-    const caller = appRouter.createCaller({ ...ctx, prisma });
+    const caller = testRouter.createCaller({ ...ctx, prisma });
 
     vi.spyOn(prisma.mixpanelIntegration, "delete").mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError(
@@ -105,7 +112,7 @@ describe("Mixpanel Integration legacy export source cutoff gate", () => {
       session: buildSession(orgId, project.id),
       headers: {},
     });
-    const caller = appRouter.createCaller({ ...ctx, prisma });
+    const caller = testRouter.createCaller({ ...ctx, prisma });
     return { project, caller };
   };
 
