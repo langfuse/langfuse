@@ -244,6 +244,22 @@ describe("UpsertModelFormDialogController price editor", () => {
     ).toEqual(fastModeTier.conditions);
   });
 
+  it("keeps spaces typed inside a model parameter value", async () => {
+    openEditDialog([defaultTier, fastModeTier]);
+
+    const valuesInput = screen.getByPlaceholderText(
+      "fast, priority",
+    ) as HTMLInputElement;
+    retype(valuesInput, "flex, priority plus ");
+    expect(valuesInput.value).toBe("flex, priority plus ");
+    submit();
+
+    await waitFor(() => expect(upsertMutateAsync).toHaveBeenCalledTimes(1));
+    expect(
+      upsertMutateAsync.mock.calls[0][0].pricingTiers[1].conditions[0].values,
+    ).toEqual(["flex", "priority plus"]);
+  });
+
   it("renaming a clone keeps a custom match pattern but follows a generated one", () => {
     const custom = String.raw`(?i)^(gpt-realtime-2\.\d+)$`;
     openCloneDialog(custom);

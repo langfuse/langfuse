@@ -227,9 +227,11 @@ export function TierConditionsEditor({
                           field.onChange(
                             isUsageCondition
                               ? parseFloat(e.target.value)
-                              : e.target.value
+                              : // Trailing spaces are kept while typing so a
+                                // value can contain spaces; saving trims them.
+                                e.target.value
                                   .split(",")
-                                  .map((value) => value.trim()),
+                                  .map((value) => value.trimStart()),
                           )
                         }
                       />

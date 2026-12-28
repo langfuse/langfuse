@@ -17,7 +17,10 @@ export const toPricingTierInputs = (
     conditions: tier.conditions.map((condition) =>
       "usageDetailPattern" in condition
         ? { ...condition, caseSensitive: condition.caseSensitive ?? false }
-        : condition,
+        : {
+            ...condition,
+            values: condition.values.map((value) => value.trim()),
+          },
     ),
     prices: Object.fromEntries(
       values.usageTypes.flatMap((row) => {
