@@ -28,7 +28,7 @@ export type PrincipalOrganization = {
   supportAccess: boolean;
 };
 
-/** Principal is an authorized admin, user, ephemeral credential, api key, or OAuth access token, discriminated on kind. */
+/** Principal is an authorized admin, user, ephemeral credential, or api key, discriminated on kind. */
 export type Principal =
   | { kind: "admin"; userId: string | null }
   | {
@@ -37,9 +37,12 @@ export type Principal =
       organizations: PrincipalOrganization[];
     }
   | {
+      /** A short-lived credential acting for a user, such as an OAuth access token. */
       kind: "ephemeral";
       userId: string;
       organizations: PrincipalOrganization[];
+      /** The OAuth grant an access token was issued under, which binds the credential to the grant's organization. */
+      oauthGrant?: OAuthGrantBinding;
     }
   | {
       kind: "apiKey";
@@ -51,16 +54,14 @@ export type Principal =
       presentation: "publicKey" | "privateKey";
       organizations: PrincipalOrganization[];
       boundResource: BoundResource;
-    }
-  | {
-      /** An OAuth access token: a user acting through an application, bound to one organization. */
-      kind: "oauth";
-      userId: string;
-      clientId: string;
-      grantId: string;
-      organizations: PrincipalOrganization[];
-      boundResource: OrgResource;
     };
+
+/** OAuthGrantBinding is the grant, application and organization an OAuth access token acts under. */
+export type OAuthGrantBinding = {
+  grantId: string;
+  clientId: string;
+  orgId: string;
+};
 
 /** OrgResource identifies an org node. */
 type OrgResource = { orgId: string };

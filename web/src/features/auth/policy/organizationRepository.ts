@@ -52,13 +52,17 @@ export class OrganizationRepository {
     }
   }
 
-  /** getOrganizationsByUserId loads every org the user is a member of, each with all its live project ids. */
+  /** getOrganizationsByUserId loads every org the user is a member of, or only `orgId` when given, each with all its live project ids. */
   async getOrganizationsByUserId(
     userId: string,
+    orgId?: string,
   ): Promise<GetOrganizationsResult> {
     try {
       const organizations = await this.prisma.organization.findMany({
-        where: { organizationMemberships: { some: { userId } } },
+        where: {
+          organizationMemberships: { some: { userId } },
+          ...(orgId && { id: orgId }),
+        },
         include: {
           projects: { where: { deletedAt: null }, select: { id: true } },
         },
