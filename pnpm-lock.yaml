@@ -883,8 +883,8 @@ importers:
         specifier: ^0.4.6
         version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       oidc-provider:
-        specifier: 9.16.0
-        version: 9.16.0(supports-color@8.1.1)
+        specifier: 9.16.3
+        version: 9.16.3(supports-color@8.1.1)
       p-queue:
         specifier: 9.3.3
         version: 9.3.3
@@ -10682,8 +10682,8 @@ packages:
   ohash@2.0.11:
     resolution: {integrity: sha512-RdR9FQrFwNBNXAr4GixM8YaRZRJ5PUWbKYbE5eOsrwAjJW0q2REGcf79oYPsLyskQCZG1PLN+S/K1V00joZAoQ==}
 
-  oidc-provider@9.16.0:
-    resolution: {integrity: sha512-sOQVamZ1ueAPcBmgzWPcF5vyWuCzqxK5OnAg/PxUZZJy6B6lk3J26ks0+9LcwDLA0K9n6iaYGVMO7hKGEEtoDQ==}
+  oidc-provider@9.16.3:
+    resolution: {integrity: sha512-5Qps3HsU4Nn42BED8JCA4aovHvN0pl5s/+F4dOUzuCmBnvCBq648pKAauHs2Fy4+vNqjrmH2b4Z7QtE54g//KA==}
 
   oidc-token-hash@5.2.0:
     resolution: {integrity: sha512-6gj2m8cJZ+iSW8bm0FXdGF0YhIQbKrfP4yWTNzxc31U6MOjfEmB1rHvlYvxI1B7t7BCi1F2vYTT6YhtQRG4hxw==}
@@ -22750,7 +22750,7 @@ snapshots:
 
   ohash@2.0.11: {}
 
-  oidc-provider@9.16.0(supports-color@8.1.1):
+  oidc-provider@9.16.3(supports-color@8.1.1):
     dependencies:
       debug: 4.4.3(supports-color@8.1.1)
       jose: 6.3.0
