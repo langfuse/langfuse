@@ -4,6 +4,7 @@ import {
   deepParseJson,
   deepParseJsonIterative,
   parseJsonPrioritised,
+  stableJsonStringify,
 } from "./json";
 
 // Focused on the precision path (UNSAFE_NUMBER_PATTERN hit -> source-access
@@ -117,5 +118,112 @@ describe.each([
   it("preserves root string parsing above the object size limit", () => {
     const payload = "x".repeat(523_000);
     expect(parse(JSON.stringify({ payload }))).toEqual({ payload });
+  });
+});
+
+describe("stableJsonStringify", () => {
+  it("serializes Date instances via toJSON identically to ISO strings", () => {
+    const d1 = new Date("2026-01-01T00:00:00.000Z");
+    const d2 = new Date("2099-12-31T23:59:59.000Z");
+
+    expect(stableJsonStringify(d1)).toBe(JSON.stringify(d1));
+    expect(stableJsonStringify(new Date(Number.NaN))).toBe("null");
+
+    // Mirrors datetime FilterCondition comparison between Zod-coerced Date
+    // inputs and JSONB-deserialized ISO string filters.
+    const dateFilter = {
+      value: d1,
+      operator: ">",
+      type: "datetime",
+      column: "timestamp",
+    };
+    const stringFilter = {
+      column: "timestamp",
+      type: "datetime",
+      operator: ">",
+      value: d1.toISOString(),
+    };
+    const otherDateFilter = {
+      ...dateFilter,
+      value: d2,
+    };
+
+    expect(stableJsonStringify(dateFilter)).toBe(
+      stableJsonStringify(stringFilter),
+    );
+    expect(stableJsonStringify(dateFilter)).not.toBe(
+      stableJsonStringify(otherDateFilter),
+    );
+  });
+
+  it("invokes prototype and own toJSON(key) methods once and sorts returned objects", () => {
+    const at = new Date("2026-01-01T00:00:00.000Z");
+    let customCalls = 0;
+
+    class Box {
+      constructor(private readonly raw: number) {}
+      toJSON(key: string) {
+        return { z: this.raw, a: key };
+      }
+    }
+
+    const custom = {
+      toJSON(key: string) {
+        customCalls += 1;
+        return { second: key, first: at };
+      },
+    };
+
+    expect(
+      stableJsonStringify({
+        endpoint: new URL("https://example.com/a"),
+        box: new Box(7),
+        items: [custom, at],
+      }),
+    ).toBe(
+      '{"box":{"a":"box","z":7},"endpoint":"https://example.com/a","items":[{"first":"2026-01-01T00:00:00.000Z","second":"0"},"2026-01-01T00:00:00.000Z"]}',
+    );
+    expect(customCalls).toBe(1);
+  });
+
+  it("handles self-returning and undefined-returning toJSON without recursion", () => {
+    let selfCalls = 0;
+    const selfReturning = {
+      b: 2,
+      a: 1,
+      toJSON() {
+        selfCalls += 1;
+        return this;
+      },
+    };
+
+    expect(stableJsonStringify(selfReturning)).toBe('{"a":1,"b":2}');
+    expect(selfCalls).toBe(1);
+
+    const drop = {
+      toJSON() {
+        return undefined;
+      },
+    };
+    expect(stableJsonStringify(drop)).toBe("undefined");
+    expect(stableJsonStringify({ b: drop, a: 1 })).toBe('{"a":1}');
+    expect(stableJsonStringify([drop, 1])).toBe("[null,1]");
+  });
+
+  it("sorts object keys deterministically in UTF-16 code-unit order", () => {
+    expect(stableJsonStringify({ a: 1, B: 2, _c: 3, A: 4 })).toBe(
+      '{"A":4,"B":2,"_c":3,"a":1}',
+    );
+
+    const nullProto = Object.create(null) as Record<string, unknown>;
+    nullProto.b = 2;
+    nullProto.a = 1;
+    expect(stableJsonStringify(nullProto)).toBe('{"a":1,"b":2}');
+  });
+
+  it("serializes Buffer via toJSON with sorted keys", () => {
+    expect(stableJsonStringify(Buffer.from("hi"))).toBe(
+      '{"data":[104,105],"type":"Buffer"}',
+    );
   });
 });

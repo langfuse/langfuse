@@ -565,18 +565,34 @@ export function stableJsonStringify(value: unknown): string {
   return JSON.stringify(sortJsonValue(value)) ?? "undefined";
 }
 
-function sortJsonValue(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortJsonValue);
+function compareJsonKeys(left: string, right: string): number {
+  if (left < right) return -1;
+  return left > right ? 1 : 0;
+}
+
+function sortJsonValue(value: unknown, key = ""): unknown {
+  const normalized =
+    value &&
+    typeof value === "object" &&
+    typeof (value as { toJSON?: unknown }).toJSON === "function"
+      ? (value as { toJSON: (k: string) => unknown }).toJSON(key)
+      : value;
+
+  if (Array.isArray(normalized)) {
+    return normalized.map((item, index) => sortJsonValue(item, String(index)));
   }
 
-  if (value && typeof value === "object") {
+  if (normalized && typeof normalized === "object") {
     return Object.fromEntries(
-      Object.entries(value)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, nestedValue]) => [key, sortJsonValue(nestedValue)]),
+      Object.entries(normalized)
+        .filter(([, nestedValue]) => typeof nestedValue !== "function")
+        .sort(([left], [right]) => compareJsonKeys(left, right))
+        .map(([nestedKey, nestedValue]) => [
+          nestedKey,
+          sortJsonValue(nestedValue, nestedKey),
+        ]),
     );
   }
 
-  return value;
+  return normalized;
 }
