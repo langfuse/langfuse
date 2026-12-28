@@ -38,6 +38,9 @@ const TIME_GROUP_PARAM_CHUNK_SIZE = 50;
 const TRACE_ID_PARAM_CHUNK_SIZE = 2_000;
 const TRACE_PAIR_PARAM_CHUNK_SIZE = 1_000;
 
+// Four parameters per session branch.
+const SESSION_PARAM_CHUNK_SIZE = 200;
+
 const chunkItems = <T>(items: readonly T[], size: number) => {
   const chunks: T[][] = [];
   for (let offset = 0; offset < items.length; offset += size) {
@@ -45,6 +48,33 @@ const chunkItems = <T>(items: readonly T[], size: number) => {
   }
   return chunks;
 };
+
+/** events_full rows in the dispatch shape: full input/output, every metadata key and the tool fields. */
+const fullEventsQuery = (projectId: string | typeof NoProjectId) =>
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
+  new EventsQueryBuilder({ projectId })
+    .selectRaw(
+      "e.project_id",
+      "e.trace_id",
+      "e.session_id",
+      "e.environment",
+      "e.trace_name",
+      "e.span_id",
+      "e.parent_span_id",
+      "e.start_time",
+      "e.event_ts",
+      "e.type",
+      "e.name",
+      // The Topics renderer turns ERROR/WARNING levels into transcript error signals.
+      "e.level",
+      "e.status_message",
+    )
+    // Load full input/output (false = no truncation) and every metadata key.
+    .selectIO(false)
+    .selectMetadataExpanded()
+    .selectFieldSet("tools")
+    // Read events_full rather than the smaller, truncated events_core table.
+    .forceFullTable();
 
 type EventsDispatchEventStreamProps = {
   traces: ReadonlyArray<{
@@ -188,30 +218,7 @@ const buildEventsDispatchEventQuery = (
       0,
     ),
   );
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
-  const builder = new EventsQueryBuilder({ projectId: NoProjectId })
-    .selectRaw(
-      "e.project_id",
-      "e.trace_id",
-      "e.session_id",
-      "e.environment",
-      "e.trace_name",
-      "e.span_id",
-      "e.parent_span_id",
-      "e.start_time",
-      "e.event_ts",
-      "e.type",
-      "e.name",
-      // The Topics renderer turns ERROR/WARNING levels into transcript error signals.
-      "e.level",
-      "e.status_message",
-    )
-    // Load full input/output (false = no truncation) and every metadata key.
-    .selectIO(false)
-    .selectMetadataExpanded()
-    .selectFieldSet("tools")
-    // Read events_full rather than the smaller, truncated events_core table.
-    .forceFullTable()
+  const builder = fullEventsQuery(NoProjectId)
     // Separate filters retain project-prefix and trace-index pruning.
     .whereRaw(`(${projectPredicates.join(" OR ")})`, projectParams)
     .whereRaw(`(${traceIdPredicates.join(" OR ")})`, traceIdParams)
@@ -315,29 +322,7 @@ export async function* getTopicCostEstimateEventStream(props: {
     windowParams[`w${index}u`] = trace.maxStart + TRACE_QUERY_BUFFER_MS;
     return `(e.trace_id = {w${index}t: String} AND e.start_time BETWEEN fromUnixTimestamp64Milli({w${index}l: Int64}) AND fromUnixTimestamp64Milli({w${index}u: Int64}))`;
   });
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
-  const { query, params } = new EventsQueryBuilder({
-    projectId: props.projectId,
-  })
-    .selectRaw(
-      "e.project_id",
-      "e.trace_id",
-      "e.session_id",
-      "e.environment",
-      "e.trace_name",
-      "e.span_id",
-      "e.parent_span_id",
-      "e.start_time",
-      "e.event_ts",
-      "e.type",
-      "e.name",
-      "e.level",
-      "e.status_message",
-    )
-    .selectIO(false)
-    .selectMetadataExpanded()
-    .selectFieldSet("tools")
-    .forceFullTable()
+  const { query, params } = fullEventsQuery(props.projectId)
     .whereRaw("e.trace_id IN ({traceIds: Array(String)})", {
       traceIds: props.traces.map(({ traceId }) => traceId),
     })
@@ -376,4 +361,158 @@ export async function* getTopicCostEstimateEventStream(props: {
       result_overflow_mode: "throw",
     },
   });
+}
+
+export type EventsDispatchSessionSize = {
+  projectId: string;
+  sessionId: string;
+  /** Unmerged versions of an observation count as rows, as in the payload read. */
+  observationCount: number;
+  eventBytes: number;
+  /** First and last span start time, in milliseconds. */
+  firstStart: number;
+  lastStart: number;
+};
+
+const queryTags = (route: string, projectIds: string[]) => ({
+  route,
+  projectId: new Set(projectIds).size === 1 ? projectIds[0] : "MULTI_PROJECT",
+});
+
+/**
+ * Size of each session within its recorded span start bounds plus
+ * TRACE_QUERY_BUFFER_MS, from events_core in one grouped query. Sessions
+ * without rows there are absent.
+ */
+export async function getEventsDispatchSessionSizes(
+  sessions: ReadonlyArray<{
+    projectId: string;
+    sessionId: string;
+    minStart: number;
+    maxStart: number;
+  }>,
+  options: { maxExecutionTimeS?: number } = {},
+): Promise<EventsDispatchSessionSize[]> {
+  const sizes: EventsDispatchSessionSize[] = [];
+  for (const chunk of chunkItems(sessions, SESSION_PARAM_CHUNK_SIZE)) {
+    const params: Record<string, unknown> = {};
+    // Plain per-session comparisons keep project/time key pruning and the session_id skip index.
+    const branches = chunk.map((session, index) => {
+      params[`s${index}p`] = session.projectId;
+      params[`s${index}s`] = session.sessionId;
+      params[`s${index}l`] = session.minStart - TRACE_QUERY_BUFFER_MS;
+      params[`s${index}u`] = session.maxStart + TRACE_QUERY_BUFFER_MS;
+      return `(project_id = {s${index}p: String} AND session_id = {s${index}s: String} AND start_time >= fromUnixTimestamp64Milli({s${index}l: Int64}) AND start_time <= fromUnixTimestamp64Milli({s${index}u: Int64}))`;
+    });
+    for await (const row of queryClickhouseStream<{
+      project_id: string;
+      session_id: string;
+      observation_count: string;
+      total_event_bytes: string;
+      first_start: string;
+      last_start: string;
+    }>({
+      query: `
+        SELECT
+          project_id,
+          session_id,
+          count() AS observation_count,
+          sum(event_bytes) AS total_event_bytes,
+          toUnixTimestamp64Milli(min(start_time)) AS first_start,
+          toUnixTimestamp64Milli(max(start_time)) AS last_start
+        FROM events_core
+        WHERE ${branches.join("\n          OR ")}
+        GROUP BY project_id, session_id`,
+      params,
+      useMultipartParamsAuto: true,
+      tags: queryTags(
+        "events-dispatch-session-size",
+        chunk.map(({ projectId }) => projectId),
+      ),
+      preferredClickhouseService: "EventsReadOnly",
+      clickhouseSettings: {
+        max_threads: 2,
+        max_execution_time: options.maxExecutionTimeS ?? 30,
+        timeout_overflow_mode: "throw",
+      },
+    }))
+      sizes.push({
+        projectId: row.project_id,
+        sessionId: row.session_id,
+        observationCount: Number(row.observation_count),
+        eventBytes: Number(row.total_event_bytes),
+        firstStart: Number(row.first_start),
+        lastStart: Number(row.last_start),
+      });
+  }
+  return sizes;
+}
+
+/**
+ * Full events_full payloads of sessions within their exact first/last span
+ * start window, contiguous per (project_id, session_id). Like the trace
+ * stream, rows are not deduplicated by version or enriched with model data.
+ */
+export async function* getEventsDispatchSessionEventStream(
+  sessions: ReadonlyArray<
+    Pick<
+      EventsDispatchSessionSize,
+      "projectId" | "sessionId" | "firstStart" | "lastStart"
+    >
+  >,
+  options: {
+    requestTimeoutMs?: number;
+    /** Server-side query limit; the client timeout should exceed it. */
+    maxExecutionTimeS?: number;
+    maxResultBytes?: number;
+    queryId?: string;
+  } = {},
+): AsyncGenerator<EventsDispatchEventRow> {
+  for (const chunk of chunkItems(sessions, SESSION_PARAM_CHUNK_SIZE)) {
+    const windowParams: Record<string, unknown> = {};
+    const branches = chunk.map((session, index) => {
+      windowParams[`s${index}p`] = session.projectId;
+      windowParams[`s${index}s`] = session.sessionId;
+      windowParams[`s${index}l`] = session.firstStart;
+      // start_time has microseconds; the bounds have milliseconds.
+      windowParams[`s${index}u`] = session.lastStart + 1;
+      return `(e.project_id = {s${index}p: String} AND e.session_id = {s${index}s: String} AND e.start_time >= fromUnixTimestamp64Milli({s${index}l: Int64}) AND e.start_time < fromUnixTimestamp64Milli({s${index}u: Int64}))`;
+    });
+    const { query, params } = fullEventsQuery(NoProjectId)
+      .whereRaw(`(${branches.join(" OR ")})`, windowParams)
+      // Blocking sort, bounded by the caller's exact byte sum and maxResultBytes.
+      .orderByColumns([
+        { column: "e.project_id", direction: "ASC" },
+        { column: "e.session_id", direction: "ASC" },
+      ])
+      .buildWithParams();
+    yield* queryClickhouseStream<EventsDispatchEventRow>({
+      query,
+      queryId: options.queryId,
+      params,
+      useMultipartParamsAuto: true,
+      tags: queryTags(
+        "events-dispatch-session-read",
+        chunk.map(({ projectId }) => projectId),
+      ),
+      preferredClickhouseService: "EventsReadOnly",
+      clickhouseConfigs: {
+        compression: { response: true },
+        ...(options.requestTimeoutMs === undefined
+          ? {}
+          : { request_timeout: options.requestTimeoutMs }),
+      },
+      clickhouseSettings: {
+        max_threads: 2,
+        max_execution_time: options.maxExecutionTimeS ?? 30,
+        timeout_overflow_mode: "throw",
+        ...(options.maxResultBytes === undefined
+          ? {}
+          : {
+              max_result_bytes: String(options.maxResultBytes),
+              result_overflow_mode: "throw",
+            }),
+      },
+    });
+  }
 }

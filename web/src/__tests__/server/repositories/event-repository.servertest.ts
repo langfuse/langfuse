@@ -3,6 +3,8 @@ import {
   createOrgProjectAndApiKey,
   createEventsCh,
   getEventsDispatchEventStream,
+  getEventsDispatchSessionEventStream,
+  getEventsDispatchSessionSizes,
   getObservationsForTraceFromEventsTable,
   getObservationsWithIOForSessionFromEvents,
   getObservationsWithModelDataFromEventsTable,
@@ -490,6 +492,83 @@ describe("Clickhouse Events Repository Test", () => {
       expectedRows.map(({ span_id }) => span_id).sort(),
     );
   }, 120_000);
+
+  it("sizes sessions within their buffered bounds in one query and streams each sized session's exact window contiguously", async () => {
+    const projectId = randomUUID();
+    const otherProjectId = randomUUID();
+    const sessionId = randomUUID();
+    const secondSessionId = randomUUID();
+    const start = Date.now();
+    const buffer = 2 * 60_000;
+    const session = (id: string, at: number, eventBytes = 2) =>
+      createEvent({
+        project_id: projectId,
+        session_id: id,
+        start_time: new Date(at),
+        event_bytes: eventBytes,
+      });
+    const expected = [
+      session(sessionId, start - buffer, 100),
+      session(sessionId, start + 30_000, 200),
+      session(sessionId, start + 60_000 + buffer, 300),
+      session(secondSessionId, start, 400),
+    ];
+    await createEventsCh([
+      ...expected,
+      session(sessionId, start - buffer - 1),
+      session(sessionId, start + 60_000 + buffer + 1),
+      // The same session ID in a project that is not requested with it.
+      { ...session(sessionId, start), project_id: otherProjectId },
+    ]);
+
+    const sizes = await getEventsDispatchSessionSizes([
+      { projectId, sessionId, minStart: start, maxStart: start + 60_000 },
+      {
+        projectId,
+        sessionId: secondSessionId,
+        minStart: start,
+        maxStart: start,
+      },
+      {
+        projectId: otherProjectId,
+        sessionId: secondSessionId,
+        minStart: start,
+        maxStart: start,
+      },
+    ]);
+    expect(
+      sizes.sort((a, b) => (a.eventBytes < b.eventBytes ? -1 : 1)),
+    ).toEqual([
+      {
+        projectId,
+        sessionId: secondSessionId,
+        observationCount: 1,
+        eventBytes: 400,
+        firstStart: start,
+        lastStart: start,
+      },
+      {
+        projectId,
+        sessionId,
+        observationCount: 3,
+        eventBytes: 600,
+        firstStart: start - buffer,
+        lastStart: start + 60_000 + buffer,
+      },
+    ]);
+
+    const sessionGroups: string[] = [];
+    const spanIds: string[] = [];
+    for await (const row of getEventsDispatchSessionEventStream(sizes)) {
+      const key = JSON.stringify([row.project_id, row.session_id]);
+      if (sessionGroups.at(-1) !== key) sessionGroups.push(key);
+      spanIds.push(row.span_id);
+    }
+    expect(sessionGroups).toHaveLength(2);
+    expect(spanIds.sort()).toEqual(
+      expected.map(({ span_id }) => span_id).sort(),
+    );
+  });
 
   maybe("evaluator execution metrics", () => {
     it("returns evaluator costs from the last seven days excluding test runs", async () => {

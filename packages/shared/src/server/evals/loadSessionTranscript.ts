@@ -1,13 +1,10 @@
+import type { Observation } from "../../domain/observations";
 import { serializeTranscriptInputs } from "../eventsDispatch/storage";
 import { normalizeIO } from "../normalized-io/parser";
-import type { FullEventsObservation } from "../queries/createGenerationsQuery";
-import {
-  getObservationsWithIOForSessionFromEvents,
-  type SessionReadCaps,
-} from "../repositories/events";
+import { getObservationsWithIOForSessionFromEvents } from "../repositories/events";
 import { orderObservations } from "../transcript/ordering";
 import { assembleTranscript } from "../transcript/transcript";
-import type { Transcript } from "../transcript/types";
+import type { Transcript, TranscriptObservation } from "../transcript/types";
 
 /** A transcript whose current-turn messages carry their TOOL observation's status. */
 export type TranscriptWithToolStatus = Omit<Transcript, "threads"> & {
@@ -19,8 +16,8 @@ export type TranscriptWithToolStatus = Omit<Transcript, "threads"> & {
       > & {
         messages: Array<
           Transcript["threads"][number]["currentTurn"]["messages"][number] & {
-            level?: FullEventsObservation["level"];
-            statusMessage?: FullEventsObservation["statusMessage"];
+            level?: Observation["level"];
+            statusMessage?: Observation["statusMessage"];
           }
         >;
       };
@@ -39,26 +36,18 @@ const unavailable = (
 
 /**
  * Assemble one transcript from every observation of a session, the way a
- * session evaluation reads it. Sessions the repository refuses to read within
- * `caps` (web's limits when omitted), or whose stored envelope would exceed
- * the transcript character limit, return an unavailable reason instead of a
- * partial transcript. The returned transcript and trace context are the
- * envelope that was measured.
+ * session evaluation reads it. A session without messages, or whose stored
+ * envelope would exceed the transcript character limit, returns an
+ * unavailable reason instead of a partial transcript. The returned transcript
+ * and trace context are the envelope that was measured.
  */
-export async function loadSessionTranscript(session: {
-  projectId: string;
-  sessionId: string;
-  /** Session anchor; observations from one day before it onwards are read. */
-  timestamp: Date;
-  caps?: SessionReadCaps;
-}) {
-  const read = await getObservationsWithIOForSessionFromEvents(session);
-  if ("unavailableReason" in read) return unavailable(read.unavailableReason);
-  // The read may repeat an observation in several versions; everything below
+export function assembleSessionTranscript(
+  session: { sessionId: string; timestamp: Date },
+  rows: Array<TranscriptObservation & Pick<Observation, "environment">>,
+) {
+  // The rows may repeat an observation in several versions; everything below
   // uses the one version these rows keep.
-  const observations = orderObservations(
-    read.observations.map(withStatusOnlyToolResult),
-  );
+  const observations = orderObservations(rows.map(withStatusOnlyToolResult));
   const transcript = withToolObservationStatus(
     assembleTranscript(observations),
     observations,
@@ -87,12 +76,28 @@ export async function loadSessionTranscript(session: {
 }
 
 /**
+ * Read a session's observations and assemble them with
+ * `assembleSessionTranscript`. Sessions the repository refuses to read return
+ * its unavailable reason.
+ */
+export async function loadSessionTranscript(session: {
+  projectId: string;
+  sessionId: string;
+  /** Session anchor; observations from one day before it onwards are read. */
+  timestamp: Date;
+}) {
+  const read = await getObservationsWithIOForSessionFromEvents(session);
+  if ("unavailableReason" in read) return unavailable(read.unavailableReason);
+  return assembleSessionTranscript(session, read.observations);
+}
+
+/**
  * Status-only executions still need a response row. Use normal assembly
  * matching without recovering IDs from metadata or inventing calls.
  */
-export function withStatusOnlyToolResult(
-  observation: FullEventsObservation,
-): FullEventsObservation {
+export function withStatusOnlyToolResult<T extends TranscriptObservation>(
+  observation: T,
+): T {
   if (
     observation.type !== "TOOL" ||
     !(
@@ -125,7 +130,7 @@ export function withStatusOnlyToolResult(
 /** Copy each TOOL observation's level and status message onto its messages. */
 export function withToolObservationStatus(
   transcript: Transcript | null,
-  observations: readonly FullEventsObservation[],
+  observations: readonly TranscriptObservation[],
 ): TranscriptWithToolStatus | null {
   if (!transcript) return null;
   const tools = new Map(
