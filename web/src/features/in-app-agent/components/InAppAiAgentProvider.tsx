@@ -60,6 +60,10 @@ import {
   type BackgroundExecutionView,
 } from "@/src/features/in-app-agent/lib/backgroundExecutionSession";
 import {
+  CoalescedIdSet,
+  equalIdSets,
+} from "@/src/features/in-app-agent/lib/coalescedIdSet";
+import {
   type InAppAgentError,
   getInAppAgentError,
   isInAppAgentRateLimited,
@@ -456,6 +460,18 @@ function InAppAiAgentProviderInner({
   const [loadingEventIds, setLoadingEventIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const loadingEventIdsSetRef = useRef<CoalescedIdSet | null>(null);
+  if (
+    loadingEventIdsSetRef.current === null ||
+    loadingEventIdsSetRef.current.isDisposed
+  ) {
+    loadingEventIdsSetRef.current = new CoalescedIdSet((nextIds) => {
+      setLoadingEventIds((currentIds) =>
+        equalIdSets(currentIds, nextIds) ? currentIds : nextIds,
+      );
+    });
+  }
+  const loadingEventIdsSet = loadingEventIdsSetRef.current;
   const [errorState, setErrorState] = useState<{
     conversationId: string | null;
     error: InAppAgentError;
@@ -847,27 +863,13 @@ function InAppAiAgentProviderInner({
     !conversationQuery.data;
   const updateLoadingEvent = useCallback(
     (eventId: string, isLoading: boolean) => {
-      setLoadingEventIds((currentIds) => {
-        if (currentIds.has(eventId) === isLoading) {
-          return currentIds;
-        }
-
-        const nextIds = new Set(currentIds);
-        if (isLoading) {
-          nextIds.add(eventId);
-        } else {
-          nextIds.delete(eventId);
-        }
-        return nextIds;
-      });
+      loadingEventIdsSet.set(eventId, isLoading);
     },
-    [],
+    [loadingEventIdsSet],
   );
   const clearLoadingEvents = useCallback(() => {
-    setLoadingEventIds((currentIds) =>
-      currentIds.size > 0 ? new Set() : currentIds,
-    );
-  }, []);
+    loadingEventIdsSet.clear();
+  }, [loadingEventIdsSet]);
   // Release only the caller's lock; a newer conversation may own it.
   const releaseSubmitLock = useCallback((conversationId: string | null) => {
     if (
@@ -900,6 +902,12 @@ function InAppAiAgentProviderInner({
       resetAgent();
     };
   }, [resetAgent]);
+
+  useEffect(() => {
+    return () => {
+      loadingEventIdsSet.dispose();
+    };
+  }, [loadingEventIdsSet]);
 
   // Sync stored selection and dispose the active SSE background session when URL navigation switches Halo chats.
   useEffect(() => {
