@@ -229,6 +229,17 @@ describe("systemRoleAccessRights", () => {
         "AI_GATEWAY_INFERENCE",
       ],
     ],
+    [
+      "user",
+      [
+        "ADMIN",
+        "MEMBER",
+        "VIEWER",
+        "APPLICATION",
+        "SCORES_INGEST",
+        "AI_GATEWAY_INFERENCE",
+      ],
+    ],
   ] as const)("offers %s keys %j at creation", (scope, roles) => {
     expect(
       getSystemRoles({
