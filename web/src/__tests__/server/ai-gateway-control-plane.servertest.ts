@@ -6675,14 +6675,13 @@ describe("AI gateway control plane", () => {
 
   it("clears the gateway ingestion project and evicts its resolve cache when the project is transferred", async () => {
     const originalCache = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED;
-    Object.assign(env, { LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "true" });
-    configureGatewayJwtSigning();
-
     const setup = await prepare();
     const { caller, org, project } = setup;
     const { targetOrg, transferCaller } = await prepareTransferTarget(setup);
 
     try {
+      Object.assign(env, { LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "true" });
+      configureGatewayJwtSigning();
       await caller.aiGateway.updateConfig({
         orgId: org.id,
         defaultIngestionProjectId: project.id,
