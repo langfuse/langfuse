@@ -234,21 +234,17 @@ function soleRole(roleAssignments: { systemRole: SystemRole }[]) {
 }
 
 /** ListApiKeysInput is the org, the key scopes to list, an optional project narrowing, the page and the sort */
-export type ListApiKeysInput = {
-  orgId: string;
-  scopes: ApiKeyScope[];
-  projectId?: string;
-  includeGatewayKeys?: boolean;
-  page?: number;
-  limit?: number;
-  orderBy?: ApiKeyListOrderBy | null;
-};
+export type ListApiKeysInput = Omit<ListApiKeysSchemaOutput, "page" | "limit"> &
+  Partial<Pick<ListApiKeysSchemaOutput, "page" | "limit">> & {
+    projectId?: string;
+    includeGatewayKeys?: boolean;
+  };
+
+/** ListApiKeysSchemaOutput is a parsed ListApiKeysSchema input */
+type ListApiKeysSchemaOutput = z.infer<typeof ListApiKeysSchema>;
 
 /** ApiKeyListOrderBy is a listApiKeys sort column and direction */
-type ApiKeyListOrderBy = {
-  column: ApiKeyListOrderColumn;
-  order: "ASC" | "DESC";
-};
+type ApiKeyListOrderBy = NonNullable<ListApiKeysInput["orderBy"]>;
 
 /** ApiKeyListOrderColumn is a column listApiKeys can sort by */
 type ApiKeyListOrderColumn = (typeof apiKeyListOrderColumns)[number];
