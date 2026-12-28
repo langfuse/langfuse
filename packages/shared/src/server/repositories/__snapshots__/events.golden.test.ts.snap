@@ -7672,7 +7672,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((hasAny(s.score_categories, {param3:Array(String)})) OR (hasAny(ts.score_categories, {param4:Array(String)})))
@@ -8264,7 +8264,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))
@@ -8428,7 +8428,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((NOT has(s.score_booleans, {param3:String})) AND (NOT has(ts.score_booleans, {param4:String})))
@@ -8596,7 +8596,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((NOT hasAny(s.score_categories, {param3:Array(String)})) AND (NOT hasAny(ts.score_categories, {param4:Array(String)})))
@@ -8753,7 +8753,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND (s.scores_avg IS NULL)
@@ -8919,7 +8919,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))
@@ -9096,7 +9096,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND (((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0)) AND ((empty(arrayFilter(x -> (((x.1) = {param7:String}) AND ((x.2) < {param8:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param9:String}) AND ((x.2) < {param10:Decimal128(12)})), ts.scores_avg)) = 0)) AND ((has(s.score_booleans, {param11:String})) OR (has(ts.score_booleans, {param12:String}))))
@@ -9218,7 +9218,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 WHERE (e.project_id = {param1:String})
     AND (e.span_id IN (
         SELECT span_id
@@ -9975,7 +9975,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((e.project_id = {param4:String}) AND (e.start_time > {param5:DateTime64(3, 'UTC')}) AND (e.start_time >= {param6:DateTime64(3, 'UTC')}))
@@ -10147,7 +10147,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((e.project_id = {param4:String}) AND (e.start_time >= {param5:DateTime64(3, 'UTC')}))
@@ -10608,7 +10608,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND (empty(arrayFilter(x -> (((x.1) = {param2:String}) AND ((x.2) >= {param3:Decimal128(12)})), ts.scores_avg)) = 0)
@@ -10778,7 +10778,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND (((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0)) AND (empty(arrayFilter(x -> (((x.1) = {param7:String}) AND ((x.2) > {param8:Decimal128(12)})), ts.scores_avg)) = 0))
@@ -11340,7 +11340,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 WHERE e.project_id = {param1:String}
 ORDER BY s.scores_avg DESC
 LIMIT {param2:Int32}",
@@ -12010,7 +12010,7 @@ exports[`golden: events row-selection planner family > planner select=count filt
     )
 SELECT count(*) AS count
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))",
@@ -12565,7 +12565,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))
