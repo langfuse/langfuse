@@ -127,6 +127,7 @@ const apiKeyFilterHandlers = {
   key: { string: publicKeyWhere, stringOptions: publicKeyWhere },
   user: { string: userWhere, stringOptions: userWhere },
   permission: { stringOptions: permissionWhere },
+  project: { stringOptions: projectWhere },
 } satisfies Record<string, PrismaFilterColumnHandlers<Prisma.ApiKeyWhereInput>>;
 
 /** noNamedUser matches keys whose creator and bound user both have no name */
@@ -148,10 +149,11 @@ const secretKeyRejection = {
   message: "Look up a secret key with apiKeys.findBySecret",
 };
 
-/** ListApiKeysSchema is one sorted, zero-based page of an org's keys in the given scopes */
+/** ListApiKeysSchema is one sorted, zero-based page of an org's keys in the given scopes, optionally of one project */
 export const ListApiKeysSchema = z.object({
   orgId: z.string(),
   scopes: z.array(z.enum(ApiKeyScope)).min(1),
+  projectId: z.string().optional(),
   filter: singleFilterList
     .nullish()
     .refine(holdsNoSecretKey, secretKeyRejection),
@@ -311,6 +313,16 @@ function permissionWhere(
   return holdsAny;
 }
 
+/** projectWhere matches keys of any, or none, of the projects, counting an organization key as in none */
+function projectWhere(condition: OptionsCondition): Prisma.ApiKeyWhereInput {
+  if (condition.operator === "none of") {
+    return {
+      OR: [{ projectId: null }, { projectId: { notIn: condition.value } }],
+    };
+  }
+  return { projectId: { in: condition.value } };
+}
+
 /** permissionRoleMatch resolves a role display name to its role, and an action to the role assignments that grant it */
 function permissionRoleMatch(value: string): RoleMatch {
   const name = value.trim().toLowerCase();
@@ -447,6 +459,9 @@ type TextCondition = Extract<
   FilterState[number],
   { type: "string" } | { type: "stringOptions" }
 >;
+
+/** OptionsCondition is an exact-value field filter */
+type OptionsCondition = Extract<FilterState[number], { type: "stringOptions" }>;
 
 /** PermissionCondition is an exact-value permission filter */
 type PermissionCondition = Extract<

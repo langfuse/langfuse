@@ -2,7 +2,6 @@
 import type React from "react";
 import { useState } from "react";
 import { PlusIcon } from "@langfuse/icons";
-import { type Session } from "next-auth";
 import { useSession } from "next-auth/react";
 import { type SystemRole } from "@langfuse/shared/src/db";
 
@@ -22,6 +21,7 @@ import {
   type ApiKeyResource,
 } from "@/src/features/apiKeys/fns/apiKeyRoleDisabledReason";
 import { useCreateApiKey } from "@/src/features/apiKeys/hooks/useCreateApiKey";
+import { useSessionAuthorizationContext } from "@/src/features/apiKeys/hooks/useSessionAuthorizationContext";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
@@ -48,6 +48,20 @@ export function CreateApiKeyButton({
       resources={resources}
       initialResource={initialResource}
     />
+  );
+}
+
+/** NewKeyButton is the trigger that opens the create dialog. */
+function NewKeyButton(props: React.ComponentProps<typeof Button>) {
+  return (
+    <Button variant="secondary" {...props}>
+      <PlusIcon
+        size="base"
+        __rawClassName="mr-1.5 -ml-0.5"
+        aria-hidden="true"
+      />
+      Create new API keys
+    </Button>
   );
 }
 
@@ -106,20 +120,6 @@ function CreateApiKeyDialog({
         }
       />
     </Dialog>
-  );
-}
-
-/** NewKeyButton is the trigger that opens the create dialog. */
-function NewKeyButton(props: React.ComponentProps<typeof Button>) {
-  return (
-    <Button variant="secondary" {...props}>
-      <PlusIcon
-        size="base"
-        __rawClassName="mr-1.5 -ml-0.5"
-        aria-hidden="true"
-      />
-      Create new API keys
-    </Button>
   );
 }
 
@@ -203,7 +203,7 @@ function useResourceOptions(orgId: string): {
   resources: ApiKeyResourceOptions;
 } {
   const { data: session } = useSession();
-  const ctx = authorizationContext(session);
+  const ctx = useSessionAuthorizationContext();
   const hasAdminApi = useHasEntitlement("admin-api");
   const org = session?.user?.organizations.find((o) => o.id === orgId);
   const resources = apiKeyResourceOptions({
@@ -212,14 +212,6 @@ function useResourceOptions(orgId: string): {
     hasAdminApi,
   });
   return { ctx, resources };
-}
-
-/** authorizationContext is the session's principal and policies, if signed in. */
-function authorizationContext(
-  session: Session | null,
-): AuthorizationContext | undefined {
-  if (!session?.principal) return undefined;
-  return { principal: session.principal, policies: session.policies };
 }
 
 /** keyForOrg returns the created key when it belongs to orgId. */

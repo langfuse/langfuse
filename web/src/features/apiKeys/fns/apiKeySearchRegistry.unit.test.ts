@@ -78,7 +78,7 @@ describe("API key search contract", () => {
     ).toBe(false);
   });
 
-  it.each(["name:", "permission:", "user:", "permission:Full"])(
+  it.each(["name:", "permission:", "user:", "project:", "permission:Full"])(
     "offers no value suggestions and never loads for %s",
     (input) => {
       const plan = planInputCompletions(
