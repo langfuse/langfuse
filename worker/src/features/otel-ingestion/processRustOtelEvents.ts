@@ -44,6 +44,7 @@ import {
 import { isDispatchSampled } from "../evaluation/deterministicSampling";
 import { resolveTraceDispatchSamplingRate } from "../eventsDispatch/trace/sampling";
 import { isEventsDispatchEnabled } from "../eventsDispatch/config";
+import { isSessionExperimentProject } from "../eventsDispatch/session/experiment";
 import {
   isSessionDispatchSampled,
   resolveSessionDispatchSamplingRate,
@@ -126,7 +127,9 @@ function fetchSampledEvalRules(
       );
       const evalConfigs = await fetchEvalRules(projectId, {
         includeTraceTranscriptRules: sampledTraceIds.length > 0,
-        includeSessionTranscriptRules: sampledSessionIds.length > 0,
+        includeSessionTranscriptRules:
+          sampledSessionIds.length > 0 &&
+          !isSessionExperimentProject(projectId),
       }).catch((error) => {
         traceException(error);
         logger.warn(
@@ -174,15 +177,19 @@ async function completeOrFinalizeBatch(
       ? env.LANGFUSE_OBSERVATION_FIELD_SIZE_LIMIT_BYTES
       : undefined;
   // With rules, Rust returns these columns of every row for matching. Session
-  // admission reads each row's session ID from them, also without session rules.
+  // admission reads each row's session ID from them, and without rules it is the
+  // only column returned, so the main thread does not parse the others.
   // Batches without a sampled session skip them, so their over-length session IDs
   // are not counted as skipped spans.
-  const evaluationFilterColumns =
+  const hasRules =
     evalConfigs.observationRules.length > 0 ||
     evalConfigs.traceTranscriptRules.length > 0 ||
-    sampledSessionIds.length > 0
-      ? observationEvalFilterRecordColumns
-      : undefined;
+    evalConfigs.sessionTranscriptRules.length > 0;
+  const sessionColumns =
+    sampledSessionIds.length > 0 ? ["session_id"] : undefined;
+  const evaluationFilterColumns = hasRules
+    ? observationEvalFilterRecordColumns
+    : sessionColumns;
   const traceActivityIds =
     sampledTraceIds.length > 0 ? sampledTraceIds : undefined;
   const sessionActivityIds =
@@ -318,6 +325,7 @@ type EvaluationFilterRow = Parameters<
 /**
  * Parse the columns that evaluation rule filters read, one row per event. They
  * carry no input or output; Rust keeps the full rows until a rule selects one.
+ * In a batch without rules, each row holds only its session ID.
  */
 function parseEvaluationFilterRows(
   texts: string[] | undefined,
