@@ -79,7 +79,7 @@ export const ingestionLimitsRouter = createTRPCRouter({
     .query(async ({ input, ctx }) => {
       throwIfNoOrganizationAccess({
         organizationId: input.orgId,
-        scope: "organizationSettings:read",
+        scope: "organizationUsage:read",
         session: ctx.session,
       });
 

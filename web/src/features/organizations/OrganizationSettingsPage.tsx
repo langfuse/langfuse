@@ -109,6 +109,7 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     // The billing page embeds the usage breakdown, so the usage page only
     // covers deployments without one (self-hosted).
     showUsageSettings: canReadUsage && !showBillingPage,
+    showIngestionLimits: canReadUsage,
     showOrgApiKeySettings,
     showGroups,
     showAuditLogs:
@@ -133,6 +134,7 @@ const getOrganizationSettingsPages = ({
   organization,
   showBillingSettings,
   showUsageSettings,
+  showIngestionLimits,
   showOrgApiKeySettings,
   showGroups,
   showAuditLogs,
@@ -160,6 +162,7 @@ const getOrganizationSettingsPages = ({
   };
   showBillingSettings: boolean;
   showUsageSettings: boolean;
+  showIngestionLimits: boolean;
   showOrgApiKeySettings: boolean;
   showGroups: boolean;
   showAuditLogs: boolean;
@@ -364,7 +367,7 @@ const getOrganizationSettingsPages = ({
     section: "Organization",
     cmdKKeywords: ["ingestion", "limits", "caps", "quota", "billable", "units"],
     content: <OrgIngestionLimitsSettings orgId={organization.id} />,
-    show: showGeneralSettings,
+    show: showIngestionLimits,
   },
   {
     title: "Billing",
