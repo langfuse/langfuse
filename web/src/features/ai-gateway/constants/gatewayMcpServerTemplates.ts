@@ -150,6 +150,17 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       auth: OAUTH_USER_AUTOMATIC,
     },
     {
+      id: "atomicmail",
+      name: "Atomic Mail",
+      description: "Search your inbox, read email and reply to threads.",
+      category: "productivity",
+      logo: mcpSvgLogo("atomicmail"),
+      docsUrl: "https://docs.atomicmail.ai/mcp-remote",
+      defaultName: "atomicmail",
+      url: "https://mcp.atomicmail.ai/mcp",
+      auth: OAUTH_USER_AUTOMATIC,
+    },
+    {
       id: "atlassian",
       name: "Atlassian",
       description: "Jira issues, Confluence pages and Rovo workspace search.",
