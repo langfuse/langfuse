@@ -501,6 +501,31 @@ describe("events dispatch consumer", () => {
     );
   });
 
+  it("leaves internal-environment rows out of a mixed session's transcript", async () => {
+    mockSessionReads(
+      ["mixed"],
+      { mixed: 3 },
+      {
+        mixed: (index) =>
+          index === 1
+            ? {
+                environment: "llm-as-a-judge",
+                input: JSON.stringify([
+                  { role: "user", content: "judge prompt" },
+                ]),
+              }
+            : {},
+      },
+    );
+
+    const result = await eventsDispatchQueueProcessor(sessionJob(["mixed"]));
+
+    expect(result).toEqual({ enqueued: 1 });
+    const stored = JSON.stringify(inputStorage.put.mock.calls[0][1]);
+    expect(stored).toContain('"text":"mixed"');
+    expect(stored).not.toContain("judge prompt");
+  });
+
   it("returns sessions whose transcript store or eval enqueue failed to Redis with backoff", async () => {
     const sessionIds = ["stored", "upload-failed", "enqueue-failed"];
     await recordSessionActivity(

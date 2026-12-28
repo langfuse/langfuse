@@ -156,6 +156,13 @@ function dispatchSession(
         return result;
       };
 
+      // Recording skips internal environments; their rows sharing the session ID stay out too.
+      const evaluated = rows.filter(
+        (row) => !isInternalEvalEnvironment(row.environment),
+      );
+      if (evaluated.length === 0)
+        return finish({ outcome: "skipped", reason: "internal_environment" });
+
       // Assembly is synchronous; yielding first lets the ClickHouse socket drain between sessions.
       await new Promise((resolve) => setImmediate(resolve));
       const reference = { projectId, sessionId, revision };
@@ -163,7 +170,7 @@ function dispatchSession(
       try {
         const assembled = assembleSessionTranscript(
           { sessionId, timestamp: new Date(session.minStart) },
-          rows.map(toTraceEventObservation),
+          evaluated.map(toTraceEventObservation),
         );
         if (assembled.unavailableReason === "no_messages")
           return finish({ outcome: "skipped", reason: "no_messages" });
@@ -173,8 +180,6 @@ function dispatchSession(
             reason: assembled.unavailableReason,
           });
         const { transcript, traceContext } = assembled;
-        if (isInternalEvalEnvironment(traceContext.environment))
-          return finish({ outcome: "skipped", reason: "internal_environment" });
         stored = await inputStorage.put(reference, {
           transcript,
           executionIssues: [],
