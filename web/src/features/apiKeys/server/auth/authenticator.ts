@@ -12,9 +12,12 @@ import { ContextResolver } from "@/src/features/auth/policy/contextResolver";
 import {
   parseAuthorizationHeader,
   type Credential,
-} from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
-import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
-import { Verifier, invalidCredentials } from "@/src/features/apiKey/verifier";
+} from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
+import { AuthenticatorCache } from "@/src/features/apiKeys/server/auth/cache";
+import {
+  Verifier,
+  invalidCredentials,
+} from "@/src/features/apiKeys/server/auth/verifier";
 import {
   forbiddenError,
   unauthorizedError,

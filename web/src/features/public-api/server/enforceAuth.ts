@@ -29,9 +29,9 @@ import {
 } from "@langfuse/shared/rbac";
 
 import { authorize } from "@/src/features/rbac/authorize";
-import { authenticator } from "@/src/features/apiKey/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
 import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
-import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
+import { parseAuthorizationHeader } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
 import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessScope";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { type ServerContext } from "@/src/features/context/server";
