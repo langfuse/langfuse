@@ -1,13 +1,17 @@
 import {
   AliasNode,
+  ColumnNode,
   IdentifierNode,
+  ReferenceNode,
   TableNode,
   type JoinNode,
   type JoinType,
   type OperationNode,
+  type SelectionNode,
   type SelectQueryNode,
 } from "kysely";
 
+import { QueryCompileError } from "./errors";
 import { FinalTableNode, unwrapFinalTable } from "./nodes";
 
 /**
@@ -155,6 +159,59 @@ export type FilteringClause =
   | { clause: "where" }
   | { clause: "on"; join: number }
   | { clause: "none" };
+
+/**
+ * Output name of a select-list item: `expr as name` → `name`, an unaliased
+ * `e.col` → `col`. Undefined for anything else (`*`, an unaliased function
+ * call, raw SQL).
+ */
+function selectionOutputName({ selection }: SelectionNode): string | undefined {
+  if (isPlainAlias(selection)) return selection.alias.name;
+  if (ReferenceNode.is(selection) && ColumnNode.is(selection.column)) {
+    return selection.column.column.name;
+  }
+  return undefined;
+}
+
+/**
+ * Output names of a select list, in select order. Throws `QueryCompileError`
+ * when a select has no output name or two selects share one; `describe`
+ * names the select list in the message.
+ */
+export function selectOutputNames(
+  selections: readonly SelectionNode[],
+  describe: string,
+): string[] {
+  const names = selections.map((selection, index) =>
+    selectionNameOrThrow(selection, index, describe),
+  );
+  assertDistinctNames(names, describe);
+  return names;
+}
+
+function selectionNameOrThrow(
+  selection: SelectionNode,
+  index: number,
+  describe: string,
+): string {
+  const name = selectionOutputName(selection);
+  if (name !== undefined) return name;
+  throw new QueryCompileError(
+    `${describe}: select ${index + 1} has no output name. Alias it, or select a column.`,
+  );
+}
+
+function assertDistinctNames(names: readonly string[], describe: string): void {
+  const seen = new Set<string>();
+  for (const name of names) {
+    if (seen.has(name)) {
+      throw new QueryCompileError(
+        `${describe}: two selects share the output name "${name}".`,
+      );
+    }
+    seen.add(name);
+  }
+}
 
 export function describeRelation(node: OperationNode): Relation {
   const withoutFinal = FinalTableNode.is(node) ? unwrapFinalTable(node) : node;

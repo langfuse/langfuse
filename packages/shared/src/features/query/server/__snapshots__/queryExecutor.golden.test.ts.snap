@@ -678,7 +678,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.tags AS tags
         FROM
         (
             SELECT
@@ -767,7 +770,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -840,7 +846,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.user_id AS user_id
         FROM
         (
             SELECT
@@ -1303,7 +1312,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.tags AS tags
         FROM
         (
             SELECT
@@ -1398,7 +1410,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -1474,7 +1489,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.user_id AS user_id
         FROM
         (
             SELECT

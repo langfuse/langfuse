@@ -486,7 +486,7 @@ describe("typed params from the column registry", () => {
       () =>
         getClickhouseKysely()
           .with("first", (db) => db.selectFrom("events").select("start_time"))
-          .with("second", (db) => db.selectFrom("first").selectAll())
+          .with("second", (db) => db.selectFrom("first").select("start_time"))
           .selectFrom("second")
           .select("start_time")
           .where("start_time", ">=", START),
@@ -558,17 +558,6 @@ describe("typed params from the column registry", () => {
           .selectFrom("latest")
           .select("ts")
           .where("ts", ">=", START),
-    ],
-    [
-      "a qualified * in a CTE",
-      () =>
-        getClickhouseKysely()
-          .with("rows", (db) =>
-            db.selectFrom("events_truncated as e").selectAll("e"),
-          )
-          .selectFrom("rows")
-          .select("start_time")
-          .where("start_time", ">=", START),
     ],
   ])("propagates the source column type through %s", (_, build) => {
     const { sql } = compile(build());
@@ -839,23 +828,6 @@ describe("typed params from the column registry", () => {
       expect(sql).toMatch(/c\.constructor > \{p\d+:Int64\}/);
     });
 
-    it("binds by value a column named like an Object prototype key through a CTE *", () => {
-      // The `*` expands to the columns of `traces`, which has no `constructor`.
-      const { sql } = compile(
-        db
-          .with("c", (qb) =>
-            qb
-              .selectFrom("traces")
-              .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
-              .selectAll(),
-          )
-          .selectFrom("c")
-          .select("c.id")
-          .where(db.dynamic.ref("c.constructor"), ">", 1),
-      );
-      expect(sql).toMatch(/c\.constructor > \{p\d+:Int64\}/);
-    });
-
     it("binds a computed CTE column by value", () => {
       const { sql } = compile(
         db
@@ -1075,39 +1047,6 @@ describe("typed params from the column registry", () => {
     expect(sql).toMatch(
       /\(s\.trace_id, s\.value\) in \(\(\{p\d+:String\}, \{p\d+:Float64\}\)\)/,
     );
-  });
-
-  it("keeps the column types of a CTE that selects a referenced star", () => {
-    const db = getClickhouseKysely();
-    const { sql } = compile(
-      db
-        .with("t", (qb) =>
-          qb.selectFrom("events_truncated as e").selectAll("e"),
-        )
-        .selectFrom("t as t")
-        .select(db.dynamic.ref("t.span_id"))
-        .where(db.dynamic.ref("t.start_time"), ">=", START),
-    );
-    expect(sql).toMatch(/t\.start_time >= \{p\d+:DateTime64\(6\)\}/);
-  });
-
-  // ClickHouse keeps `e.start_time` as `start_time` and renames `o.start_time`.
-  it("types a CTE * over a join from the leftmost relation with the column", () => {
-    const db = getClickhouseKysely();
-    const { sql } = compile(
-      db
-        .with("t", (qb) =>
-          qb
-            .selectFrom("events_truncated as e")
-            .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
-            .innerJoin("observations as o", "o.trace_id", "e.trace_id")
-            .selectAll(),
-        )
-        .selectFrom("t as t")
-        .select("t.span_id")
-        .where("t.start_time", ">=", START),
-    );
-    expect(sql).toMatch(/t\.start_time >= \{p\d+:DateTime64\(6\)\}/);
   });
 
   it("binds a sql.ref column with its registry type", () => {

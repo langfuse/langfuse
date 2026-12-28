@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { compileClickhouseQuery } from "./compile";
 import { getClickhouseKysely } from "./dialect";
@@ -16,9 +17,8 @@ describe("query compile error metric", () => {
     expect(() =>
       compileClickhouseQuery(
         getClickhouseKysely()
-          // @ts-expect-error not a registry table
-          .selectFrom("not_a_table")
-          .selectAll(),
+          .selectFrom(sql<{ id: string }>`not_a_table`.as("t"))
+          .select("t.id"),
         "project-1",
       ),
     ).toThrow();

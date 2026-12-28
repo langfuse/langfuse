@@ -141,43 +141,6 @@ describe("logical events routing", () => {
     ).toEqual(["events_full"]);
   });
 
-  it("rejects select * and select e.*, but not count(*)", () => {
-    expect(() => routeAlone(db.selectFrom("events").selectAll())).toThrow(
-      QueryCompileError,
-    );
-    expect(() =>
-      routeAlone(db.selectFrom("events as e").selectAll("e")),
-    ).toThrow(QueryCompileError);
-    expect(
-      routedTables(
-        routeAlone(
-          db.selectFrom("events as e").select((eb) => eb.fn.countAll().as("n")),
-        ),
-      ),
-    ).toEqual(["events_core"]);
-  });
-
-  // `sql.ref` and a string `*` argument parse the star as a column named `*`.
-  it.each<[string, () => ClickhouseCompilable]>([
-    [
-      "sql.ref('e.*')",
-      () => db.selectFrom("events as e").select(sql.ref("e.*").as("x")),
-    ],
-    [
-      "sql.ref('*')",
-      () => db.selectFrom("events as e").select(sql.ref("*").as("x")),
-    ],
-    [
-      "uniq('*')",
-      () =>
-        db
-          .selectFrom("events as e")
-          .select((eb) => eb.fn.agg("uniq", ["*" as never]).as("n")),
-    ],
-  ])("rejects a star column from %s", (_, build) => {
-    expect(() => routeAlone(build())).toThrow(/cannot expand the logical/);
-  });
-
   it("reads a truncated column whole on events_full", () => {
     expect(
       routeAlone(db.selectFrom("events as e").select("e.input")),
@@ -618,14 +581,6 @@ describe("logical events routing", () => {
       routeAlone(
         db
           .selectFrom("events_truncated as e")
-          .selectAll("e")
-          .where("e.input", "=", "x"),
-      ),
-    ).toThrow(/e\.\* cannot read "e"/);
-    expect(() =>
-      routeAlone(
-        db
-          .selectFrom("events_truncated as e")
           .select("input")
           .where("e.input", "=", "x"),
       ),
@@ -688,15 +643,15 @@ describe("logical events routing", () => {
           .where("input", "=", "x"),
       /Qualify "input" in the WHERE/,
     ],
-    // rejectStar: a bare `*` over a full copy of the current select.
+    // rejectStar: COLUMNS(…) over a full copy of the current select.
     [
-      "selectAll() once full",
+      "COLUMNS() once full",
       () =>
         db
           .selectFrom("events_truncated as e")
-          .selectAll()
+          .select((eb) => eb.fn<string>("COLUMNS", [eb.val("^inp")]).as("x"))
           .where("e.output", "=", "x"),
-      /^\* cannot read "e"/,
+      /^COLUMNS\(…\) cannot read "e"/,
     ],
     // copiesInScope: the enclosing select's copy counts.
     [

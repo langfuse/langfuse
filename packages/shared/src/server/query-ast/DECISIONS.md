@@ -54,6 +54,8 @@ Decided: 2026-10-20 · PRs: #18865, #19040, #20194
 
 ## DR-005 · A per-table decision resolves each column to its FROM/JOIN item, or throws
 
+Superseded by DR-013 for `*`: no star reaches routing or bind typing any more.
+
 Decided: 2026-10-19 · PRs: #18865, #18868
 
 **Context:** The first routing design sent the whole query to `events_full` when any name looked like a truncated column or raw text matched a regex. Five rounds each found a spelling it missed, and over-routing was waved through as "performance only". Keying routing on shared Kysely nodes also routed two CTEs built from one base builder the same way.
@@ -154,3 +156,15 @@ A predicate the caller wrote that already scopes the table, in WHERE or in that 
 **Consequences:** A right join over plain tenanted tables compiles without caller scoping and keeps its null-extended rows. A full join over a plain tenanted table is written with that table as a subquery that lists the columns it reads, e.g. `selectFrom(db.selectFrom("scores as s").$call(dedup(["scores"], "final")).select(["s.trace_id", "s.value"]).as("s"))`: `selectAll` leaves out MATERIALIZED and ALIAS columns and cannot expand the logical `events` relation. `filteringClause` builds on `canNullExtend`, the rule the dedup seek uses, so the two passes agree on which items a join null-extends; the seek does not take the later join's ON conjuncts.
 
 **Enforced in:** `relations.ts:filteringClause`, `relations.ts:canNullExtend`, `tenancy.ts:placeScopes`, `tenancy.ts:rejectUnscopable`; `tenancy.golden.test.ts` ("tenancy pass alone: join shapes", "rejects …" under it, "keep the null-extended rows of …"), `nodes.test.ts` ("scopes a RIGHT join's table in WHERE when the caller scoped it only in ON"), `dedup.golden.test.ts` ("a FROM item under a RIGHT JOIN").
+
+## DR-013 · No `*` but `count(*)` compiles; `columnsOf` lists the columns
+
+Decided: 2026-12-15
+
+**Context:** Routing, bind typing and the truncated-copy cut each had to expand or reject `*` on their own, from the relations in scope. Kysely types a star by merging the relation's row into the output, so a star column named like a sibling alias, which ClickHouse returns as `t.col`, is typed `never`, and no pass could tell.
+
+**Decision:** The first pass rejects every `*` (`selectAll()`, `selectAll("t")`, `sql.ref("t.*")`, `dynamic.ref("t.*")`, a `*` argument) in every select and slot, except `count(*)`. `columnsOf(alias, source)` lists a subquery's or CTE body's columns as `alias.col as col`, typed from the source's output row. Later passes and the compiler do not handle stars: the same check runs again after the last pass, so a star a pass emits throws too.
+
+**Consequences:** Every column a query reads is explicit. A listed column under a sibling's alias fails the duplicate output name pass.
+
+**Enforced in:** `stars.ts:StarRejectionPlugin`, `compile.ts:compilerPasses`, `compile.ts:applyCompilerPasses`, `extensions/columns.ts:columnsOf`; `stars.test.ts` ("star rejection pass alone", "rejects a star a later pass emits"), `extensions.test.ts` ("columnsOf", "compiler passes in production").

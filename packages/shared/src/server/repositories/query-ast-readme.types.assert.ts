@@ -125,7 +125,8 @@ export function latestRecipe(db: Kysely<ClickHouseDatabase>): void {
     .select("s.id")
     .where("s.value", ">", 0.5)
     .$call(dedup(["scores"], "latest"));
-  // … from (select * from scores as s
+  // … from (select s.id, s.environment, …  -- every scores column in schema.ts
+  //         from scores as s
   //         where (toDate(s.timestamp), s.name, s.id) in (
   //           select distinct toDate(s.timestamp) as key_1, s.name, s.id
   //           from scores as s where s.value > {p2:Float64})

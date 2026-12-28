@@ -15,7 +15,6 @@ import {
   ParensNode,
   RawNode,
   ReferenceNode,
-  SelectAllNode,
   SelectQueryNode,
   SetOperationNode,
   TableNode,
@@ -576,11 +575,7 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
    * predicate after it.
    */
   protected override compileUnwrappedIdentifier(node: IdentifierNode): void {
-    assertPlainName(
-      "Identifier",
-      node.name,
-      "Rename it, or list the columns instead of a star.",
-    );
+    assertPlainName("Identifier", node.name, "Rename it.");
     super.compileUnwrappedIdentifier(node);
   }
 
@@ -739,7 +734,7 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     if (!NUMERIC_AGGREGATES.has(node.func)) return;
     for (const argument of node.aggregated) {
       const ref = columnReference(argument);
-      // Not a column (an expression, function call, literal, raw SQL or `t.*`): ClickHouse checks it.
+      // Not a column (an expression, function call, literal or raw SQL): ClickHouse checks it.
       if (!ref) continue;
       const bindType = this.columnBindType(ref.column, ref.qualifier);
       if (typeof bindType !== "string" || NUMERIC_BIND_TYPES.has(bindType)) {
@@ -1088,8 +1083,8 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
    * Bind types of the columns a CTE body or FROM subquery outputs. A selected
    * column keeps the type it has in its source relation, under its alias if it
    * has one, also through a type-preserving aggregate such as `max(col)`.
-   * Other computed columns bind by value. A body that is not a select, or
-   * whose `*` expands an opaque relation, is opaque.
+   * Other computed columns bind by value. A body that is not a select is
+   * opaque. No `*` reaches here: `stars.ts` rejects it first.
    */
   private outputBindTypes(
     node: OperationNode,
@@ -1102,15 +1097,8 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     }
     const scope = this.selectScopeOf(node, enclosing);
     const scopes = [...enclosing, scope];
-    let columns = lookupTable<BindType | null>([]);
+    const columns = lookupTable<BindType | null>([]);
     for (const { selection } of node.selections ?? []) {
-      const star = starSelection(selection);
-      if (star) {
-        const expanded = starBindTypes(star.qualifier, scope.relations);
-        if (expanded instanceof OpaqueRelation) return expanded;
-        columns = withMissingColumns(columns, expanded);
-        continue;
-      }
       const aliased = AliasNode.is(selection) ? selection : undefined;
       const ref = columnReference(
         typePreservedOperand(aliased ? aliased.node : selection),
@@ -1605,59 +1593,6 @@ function assertTyped(type: OperandBindType | undefined): void {
   type.tuple.forEach(assertTyped);
 }
 
-/**
- * Qualifier of a `*` (undefined) or `t.*` selection, or undefined when the
- * selection is no star. `selectAll` parses to a SelectAllNode; `sql.ref("t.*")`
- * and `dynamic.ref("t.*")` to a reference to a column named `*`.
- */
-function starSelection(
-  selection: OperationNode,
-): { qualifier: string | undefined } | undefined {
-  if (SelectAllNode.is(selection)) return { qualifier: undefined };
-  if (ReferenceNode.is(selection) && SelectAllNode.is(selection.column)) {
-    return { qualifier: selection.table?.table.identifier.name };
-  }
-  const ref = columnReference(selection);
-  return ref?.column === "*" ? { qualifier: ref.qualifier } : undefined;
-}
-
-/**
- * Columns a `t.*` (every column of `t`) or `*` (every column of every
- * FROM/JOIN relation) selection outputs. Opaque when a relation it expands is
- * opaque or `t` is undeclared.
- */
-function starBindTypes(
-  qualifier: string | undefined,
-  relations: ReadonlyMap<string, RelationBindTypes>,
-): RelationBindTypes {
-  if (qualifier) {
-    return (
-      relations.get(qualifier) ??
-      new OpaqueRelation(
-        `It selects ${qualifier}.* but no relation in that select is named "${qualifier}".`,
-      )
-    );
-  }
-  let columns: Record<string, BindType | null> = {};
-  for (const relation of relations.values()) {
-    if (relation instanceof OpaqueRelation) return relation;
-    columns = withMissingColumns(columns, relation);
-  }
-  return columns;
-}
-
-/**
- * `columns` plus the columns of `relation` it lacks. A star over a join keeps
- * the leftmost relation's column under a shared name; ClickHouse renames the
- * later one (`o.start_time`).
- */
-function withMissingColumns(
-  columns: ColumnBindTypes,
-  relation: ColumnBindTypes,
-): Record<string, BindType | null> {
-  return lookupTable([...Object.entries(relation), ...Object.entries(columns)]);
-}
-
 function isTupleBindType(
   type: OperandBindType | undefined,
 ): type is TupleBindType {
@@ -1666,8 +1601,8 @@ function isTupleBindType(
 
 /**
  * A relation whose columns the compiler can't see: a table outside the
- * registry, a relation that is neither a table nor a SELECT, or a subquery or
- * CTE that expands one with `*`. `reason` names the cause for the compile error.
+ * registry, or a relation that is neither a table nor a SELECT. `reason`
+ * names the cause for the compile error.
  */
 class OpaqueRelation {
   constructor(readonly reason: string) {}

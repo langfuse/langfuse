@@ -391,7 +391,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -467,7 +470,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -543,7 +549,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -720,7 +729,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -1295,7 +1307,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -1475,7 +1490,14 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name,
+            events_traces_all.user_id AS user_id,
+            events_traces_all.release AS release,
+            events_traces_all.version AS version,
+            events_traces_all.tags AS tags
         FROM
         (
             SELECT
@@ -2986,7 +3008,10 @@ FROM
     INNER JOIN events_core AS e ON (scores.project_id = e.project_id) AND (scores.trace_id = e.trace_id) AND (scores.observation_id = e.span_id) AND (e.project_id = {param1:String})
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -3067,7 +3092,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -3148,7 +3176,11 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name,
+            events_traces_all.user_id AS user_id
         FROM
         (
             SELECT
@@ -3229,7 +3261,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -3313,7 +3348,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -3624,7 +3662,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -3731,7 +3772,10 @@ FROM
     FINAL
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
@@ -3924,7 +3968,10 @@ FROM
     FROM scores
     INNER JOIN
     (
-        SELECT *
+        SELECT
+            events_traces_all.id AS id,
+            events_traces_all.project_id AS project_id,
+            events_traces_all.name AS name
         FROM
         (
             SELECT
