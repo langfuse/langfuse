@@ -27,6 +27,7 @@ import {
   recordSessionActivity,
   sessionMaps,
 } from "../../features/eventsDispatch/session/recording";
+import { sessionDispatchConfig } from "../../features/eventsDispatch/session/config";
 import { eventsDispatchQueueProcessor } from "../eventsDispatchQueue";
 
 // Keys share the local Redis, so each run uses its own project. Shared code
@@ -223,8 +224,11 @@ const sessionJob = (sessionIds: string[]) =>
     opts: {},
   }) as unknown as Job<TQueueJobTypes[QueueName.EventsDispatch]>;
 
-/** The read yields one message row for each listed session; other sessions have no rows. */
-function mockSessionReads(withRows: string[]) {
+/** The read yields one message row for each listed session, or `rowCounts` rows; other sessions have no rows. */
+function mockSessionReads(
+  withRows: string[],
+  rowCounts: Record<string, number> = {},
+) {
   vi.mocked(
     prisma.evaluationRuleEvaluatorAssignment.findMany,
   ).mockResolvedValueOnce([
@@ -239,27 +243,28 @@ function mockSessionReads(withRows: string[]) {
     async function* (sessions) {
       for (const { projectId, sessionId } of sessions) {
         if (!withRows.includes(sessionId)) continue;
-        yield {
-          project_id: projectId,
-          trace_id: `trace-${sessionId}`,
-          session_id: sessionId,
-          environment: "default",
-          trace_name: "",
-          span_id: `span-${sessionId}`,
-          parent_span_id: null,
-          start_time: "2026-11-05 00:00:00.000000",
-          event_ts: "2026-11-05 00:00:00.000000",
-          type: "GENERATION",
-          name: "generation",
-          input: JSON.stringify([{ role: "user", content: sessionId }]),
-          output: "",
-          metadata: {},
-          level: "DEFAULT",
-          status_message: null,
-          tool_definitions: {},
-          tool_calls: [],
-          tool_call_names: [],
-        };
+        for (let index = 0; index < (rowCounts[sessionId] ?? 1); index++)
+          yield {
+            project_id: projectId,
+            trace_id: `trace-${sessionId}`,
+            session_id: sessionId,
+            environment: "default",
+            trace_name: "",
+            span_id: `span-${sessionId}-${index}`,
+            parent_span_id: null,
+            start_time: "2026-11-05 00:00:00.000000",
+            event_ts: "2026-11-05 00:00:00.000000",
+            type: "GENERATION",
+            name: "generation",
+            input: JSON.stringify([{ role: "user", content: sessionId }]),
+            output: "",
+            metadata: {},
+            level: "DEFAULT",
+            status_message: null,
+            tool_definitions: {},
+            tool_calls: [],
+            tool_call_names: [],
+          };
       }
     },
   );
@@ -416,17 +421,24 @@ describe("events dispatch consumer", () => {
     expect(restored.revision).not.toBe(revisions.get("early"));
   });
 
-  it("reads a job's sessions in one events_full read, storing and enqueueing each", async () => {
-    mockSessionReads(["first", "second", "third"]);
+  it("reads a job's sessions in one events_full read, storing and enqueueing each and stopping a session over the row limit", async () => {
+    mockSessionReads(["first", "crowded", "second", "third"], {
+      crowded: sessionDispatchConfig.maxSessionRows + 1,
+    });
 
     const result = await eventsDispatchQueueProcessor(
-      sessionJob(["first", "second", "third", "empty"]),
+      sessionJob(["first", "crowded", "second", "third", "empty"]),
     );
 
-    expect(result).toEqual({ enqueued: 3, skipped: 1 });
+    expect(result).toEqual({ enqueued: 3, too_large: 1, skipped: 1 });
     expect(
       sessionIdsOf(vi.mocked(getEventsDispatchSessionEventStream).mock.calls),
-    ).toEqual([["first", "second", "third", "empty"]]);
+    ).toEqual([["first", "crowded", "second", "third", "empty"]]);
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.events_dispatch.session_outcomes",
+      1,
+      { outcome: "too_large", reason: "too_many_observations" },
+    );
     expect(inputStorage.put).toHaveBeenCalledWith(
       { projectId, sessionId: "first", revision: "r1" },
       {

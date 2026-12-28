@@ -28,4 +28,6 @@ export const sessionDispatchConfig = {
   maxBatchBytes: 64 * 1024 * 1024,
   /** Larger sessions are acknowledged without dispatch. */
   maxSessionBytes: 50 * 1024 * 1024,
+  /** A session with more rows stops collecting them during the read and ends as too large. */
+  maxSessionRows: 10_000,
 };
