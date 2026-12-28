@@ -315,6 +315,107 @@ fn claude_managed_agent_lifecycle_respects_provider_priority() {
 }
 
 #[test]
+fn ai_sdk_text_wrappers_do_not_repeat_model_call_usage() {
+    for (parent_op, child_op) in [
+        ("ai.generateText", "ai.generateText.doGenerate"),
+        ("ai.streamText", "ai.streamText.doStream"),
+    ] {
+        let span = |id: &str, parent: Option<&str>, operation: &str, extra: Vec<Value>| {
+            let mut attributes = vec![
+                string_attribute("ai.operationId", operation),
+                string_attribute("operation.name", &format!("{operation} test-function")),
+                string_attribute("ai.model.id", "test-model"),
+            ];
+            attributes.extend(extra);
+            json!({"traceId": "trace", "spanId": id, "parentSpanId": parent,
+                "name": operation, "attributes": attributes})
+        };
+        let cached = || vec![json!({"key":"ai.usage.cachedInputTokens","value":{"intValue":12}})];
+        let model_usage = || {
+            let mut usage = cached();
+            usage.extend([
+                json!({"key":"gen_ai.usage.input_tokens","value":{"intValue":50}}),
+                json!({"key":"gen_ai.usage.output_tokens","value":{"intValue":20}}),
+            ]);
+            usage
+        };
+        let mut explicit = cached();
+        explicit.extend([
+            string_attribute("langfuse.observation.usage_details", r#"{"input":77}"#),
+            string_attribute("langfuse.observation.cost_details", r#"{"total":0.5}"#),
+        ]);
+        let input = json!([{"scopeSpans": [
+            {"scope":{"name":"ai"},"spans":[
+                span("2", Some("1"), child_op, model_usage()),
+                span("1", None, parent_op, cached()),
+                span("3", Some("1"), parent_op, cached()),
+                span("4", Some("3"), child_op, model_usage()),
+                span("5", None, parent_op, explicit),
+                span("6", None, child_op, model_usage()),
+            ]},
+            {"scope":{"name":"other"},"spans":[
+                span("7", None, parent_op, vec![
+                    json!({"key":"gen_ai.usage.input_tokens","value":{"intValue":8}})
+                ])
+            ]},
+        ]}]);
+        let events = process_json(&input, &EventBuildConfig::default()).unwrap();
+        assert_eq!(events.len(), 7);
+        let lookup = json!({
+            "model": {"id": "model"},
+            "pricingTiers": [{"id": "default", "name": "Default", "isDefault": true,
+                "prices": [{"usageType": "input_cached_tokens", "price": "0.25"}]}]
+        });
+        let mut regexes = crate::otel_enrichment::PricingRegexCache::default();
+        let child_usage = json!({"input":38,"output":20,"input_cached_tokens":12});
+        for (id, usage) in [
+            ("1", json!({})),
+            ("2", child_usage.clone()),
+            ("3", json!({})),
+            ("4", child_usage.clone()),
+            ("5", json!({"input":77})),
+            ("6", child_usage.clone()),
+            ("7", json!({"input":8})),
+        ] {
+            let event = events.iter().find(|event| event.span_id == id).unwrap();
+            assert_eq!(event.provided_model_name.as_deref(), Some("test-model"));
+            let enriched = crate::otel_enrichment::enrich(event, &lookup, &mut regexes);
+            assert_eq!(
+                json!(enriched.cost_details),
+                match id {
+                    "2" | "4" | "6" => json!({"input_cached_tokens":3,"total":3}),
+                    "5" => json!({"total":0.5}),
+                    _ => json!({}),
+                },
+                "{parent_op} {id}"
+            );
+            assert_eq!(
+                json!(event.provided_usage_details),
+                usage,
+                "{parent_op} {id}"
+            );
+            assert_eq!(
+                json!(event.provided_cost_details),
+                if id == "5" {
+                    json!({"total":0.5})
+                } else {
+                    json!({})
+                }
+            );
+        }
+        assert_eq!(
+            events
+                .iter()
+                .find(|event| event.span_id == "4")
+                .unwrap()
+                .parent_span_id
+                .as_deref(),
+            Some("3")
+        );
+    }
+}
+
+#[test]
 fn python_sdk_override_precedes_explicit_type_only_for_legacy_span() {
     for (version, language, explicit_type, expected) in [
         ("3.3.99", "python", "span", "GENERATION"),

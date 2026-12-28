@@ -3261,6 +3261,14 @@ export class OtelIngestionProcessor {
     }
 
     if (instrumentationScopeName === "ai") {
+      // These wrapper spans repeat the usage of their model-call children.
+      if (
+        attributes["ai.operationId"] === "ai.generateText" ||
+        attributes["ai.operationId"] === "ai.streamText"
+      ) {
+        return {};
+      }
+
       try {
         const usageDetails: Record<string, number | undefined> = {
           input:
