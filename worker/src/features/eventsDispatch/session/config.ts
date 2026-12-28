@@ -26,6 +26,8 @@ export const sessionDispatchConfig = {
   maxBatchSize: 20,
   /** A session above half of this budget is sent in a job of its own. */
   maxBatchBytes: 64 * 1024 * 1024,
-  /** Larger sessions are acknowledged without dispatch. */
+  /** Larger sessions are acknowledged without dispatch; a read that streams more stops collecting the session's rows. */
   maxSessionBytes: 50 * 1024 * 1024,
+  /** A session with more rows stops collecting them during the read and ends as too large. */
+  maxSessionRows: 10_000,
 };

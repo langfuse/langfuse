@@ -5,10 +5,12 @@ import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { tracing } from "@opentelemetry/sdk-node";
 import {
   getEventsDispatchEventStream,
+  getEventsDispatchSessionEventStream,
   QueueJobs,
   recordIncrement,
   redis,
   TRANSCRIPT_MAX_CHARACTERS,
+  type EventsDispatchEventRow,
   type QueueName,
   type TQueueJobTypes,
   type TranscriptStorage,
@@ -21,8 +23,22 @@ import {
   getTraceDispatchShard,
   recordTraceActivity,
 } from "../../features/eventsDispatch/trace/recording";
+import {
+  getSessionRecordingKeys,
+  recordSessionActivity,
+  sessionMaps,
+} from "../../features/eventsDispatch/session/recording";
+import { sessionDispatchConfig } from "../../features/eventsDispatch/session/config";
 import { eventsDispatchQueueProcessor } from "../eventsDispatchQueue";
 
+// Keys share the local Redis, so each run uses its own project. Shared code
+// reads its own env copy at load, so the allowlist is set before any import.
+const projectId = vi.hoisted(() => {
+  const id = `project-${crypto.randomUUID()}`;
+  vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "STAGING");
+  vi.stubEnv("LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS", id);
+  return id;
+});
 const inputStorage = vi.hoisted(() => ({
   put: vi.fn<TranscriptStorage["put"]>(),
   get: vi.fn<TranscriptStorage["get"]>(),
@@ -39,6 +55,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
       keyPrefix: `events-dispatch-test-${randomUUID()}:`,
     }),
     getEventsDispatchEventStream: vi.fn(),
+    getEventsDispatchSessionEventStream: vi.fn(),
     recordIncrement: vi.fn(),
     recordDistribution: vi.fn(),
     createTranscriptStorage: () => inputStorage,
@@ -90,13 +107,20 @@ const originals = {
   eventsDispatch: env.LANGFUSE_EVENTS_DISPATCH_ENABLED,
 };
 const MINUTE_MS = 60_000;
-// Keys share the local Redis, so each run uses its own project.
-const projectId = `project-${randomUUID()}`;
 const member = (traceId: string) => JSON.stringify([projectId, traceId]);
 const keysOf = (traceId: string) =>
   getRecordingKeys(getTraceDispatchShard(member(traceId)));
 const readPending = async (traceId: string) => {
   const value = await redis!.hget(keysOf(traceId).pending, member(traceId));
+  return value === null ? null : JSON.parse(value);
+};
+const sessionKeysOf = (sessionId: string) =>
+  getSessionRecordingKeys(sessionMaps.shard(member(sessionId)));
+const readSessionPending = async (sessionId: string) => {
+  const value = await redis!.hget(
+    sessionKeysOf(sessionId).pending,
+    member(sessionId),
+  );
   return value === null ? null : JSON.parse(value);
 };
 
@@ -178,12 +202,91 @@ const job = (
     opts: {},
   }) as unknown as Job<TQueueJobTypes[QueueName.EventsDispatch]>;
 
+const sessionJob = (sessionIds: string[]) =>
+  ({
+    name: QueueJobs.EventsDispatchSessionJob,
+    data: {
+      id: randomUUID(),
+      name: QueueJobs.EventsDispatchSessionJob,
+      timestamp: new Date(),
+      payload: {
+        sessions: sessionIds.map((sessionId) => ({
+          projectId,
+          sessionId,
+          minStart: 1_000_000,
+          maxStart: 1_000_000,
+          revision: "r1",
+          ruleIds: ["session-rule"],
+          failedCount: 0,
+          serializedEventBytes: 100,
+        })),
+      },
+    },
+    opts: {},
+  }) as unknown as Job<TQueueJobTypes[QueueName.EventsDispatch]>;
+
+/** The read yields one message row for each listed session, or `rowCounts` rows; other sessions have no rows. */
+function mockSessionReads(
+  withRows: string[],
+  rowCounts: Record<string, number> = {},
+  rowOverrides: Record<
+    string,
+    (index: number) => Partial<EventsDispatchEventRow>
+  > = {},
+) {
+  vi.mocked(
+    prisma.evaluationRuleEvaluatorAssignment.findMany,
+  ).mockResolvedValueOnce([
+    {
+      id: "session-assignment",
+      evaluatorId: "evaluator",
+      evaluator: { type: "LLM_AS_JUDGE" },
+      evaluationRule: { id: "session-rule", delay: null },
+    },
+  ] as never);
+  vi.mocked(getEventsDispatchSessionEventStream).mockImplementation(
+    async function* (sessions) {
+      for (const { projectId, sessionId } of sessions) {
+        if (!withRows.includes(sessionId)) continue;
+        for (let index = 0; index < (rowCounts[sessionId] ?? 1); index++)
+          yield {
+            project_id: projectId,
+            trace_id: `trace-${sessionId}`,
+            session_id: sessionId,
+            environment: "default",
+            trace_name: "",
+            span_id: `span-${sessionId}-${index}`,
+            parent_span_id: null,
+            start_time: "2026-11-05 00:00:00.000000",
+            event_ts: "2026-11-05 00:00:00.000000",
+            type: "GENERATION",
+            name: "generation",
+            input: JSON.stringify([{ role: "user", content: sessionId }]),
+            output: "",
+            metadata: {},
+            level: "DEFAULT",
+            status_message: null,
+            tool_definitions: {},
+            tool_calls: [],
+            tool_call_names: [],
+            ...rowOverrides[sessionId]?.(index),
+          };
+      }
+    },
+  );
+}
+
+const sessionIdsOf = (
+  calls: [ReadonlyArray<{ sessionId: string }>, ...unknown[]][],
+) => calls.map(([sessions]) => sessions.map(({ sessionId }) => sessionId));
+
 describe("events dispatch consumer", () => {
   beforeEach(async () => {
     env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "STAGING";
     env.LANGFUSE_EVENTS_DISPATCH_ENABLED = "true";
     vi.clearAllMocks();
     finishedSpans.reset();
+    judgeAdd.mockResolvedValue(undefined);
     inputStorage.put.mockResolvedValue({
       outcome: "stored",
       jsonLength: 10,
@@ -194,6 +297,7 @@ describe("events dispatch consumer", () => {
   afterAll(async () => {
     env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originals.region;
     env.LANGFUSE_EVENTS_DISPATCH_ENABLED = originals.eventsDispatch;
+    vi.unstubAllEnvs();
     redis?.disconnect();
     trace.disable();
   });
@@ -323,46 +427,151 @@ describe("events dispatch consumer", () => {
     expect(restored.revision).not.toBe(revisions.get("early"));
   });
 
-  it("routes session jobs by name to a validating stub that reads no trace events", async () => {
-    const sessionJob = (sessions: unknown[]) =>
-      ({
-        name: QueueJobs.EventsDispatchSessionJob,
-        data: {
-          id: randomUUID(),
-          name: QueueJobs.EventsDispatchSessionJob,
-          timestamp: new Date(),
-          payload: { sessions },
-        },
-        opts: {},
-      }) as unknown as Job<TQueueJobTypes[QueueName.EventsDispatch]>;
-    streamRows(["session"]);
-
-    const result = await eventsDispatchQueueProcessor(
-      sessionJob([
-        {
-          projectId,
-          sessionId: "session",
-          minStart: 1_000_000,
-          maxStart: 1_000_000,
-          revision: "r1",
-          ruleIds: ["rule"],
-          failedCount: 0,
-          serializedEventBytes: 100,
-        },
-      ]),
+  it("reads a job's sessions in one events_full read, storing and enqueueing each and stopping a session over the row or byte limit", async () => {
+    // Each of the heavy session's two rows carries half the byte limit in a tool definition.
+    mockSessionReads(
+      ["first", "crowded", "heavy", "second", "third"],
+      { crowded: sessionDispatchConfig.maxSessionRows + 1, heavy: 2 },
+      {
+        heavy: () => ({
+          tool_definitions: {
+            search_orders: "x".repeat(
+              sessionDispatchConfig.maxSessionBytes / 2,
+            ),
+          },
+        }),
+      },
     );
 
-    expect(result).toEqual({ skipped: 1 });
+    const result = await eventsDispatchQueueProcessor(
+      sessionJob(["first", "crowded", "heavy", "second", "third", "empty"]),
+    );
+
+    expect(result).toEqual({ enqueued: 3, too_large: 2, skipped: 1 });
+    expect(
+      sessionIdsOf(vi.mocked(getEventsDispatchSessionEventStream).mock.calls),
+    ).toEqual([["first", "crowded", "heavy", "second", "third", "empty"]]);
     expect(recordIncrement).toHaveBeenCalledWith(
       "langfuse.events_dispatch.session_outcomes",
       1,
-      { outcome: "skipped", reason: "no_consumer" },
+      { outcome: "too_large", reason: "too_many_observations" },
     );
-    expect(getEventsDispatchEventStream).not.toHaveBeenCalled();
-    expect(inputStorage.put).not.toHaveBeenCalled();
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.events_dispatch.session_outcomes",
+      1,
+      { outcome: "too_large", reason: "too_many_bytes" },
+    );
+    expect(inputStorage.put).toHaveBeenCalledWith(
+      { projectId, sessionId: "first", revision: "r1" },
+      {
+        transcript: expect.objectContaining({ threads: expect.any(Array) }),
+        executionIssues: [],
+        traceContext: {
+          sessionId: "first",
+          traceTimestamp: new Date(1_000_000).toISOString(),
+          environment: "default",
+          traceName: null,
+        },
+      },
+    );
+    expect(inputStorage.put).toHaveBeenCalledTimes(3);
+    expect(
+      vi.mocked(prisma.jobExecution.upsert).mock.calls[0][0].create,
+    ).toMatchObject({
+      jobConfigurationId: "session-rule",
+      jobInputTraceId: null,
+    });
+    expect(judgeAdd).toHaveBeenCalledTimes(3);
+    expect(
+      judgeAdd.mock.calls.find(
+        ([, { payload }]) => payload.sessionId === "first",
+      )?.[1].payload,
+    ).toEqual({
+      type: "session-transcript",
+      projectId,
+      jobExecutionId: expect.any(String),
+      sessionId: "first",
+      revision: "r1",
+      transcriptS3Path: "stored.json",
+      evaluatorId: "evaluator",
+      evaluationRuleId: "session-rule",
+    });
     await expect(eventsDispatchQueueProcessor(sessionJob([]))).rejects.toThrow(
       "sessions",
     );
+  });
+
+  it("leaves internal-environment rows out of a mixed session's transcript", async () => {
+    mockSessionReads(
+      ["mixed"],
+      { mixed: 3 },
+      {
+        mixed: (index) =>
+          index === 1
+            ? {
+                environment: "llm-as-a-judge",
+                input: JSON.stringify([
+                  { role: "user", content: "judge prompt" },
+                ]),
+              }
+            : {},
+      },
+    );
+
+    const result = await eventsDispatchQueueProcessor(sessionJob(["mixed"]));
+
+    expect(result).toEqual({ enqueued: 1 });
+    const stored = JSON.stringify(inputStorage.put.mock.calls[0][1]);
+    expect(stored).toContain('"text":"mixed"');
+    expect(stored).not.toContain("judge prompt");
+  });
+
+  it("returns sessions whose transcript store or eval enqueue failed to Redis with backoff", async () => {
+    const sessionIds = ["stored", "upload-failed", "enqueue-failed"];
+    await recordSessionActivity(
+      projectId,
+      sessionIds.map((sessionId) => ({
+        sessionId,
+        spanStartTimeISO: new Date(1_000_000).toISOString(),
+        ruleIds: ["session-rule"],
+        serializedEventBytes: 100,
+      })),
+    );
+    // The dispatcher acknowledges a session once its job is enqueued.
+    for (const sessionId of sessionIds) {
+      await redis!.hdel(sessionKeysOf(sessionId).pending, member(sessionId));
+      await redis!.zrem(sessionKeysOf(sessionId).due, member(sessionId));
+    }
+    mockSessionReads(sessionIds);
+    inputStorage.put.mockImplementation(async (reference) => {
+      if ("sessionId" in reference && reference.sessionId === "upload-failed")
+        throw new Error("SlowDown");
+      return { outcome: "stored", jsonLength: 10, key: "stored.json" };
+    });
+    judgeAdd.mockImplementation(async (_name, { payload }) => {
+      if (payload.sessionId === "enqueue-failed")
+        throw new Error("Command timed out");
+    });
+    const startedAt = Date.now();
+
+    const result = await eventsDispatchQueueProcessor(sessionJob(sessionIds));
+
+    expect(result).toEqual({ enqueued: 1, failed: 2 });
+    expect(await readSessionPending("stored")).toBeNull();
+    for (const sessionId of ["upload-failed", "enqueue-failed"]) {
+      const restored = await readSessionPending(sessionId);
+      expect(restored).toMatchObject({
+        rules: ["session-rule"],
+        failed_cnt: 1,
+      });
+      // A fresh revision keeps the retry's transcript separate from the failed attempt.
+      expect(restored.revision).not.toBe("r1");
+      const due = Number(
+        await redis!.zscore(sessionKeysOf(sessionId).due, member(sessionId)),
+      );
+      expect(due).toBeGreaterThanOrEqual(startedAt + 5 * MINUTE_MS - 1_000);
+      expect(due).toBeLessThanOrEqual(Date.now() + 5 * MINUTE_MS + 1_000);
+    }
   });
 
   it("skips a trace whose transcript is too large without marking its span as an error", async () => {

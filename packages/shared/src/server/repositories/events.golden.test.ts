@@ -87,7 +87,10 @@ import {
 import { agentScopeConditions } from "../../features/agentScope/server/agentScopeConditions";
 import { TRACE_AGGREGATION_SQL } from "./events-selects";
 import { getEventsStreamForEval } from "./events-stream";
-import { getEventsDispatchEventStream } from "./events-dispatch";
+import {
+  getEventsDispatchEventStream,
+  getEventsDispatchSessionEventStream,
+} from "./events-dispatch";
 import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/event-query-builder";
 import { buildEventsBlobExportStreamQuery } from "../queries/clickhouse-sql/events-stream-query";
 import { buildEventsBatchExportFormattedQuery } from "../queries/clickhouse-sql/events-batch-export-format";
@@ -630,6 +633,20 @@ describeGolden("golden: events metadata map and session resolution", () => {
         },
       ],
     })) {
+      // The harness streams no rows.
+    }
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getEventsDispatchSessionEventStream", async () => {
+    for await (const _ of getEventsDispatchSessionEventStream(
+      FIXED_SESSION_IDS.map((sessionId) => ({
+        projectId: FIXED_PROJECT_ID,
+        sessionId,
+        minStart: FIXED_FROM_TIMESTAMP.getTime(),
+        maxStart: FIXED_START_TIME.getTime(),
+      })),
+    )) {
       // The harness streams no rows.
     }
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
