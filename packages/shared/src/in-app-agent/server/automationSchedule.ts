@@ -87,7 +87,12 @@ function compileAutomationSchedule(cron: string, timeZone: string) {
   const days = parseField(day, 1, 31);
   const allowedMonths = parseField(month, 1, 12, months);
   const allowedWeekdays = parseField(weekday, 0, 7, weekdays);
-  if (allowedWeekdays.has(7)) allowedWeekdays.add(0);
+  // Sunday may be written as 0 or 7; keep one value per weekday.
+  if (allowedWeekdays.delete(7)) allowedWeekdays.add(0);
+  // A day field is unrestricted when it covers its whole range. A step such
+  // as */2 is a restriction, while */1 and 1-31 are not.
+  const dateIsWildcard = days.size === 31;
+  const weekdayIsWildcard = allowedWeekdays.size === 7;
   const times = [...hours]
     .flatMap((hour) => [...minutes].map((minute) => hour * 60 + minute))
     .sort((a, b) => a - b);
@@ -107,7 +112,7 @@ function compileAutomationSchedule(cron: string, timeZone: string) {
     if (!allowedMonths.has(date.getUTCMonth() + 1)) return false;
     const matchesDate = days.has(date.getUTCDate());
     const matchesWeekday = allowedWeekdays.has(date.getUTCDay());
-    return day.startsWith("*") || weekday.startsWith("*")
+    return dateIsWildcard || weekdayIsWildcard
       ? matchesDate && matchesWeekday
       : matchesDate || matchesWeekday;
   }
