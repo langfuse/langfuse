@@ -46,30 +46,6 @@ const TRUSTED_CALLBACKS: ReadonlyMap<string, readonly string[]> = new Map([
     "https://chatgpt.com/oauth/client.json",
     ["https://chatgpt.com/connector_platform_oauth_redirect"],
   ],
-  [
-    "https://www.notion.so/oauth/mcp-client-metadata.json",
-    ["https://www.notion.so/workflows/mcp/oauth/callback"],
-  ],
-  [
-    "https://replit.com/oauth/client.json",
-    ["https://replit.com/connectors/oauth/callback"],
-  ],
-  [
-    "https://api.lovable.dev/.well-known/oauth-client",
-    ["https://api.lovable.dev/workspaces/connectors/mcp/oauth/callback"],
-  ],
-  [
-    "https://huggingface.co/chat/api/mcp/oauth/client-metadata",
-    ["https://huggingface.co/chat/api/mcp/oauth/callback"],
-  ],
-  [
-    "https://dust.tt/.well-known/oauth-client.json",
-    ["https://dust.tt/oauth/mcp/finalize"],
-  ],
-  [
-    "https://app.lobehub.com/oauth/connector/client-metadata.json",
-    ["https://app.lobehub.com/oauth/connector/callback"],
-  ],
 ]);
 
 /**
