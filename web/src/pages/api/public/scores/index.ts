@@ -11,7 +11,10 @@ import {
 import {
   createIngestionAttribution,
   logger,
+  checkIngestionLimits,
+  incrementIngestionLimits,
 } from "@langfuse/shared/src/server";
+import { sendIngestionLimitExceededResponse } from "@/src/features/ingestion-limits/server/sendIngestionLimitExceededResponse";
 import { ScoresApiService } from "@/src/features/public-api/server/scores-api-service";
 import { SCORES_DEPRECATION } from "@/src/features/public-api/server/deprecations";
 import { randomUUID } from "crypto";
@@ -39,6 +42,12 @@ export default withMiddlewares({
         );
       }
 
+      const limitCheck = await checkIngestionLimits(auth.scope.ingestionLimits);
+      if (!limitCheck.allowed) {
+        sendIngestionLimitExceededResponse(res, limitCheck);
+        return { id: "" };
+      }
+
       const scoresApiService = new ScoresApiService("v1");
       const attribution = createIngestionAttribution({
         headers: req.headers,
@@ -63,6 +72,10 @@ export default withMiddlewares({
           maxInputBytes: config.api.bodyParser.sizeLimit,
           auth,
           attribution,
+        });
+        await incrementIngestionLimits(auth.scope.ingestionLimits, {
+          units: result.successes.length,
+          traceIds: [],
         });
         if (result.errors.length > 0) {
           res.status(207);
@@ -103,6 +116,10 @@ export default withMiddlewares({
         logger.error("Failed to create score", { result });
         throw new Error("Failed to create score");
       }
+      await incrementIngestionLimits(auth.scope.ingestionLimits, {
+        units: 1,
+        traceIds: [],
+      });
       return { id };
     },
   }),

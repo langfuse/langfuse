@@ -40,6 +40,11 @@ function apiKeyScope(
   target: TargetResource,
 ): ApiAccessScope {
   const [org] = principal.organizations;
+  const ingestionLimits = (org.ingestionLimits ?? []).filter(
+    (limit) =>
+      limit.projectId === null ||
+      (target.projectId !== null && limit.projectId === target.projectId),
+  );
   return {
     orgId: target.orgId,
     organizationCreatedAt: org.organizationCreatedAt,
@@ -51,6 +56,7 @@ function apiKeyScope(
     isIngestionSuspended: org.isIngestionSuspended,
     isInAppAgentKey: principal.isInAppAgentKey,
     accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
+    ingestionLimits,
   };
 }
 

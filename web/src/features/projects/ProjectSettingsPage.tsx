@@ -50,6 +50,7 @@ import { useExternalMediaStorage } from "@/src/ee/features/external-media-storag
 import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
 import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
+import { ProjectIngestionLimitsCard } from "@/src/features/ingestion-limits/components/ProjectIngestionLimitsCard";
 
 type ProjectSettingsPageEntry = {
   title: string;
@@ -132,6 +133,7 @@ const getProjectSettingsPages = ({
         <HostNameProject />
         <RenameProject />
         {showRetentionSettings && <ConfigureRetention />}
+        <ProjectIngestionLimitsCard projectId={project.id} />
         <div>
           <Header title="Debug Information" />
           <Card className="mb-4 p-3">

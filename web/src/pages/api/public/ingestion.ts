@@ -11,7 +11,10 @@ import {
   createIngestionAttribution,
   processEventBatch,
   redactLangfuseSecretKeys,
+  checkIngestionLimits,
+  incrementIngestionLimits,
 } from "@langfuse/shared/src/server";
+import { sendIngestionLimitExceededResponse } from "@/src/features/ingestion-limits/server/sendIngestionLimitExceededResponse";
 import { telemetry } from "@/src/features/telemetry";
 import { clickHouseRouteForRequest } from "@/src/features/public-api/server/clickHouseRequestTags";
 import {
@@ -138,6 +141,12 @@ export default async function handler(
         "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
       );
     }
+
+    const limitCheck = await checkIngestionLimits(scope.ingestionLimits);
+    if (!limitCheck.allowed) {
+      sendIngestionLimitExceededResponse(res, limitCheck);
+      return;
+    }
     const authCheck = { validKey: true as const, scope };
 
     const ctx = contextWithLangfuseProps({
@@ -262,6 +271,10 @@ export default async function handler(
           authCheck,
           { attribution, maxInputBytes: config.api.bodyParser.sizeLimit },
         );
+        await incrementIngestionLimits(scope.ingestionLimits, {
+          units: result.successes.length,
+          traceIds: [],
+        });
         result.errors = [
           ...result.errors,
           ...rejectedErrors,

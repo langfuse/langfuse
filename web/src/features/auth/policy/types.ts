@@ -13,6 +13,7 @@ import {
 } from "@langfuse/shared";
 
 import { type User } from "@langfuse/shared/src/db";
+import { type ActiveIngestionLimit } from "@langfuse/shared/src/server";
 
 import { type Policy } from "@/src/features/rbac/types";
 
@@ -26,6 +27,7 @@ export type PrincipalOrganization = {
   isIngestionSuspended: boolean;
   accessAuditLogEnabled: boolean;
   supportAccess: boolean;
+  ingestionLimits?: ActiveIngestionLimit[];
 };
 
 /** Principal is an authorized admin, user, ephemeral credential, or api key, discriminated on kind. */

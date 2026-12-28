@@ -366,6 +366,15 @@ function toPrincipalOrganization(
     isIngestionSuspended: org.cloudFreeTierUsageThresholdState === "BLOCKED",
     accessAuditLogEnabled: org.accessAuditLogEnabled,
     supportAccess: false,
+    ingestionLimits: (org.ingestionLimits ?? []).map((l) => ({
+      id: l.id,
+      orgId: l.orgId,
+      projectId: l.projectId,
+      metric: l.metric,
+      interval: l.interval,
+      limitValue: Number(l.limitValue),
+      enforcedByOrg: l.enforcedByOrg,
+    })),
   };
 }
 

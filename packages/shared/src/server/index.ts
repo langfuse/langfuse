@@ -924,3 +924,6 @@ export {
 } from "./services/DashboardService/chart-conversion";
 
 export { resolveCuratedDashboard } from "./services/DashboardService/curated-dashboard";
+export * from "./ingestionLimits/types";
+export * from "./ingestionLimits/windows";
+export * from "./ingestionLimits/service";

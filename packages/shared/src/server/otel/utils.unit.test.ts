@@ -353,6 +353,20 @@ describe("validateOtelSpanIds", () => {
       "spanId:absent": 50,
     });
   });
+
+  it("collects deduplicated normalized uniqueTraceIds from valid spans", () => {
+    const resourceSpans = wrap([
+      { traceId: "01020304", spanId: "s1" },
+      { traceId: new Uint8Array([1, 2, 3, 4]), spanId: "s2" },
+      { traceId: { type: "Buffer", data: [1, 2, 3, 4] }, spanId: "s3" },
+      { traceId: "abcd", spanId: "s4" },
+      { traceId: "invalid-ignored", spanId: null },
+    ]);
+    const result = validateOtelSpanIds(resourceSpans);
+    expect(result.totalSpanCount).toBe(5);
+    expect(result.invalidSpanCount).toBe(1);
+    expect(result.uniqueTraceIds).toEqual(["01020304", "abcd"]);
+  });
 });
 
 describe("flattenJsonToPathArrays", () => {

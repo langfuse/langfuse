@@ -32,6 +32,8 @@ export type OtelIngestionResult =
   | {
       kind: "ok";
       body?: unknown;
+      spanCount?: number;
+      uniqueTraceIds?: string[];
     }
   | {
       kind: "http";
@@ -278,7 +280,12 @@ export async function processOtelIngestion(
       resourceSpans,
       decodedBodyBytes,
     );
-    return { kind: "ok", body: job };
+    return {
+      kind: "ok",
+      body: job,
+      spanCount: idValidation.totalSpanCount,
+      uniqueTraceIds: idValidation.uniqueTraceIds,
+    };
   } catch (error) {
     markProjectIngestFailure(config.projectId, {
       source: "public_otel_api",

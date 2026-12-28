@@ -5,7 +5,10 @@ import {
   markProjectAsOtelUser,
   createIngestionAttribution,
   getLangfuseHeaderValue,
+  checkIngestionLimits,
+  incrementIngestionLimits,
 } from "@langfuse/shared/src/server";
+import { sendIngestionLimitExceededResponse } from "@/src/features/ingestion-limits/server/sendIngestionLimitExceededResponse";
 import { z } from "zod";
 import { ForbiddenError } from "@langfuse/shared";
 import { env } from "@/src/env.mjs";
@@ -40,6 +43,11 @@ export default withMiddlewares({
         throw new ForbiddenError(
           "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
         );
+      }
+
+      const limitCheck = await checkIngestionLimits(auth.scope.ingestionLimits);
+      if (!limitCheck.allowed) {
+        return sendIngestionLimitExceededResponse(res, limitCheck);
       }
 
       // Mark project as using OTEL API
@@ -140,6 +148,11 @@ export default withMiddlewares({
         res.status(result.status);
         return result.body;
       }
+
+      await incrementIngestionLimits(auth.scope.ingestionLimits, {
+        units: result.spanCount ?? 0,
+        traceIds: result.uniqueTraceIds ?? [],
+      });
 
       return result.body ?? {};
     },

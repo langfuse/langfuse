@@ -38,6 +38,7 @@ import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
 import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
 import { OrganizationTopicsSettings } from "@/src/features/organizations/components/OrganizationTopicsSettings";
+import { OrgIngestionLimitsSettings } from "@/src/features/ingestion-limits/components/OrgIngestionLimitsSettings";
 
 type OrganizationSettingsPage = {
   title: string;
@@ -356,6 +357,14 @@ const getOrganizationSettingsPages = ({
       </div>
     ),
     show: showUsageSettings,
+  },
+  {
+    title: "Ingestion limits",
+    slug: "ingestion-limits",
+    section: "Organization",
+    cmdKKeywords: ["ingestion", "limits", "caps", "quota", "billable", "units"],
+    content: <OrgIngestionLimitsSettings orgId={organization.id} />,
+    show: showGeneralSettings,
   },
   {
     title: "Billing",

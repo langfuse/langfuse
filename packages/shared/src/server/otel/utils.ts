@@ -92,6 +92,25 @@ export interface OtelSpanIdValidationResult {
   reasons: string[];
   /** Deduped instrumentation scope names of the offending spans, sampled. */
   scopeNames: string[];
+  /** Deduped normalized trace IDs from valid spans in this export. */
+  uniqueTraceIds: string[];
+}
+
+function normalizeOtelId(value: unknown): string | null {
+  if (typeof value === "string") return value.length > 0 ? value : null;
+  if (value instanceof Uint8Array || Array.isArray(value)) {
+    return value.length > 0 ? Buffer.from(value).toString("hex") : null;
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { type?: unknown }).type === "Buffer" &&
+    Array.isArray((value as { data?: unknown }).data)
+  ) {
+    const data = (value as { data: number[] }).data;
+    return data.length > 0 ? Buffer.from(data).toString("hex") : null;
+  }
+  return null;
 }
 
 /**
@@ -129,6 +148,7 @@ export function validateOtelSpanIds(
   let malformedCollectionCount = 0;
   const reasonCounts: Record<string, number> = {};
   const scopeNames = new Set<string>();
+  const uniqueTraceIds = new Set<string>();
 
   const countReason = (reason: string) => {
     reasonCounts[reason] = (reasonCounts[reason] ?? 0) + 1;
@@ -142,6 +162,7 @@ export function validateOtelSpanIds(
       reasonCounts,
       reasons: [],
       scopeNames: [],
+      uniqueTraceIds: [],
     };
   }
 
@@ -224,7 +245,11 @@ export function validateOtelSpanIds(
             spanReasons.push("event.attributes:not_an_array");
         }
 
-        if (spanReasons.length === 0) continue;
+        if (spanReasons.length === 0) {
+          const traceId = normalizeOtelId(span?.traceId);
+          if (traceId) uniqueTraceIds.add(traceId);
+          continue;
+        }
 
         invalidSpanCount++;
         spanReasons.forEach(countReason);
@@ -240,6 +265,7 @@ export function validateOtelSpanIds(
     reasonCounts,
     reasons: Object.keys(reasonCounts),
     scopeNames: [...scopeNames],
+    uniqueTraceIds: [...uniqueTraceIds],
   };
 }
 

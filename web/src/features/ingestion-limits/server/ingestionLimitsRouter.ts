@@ -1,0 +1,413 @@
+import { z } from "zod";
+import { TRPCError } from "@trpc/server";
+import {
+  getIngestionLimitsUsage,
+  invalidateCachedOrgApiKeys,
+  type ActiveIngestionLimit,
+} from "@langfuse/shared/src/server";
+import {
+  createTRPCRouter,
+  protectedOrganizationProcedure,
+  protectedProjectProcedure,
+} from "@/src/server/api/trpc";
+import {
+  hasOrganizationAccess,
+  throwIfNoOrganizationAccess,
+} from "@/src/features/rbac/utils/checkOrganizationAccess";
+import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
+
+const IngestionLimitIntervalSchema = z.enum(["DAILY", "WEEKLY", "MONTHLY"]);
+const IngestionLimitMetricSchema = z.enum(["BILLABLE_UNITS"]);
+
+const LimitValueSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(Number.MAX_SAFE_INTEGER);
+
+type PrismaIngestionLimitRow = {
+  id: string;
+  orgId: string;
+  projectId: string | null;
+  metric: "BILLABLE_UNITS";
+  interval: "DAILY" | "WEEKLY" | "MONTHLY";
+  limitValue: bigint;
+  enforcedByOrg: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+function toActiveLimit(row: PrismaIngestionLimitRow): ActiveIngestionLimit {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    projectId: row.projectId,
+    metric: row.metric,
+    interval: row.interval,
+    limitValue: Number(row.limitValue),
+    enforcedByOrg: row.enforcedByOrg,
+  };
+}
+
+async function enrichWithUsage<T extends PrismaIngestionLimitRow>(rows: T[]) {
+  const active = rows.map(toActiveLimit);
+  const usages = await getIngestionLimitsUsage(active);
+  const usageById = new Map(usages.map((u) => [u.limitId, u]));
+
+  return rows.map((row) => {
+    const usage = usageById.get(row.id);
+    return {
+      id: row.id,
+      orgId: row.orgId,
+      projectId: row.projectId,
+      metric: row.metric,
+      interval: row.interval,
+      limitValue: Number(row.limitValue),
+      enforcedByOrg: row.enforcedByOrg,
+      currentUnits: usage?.currentUnits ?? 0,
+      resetsAtIso: usage?.resetsAtIso ?? null,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  });
+}
+
+export const ingestionLimitsRouter = createTRPCRouter({
+  listByOrg: protectedOrganizationProcedure
+    .input(z.object({ orgId: z.string() }))
+    .query(async ({ input, ctx }) => {
+      throwIfNoOrganizationAccess({
+        organizationId: input.orgId,
+        scope: "organizationSettings:read",
+        session: ctx.session,
+      });
+
+      const [limits, projects] = await Promise.all([
+        ctx.prisma.ingestionLimit.findMany({
+          where: { orgId: input.orgId },
+          orderBy: [{ projectId: "asc" }, { interval: "asc" }],
+        }),
+        ctx.prisma.project.findMany({
+          where: { orgId: input.orgId, deletedAt: null },
+          select: { id: true, name: true },
+          orderBy: { name: "asc" },
+        }),
+      ]);
+
+      const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+      const enriched = await enrichWithUsage(limits);
+
+      return {
+        orgLimits: enriched.filter((l) => l.projectId === null),
+        projectLimits: enriched
+          .filter((l) => l.projectId !== null)
+          .map((l) => ({
+            ...l,
+            projectName:
+              (l.projectId ? projectNameById.get(l.projectId) : undefined) ??
+              l.projectId ??
+              "",
+          })),
+        projects,
+      };
+    }),
+
+  upsertOrgLimit: protectedOrganizationProcedure
+    .input(
+      z.object({
+        orgId: z.string(),
+        projectId: z.string().nullable().default(null),
+        metric: IngestionLimitMetricSchema.default("BILLABLE_UNITS"),
+        interval: IngestionLimitIntervalSchema,
+        limitValue: LimitValueSchema,
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      throwIfNoOrganizationAccess({
+        organizationId: input.orgId,
+        scope: "organization:update",
+        session: ctx.session,
+      });
+
+      if (input.projectId) {
+        const project = await ctx.prisma.project.findFirst({
+          where: {
+            id: input.projectId,
+            orgId: input.orgId,
+            deletedAt: null,
+          },
+          select: { id: true },
+        });
+        if (!project) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Project not found in this organization",
+          });
+        }
+      }
+
+      const existing = await ctx.prisma.ingestionLimit.findFirst({
+        where: {
+          orgId: input.orgId,
+          projectId: input.projectId,
+          metric: input.metric,
+          interval: input.interval,
+        },
+      });
+
+      const saved = existing
+        ? await ctx.prisma.ingestionLimit.update({
+            where: { id: existing.id },
+            data: {
+              limitValue: BigInt(input.limitValue),
+              enforcedByOrg: input.projectId !== null,
+            },
+          })
+        : await ctx.prisma.ingestionLimit.create({
+            data: {
+              orgId: input.orgId,
+              projectId: input.projectId,
+              metric: input.metric,
+              interval: input.interval,
+              limitValue: BigInt(input.limitValue),
+              enforcedByOrg: input.projectId !== null,
+              createdByUserId: ctx.session.user.id,
+            },
+          });
+
+      await auditLog({
+        session: ctx.session,
+        orgId: input.orgId,
+        projectId: input.projectId ?? undefined,
+        resourceType: "ingestionLimit",
+        resourceId: saved.id,
+        action: existing ? "update" : "create",
+        before: existing
+          ? { ...existing, limitValue: Number(existing.limitValue) }
+          : undefined,
+        after: { ...saved, limitValue: Number(saved.limitValue) },
+      });
+
+      await invalidateCachedOrgApiKeys(input.orgId);
+
+      return toActiveLimit(saved);
+    }),
+
+  deleteOrgLimit: protectedOrganizationProcedure
+    .input(
+      z.object({
+        orgId: z.string(),
+        limitId: z.string(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      throwIfNoOrganizationAccess({
+        organizationId: input.orgId,
+        scope: "organization:update",
+        session: ctx.session,
+      });
+
+      const existing = await ctx.prisma.ingestionLimit.findFirst({
+        where: { id: input.limitId, orgId: input.orgId },
+      });
+      if (!existing) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Ingestion limit not found",
+        });
+      }
+
+      await ctx.prisma.ingestionLimit.delete({ where: { id: existing.id } });
+
+      await auditLog({
+        session: ctx.session,
+        orgId: input.orgId,
+        projectId: existing.projectId ?? undefined,
+        resourceType: "ingestionLimit",
+        resourceId: existing.id,
+        action: "delete",
+        before: { ...existing, limitValue: Number(existing.limitValue) },
+      });
+
+      await invalidateCachedOrgApiKeys(input.orgId);
+
+      return { deleted: true };
+    }),
+
+  listByProject: protectedProjectProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(async ({ input, ctx }) => {
+      throwIfNoProjectAccess({
+        projectId: input.projectId,
+        scope: "project:read",
+        session: ctx.session,
+      });
+
+      const orgId = ctx.session.orgId;
+      const limits = await ctx.prisma.ingestionLimit.findMany({
+        where: {
+          orgId,
+          OR: [{ projectId: null }, { projectId: input.projectId }],
+        },
+        orderBy: [{ projectId: "asc" }, { interval: "asc" }],
+      });
+
+      const enriched = await enrichWithUsage(limits);
+      const canManageOrgLimits = hasOrganizationAccess({
+        session: ctx.session,
+        organizationId: orgId,
+        scope: "organization:update",
+      });
+
+      return {
+        orgLimits: enriched.filter((l) => l.projectId === null),
+        projectLimits: enriched.filter((l) => l.projectId === input.projectId),
+        canManageOrgLimits,
+      };
+    }),
+
+  upsertProjectLimit: protectedProjectProcedure
+    .input(
+      z.object({
+        projectId: z.string(),
+        metric: IngestionLimitMetricSchema.default("BILLABLE_UNITS"),
+        interval: IngestionLimitIntervalSchema,
+        limitValue: LimitValueSchema,
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      throwIfNoProjectAccess({
+        projectId: input.projectId,
+        scope: "project:update",
+        session: ctx.session,
+      });
+
+      const orgId = ctx.session.orgId;
+      const isOrgAdmin = hasOrganizationAccess({
+        session: ctx.session,
+        organizationId: orgId,
+        scope: "organization:update",
+      });
+
+      const existing = await ctx.prisma.ingestionLimit.findFirst({
+        where: {
+          orgId,
+          projectId: input.projectId,
+          metric: input.metric,
+          interval: input.interval,
+        },
+      });
+
+      if (
+        existing &&
+        existing.enforcedByOrg &&
+        !isOrgAdmin &&
+        BigInt(input.limitValue) > existing.limitValue
+      ) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message:
+            "Cannot raise an organization-enforced project limit. You can only lower it or ask an organization admin.",
+        });
+      }
+
+      const saved = existing
+        ? await ctx.prisma.ingestionLimit.update({
+            where: { id: existing.id },
+            data: {
+              limitValue: BigInt(input.limitValue),
+              // Keep org enforcement if it was already set by an org admin.
+              enforcedByOrg: existing.enforcedByOrg,
+            },
+          })
+        : await ctx.prisma.ingestionLimit.create({
+            data: {
+              orgId,
+              projectId: input.projectId,
+              metric: input.metric,
+              interval: input.interval,
+              limitValue: BigInt(input.limitValue),
+              enforcedByOrg: false,
+              createdByUserId: ctx.session.user.id,
+            },
+          });
+
+      await auditLog({
+        session: ctx.session,
+        orgId,
+        projectId: input.projectId,
+        resourceType: "ingestionLimit",
+        resourceId: saved.id,
+        action: existing ? "update" : "create",
+        before: existing
+          ? { ...existing, limitValue: Number(existing.limitValue) }
+          : undefined,
+        after: { ...saved, limitValue: Number(saved.limitValue) },
+      });
+
+      await invalidateCachedOrgApiKeys(orgId);
+
+      return toActiveLimit(saved);
+    }),
+
+  deleteProjectLimit: protectedProjectProcedure
+    .input(
+      z.object({
+        projectId: z.string(),
+        limitId: z.string(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      throwIfNoProjectAccess({
+        projectId: input.projectId,
+        scope: "project:update",
+        session: ctx.session,
+      });
+
+      const orgId = ctx.session.orgId;
+      const isOrgAdmin = hasOrganizationAccess({
+        session: ctx.session,
+        organizationId: orgId,
+        scope: "organization:update",
+      });
+
+      const existing = await ctx.prisma.ingestionLimit.findFirst({
+        where: {
+          id: input.limitId,
+          orgId,
+          projectId: input.projectId,
+        },
+      });
+      if (!existing) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Ingestion limit not found",
+        });
+      }
+
+      if (existing.enforcedByOrg && !isOrgAdmin) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message:
+            "Cannot remove an organization-enforced project limit. Ask an organization admin.",
+        });
+      }
+
+      await ctx.prisma.ingestionLimit.delete({ where: { id: existing.id } });
+
+      await auditLog({
+        session: ctx.session,
+        orgId,
+        projectId: input.projectId,
+        resourceType: "ingestionLimit",
+        resourceId: existing.id,
+        action: "delete",
+        before: { ...existing, limitValue: Number(existing.limitValue) },
+      });
+
+      await invalidateCachedOrgApiKeys(orgId);
+
+      return { deleted: true };
+    }),
+});
