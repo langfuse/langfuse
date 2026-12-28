@@ -865,42 +865,6 @@ export const coreDataTableExports: Array<
   (args) =>
     uploadTableCoreDataJsonl({
       ...args,
-      tableName: "billingMeterBackup",
-      fetchPage: ({
-        lastRow,
-        take,
-      }: TablePageArgs<{
-        stripeCustomerId: string;
-        meterId: string;
-        startTime: Date;
-        endTime: Date;
-      }>) =>
-        prisma.billingMeterBackup.findMany({
-          take,
-          ...(lastRow
-            ? {
-                cursor: {
-                  stripeCustomerId_meterId_startTime_endTime: {
-                    stripeCustomerId: lastRow.stripeCustomerId,
-                    meterId: lastRow.meterId,
-                    startTime: lastRow.startTime,
-                    endTime: lastRow.endTime,
-                  },
-                },
-                skip: 1,
-              }
-            : {}),
-          orderBy: [
-            { stripeCustomerId: "asc" },
-            { meterId: "asc" },
-            { startTime: "asc" },
-            { endTime: "asc" },
-          ],
-        }),
-    }),
-  (args) =>
-    uploadTableCoreDataJsonl({
-      ...args,
       tableName: "surveys",
       fetchPage: ({ lastRow, take }: TablePageArgs<{ id: string }>) =>
         prisma.survey.findMany({
