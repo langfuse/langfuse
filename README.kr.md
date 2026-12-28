@@ -226,7 +226,7 @@ from langfuse.openai import openai # OpenAI 통합
 @observe()
 def story():
     return openai.chat.completions.create(
-        model="gpt-4o",
+        model="gpt-6-luna",
         messages=[{"role": "user", "content": "What is Langfuse?"}],
     ).choices[0].message.content
 
