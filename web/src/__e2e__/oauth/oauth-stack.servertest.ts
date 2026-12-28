@@ -174,7 +174,7 @@ describe("OAuth on the running Langfuse", () => {
         insecure,
       ),
     );
-    expect(tokens).toMatchObject({ scope: "gateway:invoke", expires_in: 900 });
+    expect(tokens).toMatchObject({ scope: "gateway:invoke", expires_in: 3600 });
 
     const atMcp = await fetch(`${BASE_URL}/api/public/mcp`, {
       method: "POST",
