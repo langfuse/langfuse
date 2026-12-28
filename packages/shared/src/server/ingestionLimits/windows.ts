@@ -46,8 +46,7 @@ export function getIngestionLimitWindow(
       const jan4 = new Date(Date.UTC(isoYear, 0, 4, 0, 0, 0, 0));
       const jan4Day = (jan4.getUTCDay() + 6) % 7;
       const week1MondayMs =
-        Date.UTC(isoYear, 0, 4, 0, 0, 0, 0) -
-        jan4Day * ONE_DAY_SECONDS * 1000;
+        Date.UTC(isoYear, 0, 4, 0, 0, 0, 0) - jan4Day * ONE_DAY_SECONDS * 1000;
       const isoWeek =
         Math.floor((mondayMs - week1MondayMs) / (7 * ONE_DAY_SECONDS * 1000)) +
         1;

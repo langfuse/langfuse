@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Redis } from "ioredis";
-import {
-  buildIngestionLimitKeys,
-  getIngestionLimitWindow,
-} from "./windows";
+import { buildIngestionLimitKeys, getIngestionLimitWindow } from "./windows";
 import {
   checkIngestionLimits,
   getIngestionLimitsUsage,
@@ -84,7 +81,9 @@ describe("ingestionLimits windows and keys", () => {
     const daily = getIngestionLimitWindow("DAILY", now);
     expect(daily.windowKey).toBe("2026-12-28");
     expect(daily.resetsAtIso).toBe("2026-12-29T00:00:00.000Z");
-    expect(daily.expireAtEpochSeconds - daily.windowEndEpochSeconds).toBe(86400);
+    expect(daily.expireAtEpochSeconds - daily.windowEndEpochSeconds).toBe(
+      86400,
+    );
 
     const weekly = getIngestionLimitWindow("WEEKLY", now);
     expect(weekly.windowKey).toBe("2026-W53");
@@ -149,7 +148,9 @@ describe("ingestionLimits Redis enforcement", () => {
     const limits = [orgLimit, projectLimit];
 
     // Batch 1: 2 spans of trace_1 => 2 obs + 1 trace = 3 units
-    expect(await checkIngestionLimits(limits, { redisClient: client, now })).toEqual({
+    expect(
+      await checkIngestionLimits(limits, { redisClient: client, now }),
+    ).toEqual({
       allowed: true,
     });
     await incrementIngestionLimits(

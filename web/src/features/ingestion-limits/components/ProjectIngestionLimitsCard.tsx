@@ -111,25 +111,25 @@ export function ProjectIngestionLimitsCard({
             <p className="text-muted-foreground text-sm">Loading limits...</p>
           ) : null}
 
-          {!limitsQuery.isPending && projectLimits.length > 0 ? (
-            projectLimits.map((limit) => (
-              <IngestionLimitRow
-                key={limit.id}
-                interval={limit.interval}
-                currentUnits={limit.currentUnits}
-                limitValue={limit.limitValue}
-                resetsAtIso={limit.resetsAtIso}
-                enforcedByOrg={limit.enforcedByOrg}
-                canDelete={
-                  canUpdate && (!limit.enforcedByOrg || canManageOrgLimits)
-                }
-                isDeleting={deleteMutation.isPending}
-                onDelete={() =>
-                  deleteMutation.mutate({ projectId, limitId: limit.id })
-                }
-              />
-            ))
-          ) : null}
+          {!limitsQuery.isPending && projectLimits.length > 0
+            ? projectLimits.map((limit) => (
+                <IngestionLimitRow
+                  key={limit.id}
+                  interval={limit.interval}
+                  currentUnits={limit.currentUnits}
+                  limitValue={limit.limitValue}
+                  resetsAtIso={limit.resetsAtIso}
+                  enforcedByOrg={limit.enforcedByOrg}
+                  canDelete={
+                    canUpdate && (!limit.enforcedByOrg || canManageOrgLimits)
+                  }
+                  isDeleting={deleteMutation.isPending}
+                  onDelete={() =>
+                    deleteMutation.mutate({ projectId, limitId: limit.id })
+                  }
+                />
+              ))
+            : null}
 
           {!limitsQuery.isPending && projectLimits.length === 0 ? (
             <p className="text-muted-foreground text-sm">
@@ -149,7 +149,10 @@ export function ProjectIngestionLimitsCard({
                 value={interval}
                 onValueChange={(v) => setInterval(v as IngestionLimitInterval)}
               >
-                <SelectTrigger id="proj-settings-limit-interval" className="w-44">
+                <SelectTrigger
+                  id="proj-settings-limit-interval"
+                  className="w-44"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

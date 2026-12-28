@@ -61,7 +61,10 @@ async function readCurrentCounts(
     const [pfErr, pfValue] = results[index + 1];
     if (pfErr) throw pfErr;
     const traces = Number(pfValue ?? 0);
-    return (Number.isFinite(units) ? units : 0) + (Number.isFinite(traces) ? traces : 0);
+    return (
+      (Number.isFinite(units) ? units : 0) +
+      (Number.isFinite(traces) ? traces : 0)
+    );
   });
 }
 
