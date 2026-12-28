@@ -14,8 +14,10 @@ import {
   getSystemRoles,
   OrganizationId,
   ProjectId,
+  systemRoleAccessRights,
   SystemRoleId,
   UserId,
+  type OrganizationAction,
 } from "@langfuse/shared/rbac";
 
 import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
@@ -29,6 +31,7 @@ const userKeyOwnerOnly = "User API keys can only be created for yourself";
 // reads and deletes stay ungated so a downgraded organization can still revoke its keys
 const adminApiNotEntitled =
   "Unauthorized, user does not have access to entitlement: admin-api";
+const orgOwnershipAction: OrganizationAction = "organization:manageOwnership";
 
 const settings = {
   name: StringNoHTML,
@@ -89,6 +92,7 @@ export async function createApiKey({
 }) {
   assertRoleOfferedForScope(input);
   authorizeCreate(ctx, input);
+  assertCanGrantOwnership(ctx, input);
   return withTransaction(ctx, async (txCtx, tx) => {
     const created = await apiKeyRepository.createApiKey(tx, {
       tenant: OrganizationId(input.orgId),
@@ -158,6 +162,22 @@ function authorizeCreate(ctx: ServerContext, input: CreateApiKeyInput) {
     case "USER":
       return assertOwnUserKey(ctx, input);
   }
+}
+
+/** assertCanGrantOwnership requires organization:manageOwnership before granting a role that holds it */
+function assertCanGrantOwnership(ctx: ServerContext, input: CreateApiKeyInput) {
+  if (!grantsOrgOwnership(input.role)) return;
+  assertAccess({ ctx, action: orgOwnershipAction, orgId: input.orgId });
+}
+
+/** grantsOrgOwnership reports whether a role's catalog policies allow organization:manageOwnership */
+function grantsOrgOwnership(role: SystemRole): boolean {
+  return systemRoleAccessRights[role].policies.some(
+    (policy) =>
+      policy.resourceKind === "organization" &&
+      policy.effect === "ALLOW" &&
+      (policy.actions as readonly string[]).includes(orgOwnershipAction),
+  );
 }
 
 /** assertProjectInOrg throws a 404 unless the project belongs to the claimed organization; admins reach every project */

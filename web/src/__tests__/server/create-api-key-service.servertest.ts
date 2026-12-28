@@ -151,6 +151,30 @@ describe("createApiKey", () => {
     ).rejects.toBeInstanceOf(ForbiddenError);
   });
 
+  it("requires organization:manageOwnership to grant an organization ownership role", async () => {
+    const { orgId } = await createOrg();
+    const user = await createUser();
+    const input = {
+      scope: "USER",
+      orgId,
+      userId: user.id,
+      role: "OWNER",
+    } as const;
+
+    await expect(
+      createApiKey({
+        ctx: memberContext(user.id, { id: orgId, role: "ADMIN" }),
+        input,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(
+      createApiKey({
+        ctx: memberContext(user.id, { id: orgId, role: "OWNER" }),
+        input,
+      }),
+    ).resolves.toMatchObject({ secretKey: expect.any(String) });
+  });
+
   it.each([
     { scope: "PROJECT", role: "AI_GATEWAY_INFERENCE" },
     { scope: "USER", role: "LEGACY_ORGANIZATION_API_KEY" },
