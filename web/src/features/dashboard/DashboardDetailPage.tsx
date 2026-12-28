@@ -11,6 +11,7 @@ import {
 } from "@/src/utils/api";
 import { ErrorPage } from "@/src/components/ErrorPage";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import {
   formatDashboardActionError,
@@ -46,6 +47,7 @@ import {
   Loader2,
   MoreVertical,
   PencilIcon,
+  X,
 } from "@langfuse/icons";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
@@ -90,6 +92,7 @@ import {
   useDataHistoryLock,
 } from "@/src/features/plan-locks/hooks";
 import { PresetLockFooter } from "@/src/features/plan-locks/components/PresetLockFooter/PresetLockFooter";
+import { DashboardDefaultRangeFooter } from "@/src/features/dashboard/components/DashboardDefaultRangeFooter";
 import { useEnvironmentFilterOptionsCache } from "@/src/hooks/use-environment-filter-options-cache";
 
 import { useEnvironmentFilter } from "@/src/hooks/useEnvironmentFilter";
@@ -118,6 +121,7 @@ import {
   useRecordRecentView,
 } from "@/src/features/recent-views/useRecentViews";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 
 import {
   CopyHomeWidgetDialogController,
@@ -285,7 +289,12 @@ function DashboardDetailView({
   const [currentFilters, setCurrentFilters] = useState<FilterState>([]);
 
   // Date range state - use the hook for all date range logic
-  const { timeRange, setTimeRange } = useDashboardDateRange();
+  const { timeRange, setTimeRange } = useDashboardDateRange({
+    dashboardDefault: dashboard.data?.defaultDateRange,
+  });
+  const { setTimeRange: setUrlTimeRange } = useDashboardDateRange({
+    persistAsDefault: false,
+  });
   const absoluteTimeRange = useMemo(
     () => toAbsoluteTimeRange(timeRange) ?? undefined,
     [timeRange],
@@ -444,6 +453,32 @@ function DashboardDetailView({
         );
       },
     });
+
+  const updateDefaultDateRange =
+    api.dashboard.updateDashboardDefaultDateRange.useMutation({
+      // Not optimistic: a cleared default must stay in the cache until the URL
+      // carries the range, or the widgets would briefly query another one.
+      onSuccess: (_result, { defaultDateRange }) => {
+        utils.dashboard.getDashboard.setData(
+          { projectId, dashboardId },
+          (current) => (current ? { ...current, defaultDateRange } : current),
+        );
+      },
+      // Shown next to the picker, which stays on screen when its popover closes.
+      onError: (error) => reportTrpcErrorWithoutToast(error, "dashboards"),
+    });
+
+  const saveDefaultDateRange = (defaultDateRange: string | null) => {
+    if (!hasCUDAccess) return;
+    capture("dashboard:default_date_range_saved", {
+      dashboardId,
+      cleared: defaultDateRange === null,
+      custom: defaultDateRange !== null && "from" in timeRange,
+    });
+    // Clearing changes what later visits open on, not the range on screen.
+    if (defaultDateRange === null) setUrlTimeRange(timeRange);
+    updateDefaultDateRange.mutate({ projectId, dashboardId, defaultDateRange });
+  };
 
   const saveDashboardChanges = useDebounce(
     (input: {
@@ -1604,6 +1639,7 @@ function DashboardDetailView({
                   readPath={readPath}
                   dateRange={absoluteTimeRange}
 
+                  dashboardDefaultRange={dashboard.data?.defaultDateRange}
                   filterState={gridFilterState}
                   widgets={dashboardDefinition?.widgets ?? []}
                   dashboardState={(() => {
@@ -1662,6 +1698,7 @@ function DashboardDetailView({
                           {(updateDashboardDefinition.isPending ||
                             updateDashboardMetadata.isPending ||
                             updateDashboardFilters.isPending ||
+                            updateDefaultDateRange.isPending ||
                             setHomeDashboard.isPending) && (
                             <span
                               className="flex items-center"
@@ -1792,29 +1829,69 @@ function DashboardDetailView({
                     }}
                   >
                     <PageHeaderControlsPortal>
-                      <TimeRangePicker
-                        presetLockedOn={presetLockedOn}
-                        presetsFooter={
-                          presetsFooterLock && (
-                            <PresetLockFooter {...presetsFooterLock} />
-                          )
-                        }
-                        timeRange={timeRange}
-                        onTimeRangeChange={setTimeRange}
-                        timeRangePresets={dashboardTimeRangePresets}
-                        className="my-0 max-w-full overflow-x-auto"
-                        triggerClassName="px-2"
-                        disabled={
-                          lookbackLimit
-                            ? {
-                                before: new Date(
-                                  new Date().getTime() -
-                                    lookbackLimit * 24 * 60 * 60 * 1000,
-                                ),
-                              }
-                            : undefined
-                        }
-                      />
+                      {updateDefaultDateRange.error && (
+                        <div className="flex max-w-80 items-center gap-1">
+                          <InlineErrorState
+                            message="Default range not updated"
+                            description={formatActionError(
+                              updateDefaultDateRange.error,
+                              "Try again.",
+                            )}
+                          />
+                          <IconButton
+                            icon={X}
+                            label="Dismiss"
+                            size="sm"
+                            onClick={() => updateDefaultDateRange.reset()}
+                          />
+                        </div>
+                      )}
+                      {/* The saved default range is known once the dashboard loads. */}
+                      {dashboard.isPending ? (
+                        <div
+                          className="bg-skeleton h-8 w-44 rounded-md"
+                          aria-hidden
+                        />
+                      ) : (
+                        <TimeRangePicker
+                          presetLockedOn={presetLockedOn}
+                          presetsFooter={
+                            <>
+                              {presetsFooterLock && (
+                                <PresetLockFooter {...presetsFooterLock} />
+                              )}
+                              {dashboard.data &&
+                                (hasCUDAccess ||
+                                  dashboard.data.defaultDateRange) && (
+                                  <DashboardDefaultRangeFooter
+                                    timeRange={timeRange}
+                                    defaultDateRange={
+                                      dashboard.data.defaultDateRange
+                                    }
+                                    canEdit={hasCUDAccess}
+                                    isSaving={updateDefaultDateRange.isPending}
+                                    onChange={saveDefaultDateRange}
+                                  />
+                                )}
+                            </>
+                          }
+                          timeRange={timeRange}
+                          onTimeRangeChange={setTimeRange}
+                          timeRangePresets={dashboardTimeRangePresets}
+                          className="my-0 max-w-full overflow-x-auto"
+                          triggerClassName="px-2"
+                          disabled={
+                            lookbackLimit
+                              ? {
+                                  before: new Date(
+                                    new Date().getTime() -
+                                      lookbackLimit * 24 * 60 * 60 * 1000,
+                                  ),
+                                }
+                              : undefined
+                          }
+                        />
+                      )}
                     </PageHeaderControlsPortal>
                     {dataHistoryLock && (
                       <DataHistoryNote {...dataHistoryLock} />
