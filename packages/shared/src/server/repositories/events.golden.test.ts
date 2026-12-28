@@ -90,7 +90,6 @@ import { getEventsStreamForEval } from "./events-stream";
 import {
   getEventsDispatchEventStream,
   getEventsDispatchSessionEventStream,
-  getEventsDispatchSessionSizes,
 } from "./events-dispatch";
 import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/event-query-builder";
 import { buildEventsBlobExportStreamQuery } from "../queries/clickhouse-sql/events-stream-query";
@@ -638,19 +637,13 @@ describeGolden("golden: events metadata map and session resolution", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
-  it("getEventsDispatchSessionSizes and getEventsDispatchSessionEventStream", async () => {
-    const sessions = FIXED_SESSION_IDS.map((sessionId) => ({
-      projectId: FIXED_PROJECT_ID,
-      sessionId,
-      minStart: FIXED_FROM_TIMESTAMP.getTime(),
-      maxStart: FIXED_START_TIME.getTime(),
-    }));
-    await getEventsDispatchSessionSizes(sessions);
+  it("getEventsDispatchSessionEventStream", async () => {
     for await (const _ of getEventsDispatchSessionEventStream(
-      sessions.map(({ minStart, maxStart, ...session }) => ({
-        ...session,
-        firstStart: minStart,
-        lastStart: maxStart,
+      FIXED_SESSION_IDS.map((sessionId) => ({
+        projectId: FIXED_PROJECT_ID,
+        sessionId,
+        minStart: FIXED_FROM_TIMESTAMP.getTime(),
+        maxStart: FIXED_START_TIME.getTime(),
       })),
     )) {
       // The harness streams no rows.

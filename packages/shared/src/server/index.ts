@@ -513,10 +513,8 @@ export { getEventsStreamForEval } from "./repositories/events-stream";
 export {
   getEventsDispatchEventStream,
   getEventsDispatchSessionEventStream,
-  getEventsDispatchSessionSizes,
   getTopicCostEstimateEventStream,
   type EventsDispatchEventRow,
-  type EventsDispatchSessionSize,
 } from "./repositories/events-dispatch";
 export { type TableCount } from "./repositories/types";
 export { type DateTrunc } from "./repositories/dashboards";

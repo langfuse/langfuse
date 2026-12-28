@@ -5569,7 +5569,7 @@ ORDER BY
 ]
 `;
 
-exports[`golden: events metadata map and session resolution > getEventsDispatchSessionSizes and getEventsDispatchSessionEventStream 1`] = `
+exports[`golden: events metadata map and session resolution > getEventsDispatchSessionEventStream 1`] = `
 [
   {
     "fn": "queryClickhouseStream",
@@ -5582,32 +5582,6 @@ exports[`golden: events metadata map and session resolution > getEventsDispatchS
       "param6": "golden-session-b",
       "param7": 1764547080000,
       "param8": 1767225720000,
-    },
-    "route": "events-dispatch-session-size",
-    "sql": "SELECT
-    project_id,
-    session_id,
-    count() AS observation_count,
-    sum(event_bytes) AS total_event_bytes,
-    toUnixTimestamp64Milli(min(start_time)) AS first_start,
-    toUnixTimestamp64Milli(max(start_time)) AS last_start
-FROM events_core
-WHERE ((project_id = {param1:String}) AND (session_id = {param2:String}) AND (start_time >= fromUnixTimestamp64Milli({param3:Int64})) AND (start_time <= fromUnixTimestamp64Milli({param4:Int64}))) OR ((project_id = {param5:String}) AND (session_id = {param6:String}) AND (start_time >= fromUnixTimestamp64Milli({param7:Int64})) AND (start_time <= fromUnixTimestamp64Milli({param8:Int64})))
-GROUP BY
-    project_id,
-    session_id",
-  },
-  {
-    "fn": "queryClickhouseStream",
-    "params": {
-      "param1": "golden-project",
-      "param2": "golden-session",
-      "param3": 1764547200000,
-      "param4": 1767225600001,
-      "param5": "golden-project",
-      "param6": "golden-session-b",
-      "param7": 1764547200000,
-      "param8": 1767225600001,
     },
     "route": "events-dispatch-session-read",
     "sql": "SELECT
@@ -5631,7 +5605,7 @@ GROUP BY
     e.level,
     e.status_message
 FROM events_full AS e
-WHERE (((e.project_id = {param1:String}) AND (e.session_id = {param2:String}) AND (e.start_time >= fromUnixTimestamp64Milli({param3:Int64})) AND (e.start_time < fromUnixTimestamp64Milli({param4:Int64}))) OR ((e.project_id = {param5:String}) AND (e.session_id = {param6:String}) AND (e.start_time >= fromUnixTimestamp64Milli({param7:Int64})) AND (e.start_time < fromUnixTimestamp64Milli({param8:Int64}))))
+WHERE (((e.project_id = {param1:String}) AND (e.session_id = {param2:String}) AND (e.start_time >= fromUnixTimestamp64Milli({param3:Int64})) AND (e.start_time <= fromUnixTimestamp64Milli({param4:Int64}))) OR ((e.project_id = {param5:String}) AND (e.session_id = {param6:String}) AND (e.start_time >= fromUnixTimestamp64Milli({param7:Int64})) AND (e.start_time <= fromUnixTimestamp64Milli({param8:Int64}))))
 ORDER BY
     e.project_id ASC,
     e.session_id ASC",

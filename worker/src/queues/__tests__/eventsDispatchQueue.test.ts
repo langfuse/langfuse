@@ -6,7 +6,6 @@ import { tracing } from "@opentelemetry/sdk-node";
 import {
   getEventsDispatchEventStream,
   getEventsDispatchSessionEventStream,
-  getEventsDispatchSessionSizes,
   QueueJobs,
   recordIncrement,
   redis,
@@ -54,7 +53,6 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
       keyPrefix: `events-dispatch-test-${randomUUID()}:`,
     }),
     getEventsDispatchEventStream: vi.fn(),
-    getEventsDispatchSessionSizes: vi.fn(),
     getEventsDispatchSessionEventStream: vi.fn(),
     recordIncrement: vi.fn(),
     recordDistribution: vi.fn(),
@@ -225,12 +223,8 @@ const sessionJob = (sessionIds: string[]) =>
     opts: {},
   }) as unknown as Job<TQueueJobTypes[QueueName.EventsDispatch]>;
 
-const MiB = 1024 * 1024;
-
-/** Sizes the listed sessions; others have no rows. Each read yields one message row per session. */
-function mockSessionReads(
-  sizes: Record<string, { eventBytes: number; observationCount?: number }>,
-) {
+/** The read yields one message row for each listed session; other sessions have no rows. */
+function mockSessionReads(withRows: string[]) {
   vi.mocked(
     prisma.evaluationRuleEvaluatorAssignment.findMany,
   ).mockResolvedValueOnce([
@@ -241,26 +235,10 @@ function mockSessionReads(
       evaluationRule: { id: "session-rule", delay: null },
     },
   ] as never);
-  vi.mocked(getEventsDispatchSessionSizes).mockImplementation(
-    async (sessions) =>
-      sessions.flatMap(({ projectId, sessionId }) =>
-        sizes[sessionId]
-          ? [
-              {
-                projectId,
-                sessionId,
-                observationCount: 1,
-                firstStart: 1_000_000,
-                lastStart: 1_000_000,
-                ...sizes[sessionId],
-              },
-            ]
-          : [],
-      ),
-  );
   vi.mocked(getEventsDispatchSessionEventStream).mockImplementation(
     async function* (sessions) {
-      for (const { projectId, sessionId } of sessions)
+      for (const { projectId, sessionId } of sessions) {
+        if (!withRows.includes(sessionId)) continue;
         yield {
           project_id: projectId,
           trace_id: `trace-${sessionId}`,
@@ -282,6 +260,7 @@ function mockSessionReads(
           tool_calls: [],
           tool_call_names: [],
         };
+      }
     },
   );
 }
@@ -437,26 +416,17 @@ describe("events dispatch consumer", () => {
     expect(restored.revision).not.toBe(revisions.get("early"));
   });
 
-  it("sizes a job's sessions in one query and reads those within the caps in as few 64 MiB reads as fit, storing and enqueueing each", async () => {
-    mockSessionReads({
-      first: { eventBytes: 40 * MiB },
-      second: { eventBytes: 20 * MiB },
-      third: { eventBytes: 10 * MiB },
-      large: { eventBytes: 51 * MiB },
-      crowded: { eventBytes: MiB, observationCount: 20_001 },
-    });
+  it("reads a job's sessions in one events_full read, storing and enqueueing each", async () => {
+    mockSessionReads(["first", "second", "third"]);
 
     const result = await eventsDispatchQueueProcessor(
-      sessionJob(["first", "second", "third", "large", "crowded", "empty"]),
+      sessionJob(["first", "second", "third", "empty"]),
     );
 
-    expect(result).toEqual({ enqueued: 3, too_large: 2, skipped: 1 });
-    expect(
-      sessionIdsOf(vi.mocked(getEventsDispatchSessionSizes).mock.calls),
-    ).toEqual([["first", "second", "third", "large", "crowded", "empty"]]);
+    expect(result).toEqual({ enqueued: 3, skipped: 1 });
     expect(
       sessionIdsOf(vi.mocked(getEventsDispatchSessionEventStream).mock.calls),
-    ).toEqual([["first", "second"], ["third"]]);
+    ).toEqual([["first", "second", "third", "empty"]]);
     expect(inputStorage.put).toHaveBeenCalledWith(
       { projectId, sessionId: "first", revision: "r1" },
       {
@@ -492,12 +462,6 @@ describe("events dispatch consumer", () => {
       evaluatorId: "evaluator",
       evaluationRuleId: "session-rule",
     });
-    for (const reason of ["too_large", "too_many_observations"])
-      expect(recordIncrement).toHaveBeenCalledWith(
-        "langfuse.events_dispatch.session_outcomes",
-        1,
-        { outcome: "too_large", reason },
-      );
     await expect(eventsDispatchQueueProcessor(sessionJob([]))).rejects.toThrow(
       "sessions",
     );
@@ -519,9 +483,7 @@ describe("events dispatch consumer", () => {
       await redis!.hdel(sessionKeysOf(sessionId).pending, member(sessionId));
       await redis!.zrem(sessionKeysOf(sessionId).due, member(sessionId));
     }
-    mockSessionReads(
-      Object.fromEntries(sessionIds.map((id) => [id, { eventBytes: MiB }])),
-    );
+    mockSessionReads(sessionIds);
     inputStorage.put.mockImplementation(async (reference) => {
       if ("sessionId" in reference && reference.sessionId === "upload-failed")
         throw new Error("SlowDown");

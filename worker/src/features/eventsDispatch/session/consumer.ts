@@ -4,17 +4,14 @@ import {
   assembleSessionTranscript,
   createTranscriptStorage,
   getEventsDispatchSessionEventStream,
-  getEventsDispatchSessionSizes,
   instrumentAsync,
   isInternalEvalEnvironment,
   logger,
-  MAX_OBSERVATIONS_PER_SESSION,
   recordDistribution,
   recordIncrement,
   traceException,
   type EventsDispatchEventRow,
   type EventsDispatchSessionEventSchema,
-  type EventsDispatchSessionSize,
 } from "@langfuse/shared/src/server";
 import {
   evalScript,
@@ -57,7 +54,6 @@ type ReadableSession = {
 // Backoff before the first, second and third retry; a fourth failure drops the session.
 const RETRY_BACKOFF_MS = [5, 15, 45].map((minutes) => minutes * 60_000);
 // The client socket timeout sits above the server limit so ClickHouse reports the cause.
-const SIZE_TIMEOUT_S = 30;
 const READ_TIMEOUT_MS = 60_000;
 
 const inputStorage = createTranscriptStorage();
@@ -213,27 +209,16 @@ function dispatchSession(
   );
 }
 
-function recordRead(
-  query: "size" | "payload",
-  startedAt: number,
-  failed: boolean,
-) {
-  recordDistribution(
-    "langfuse.session_dispatch.read_duration_ms",
-    performance.now() - startedAt,
-    { query },
-  );
-  if (failed)
-    recordIncrement("langfuse.session_dispatch.read_failures", 1, { query });
-}
-
-/** Streams one payload read and dispatches each session as soon as its rows end. */
-async function streamSessions(
-  read: Array<{ entry: ReadableSession; size: EventsDispatchSessionSize }>,
+/**
+ * Streams the readable sessions from events_full in one read and dispatches
+ * each one as soon as its rows end. A failed read throws.
+ */
+async function readSessions(
+  entries: ReadableSession[],
   outcomes: SessionOutcome[],
 ): Promise<void> {
   const unstarted = new Map(
-    read.map(({ entry }) => [
+    entries.map((entry) => [
       sessionKey(entry.session.projectId, entry.session.sessionId),
       entry,
     ]),
@@ -254,11 +239,10 @@ async function streamSessions(
     let current: EventsDispatchEventRow[] = [];
     let currentKey: string | undefined;
     for await (const row of getEventsDispatchSessionEventStream(
-      read.map(({ size }) => size),
+      entries.map(({ session }) => session),
       {
         maxExecutionTimeS: READ_TIMEOUT_MS / 1000,
         requestTimeoutMs: READ_TIMEOUT_MS + 10_000,
-        maxResultBytes: sessionDispatchConfig.maxBatchBytes,
       },
     )) {
       const key = sessionKey(row.project_id, row.session_id);
@@ -273,77 +257,25 @@ async function streamSessions(
     if (currentKey !== undefined) start(currentKey, current);
     failed = false;
   } finally {
-    recordRead("payload", startedAt, failed);
+    recordDistribution(
+      "langfuse.session_dispatch.read_duration_ms",
+      performance.now() - startedAt,
+      { query: "payload" },
+    );
+    if (failed)
+      recordIncrement("langfuse.session_dispatch.read_failures", 1, {
+        query: "payload",
+      });
     // Started sessions finish even when the read fails; a job retry maps them to the same executions.
     await Promise.all(tasks);
   }
-  // Sized sessions whose rows were gone by the payload read.
+  // Sessions without rows in their recorded window.
   outcomes.push(
     ...[...unstarted.values()].map((): SessionOutcome => ({
       outcome: "skipped",
       reason: "no_messages",
     })),
   );
-}
-
-/**
- * Sizes the sessions in one events_core query, then reads those within the
- * caps from events_full, in one read unless their exact bytes exceed the
- * per-read cap. A failed query throws.
- */
-async function readSessions(
-  entries: ReadableSession[],
-  outcomes: SessionOutcome[],
-): Promise<void> {
-  const startedAt = performance.now();
-  let sizes;
-  try {
-    sizes = await getEventsDispatchSessionSizes(
-      entries.map(({ session }) => session),
-      { maxExecutionTimeS: SIZE_TIMEOUT_S },
-    );
-  } catch (error) {
-    recordRead("size", startedAt, true);
-    throw error;
-  }
-  recordRead("size", startedAt, false);
-  const sizeByKey = new Map(
-    sizes.map((size) => [sessionKey(size.projectId, size.sessionId), size]),
-  );
-  const reads: Array<
-    Array<{ entry: ReadableSession; size: EventsDispatchSessionSize }>
-  > = [];
-  let readBytes = 0;
-  for (const entry of entries) {
-    const { session } = entry;
-    const size = sizeByKey.get(
-      sessionKey(session.projectId, session.sessionId),
-    );
-    if (!size) {
-      outcomes.push({ outcome: "skipped", reason: "no_messages" });
-      continue;
-    }
-    if (size.observationCount > MAX_OBSERVATIONS_PER_SESSION) {
-      outcomes.push({ outcome: "too_large", reason: "too_many_observations" });
-      continue;
-    }
-    if (size.eventBytes > sessionDispatchConfig.maxSessionBytes) {
-      outcomes.push({ outcome: "too_large", reason: "too_large" });
-      continue;
-    }
-    const last = reads.at(-1);
-    if (
-      last &&
-      readBytes + size.eventBytes <= sessionDispatchConfig.maxBatchBytes
-    ) {
-      last.push({ entry, size });
-      readBytes += size.eventBytes;
-    } else {
-      reads.push([{ entry, size }]);
-      readBytes = size.eventBytes;
-    }
-  }
-  for (const read of reads) await streamSessions(read, outcomes);
 }
 
 /** Returns failed sessions to the pending map with backoff; drops them after the last retry. */
@@ -406,9 +338,9 @@ async function restoreFailedSessions(
 
 /**
  * Stores each ready session's transcript and enqueues one session-transcript
- * eval job per active session rule it recorded. All sessions share one size
- * query and, within the per-read byte cap, one payload read. Per-session
- * failures return to Redis; a failed read throws so BullMQ retries the whole job.
+ * eval job per active session rule it recorded. All sessions share one
+ * events_full read. Per-session failures return to Redis; a failed read
+ * throws so BullMQ retries the whole job.
  */
 export async function processSessionDispatchJob(
   event: z.infer<typeof EventsDispatchSessionEventSchema>,

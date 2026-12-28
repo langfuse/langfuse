@@ -363,124 +363,40 @@ export async function* getTopicCostEstimateEventStream(props: {
   });
 }
 
-export type EventsDispatchSessionSize = {
-  projectId: string;
-  sessionId: string;
-  /** Unmerged versions of an observation count as rows, as in the payload read. */
-  observationCount: number;
-  eventBytes: number;
-  /** First and last span start time, in milliseconds. */
-  firstStart: number;
-  lastStart: number;
-};
-
-const queryTags = (route: string, projectIds: string[]) => ({
-  route,
-  projectId: new Set(projectIds).size === 1 ? projectIds[0] : "MULTI_PROJECT",
-});
-
 /**
- * Size of each session within its recorded span start bounds plus
- * TRACE_QUERY_BUFFER_MS, from events_core in one grouped query. Sessions
- * without rows there are absent.
+ * Full events_full payloads of sessions within their recorded span start
+ * bounds plus TRACE_QUERY_BUFFER_MS, contiguous per (project_id, session_id).
+ * Like the trace stream, rows are not deduplicated by version or enriched
+ * with model data.
  */
-export async function getEventsDispatchSessionSizes(
+export async function* getEventsDispatchSessionEventStream(
   sessions: ReadonlyArray<{
     projectId: string;
     sessionId: string;
     minStart: number;
     maxStart: number;
   }>,
-  options: { maxExecutionTimeS?: number } = {},
-): Promise<EventsDispatchSessionSize[]> {
-  const sizes: EventsDispatchSessionSize[] = [];
-  for (const chunk of chunkItems(sessions, SESSION_PARAM_CHUNK_SIZE)) {
-    const params: Record<string, unknown> = {};
-    // Plain per-session comparisons keep project/time key pruning and the session_id skip index.
-    const branches = chunk.map((session, index) => {
-      params[`s${index}p`] = session.projectId;
-      params[`s${index}s`] = session.sessionId;
-      params[`s${index}l`] = session.minStart - TRACE_QUERY_BUFFER_MS;
-      params[`s${index}u`] = session.maxStart + TRACE_QUERY_BUFFER_MS;
-      return `(project_id = {s${index}p: String} AND session_id = {s${index}s: String} AND start_time >= fromUnixTimestamp64Milli({s${index}l: Int64}) AND start_time <= fromUnixTimestamp64Milli({s${index}u: Int64}))`;
-    });
-    for await (const row of queryClickhouseStream<{
-      project_id: string;
-      session_id: string;
-      observation_count: string;
-      total_event_bytes: string;
-      first_start: string;
-      last_start: string;
-    }>({
-      query: `
-        SELECT
-          project_id,
-          session_id,
-          count() AS observation_count,
-          sum(event_bytes) AS total_event_bytes,
-          toUnixTimestamp64Milli(min(start_time)) AS first_start,
-          toUnixTimestamp64Milli(max(start_time)) AS last_start
-        FROM events_core
-        WHERE ${branches.join("\n          OR ")}
-        GROUP BY project_id, session_id`,
-      params,
-      useMultipartParamsAuto: true,
-      tags: queryTags(
-        "events-dispatch-session-size",
-        chunk.map(({ projectId }) => projectId),
-      ),
-      preferredClickhouseService: "EventsReadOnly",
-      clickhouseSettings: {
-        max_threads: 2,
-        max_execution_time: options.maxExecutionTimeS ?? 30,
-        timeout_overflow_mode: "throw",
-      },
-    }))
-      sizes.push({
-        projectId: row.project_id,
-        sessionId: row.session_id,
-        observationCount: Number(row.observation_count),
-        eventBytes: Number(row.total_event_bytes),
-        firstStart: Number(row.first_start),
-        lastStart: Number(row.last_start),
-      });
-  }
-  return sizes;
-}
-
-/**
- * Full events_full payloads of sessions within their exact first/last span
- * start window, contiguous per (project_id, session_id). Like the trace
- * stream, rows are not deduplicated by version or enriched with model data.
- */
-export async function* getEventsDispatchSessionEventStream(
-  sessions: ReadonlyArray<
-    Pick<
-      EventsDispatchSessionSize,
-      "projectId" | "sessionId" | "firstStart" | "lastStart"
-    >
-  >,
   options: {
     requestTimeoutMs?: number;
     /** Server-side query limit; the client timeout should exceed it. */
     maxExecutionTimeS?: number;
-    maxResultBytes?: number;
     queryId?: string;
   } = {},
 ): AsyncGenerator<EventsDispatchEventRow> {
   for (const chunk of chunkItems(sessions, SESSION_PARAM_CHUNK_SIZE)) {
     const windowParams: Record<string, unknown> = {};
+    // Plain per-session comparisons keep project/time key pruning and the session_id skip index.
     const branches = chunk.map((session, index) => {
       windowParams[`s${index}p`] = session.projectId;
       windowParams[`s${index}s`] = session.sessionId;
-      windowParams[`s${index}l`] = session.firstStart;
-      // start_time has microseconds; the bounds have milliseconds.
-      windowParams[`s${index}u`] = session.lastStart + 1;
-      return `(e.project_id = {s${index}p: String} AND e.session_id = {s${index}s: String} AND e.start_time >= fromUnixTimestamp64Milli({s${index}l: Int64}) AND e.start_time < fromUnixTimestamp64Milli({s${index}u: Int64}))`;
+      windowParams[`s${index}l`] = session.minStart - TRACE_QUERY_BUFFER_MS;
+      windowParams[`s${index}u`] = session.maxStart + TRACE_QUERY_BUFFER_MS;
+      return `(e.project_id = {s${index}p: String} AND e.session_id = {s${index}s: String} AND e.start_time >= fromUnixTimestamp64Milli({s${index}l: Int64}) AND e.start_time <= fromUnixTimestamp64Milli({s${index}u: Int64}))`;
     });
+    const projectIds = new Set(chunk.map(({ projectId }) => projectId));
     const { query, params } = fullEventsQuery(NoProjectId)
       .whereRaw(`(${branches.join(" OR ")})`, windowParams)
-      // Blocking sort, bounded by the caller's exact byte sum and maxResultBytes.
+      // Blocking sort over the job's rows, which the dispatcher packs to its byte budget.
       .orderByColumns([
         { column: "e.project_id", direction: "ASC" },
         { column: "e.session_id", direction: "ASC" },
@@ -491,10 +407,10 @@ export async function* getEventsDispatchSessionEventStream(
       queryId: options.queryId,
       params,
       useMultipartParamsAuto: true,
-      tags: queryTags(
-        "events-dispatch-session-read",
-        chunk.map(({ projectId }) => projectId),
-      ),
+      tags: {
+        route: "events-dispatch-session-read",
+        projectId: projectIds.size === 1 ? [...projectIds][0] : "MULTI_PROJECT",
+      },
       preferredClickhouseService: "EventsReadOnly",
       clickhouseConfigs: {
         compression: { response: true },
@@ -506,12 +422,6 @@ export async function* getEventsDispatchSessionEventStream(
         max_threads: 2,
         max_execution_time: options.maxExecutionTimeS ?? 30,
         timeout_overflow_mode: "throw",
-        ...(options.maxResultBytes === undefined
-          ? {}
-          : {
-              max_result_bytes: String(options.maxResultBytes),
-              result_overflow_mode: "throw",
-            }),
       },
     });
   }

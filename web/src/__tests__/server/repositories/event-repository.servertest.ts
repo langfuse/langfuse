@@ -4,7 +4,6 @@ import {
   createEventsCh,
   getEventsDispatchEventStream,
   getEventsDispatchSessionEventStream,
-  getEventsDispatchSessionSizes,
   getObservationsForTraceFromEventsTable,
   getObservationsWithIOForSessionFromEvents,
   getObservationsWithModelDataFromEventsTable,
@@ -493,25 +492,24 @@ describe("Clickhouse Events Repository Test", () => {
     );
   }, 120_000);
 
-  it("sizes sessions within their buffered bounds in one query and streams each sized session's exact window contiguously", async () => {
+  it("streams each session within its recorded bounds plus the buffer, contiguously per session", async () => {
     const projectId = randomUUID();
     const otherProjectId = randomUUID();
     const sessionId = randomUUID();
     const secondSessionId = randomUUID();
     const start = Date.now();
     const buffer = 2 * 60_000;
-    const session = (id: string, at: number, eventBytes = 2) =>
+    const session = (id: string, at: number) =>
       createEvent({
         project_id: projectId,
         session_id: id,
         start_time: new Date(at),
-        event_bytes: eventBytes,
       });
     const expected = [
-      session(sessionId, start - buffer, 100),
-      session(sessionId, start + 30_000, 200),
-      session(sessionId, start + 60_000 + buffer, 300),
-      session(secondSessionId, start, 400),
+      session(sessionId, start - buffer),
+      session(secondSessionId, start),
+      session(sessionId, start + 30_000),
+      session(sessionId, start + 60_000 + buffer),
     ];
     await createEventsCh([
       ...expected,
@@ -521,7 +519,9 @@ describe("Clickhouse Events Repository Test", () => {
       { ...session(sessionId, start), project_id: otherProjectId },
     ]);
 
-    const sizes = await getEventsDispatchSessionSizes([
+    const sessionGroups: string[] = [];
+    const spanIds: string[] = [];
+    for await (const row of getEventsDispatchSessionEventStream([
       { projectId, sessionId, minStart: start, maxStart: start + 60_000 },
       {
         projectId,
@@ -535,31 +535,7 @@ describe("Clickhouse Events Repository Test", () => {
         minStart: start,
         maxStart: start,
       },
-    ]);
-    expect(
-      sizes.sort((a, b) => (a.eventBytes < b.eventBytes ? -1 : 1)),
-    ).toEqual([
-      {
-        projectId,
-        sessionId: secondSessionId,
-        observationCount: 1,
-        eventBytes: 400,
-        firstStart: start,
-        lastStart: start,
-      },
-      {
-        projectId,
-        sessionId,
-        observationCount: 3,
-        eventBytes: 600,
-        firstStart: start - buffer,
-        lastStart: start + 60_000 + buffer,
-      },
-    ]);
-
-    const sessionGroups: string[] = [];
-    const spanIds: string[] = [];
-    for await (const row of getEventsDispatchSessionEventStream(sizes)) {
+    ])) {
       const key = JSON.stringify([row.project_id, row.session_id]);
       if (sessionGroups.at(-1) !== key) sessionGroups.push(key);
       spanIds.push(row.span_id);
