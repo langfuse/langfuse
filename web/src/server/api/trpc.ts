@@ -360,7 +360,7 @@ export const publicProcedure = withOtelTracingProcedure.use(withErrorHandling);
 
 /**
  * Public procedure for secret-bearing inputs such as passwords and OTPs.
- * Unlike `publicProcedure`, its input and result are not collected in traces.
+ * Unlike `publicProcedure`, it opens no `TRPC <type>` span.
  */
 export const publicProcedureWithoutTracing = t.procedure.use(withErrorHandling);
 
