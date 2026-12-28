@@ -125,10 +125,11 @@ export class ProjectService {
 
   /**
    * transfer moves a project into another organization. The project keeps its
-   * data and API keys, loses its memberships and user role assignments, and
-   * rebinds its default eval model and topics connections to the destination
-   * organization. Callers must check `projects:transfer_org` in both
-   * organizations.
+   * data and API keys, loses its memberships and user role assignments, unlinks
+   * the source organization's AI Gateway config if it was its ingestion
+   * project, and rebinds its default eval model and topics connections to the
+   * destination organization. Callers must check `projects:transfer_org` in
+   * both organizations.
    */
   async transfer(params: TransferProjectParams) {
     const { organizationId, targetOrganizationId, projectId } = params;
@@ -142,7 +143,15 @@ export class ProjectService {
       after: { orgId: targetOrganizationId },
     });
 
-    await this.prisma.$transaction(async (tx) => {
+    const clearedGateway = await this.prisma.$transaction(async (tx) => {
+      const clearedGateway = await new GatewayConfigService(
+        tx,
+      ).clearIngestionProject({
+        organizationId,
+        projectId,
+        actor: params.actor,
+        includeNonCapturing: true,
+      });
       await tx.project.update({
         where: { id: projectId, orgId: organizationId },
         data: { orgId: targetOrganizationId },
@@ -166,7 +175,12 @@ export class ProjectService {
           projectId,
         });
       }
+      return clearedGateway;
     });
+
+    if (clearedGateway) {
+      await invalidateGatewayResolveCacheForOrganization(organizationId);
+    }
 
     // API keys need to be deleted from cache. Otherwise, they will still be valid.
     // It has to be called after the db is done to prevent new API keys from being cached.

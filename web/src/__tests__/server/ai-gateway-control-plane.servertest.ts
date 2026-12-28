@@ -6619,6 +6619,202 @@ describe("AI gateway control plane", () => {
     );
   });
 
+  async function prepareTransferTarget(
+    setup: Awaited<ReturnType<typeof prepare>>,
+  ) {
+    const targetOrg = await prisma.organization.create({
+      data: { name: `Gateway target org ${randomUUID()}` },
+    });
+    cleanupOrganizations.push(targetOrg.id);
+    await createOrgMembership(prisma, {
+      orgId: targetOrg.id,
+      userId: setup.user.id,
+      role: Role.OWNER,
+    });
+    const session = createSession({
+      user: {
+        id: setup.user.id,
+        name: setup.user.name,
+        featureFlags: testFeatureFlags({ templateFlag: false }),
+      },
+      organizations: [
+        {
+          id: setup.org.id,
+          role: Role.OWNER,
+          name: setup.org.name,
+          plan: "oss",
+          aiTelemetryEnabled: true,
+          projects: [
+            {
+              id: setup.project.id,
+              role: Role.OWNER,
+              retentionDays: 0,
+              name: setup.project.name,
+              createdAt: setup.project.createdAt.toISOString(),
+            },
+          ],
+        },
+        {
+          id: targetOrg.id,
+          role: Role.OWNER,
+          name: targetOrg.name,
+          plan: "oss",
+          aiTelemetryEnabled: true,
+          projects: [],
+        },
+      ],
+    });
+    return {
+      targetOrg,
+      transferCaller: appRouter.createCaller({
+        ...createInnerTRPCContext({ session, headers: {} }),
+        prisma,
+      }),
+    };
+  }
+
+  it("clears the gateway ingestion project and evicts its resolve cache when the project is transferred", async () => {
+    const originalCache = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED;
+    Object.assign(env, { LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "true" });
+    configureGatewayJwtSigning();
+
+    const setup = await prepare();
+    const { caller, org, project } = setup;
+    const { targetOrg, transferCaller } = await prepareTransferTarget(setup);
+
+    try {
+      await caller.aiGateway.updateConfig({
+        orgId: org.id,
+        defaultIngestionProjectId: project.id,
+        ingestionMode: "USAGE",
+      });
+      await caller.aiGateway.createConnection({
+        orgId: org.id,
+        name: "OpenAI",
+        provider: "OPENAI",
+        credential: "sk-test",
+      });
+      const key = await caller.aiGateway.createApiKey({
+        orgId: org.id,
+        name: "Transfer cache key",
+        metadata: {},
+      });
+
+      const apiFormat = "openai.responses" as const;
+      const fastHashedSecretKey = createShaHash(key.secretKey, env.SALT);
+      await authenticateRequest({
+        fastHashedSecretKey,
+        apiFormat,
+        model: "OpenAI:gpt-4o",
+      });
+
+      const resolveCache = new GatewayResolveCache();
+      await expect(
+        resolveCache.get({ fastHashedSecretKey, apiFormat }),
+      ).resolves.toMatchObject({ ingestionProjectId: project.id });
+
+      await transferCaller.projects.transfer({
+        projectId: project.id,
+        targetOrgId: targetOrg.id,
+      });
+
+      await expect(
+        prisma.gatewayConfig.findUnique({ where: { organizationId: org.id } }),
+      ).resolves.toMatchObject({ defaultIngestionProjectId: null });
+      await expect(
+        caller.aiGateway.getSetupStatus({ orgId: org.id }),
+      ).resolves.toEqual({ isConfigured: false, isRecording: false });
+      await expect(
+        prisma.auditLog.findFirst({
+          where: {
+            orgId: org.id,
+            resourceType: "gatewayConfig",
+            action: "update",
+          },
+          select: { projectId: true },
+          orderBy: { createdAt: "desc" },
+        }),
+      ).resolves.toEqual({ projectId: null });
+      await expect(
+        resolveCache.get({ fastHashedSecretKey, apiFormat }),
+      ).resolves.toBeNull();
+      await expect(
+        authenticateRequest({
+          fastHashedSecretKey,
+          apiFormat,
+          model: "OpenAI:gpt-4o",
+        }),
+      ).rejects.toEqual(
+        expect.objectContaining<Partial<GatewayResolveError>>({ status: 403 }),
+      );
+    } finally {
+      await invalidateGatewayResolveCacheForOrganization(org.id);
+      Object.assign(env, {
+        LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: originalCache,
+      });
+    }
+  });
+
+  it("clears the linked ingestion project on transfer even when ingestion is NONE on self-hosted", async () => {
+    const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalDeployed = env.LANGFUSE_AI_GATEWAY_DEPLOYED;
+    const originalCache = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED;
+    const setup = await prepare();
+    const { caller, org, project } = setup;
+    const { targetOrg, transferCaller } = await prepareTransferTarget(setup);
+
+    try {
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+        LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "true",
+      });
+      await caller.aiGateway.updateConfig({
+        orgId: org.id,
+        defaultIngestionProjectId: project.id,
+        ingestionMode: "NONE",
+      });
+      const key = await caller.aiGateway.createApiKey({
+        orgId: org.id,
+        name: "Transfer NONE key",
+        metadata: {},
+      });
+      const apiFormat = "openai.responses" as const;
+      const fastHashedSecretKey = createShaHash(key.secretKey, env.SALT);
+      await new GatewayApiKeyAuthenticator(prisma).authenticateKey({
+        fastHashedSecretKey,
+        apiFormat,
+      });
+
+      const resolveCache = new GatewayResolveCache();
+      await expect(
+        resolveCache.get({ fastHashedSecretKey, apiFormat }),
+      ).resolves.toMatchObject({ ingestionProjectId: project.id });
+
+      await transferCaller.projects.transfer({
+        projectId: project.id,
+        targetOrgId: targetOrg.id,
+      });
+
+      await expect(
+        prisma.gatewayConfig.findUnique({ where: { organizationId: org.id } }),
+      ).resolves.toMatchObject({
+        defaultIngestionProjectId: null,
+        ingestionMode: "NONE",
+      });
+      await expect(
+        resolveCache.get({ fastHashedSecretKey, apiFormat }),
+      ).resolves.toBeNull();
+    } finally {
+      await invalidateGatewayResolveCacheForOrganization(org.id);
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalCloudRegion,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: originalDeployed,
+        LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: originalCache,
+      });
+    }
+  });
+
   it("allows deleting the linked ingestion project while ingestion is NONE on self-hosted", async () => {
     const { caller, org, project } = await prepare();
     const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
