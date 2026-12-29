@@ -44,7 +44,7 @@ use super::{
         McpProtocolEra, ParsedMcpRequest, check_request_capabilities, extract_response_outcome,
         filter_upstream_json_response, insert_modern_result_type, is_json_rpc_response_payload,
         jsonrpc_has_error, jsonrpc_has_result, needs_capability_response_filtering,
-        parse_mcp_request, probe_response_outcome, validate_http_headers,
+        parse_mcp_request, probe_response_outcome, strip_tasks_extension, validate_http_headers,
     },
     sse::{SseRelayConfig, relay_sse_response, upstream_sse_chunks},
     telemetry::McpTelemetrySession,
@@ -539,6 +539,53 @@ fn prepare_forward_session(
     None
 }
 
+/// Sends the request to a remote server, after the edits its body needs.
+async fn send_remote(
+    call: &GuardrailCallContext<'_>,
+    server: &McpRemoteServerTarget,
+    url: Url,
+    headers: HeaderMap,
+    body: Bytes,
+    budget: Duration,
+    reservation: MemoryReservation,
+) -> Result<(reqwest::Response, MemoryReservation), (StatusCode, &'static str, &'static str)> {
+    let parsed = call.parsed;
+    // A key that may not send task requests could never fetch a task.
+    let is_task_unfetchable = parsed.method == "tools/call"
+        && parsed.is_task_result_accepted
+        && !call.resolved.tool_policy().is_unrestricted(server.name());
+    let (body, reservation) = if is_task_unfetchable {
+        call.inference
+            .run_cpu(
+                CpuJob::ParseRequest,
+                CpuClass::Standard,
+                body.len(),
+                move || {
+                    let body = strip_tasks_extension(&body)
+                        .map_or_else(|| body.into(), UpstreamBody::Chunks);
+                    (body, reservation)
+                },
+            )
+            .await
+            .map_err(|_| {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "capacity",
+                    "Gateway is at capacity",
+                )
+            })?
+    } else {
+        let body = parsed
+            .rewrite_initialize_version(&body)
+            .map_or_else(|| body.into(), UpstreamBody::Chunks);
+        (body, reservation)
+    };
+    let method = reqwest::Method::POST;
+    send_upstream(call.inference, method, url, headers, Some(body), budget)
+        .await
+        .map(|response| (response, reservation))
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "forwards a validated MCP request (remote or virtual tool call) with telemetry and reservation"
@@ -600,19 +647,18 @@ pub(super) async fn forward_mcp_request(
                 upstream_server,
                 inference.hop_token(),
             );
-            let body = parsed
-                .rewrite_initialize_version(&forward_body)
-                .map_or_else(|| forward_body.into(), UpstreamBody::Chunks);
-            send_upstream(
-                inference,
-                reqwest::Method::POST,
+            let budget = remaining_budget(telemetry_session.started(), execution_limits);
+            send_remote(
+                &call,
+                upstream_server,
                 upstream_url,
                 headers,
-                Some(body),
-                remaining_budget(telemetry_session.started(), execution_limits),
+                forward_body,
+                budget,
+                reservation,
             )
             .await
-            .map(|resp| (resp, NegotiatedSource::for_era(parsed.era), reservation))
+            .map(|(resp, reservation)| (resp, NegotiatedSource::for_era(parsed.era), reservation))
         }
         ForwardMode::VirtualToolCall { upstream_tool_name } => {
             let target = EphemeralLegacyTarget {

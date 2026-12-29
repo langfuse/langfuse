@@ -2879,7 +2879,7 @@ async fn task_requests_need_a_policy_that_allows_every_tool() {
     let upstream = FakeServer::start(|req| async move {
         let bytes = req.into_body().collect().await.unwrap().to_bytes();
         let body: Value = serde_json::from_slice(&bytes).unwrap();
-        json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {}}))
+        json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"received": body}}))
     })
     .await;
     let upstream_url = format!("{}/mcp", upstream.url);
@@ -2937,6 +2937,26 @@ async fn task_requests_need_a_policy_that_allows_every_tool() {
         } else {
             assert!(restricted["result"].is_object(), "{body}");
         }
+    }
+
+    // Upstream answers an allowed call inline when the key could not fetch a task.
+    let capabilities = |extensions: Value| json!({"roots": {}, "extensions": extensions});
+    let call_with = |capabilities: Value| {
+        json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                "name": "echo",
+                "arguments": {"text": "hi"},
+                "_meta": {"custom": 1, "io.modelcontextprotocol/clientCapabilities": capabilities},
+            },
+        })
+    };
+    let declared = call_with(capabilities(
+        json!({"io.modelcontextprotocol/tasks": {}, "com.example/ui": {}}),
+    ));
+    let undeclared = call_with(capabilities(json!({"com.example/ui": {}})));
+    for (key, forwarded) in [("lg_full", &declared), ("lg_restricted", &undeclared)] {
+        let response = read_json(mcp.post(key, Some(MODERN), None, &declared).await).await;
+        assert_eq!(&response["result"]["received"], forwarded, "{key}");
     }
 
     // A task parameter does not lift the capability check of another method.

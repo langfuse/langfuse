@@ -32,7 +32,10 @@ use super::{
     },
     guarded_sse::{EventCheck, guarded_sse_chunks},
     param_headers::{has_param_headers, sync_param_headers},
-    protocol::{JSONRPC_INVALID_PARAMS, JSONRPC_METHOD_NOT_FOUND, ParsedMcpRequest, jsonrpc_error},
+    protocol::{
+        JSONRPC_INVALID_PARAMS, JSONRPC_METHOD_NOT_FOUND, ParsedMcpRequest, TaskParam,
+        jsonrpc_error,
+    },
     sse::{SseRelayConfig, relay_sse_response},
     telemetry::McpTelemetrySession,
 };
@@ -275,9 +278,10 @@ impl GuardrailCallContext<'_> {
         telemetry_session: &mut McpTelemetrySession,
     ) -> Result<CheckedRequest<'_>, GuardrailRejected> {
         let method = guarded_method(&self.parsed.method);
-        let is_result_unchecked = self.parsed.is_task_subscription
+        let is_result_unchecked = self.parsed.task_param == Some(TaskParam::Subscription)
             || method.is_some_and(|method| {
-                self.parsed.is_task || matches!(method.response, GuardedResponse::Refuse)
+                self.parsed.task_param.is_some()
+                    || matches!(method.response, GuardedResponse::Refuse)
             });
         if is_result_unchecked
             && fail_closed_response_outcome(self.resolved.guardrails(), BlockReason::Unreadable)

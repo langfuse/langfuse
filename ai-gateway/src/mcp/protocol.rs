@@ -27,6 +27,7 @@ pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
 
 const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const META_CLIENT_CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
+const TASKS_EXTENSION_KEY: &str = "io.modelcontextprotocol/tasks";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
 pub(crate) const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
@@ -187,6 +188,15 @@ impl JsonRpcEnvelope {
     }
 }
 
+/// How the params of a request ask for tasks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TaskParam {
+    /// `task`: return the result as a task to fetch later.
+    Result,
+    /// `notifications.taskIds`: stream the state and results of tasks. Wins over `task`.
+    Subscription,
+}
+
 #[derive(Default)]
 struct McpParamsHead<'a> {
     name: Option<Value>,
@@ -194,8 +204,7 @@ struct McpParamsHead<'a> {
     completion_ref: Option<&'a RawValue>,
     protocol_version: Option<Value>,
     meta: Option<Map<String, Value>>,
-    is_task: bool,
-    is_task_subscription: bool,
+    task_param: Option<TaskParam>,
 }
 
 impl<'a> McpParamsHead<'a> {
@@ -229,14 +238,19 @@ impl<'a> McpParamsHead<'a> {
                 [META_PROTOCOL_VERSION_KEY, META_CLIENT_CAPABILITIES_KEY],
             )?;
         }
+        let is_task = parse_field::<IgnoredAny>(task)?.is_some();
+        let task_param = if has_task_ids(notifications)? {
+            Some(TaskParam::Subscription)
+        } else {
+            is_task.then_some(TaskParam::Result)
+        };
         Ok(Self {
             name: parse_field(name)?,
             uri: parse_field(uri)?,
             completion_ref: parse_field(completion_ref)?,
             protocol_version: parse_field(protocol_version)?,
             meta: parse_field(meta)?,
-            is_task: parse_field::<IgnoredAny>(task)?.is_some(),
-            is_task_subscription: has_task_ids(notifications)?,
+            task_param,
         })
     }
 }
@@ -257,10 +271,9 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) is_client_response: bool,
     pub(crate) target_name: Option<String>,
     completion_ref_type: Option<String>,
-    /// The client asked for the result as a task to fetch later.
-    pub(crate) is_task: bool,
-    /// Whether the request asks the server to stream the state and results of tasks.
-    pub(super) is_task_subscription: bool,
+    pub(super) task_param: Option<TaskParam>,
+    /// Whether the client lets the server answer a tool call with a task.
+    pub(super) is_task_result_accepted: bool,
     pub(crate) era: McpProtocolEra,
     pub(crate) protocol_version: Option<&'static str>,
     pub(crate) session_id: Option<String>,
@@ -282,8 +295,7 @@ impl ParsedMcpRequest {
     /// the method, because an upstream might too.
     pub(crate) fn is_task_request(&self) -> bool {
         const PREFIX: &[u8] = b"tasks/";
-        self.is_task
-            || self.is_task_subscription
+        self.task_param.is_some()
             || self
                 .method
                 .as_bytes()
@@ -436,6 +448,12 @@ fn forwarded_client_capabilities(meta: &Map<String, Value>) -> Option<Box<RawVal
         .and_then(|raw| RawValue::from_string(raw).ok())
 }
 
+fn declares_tasks_extension(meta: &Map<String, Value>) -> bool {
+    meta.get(META_CLIENT_CAPABILITIES_KEY)
+        .and_then(|capabilities| capabilities.get("extensions")?.get(TASKS_EXTENSION_KEY))
+        .is_some()
+}
+
 pub(crate) fn parse_mcp_request(
     headers: &HeaderMap,
     raw_body: Bytes,
@@ -532,8 +550,8 @@ pub(crate) fn parse_mcp_request(
         is_client_response: false,
         target_name,
         completion_ref_type,
-        is_task: params_head.is_task,
-        is_task_subscription: params_head.is_task_subscription,
+        task_param: params_head.task_param,
+        is_task_result_accepted: params_meta.is_some_and(declares_tasks_extension),
         era,
         protocol_version,
         session_id,
@@ -628,8 +646,8 @@ fn try_parse_legacy_client_response(
         is_client_response: true,
         target_name: None,
         completion_ref_type: None,
-        is_task: false,
-        is_task_subscription: false,
+        task_param: None,
+        is_task_result_accepted: false,
         era: McpProtocolEra::Legacy,
         protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
         session_id,
@@ -921,6 +939,34 @@ pub(crate) fn rewrite_virtual_tools_call_body(
     }
     chunks.push(raw_body.slice(cursor..));
     Some(chunks)
+}
+
+/// Removes the tasks extension from the declared client capabilities, so that upstream
+/// answers a tool call with its result instead of a task. Returns `None` when the body does
+/// not declare the extension.
+pub(super) fn strip_tasks_extension(raw_body: &Bytes) -> Option<Vec<Bytes>> {
+    let mut object: &[u8] = raw_body;
+    let mut extensions = None;
+    for field in [
+        "params",
+        "_meta",
+        META_CLIENT_CAPABILITIES_KEY,
+        "extensions",
+    ] {
+        let [value] = read_protocol_fields(object, [field]).ok()?;
+        let value = value?;
+        object = value.get().as_bytes();
+        extensions = Some(value);
+    }
+    let extensions = extensions?;
+    let mut kept: BTreeMap<String, &RawValue> = serde_json::from_str(extensions.get()).ok()?;
+    kept.remove(TASKS_EXTENSION_KEY)?;
+    let (start, end) = raw_value_byte_span(raw_body, extensions)?;
+    Some(vec![
+        raw_body.slice(..start),
+        Bytes::from(serde_json::to_vec(&kept).ok()?),
+        raw_body.slice(end..),
+    ])
 }
 
 /// Locates the text between the quotes of `params.protocolVersion`.

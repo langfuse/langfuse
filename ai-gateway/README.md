@@ -481,7 +481,7 @@ On a cache miss or when Redis is unavailable, the gateway negotiates before call
 
 ## MCP tasks
 
-A task request names a task, not the tool or key that started it, and an upstream with a shared credential sees every key as the same caller. The gateway therefore refuses task requests (`mcp_tasks_not_allowed`) from keys whose access policies do not allow every tool on the server: `tasks/*`, `tools/call` with `params.task`, and `subscriptions/listen` with `taskIds`. A server can still start a task on its own for an allowed tool, but such a key cannot fetch its result. Keys that may use every tool can read and cancel each other's tasks when they share a credential.
+A task request names a task, not the tool or key that started it, and an upstream with a shared credential sees every key as the same caller. The gateway therefore refuses task requests (`mcp_tasks_not_allowed`) from keys whose access policies do not allow every tool on the server: `tasks/*`, `tools/call` with `params.task`, and `subscriptions/listen` with `taskIds`. The gateway also removes the tasks extension from the client capabilities in the tool calls of such a key, so the server answers with the result instead of a task the key could not fetch. Keys that may use every tool can read and cancel each other's tasks when they share a credential.
 
 When **Tools** is turned off for a server, task requests are refused for every key.
 
