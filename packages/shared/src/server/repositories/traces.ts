@@ -916,6 +916,11 @@ export const deleteTraces = async (projectId: string, traceIds: string[]) => {
   };
 
   // Pre-flight query with time bounds computed
+  // Bounds are returned as epoch milliseconds because the delete below
+  // compares them through fromUnixTimestamp64Milli. Casting strings to
+  // DateTime64(3) in a mutation would interpret them in the server
+  // timezone, silently shifting the deleted range on servers that do not
+  // run in UTC.
   const preflight = await queryClickhouse<{
     min_ts: string;
     max_ts: string;
@@ -923,8 +928,8 @@ export const deleteTraces = async (projectId: string, traceIds: string[]) => {
   }>({
     query: `
       SELECT
-        min(timestamp) - INTERVAL 1 HOUR as min_ts,
-        max(timestamp) + INTERVAL 1 HOUR as max_ts,
+        toUnixTimestamp64Milli(min(timestamp) - INTERVAL 1 HOUR) as min_ts,
+        toUnixTimestamp64Milli(max(timestamp) + INTERVAL 1 HOUR) as max_ts,
         count(*) as cnt
       FROM traces
       WHERE project_id = {projectId: String} AND id IN ({traceIds: Array(String)})
@@ -949,13 +954,13 @@ export const deleteTraces = async (projectId: string, traceIds: string[]) => {
       DELETE FROM traces
       WHERE project_id = {projectId: String}
       AND id IN ({traceIds: Array(String)})
-      AND timestamp >= {minTs: String}::DateTime64(3)
-      AND timestamp <= {maxTs: String}::DateTime64(3)
+      AND timestamp >= fromUnixTimestamp64Milli({minTs: Int64})
+      AND timestamp <= fromUnixTimestamp64Milli({maxTs: Int64})
     `,
     params: {
       ...input.params,
-      minTs: preflight[0].min_ts,
-      maxTs: preflight[0].max_ts,
+      minTs: Number(preflight[0].min_ts),
+      maxTs: Number(preflight[0].max_ts),
     },
     clickhouseConfigs: {
       request_timeout: env.LANGFUSE_CLICKHOUSE_DELETION_TIMEOUT_MS,
