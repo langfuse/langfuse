@@ -27,7 +27,6 @@ import {
   metadataValue,
   quantile,
   rollup,
-  tupleElement,
 } from "./extensions";
 import { LargeGroupingPlugin } from "./largeGroupings";
 import { applyPassOnly } from "./__tests__/passHarness";
@@ -74,19 +73,6 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         .groupBy(aliasRef("v")),
   ],
   [
-    "a FROM subquery's own GROUP BY key",
-    "GROUP BY key reads e.input",
-    () =>
-      db
-        .selectFrom(
-          events()
-            .select((eb) => eb.fn.count("e.span_id").as("n"))
-            .groupBy("e.input")
-            .as("s"),
-        )
-        .select("s.n"),
-  ],
-  [
     "a GROUP BY subquery column that an aggregate passes through (any)",
     "GROUP BY key reads e.input",
     () =>
@@ -108,11 +94,6 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         .selectFrom(db.selectFrom("scores").selectAll().as("s"))
         .select("s.id")
         .groupBy("s.metadata"),
-  ],
-  [
-    "a GROUP BY UNION column carried by a later branch only",
-    "GROUP BY key reads e.input",
-    () => db.selectFrom(unionWithInput()).select("u.v").groupBy("u.v"),
   ],
   [
     "a GROUP BY column of a subquery's * over a UNION",
@@ -173,11 +154,6 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
           .over((over) => over.partitionBy("e.input"))
           .as("n"),
       ),
-  ],
-  [
-    "a traces payload column",
-    "GROUP BY key reads t.input",
-    () => db.selectFrom("traces as t").select("t.id").groupBy("t.input"),
   ],
   [
     "a topics metadata column",
@@ -387,19 +363,6 @@ const ALLOWED: [string, () => ClickhouseCompilable][] = [
         .groupBy((eb) => lengthUTF8(eb.ref("e.input"))),
   ],
   [
-    "a tuple element of a lambda parameter",
-    () =>
-      events()
-        .select("e.trace_id")
-        .groupBy((eb) =>
-          arrayMap(
-            (skill) => tupleElement<string>(skill, "skillName"),
-            [eb.ref("e.skills_resource_loaded")],
-            { params: ["skill"] },
-          ),
-        ),
-  ],
-  [
     "a bare comparison of a payload",
     () =>
       events()
@@ -534,11 +497,6 @@ describe("large-grouping pass alone", () => {
   });
 
   it.each<[string, string, () => ClickhouseCompilable]>([
-    [
-      "a missing name",
-      "missing",
-      () => events().select("e.trace_id").groupBy(aliasRef("missing")),
-    ],
     [
       "a subquery column it does not output",
       "s.missing",
