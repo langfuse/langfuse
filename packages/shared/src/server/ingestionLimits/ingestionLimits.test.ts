@@ -3,10 +3,12 @@ import type { Redis } from "ioredis";
 import { buildIngestionLimitKeys, getIngestionLimitWindow } from "./windows";
 import {
   checkIngestionLimits,
+  countBillableEvents,
   getIngestionLimitsUsage,
   incrementIngestionLimits,
 } from "./service";
 import type { ActiveIngestionLimit } from "./types";
+import type { IngestionEventType } from "../ingestion/types";
 
 function createFakeRedis() {
   const strings = new Map<string, number>();
@@ -155,14 +157,14 @@ describe("ingestionLimits Redis enforcement", () => {
     });
     await incrementIngestionLimits(
       limits,
-      { units: 2, traceIds: ["trace_1"] },
+      { projectId: "proj_a", units: 2, traceIds: ["trace_1"] },
       { redisClient: client, now },
     );
 
     // Batch 2: 2 more spans of the SAME trace_1 => 4 obs + 1 trace = 5 units (hits project limit of 5)
     await incrementIngestionLimits(
       limits,
-      { units: 2, traceIds: ["trace_1"] },
+      { projectId: "proj_a", units: 2, traceIds: ["trace_1"] },
       { redisClient: client, now },
     );
 
@@ -182,6 +184,37 @@ describe("ingestionLimits Redis enforcement", () => {
       expect(check.breachedLimit.id).toBe("lim_proj");
       expect(check.currentUnits).toBe(5);
     }
+  });
+
+  it("counts the same trace ID once per project in organization limits", async () => {
+    const { client } = createFakeRedis();
+    for (const projectId of ["proj_a", "proj_a", "proj_b"]) {
+      await incrementIngestionLimits(
+        [orgLimit],
+        { projectId, units: 0, traceIds: ["shared_trace"] },
+        { redisClient: client, now },
+      );
+    }
+
+    const [usage] = await getIngestionLimitsUsage([orgLimit], {
+      redisClient: client,
+      now,
+    });
+    expect(usage?.currentUnits).toBe(2);
+  });
+
+  it("reports the breached limit that resets last", async () => {
+    const { client } = createFakeRedis();
+    const limits = [projectLimit, orgLimit];
+    await incrementIngestionLimits(
+      limits,
+      { projectId: "proj_a", units: 10, traceIds: [] },
+      { redisClient: client, now },
+    );
+
+    expect(
+      await checkIngestionLimits(limits, { redisClient: client, now }),
+    ).toMatchObject({ allowed: false, breachedLimit: { id: "lim_org" } });
   });
 
   it("fails open when Redis errors", async () => {
@@ -206,5 +239,25 @@ describe("ingestionLimits Redis enforcement", () => {
       now,
     });
     expect(result).toEqual({ allowed: true });
+  });
+});
+
+describe("countBillableEvents", () => {
+  const event = (type: string, body: Record<string, unknown>) =>
+    ({ id: "event", timestamp: "", type, body }) as IngestionEventType;
+
+  it("counts created entities and distinct traces, not updates or logs", () => {
+    expect(
+      countBillableEvents([
+        event("trace-create", { id: "trace_1" }),
+        event("trace-create", { id: "trace_1" }),
+        event("generation-create", { id: "gen", traceId: "trace_1" }),
+        event("generation-update", { id: "gen", traceId: "trace_1" }),
+        event("span-create", { id: "span", traceId: "trace_2" }),
+        event("score-create", { id: "score", traceId: "scored_trace" }),
+        event("dataset-run-item-create", { id: "run", traceId: "run_trace" }),
+        event("sdk-log", { log: "message" }),
+      ]),
+    ).toEqual({ units: 3, traceIds: ["trace_1", "trace_2"] });
   });
 });

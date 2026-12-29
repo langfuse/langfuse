@@ -1,6 +1,7 @@
 import type { Cluster, Redis } from "ioredis";
 import { redis as defaultRedis } from "../redis/redis";
 import { logger } from "../logger";
+import { eventTypes, type IngestionEventType } from "../ingestion/types";
 import type {
   ActiveIngestionLimit,
   IngestionLimitCheckResult,
@@ -93,6 +94,8 @@ export async function checkIngestionLimits(
   try {
     const counts = await readCurrentCounts(entries, redisClient);
 
+    // Requests stay blocked until the last breached window resets, so that is
+    // the window clients are told to wait for.
     let breached: {
       entry: ResolvedLimitEntry;
       currentUnits: number;
@@ -104,7 +107,7 @@ export async function checkIngestionLimits(
       if (currentUnits >= entry.limit.limitValue) {
         if (
           !breached ||
-          entry.window.retryAfterSeconds <
+          entry.window.retryAfterSeconds >
             breached.entry.window.retryAfterSeconds
         ) {
           breached = { entry, currentUnits };
@@ -132,13 +135,46 @@ export async function checkIngestionLimits(
   }
 }
 
+const UNCOUNTED_EVENT_TYPES: ReadonlySet<IngestionEventType["type"]> = new Set([
+  eventTypes.TRACE_CREATE, // counted through its trace ID
+  eventTypes.DATASET_RUN_ITEM_CREATE,
+  eventTypes.SDK_LOG,
+  // Updates change an observation that its create event already counted.
+  eventTypes.SPAN_UPDATE,
+  eventTypes.GENERATION_UPDATE,
+  eventTypes.OBSERVATION_UPDATE,
+]);
+
+/** Billable units created by a batch of legacy ingestion events. */
+export function countBillableEvents(events: IngestionEventType[]): {
+  units: number;
+  traceIds: string[];
+} {
+  const units = events.filter(
+    (event) => !UNCOUNTED_EVENT_TYPES.has(event.type),
+  ).length;
+  const traceIds = events.flatMap((event) => {
+    if (event.type === eventTypes.TRACE_CREATE) return event.body.id ?? [];
+    if (
+      event.type === eventTypes.SCORE_CREATE ||
+      event.type === eventTypes.DATASET_RUN_ITEM_CREATE ||
+      event.type === eventTypes.SDK_LOG
+    ) {
+      return [];
+    }
+    return event.body.traceId ?? [];
+  });
+
+  return { units, traceIds: [...new Set(traceIds)] };
+}
+
 /**
  * Increments active Redis ingestion limit counters (observations/scores via
  * INCRBY and distinct trace IDs via PFADD) in a single pipelined round-trip.
  */
 export async function incrementIngestionLimits(
   limits: ActiveIngestionLimit[] | undefined,
-  delta: { units: number; traceIds: string[] },
+  delta: { projectId: string; units: number; traceIds: string[] },
   options?: { redisClient?: RedisLike; now?: Date },
 ): Promise<void> {
   if (!limits || limits.length === 0) return;
@@ -150,6 +186,11 @@ export async function incrementIngestionLimits(
 
   const now = options?.now ?? new Date();
   const entries = resolveEntries(limits, now);
+  // Billing counts a trace once per project, so organization counters must keep
+  // the same trace ID in two projects apart.
+  const traceMembers = delta.traceIds.map(
+    (traceId) => `${delta.projectId}:${traceId}`,
+  );
 
   try {
     const pipeline = redisClient.pipeline();
@@ -159,7 +200,7 @@ export async function incrementIngestionLimits(
         pipeline.expireat(entry.unitsKey, entry.window.expireAtEpochSeconds);
       }
       if (delta.traceIds.length > 0) {
-        pipeline.pfadd(entry.tracesKey, ...delta.traceIds);
+        pipeline.pfadd(entry.tracesKey, ...traceMembers);
         pipeline.expireat(entry.tracesKey, entry.window.expireAtEpochSeconds);
       }
     }

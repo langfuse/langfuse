@@ -12,7 +12,6 @@ import {
   processEventBatch,
   redactLangfuseSecretKeys,
   checkIngestionLimits,
-  incrementIngestionLimits,
 } from "@langfuse/shared/src/server";
 import { sendIngestionLimitExceededResponse } from "@/src/features/ingestion-limits/server/sendIngestionLimitExceededResponse";
 import { telemetry } from "@/src/features/telemetry";
@@ -271,10 +270,6 @@ export default async function handler(
           authCheck,
           { attribution, maxInputBytes: config.api.bodyParser.sizeLimit },
         );
-        await incrementIngestionLimits(scope.ingestionLimits, {
-          units: result.successes.length,
-          traceIds: [],
-        });
         result.errors = [
           ...result.errors,
           ...rejectedErrors,

@@ -142,6 +142,7 @@ export default withMiddlewares({
           sdkVersion: attribution.ingestionSdkVersion,
           rejectionSdkName: req.headers["x-langfuse-sdk-name"],
           ingestionVersion,
+          collectTraceIds: (auth.scope.ingestionLimits?.length ?? 0) > 0,
         },
       });
       if (result.kind === "http") {
@@ -150,6 +151,7 @@ export default withMiddlewares({
       }
 
       await incrementIngestionLimits(auth.scope.ingestionLimits, {
+        projectId: auth.scope.projectId,
         units: result.spanCount ?? 0,
         traceIds: result.uniqueTraceIds ?? [],
       });

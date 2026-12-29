@@ -92,7 +92,7 @@ export interface OtelSpanIdValidationResult {
   reasons: string[];
   /** Deduped instrumentation scope names of the offending spans, sampled. */
   scopeNames: string[];
-  /** Deduped normalized trace IDs from valid spans in this export. */
+  /** Deduped normalized trace IDs of valid spans, empty unless `collectTraceIds` is set. */
   uniqueTraceIds: string[];
 }
 
@@ -141,7 +141,10 @@ function normalizeOtelId(value: unknown): string | null {
  */
 export function validateOtelSpanIds(
   resourceSpans: unknown,
-  { maxSamples = 5 }: { maxSamples?: number } = {},
+  {
+    maxSamples = 5,
+    collectTraceIds = false,
+  }: { maxSamples?: number; collectTraceIds?: boolean } = {},
 ): OtelSpanIdValidationResult {
   let totalSpanCount = 0;
   let invalidSpanCount = 0;
@@ -246,8 +249,10 @@ export function validateOtelSpanIds(
         }
 
         if (spanReasons.length === 0) {
-          const traceId = normalizeOtelId(span?.traceId);
-          if (traceId) uniqueTraceIds.add(traceId);
+          if (collectTraceIds) {
+            const traceId = normalizeOtelId(span?.traceId);
+            if (traceId) uniqueTraceIds.add(traceId);
+          }
           continue;
         }
 

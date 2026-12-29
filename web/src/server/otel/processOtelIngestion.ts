@@ -19,6 +19,8 @@ type OtelIngestionConfig = {
   sdkVersion: string;
   rejectionSdkName?: string | string[];
   ingestionVersion?: string;
+  /** Returns the trace IDs of the export, which costs work per span. */
+  collectTraceIds?: boolean;
 };
 
 export type OtelIngestionRequest = {
@@ -125,7 +127,9 @@ export async function processOtelIngestion(
   // One invalid span means the whole export is almost certainly malformed,
   // so the batch is rejected as a unit and the response says so explicitly
   // rather than dropping spans silently.
-  const idValidation = validateOtelSpanIds(resourceSpans);
+  const idValidation = validateOtelSpanIds(resourceSpans, {
+    collectTraceIds: config.collectTraceIds,
+  });
   if (
     idValidation.invalidSpanCount > 0 ||
     idValidation.malformedCollectionCount > 0

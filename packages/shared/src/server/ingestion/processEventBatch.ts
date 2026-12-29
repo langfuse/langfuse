@@ -42,6 +42,10 @@ import {
   isS3SlowDownError,
   markProjectS3Slowdown,
 } from "../redis/s3SlowdownTracking";
+import {
+  countBillableEvents,
+  incrementIngestionLimits,
+} from "../ingestionLimits/service";
 import { markProjectIngestFailure } from "../redis/ingestionFailureTracking";
 import { maxJsonStringLength } from "../utils/stringifyWithSizeHint";
 
@@ -407,6 +411,17 @@ export const processEventBatch = async (
         : Promise.reject("Failed to instantiate ingestion queue");
     }),
   );
+
+  // OTel exports are counted when the API accepts them.
+  if (source === "api" && authCheck.scope.ingestionLimits !== undefined) {
+    await incrementIngestionLimits(authCheck.scope.ingestionLimits, {
+      projectId: authCheck.scope.projectId,
+      // Events without an entity ID are not queued.
+      ...countBillableEvents(
+        Object.values(sortedBatchByEventBodyId).flatMap(({ data }) => data),
+      ),
+    });
+  }
 
   return aggregateBatchResult(
     validationErrors,
