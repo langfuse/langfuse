@@ -3,6 +3,7 @@ import { Button } from "@/src/components/ui/button";
 import { DialogFooter } from "@/src/components/ui/dialog";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import {
+  findIdleTimeError,
   findUnreadableAssignments,
   isRuleDraftDirty,
 } from "@/src/features/evals/v2/stores/createRuleSetupStore";
@@ -32,6 +33,7 @@ export function RuleDialogFooter({
   const unreadableEvaluator = useRuleSetupStore(
     (state) => findUnreadableAssignments(state)[0]?.evaluatorName ?? null,
   );
+  const idleTimeError = useRuleSetupStore(findIdleTimeError);
   const nameMissing = !name.trim();
   const nameBlocksSave = nameMissing && !nameAIAssistanceAvailable;
   const mappingBlockedReason =
@@ -40,7 +42,7 @@ export function RuleDialogFooter({
       : `Map every variable of ${unreadableEvaluator} to ${ruleMappingTargetLabel(targetObject)} before saving.`;
   const blockedReason = nameBlocksSave
     ? "Add a rule name before saving."
-    : mappingBlockedReason;
+    : (mappingBlockedReason ?? idleTimeError);
   const saveButton = (
     <Button
       type="button"
