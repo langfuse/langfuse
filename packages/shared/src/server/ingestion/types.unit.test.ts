@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { UsageDetails } from "./types";
+import { UsageDetails, usage } from "./types";
 
 describe("OpenAI usage schemas with nested cache_write_tokens_details", () => {
   it("normalizes Responses usage with nested cache_write_tokens_details and splits by TTL", () => {
@@ -166,6 +166,44 @@ describe("OpenAI usage schemas with nested cache_write_tokens_details", () => {
       output: 40,
       output_reasoning_tokens: 10,
       total: 1050,
+    });
+  });
+});
+
+describe("OpenAI-style usage with ingested costs", () => {
+  it("preserves input, output and total costs", () => {
+    expect(
+      usage.parse({
+        promptTokens: 10,
+        completionTokens: 5,
+        totalTokens: 15,
+        inputCost: 0.1,
+        outputCost: 0.2,
+        totalCost: 0.3,
+      }),
+    ).toMatchObject({ inputCost: 0.1, outputCost: 0.2, totalCost: 0.3 });
+  });
+
+  it("preserves legitimate zero counts and costs over fallbacks", () => {
+    expect(
+      usage.parse({
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        input: 10,
+        output: 5,
+        total: 15,
+        inputCost: 0,
+        outputCost: 0,
+        totalCost: 0,
+      }),
+    ).toMatchObject({
+      input: 0,
+      output: 0,
+      total: 0,
+      inputCost: 0,
+      outputCost: 0,
+      totalCost: 0,
     });
   });
 });
