@@ -27,12 +27,12 @@ export function getEmailSender(from: string) {
 
 // Returns a ready-to-use nodemailer Transporter. Dispatches on the URL scheme:
 //   `ses://<region>` -> AWS SES via SESv2Client + default AWS credential chain
-//   `smtp://` or `smtps://` -> Nodemailer validates the URL and TLS options
+//   other URLs -> SMTP. The url option lets legacy schemes send with a warning.
 export function createMailTransport(connectionUrl: string): Transporter {
   if (connectionUrl.startsWith("ses://")) {
     return createTransport(buildSesTransportOptions(connectionUrl));
   }
-  return createTransport(connectionUrl);
+  return createTransport({ url: connectionUrl });
 }
 
 export const __testing = { parseSesRegion };
