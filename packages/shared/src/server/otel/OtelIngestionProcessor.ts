@@ -3365,6 +3365,25 @@ export class OtelIngestionProcessor {
               )["cache_read_input_tokens"];
             }
 
+            // Web searches are billed per call and nested under `server_tool_use`.
+            const serverToolUse = anthropicMetadata["server_tool_use"];
+            if (
+              typeof serverToolUse === "object" &&
+              serverToolUse !== null &&
+              isNullOrUndefined(usageDetails["web_search_requests"])
+            ) {
+              const webSearches = (serverToolUse as Record<string, unknown>)[
+                "web_search_requests"
+              ];
+              if (
+                typeof webSearches === "number" &&
+                Number.isInteger(webSearches) &&
+                webSearches >= 0
+              ) {
+                usageDetails["web_search_requests"] = webSearches;
+              }
+            }
+
             // Extract cache creation duration breakdown (5m and 1h TTLs)
             if (
               typeof anthropicMetadata["cache_creation"] === "object" &&
