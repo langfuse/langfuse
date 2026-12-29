@@ -516,11 +516,10 @@ function isShortMetadataLookup(
   }
   let tableColumns = true;
   walkNodes([node.array, node.index], (child) => {
-    if (ReferenceNode.is(child)) {
+    if (ReferenceNode.is(child) || ColumnNode.is(child)) {
       if (!isTableColumn(child, context)) tableColumns = false;
       return false;
     }
-    if (ColumnNode.is(child)) tableColumns = false;
   });
   return tableColumns;
 }
@@ -534,15 +533,11 @@ function metadataLookupKey(node: ArrayIndexNode): OperationNode | undefined {
   return undefined;
 }
 
-/**
- * Whether `node` is `q.column` of a registry table: `q` names a FROM/JOIN
- * table, not a CTE, subquery or lambda parameter. An unqualified name is
- * not, whatever it resolves to.
- */
+/** Whether `node` names a registry table's column, not a CTE's, subquery's or lambda's. */
 function isTableColumn(node: OperationNode, context: KeyContext): boolean {
   const reference = columnReference(node);
   return (
-    reference?.qualifier !== undefined &&
+    reference !== undefined &&
     resolveColumn(reference.column, reference.qualifier, context.frame).kind ===
       "tableColumn"
   );

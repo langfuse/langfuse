@@ -340,6 +340,16 @@ const ALLOWED: [string, () => ClickhouseCompilable][] = [
     () => events().select("e.trace_id").groupBy("e.metadata_names"),
   ],
   [
+    "an ARRAY JOIN alias named like the column it unnests",
+    () =>
+      events()
+        .$call(
+          arrayJoin((eb) => ({ metadata_names: eb.ref("metadata_names") })),
+        )
+        .select("e.trace_id")
+        .groupBy(aliasRef("metadata_names")),
+  ],
+  [
     "the length of a payload",
     () =>
       events()
@@ -493,11 +503,42 @@ describe("large-grouping pass alone", () => {
     expect(() => check(query())).toThrow("cycle");
   });
 
-  it("throws when a key names neither a column nor an alias", () => {
-    expect(() =>
-      check(events().select("e.trace_id").groupBy(aliasRef("missing"))),
-    ).toThrow('cannot resolve "missing"');
-  });
+  it.each<[string, string, () => ClickhouseCompilable]>([
+    [
+      "a missing name",
+      "missing",
+      () => events().select("e.trace_id").groupBy(aliasRef("missing")),
+    ],
+    [
+      "a subquery column it does not output",
+      "s.missing",
+      () =>
+        db
+          .selectFrom(events().select("e.trace_id").as("s"))
+          .select("s.trace_id")
+          .groupBy(aliasRef("s.missing")),
+    ],
+    [
+      // A CTE body sees none of the declaring select's aliases.
+      "a name only the CTE's declaring select aliases",
+      "m",
+      () =>
+        db
+          .with("c", () =>
+            db
+              .selectFrom("traces as t")
+              .select((eb) => eb.fn.countAll().as("n"))
+              .groupBy(aliasRef("m")),
+          )
+          .selectFrom("traces as r")
+          .select("r.metadata as m"),
+    ],
+  ])(
+    "throws when a key names neither a column nor an alias: %s",
+    (_name, name, query) => {
+      expect(() => check(query())).toThrow(`cannot resolve "${name}"`);
+    },
+  );
 
   it("throws on a scalar subquery key, even one shadowing an outer alias", () => {
     expect(() =>
