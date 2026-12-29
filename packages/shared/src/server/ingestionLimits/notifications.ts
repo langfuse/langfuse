@@ -57,6 +57,7 @@ export async function notifyIngestionLimitsReached(
             type: "INGESTION_LIMIT_REACHED",
             orgId: limit.orgId,
             ...(limit.projectId ? { projectId: limit.projectId } : {}),
+            enforcedByOrg: limit.enforcedByOrg,
             interval: limit.interval,
             limitValue: limit.limitValue,
             resetsAt: resetsAtIso,

@@ -8,6 +8,7 @@ const meta = preview.meta({
   args: {
     orgName: "Acme",
     projectName: null,
+    isManagedByOrg: true,
     interval: "daily",
     limitValue: 250_000,
     resetsAt: "Dec 30, 2026, 12:00 AM UTC",
@@ -32,6 +33,11 @@ export const OrganizationLimit = meta.story({});
 export const ProjectLimit = meta.story({
   args: {
     projectName: "llm-app",
+    isManagedByOrg: false,
     link: "https://cloud.langfuse.com/project/p1/settings",
   },
+});
+
+export const ProjectLimitSetByOrganization = meta.story({
+  args: { projectName: "llm-app" },
 });

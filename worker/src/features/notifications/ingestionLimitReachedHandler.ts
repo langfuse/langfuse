@@ -26,6 +26,7 @@ type IngestionLimitReachedPayload = Omit<
 export async function handleIngestionLimitReachedNotification({
   orgId,
   projectId,
+  enforcedByOrg,
   interval,
   limitValue,
   resetsAt,
@@ -58,9 +59,10 @@ export async function handleIngestionLimitReachedNotification({
   if (recipients.size === 0) return;
 
   const projectName = project?.name ?? null;
-  const link = projectId
-    ? `${baseUrl}/project/${projectId}/settings`
-    : `${baseUrl}/organization/${orgId}/settings/ingestion-limits`;
+  const isManagedByOrg = !projectId || enforcedByOrg;
+  const link = isManagedByOrg
+    ? `${baseUrl}/organization/${orgId}/settings/ingestion-limits`
+    : `${baseUrl}/project/${projectId}/settings`;
   const resetsAtLabel = `${new Date(resetsAt).toLocaleString("en-US", {
     dateStyle: "medium",
     timeStyle: "short",
@@ -79,6 +81,7 @@ export async function handleIngestionLimitReachedNotification({
           IngestionLimitReachedEmailTemplate({
             orgName: organization.name,
             projectName,
+            isManagedByOrg,
             interval: interval.toLowerCase(),
             limitValue,
             resetsAt: resetsAtLabel,

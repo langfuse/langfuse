@@ -18,6 +18,8 @@ type IngestionLimitReachedEmailTemplateProps = {
   orgName: string;
   /** Null when the limit covers all projects of the organization. */
   projectName: string | null;
+  /** Whether the limit can only be changed in organization settings. */
+  isManagedByOrg: boolean;
   /** Lowercase interval, e.g. "daily". */
   interval: string;
   limitValue: number;
@@ -31,6 +33,7 @@ type IngestionLimitReachedEmailTemplateProps = {
 export const IngestionLimitReachedEmailTemplate = ({
   orgName,
   projectName,
+  isManagedByOrg,
   interval,
   limitValue,
   resetsAt,
@@ -77,7 +80,9 @@ export const IngestionLimitReachedEmailTemplate = ({
               rejected until the limit resets on {resetsAt}.
             </Text>
             <Text className="text-sm leading-6 text-black">
-              To resume ingestion sooner, raise or remove the limit.
+              {projectName && isManagedByOrg
+                ? "This limit was set in organization settings. To resume ingestion sooner, an organization owner or admin can raise or remove it there."
+                : "To resume ingestion sooner, raise or remove the limit."}
             </Text>
             <Section className="mb-4 mt-8 text-center">
               {/* Note: link always refers to a root langfuse url and is not vulnerable to hyperlink injection attacks */}

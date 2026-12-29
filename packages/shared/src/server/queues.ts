@@ -324,6 +324,8 @@ export const NotificationEventSchema = z.discriminatedUnion("type", [
     orgId: z.string(),
     /** Absent when the limit covers all projects of the organization. */
     projectId: z.string().optional(),
+    /** Whether a project limit was set in organization settings. */
+    enforcedByOrg: z.boolean(),
     interval: z.enum(["DAILY", "WEEKLY", "MONTHLY"]),
     limitValue: z.number(),
     /** ISO timestamp of the next window. */
