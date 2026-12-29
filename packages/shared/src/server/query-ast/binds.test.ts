@@ -794,6 +794,215 @@ describe("typed params from the column registry", () => {
     expect(sql).toMatch(/start_time -> start_time = \{p\d+:String\}/);
   });
 
+  // The subquery's own FROM resolves `value` before the enclosing lambda's parameter.
+  it("types a subquery column named like an enclosing lambda parameter from its relation", () => {
+    const db = getClickhouseKysely();
+    const param = ColumnNode.create("value");
+    const subquery = db
+      .selectFrom("scores")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+      .select("value")
+      .where("value", ">", 1)
+      .toOperationNode();
+    const lambda = BinaryOperationNode.create(
+      param,
+      OperatorNode.create("->"),
+      BinaryOperationNode.create(param, OperatorNode.create("in"), subquery),
+    );
+    const { sql } = compile(
+      db
+        .selectFrom("events as e")
+        .select("e.span_id")
+        .where((eb) =>
+          eb(
+            new ExpressionWrapper(
+              FunctionNode.create("arrayExists", [
+                lambda,
+                eb.ref("e.metadata_names").toOperationNode(),
+              ]),
+            ),
+            "=",
+            eb.lit(1),
+          ),
+        ),
+    );
+    expect(sql).toMatch(/value > \{p\d+:Float64\}/);
+  });
+
+  it("types a CTE read in a subquery inside a lambda from the CTE body", () => {
+    const { sql } = compile(
+      getClickhouseKysely()
+        .with("c", (qc) => qc.selectFrom("events").select("start_time"))
+        .selectFrom("events as e")
+        .select("e.span_id")
+        .where((eb) =>
+          arrayExists(
+            () =>
+              eb(
+                sql_.ref("x"),
+                "in",
+                eb
+                  .selectFrom("c")
+                  .select("c.start_time")
+                  .where("c.start_time", ">=", START),
+              ),
+            [eb.ref("e.metadata_names")],
+          ),
+        ),
+    );
+    expect(sql).toMatch(/c\.start_time >= \{p\d+:DateTime64\(6\)\}/);
+  });
+
+  // ClickHouse expands `st` to `start_time` inside the lambda, where it names the parameter.
+  it("binds an alias read inside a lambda by value when its column is the lambda's parameter", () => {
+    const param = ColumnNode.create("start_time");
+    const lambda = BinaryOperationNode.create(
+      param,
+      OperatorNode.create("->"),
+      BinaryOperationNode.create(
+        ColumnNode.create("st"),
+        OperatorNode.create("="),
+        ValueNode.create("a"),
+      ),
+    );
+    const { sql } = compile(
+      getClickhouseKysely()
+        .selectFrom("events as e")
+        .select("start_time as st")
+        .where((eb) =>
+          eb(
+            new ExpressionWrapper(
+              FunctionNode.create("arrayExists", [
+                lambda,
+                eb.ref("e.metadata_names").toOperationNode(),
+              ]),
+            ),
+            "=",
+            eb.lit(1),
+          ),
+        ),
+    );
+    expect(sql).toMatch(/start_time -> st = \{p\d+:String\}/);
+  });
+
+  // Only the innermost select types an unqualified name; an outer relation's column binds by value.
+  it("binds an unqualified name a subquery reads from an enclosing select by value", () => {
+    const db = getClickhouseKysely();
+    const { sql } = compile(
+      db
+        .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+        .select("t.id")
+        .where("t.id", "in", (eb) =>
+          eb
+            .selectFrom("scores")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+            .select("trace_id")
+            .where((inner) =>
+              inner(
+                new ExpressionWrapper(ColumnNode.create("bookmarked")),
+                "=",
+                1,
+              ),
+            ),
+        ),
+    );
+    expect(sql).toMatch(/bookmarked = \{p\d+:Int64\}/);
+  });
+
+  // ClickHouse has no lateral join: a FROM subquery sees neither the select
+  // that holds it nor that select's other relations. A later set-operation
+  // branch sees the first branch's WITH, but not its relations.
+  it.each([
+    [
+      "a FROM subquery reading its own alias",
+      () =>
+        getClickhouseKysely()
+          .selectFrom((qb) =>
+            qb
+              .selectFrom("traces as t")
+              .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+              .select(sql_.ref<string>("s.id").as("id"))
+              .as("s"),
+          )
+          .select("s.id")
+          .where("s.id", "=", "x"),
+    ],
+    [
+      "a JOIN subquery reading an earlier FROM item",
+      () =>
+        getClickhouseKysely()
+          .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+          .innerJoin(
+            getClickhouseKysely()
+              .selectFrom("scores")
+              .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+              .select(sql_.ref<string>("t.id").as("id"))
+              .as("s"),
+            "s.id",
+            "t.id",
+          )
+          .select("t.id"),
+    ],
+    [
+      "a later set-operation branch reading a first-branch relation",
+      () =>
+        getClickhouseKysely()
+          .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+          .select("t.id")
+          .unionAll(
+            getClickhouseKysely()
+              .selectFrom("scores as s")
+              .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+              .select(sql_.ref<string>("t.id").as("id")),
+          ),
+    ],
+  ])("rejects %s", (_, build) => {
+    expect(() => compile(build())).toThrow(QueryCompileError);
+  });
+
+  it("lets a later set-operation branch read a CTE the first branch declares", () => {
+    const db = getClickhouseKysely();
+    const { sql } = compile(
+      db
+        .with("c", (qc) =>
+          qc
+            .selectFrom("traces")
+            .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+            .select("id"),
+        )
+        .selectFrom("c")
+        .select("c.id")
+        .unionAll((eb) => eb.selectFrom("c").select("c.id")),
+    );
+    expect(sql).toMatch(/union all/i);
+  });
+
+  // A set operation's output column takes its first branch's type.
+  it("types a set-operation output from its first branch", () => {
+    const db = getClickhouseKysely();
+    const { sql } = compile(
+      db
+        .with("c", (qc) =>
+          qc
+            .selectFrom("events")
+            .select("start_time as k")
+            .unionAll(
+              qc
+                .selectFrom("traces")
+                .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+                .select("timestamp as k"),
+            ),
+        )
+        .selectFrom("c")
+        .select("c.k")
+        .where("c.k", ">=", START),
+    );
+    expect(sql).toMatch(/c\.k >= \{p\d+:DateTime64\(6\)\}/);
+  });
+
   describe("columns the compiler can't resolve to a relation", () => {
     const db = getClickhouseKysely();
 
@@ -882,6 +1091,44 @@ describe("typed params from the column registry", () => {
       );
       expect(sql).toMatch(/is_deleted = \{p\d+:Int64\}/);
     });
+
+    // `t` names a relation of the outer select only, so the subquery's `t.*`
+    // expands none of its own relations, and its columns are unknown.
+    it.each([
+      [
+        "qualified",
+        "sub.name",
+        /Cannot type the value compared to sub\.name: It selects t\.\* but no relation/,
+      ],
+      [
+        "unqualified",
+        "name",
+        /Cannot type the value compared to name: it may come from a relation whose columns are unknown/,
+      ],
+    ])(
+      "rejects a value bound against a %s column of a subquery whose t.* names no relation",
+      (_, column, error) => {
+        const sub = db
+          .selectFrom("scores")
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+          .selectAll("t" as "scores")
+          .as("sub");
+        expect(() =>
+          compile(
+            db
+              .selectFrom("traces as t")
+              .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+              .select("t.id")
+              .where("t.id", "in", (eb) =>
+                eb
+                  .selectFrom(sub)
+                  .select("sub.id")
+                  .where(db.dynamic.ref(column), "=", "x"),
+              ),
+          ),
+        ).toThrow(error);
+      },
+    );
 
     // `metadata` is a column of `scores`, so `metadata.a` compiles as its
     // subcolumn, whose type the registry does not record.
