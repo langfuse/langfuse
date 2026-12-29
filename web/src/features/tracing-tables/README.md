@@ -9,7 +9,7 @@ traces), following the local-store pattern from
 - `observations/observationsTableStore.ts` — vanilla zustand store owning row
   selection, select-all, selected-page-row derivation, and the
   add-to-dataset dialog flag. Pure logic, covered by
-  `observationsTableStore.clienttest.ts`.
+  `observationsTableStore.unit.test.ts`.
 - `observations/useObservationsTableView.ts` — creates the store per mount
   (lazy `useState`) and bridges the URL/session-storage `useSelectAll` state
   into it.

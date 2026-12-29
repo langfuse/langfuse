@@ -512,9 +512,12 @@ export function resetTopicGroupView() {
 }
 
 /** The grouped facet's display groups and the real per-user view over them. */
-export function useStoryGroupView(facet: Facet) {
+export function useStoryGroupView(
+  facet: Facet,
+  view: "treemap" | "scatter" = "treemap",
+) {
   const flatTopics = prepareTopicDisplay(facet, "treemap").topics;
-  const groups = prepareTopicGroups(facet, flatTopics);
+  const groups = prepareTopicGroups(facet, flatTopics, view);
   const unassigned = flatTopics.find(
     (topic) => topic.id === UNASSIGNED_TOPIC_ID,
   );
@@ -522,6 +525,7 @@ export function useStoryGroupView(facet: Facet) {
     projectId: "storybook-topics",
     mapKey: "story",
     facetId: facet.facetId,
+    view: "story",
     groups,
   });
   return { groups, unassigned, controls };

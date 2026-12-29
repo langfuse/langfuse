@@ -65,9 +65,15 @@ import { ClickhouseReadSkipCache } from "./utils/clickhouseReadSkipCache";
 import { experimentCreateQueueProcessor } from "./queues/experimentQueue";
 import { traceDeleteProcessor } from "./queues/traceDelete";
 import { topicsTraceQueueProcessorBuilder } from "./queues/topicsTraceQueue";
-import { eventsDispatchQueueProcessor } from "./queues/eventsDispatchQueue";
-import { TraceDispatcher } from "./features/traceDispatch/traceDispatcher";
-import { TraceDispatchMetricsRunner } from "./features/traceDispatch/TraceDispatchMetricsRunner";
+import {
+  eventsDispatchQueueMetricTags,
+  eventsDispatchQueueProcessor,
+} from "./queues/eventsDispatchQueue";
+import { TraceDispatcher } from "./features/eventsDispatch/trace/dispatcher";
+import { TraceDispatchMetricsRunner } from "./features/eventsDispatch/trace/metricsRunner";
+import { SessionDispatcher } from "./features/eventsDispatch/session/dispatcher";
+import { SessionDispatchMetricsRunner } from "./features/eventsDispatch/session/metricsRunner";
+import { isSessionDispatchEnabled } from "./features/eventsDispatch/session/config";
 import { projectDeleteProcessor } from "./queues/projectDelete";
 import {
   postHogIntegrationProcessingProcessor,
@@ -118,7 +124,10 @@ import { TraceDeleteBatchActionRunner } from "./features/trace-delete-batch-acti
 import { InAppAgentIntegrityRunner } from "./features/in-app-agent-integrity-runner";
 import { HaloAutomationScheduler } from "./features/in-app-agent/automationScheduler";
 import { InAppAgentDlqRetryRunner } from "./features/in-app-agent-dlq-retry-runner";
-import { topicsUpdateQueueProcessor } from "./queues/topicsQueue";
+import {
+  topicsUpdateQueueProcessor,
+  topicsWindowAssignmentQueueProcessor,
+} from "./queues/topicsQueue";
 import { topicsSetupQueueProcessor } from "./queues/topicsSetupQueue";
 import { TopicsNightlyRefitRunner } from "./features/topics/nightlyRefit";
 import {
@@ -172,7 +181,10 @@ if (eventsDispatchConsumerEnabled) {
   WorkerManager.register(
     QueueName.EventsDispatch,
     eventsDispatchQueueProcessor,
-    { concurrency: eventsDispatchConfig.consumerConcurrency },
+    {
+      concurrency: eventsDispatchConfig.consumerConcurrency,
+      metricTags: eventsDispatchQueueMetricTags,
+    },
   );
 }
 
@@ -180,6 +192,17 @@ export let traceDispatchMetricsRunner: TraceDispatchMetricsRunner | null = null;
 if (eventsDispatchConsumerEnabled) {
   traceDispatchMetricsRunner = new TraceDispatchMetricsRunner();
   traceDispatchMetricsRunner.start();
+}
+
+// Session batches go to the same queue; the dispatcher waits for an allowlisted project or the load experiment.
+export let sessionDispatcher: SessionDispatcher | null = null;
+export let sessionDispatchMetricsRunner: SessionDispatchMetricsRunner | null =
+  null;
+if (eventsDispatchConsumerEnabled && isSessionDispatchEnabled()) {
+  sessionDispatcher = new SessionDispatcher();
+  sessionDispatcher.start();
+  sessionDispatchMetricsRunner = new SessionDispatchMetricsRunner();
+  sessionDispatchMetricsRunner.start();
 }
 
 if (env.QUEUE_CONSUMER_TRACE_UPSERT_QUEUE_IS_ENABLED === "true") {
@@ -490,6 +513,14 @@ if (env.QUEUE_CONSUMER_TOPICS_UPDATE_QUEUE_IS_ENABLED === "true") {
   });
   topicsNightlyRefitRunner = new TopicsNightlyRefitRunner();
   topicsNightlyRefitRunner.start();
+}
+
+if (env.QUEUE_CONSUMER_TOPIC_ASSIGNMENT_QUEUE_IS_ENABLED === "true") {
+  WorkerManager.register(
+    QueueName.TopicsWindowAssignment,
+    topicsWindowAssignmentQueueProcessor,
+    { concurrency: 1 },
+  );
 }
 
 if (

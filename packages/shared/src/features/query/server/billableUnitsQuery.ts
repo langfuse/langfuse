@@ -10,6 +10,7 @@
  * - Rejects a `metadata` filter, which the ledger has no column for, and
  *   every query on a deployment in `legacy` write mode.
  */
+import { type InclusiveTimeWindow } from "../../../query-ast/timeWindow";
 import { expressionBuilder, type Expression, type SqlBool } from "kysely";
 import { env } from "../../../env";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
@@ -24,7 +25,6 @@ import {
   type BillableUnitsDb,
 } from "./billableUnitsRegistry";
 import { defineAstView, type ViewPlan, type ViewSource } from "./astViewQuery";
-import type { TimeWindow } from "./viewQuerySteps";
 
 /** A dashboard filter as one WHERE condition over `b`. */
 type BillableUnitsFilter = Expression<SqlBool>;
@@ -94,7 +94,7 @@ function planBillableUnits(): ViewPlan {
  * order, and ingested in the query window.
  */
 function astBillableUnitsSource(
-  window: TimeWindow,
+  window: InclusiveTimeWindow,
   filters: BillableUnitsFilter[],
 ): ViewSource<BillableUnitsDb, "b"> {
   return filters
@@ -102,6 +102,6 @@ function astBillableUnitsSource(
       (source, filter) => source.where(filter),
       getClickhouseKysely().selectFrom("billable_events as b"),
     )
-    .where((eb) => ingestedAtCondition(eb, ">=", window.instants.from))
-    .where((eb) => ingestedAtCondition(eb, "<=", window.instants.to));
+    .where((eb) => ingestedAtCondition(eb, ">=", window.from))
+    .where((eb) => ingestedAtCondition(eb, "<=", window.to));
 }

@@ -7,7 +7,6 @@ import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAc
 import {
   createTRPCRouter,
   protectedProjectProcedure,
-  protectedProjectProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 import {
   getBedrockCrossAccountRoleArn,
@@ -17,7 +16,7 @@ import {
 import { LlmConnectionService } from "./llmConnectionService";
 
 export const llmApiKeyRouter = createTRPCRouter({
-  create: protectedProjectProcedureWithoutTracing
+  create: protectedProjectProcedure
     .input(CreateLlmApiKey)
     .mutation(async ({ input, ctx }) => {
       throwIfNoProjectAccess({
@@ -153,7 +152,7 @@ export const llmApiKeyRouter = createTRPCRouter({
       });
     }),
 
-  test: protectedProjectProcedureWithoutTracing
+  test: protectedProjectProcedure
     .input(CreateLlmApiKey)
     .mutation(async ({ input, ctx }) => {
       throwIfNoProjectAccess({
@@ -171,7 +170,7 @@ export const llmApiKeyRouter = createTRPCRouter({
       });
     }),
 
-  testUpdate: protectedProjectProcedureWithoutTracing
+  testUpdate: protectedProjectProcedure
     .input(UpdateLlmApiKey)
     .mutation(async ({ input, ctx }) => {
       throwIfNoProjectAccess({
@@ -195,7 +194,7 @@ export const llmApiKeyRouter = createTRPCRouter({
       });
     }),
 
-  update: protectedProjectProcedureWithoutTracing
+  update: protectedProjectProcedure
     .input(UpdateLlmApiKey)
     .mutation(async ({ input, ctx }) => {
       throwIfNoProjectAccess({
@@ -236,7 +235,7 @@ export const llmApiKeyRouter = createTRPCRouter({
       };
     }),
 
-  bedrockExternalId: protectedProjectProcedureWithoutTracing
+  bedrockExternalId: protectedProjectProcedure
     .input(
       z.object({
         projectId: z.string(),

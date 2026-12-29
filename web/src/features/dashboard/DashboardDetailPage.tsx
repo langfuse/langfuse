@@ -11,6 +11,7 @@ import {
 } from "@/src/utils/api";
 import { ErrorPage } from "@/src/components/ErrorPage";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import {
   formatDashboardActionError,
@@ -28,6 +29,7 @@ import { TimeRangePicker } from "@/src/components/date-picker";
 import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { EnvironmentSelect } from "@/src/features/dashboard/EnvironmentSelect";
 import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
+import { normalizeFilterColumnNames } from "@/src/features/filters/lib/filter-transform";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
@@ -36,6 +38,7 @@ import {
   type FilterState,
   LANGFUSE_HOME_DASHBOARD_ID,
   type HomeDashboardPresetId,
+  singleFilterList,
 } from "@langfuse/shared";
 import { Button } from "@/src/components/ui/button";
 import {
@@ -45,6 +48,7 @@ import {
   Loader2,
   MoreVertical,
   PencilIcon,
+  X,
 } from "@langfuse/icons";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
@@ -78,6 +82,8 @@ import { ControlledDropdownMenu } from "@/src/components/design-system/Controlle
 import { EditDialogDashboardContent } from "@/src/features/dashboard/components/EditDialogDashboardContent";
 import { DialogController } from "@/src/components/ui/dialog";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
+import { useDashboardUrlFilters } from "@/src/features/dashboard/hooks/useDashboardUrlFilters";
+import { withoutQueryParam } from "@/src/features/dashboard/lib/dashboardUrlFilters";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
   toAbsoluteTimeRange,
@@ -89,6 +95,7 @@ import {
   useDataHistoryLock,
 } from "@/src/features/plan-locks/hooks";
 import { PresetLockFooter } from "@/src/features/plan-locks/components/PresetLockFooter/PresetLockFooter";
+import { DashboardDefaultRangeFooter } from "@/src/features/dashboard/components/DashboardDefaultRangeFooter";
 import { useEnvironmentFilterOptionsCache } from "@/src/hooks/use-environment-filter-options-cache";
 
 import { useEnvironmentFilter } from "@/src/hooks/useEnvironmentFilter";
@@ -117,6 +124,7 @@ import {
   useRecordRecentView,
 } from "@/src/features/recent-views/useRecentViews";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 
 import {
   CopyHomeWidgetDialogController,
@@ -279,12 +287,25 @@ function DashboardDetailView({
   // user cancels the clone-first flow.
   const [gridResetKey, setGridResetKey] = useState(0);
 
-  // Filter state - use persistent filters from dashboard
-  const [savedFilters, setSavedFilters] = useState<FilterState>([]);
-  const [currentFilters, setCurrentFilters] = useState<FilterState>([]);
+  // The `filter` query param is the shared view. Saved filters apply only when
+  // that param is absent, and they change in the database only on Save.
+  const savedFilters = dashboard.data?.filters;
+  const { currentFilters, setCurrentFilters, clearUrlOverride } =
+    useDashboardUrlFilters(savedFilters, { projectId, dashboardId });
+  // Save's success handler can run after a later edit. Compare against the
+  // filters captured at click time, not the normalized payload, so an edit
+  // made while the request is in flight stays on screen.
+  const filtersAtSaveRef = useRef<FilterState | null>(null);
+  const currentFiltersRef = useRef(currentFilters);
+  currentFiltersRef.current = currentFilters;
 
   // Date range state - use the hook for all date range logic
-  const { timeRange, setTimeRange } = useDashboardDateRange();
+  const { timeRange, setTimeRange } = useDashboardDateRange({
+    dashboardDefault: dashboard.data?.defaultDateRange,
+  });
+  const { setTimeRange: setUrlTimeRange } = useDashboardDateRange({
+    persistAsDefault: false,
+  });
   const absoluteTimeRange = useMemo(
     () => toAbsoluteTimeRange(timeRange) ?? undefined,
     [timeRange],
@@ -322,6 +343,7 @@ function DashboardDetailView({
 
   // Check if current filters differ from saved filters
   const hasUnsavedFilterChanges = useMemo(() => {
+    if (!savedFilters) return false;
     return JSON.stringify(currentFilters) !== JSON.stringify(savedFilters);
   }, [currentFilters, savedFilters]);
 
@@ -431,9 +453,22 @@ function DashboardDetailView({
   // Mutation for updating dashboard filters
   const updateDashboardFilters =
     api.dashboard.updateDashboardFilters.useMutation({
-      onSuccess: () => {
-        // Update saved state to match current state
-        setSavedFilters(currentFilters);
+      onSuccess: (_updated, variables) => {
+        const filters = singleFilterList.parse(variables.filters);
+        utils.dashboard.getDashboard.setData(
+          {
+            projectId: variables.projectId,
+            dashboardId: variables.dashboardId,
+          },
+          (current) => (current ? { ...current, filters } : current),
+        );
+        // Drop the URL override only when the view is still the one that was
+        // saved. A newer edit keeps its param and stays unsaved.
+        const unchangedSinceSave =
+          filtersAtSaveRef.current !== null &&
+          JSON.stringify(currentFiltersRef.current) ===
+            JSON.stringify(filtersAtSaveRef.current);
+        if (unchangedSinceSave) clearUrlOverride();
       },
       onError: (error) => {
         showErrorToast(
@@ -443,6 +478,32 @@ function DashboardDetailView({
         );
       },
     });
+
+  const updateDefaultDateRange =
+    api.dashboard.updateDashboardDefaultDateRange.useMutation({
+      // Not optimistic: a cleared default must stay in the cache until the URL
+      // carries the range, or the widgets would briefly query another one.
+      onSuccess: (_result, { defaultDateRange }) => {
+        utils.dashboard.getDashboard.setData(
+          { projectId, dashboardId },
+          (current) => (current ? { ...current, defaultDateRange } : current),
+        );
+      },
+      // Shown next to the picker, which stays on screen when its popover closes.
+      onError: (error) => reportTrpcErrorWithoutToast(error, "dashboards"),
+    });
+
+  const saveDefaultDateRange = (defaultDateRange: string | null) => {
+    if (!hasCUDAccess) return;
+    capture("dashboard:default_date_range_saved", {
+      dashboardId,
+      cleared: defaultDateRange === null,
+      custom: defaultDateRange !== null && "from" in timeRange,
+    });
+    // Clearing changes what later visits open on, not the range on screen.
+    if (defaultDateRange === null) setUrlTimeRange(timeRange);
+    updateDefaultDateRange.mutate({ projectId, dashboardId, defaultDateRange });
+  };
 
   const saveDashboardChanges = useDebounce(
     (input: {
@@ -468,17 +529,6 @@ function DashboardDetailView({
     },
     [applyDraft, saveDashboardChanges, projectId, dashboardId],
   );
-
-  // Function to save current filters
-  const handleSaveFilters = () => {
-    if (!hasCUDAccess) return;
-
-    updateDashboardFilters.mutate({
-      projectId,
-      dashboardId,
-      filters: currentFilters,
-    });
-  };
 
   // Helper function to add a widget placement to the dashboard. Defaults to a
   // 6x6 tile below all existing widgets; callers can pass an explicit position
@@ -1306,25 +1356,28 @@ function DashboardDetailView({
       internal: "internalValue",
     },
     {
-      name: "Tags",
+      name: "Trace Tags",
       id: "tags",
       type: "arrayOptions",
       options: tagsOptions,
       internal: "internalValue",
+      aliases: ["Tags"],
     },
     {
-      name: "User",
+      name: "User ID",
       id: "user",
       type: "string",
       internal: "internalValue",
       nullable: true,
+      aliases: ["User"],
     },
     {
-      name: "Session",
+      name: "Session ID",
       id: "session",
       type: "string",
       internal: "internalValue",
       nullable: true,
+      aliases: ["Session"],
     },
     {
       name: "Metadata",
@@ -1348,6 +1401,22 @@ function DashboardDetailView({
     },
   ];
 
+  // Function to save current filters
+  const handleSaveFilters = () => {
+    if (!hasCUDAccess) return;
+
+    filtersAtSaveRef.current = currentFilters;
+    updateDashboardFilters.mutate({
+      projectId,
+      dashboardId,
+      // Renamed columns are stored by id, which every release can read.
+      filters: normalizeFilterColumnNames(
+        currentFilters,
+        filterColumns.filter((column) => column.aliases),
+      ),
+    });
+  };
+
   // Fetch widget data if addWidgetId is present
   const widgetToAdd = api.dashboardWidgets.get.useQuery(
     { projectId, widgetId: addWidgetId || "" },
@@ -1357,14 +1426,6 @@ function DashboardDetailView({
       meta: { silentAllErrors: true },
     },
   );
-
-  // Initialize filters from dashboard data
-  useEffect(() => {
-    if (dashboard.data?.filters) {
-      setSavedFilters(dashboard.data.filters);
-      setCurrentFilters(dashboard.data.filters);
-    }
-  }, [dashboard.data?.filters]);
 
   useEffect(() => {
     if (dashboardDefinition && widgetToAdd.data && addWidgetId) {
@@ -1385,11 +1446,13 @@ function DashboardDetailView({
       ) {
         addWidgetToDashboard(widgetToAdd.data);
       }
-      // Remove the addWidgetId query parameter
-      router.replace({
-        pathname: router.pathname,
-        query: { projectId, dashboardId },
-      });
+      // Drop only addWidgetId. Replacing the whole query would also drop the
+      // shared filter and date range.
+      router.replace(
+        withoutQueryParam(router.asPath, "addWidgetId"),
+        undefined,
+        { shallow: true, scroll: false },
+      );
     }
   }, [
     widgetToAdd.data,
@@ -1596,6 +1659,7 @@ function DashboardDetailView({
                   readPath={readPath}
                   dateRange={absoluteTimeRange}
 
+                  dashboardDefaultRange={dashboard.data?.defaultDateRange}
                   filterState={gridFilterState}
                   widgets={dashboardDefinition?.widgets ?? []}
                   dashboardState={(() => {
@@ -1654,6 +1718,7 @@ function DashboardDetailView({
                           {(updateDashboardDefinition.isPending ||
                             updateDashboardMetadata.isPending ||
                             updateDashboardFilters.isPending ||
+                            updateDefaultDateRange.isPending ||
                             setHomeDashboard.isPending) && (
                             <span
                               className="flex items-center"
@@ -1784,29 +1849,69 @@ function DashboardDetailView({
                     }}
                   >
                     <PageHeaderControlsPortal>
-                      <TimeRangePicker
-                        presetLockedOn={presetLockedOn}
-                        presetsFooter={
-                          presetsFooterLock && (
-                            <PresetLockFooter {...presetsFooterLock} />
-                          )
-                        }
-                        timeRange={timeRange}
-                        onTimeRangeChange={setTimeRange}
-                        timeRangePresets={dashboardTimeRangePresets}
-                        className="my-0 max-w-full overflow-x-auto"
-                        triggerClassName="px-2"
-                        disabled={
-                          lookbackLimit
-                            ? {
-                                before: new Date(
-                                  new Date().getTime() -
-                                    lookbackLimit * 24 * 60 * 60 * 1000,
-                                ),
-                              }
-                            : undefined
-                        }
-                      />
+                      {updateDefaultDateRange.error && (
+                        <div className="flex max-w-80 items-center gap-1">
+                          <InlineErrorState
+                            message="Default range not updated"
+                            description={formatActionError(
+                              updateDefaultDateRange.error,
+                              "Try again.",
+                            )}
+                          />
+                          <IconButton
+                            icon={X}
+                            label="Dismiss"
+                            size="sm"
+                            onClick={() => updateDefaultDateRange.reset()}
+                          />
+                        </div>
+                      )}
+                      {/* The saved default range is known once the dashboard loads. */}
+                      {dashboard.isPending ? (
+                        <div
+                          className="bg-skeleton h-8 w-44 rounded-md"
+                          aria-hidden
+                        />
+                      ) : (
+                        <TimeRangePicker
+                          presetLockedOn={presetLockedOn}
+                          presetsFooter={
+                            <>
+                              {presetsFooterLock && (
+                                <PresetLockFooter {...presetsFooterLock} />
+                              )}
+                              {dashboard.data &&
+                                (hasCUDAccess ||
+                                  dashboard.data.defaultDateRange) && (
+                                  <DashboardDefaultRangeFooter
+                                    timeRange={timeRange}
+                                    defaultDateRange={
+                                      dashboard.data.defaultDateRange
+                                    }
+                                    canEdit={hasCUDAccess}
+                                    isSaving={updateDefaultDateRange.isPending}
+                                    onChange={saveDefaultDateRange}
+                                  />
+                                )}
+                            </>
+                          }
+                          timeRange={timeRange}
+                          onTimeRangeChange={setTimeRange}
+                          timeRangePresets={dashboardTimeRangePresets}
+                          className="my-0 max-w-full overflow-x-auto"
+                          triggerClassName="px-2"
+                          disabled={
+                            lookbackLimit
+                              ? {
+                                  before: new Date(
+                                    new Date().getTime() -
+                                      lookbackLimit * 24 * 60 * 60 * 1000,
+                                  ),
+                                }
+                              : undefined
+                          }
+                        />
+                      )}
                     </PageHeaderControlsPortal>
                     {dataHistoryLock && (
                       <DataHistoryNote {...dataHistoryLock} />
@@ -1829,10 +1934,11 @@ function DashboardDetailView({
                                 ]
                           }
                           onDismiss={() => {
-                            router.replace({
-                              pathname: router.pathname,
-                              query: { projectId, dashboardId },
-                            });
+                            router.replace(
+                              withoutQueryParam(router.asPath, "addWidgetId"),
+                              undefined,
+                              { shallow: true, scroll: false },
+                            );
                           }}
                         >
                           {isTrpcNotFoundError(widgetToAdd.error)

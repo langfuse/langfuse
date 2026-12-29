@@ -1799,6 +1799,14 @@ function completionHasErrors(
   );
 }
 
+/** A value the field accepts, so a probe fails only on the field's own limits. */
+function probeValue(field: FieldDef): string {
+  if (field.kind === "boolean") return "true";
+  if (field.kind === "number") return ">1";
+  if (field.kind === "datetime") return ">2026-01-01";
+  return field.syncMode === "arrayOption" ? "example" : "=example";
+}
+
 function restrictCompletions(
   plan: CompletionPlan,
   ctx: InputCompletionContext,
@@ -1828,7 +1836,7 @@ function restrictCompletions(
           if (!term) return false;
           const colon = indexOfOutsideQuotes(term.raw, ":");
           if (colon === -1) return false;
-          const value = ref.field.kind === "boolean" ? "true" : "=example";
+          const value = probeValue(ref.field);
           const probe =
             edit.next.slice(0, term.from + colon + 1) +
             value +

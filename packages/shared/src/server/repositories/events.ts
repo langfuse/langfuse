@@ -1,6 +1,11 @@
 import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 /* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import type { Condition } from "./events-predicate";
+import {
+  EVENTS_FIELD_LOWERINGS,
+  eventsLoweringSql,
+  type EventsScalarFieldId,
+} from "./events-predicate-fields";
 import { visibleModelsWhere } from "../ingestion/modelVisibility";
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { isTopicFilter } from "../../topics";
@@ -26,6 +31,10 @@ import type { MetadataDomain } from "../../domain/traces";
 import { env } from "../../env";
 import { InternalServerError } from "../../errors/InternalServerError";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import {
+  NO_PRACTICAL_TIME_WINDOW_CAP_MS,
+  parseTimeWindow,
+} from "../../query-ast/timeWindow";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import {
   convertDateToClickhouseDateTime,
@@ -61,6 +70,7 @@ import {
   arrayJoin,
   arrayMap,
   byteLength,
+  column,
   count,
   dateDiff,
   emptyMap,
@@ -88,6 +98,7 @@ import {
   typedValue,
   uniq,
   withFill,
+  within,
   xxHash32,
 } from "../query-ast/extensions";
 import {
@@ -3248,18 +3259,15 @@ export const getEventsGroupedByUserId = async (
 export const getEventsNumericStatsByFilterColumn = async (
   projectId: string,
   filter: FilterState,
-  columnId: Exclude<
-    NumericEventsTableColumnId,
-    "inputTokens" | "outputTokens" | "inputCost" | "outputCost"
+  columnId: Extract<
+    Exclude<
+      NumericEventsTableColumnId,
+      "inputTokens" | "outputTokens" | "inputCost" | "outputCost"
+    >,
+    EventsScalarFieldId
   >,
   clickhouseSettings?: ClickHouseSettings,
 ) => {
-  const column = eventsTableCols.find((col) => col.id === columnId);
-
-  if (!column || column.type !== "number") {
-    throw new Error(`Column ${columnId} is not supported for numeric stats`);
-  }
-
   const eventsFilter = new FilterList(
     createFilterFromFilterState(
       filter,
@@ -3268,7 +3276,7 @@ export const getEventsNumericStatsByFilterColumn = async (
     ),
   );
 
-  const valueExpression = column.internal;
+  const valueExpression = eventsLoweringSql(EVENTS_FIELD_LOWERINGS[columnId]);
   const appliedEventsFilter = eventsFilter.apply();
 
   // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
@@ -3453,6 +3461,11 @@ export async function getAgentGraphDataFromEventsTable(
   ),
 ) {
   const { projectId, minStartTime, maxStartTime } = params;
+  // A single-observation trace sends one start time as both bounds.
+  const window = parseTimeWindow(
+    { from: minStartTime, to: maxStartTime },
+    { maxSpanMs: NO_PRACTICAL_TIME_WINDOW_CAP_MS, end: "inclusive" },
+  );
 
   const db = getClickhouseKysely();
 
@@ -3469,8 +3482,7 @@ export async function getAgentGraphDataFromEventsTable(
       eventsMetadataValue(eb, literal("langgraph_node")).as("node"),
       eventsMetadataValue(eb, literal("langgraph_step")).as("step"),
     ])
-    .where("e.start_time", ">=", minStartTime)
-    .where("e.start_time", "<=", maxStartTime);
+    .$call(within(column("e.start_time"), window));
 
   const builder =
     params.sessionId !== undefined
@@ -3612,8 +3624,13 @@ export const getObservationsBatchIOFromEventsTable = async <
   );
 
   // Use provided timestamp range with buffer for efficient filtering
-  const minTimestamp = new Date(opts.minStartTime.getTime() - 1000); // -1 second buffer
-  const maxTimestamp = new Date(opts.maxStartTime.getTime() + 1000); // +1 second buffer
+  const window = parseTimeWindow(
+    {
+      from: new Date(opts.minStartTime.getTime() - 1000), // -1 second buffer
+      to: new Date(opts.maxStartTime.getTime() + 1000), // +1 second buffer
+    },
+    { maxSpanMs: NO_PRACTICAL_TIME_WINDOW_CAP_MS, end: "inclusive" },
+  );
 
   const charLimit = truncated
     ? env.LANGFUSE_SERVER_SIDE_IO_CHAR_LIMIT
@@ -3689,8 +3706,7 @@ export const getObservationsBatchIOFromEventsTable = async <
           ),
       ),
     )
-    .where("e.start_time", ">=", minTimestamp)
-    .where("e.start_time", "<=", maxTimestamp);
+    .$call(within(column("e.start_time"), window));
   const results = await queryClickhouseAst(builder, {
     projectId: opts.projectId,
     preferredClickhouseService: "EventsReadOnly",
@@ -3757,6 +3773,17 @@ interface ObservationIOReadOpts {
   startTime: Date;
 }
 
+/** `startTime` ± 1 s, inclusive at both ends: the primary-key pruning window of one observation. */
+function aroundStartTime(startTime: Date) {
+  return parseTimeWindow(
+    {
+      from: new Date(startTime.getTime() - 1000),
+      to: new Date(startTime.getTime() + 1000),
+    },
+    { maxSpanMs: 2_000, end: "inclusive" },
+  );
+}
+
 // The ±1s window around `startTime` only prunes the primary key
 // (project_id, toStartOfMinute(start_time), xxHash32(trace_id)); it is a
 // performance hint, never an authorization control.
@@ -3789,8 +3816,7 @@ function observationIOFieldReadQuery<T, A extends string>(
     )
     .where("e.trace_id", "=", opts.traceId)
     .where("e.span_id", "=", opts.observationId)
-    .where("e.start_time", ">=", new Date(opts.startTime.getTime() - 1000))
-    .where("e.start_time", "<=", new Date(opts.startTime.getTime() + 1000))
+    .$call(within(column("e.start_time"), aroundStartTime(opts.startTime)))
     .orderBy("e.event_ts", "desc")
     .limit(literal(1));
 }
@@ -3885,8 +3911,7 @@ export const getObservationFullIOForSessionFromEventsTable = async (opts: {
 } | null> => {
   // ±1s around start_time prunes on the primary key
   // (project_id, toStartOfMinute(start_time), xxHash32(trace_id)).
-  const minTimestamp = new Date(opts.startTime.getTime() - 1000);
-  const maxTimestamp = new Date(opts.startTime.getTime() + 1000);
+  const window = aroundStartTime(opts.startTime);
 
   const db = getClickhouseKysely();
   const builder = db
@@ -3905,8 +3930,7 @@ export const getObservationFullIOForSessionFromEventsTable = async (opts: {
     )
     .where("e.trace_id", "=", opts.traceId)
     .where("e.span_id", "=", opts.observationId)
-    .where("e.start_time", ">=", minTimestamp)
-    .where("e.start_time", "<=", maxTimestamp)
+    .$call(within(column("e.start_time"), window))
     .orderBy("e.event_ts", "desc")
     .limit(literal(1));
   const rows = await queryClickhouseAst(builder, {
@@ -4169,6 +4193,9 @@ export const hasAnyUserFromEventsTable = async (
   return rows.length > 0;
 };
 
+/** The longest blob export frequency (weekly); one export run covers at most one period. */
+const BLOB_EXPORT_MAX_WINDOW_MS = 7 * 86_400_000;
+
 /**
  * Query for the events blob export. Full I/O or metadata reads events_full
  * (events_core truncates both); everything else reads events_core.
@@ -4189,6 +4216,10 @@ const buildEventsForBlobStorageExportQuery = (
     : (["core", ...fieldGroups] as ObservationFieldGroupFull[]);
   const includeIO = effectiveGroups.includes("io");
   const readFullTable = includeIO || effectiveGroups.includes("metadata");
+  const window = parseTimeWindow(
+    { from: minTimestamp, to: maxTimestamp },
+    { maxSpanMs: BLOB_EXPORT_MAX_WINDOW_MS },
+  );
   const metricsInSeconds =
     convertLatencyToSecondsInSql && effectiveGroups.includes("metrics");
   const fieldSets = effectiveGroups.flatMap((group) => {
@@ -4202,8 +4233,7 @@ const buildEventsForBlobStorageExportQuery = (
     .select(eventsRowFieldSelects(eventsFieldSetKeys(...fieldSets)))
     .$if(includeIO, (qb) => qb.select(["e.input", "e.output"]))
     .$if(metricsInSeconds, (qb) => qb.select(eventsMetricsSecondsSelects))
-    .where("e.start_time", ">=", minTimestamp)
-    .where("e.start_time", "<", maxTimestamp)
+    .$call(within(column("e.start_time"), window))
     .$call(
       limitBy({
         count: 1,
@@ -4298,6 +4328,11 @@ export const getEventsForAnalyticsIntegrations = async function* (
   minTimestamp: Date,
   maxTimestamp: Date,
 ) {
+  // One run exports at most up to the next UTC day boundary.
+  const window = parseTimeWindow(
+    { from: minTimestamp, to: maxTimestamp },
+    { maxSpanMs: 86_400_000 },
+  );
   const builder = getClickhouseKysely()
     .selectFrom("events_truncated as e")
     .select(eventsRowFieldSelects(eventsFieldSetKeys("analyticsIntegration")))
@@ -4317,8 +4352,7 @@ export const getEventsForAnalyticsIntegrations = async function* (
         "mixpanel_session_id",
       ),
     ])
-    .where("e.start_time", ">=", minTimestamp)
-    .where("e.start_time", "<", maxTimestamp)
+    .$call(within(column("e.start_time"), window))
     .$call(
       limitBy({
         count: 1,
@@ -4900,6 +4934,10 @@ type GatewayMetadataKeyTimeSeriesSelection =
       excludeKey?: typeof AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY;
     };
 
+/** The span of the gateway routers' 1970-2100 date range. */
+const GATEWAY_TIME_SERIES_MAX_SPAN_MS =
+  Date.UTC(2100, 0, 1) - Date.UTC(1970, 0, 1);
+
 /**
  * Shared bucketed gateway time-series query over `events_core` using
  * `idx_metadata_names` (`<prefix><entityId>` / `<anyKey>`), gap-filled via
@@ -4922,6 +4960,11 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
     return [];
   }
 
+  // The routers accept equal bounds: one instant, read `<=`.
+  const window = parseTimeWindow(
+    { from: params.fromTimestamp, to: params.toTimestamp },
+    { maxSpanMs: GATEWAY_TIME_SERIES_MAX_SPAN_MS, end: "inclusive" },
+  );
   const { bucket, step } = GATEWAY_GUARDRAIL_TIME_BUCKETS[params.granularity];
   const fill = withFill({
     from: bucket(params.fromTimestamp),
@@ -4949,8 +4992,7 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
         aliasRef<string>("entity_key").as("entity_key"),
         count().as("count"),
       ])
-      .where("e.start_time", ">=", params.fromTimestamp)
-      .where("e.start_time", "<=", params.toTimestamp)
+      .$call(within(column("e.start_time"), window))
       .where("e.service_name", "=", literal(AI_GATEWAY_SERVICE_NAME))
       .where((eb) =>
         hasAny(
@@ -4993,8 +5035,7 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
       bucket(eb.ref("e.start_time")).as("time_dimension"),
       count().as("count"),
     ])
-    .where("e.start_time", ">=", params.fromTimestamp)
-    .where("e.start_time", "<=", params.toTimestamp)
+    .$call(within(column("e.start_time"), window))
     .where("e.service_name", "=", literal(AI_GATEWAY_SERVICE_NAME))
     .where((eb) =>
       selection.kind === "entities"
@@ -5389,15 +5430,12 @@ export const getSessionIdsFromEvents = async ({
   to: Date;
   limit: number;
 }): Promise<{ sessionId: string; timestamp: Date }[]> => {
-  const windowMs = to.getTime() - from.getTime();
-  if (!(windowMs > 0 && windowMs <= MATCHING_SESSIONS_MAX_WINDOW_MS)) {
-    throw new InvalidRequestError(
-      "The time window must end after it starts and span at most 30 days.",
-    );
-  }
+  const window = parseTimeWindow(
+    { from, to },
+    { maxSpanMs: MATCHING_SESSIONS_MAX_WINDOW_MS },
+  );
   const query = eventsMatchingFilterQuery({
-    from,
-    to,
+    window,
     filter,
     filterDefinition: sessionTranscriptFilterDefinition,
   })

@@ -14,6 +14,7 @@
  *   a score that matches several events counts once, and an outer select
  *   aggregates those rows.
  */
+import { type InclusiveTimeWindow } from "../../../query-ast/timeWindow";
 import type {
   AliasableExpression,
   SelectQueryBuilder,
@@ -46,7 +47,12 @@ import {
   eventsTraceAttributes,
   TRACE_ATTRIBUTE_COLUMNS,
 } from "./eventsTraceAttributes";
-import { dedup, withoutDedup } from "../../../server/query-ast/extensions";
+import {
+  column,
+  dedup,
+  withoutDedup,
+  withinConditions,
+} from "../../../server/query-ast/extensions";
 import { SKIP_SCORES_DEDUP_REASON } from "../../../server/clickhouse/queryOptions";
 import {
   defineAstView,
@@ -59,7 +65,6 @@ import {
   type AppliedDimensionType,
   type AppliedMetricType,
   type FilterColumn,
-  type TimeWindow,
   atLevel,
   canUseSingleLevelQuery,
 } from "./viewQuerySteps";
@@ -95,7 +100,7 @@ type ScoresPlan = ViewPlan & { joined: ScoreRelation[] };
  * time window, its dashboard filters and the view's segments.
  */
 type ScoresSourceScope = {
-  window: TimeWindow;
+  window: InclusiveTimeWindow;
   filters: ScoresFilter[];
   segments: ViewDeclarationType["segments"];
 };
@@ -221,7 +226,7 @@ function astScoresSource({
   segments,
   traceDimensions,
 }: {
-  window: TimeWindow;
+  window: InclusiveTimeWindow;
   filters: ScoresFilter[];
   joined: ScoreRelation[];
   skipScoresFinal: boolean;
@@ -304,10 +309,7 @@ function scoresWhere(scope: ScoresSourceScope, joined: ScoreRelation[]) {
     ),
     ...scoreWindowAndSegment(scope),
     ...(joined.includes(SCORE_OBSERVATIONS)
-      ? [
-          eb("e.start_time", ">=", scope.window.from),
-          eb("e.start_time", "<=", scope.window.to),
-        ]
+      ? withinConditions(eb, column("e.start_time"), scope.window)
       : []),
     ...(semiJoinsTraces ? [traceSemiJoin(scope)] : []),
   ];
@@ -365,7 +367,7 @@ function scoredTraceIds(scope: ScoresSourceScope) {
 }
 
 /** The trace attributes subquery with the columns `dimensions` read. */
-function traceAttributesFor(window: TimeWindow, dimensions: string[]) {
+function traceAttributesFor(window: InclusiveTimeWindow, dimensions: string[]) {
   return eventsTraceAttributes(
     window,
     TRACE_ATTRIBUTE_COLUMNS.filter((column) =>
@@ -397,8 +399,7 @@ function lowerScoreFilters(filters: ScoresFilter[]) {
 function scoreWindowAndSegment({ window, segments }: ScoresSourceScope) {
   const eb = scoresExpressionBuilder();
   return [
-    eb("scores.timestamp", ">=", window.from),
-    eb("scores.timestamp", "<=", window.to),
+    ...withinConditions(eb, column("scores.timestamp"), window),
     ...segments.flatMap((segment) =>
       lowerFieldCondition(eb, SEGMENT_FILTER, conditionFromFilter(segment)),
     ),

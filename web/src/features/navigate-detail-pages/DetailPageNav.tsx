@@ -6,6 +6,7 @@ import {
   type ListEntry,
   useDetailPageLists,
 } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
+import { traceGroupedNeighbors } from "@/src/features/navigate-detail-pages/detailNavigationNeighbors";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { cn } from "@/src/utils/tailwind";
@@ -24,6 +25,22 @@ function pathnameOf(path: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function neighborEntries(
+  grouped: {
+    previous: ListEntry | undefined;
+    next: ListEntry | undefined;
+  } | null,
+  entries: ListEntry[],
+  currentIndex: number,
+) {
+  if (grouped) return grouped;
+  return {
+    previous: currentIndex > 0 ? entries[currentIndex - 1] : undefined,
+    next:
+      currentIndex < entries.length - 1 ? entries[currentIndex + 1] : undefined,
+  };
 }
 
 /**
@@ -125,10 +142,16 @@ export const DetailPageNav = (props: {
   const { isV4 } = useReadPath();
   const router = useRouter();
   const currentIndex = entries.findIndex((entry) => entry.id === currentId);
-  const previousPageEntry =
-    currentIndex > 0 ? entries[currentIndex - 1] : undefined;
-  const nextPageEntry =
-    currentIndex < entries.length - 1 ? entries[currentIndex + 1] : undefined;
+  const groupedNeighbors = traceGroupedNeighbors(entries, currentId);
+  const { previous: previousPageEntry, next: nextPageEntry } = neighborEntries(
+    groupedNeighbors,
+    entries,
+    currentIndex,
+  );
+  const resolvedPreviousLabel = groupedNeighbors
+    ? "Previous trace"
+    : previousLabel;
+  const resolvedNextLabel = groupedNeighbors ? "Next trace" : nextLabel;
 
   const navigateToEntry = useCallback(
     (
@@ -221,7 +244,7 @@ export const DetailPageNav = (props: {
       return (
         <div ref={rootRef} className="flex flex-row gap-1">
           <HeaderActionButton
-            label={previousLabel}
+            label={resolvedPreviousLabel}
             shortcut="K"
             icon={<PreviousIcon size="base" />}
             active={shortcutPulse === "previous"}
@@ -233,7 +256,7 @@ export const DetailPageNav = (props: {
             }}
           />
           <HeaderActionButton
-            label={nextLabel}
+            label={resolvedNextLabel}
             shortcut="J"
             icon={<NextIcon size="base" />}
             active={shortcutPulse === "next"}
@@ -254,11 +277,11 @@ export const DetailPageNav = (props: {
       );
     return (
       <div ref={rootRef} className="flex flex-row gap-1">
-        <Tooltip label={previousLabel} shortcut={{ keys: ["K"] }}>
+        <Tooltip label={resolvedPreviousLabel} shortcut={{ keys: ["K"] }}>
           {({ getTriggerProps }) => (
             <Button
               {...getTriggerProps()}
-              aria-label={previousLabel}
+              aria-label={resolvedPreviousLabel}
               variant="outline"
               type="button"
               size={size}
@@ -275,11 +298,11 @@ export const DetailPageNav = (props: {
           )}
         </Tooltip>
 
-        <Tooltip label={nextLabel} shortcut={{ keys: ["J"] }}>
+        <Tooltip label={resolvedNextLabel} shortcut={{ keys: ["J"] }}>
           {({ getTriggerProps }) => (
             <Button
               {...getTriggerProps()}
-              aria-label={nextLabel}
+              aria-label={resolvedNextLabel}
               variant="outline"
               type="button"
               size={size}

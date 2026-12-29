@@ -72,6 +72,8 @@ export * from "./evals/llmEvaluatorExecution";
 export * from "./evals/decisionModelEvaluatorExecution";
 export * from "./evals/traceEvalsProcessingGate";
 export * from "./evals/sessionEvalsConfig";
+export * from "./evals/sessionEvalsProcessingGate";
+export * from "./evals/loadSessionTranscript";
 export * from "./llm/createDecisionModelClient";
 export * from "./llm/typesafe/typeSafeDecisionModelClient";
 export * from "./utils/traceId";
@@ -510,6 +512,7 @@ export { getSessionIdsFromEvents } from "./repositories/events";
 export { getEventsStreamForEval } from "./repositories/events-stream";
 export {
   getEventsDispatchEventStream,
+  getEventsDispatchSessionEventStream,
   getTopicCostEstimateEventStream,
   type EventsDispatchEventRow,
 } from "./repositories/events-dispatch";
@@ -613,9 +616,6 @@ export { type PayloadError } from "./repositories/dataset-items";
 export { type CreateManyItemsPayload } from "./repositories/dataset-items";
 export { type CreateManyItemsInsert } from "./repositories/dataset-items";
 export { type CreateManyValidationError } from "./repositories/dataset-items";
-export { type ItemBase } from "./repositories/dataset-items";
-export { type ItemWithIO } from "./repositories/dataset-items";
-export { type ItemWithDatasetName } from "./repositories/dataset-items";
 export { createDatasetItemFilterState } from "./repositories/dataset-items";
 export { getDatasetItemById } from "./repositories/dataset-items";
 export { getDatasetItems } from "./repositories/dataset-items";
@@ -635,7 +635,6 @@ export { validateDatasetItemMediaReferences } from "./repositories/dataset-item-
 export { markDatasetMediaUploadComplete } from "./repositories/dataset-item-media";
 export { declarePendingDatasetItemMedia } from "./repositories/dataset-item-media";
 export { linkDatasetItemMedia } from "./repositories/dataset-item-media";
-export { deleteDatasetItemMediaLinks } from "./repositories/dataset-item-media";
 export { type CommentObjectType } from "./repositories/comments";
 export { type CommentCountOperator } from "./repositories/comments";
 export { type CommentContentOperator } from "./repositories/comments";
@@ -836,7 +835,6 @@ export { publishInternalOtelSpans } from "./otel/internalTraceOtelWriter";
 export { type InternalOtelSpanInput } from "./otel/internalTraceOtelWriter";
 export { writeInternalTraceViaOtelIngestion } from "./otel/internalTraceOtelWriter";
 export { publishAiFeatureTraceViaOtelIngestion } from "./otel/internalAiFeatureOtelWriter";
-export * from "./datasets/executeWithDatasetServiceStrategy";
 
 export * from "./data-deletion/ingestionFileDeletion";
 export * from "./media-deletion";

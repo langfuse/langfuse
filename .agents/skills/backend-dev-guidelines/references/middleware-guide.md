@@ -630,11 +630,13 @@ const withOtelInstrumentation = t.middleware(async (opts) => {
   return opentelemetry.context.with(baggageCtx, () => opts.next());
 });
 
-// Used with Baselime tracing
+// Opens one `TRPC <type>` span per procedure
 const withOtelTracingProcedure = t.procedure
   .use(withOtelInstrumentation)
-  .use(tracing({ collectInput: true, collectResult: true }));
+  .use(withProcedureSpan);
 ```
+
+Procedure spans record only `path`, `type` and `ok`. Never put procedure input or results on spans: they can carry secrets.
 
 ---
 

@@ -28,17 +28,15 @@ import { reportTRPCError } from "@/src/server/utils/trpc-utils";
 import {
   createInnerTRPCContext,
   createTRPCRouter,
-  protectedProcedureWithoutTracing,
+  authenticatedProcedure,
 } from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
 
 const throwClickHouseResourceError = async (message: string) => {
   const router = createTRPCRouter({
-    clickhouse: protectedProcedureWithoutTracing
-      .input(z.object({}))
-      .query(() => {
-        throw ClickHouseResourceError.wrapIfResourceError(new Error(message));
-      }),
+    clickhouse: authenticatedProcedure.input(z.object({})).query(() => {
+      throw ClickHouseResourceError.wrapIfResourceError(new Error(message));
+    }),
   });
   const caller = router.createCaller(
     createInnerTRPCContext({
@@ -215,7 +213,7 @@ describe("tRPC error formatting", () => {
   describe("over HTTP", () => {
     const fetchFailing = (thrown: unknown) => {
       const router = createTRPCRouter({
-        failing: protectedProcedureWithoutTracing.query(() => {
+        failing: authenticatedProcedure.query(() => {
           throw thrown;
         }),
       });

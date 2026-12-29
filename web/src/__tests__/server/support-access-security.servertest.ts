@@ -24,9 +24,14 @@ import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { env } from "@/src/env.mjs";
 import { C1_PROVISION_EVENT } from "@/src/ee/features/support-access/server/conductorOnePayload";
 import { conductorOneWebhookHandler } from "@/src/ee/features/support-access/server/conductorOneWebhook";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { scoreConfigsRouter } from "@/src/server/api/routers/scoreConfigs";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { getAuthOptions } from "@/src/server/auth";
+
+const testRouter = createTRPCRouter({ scoreConfigs: scoreConfigsRouter });
 
 // End-to-end security contracts for ConductorOne support access: only a
 // correctly signed webhook can grant access, and a grant gives time-boxed,
@@ -169,7 +174,7 @@ async function sessionFor(email: string): Promise<Session> {
 async function callerFor(email: string) {
   const session = await sessionFor(email);
   const ctx = createInnerTRPCContext({ session, headers: {} });
-  return { session, caller: appRouter.createCaller({ ...ctx, prisma }) };
+  return { session, caller: testRouter.createCaller({ ...ctx, prisma }) };
 }
 
 describe("ConductorOne webhook authentication", () => {

@@ -55,6 +55,10 @@ export const TablePeekViewTraceDetail = (
     traceId,
     timestamp,
   });
+  // The URL already names the next trace while its data is still the previous
+  // one. Keep the title on the trace that is on screen.
+  const displayedTraceId =
+    trace.isPlaceholderData && trace.data?.id ? trace.data.id : traceId;
   const isProjectMember = useIsAuthenticatedAndProjectMember(projectId);
   const sessionId = trace.data?.sessionId;
   const { canSelectSession, isSessionScope, showScopeToggle } =
@@ -125,7 +129,7 @@ export const TablePeekViewTraceDetail = (
     <TablePeekView
       {...tablePeekViewProps}
       itemType={isSessionScope ? "SESSION" : tablePeekViewProps.itemType}
-      title={isSessionScope && sessionId ? sessionId : traceId}
+      title={isSessionScope && sessionId ? sessionId : displayedTraceId}
       titleTabs={titleTabs}
       hideExpandToggle
       preserveContentAcrossItems

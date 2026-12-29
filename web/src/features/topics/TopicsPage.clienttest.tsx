@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -72,7 +72,7 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
 }));
 
 vi.mock("./useTopicFacetUpdates", () => ({
-  useTopicFacetUpdates: () => ({ progress: null, offerLabel: null }),
+  useTopicFacetUpdates: () => ({ backfillStatus: null, offeredFacets: [] }),
 }));
 vi.mock("./useOpenTopicsFeedback", () => ({
   useOpenTopicsFeedback: () => vi.fn(),
@@ -554,7 +554,9 @@ it.each(["live map", "snapshot"])(
     expect(await screen.findByText(cost)).toBeVisible();
     fireEvent.click(trigger);
     expect(screen.queryByRole("dialog", { name: "Topic maps" })).toBeNull();
-    fireEvent.click(trigger);
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
     expect(screen.getByText(cost)).toBeVisible();
     expect(state.queryMapCosts).toHaveBeenCalledTimes(
       kind === "live map" ? 1 : 0,
@@ -670,6 +672,16 @@ it.each([
   expect(items.some((item) => item.textContent?.startsWith("Edit map"))).toBe(
     false,
   );
+});
+
+it("shows Add facet only with topics:CUD", () => {
+  withSummaries();
+  state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
+  const view = renderTopicsPage();
+  expect(screen.getByRole("button", { name: "Add facet" })).toBeTruthy();
+  state.canWrite = false;
+  view.rerender(<TopicsPage />);
+  expect(screen.queryByRole("button", { name: "Add facet" })).toBeNull();
 });
 
 it("offers creating maps in the menu while onboarding hides the map picker", async () => {

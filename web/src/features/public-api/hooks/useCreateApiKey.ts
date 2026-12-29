@@ -84,13 +84,13 @@ export function useCreateApiKey({
           ? await mutCreateProjectApiKey.mutateAsync({
               projectId: targetEntityId,
               name: values.name || undefined,
-              ...(values.role === undefined ? {} : { role: values.role }),
+              role: values.role,
               expiresAt: values.expiresAt,
             })
           : await mutCreateOrgApiKey.mutateAsync({
               orgId: targetEntityId,
               name: values.name || undefined,
-              ...(values.role === undefined ? {} : { role: values.role }),
+              role: values.role,
               expiresAt: values.expiresAt,
             });
 

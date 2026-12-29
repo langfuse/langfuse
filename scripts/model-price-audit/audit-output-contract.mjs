@@ -1,4 +1,4 @@
-const officialSourceHosts = [
+export const officialSourceHosts = [
   "ai.google.dev",
   "aistudio.google.com",
   "aws.amazon.com",
@@ -7,6 +7,7 @@ const officialSourceHosts = [
   "developers.openai.com",
   "docs.anthropic.com",
   "platform.claude.com",
+  "platform.openai.com",
   "typesafe.ai",
 ];
 
