@@ -46,6 +46,7 @@ import {
   readDateString,
   flattenJsonToPathArrays,
   hasUnstorableYear,
+  parseOtelId,
 } from "./utils";
 import { stringDateTime } from "../ingestion/types";
 import {
@@ -4333,9 +4334,7 @@ export class OtelIngestionProcessor {
   }
 
   private parseId(data: any): string {
-    // JS SDK sends IDs already in hex strings
-    // Python SDK sends Int array
-    return typeof data === "string" ? data : Buffer.from(data).toString("hex");
+    return parseOtelId(data);
   }
 
   /**
