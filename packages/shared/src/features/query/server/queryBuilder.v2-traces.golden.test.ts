@@ -361,6 +361,13 @@ describeGolden("golden: executeQuery v2 traces", () => {
         await golden({ metrics: [], entityDimension: { field: "id" } }, true),
       ).toMatchSnapshot();
     });
+
+    // A per-trace dimension keeps two levels even when the caller allows one.
+    it("buildEventsTraces level=two-forced singleLevel=true metrics=none dims=userId", async () => {
+      expect(
+        await golden({ metrics: [], dimensions: [{ field: "userId" }] }, true),
+      ).toMatchSnapshot();
+    });
   });
 
   describe("dimensions", () => {
@@ -382,6 +389,22 @@ describeGolden("golden: executeQuery v2 traces", () => {
         ).toMatchSnapshot();
       },
     );
+
+    // One measure under three aggregations: `sum` reads the measure's own
+    // value, `count` and `uniq` read one override, so the inner select has
+    // two aliases (`uniqueUserIds`, `uniqueUserIds_count`) and `uniq` shares
+    // the second.
+    it("buildEventsTraces measure=uniqueUserIds aggs=sum,count,uniq", async () => {
+      expect(
+        await golden({
+          metrics: [
+            { measure: "uniqueUserIds", aggregation: "sum" },
+            { measure: "uniqueUserIds", aggregation: "count" },
+            { measure: "uniqueUserIds", aggregation: "uniq" },
+          ],
+        }),
+      ).toMatchSnapshot();
+    });
 
     // Without FINAL the scores join drops tombstone rows (`is_deleted = 0`).
     it("buildEventsTraces measure=scoresCount skipScoresFinal=true", async () => {

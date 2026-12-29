@@ -286,6 +286,188 @@ ORDER BY name ASC",
 ]
 `;
 
+exports[`golden: SQL-text executeQuery options > v1 views > observations orderBy=dimension SQL text 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    name AS name,
+    count(count) AS count_count
+FROM
+(
+    SELECT
+        observations.project_id,
+        observations.id,
+        any(observations.name) AS name,
+        count(1) AS count
+    FROM observations
+    FINAL
+    WHERE (observations.project_id = {param1:String})
+        AND (observations.start_time >= {param2:DateTime64(3, 'UTC')})
+        AND (observations.start_time <= {param3:DateTime64(3, 'UTC')})
+    GROUP BY
+        observations.project_id,
+        observations.id
+)
+GROUP BY name
+ORDER BY name ASC",
+  },
+]
+`;
+
+exports[`golden: SQL-text executeQuery options > v1 views > scores-boolean orderBy=dimension SQL text 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": "BOOLEAN",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    scores_boolean.name AS name,
+    count((1)) AS count_count
+FROM scores AS scores_boolean
+FINAL
+WHERE (scores.project_id = {param1:String})
+    AND (scores.timestamp >= {param2:DateTime64(3, 'UTC')})
+    AND (scores.timestamp <= {param3:DateTime64(3, 'UTC')})
+    AND (scores_boolean.data_type = {param4:String})
+GROUP BY name
+ORDER BY name ASC",
+  },
+]
+`;
+
+exports[`golden: SQL-text executeQuery options > v1 views > scores-categorical orderBy=dimension SQL text 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": "CATEGORICAL",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    scores_categorical.name AS name,
+    count((1)) AS count_count
+FROM scores AS scores_categorical
+FINAL
+WHERE (scores.project_id = {param1:String})
+    AND (scores.timestamp >= {param2:DateTime64(3, 'UTC')})
+    AND (scores.timestamp <= {param3:DateTime64(3, 'UTC')})
+    AND (scores_categorical.data_type = {param4:String})
+GROUP BY name
+ORDER BY name ASC",
+  },
+]
+`;
+
+exports[`golden: SQL-text executeQuery options > v1 views > scores-listable-count orderBy=dimension SQL text 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "NUMERIC",
+        "BOOLEAN",
+        "CATEGORICAL",
+        "TEXT",
+      ],
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    scores_listable_count.name AS name,
+    count((1)) AS count_count
+FROM scores AS scores_listable_count
+FINAL
+WHERE (scores.project_id = {param1:String})
+    AND (scores.timestamp >= {param2:DateTime64(3, 'UTC')})
+    AND (scores.timestamp <= {param3:DateTime64(3, 'UTC')})
+    AND (scores_listable_count.data_type IN ({param4:Array(String)}))
+GROUP BY name
+ORDER BY name ASC",
+  },
+]
+`;
+
+exports[`golden: SQL-text executeQuery options > v1 views > scores-numeric orderBy=dimension SQL text 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "NUMERIC",
+        "BOOLEAN",
+      ],
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    scores_numeric.name AS name,
+    count((1)) AS count_count
+FROM scores AS scores_numeric
+FINAL
+WHERE (scores.project_id = {param1:String})
+    AND (scores.timestamp >= {param2:DateTime64(3, 'UTC')})
+    AND (scores.timestamp <= {param3:DateTime64(3, 'UTC')})
+    AND (scores_numeric.data_type IN ({param4:Array(String)}))
+GROUP BY name
+ORDER BY name ASC",
+  },
+]
+`;
+
+exports[`golden: SQL-text executeQuery options > v1 views > traces orderBy=dimension SQL text 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    name AS name,
+    count(count) AS count_count
+FROM
+(
+    SELECT
+        traces.project_id,
+        traces.id,
+        any(traces.name) AS name,
+        count(*) AS count
+    FROM traces
+    FINAL
+    WHERE (traces.project_id = {param1:String})
+        AND (traces.timestamp >= {param2:DateTime64(3, 'UTC')})
+        AND (traces.timestamp <= {param3:DateTime64(3, 'UTC')})
+    GROUP BY
+        traces.project_id,
+        traces.id
+)
+GROUP BY name
+ORDER BY name ASC",
+  },
+]
+`;
+
 exports[`golden: metrics v2 executeQuery > scores-categorical > filter name 1`] = `
 [
   {

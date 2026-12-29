@@ -217,6 +217,36 @@ describeGolden("golden: SQL-text executeQuery options", () => {
     });
   });
 
+  // One case per v1 view on the SQL-text path: a dimension, a metric, and an
+  // ORDER BY that names the dimension by its SQL text, which v1 accepts and
+  // renders as the dimension's alias.
+  describe("v1 views", () => {
+    it.each([
+      ["traces", "traces.name"],
+      ["observations", "observations.name"],
+      ["scores-numeric", "scores_numeric.name"],
+      ["scores-categorical", "scores_categorical.name"],
+      ["scores-boolean", "scores_boolean.name"],
+      ["scores-listable-count", "scores_listable_count.name"],
+    ] as const)("%s orderBy=dimension SQL text", async (view, sqlText) => {
+      await executeQuery(
+        FIXED_PROJECT_ID,
+        {
+          view,
+          dimensions: [{ field: "name" }],
+          metrics: [{ measure: "count", aggregation: "count" }],
+          filters: [],
+          timeDimension: null,
+          fromTimestamp: "2026-01-01T00:00:00.000Z",
+          toTimestamp: "2026-01-02T00:00:00.000Z",
+          orderBy: [{ field: sqlText, direction: "asc" }],
+        },
+        "v1",
+      );
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    });
+  });
+
   describe("root-event window", () => {
     // Each QueryBuilder reads the threshold from env when it is constructed.
     const originalMaxWindowHours =
