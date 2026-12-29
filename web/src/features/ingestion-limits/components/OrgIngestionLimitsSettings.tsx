@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { Pencil, Plus, Trash2 } from "@langfuse/icons";
 import Header from "@/src/components/layouts/header";
-import { Card } from "@/src/components/ui/card";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
+import { Card } from "@/src/components/ui/card";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
 import {
@@ -11,13 +13,26 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/src/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/src/components/ui/table";
 import { api } from "@/src/utils/api";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
+  computeUsagePct,
+  formatNumber,
+  formatResetUtc,
+  INGESTION_LIMIT_INTERVALS,
   INTERVAL_LABELS,
-  IngestionLimitRow,
+  progressBarClass,
+  WindowLimitCardGrid,
   type IngestionLimitInterval,
-} from "./IngestionLimitRow";
+} from "./WindowLimitCardGrid";
 
 export function OrgIngestionLimitsSettings({ orgId }: { orgId: string }) {
   const canUpdate = useHasOrganizationAccess({
@@ -28,16 +43,16 @@ export function OrgIngestionLimitsSettings({ orgId }: { orgId: string }) {
   const utils = api.useUtils();
   const limitsQuery = api.ingestionLimits.listByOrg.useQuery({ orgId });
 
-  const [orgInterval, setOrgInterval] =
-    useState<IngestionLimitInterval>("MONTHLY");
-  const [orgLimitInput, setOrgLimitInput] = useState("");
-  const [orgError, setOrgError] = useState<string | null>(null);
-
+  const [showAddProjectForm, setShowAddProjectForm] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [projectInterval, setProjectInterval] =
     useState<IngestionLimitInterval>("DAILY");
   const [projectLimitInput, setProjectLimitInput] = useState("");
   const [projectError, setProjectError] = useState<string | null>(null);
+
+  const [editingRowId, setEditingRowId] = useState<string | null>(null);
+  const [editingRowValue, setEditingRowValue] = useState("");
+  const [editingRowError, setEditingRowError] = useState<string | null>(null);
 
   const upsertMutation = api.ingestionLimits.upsertOrgLimit.useMutation({
     onSuccess: async () => {
@@ -55,29 +70,6 @@ export function OrgIngestionLimitsSettings({ orgId }: { orgId: string }) {
   const orgLimits = limitsQuery.data?.orgLimits ?? [];
   const projectLimits = limitsQuery.data?.projectLimits ?? [];
   const effectiveProjectId = selectedProjectId || projects[0]?.id || "";
-
-  async function handleSaveOrgLimit(e: { preventDefault: () => void }) {
-    e.preventDefault();
-    setOrgError(null);
-    const parsed = Number.parseInt(orgLimitInput.trim(), 10);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      setOrgError("Enter a positive whole number of billable units.");
-      return;
-    }
-    try {
-      await upsertMutation.mutateAsync({
-        orgId,
-        projectId: null,
-        interval: orgInterval,
-        limitValue: parsed,
-      });
-      setOrgLimitInput("");
-    } catch (err) {
-      setOrgError(
-        err instanceof Error ? err.message : "Failed to save ingestion limit.",
-      );
-    }
-  }
 
   async function handleSaveProjectLimit(e: { preventDefault: () => void }) {
     e.preventDefault();
@@ -99,6 +91,7 @@ export function OrgIngestionLimitsSettings({ orgId }: { orgId: string }) {
         limitValue: parsed,
       });
       setProjectLimitInput("");
+      setShowAddProjectForm(false);
     } catch (err) {
       setProjectError(
         err instanceof Error ? err.message : "Failed to save project limit.",
@@ -106,145 +99,98 @@ export function OrgIngestionLimitsSettings({ orgId }: { orgId: string }) {
     }
   }
 
+  async function handleSaveRowEdit(
+    e: { preventDefault: () => void },
+    projectId: string,
+    interval: IngestionLimitInterval,
+  ) {
+    e.preventDefault();
+    setEditingRowError(null);
+    const parsed = Number.parseInt(editingRowValue.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setEditingRowError("Enter a positive whole number.");
+      return;
+    }
+    try {
+      await upsertMutation.mutateAsync({
+        orgId,
+        projectId,
+        interval,
+        limitValue: parsed,
+      });
+      setEditingRowId(null);
+      setEditingRowValue("");
+    } catch (err) {
+      setEditingRowError(
+        err instanceof Error ? err.message : "Failed to update project limit.",
+      );
+    }
+  }
+
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <Header title="Organization ingestion limits" />
-        <Card className="flex flex-col gap-4 p-4">
+      <div className="flex flex-col gap-3">
+        <div>
+          <Header title="Organization ingestion limits" />
           <p className="text-muted-foreground text-sm">
-            Cap incoming billable units (traces, observations, and API scores)
-            across all projects in this organization. Once a limit is reached,
-            ingestion endpoints reject new requests with HTTP 429 until the
-            window resets.
+            At most one cap per window across all projects in this organization.
+            Reaching any active limit rejects incoming ingestion requests with
+            HTTP 429 until that window resets.
           </p>
+        </div>
 
-          {limitsQuery.isPending ? (
-            <p className="text-muted-foreground text-sm">Loading limits...</p>
-          ) : null}
-
-          {!limitsQuery.isPending && orgLimits.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              {orgLimits.map((limit) => (
-                <IngestionLimitRow
-                  key={limit.id}
-                  interval={limit.interval}
-                  currentUnits={limit.currentUnits}
-                  limitValue={limit.limitValue}
-                  resetsAtIso={limit.resetsAtIso}
-                  canDelete={canUpdate}
-                  isDeleting={deleteMutation.isPending}
-                  onDelete={() =>
-                    deleteMutation.mutate({ orgId, limitId: limit.id })
-                  }
-                />
-              ))}
-            </div>
-          ) : null}
-
-          {!limitsQuery.isPending && orgLimits.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              No organization-level ingestion limits configured.
-            </p>
-          ) : null}
-
-          {canUpdate ? (
-            <form
-              onSubmit={handleSaveOrgLimit}
-              className="flex flex-wrap items-end gap-3 border-t pt-4"
-            >
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="org-limit-interval">Window</Label>
-                <Select
-                  value={orgInterval}
-                  onValueChange={(v) =>
-                    setOrgInterval(v as IngestionLimitInterval)
-                  }
-                >
-                  <SelectTrigger id="org-limit-interval" className="w-44">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(
-                      Object.keys(INTERVAL_LABELS) as IngestionLimitInterval[]
-                    ).map((key) => (
-                      <SelectItem key={key} value={key}>
-                        {INTERVAL_LABELS[key]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="org-limit-value">Billable units</Label>
-                <Input
-                  id="org-limit-value"
-                  type="number"
-                  min={1}
-                  step={1}
-                  placeholder="e.g. 1000000"
-                  value={orgLimitInput}
-                  onChange={(e) => setOrgLimitInput(e.target.value)}
-                  className="w-48"
-                />
-              </div>
-
-              <Button type="submit" disabled={upsertMutation.isPending}>
-                Save limit
-              </Button>
-
-              {orgError ? (
-                <p className="text-destructive w-full text-sm">{orgError}</p>
-              ) : null}
-            </form>
-          ) : null}
-        </Card>
+        {limitsQuery.isPending ? (
+          <p className="text-muted-foreground text-sm">Loading limits...</p>
+        ) : (
+          <WindowLimitCardGrid
+            limits={orgLimits}
+            canEdit={canUpdate}
+            canDeleteLimit={() => canUpdate}
+            isSaving={upsertMutation.isPending}
+            isDeleting={deleteMutation.isPending}
+            onSave={async (interval, limitValue) => {
+              await upsertMutation.mutateAsync({
+                orgId,
+                projectId: null,
+                interval,
+                limitValue,
+              });
+            }}
+            onDelete={(limitId) => deleteMutation.mutate({ orgId, limitId })}
+          />
+        )}
       </div>
 
-      <div>
-        <Header title="Project ingestion limits" />
-        <Card className="flex flex-col gap-4 p-4">
-          <p className="text-muted-foreground text-sm">
-            Set limits on individual projects to prevent a single team from
-            consuming the organization&apos;s allocation. Limits set here cannot
-            be raised or removed by project admins.
-          </p>
-
-          {limitsQuery.isPending ? (
-            <p className="text-muted-foreground text-sm">Loading limits...</p>
-          ) : null}
-
-          {!limitsQuery.isPending && projectLimits.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              {projectLimits.map((limit) => (
-                <IngestionLimitRow
-                  key={limit.id}
-                  label={limit.projectName}
-                  interval={limit.interval}
-                  currentUnits={limit.currentUnits}
-                  limitValue={limit.limitValue}
-                  resetsAtIso={limit.resetsAtIso}
-                  enforcedByOrg={limit.enforcedByOrg}
-                  canDelete={canUpdate}
-                  isDeleting={deleteMutation.isPending}
-                  onDelete={() =>
-                    deleteMutation.mutate({ orgId, limitId: limit.id })
-                  }
-                />
-              ))}
-            </div>
-          ) : null}
-
-          {!limitsQuery.isPending && projectLimits.length === 0 ? (
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <Header title="Project overrides" />
             <p className="text-muted-foreground text-sm">
-              No project-level ingestion limits configured.
+              Tighter caps for individual projects. Org-enforced limits cannot
+              be raised or removed by project admins.
             </p>
-          ) : null}
-
+          </div>
           {canUpdate && projects.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setShowAddProjectForm((prev) => !prev);
+                setProjectError(null);
+              }}
+            >
+              <Plus />
+              Add project limit
+            </Button>
+          ) : null}
+        </div>
+
+        {showAddProjectForm && canUpdate && projects.length > 0 ? (
+          <Card className="p-4">
             <form
               onSubmit={handleSaveProjectLimit}
-              className="flex flex-wrap items-end gap-3 border-t pt-4"
+              className="flex flex-wrap items-end gap-3"
             >
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="project-limit-project">Project</Label>
@@ -277,9 +223,7 @@ export function OrgIngestionLimitsSettings({ orgId }: { orgId: string }) {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {(
-                      Object.keys(INTERVAL_LABELS) as IngestionLimitInterval[]
-                    ).map((key) => (
+                    {INGESTION_LIMIT_INTERVALS.map((key) => (
                       <SelectItem key={key} value={key}>
                         {INTERVAL_LABELS[key]}
                       </SelectItem>
@@ -302,9 +246,18 @@ export function OrgIngestionLimitsSettings({ orgId }: { orgId: string }) {
                 />
               </div>
 
-              <Button type="submit" disabled={upsertMutation.isPending}>
-                Save limit
-              </Button>
+              <div className="flex gap-2">
+                <Button type="submit" disabled={upsertMutation.isPending}>
+                  Save limit
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setShowAddProjectForm(false)}
+                >
+                  Cancel
+                </Button>
+              </div>
 
               {projectError ? (
                 <p className="text-destructive w-full text-sm">
@@ -312,8 +265,203 @@ export function OrgIngestionLimitsSettings({ orgId }: { orgId: string }) {
                 </p>
               ) : null}
             </form>
-          ) : null}
-        </Card>
+          </Card>
+        ) : null}
+
+        {limitsQuery.isPending ? (
+          <p className="text-muted-foreground text-sm">Loading overrides...</p>
+        ) : null}
+
+        {!limitsQuery.isPending && projectLimits.length === 0 ? (
+          <Card className="p-4">
+            <p className="text-muted-foreground text-sm">
+              No project-level ingestion limits configured.
+            </p>
+          </Card>
+        ) : null}
+
+        {!limitsQuery.isPending && projectLimits.length > 0 ? (
+          <Card className="overflow-hidden">
+            <Table className="table-auto">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="min-w-44">Project</TableHead>
+                  <TableHead className="whitespace-nowrap">Window</TableHead>
+                  <TableHead className="min-w-60">Usage</TableHead>
+                  <TableHead className="whitespace-nowrap">Status</TableHead>
+                  <TableHead className="whitespace-nowrap">
+                    Resets (UTC)
+                  </TableHead>
+                  {canUpdate ? (
+                    <TableHead className="text-right">Actions</TableHead>
+                  ) : null}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {projectLimits.map((limit) => {
+                  const pct = computeUsagePct(
+                    limit.currentUnits,
+                    limit.limitValue,
+                  );
+                  const exceeded = limit.currentUnits >= limit.limitValue;
+                  const isEditingRow = editingRowId === limit.id;
+
+                  return (
+                    <TableRow key={limit.id}>
+                      <TableCell>
+                        <div className="flex flex-col gap-1">
+                          <span className="text-sm font-bold whitespace-nowrap">
+                            {limit.projectName}
+                          </span>
+                          {limit.enforcedByOrg ? (
+                            <Badge
+                              color="filled"
+                              size="sm"
+                              text="Org-enforced"
+                            />
+                          ) : (
+                            <Badge
+                              color="outline"
+                              size="sm"
+                              text="Project-set"
+                            />
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Badge
+                          color="outline"
+                          size="sm"
+                          text={INTERVAL_LABELS[limit.interval]}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        {isEditingRow && limit.projectId ? (
+                          <form
+                            onSubmit={(e) =>
+                              handleSaveRowEdit(
+                                e,
+                                limit.projectId!,
+                                limit.interval,
+                              )
+                            }
+                            className="flex flex-col gap-1.5"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <Input
+                                type="number"
+                                min={1}
+                                step={1}
+                                value={editingRowValue}
+                                onChange={(e) =>
+                                  setEditingRowValue(e.target.value)
+                                }
+                                className="h-7 w-36"
+                                aria-label="Edit project limit billable units"
+                              />
+                              <Button
+                                type="submit"
+                                size="sm"
+                                disabled={upsertMutation.isPending}
+                              >
+                                Save
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingRowId(null);
+                                  setEditingRowError(null);
+                                }}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                            {editingRowError ? (
+                              <p className="text-destructive text-xs">
+                                {editingRowError}
+                              </p>
+                            ) : null}
+                          </form>
+                        ) : (
+                          <div className="flex flex-col gap-1">
+                            <div className="flex justify-between gap-2 text-xs whitespace-nowrap">
+                              <span>
+                                {formatNumber(limit.currentUnits)} /{" "}
+                                {formatNumber(limit.limitValue)}
+                              </span>
+                              <span className="text-muted-foreground">
+                                {pct}%
+                              </span>
+                            </div>
+                            <div className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
+                              <div
+                                className={progressBarClass(
+                                  limit.currentUnits,
+                                  limit.limitValue,
+                                )}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {exceeded ? (
+                          <Badge color="error" size="sm" text="Blocked" />
+                        ) : null}
+                        {!exceeded && pct >= 80 ? (
+                          <Badge color="warning" size="sm" text="Near limit" />
+                        ) : null}
+                        {!exceeded && pct < 80 ? (
+                          <Badge color="success" size="sm" text="Active" />
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground text-xs whitespace-nowrap">
+                        {formatResetUtc(limit.resetsAtIso)}
+                      </TableCell>
+                      {canUpdate ? (
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-label="Edit project limit"
+                              onClick={() => {
+                                setEditingRowId(limit.id);
+                                setEditingRowValue(String(limit.limitValue));
+                                setEditingRowError(null);
+                              }}
+                            >
+                              <Pencil />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              disabled={deleteMutation.isPending}
+                              aria-label="Remove project limit"
+                              onClick={() =>
+                                deleteMutation.mutate({
+                                  orgId,
+                                  limitId: limit.id,
+                                })
+                              }
+                            >
+                              <Trash2 />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      ) : null}
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </Card>
+        ) : null}
       </div>
     </div>
   );
