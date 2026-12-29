@@ -397,7 +397,7 @@ export function convertObservation(
  * Use this for observations from the events table which contain user context.
  */
 export function convertEventsObservation(
-  record: EventsObservationRecordReadType,
+  record: Omit<EventsObservationRecordReadType, "event_ts">,
   renderingProps: RenderingProps,
   complete: true,
 ): EventsObservation;

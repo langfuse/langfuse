@@ -4244,6 +4244,190 @@ LIMIT {param4:Int64}",
 }
 `;
 
+exports[`golden: events filtered streams family > buildEventsBlobExportStreamQuery filter=obsScore is null 1`] = `
+{
+  "queries": [
+    {
+      "fn": "buildEventsBlobExportStreamQuery",
+      "params": {
+        "param1": "golden-project",
+        "param2": "2026-01-02 00:00:00.000",
+        "param3": 100,
+      },
+      "route": "unknown",
+      "sql": "WITH
+    __lf_scores_agg AS
+    (
+        SELECT
+            trace_id,
+            observation_id,
+            groupArrayIf(
+                tuple(name, avg_value, data_type, string_value),
+                (data_type IN ('NUMERIC', 'BOOLEAN'))
+            ) AS scores_avg,
+            groupArrayIf(
+                concat(name, ':', string_value),
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+            ) AS score_categories,
+            groupUniqArrayIf(
+                concat(name, ':', lowerUTF8(string_value)),
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
+            ) AS score_booleans,
+            groupArrayIf(
+                tuple(name, string_value, data_type),
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+            ) AS score_categories_tuples
+        FROM
+        (
+            SELECT
+                observation_id,
+                trace_id,
+                comment,
+                name,
+                data_type,
+                string_value,
+                avg(value) AS avg_value
+            FROM scores AS __lf_scores
+            FINAL
+            WHERE __lf_scores.project_id = {param1:String}
+            GROUP BY
+                observation_id,
+                trace_id,
+                comment,
+                name,
+                data_type,
+                string_value
+            ORDER BY trace_id ASC
+        ) AS __lf_tmp
+        GROUP BY
+            observation_id,
+            trace_id
+    ),
+    __lf_trace_scores_agg AS
+    (
+        SELECT
+            trace_id,
+            project_id,
+            groupUniqArray(id) AS score_ids,
+            groupArrayIf(
+                tuple(name, avg_value, data_type, string_value),
+                (data_type IN ('NUMERIC', 'BOOLEAN'))
+            ) AS scores_avg,
+            groupArrayIf(
+                concat(name, ':', string_value),
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+            ) AS score_categories,
+            groupUniqArrayIf(
+                concat(name, ':', lowerUTF8(string_value)),
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
+            ) AS score_booleans,
+            groupArrayIf(
+                tuple(name, string_value, data_type),
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+            ) AS score_categories_tuples
+        FROM
+        (
+            SELECT
+                project_id,
+                trace_id,
+                id,
+                name,
+                data_type,
+                string_value,
+                avg(value) AS avg_value
+            FROM scores AS __lf_scores
+            FINAL
+            WHERE (__lf_scores.project_id = {param1:String})
+                AND (observation_id IS NULL)
+            GROUP BY
+                project_id,
+                trace_id,
+                id,
+                name,
+                data_type,
+                string_value
+        ) AS __lf_tmp
+        GROUP BY
+            project_id,
+            trace_id
+    )
+SELECT
+    __lf_e.span_id AS id,
+    __lf_e.trace_id AS trace_id,
+    __lf_e.project_id AS project_id,
+    __lf_e.environment AS environment,
+    __lf_e.type AS type,
+    __lf_e.parent_span_id AS parent_observation_id,
+    __lf_e.name AS name,
+    __lf_e.level AS level,
+    __lf_e.status_message AS status_message,
+    __lf_e.version AS version,
+    __lf_e.bookmarked AS bookmarked,
+    __lf_e.public AS public,
+    __lf_e.user_id AS user_id,
+    __lf_e.session_id AS session_id,
+    ifNull(
+        coalesce(
+            nullIf(__lf_e.trace_name, ''),
+            if(((__lf_e.parent_span_id = '') OR (__lf_e.is_app_root = true)), nullIf(__lf_e.name, ''), NULL)
+        ),
+        ''
+    ) AS trace_name,
+    __lf_e.start_time AS start_time,
+    __lf_e.end_time AS end_time,
+    __lf_e.completion_start_time AS completion_start_time,
+    __lf_e.created_at AS created_at,
+    __lf_e.updated_at AS updated_at,
+    __lf_e.provided_model_name AS provided_model_name,
+    __lf_e.model_parameters AS model_parameters,
+    __lf_e.usage_details AS usage_details,
+    __lf_e.cost_details AS cost_details,
+    __lf_e.total_cost AS total_cost,
+    __lf_e.prompt_id AS prompt_id,
+    __lf_e.prompt_name AS prompt_name,
+    __lf_e.prompt_version AS prompt_version,
+    __lf_e.tool_definitions AS tool_definitions,
+    __lf_e.tool_calls AS tool_calls,
+    __lf_e.tool_call_names AS tool_call_names,
+    __lf_e.usage_pricing_tier_id AS usage_pricing_tier_id,
+    __lf_e.usage_pricing_tier_name AS usage_pricing_tier_name,
+    mapFromArrays(arrayReverse(__lf_e.metadata_names), arrayReverse(__lf_e.metadata_values)) AS metadata,
+    __lf_e.tags AS tags,
+    __lf_e.release AS release,
+    __lf_e.model_id AS model_id,
+    if(isNull(__lf_e.end_time), NULL, dateDiff('millisecond', __lf_e.start_time, __lf_e.end_time)) AS latency,
+    if(
+        isNull(__lf_e.completion_start_time),
+        NULL,
+        dateDiff('millisecond', __lf_e.start_time, __lf_e.completion_start_time)
+    ) AS time_to_first_token,
+    __lf_e.input AS input,
+    __lf_e.output AS output,
+    __lf_s.scores_avg AS scores_avg,
+    __lf_s.score_categories AS score_categories,
+    __lf_s.score_categories_tuples AS score_categories_tuples,
+    __lf_ts.scores_avg AS trace_scores_avg,
+    __lf_ts.score_categories_tuples AS trace_score_categories_tuples
+FROM events_full AS __lf_e
+LEFT JOIN __lf_scores_agg AS __lf_s ON (__lf_s.trace_id = __lf_e.trace_id) AND (__lf_s.observation_id = __lf_e.span_id)
+LEFT JOIN __lf_trace_scores_agg AS __lf_ts ON (__lf_ts.trace_id = __lf_e.trace_id) AND (__lf_ts.project_id = __lf_e.project_id)
+WHERE (__lf_e.project_id = {param1:String})
+    AND (__lf_e.start_time < {param2:DateTime64(3, 'UTC')})
+    AND empty(__lf_s.scores_avg)
+ORDER BY
+    __lf_e.project_id DESC,
+    toStartOfMinute(__lf_e.start_time) DESC,
+    __lf_e.start_time DESC
+LIMIT 1 BY
+    __lf_e.span_id,
+    __lf_e.project_id
+LIMIT {param3:Int64}",
+    },
+  ],
+  "startTimeFrom": null,
+}
+`;
+
 exports[`golden: events filtered streams family > buildEventsBlobExportStreamQuery filter=obsScore+traceScore null 1`] = `
 {
   "queries": [
@@ -4413,7 +4597,7 @@ LEFT JOIN __lf_scores_agg AS __lf_s ON (__lf_s.trace_id = __lf_e.trace_id) AND (
 LEFT JOIN __lf_trace_scores_agg AS __lf_ts ON (__lf_ts.trace_id = __lf_e.trace_id) AND (__lf_ts.project_id = __lf_e.project_id)
 WHERE (__lf_e.project_id = {param1:String})
     AND (__lf_e.start_time < {param2:DateTime64(3, 'UTC')})
-    AND ((__lf_s.scores_avg IS NOT NULL) AND (__lf_s.score_categories IS NULL) AND (__lf_s.score_booleans IS NOT NULL) AND (__lf_ts.scores_avg IS NULL) AND (__lf_ts.score_categories IS NOT NULL) AND (__lf_ts.score_booleans IS NULL))
+    AND (notEmpty(__lf_s.scores_avg) AND empty(__lf_s.score_categories) AND notEmpty(__lf_s.score_booleans) AND empty(__lf_ts.scores_avg) AND notEmpty(__lf_ts.score_categories) AND empty(__lf_ts.score_booleans))
 ORDER BY
     __lf_e.project_id DESC,
     toStartOfMinute(__lf_e.start_time) DESC,
@@ -6937,14 +7121,13 @@ exports[`golden: events row-selection planner family > getObservationsForTraceFr
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "golden-trace",
-      "param4": "2025-12-31 23:00:00.000",
-      "param5": [
+      "param2": "golden-trace",
+      "param3": "2025-12-31 23:00:00.000",
+      "param4": [
         "GENERATION",
         "SPAN",
       ],
-      "param6": 101,
+      "param5": 101,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -6999,12 +7182,12 @@ exports[`golden: events row-selection planner family > getObservationsForTraceFr
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.trace_id = {param3:String}) AND (e.start_time >= {param4:DateTime64(3, 'UTC')}) AND (e.type IN ({param5:Array(String)})))
+    AND ((e.trace_id = {param2:String}) AND (e.start_time >= {param3:DateTime64(3, 'UTC')}) AND (e.type IN ({param4:Array(String)})))
 ORDER BY
     e.project_id ASC,
     toStartOfMinute(e.start_time) ASC,
     e.start_time ASC
-LIMIT {param6:Int32}",
+LIMIT {param5:Int64}",
   },
 ]
 `;
@@ -7015,14 +7198,13 @@ exports[`golden: events row-selection planner family > planner cursorPagination 
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": "2026-01-01 00:00:00.000",
-      "param5": "golden-trace",
-      "param6": "golden-span",
-      "param7": 50,
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "golden-trace",
+      "param5": "golden-span",
+      "param6": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -7077,16 +7259,15 @@ exports[`golden: events row-selection planner family > planner cursorPagination 
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
-    AND (e.start_time <= {param4:DateTime64(6)})
-    AND ((e.start_time, xxHash32(e.trace_id), e.span_id) < ({param4:DateTime64(6)}, xxHash32({param5:String}), {param6:String}))
+    AND (e.type IN ({param2:Array(String)}))
+    AND ((e.start_time <= {param3:DateTime64(6)}) AND ((e.start_time, xxHash32(e.trace_id), e.span_id) < ({param3:DateTime64(6)}, xxHash32({param4:String}), {param5:String})))
 ORDER BY
     e.project_id DESC,
     toStartOfMinute(e.start_time) DESC,
     e.start_time DESC,
     xxHash32(e.trace_id) DESC,
     e.span_id DESC
-LIMIT {param7:Int32}",
+LIMIT {param6:Int64}",
   },
 ]
 `;
@@ -7097,11 +7278,10 @@ exports[`golden: events row-selection planner family > planner cursorPagination 
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": 50,
+      "param3": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -7156,14 +7336,14 @@ exports[`golden: events row-selection planner family > planner cursorPagination 
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
+    AND (e.type IN ({param2:Array(String)}))
 ORDER BY
     e.project_id DESC,
     toStartOfMinute(e.start_time) DESC,
     e.start_time DESC,
     xxHash32(e.trace_id) DESC,
     e.span_id DESC
-LIMIT {param4:Int32}",
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -7174,14 +7354,13 @@ exports[`golden: events row-selection planner family > planner cursorPagination+
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": "2026-01-01 00:00:00.000",
-      "param5": "golden-trace",
-      "param6": "golden-span",
-      "param7": 50,
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "golden-trace",
+      "param5": "golden-span",
+      "param6": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -7236,9 +7415,8 @@ exports[`golden: events row-selection planner family > planner cursorPagination+
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
-    AND (e.start_time <= {param4:DateTime64(6)})
-    AND ((e.start_time, xxHash32(e.trace_id), e.span_id) < ({param4:DateTime64(6)}, xxHash32({param5:String}), {param6:String}))
+    AND (e.type IN ({param2:Array(String)}))
+    AND ((e.start_time <= {param3:DateTime64(6)}) AND ((e.start_time, xxHash32(e.trace_id), e.span_id) < ({param3:DateTime64(6)}, xxHash32({param4:String}), {param5:String})))
 ORDER BY
     e.project_id DESC,
     toStartOfMinute(e.start_time) DESC,
@@ -7250,7 +7428,7 @@ LIMIT 1 BY
     e.span_id,
     e.trace_id,
     e.project_id
-LIMIT {param7:Int32}",
+LIMIT {param6:Int64}",
   },
 ]
 `;
@@ -7261,9 +7439,8 @@ exports[`golden: events row-selection planner family > planner dedupeBySpanId (s
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "golden-session",
-      "param4": 20001,
+      "param2": "golden-session",
+      "param3": 20001,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -7318,7 +7495,7 @@ exports[`golden: events row-selection planner family > planner dedupeBySpanId (s
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND ((lower(e.session_id) = lower({param3:String})) AND (e.session_id = {param3:String})))
+    AND ((lower(e.session_id) = lower({param2:String})) AND (e.session_id = {param2:String}))
 ORDER BY
     e.project_id ASC,
     toStartOfMinute(e.start_time) ASC,
@@ -7328,7 +7505,7 @@ LIMIT 1 BY
     e.span_id,
     e.trace_id,
     e.project_id
-LIMIT {param4:Int32}",
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -7339,11 +7516,10 @@ exports[`golden: events row-selection planner family > planner dedupeBySpanId or
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": 50,
+      "param3": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -7398,13 +7574,13 @@ exports[`golden: events row-selection planner family > planner dedupeBySpanId or
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
+    AND (e.type IN ({param2:Array(String)}))
 ORDER BY e.event_ts DESC
 LIMIT 1 BY
     e.span_id,
     e.trace_id,
     e.project_id
-LIMIT {param4:Int32}",
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -7415,27 +7591,26 @@ exports[`golden: events row-selection planner family > planner filter=columnSql 
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param10": 50,
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "ERROR",
       ],
-      "param4": [
+      "param3": [
         "golden-tag",
       ],
-      "param5": [
+      "param4": [
         "pk-lf-golden",
       ],
-      "param6": [
+      "param5": [
         "python",
       ],
-      "param7": [
+      "param6": [
         "4.7.1",
       ],
-      "param8": [
+      "param7": [
         "otel",
       ],
-      "param9": "0",
+      "param8": "0",
+      "param9": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -7490,8 +7665,8 @@ exports[`golden: events row-selection planner family > planner filter=columnSql 
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.level IN ({param3:Array(String)})) AND (hasAny({param4:Array(String)}, e.tags) = true) AND (e.ingestion_api_key IN ({param5:Array(String)})) AND (e.ingestion_sdk_name IN ({param6:Array(String)})) AND (e.ingestion_sdk_version IN ({param7:Array(String)})) AND (e.source IN ({param8:Array(String)})) AND ((e.experiment_id = '') OR (e.experiment_id IS NULL)) AND (if(mapExists((k, v) -> ((positionCaseInsensitive(k, 'cached') > 0) OR (positionCaseInsensitive(k, 'cache_read') > 0)), e.usage_details), arraySum(mapValues(mapFilter(x -> ((positionCaseInsensitive(x.1, 'cached') > 0) OR (positionCaseInsensitive(x.1, 'cache_read') > 0)), e.usage_details))), NULL) = {param9:Float64}) AND (if(mapExists((k, v) -> ((positionCaseInsensitive(k, 'cached') > 0) OR (positionCaseInsensitive(k, 'cache_read') > 0)), e.cost_details), arraySum(mapValues(mapFilter(x -> ((positionCaseInsensitive(x.1, 'cached') > 0) OR (positionCaseInsensitive(x.1, 'cache_read') > 0)), e.cost_details))), NULL) IS NULL))
-LIMIT {param10:Int32}",
+    AND ((e.level IN ({param2:Array(String)})) AND (hasAny({param3:Array(String)}, e.tags) = true) AND (e.ingestion_api_key IN ({param4:Array(String)})) AND (e.ingestion_sdk_name IN ({param5:Array(String)})) AND (e.ingestion_sdk_version IN ({param6:Array(String)})) AND (e.source IN ({param7:Array(String)})) AND ((e.experiment_id = '') OR (e.experiment_id IS NULL)) AND (if(mapExists((k, v) -> ((positionCaseInsensitive(k, 'cached') > 0) OR (positionCaseInsensitive(k, 'cache_read') > 0)), e.usage_details), arraySum(mapValues(mapFilter(x -> ((positionCaseInsensitive(x.1, 'cached') > 0) OR (positionCaseInsensitive(x.1, 'cache_read') > 0)), e.usage_details))), NULL) = {param8:Float64}) AND (if(mapExists((k, v) -> ((positionCaseInsensitive(k, 'cached') > 0) OR (positionCaseInsensitive(k, 'cache_read') > 0)), e.cost_details), arraySum(mapValues(mapFilter(x -> ((positionCaseInsensitive(x.1, 'cached') > 0) OR (positionCaseInsensitive(x.1, 'cache_read') > 0)), e.cost_details))), NULL) IS NULL))
+LIMIT {param9:Int64}",
   },
 ]
 `;
@@ -7502,9 +7677,8 @@ exports[`golden: events row-selection planner family > planner filter=input cont
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "needle",
-      "param4": 50,
+      "param2": "needle",
+      "param3": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -7559,8 +7733,8 @@ exports[`golden: events row-selection planner family > planner filter=input cont
     ) AS time_to_first_token
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (position(e.input, {param3:String}) > 0))
-LIMIT {param4:Int32}",
+    AND (position(e.input, {param2:String}) > 0)
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -7577,10 +7751,7 @@ exports[`golden: events row-selection planner family > planner filter=legacy sco
       "param3": [
         "sentiment:positive",
       ],
-      "param4": [
-        "sentiment:positive",
-      ],
-      "param5": 50,
+      "param4": 50,
     },
     "route": "unknown",
     "sql": "WITH
@@ -7595,11 +7766,11 @@ exports[`golden: events row-selection planner family > planner filter=legacy sco
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -7613,7 +7784,7 @@ exports[`golden: events row-selection planner family > planner filter=legacy sco
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
                 observation_id,
@@ -7640,11 +7811,11 @@ exports[`golden: events row-selection planner family > planner filter=legacy sco
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -7658,7 +7829,7 @@ exports[`golden: events row-selection planner family > planner filter=legacy sco
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
@@ -7727,8 +7898,8 @@ FROM events_core AS e
 LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
-    AND ((hasAny(s.score_categories, {param3:Array(String)})) OR (hasAny(ts.score_categories, {param4:Array(String)})))
-LIMIT {param5:Int32}",
+    AND ((hasAny(s.score_categories, {param3:Array(String)})) OR (hasAny(ts.score_categories, {param3:Array(String)})))
+LIMIT {param4:Int64}",
   },
 ]
 `;
@@ -7739,18 +7910,17 @@ exports[`golden: events row-selection planner family > planner filter=mappedColu
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param10": "golden-user",
-      "param11": 50,
-      "param2": "golden-project",
-      "param3": "2025-12-01 00:00:00.000",
-      "param4": "2026-01-02 00:00:00.000",
-      "param5": [
+      "param10": 50,
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
         "production",
       ],
-      "param6": "0.01",
-      "param7": "1",
-      "param8": "golden-name",
-      "param9": "%golden-user%",
+      "param5": "0.01",
+      "param6": "1",
+      "param7": "golden-name",
+      "param8": "%golden-user%",
+      "param9": "golden-user",
     },
     "route": "unknown",
     "sql": "SELECT
@@ -7805,8 +7975,8 @@ exports[`golden: events row-selection planner family > planner filter=mappedColu
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.start_time >= {param3:DateTime64(3, 'UTC')}) AND (e.end_time < {param4:DateTime64(3, 'UTC')}) AND (e.environment IN ({param5:Array(String)})) AND (if(mapExists((k, v) -> (k = 'total'), e.cost_details), e.cost_details['total'], NULL) > {param6:Decimal128(12)}) AND (if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time) / 1000) > {param7:Decimal64(3)}) AND (coalesce(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) = {param8:String}) AND ((lower(e.user_id) LIKE lower({param9:String})) AND (position(e.user_id, {param10:String}) > 0)))
-LIMIT {param11:Int32}",
+    AND ((e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.end_time < {param3:DateTime64(3, 'UTC')}) AND (e.environment IN ({param4:Array(String)})) AND (if(mapExists((k, v) -> (k = 'total'), e.cost_details), e.cost_details['total'], NULL) > {param5:Decimal128(12)}) AND (if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time) / 1000) > {param6:Decimal64(3)}) AND (coalesce(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) = {param7:String}) AND ((lower(e.user_id) LIKE lower({param8:String})) AND (position(e.user_id, {param9:String}) > 0)))
+LIMIT {param10:Int64}",
   },
 ]
 `;
@@ -7817,221 +7987,8 @@ exports[`golden: events row-selection planner family > planner filter=metadata =
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "env",
-      "param4": "short",
-      "param5": 50,
-    },
-    "route": "unknown",
-    "sql": "SELECT
-    e.span_id AS id,
-    e.trace_id AS trace_id,
-    e.project_id AS project_id,
-    e.environment AS environment,
-    e.type AS type,
-    e.parent_span_id AS parent_observation_id,
-    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
-    e.name AS name,
-    e.level AS level,
-    e.status_message AS status_message,
-    e.version AS version,
-    e.bookmarked AS bookmarked,
-    e.public AS public,
-    e.user_id AS user_id,
-    e.session_id AS session_id,
-    ifNull(
-        coalesce(
-            nullIf(e.trace_name, ''),
-            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
-        ),
-        ''
-    ) AS trace_name,
-    e.start_time AS start_time,
-    e.end_time AS end_time,
-    e.completion_start_time AS completion_start_time,
-    e.created_at AS created_at,
-    e.updated_at AS updated_at,
-    e.provided_model_name AS provided_model_name,
-    e.model_id AS internal_model_id,
-    e.model_parameters AS model_parameters,
-    e.provided_usage_details AS provided_usage_details,
-    e.usage_details AS usage_details,
-    e.provided_cost_details AS provided_cost_details,
-    e.cost_details AS cost_details,
-    e.total_cost AS total_cost,
-    e.prompt_id AS prompt_id,
-    e.prompt_name AS prompt_name,
-    e.prompt_version AS prompt_version,
-    e.tool_call_names AS tool_call_names,
-    e.usage_pricing_tier_id AS usage_pricing_tier_id,
-    e.usage_pricing_tier_name AS usage_pricing_tier_name,
-    e.tags AS tags,
-    e.release AS release,
-    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
-    if(
-        isNull(e.completion_start_time),
-        NULL,
-        dateDiff('millisecond', e.start_time, e.completion_start_time)
-    ) AS time_to_first_token
-FROM events_core AS e
-WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND has(e.metadata_names, {param3:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param3:String})]) = {param4:String}))
-LIMIT {param5:Int32}",
-  },
-]
-`;
-
-exports[`golden: events row-selection planner family > planner filter=metadata contains 1`] = `
-[
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "env",
-      "param4": "%needle%",
-      "param5": "needle",
-      "param6": 50,
-    },
-    "route": "unknown",
-    "sql": "SELECT
-    e.span_id AS id,
-    e.trace_id AS trace_id,
-    e.project_id AS project_id,
-    e.environment AS environment,
-    e.type AS type,
-    e.parent_span_id AS parent_observation_id,
-    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
-    e.name AS name,
-    e.level AS level,
-    e.status_message AS status_message,
-    e.version AS version,
-    e.bookmarked AS bookmarked,
-    e.public AS public,
-    e.user_id AS user_id,
-    e.session_id AS session_id,
-    ifNull(
-        coalesce(
-            nullIf(e.trace_name, ''),
-            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
-        ),
-        ''
-    ) AS trace_name,
-    e.start_time AS start_time,
-    e.end_time AS end_time,
-    e.completion_start_time AS completion_start_time,
-    e.created_at AS created_at,
-    e.updated_at AS updated_at,
-    e.provided_model_name AS provided_model_name,
-    e.model_id AS internal_model_id,
-    e.model_parameters AS model_parameters,
-    e.provided_usage_details AS provided_usage_details,
-    e.usage_details AS usage_details,
-    e.provided_cost_details AS provided_cost_details,
-    e.cost_details AS cost_details,
-    e.total_cost AS total_cost,
-    e.prompt_id AS prompt_id,
-    e.prompt_name AS prompt_name,
-    e.prompt_version AS prompt_version,
-    e.tool_call_names AS tool_call_names,
-    e.usage_pricing_tier_id AS usage_pricing_tier_id,
-    e.usage_pricing_tier_name AS usage_pricing_tier_name,
-    e.tags AS tags,
-    e.release AS release,
-    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
-    if(
-        isNull(e.completion_start_time),
-        NULL,
-        dateDiff('millisecond', e.start_time, e.completion_start_time)
-    ) AS time_to_first_token
-FROM events_full AS e
-WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND has(e.metadata_names, {param3:String}) AND like(arrayStringConcat(e.metadata_values), {param4:String}) AND (position(e.metadata_values[indexOf(e.metadata_names, {param3:String})], {param5:String}) > 0))
-LIMIT {param6:Int32}",
-  },
-]
-`;
-
-exports[`golden: events row-selection planner family > planner filter=metadata numberObject 1`] = `
-[
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "attempt",
-      "param4": 1,
-      "param5": 50,
-    },
-    "route": "unknown",
-    "sql": "SELECT
-    e.span_id AS id,
-    e.trace_id AS trace_id,
-    e.project_id AS project_id,
-    e.environment AS environment,
-    e.type AS type,
-    e.parent_span_id AS parent_observation_id,
-    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
-    e.name AS name,
-    e.level AS level,
-    e.status_message AS status_message,
-    e.version AS version,
-    e.bookmarked AS bookmarked,
-    e.public AS public,
-    e.user_id AS user_id,
-    e.session_id AS session_id,
-    ifNull(
-        coalesce(
-            nullIf(e.trace_name, ''),
-            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
-        ),
-        ''
-    ) AS trace_name,
-    e.start_time AS start_time,
-    e.end_time AS end_time,
-    e.completion_start_time AS completion_start_time,
-    e.created_at AS created_at,
-    e.updated_at AS updated_at,
-    e.provided_model_name AS provided_model_name,
-    e.model_id AS internal_model_id,
-    e.model_parameters AS model_parameters,
-    e.provided_usage_details AS provided_usage_details,
-    e.usage_details AS usage_details,
-    e.provided_cost_details AS provided_cost_details,
-    e.cost_details AS cost_details,
-    e.total_cost AS total_cost,
-    e.prompt_id AS prompt_id,
-    e.prompt_name AS prompt_name,
-    e.prompt_version AS prompt_version,
-    e.tool_call_names AS tool_call_names,
-    e.usage_pricing_tier_id AS usage_pricing_tier_id,
-    e.usage_pricing_tier_name AS usage_pricing_tier_name,
-    e.tags AS tags,
-    e.release AS release,
-    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
-    if(
-        isNull(e.completion_start_time),
-        NULL,
-        dateDiff('millisecond', e.start_time, e.completion_start_time)
-    ) AS time_to_first_token
-FROM events_core AS e
-WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND has(e.metadata_names, {param3:String}) AND (toFloat64OrNull(e.metadata_values[indexOf(e.metadata_names, {param3:String})]) > {param4:Float64}))
-LIMIT {param5:Int32}",
-  },
-]
-`;
-
-exports[`golden: events row-selection planner family > planner filter=native 1`] = `
-[
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
-        "GENERATION",
-      ],
+      "param2": "env",
+      "param3": "short",
       "param4": 50,
     },
     "route": "unknown",
@@ -8087,8 +8044,217 @@ exports[`golden: events row-selection planner family > planner filter=native 1`]
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
-LIMIT {param4:Int32}",
+    AND (has(e.metadata_names, {param2:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param2:String})]) = {param3:String}))
+LIMIT {param4:Int64}",
+  },
+]
+`;
+
+exports[`golden: events row-selection planner family > planner filter=metadata contains 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "env",
+      "param3": "%needle%",
+      "param4": "needle",
+      "param5": 50,
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.project_id AS project_id,
+    e.environment AS environment,
+    e.type AS type,
+    e.parent_span_id AS parent_observation_id,
+    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
+    e.name AS name,
+    e.level AS level,
+    e.status_message AS status_message,
+    e.version AS version,
+    e.bookmarked AS bookmarked,
+    e.public AS public,
+    e.user_id AS user_id,
+    e.session_id AS session_id,
+    ifNull(
+        coalesce(
+            nullIf(e.trace_name, ''),
+            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+        ),
+        ''
+    ) AS trace_name,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    e.completion_start_time AS completion_start_time,
+    e.created_at AS created_at,
+    e.updated_at AS updated_at,
+    e.provided_model_name AS provided_model_name,
+    e.model_id AS internal_model_id,
+    e.model_parameters AS model_parameters,
+    e.provided_usage_details AS provided_usage_details,
+    e.usage_details AS usage_details,
+    e.provided_cost_details AS provided_cost_details,
+    e.cost_details AS cost_details,
+    e.total_cost AS total_cost,
+    e.prompt_id AS prompt_id,
+    e.prompt_name AS prompt_name,
+    e.prompt_version AS prompt_version,
+    e.tool_call_names AS tool_call_names,
+    e.usage_pricing_tier_id AS usage_pricing_tier_id,
+    e.usage_pricing_tier_name AS usage_pricing_tier_name,
+    e.tags AS tags,
+    e.release AS release,
+    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
+    if(
+        isNull(e.completion_start_time),
+        NULL,
+        dateDiff('millisecond', e.start_time, e.completion_start_time)
+    ) AS time_to_first_token
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND (has(e.metadata_names, {param2:String}) AND like(arrayStringConcat(e.metadata_values), {param3:String}) AND (position(e.metadata_values[indexOf(e.metadata_names, {param2:String})], {param4:String}) > 0))
+LIMIT {param5:Int64}",
+  },
+]
+`;
+
+exports[`golden: events row-selection planner family > planner filter=metadata numberObject 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "attempt",
+      "param3": 1,
+      "param4": 50,
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.project_id AS project_id,
+    e.environment AS environment,
+    e.type AS type,
+    e.parent_span_id AS parent_observation_id,
+    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
+    e.name AS name,
+    e.level AS level,
+    e.status_message AS status_message,
+    e.version AS version,
+    e.bookmarked AS bookmarked,
+    e.public AS public,
+    e.user_id AS user_id,
+    e.session_id AS session_id,
+    ifNull(
+        coalesce(
+            nullIf(e.trace_name, ''),
+            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+        ),
+        ''
+    ) AS trace_name,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    e.completion_start_time AS completion_start_time,
+    e.created_at AS created_at,
+    e.updated_at AS updated_at,
+    e.provided_model_name AS provided_model_name,
+    e.model_id AS internal_model_id,
+    e.model_parameters AS model_parameters,
+    e.provided_usage_details AS provided_usage_details,
+    e.usage_details AS usage_details,
+    e.provided_cost_details AS provided_cost_details,
+    e.cost_details AS cost_details,
+    e.total_cost AS total_cost,
+    e.prompt_id AS prompt_id,
+    e.prompt_name AS prompt_name,
+    e.prompt_version AS prompt_version,
+    e.tool_call_names AS tool_call_names,
+    e.usage_pricing_tier_id AS usage_pricing_tier_id,
+    e.usage_pricing_tier_name AS usage_pricing_tier_name,
+    e.tags AS tags,
+    e.release AS release,
+    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
+    if(
+        isNull(e.completion_start_time),
+        NULL,
+        dateDiff('millisecond', e.start_time, e.completion_start_time)
+    ) AS time_to_first_token
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (has(e.metadata_names, {param2:String}) AND (toFloat64OrNull(e.metadata_values[indexOf(e.metadata_names, {param2:String})]) > {param3:Float64}))
+LIMIT {param4:Int64}",
+  },
+]
+`;
+
+exports[`golden: events row-selection planner family > planner filter=native 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": [
+        "GENERATION",
+      ],
+      "param3": 50,
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.project_id AS project_id,
+    e.environment AS environment,
+    e.type AS type,
+    e.parent_span_id AS parent_observation_id,
+    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
+    e.name AS name,
+    e.level AS level,
+    e.status_message AS status_message,
+    e.version AS version,
+    e.bookmarked AS bookmarked,
+    e.public AS public,
+    e.user_id AS user_id,
+    e.session_id AS session_id,
+    ifNull(
+        coalesce(
+            nullIf(e.trace_name, ''),
+            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+        ),
+        ''
+    ) AS trace_name,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    e.completion_start_time AS completion_start_time,
+    e.created_at AS created_at,
+    e.updated_at AS updated_at,
+    e.provided_model_name AS provided_model_name,
+    e.model_id AS internal_model_id,
+    e.model_parameters AS model_parameters,
+    e.provided_usage_details AS provided_usage_details,
+    e.usage_details AS usage_details,
+    e.provided_cost_details AS provided_cost_details,
+    e.cost_details AS cost_details,
+    e.total_cost AS total_cost,
+    e.prompt_id AS prompt_id,
+    e.prompt_name AS prompt_name,
+    e.prompt_version AS prompt_version,
+    e.tool_call_names AS tool_call_names,
+    e.usage_pricing_tier_id AS usage_pricing_tier_id,
+    e.usage_pricing_tier_name AS usage_pricing_tier_name,
+    e.tags AS tags,
+    e.release AS release,
+    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
+    if(
+        isNull(e.completion_start_time),
+        NULL,
+        dateDiff('millisecond', e.start_time, e.completion_start_time)
+    ) AS time_to_first_token
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.type IN ({param2:Array(String)}))
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -8154,7 +8320,7 @@ exports[`golden: events row-selection planner family > planner filter=none 1`] =
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE e.project_id = {param1:String}
-LIMIT {param2:Int32}",
+LIMIT {param2:Int64}",
   },
 ]
 `;
@@ -8170,172 +8336,6 @@ exports[`golden: events row-selection planner family > planner filter=obsScore 1
       ],
       "param3": "quality",
       "param4": 0.5,
-      "param5": "quality",
-      "param6": 0.5,
-      "param7": 50,
-    },
-    "route": "unknown",
-    "sql": "WITH
-    scores_agg AS
-    (
-        SELECT
-            trace_id,
-            observation_id,
-            groupArrayIf(
-                tuple(name, avg_value, data_type, string_value),
-                (data_type IN ('NUMERIC', 'BOOLEAN'))
-            ) AS scores_avg,
-            groupArrayIf(
-                concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
-            ) AS score_categories,
-            groupUniqArrayIf(
-                concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
-            ) AS score_booleans
-        FROM
-        (
-            SELECT
-                observation_id,
-                trace_id,
-                comment,
-                name,
-                data_type,
-                string_value,
-                avg(value) AS avg_value
-            FROM scores
-            FINAL
-            WHERE (project_id = {param1:String})
-                AND (name IN ({param2:Array(String)}))
-            GROUP BY
-                observation_id,
-                trace_id,
-                comment,
-                name,
-                data_type,
-                string_value
-            ORDER BY trace_id ASC
-        ) AS tmp
-        GROUP BY
-            observation_id,
-            trace_id
-    ),
-    trace_scores_agg AS
-    (
-        SELECT
-            trace_id,
-            project_id,
-            groupUniqArray(id) AS score_ids,
-            groupArrayIf(
-                tuple(name, avg_value, data_type, string_value),
-                (data_type IN ('NUMERIC', 'BOOLEAN'))
-            ) AS scores_avg,
-            groupArrayIf(
-                concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
-            ) AS score_categories,
-            groupUniqArrayIf(
-                concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
-            ) AS score_booleans
-        FROM
-        (
-            SELECT
-                project_id,
-                trace_id,
-                id,
-                name,
-                data_type,
-                string_value,
-                avg(value) AS avg_value
-            FROM scores
-            FINAL
-            WHERE (project_id = {param1:String})
-                AND (observation_id IS NULL)
-                AND (name IN ({param2:Array(String)}))
-            GROUP BY
-                project_id,
-                trace_id,
-                id,
-                name,
-                data_type,
-                string_value
-        ) AS tmp
-        GROUP BY
-            project_id,
-            trace_id
-    )
-SELECT
-    e.span_id AS id,
-    e.trace_id AS trace_id,
-    e.project_id AS project_id,
-    e.environment AS environment,
-    e.type AS type,
-    e.parent_span_id AS parent_observation_id,
-    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
-    e.name AS name,
-    e.level AS level,
-    e.status_message AS status_message,
-    e.version AS version,
-    e.bookmarked AS bookmarked,
-    e.public AS public,
-    e.user_id AS user_id,
-    e.session_id AS session_id,
-    ifNull(
-        coalesce(
-            nullIf(e.trace_name, ''),
-            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
-        ),
-        ''
-    ) AS trace_name,
-    e.start_time AS start_time,
-    e.end_time AS end_time,
-    e.completion_start_time AS completion_start_time,
-    e.created_at AS created_at,
-    e.updated_at AS updated_at,
-    e.provided_model_name AS provided_model_name,
-    e.model_id AS internal_model_id,
-    e.model_parameters AS model_parameters,
-    e.provided_usage_details AS provided_usage_details,
-    e.usage_details AS usage_details,
-    e.provided_cost_details AS provided_cost_details,
-    e.cost_details AS cost_details,
-    e.total_cost AS total_cost,
-    e.prompt_id AS prompt_id,
-    e.prompt_name AS prompt_name,
-    e.prompt_version AS prompt_version,
-    e.tool_call_names AS tool_call_names,
-    e.usage_pricing_tier_id AS usage_pricing_tier_id,
-    e.usage_pricing_tier_name AS usage_pricing_tier_name,
-    e.tags AS tags,
-    e.release AS release,
-    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
-    if(
-        isNull(e.completion_start_time),
-        NULL,
-        dateDiff('millisecond', e.start_time, e.completion_start_time)
-    ) AS time_to_first_token
-FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
-LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
-WHERE (e.project_id = {param1:String})
-    AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))
-LIMIT {param7:Int32}",
-  },
-]
-`;
-
-exports[`golden: events row-selection planner family > planner filter=obsScore booleanObject <> 1`] = `
-[
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "golden-project",
-      "param2": [
-        "correct",
-      ],
-      "param3": "correct:true",
-      "param4": "correct:true",
       "param5": 50,
     },
     "route": "unknown",
@@ -8351,11 +8351,11 @@ exports[`golden: events row-selection planner family > planner filter=obsScore b
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -8369,7 +8369,7 @@ exports[`golden: events row-selection planner family > planner filter=obsScore b
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
                 observation_id,
@@ -8396,11 +8396,11 @@ exports[`golden: events row-selection planner family > planner filter=obsScore b
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -8414,7 +8414,7 @@ exports[`golden: events row-selection planner family > planner filter=obsScore b
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
@@ -8483,8 +8483,171 @@ FROM events_core AS e
 LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
-    AND ((NOT has(s.score_booleans, {param3:String})) AND (NOT has(ts.score_booleans, {param4:String})))
-LIMIT {param5:Int32}",
+    AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), ts.scores_avg)) = 0))
+LIMIT {param5:Int64}",
+  },
+]
+`;
+
+exports[`golden: events row-selection planner family > planner filter=obsScore booleanObject <> 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": [
+        "correct",
+      ],
+      "param3": "correct:true",
+      "param4": 50,
+    },
+    "route": "unknown",
+    "sql": "WITH
+    scores_agg AS
+    (
+        SELECT
+            trace_id,
+            observation_id,
+            groupArrayIf(
+                tuple(name, avg_value, data_type, string_value),
+                (data_type IN ('NUMERIC', 'BOOLEAN'))
+            ) AS scores_avg,
+            groupArrayIf(
+                concat(name, ':', string_value),
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+            ) AS score_categories,
+            groupUniqArrayIf(
+                concat(name, ':', lowerUTF8(string_value)),
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
+            ) AS score_booleans
+        FROM
+        (
+            SELECT
+                observation_id,
+                trace_id,
+                comment,
+                name,
+                data_type,
+                string_value,
+                avg(value) AS avg_value
+            FROM scores
+            FINAL
+            WHERE (scores.project_id = {param1:String})
+                AND (name IN ({param2:Array(String)}))
+            GROUP BY
+                observation_id,
+                trace_id,
+                comment,
+                name,
+                data_type,
+                string_value
+            ORDER BY trace_id ASC
+        ) AS tmp
+        GROUP BY
+            observation_id,
+            trace_id
+    ),
+    trace_scores_agg AS
+    (
+        SELECT
+            trace_id,
+            project_id,
+            groupUniqArray(id) AS score_ids,
+            groupArrayIf(
+                tuple(name, avg_value, data_type, string_value),
+                (data_type IN ('NUMERIC', 'BOOLEAN'))
+            ) AS scores_avg,
+            groupArrayIf(
+                concat(name, ':', string_value),
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+            ) AS score_categories,
+            groupUniqArrayIf(
+                concat(name, ':', lowerUTF8(string_value)),
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
+            ) AS score_booleans
+        FROM
+        (
+            SELECT
+                project_id,
+                trace_id,
+                id,
+                name,
+                data_type,
+                string_value,
+                avg(value) AS avg_value
+            FROM scores
+            FINAL
+            WHERE (scores.project_id = {param1:String})
+                AND (observation_id IS NULL)
+                AND (name IN ({param2:Array(String)}))
+            GROUP BY
+                project_id,
+                trace_id,
+                id,
+                name,
+                data_type,
+                string_value
+        ) AS tmp
+        GROUP BY
+            project_id,
+            trace_id
+    )
+SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.project_id AS project_id,
+    e.environment AS environment,
+    e.type AS type,
+    e.parent_span_id AS parent_observation_id,
+    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
+    e.name AS name,
+    e.level AS level,
+    e.status_message AS status_message,
+    e.version AS version,
+    e.bookmarked AS bookmarked,
+    e.public AS public,
+    e.user_id AS user_id,
+    e.session_id AS session_id,
+    ifNull(
+        coalesce(
+            nullIf(e.trace_name, ''),
+            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+        ),
+        ''
+    ) AS trace_name,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    e.completion_start_time AS completion_start_time,
+    e.created_at AS created_at,
+    e.updated_at AS updated_at,
+    e.provided_model_name AS provided_model_name,
+    e.model_id AS internal_model_id,
+    e.model_parameters AS model_parameters,
+    e.provided_usage_details AS provided_usage_details,
+    e.usage_details AS usage_details,
+    e.provided_cost_details AS provided_cost_details,
+    e.cost_details AS cost_details,
+    e.total_cost AS total_cost,
+    e.prompt_id AS prompt_id,
+    e.prompt_name AS prompt_name,
+    e.prompt_version AS prompt_version,
+    e.tool_call_names AS tool_call_names,
+    e.usage_pricing_tier_id AS usage_pricing_tier_id,
+    e.usage_pricing_tier_name AS usage_pricing_tier_name,
+    e.tags AS tags,
+    e.release AS release,
+    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
+    if(
+        isNull(e.completion_start_time),
+        NULL,
+        dateDiff('millisecond', e.start_time, e.completion_start_time)
+    ) AS time_to_first_token
+FROM events_core AS e
+LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
+WHERE (e.project_id = {param1:String})
+    AND ((NOT has(s.score_booleans, {param3:String})) AND (NOT has(ts.score_booleans, {param3:String})))
+LIMIT {param4:Int64}",
   },
 ]
 `;
@@ -8501,10 +8664,7 @@ exports[`golden: events row-selection planner family > planner filter=obsScore c
       "param3": [
         "sentiment:negative",
       ],
-      "param4": [
-        "sentiment:negative",
-      ],
-      "param5": 50,
+      "param4": 50,
     },
     "route": "unknown",
     "sql": "WITH
@@ -8519,11 +8679,11 @@ exports[`golden: events row-selection planner family > planner filter=obsScore c
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -8537,7 +8697,7 @@ exports[`golden: events row-selection planner family > planner filter=obsScore c
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
                 observation_id,
@@ -8564,11 +8724,11 @@ exports[`golden: events row-selection planner family > planner filter=obsScore c
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -8582,7 +8742,7 @@ exports[`golden: events row-selection planner family > planner filter=obsScore c
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
@@ -8651,8 +8811,8 @@ FROM events_core AS e
 LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
-    AND ((NOT hasAny(s.score_categories, {param3:Array(String)})) AND (NOT hasAny(ts.score_categories, {param4:Array(String)})))
-LIMIT {param5:Int32}",
+    AND ((NOT hasAny(s.score_categories, {param3:Array(String)})) AND (NOT hasAny(ts.score_categories, {param3:Array(String)})))
+LIMIT {param4:Int64}",
   },
 ]
 `;
@@ -8678,11 +8838,11 @@ exports[`golden: events row-selection planner family > planner filter=obsScore i
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -8696,7 +8856,7 @@ exports[`golden: events row-selection planner family > planner filter=obsScore i
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE project_id = {param1:String}
+            WHERE scores.project_id = {param1:String}
             GROUP BY
                 observation_id,
                 trace_id,
@@ -8722,11 +8882,11 @@ exports[`golden: events row-selection planner family > planner filter=obsScore i
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -8740,7 +8900,7 @@ exports[`golden: events row-selection planner family > planner filter=obsScore i
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
             GROUP BY
                 project_id,
@@ -8808,8 +8968,8 @@ FROM events_core AS e
 LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
-    AND (s.scores_avg IS NULL)
-LIMIT {param2:Int32}",
+    AND empty(s.scores_avg)
+LIMIT {param2:Int64}",
   },
 ]
 `;
@@ -8825,8 +8985,177 @@ exports[`golden: events row-selection planner family > planner filter=obsScore o
       ],
       "param3": "quality",
       "param4": 0.5,
-      "param5": "quality",
-      "param6": 0.5,
+      "param5": 50,
+    },
+    "route": "unknown",
+    "sql": "WITH
+    scores_agg AS
+    (
+        SELECT
+            trace_id,
+            observation_id,
+            groupArrayIf(
+                tuple(name, avg_value, data_type, string_value),
+                (data_type IN ('NUMERIC', 'BOOLEAN'))
+            ) AS scores_avg,
+            groupArrayIf(
+                concat(name, ':', string_value),
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+            ) AS score_categories,
+            groupUniqArrayIf(
+                concat(name, ':', lowerUTF8(string_value)),
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
+            ) AS score_booleans
+        FROM
+        (
+            SELECT
+                observation_id,
+                trace_id,
+                comment,
+                name,
+                data_type,
+                string_value,
+                avg(value) AS avg_value
+            FROM scores
+            FINAL
+            WHERE (scores.project_id = {param1:String})
+                AND (name IN ({param2:Array(String)}))
+            GROUP BY
+                observation_id,
+                trace_id,
+                comment,
+                name,
+                data_type,
+                string_value
+            ORDER BY trace_id ASC
+        ) AS tmp
+        GROUP BY
+            observation_id,
+            trace_id
+    ),
+    trace_scores_agg AS
+    (
+        SELECT
+            trace_id,
+            project_id,
+            groupUniqArray(id) AS score_ids,
+            groupArrayIf(
+                tuple(name, avg_value, data_type, string_value),
+                (data_type IN ('NUMERIC', 'BOOLEAN'))
+            ) AS scores_avg,
+            groupArrayIf(
+                concat(name, ':', string_value),
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
+            ) AS score_categories,
+            groupUniqArrayIf(
+                concat(name, ':', lowerUTF8(string_value)),
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
+            ) AS score_booleans
+        FROM
+        (
+            SELECT
+                project_id,
+                trace_id,
+                id,
+                name,
+                data_type,
+                string_value,
+                avg(value) AS avg_value
+            FROM scores
+            FINAL
+            WHERE (scores.project_id = {param1:String})
+                AND (observation_id IS NULL)
+                AND (name IN ({param2:Array(String)}))
+            GROUP BY
+                project_id,
+                trace_id,
+                id,
+                name,
+                data_type,
+                string_value
+        ) AS tmp
+        GROUP BY
+            project_id,
+            trace_id
+    )
+SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.project_id AS project_id,
+    e.environment AS environment,
+    e.type AS type,
+    e.parent_span_id AS parent_observation_id,
+    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
+    e.name AS name,
+    e.level AS level,
+    e.status_message AS status_message,
+    e.version AS version,
+    e.bookmarked AS bookmarked,
+    e.public AS public,
+    e.user_id AS user_id,
+    e.session_id AS session_id,
+    ifNull(
+        coalesce(
+            nullIf(e.trace_name, ''),
+            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+        ),
+        ''
+    ) AS trace_name,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    e.completion_start_time AS completion_start_time,
+    e.created_at AS created_at,
+    e.updated_at AS updated_at,
+    e.provided_model_name AS provided_model_name,
+    e.model_id AS internal_model_id,
+    e.model_parameters AS model_parameters,
+    e.provided_usage_details AS provided_usage_details,
+    e.usage_details AS usage_details,
+    e.provided_cost_details AS provided_cost_details,
+    e.cost_details AS cost_details,
+    e.total_cost AS total_cost,
+    e.prompt_id AS prompt_id,
+    e.prompt_name AS prompt_name,
+    e.prompt_version AS prompt_version,
+    e.tool_call_names AS tool_call_names,
+    e.usage_pricing_tier_id AS usage_pricing_tier_id,
+    e.usage_pricing_tier_name AS usage_pricing_tier_name,
+    e.tags AS tags,
+    e.release AS release,
+    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
+    if(
+        isNull(e.completion_start_time),
+        NULL,
+        dateDiff('millisecond', e.start_time, e.completion_start_time)
+    ) AS time_to_first_token
+FROM events_core AS e
+LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
+WHERE (e.project_id = {param1:String})
+    AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), ts.scores_avg)) = 0))
+ORDER BY
+    e.project_id DESC,
+    toStartOfMinute(e.start_time) DESC,
+    e.start_time DESC
+LIMIT {param5:Int64}",
+  },
+]
+`;
+
+exports[`golden: events row-selection planner family > planner filter=obsScore x2 names 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": [
+        "quality",
+        "correct",
+      ],
+      "param3": "quality",
+      "param4": 0.5,
+      "param5": 0.9,
+      "param6": "correct:true",
       "param7": 50,
     },
     "route": "unknown",
@@ -8842,11 +9171,11 @@ exports[`golden: events row-selection planner family > planner filter=obsScore o
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -8860,7 +9189,7 @@ exports[`golden: events row-selection planner family > planner filter=obsScore o
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
                 observation_id,
@@ -8887,11 +9216,11 @@ exports[`golden: events row-selection planner family > planner filter=obsScore o
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -8905,7 +9234,7 @@ exports[`golden: events row-selection planner family > planner filter=obsScore o
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
@@ -8974,128 +9303,35 @@ FROM events_core AS e
 LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
-    AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))
-ORDER BY
-    e.project_id DESC,
-    toStartOfMinute(e.start_time) DESC,
-    e.start_time DESC
-LIMIT {param7:Int32}",
+    AND (((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), ts.scores_avg)) = 0)) AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) < {param5:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) < {param5:Decimal128(12)})), ts.scores_avg)) = 0)) AND ((has(s.score_booleans, {param6:String})) OR (has(ts.score_booleans, {param6:String}))))
+LIMIT {param7:Int64}",
   },
 ]
 `;
 
-exports[`golden: events row-selection planner family > planner filter=obsScore x2 names 1`] = `
+exports[`golden: events row-selection planner family > planner filter=positionInTrace first agentScope=set 1`] = `
 [
   {
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param10": 0.9,
-      "param11": "correct:true",
-      "param12": "correct:true",
-      "param13": 50,
-      "param2": [
-        "quality",
-        "correct",
-      ],
-      "param3": "quality",
-      "param4": 0.5,
-      "param5": "quality",
-      "param6": 0.5,
-      "param7": "quality",
-      "param8": 0.9,
-      "param9": "quality",
+      "param2": "attributes.agent.name",
+      "param3": "Researcher",
+      "param4": "lc_agent_name",
+      "param5": "attributes.gen_ai.agent.name",
+      "param6": 1,
+      "param7": 50,
     },
     "route": "unknown",
     "sql": "WITH
-    scores_agg AS
+    qualifying_obs AS
     (
         SELECT
-            trace_id,
-            observation_id,
-            groupArrayIf(
-                tuple(name, avg_value, data_type, string_value),
-                (data_type IN ('NUMERIC', 'BOOLEAN'))
-            ) AS scores_avg,
-            groupArrayIf(
-                concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
-            ) AS score_categories,
-            groupUniqArrayIf(
-                concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
-            ) AS score_booleans
-        FROM
-        (
-            SELECT
-                observation_id,
-                trace_id,
-                comment,
-                name,
-                data_type,
-                string_value,
-                avg(value) AS avg_value
-            FROM scores
-            FINAL
-            WHERE (project_id = {param1:String})
-                AND (name IN ({param2:Array(String)}))
-            GROUP BY
-                observation_id,
-                trace_id,
-                comment,
-                name,
-                data_type,
-                string_value
-            ORDER BY trace_id ASC
-        ) AS tmp
-        GROUP BY
-            observation_id,
-            trace_id
-    ),
-    trace_scores_agg AS
-    (
-        SELECT
-            trace_id,
-            project_id,
-            groupUniqArray(id) AS score_ids,
-            groupArrayIf(
-                tuple(name, avg_value, data_type, string_value),
-                (data_type IN ('NUMERIC', 'BOOLEAN'))
-            ) AS scores_avg,
-            groupArrayIf(
-                concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
-            ) AS score_categories,
-            groupUniqArrayIf(
-                concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
-            ) AS score_booleans
-        FROM
-        (
-            SELECT
-                project_id,
-                trace_id,
-                id,
-                name,
-                data_type,
-                string_value,
-                avg(value) AS avg_value
-            FROM scores
-            FINAL
-            WHERE (project_id = {param1:String})
-                AND (observation_id IS NULL)
-                AND (name IN ({param2:Array(String)}))
-            GROUP BY
-                project_id,
-                trace_id,
-                id,
-                name,
-                data_type,
-                string_value
-        ) AS tmp
-        GROUP BY
-            project_id,
-            trace_id
+            e.span_id,
+            ROW_NUMBER() OVER (PARTITION BY e.trace_id ORDER BY e.start_time ASC, e.event_ts ASC, e.span_id ASC) AS _rn
+        FROM events_core AS e
+        WHERE (e.project_id = {param1:String})
+            AND ((has(e.metadata_names, {param2:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param2:String})]) = {param3:String})) OR (has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param3:String})) OR (has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param3:String})))
     )
 SELECT
     e.span_id AS id,
@@ -9148,11 +9384,14 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
-LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
-    AND (((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0)) AND ((empty(arrayFilter(x -> (((x.1) = {param7:String}) AND ((x.2) < {param8:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param9:String}) AND ((x.2) < {param10:Decimal128(12)})), ts.scores_avg)) = 0)) AND ((has(s.score_booleans, {param11:String})) OR (has(ts.score_booleans, {param12:String}))))
-LIMIT {param13:Int32}",
+    AND ((has(e.metadata_names, {param2:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param2:String})]) = {param3:String})) OR (has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param3:String})) OR (has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param3:String})))
+    AND (e.span_id IN (
+        SELECT span_id
+        FROM qualifying_obs
+        WHERE _rn = {param6:UInt32}
+    ))
+LIMIT {param7:Int64}",
   },
 ]
 `;
@@ -9179,11 +9418,11 @@ exports[`golden: events row-selection planner family > planner filter=positionIn
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -9197,7 +9436,7 @@ exports[`golden: events row-selection planner family > planner filter=positionIn
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE project_id = {param1:String}
+            WHERE scores.project_id = {param1:String}
             GROUP BY
                 observation_id,
                 trace_id,
@@ -9278,7 +9517,7 @@ WHERE (e.project_id = {param1:String})
         WHERE _rn = {param2:UInt32}
     ))
 ORDER BY s.scores_avg DESC
-LIMIT {param3:Int32}",
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -9289,10 +9528,9 @@ exports[`golden: events row-selection planner family > planner filter=positionIn
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "golden",
-      "param4": 1,
-      "param5": 50,
+      "param2": "golden",
+      "param3": 1,
+      "param4": 50,
     },
     "route": "unknown",
     "sql": "WITH
@@ -9303,7 +9541,7 @@ exports[`golden: events row-selection planner family > planner filter=positionIn
             ROW_NUMBER() OVER (PARTITION BY e.trace_id ORDER BY e.start_time ASC, e.event_ts ASC, e.span_id ASC) AS _rn
         FROM events_full AS e
         WHERE (e.project_id = {param1:String})
-            AND ((e.project_id = {param2:String}) AND (position(e.input, {param3:String}) > 0))
+            AND (position(e.input, {param2:String}) > 0)
     )
 SELECT
     e.span_id AS id,
@@ -9357,13 +9595,13 @@ SELECT
     ) AS time_to_first_token
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (position(e.input, {param3:String}) > 0))
+    AND (position(e.input, {param2:String}) > 0)
     AND (e.span_id IN (
         SELECT span_id
         FROM qualifying_obs
-        WHERE _rn = {param4:UInt32}
+        WHERE _rn = {param3:UInt32}
     ))
-LIMIT {param5:Int32}",
+LIMIT {param4:Int64}",
   },
 ]
 `;
@@ -9374,12 +9612,11 @@ exports[`golden: events row-selection planner family > planner filter=positionIn
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": 1,
-      "param5": 50,
+      "param3": 1,
+      "param4": 50,
     },
     "route": "unknown",
     "sql": "WITH
@@ -9390,7 +9627,7 @@ exports[`golden: events row-selection planner family > planner filter=positionIn
             ROW_NUMBER() OVER (PARTITION BY e.trace_id ORDER BY e.start_time ASC, e.event_ts ASC, e.span_id ASC) AS _rn
         FROM events_core AS e
         WHERE (e.project_id = {param1:String})
-            AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
+            AND (e.type IN ({param2:Array(String)}))
     )
 SELECT
     e.span_id AS id,
@@ -9444,13 +9681,13 @@ SELECT
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
+    AND (e.type IN ({param2:Array(String)}))
     AND (e.span_id IN (
         SELECT span_id
         FROM qualifying_obs
-        WHERE _rn = {param4:UInt32}
+        WHERE _rn = {param3:UInt32}
     ))
-LIMIT {param5:Int32}",
+LIMIT {param4:Int64}",
   },
 ]
 `;
@@ -9461,10 +9698,9 @@ exports[`golden: events row-selection planner family > planner filter=positionIn
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "%golden%",
-      "param4": 1,
-      "param5": 50,
+      "param2": "%golden%",
+      "param3": 1,
+      "param4": 50,
     },
     "route": "unknown",
     "sql": "WITH
@@ -9475,7 +9711,7 @@ exports[`golden: events row-selection planner family > planner filter=positionIn
             ROW_NUMBER() OVER (PARTITION BY e.trace_id ORDER BY e.start_time DESC, e.event_ts DESC, e.span_id DESC) AS _rn
         FROM events_full AS e
         WHERE (e.project_id = {param1:String})
-            AND ((e.project_id = {param2:String}) AND (((e.input ILIKE {param3:String}) AND hasAllTokens(lower(e.input), arraySlice(arrayDistinct(tokens(lower({param3:String}))), 1, 64))) OR ((e.output ILIKE {param3:String}) AND hasAllTokens(lower(e.output), arraySlice(arrayDistinct(tokens(lower({param3:String}))), 1, 64)))))
+            AND (((e.input ILIKE {param2:String}) AND hasAllTokens(lower(e.input), arraySlice(arrayDistinct(tokens(lower({param2:String}))), 1, 64))) OR ((e.output ILIKE {param2:String}) AND hasAllTokens(lower(e.output), arraySlice(arrayDistinct(tokens(lower({param2:String}))), 1, 64))))
     )
 SELECT
     e.span_id AS id,
@@ -9529,13 +9765,13 @@ SELECT
     ) AS time_to_first_token
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (((e.input ILIKE {param3:String}) AND hasAllTokens(lower(e.input), arraySlice(arrayDistinct(tokens(lower({param3:String}))), 1, 64))) OR ((e.output ILIKE {param3:String}) AND hasAllTokens(lower(e.output), arraySlice(arrayDistinct(tokens(lower({param3:String}))), 1, 64)))))
+    AND (((e.input ILIKE {param2:String}) AND hasAllTokens(lower(e.input), arraySlice(arrayDistinct(tokens(lower({param2:String}))), 1, 64))) OR ((e.output ILIKE {param2:String}) AND hasAllTokens(lower(e.output), arraySlice(arrayDistinct(tokens(lower({param2:String}))), 1, 64))))
     AND (e.span_id IN (
         SELECT span_id
         FROM qualifying_obs
-        WHERE _rn = {param4:UInt32}
+        WHERE _rn = {param3:UInt32}
     ))
-LIMIT {param5:Int32}",
+LIMIT {param4:Int64}",
   },
 ]
 `;
@@ -9616,7 +9852,7 @@ WHERE (e.project_id = {param1:String})
         FROM qualifying_obs
         WHERE _rn = {param2:UInt32}
     ))
-LIMIT {param3:Int32}",
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -9697,7 +9933,7 @@ WHERE (e.project_id = {param1:String})
         FROM qualifying_obs
         WHERE _rn = {param2:UInt32}
     ))
-LIMIT {param3:Int32}",
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -9778,7 +10014,7 @@ WHERE (e.project_id = {param1:String})
         FROM qualifying_obs
         WHERE _rn = {param2:UInt32}
     ))
-LIMIT {param3:Int32}",
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -9859,7 +10095,7 @@ WHERE (e.project_id = {param1:String})
         FROM qualifying_obs
         WHERE _rn = {param2:UInt32}
     ))
-LIMIT {param3:Int32}",
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -9870,18 +10106,15 @@ exports[`golden: events row-selection planner family > planner filter=startTime>
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param10": 0.5,
-      "param11": 50,
       "param2": [
         "quality",
       ],
       "param3": "2026-01-01 00:00:00.000",
-      "param4": "golden-project",
-      "param5": "2025-12-01 00:00:00.000",
-      "param6": "2026-01-01 00:00:00.000",
-      "param7": "quality",
-      "param8": 0.5,
-      "param9": "quality",
+      "param4": "2025-12-01 00:00:00.000",
+      "param5": "2026-01-01 00:00:00.000",
+      "param6": "quality",
+      "param7": 0.5,
+      "param8": 50,
     },
     "route": "unknown",
     "sql": "WITH
@@ -9896,11 +10129,11 @@ exports[`golden: events row-selection planner family > planner filter=startTime>
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -9914,7 +10147,7 @@ exports[`golden: events row-selection planner family > planner filter=startTime>
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (name IN ({param2:Array(String)}))
                 AND (timestamp >= ({param3:DateTime64(3)} - toIntervalHour(1)))
             GROUP BY
@@ -9942,11 +10175,11 @@ exports[`golden: events row-selection planner family > planner filter=startTime>
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -9960,7 +10193,7 @@ exports[`golden: events row-selection planner family > planner filter=startTime>
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
                 AND (name IN ({param2:Array(String)}))
                 AND (timestamp >= (({param3:DateTime64(3)} - toIntervalDay(2)) - toIntervalHour(1)))
@@ -10030,9 +10263,9 @@ FROM events_core AS e
 LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param4:String}) AND (e.start_time > {param5:DateTime64(3, 'UTC')}) AND (e.start_time >= {param6:DateTime64(3, 'UTC')}))
-    AND ((empty(arrayFilter(x -> (((x.1) = {param7:String}) AND ((x.2) > {param8:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param9:String}) AND ((x.2) > {param10:Decimal128(12)})), ts.scores_avg)) = 0))
-LIMIT {param11:Int32}",
+    AND ((e.start_time > {param4:DateTime64(3, 'UTC')}) AND (e.start_time >= {param5:DateTime64(3, 'UTC')}))
+    AND ((empty(arrayFilter(x -> (((x.1) = {param6:String}) AND ((x.2) > {param7:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param6:String}) AND ((x.2) > {param7:Decimal128(12)})), ts.scores_avg)) = 0))
+LIMIT {param8:Int64}",
   },
 ]
 `;
@@ -10043,17 +10276,14 @@ exports[`golden: events row-selection planner family > planner filter=startTime>
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param10": 50,
       "param2": [
         "quality",
       ],
       "param3": "2025-12-01 00:00:00.000",
-      "param4": "golden-project",
-      "param5": "2025-12-01 00:00:00.000",
-      "param6": "quality",
-      "param7": 0.5,
-      "param8": "quality",
-      "param9": 0.5,
+      "param4": "2025-12-01 00:00:00.000",
+      "param5": "quality",
+      "param6": 0.5,
+      "param7": 50,
     },
     "route": "unknown",
     "sql": "WITH
@@ -10068,11 +10298,11 @@ exports[`golden: events row-selection planner family > planner filter=startTime>
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -10086,7 +10316,7 @@ exports[`golden: events row-selection planner family > planner filter=startTime>
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (name IN ({param2:Array(String)}))
                 AND (timestamp >= ({param3:DateTime64(3)} - toIntervalHour(1)))
             GROUP BY
@@ -10114,11 +10344,11 @@ exports[`golden: events row-selection planner family > planner filter=startTime>
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -10132,7 +10362,7 @@ exports[`golden: events row-selection planner family > planner filter=startTime>
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
                 AND (name IN ({param2:Array(String)}))
                 AND (timestamp >= (({param3:DateTime64(3)} - toIntervalDay(2)) - toIntervalHour(1)))
@@ -10202,9 +10432,9 @@ FROM events_core AS e
 LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param4:String}) AND (e.start_time >= {param5:DateTime64(3, 'UTC')}))
-    AND ((empty(arrayFilter(x -> (((x.1) = {param6:String}) AND ((x.2) > {param7:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param8:String}) AND ((x.2) > {param9:Decimal128(12)})), ts.scores_avg)) = 0))
-LIMIT {param10:Int32}",
+    AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
+    AND ((empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))
+LIMIT {param7:Int64}",
   },
 ]
 `;
@@ -10215,9 +10445,8 @@ exports[`golden: events row-selection planner family > planner filter=traceId= 1
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "golden-trace",
-      "param4": 50,
+      "param2": "golden-trace",
+      "param3": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -10272,8 +10501,8 @@ exports[`golden: events row-selection planner family > planner filter=traceId= 1
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.trace_id = {param3:String}))
-LIMIT {param4:Int32}",
+    AND (e.trace_id = {param2:String})
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -10305,11 +10534,11 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -10323,7 +10552,7 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
@@ -10392,7 +10621,7 @@ FROM events_core AS e
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND (empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) >= {param4:Decimal128(12)})), ts.scores_avg)) = 0)
-LIMIT {param5:Int32}",
+LIMIT {param5:Int64}",
   },
 ]
 `;
@@ -10419,11 +10648,11 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -10437,7 +10666,7 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
             GROUP BY
                 project_id,
@@ -10504,8 +10733,8 @@ SELECT
 FROM events_core AS e
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
-    AND (ts.scores_avg IS NOT NULL)
-LIMIT {param2:Int32}",
+    AND notEmpty(ts.scores_avg)
+LIMIT {param2:Int64}",
   },
 ]
 `;
@@ -10533,11 +10762,11 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -10551,7 +10780,7 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE project_id = {param1:String}
+            WHERE scores.project_id = {param1:String}
             GROUP BY
                 observation_id,
                 trace_id,
@@ -10577,11 +10806,11 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -10595,7 +10824,7 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
             GROUP BY
                 project_id,
@@ -10665,7 +10894,7 @@ LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_i
 WHERE (e.project_id = {param1:String})
     AND (empty(arrayFilter(x -> (((x.1) = {param2:String}) AND ((x.2) >= {param3:Decimal128(12)})), ts.scores_avg)) = 0)
 ORDER BY s.scores_avg DESC
-LIMIT {param4:Int32}",
+LIMIT {param4:Int64}",
   },
 ]
 `;
@@ -10682,11 +10911,9 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
       ],
       "param3": "accuracy",
       "param4": 2,
-      "param5": "accuracy",
-      "param6": 2,
-      "param7": "quality",
-      "param8": 1,
-      "param9": 50,
+      "param5": "quality",
+      "param6": 1,
+      "param7": 50,
     },
     "route": "unknown",
     "sql": "WITH
@@ -10701,11 +10928,11 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -10719,7 +10946,7 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
                 observation_id,
@@ -10746,11 +10973,11 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -10764,7 +10991,7 @@ exports[`golden: events row-selection planner family > planner filter=traceScore
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
@@ -10833,8 +11060,8 @@ FROM events_core AS e
 LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
-    AND (((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0)) AND (empty(arrayFilter(x -> (((x.1) = {param7:String}) AND ((x.2) > {param8:Decimal128(12)})), ts.scores_avg)) = 0))
-LIMIT {param9:Int32}",
+    AND (((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), ts.scores_avg)) = 0)) AND (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))
+LIMIT {param7:Int64}",
   },
 ]
 `;
@@ -10845,11 +11072,10 @@ exports[`golden: events row-selection planner family > planner io=full 1`] = `
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": 50,
+      "param3": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -10903,12 +11129,12 @@ exports[`golden: events row-selection planner family > planner io=full 1`] = `
         NULL,
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token,
-    input,
-    output
+    e.input,
+    e.output
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
-LIMIT {param4:Int32}",
+    AND (e.type IN ({param2:Array(String)}))
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -10919,11 +11145,10 @@ exports[`golden: events row-selection planner family > planner io=truncated 1`] 
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": 50,
+      "param3": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -10977,12 +11202,12 @@ exports[`golden: events row-selection planner family > planner io=truncated 1`] 
         NULL,
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token,
-    leftUTF8(input, 1000) AS input,
-    leftUTF8(output, 1000) AS output
+    leftUTF8(e.input, 1000) AS input,
+    leftUTF8(e.output, 1000) AS output
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
-LIMIT {param4:Int32}",
+    AND (e.type IN ({param2:Array(String)}))
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -10993,11 +11218,10 @@ exports[`golden: events row-selection planner family > planner ioSizeCap=set sel
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": 50,
+      "param3": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -11062,20 +11286,20 @@ exports[`golden: events row-selection planner family > planner ioSizeCap=set sel
         (
             v,
             i
-        ) -> ((lengthUTF8(v) > 300000) AND (arrayFirstIndex(n -> (n = (e.metadata_names[i])), e.metadata_names) = i)),
+        ) -> ((lengthUTF8(v) > 300000) AND (arrayFirstIndex(x1 -> (x1 = (e.metadata_names[i])), e.metadata_names) = i)),
         e.metadata_values,
         arrayEnumerate(e.metadata_values)
     ) AS metadata_truncated,
     arraySum(arrayMap(v -> if(lengthUTF8(v) <= 300000, lengthUTF8(v), 4000), e.metadata_values)) AS metadata_length
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
+    AND (e.type IN ({param2:Array(String)}))
 ORDER BY e.event_ts DESC
 LIMIT 1 BY
     e.span_id,
     e.trace_id,
     e.project_id
-LIMIT {param4:Int32}",
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -11086,8 +11310,7 @@ exports[`golden: events row-selection planner family > planner limit=unset 1`] =
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
     },
@@ -11144,7 +11367,7 @@ exports[`golden: events row-selection planner family > planner limit=unset 1`] =
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))",
+    AND (e.type IN ({param2:Array(String)}))",
   },
 ]
 `;
@@ -11155,12 +11378,10 @@ exports[`golden: events row-selection planner family > planner offset=50 1`] = `
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": 50,
-      "param5": 50,
+      "param3": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -11215,8 +11436,8 @@ exports[`golden: events row-selection planner family > planner offset=50 1`] = `
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
-LIMIT {param4:Int32}, {param5:Int32}",
+    AND (e.type IN ({param2:Array(String)}))
+LIMIT {param3:Int64}, {param3:Int64}",
   },
 ]
 `;
@@ -11283,7 +11504,7 @@ exports[`golden: events row-selection planner family > planner orderBy=name DESC
 FROM events_core AS e
 WHERE e.project_id = {param1:String}
 ORDER BY e.name DESC
-LIMIT {param2:Int32}",
+LIMIT {param2:Int64}",
   },
 ]
 `;
@@ -11309,11 +11530,11 @@ exports[`golden: events row-selection planner family > planner orderBy=scores_av
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -11327,7 +11548,7 @@ exports[`golden: events row-selection planner family > planner orderBy=scores_av
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE project_id = {param1:String}
+            WHERE scores.project_id = {param1:String}
             GROUP BY
                 observation_id,
                 trace_id,
@@ -11395,7 +11616,7 @@ FROM events_core AS e
 LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
 WHERE e.project_id = {param1:String}
 ORDER BY s.scores_avg DESC
-LIMIT {param2:Int32}",
+LIMIT {param2:Int64}",
   },
 ]
 `;
@@ -11465,7 +11686,7 @@ ORDER BY
     e.project_id ASC,
     toStartOfMinute(e.start_time) ASC,
     e.start_time ASC
-LIMIT {param2:Int32}",
+LIMIT {param2:Int64}",
   },
 ]
 `;
@@ -11492,11 +11713,11 @@ exports[`golden: events row-selection planner family > planner orderBy=trace_sco
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -11510,7 +11731,7 @@ exports[`golden: events row-selection planner family > planner orderBy=trace_sco
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
             GROUP BY
                 project_id,
@@ -11578,7 +11799,7 @@ FROM events_core AS e
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE e.project_id = {param1:String}
 ORDER BY ts.scores_avg DESC
-LIMIT {param2:Int32}",
+LIMIT {param2:Int64}",
   },
 ]
 `;
@@ -11645,7 +11866,7 @@ exports[`golden: events row-selection planner family > planner orderBy=traceName
 FROM events_core AS e
 WHERE e.project_id = {param1:String}
 ORDER BY coalesce(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) DESC
-LIMIT {param2:Int32}",
+LIMIT {param2:Int64}",
   },
 ]
 `;
@@ -11656,7 +11877,144 @@ exports[`golden: events row-selection planner family > planner search=content qu
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
+      "param2": "%golden%",
+      "param3": 50,
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.project_id AS project_id,
+    e.environment AS environment,
+    e.type AS type,
+    e.parent_span_id AS parent_observation_id,
+    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
+    e.name AS name,
+    e.level AS level,
+    e.status_message AS status_message,
+    e.version AS version,
+    e.bookmarked AS bookmarked,
+    e.public AS public,
+    e.user_id AS user_id,
+    e.session_id AS session_id,
+    ifNull(
+        coalesce(
+            nullIf(e.trace_name, ''),
+            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+        ),
+        ''
+    ) AS trace_name,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    e.completion_start_time AS completion_start_time,
+    e.created_at AS created_at,
+    e.updated_at AS updated_at,
+    e.provided_model_name AS provided_model_name,
+    e.model_id AS internal_model_id,
+    e.model_parameters AS model_parameters,
+    e.provided_usage_details AS provided_usage_details,
+    e.usage_details AS usage_details,
+    e.provided_cost_details AS provided_cost_details,
+    e.cost_details AS cost_details,
+    e.total_cost AS total_cost,
+    e.prompt_id AS prompt_id,
+    e.prompt_name AS prompt_name,
+    e.prompt_version AS prompt_version,
+    e.tool_call_names AS tool_call_names,
+    e.usage_pricing_tier_id AS usage_pricing_tier_id,
+    e.usage_pricing_tier_name AS usage_pricing_tier_name,
+    e.tags AS tags,
+    e.release AS release,
+    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
+    if(
+        isNull(e.completion_start_time),
+        NULL,
+        dateDiff('millisecond', e.start_time, e.completion_start_time)
+    ) AS time_to_first_token
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND (((e.input ILIKE {param2:String}) AND hasAllTokens(lower(e.input), arraySlice(arrayDistinct(tokens(lower({param2:String}))), 1, 64))) OR ((e.output ILIKE {param2:String}) AND hasAllTokens(lower(e.output), arraySlice(arrayDistinct(tokens(lower({param2:String}))), 1, 64))))
+LIMIT {param3:Int64}",
+  },
+]
+`;
+
+exports[`golden: events row-selection planner family > planner search=content query=naïve 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "%naïve%",
+      "param3": "%na\\\\u00efve%",
+      "param4": 50,
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.project_id AS project_id,
+    e.environment AS environment,
+    e.type AS type,
+    e.parent_span_id AS parent_observation_id,
+    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
+    e.name AS name,
+    e.level AS level,
+    e.status_message AS status_message,
+    e.version AS version,
+    e.bookmarked AS bookmarked,
+    e.public AS public,
+    e.user_id AS user_id,
+    e.session_id AS session_id,
+    ifNull(
+        coalesce(
+            nullIf(e.trace_name, ''),
+            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+        ),
+        ''
+    ) AS trace_name,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    e.completion_start_time AS completion_start_time,
+    e.created_at AS created_at,
+    e.updated_at AS updated_at,
+    e.provided_model_name AS provided_model_name,
+    e.model_id AS internal_model_id,
+    e.model_parameters AS model_parameters,
+    e.provided_usage_details AS provided_usage_details,
+    e.usage_details AS usage_details,
+    e.provided_cost_details AS provided_cost_details,
+    e.cost_details AS cost_details,
+    e.total_cost AS total_cost,
+    e.prompt_id AS prompt_id,
+    e.prompt_name AS prompt_name,
+    e.prompt_version AS prompt_version,
+    e.tool_call_names AS tool_call_names,
+    e.usage_pricing_tier_id AS usage_pricing_tier_id,
+    e.usage_pricing_tier_name AS usage_pricing_tier_name,
+    e.tags AS tags,
+    e.release AS release,
+    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
+    if(
+        isNull(e.completion_start_time),
+        NULL,
+        dateDiff('millisecond', e.start_time, e.completion_start_time)
+    ) AS time_to_first_token
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND (((e.input ILIKE {param2:String}) AND hasAllTokens(lower(e.input), arraySlice(arrayDistinct(tokens(lower({param2:String}))), 1, 64))) OR ((e.input ILIKE {param3:String}) AND hasAllTokens(lower(e.input), arraySlice(arrayDistinct(tokens(lower({param3:String}))), 1, 64))) OR ((e.output ILIKE {param2:String}) AND hasAllTokens(lower(e.output), arraySlice(arrayDistinct(tokens(lower({param2:String}))), 1, 64))) OR ((e.output ILIKE {param3:String}) AND hasAllTokens(lower(e.output), arraySlice(arrayDistinct(tokens(lower({param3:String}))), 1, 64))))
+LIMIT {param4:Int64}",
+  },
+]
+`;
+
+exports[`golden: events row-selection planner family > planner search=id query=golden 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden",
       "param3": "%golden%",
       "param4": 50,
     },
@@ -11711,150 +12069,10 @@ exports[`golden: events row-selection planner family > planner search=content qu
         NULL,
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
-FROM events_full AS e
-WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (((e.input ILIKE {param3:String}) AND hasAllTokens(lower(e.input), arraySlice(arrayDistinct(tokens(lower({param3:String}))), 1, 64))) OR ((e.output ILIKE {param3:String}) AND hasAllTokens(lower(e.output), arraySlice(arrayDistinct(tokens(lower({param3:String}))), 1, 64)))))
-LIMIT {param4:Int32}",
-  },
-]
-`;
-
-exports[`golden: events row-selection planner family > planner search=content query=naïve 1`] = `
-[
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "%naïve%",
-      "param4": "%na\\\\u00efve%",
-      "param5": 50,
-    },
-    "route": "unknown",
-    "sql": "SELECT
-    e.span_id AS id,
-    e.trace_id AS trace_id,
-    e.project_id AS project_id,
-    e.environment AS environment,
-    e.type AS type,
-    e.parent_span_id AS parent_observation_id,
-    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
-    e.name AS name,
-    e.level AS level,
-    e.status_message AS status_message,
-    e.version AS version,
-    e.bookmarked AS bookmarked,
-    e.public AS public,
-    e.user_id AS user_id,
-    e.session_id AS session_id,
-    ifNull(
-        coalesce(
-            nullIf(e.trace_name, ''),
-            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
-        ),
-        ''
-    ) AS trace_name,
-    e.start_time AS start_time,
-    e.end_time AS end_time,
-    e.completion_start_time AS completion_start_time,
-    e.created_at AS created_at,
-    e.updated_at AS updated_at,
-    e.provided_model_name AS provided_model_name,
-    e.model_id AS internal_model_id,
-    e.model_parameters AS model_parameters,
-    e.provided_usage_details AS provided_usage_details,
-    e.usage_details AS usage_details,
-    e.provided_cost_details AS provided_cost_details,
-    e.cost_details AS cost_details,
-    e.total_cost AS total_cost,
-    e.prompt_id AS prompt_id,
-    e.prompt_name AS prompt_name,
-    e.prompt_version AS prompt_version,
-    e.tool_call_names AS tool_call_names,
-    e.usage_pricing_tier_id AS usage_pricing_tier_id,
-    e.usage_pricing_tier_name AS usage_pricing_tier_name,
-    e.tags AS tags,
-    e.release AS release,
-    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
-    if(
-        isNull(e.completion_start_time),
-        NULL,
-        dateDiff('millisecond', e.start_time, e.completion_start_time)
-    ) AS time_to_first_token
-FROM events_full AS e
-WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (((e.input ILIKE {param3:String}) AND hasAllTokens(lower(e.input), arraySlice(arrayDistinct(tokens(lower({param3:String}))), 1, 64))) OR ((e.input ILIKE {param4:String}) AND hasAllTokens(lower(e.input), arraySlice(arrayDistinct(tokens(lower({param4:String}))), 1, 64))) OR ((e.output ILIKE {param3:String}) AND hasAllTokens(lower(e.output), arraySlice(arrayDistinct(tokens(lower({param3:String}))), 1, 64))) OR ((e.output ILIKE {param4:String}) AND hasAllTokens(lower(e.output), arraySlice(arrayDistinct(tokens(lower({param4:String}))), 1, 64)))))
-LIMIT {param5:Int32}",
-  },
-]
-`;
-
-exports[`golden: events row-selection planner family > planner search=id query=golden 1`] = `
-[
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "golden",
-      "param4": "%golden%",
-      "param5": 50,
-    },
-    "route": "unknown",
-    "sql": "SELECT
-    e.span_id AS id,
-    e.trace_id AS trace_id,
-    e.project_id AS project_id,
-    e.environment AS environment,
-    e.type AS type,
-    e.parent_span_id AS parent_observation_id,
-    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
-    e.name AS name,
-    e.level AS level,
-    e.status_message AS status_message,
-    e.version AS version,
-    e.bookmarked AS bookmarked,
-    e.public AS public,
-    e.user_id AS user_id,
-    e.session_id AS session_id,
-    ifNull(
-        coalesce(
-            nullIf(e.trace_name, ''),
-            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
-        ),
-        ''
-    ) AS trace_name,
-    e.start_time AS start_time,
-    e.end_time AS end_time,
-    e.completion_start_time AS completion_start_time,
-    e.created_at AS created_at,
-    e.updated_at AS updated_at,
-    e.provided_model_name AS provided_model_name,
-    e.model_id AS internal_model_id,
-    e.model_parameters AS model_parameters,
-    e.provided_usage_details AS provided_usage_details,
-    e.usage_details AS usage_details,
-    e.provided_cost_details AS provided_cost_details,
-    e.cost_details AS cost_details,
-    e.total_cost AS total_cost,
-    e.prompt_id AS prompt_id,
-    e.prompt_name AS prompt_name,
-    e.prompt_version AS prompt_version,
-    e.tool_call_names AS tool_call_names,
-    e.usage_pricing_tier_id AS usage_pricing_tier_id,
-    e.usage_pricing_tier_name AS usage_pricing_tier_name,
-    e.tags AS tags,
-    e.release AS release,
-    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
-    if(
-        isNull(e.completion_start_time),
-        NULL,
-        dateDiff('millisecond', e.start_time, e.completion_start_time)
-    ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND ((e.span_id = {param3:String}) OR (lower(e.name) LIKE lower({param4:String})) OR (lower(e.trace_name) LIKE lower({param4:String})) OR (lower(e.user_id) LIKE lower({param4:String})) OR (lower(e.session_id) LIKE lower({param4:String})) OR (e.trace_id = {param3:String})))
-LIMIT {param5:Int32}",
+    AND ((e.span_id = {param2:String}) OR (lower(e.name) LIKE lower({param3:String})) OR (lower(e.trace_name) LIKE lower({param3:String})) OR (lower(e.user_id) LIKE lower({param3:String})) OR (lower(e.session_id) LIKE lower({param3:String})) OR (e.trace_id = {param2:String}))
+LIMIT {param4:Int64}",
   },
 ]
 `;
@@ -11865,8 +12083,7 @@ exports[`golden: events row-selection planner family > planner select=count 1`] 
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
     },
@@ -11874,7 +12091,7 @@ exports[`golden: events row-selection planner family > planner select=count 1`] 
     "sql": "SELECT count(*) AS count
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))",
+    AND (e.type IN ({param2:Array(String)}))",
   },
 ]
 `;
@@ -11885,24 +12102,26 @@ exports[`golden: events row-selection planner family > planner select=count agen
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param10": "attributes.openinference.span.kind",
-      "param11": "AGENT",
-      "param2": "golden-project",
-      "param3": [
+      "param10": "AGENT",
+      "param2": [
         "GENERATION",
       ],
-      "param4": "attributes.agent.name",
-      "param5": "Researcher",
-      "param6": "lc_agent_name",
-      "param7": "attributes.gen_ai.agent.name",
-      "param8": "attributes.gen_ai.operation.name",
-      "param9": "invoke_agent",
+      "param3": "attributes.agent.name",
+      "param4": "Researcher",
+      "param5": "lc_agent_name",
+      "param6": "attributes.gen_ai.agent.name",
+      "param7": "attributes.gen_ai.operation.name",
+      "param8": "invoke_agent",
+      "param9": "attributes.openinference.span.kind",
     },
     "route": "unknown",
     "sql": "SELECT count(*) AS count
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})) AND ((has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param5:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param5:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param5:String}))) AND ((has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param9:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param9:String})) OR (has(e.metadata_names, {param10:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param11:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param10:String})]) = {param11:String}))) AND ((length(arrayDistinct(arrayFilter(x -> (x != ''), arrayMap(v -> (e.metadata_values[indexOf(e.metadata_names, v)]), array('attributes.agent.name', 'lc_agent_name', 'attributes.gen_ai.agent.name'))))) = 1) AND (((e.metadata_values[indexOf(e.metadata_names, 'attributes.gen_ai.operation.name')]) = 'invoke_agent') OR (((e.metadata_values[indexOf(e.metadata_names, 'attributes.openinference.span.kind')]) = 'AGENT') AND ((e.metadata_values[indexOf(e.metadata_names, 'attributes.agent.name')]) != '')))))",
+    AND (e.type IN ({param2:Array(String)}))
+    AND ((has(e.metadata_names, {param3:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param3:String})]) = {param4:String})) OR (has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param4:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param4:String})))
+    AND ((has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param8:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param8:String})) OR (has(e.metadata_names, {param9:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param10:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param9:String})]) = {param10:String})))
+    AND ((length(arrayDistinct(arrayFilter(x -> (x != ''), arrayMap(v -> (e.metadata_values[indexOf(e.metadata_names, v)]), array('attributes.agent.name', 'lc_agent_name', 'attributes.gen_ai.agent.name'))))) = 1) AND (((e.metadata_values[indexOf(e.metadata_names, 'attributes.gen_ai.operation.name')]) = 'invoke_agent') OR (((e.metadata_values[indexOf(e.metadata_names, 'attributes.openinference.span.kind')]) = 'AGENT') AND ((e.metadata_values[indexOf(e.metadata_names, 'attributes.agent.name')]) != ''))))",
   },
 ]
 `;
@@ -11913,20 +12132,21 @@ exports[`golden: events row-selection planner family > planner select=count agen
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": "attributes.gen_ai.operation.name",
-      "param5": "invoke_agent",
-      "param6": "attributes.openinference.span.kind",
-      "param7": "AGENT",
+      "param3": "attributes.gen_ai.operation.name",
+      "param4": "invoke_agent",
+      "param5": "attributes.openinference.span.kind",
+      "param6": "AGENT",
     },
     "route": "unknown",
     "sql": "SELECT count(*) AS count
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})) AND ((has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param5:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param7:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param7:String}))) AND ((length(arrayDistinct(arrayFilter(x -> (x != ''), arrayMap(v -> (e.metadata_values[indexOf(e.metadata_names, v)]), array('attributes.agent.name', 'lc_agent_name', 'attributes.gen_ai.agent.name'))))) = 1) AND (((e.metadata_values[indexOf(e.metadata_names, 'attributes.gen_ai.operation.name')]) = 'invoke_agent') OR (((e.metadata_values[indexOf(e.metadata_names, 'attributes.openinference.span.kind')]) = 'AGENT') AND ((e.metadata_values[indexOf(e.metadata_names, 'attributes.agent.name')]) != '')))))",
+    AND (e.type IN ({param2:Array(String)}))
+    AND ((has(e.metadata_names, {param3:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param3:String})]) = {param4:String})) OR (has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param6:String})))
+    AND ((length(arrayDistinct(arrayFilter(x -> (x != ''), arrayMap(v -> (e.metadata_values[indexOf(e.metadata_names, v)]), array('attributes.agent.name', 'lc_agent_name', 'attributes.gen_ai.agent.name'))))) = 1) AND (((e.metadata_values[indexOf(e.metadata_names, 'attributes.gen_ai.operation.name')]) = 'invoke_agent') OR (((e.metadata_values[indexOf(e.metadata_names, 'attributes.openinference.span.kind')]) = 'AGENT') AND ((e.metadata_values[indexOf(e.metadata_names, 'attributes.agent.name')]) != ''))))",
   },
 ]
 `;
@@ -11937,20 +12157,20 @@ exports[`golden: events row-selection planner family > planner select=count agen
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": "attributes.agent.name",
-      "param5": "Researcher",
-      "param6": "lc_agent_name",
-      "param7": "attributes.gen_ai.agent.name",
+      "param3": "attributes.agent.name",
+      "param4": "Researcher",
+      "param5": "lc_agent_name",
+      "param6": "attributes.gen_ai.agent.name",
     },
     "route": "unknown",
     "sql": "SELECT count(*) AS count
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})) AND ((has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param5:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param5:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param5:String}))))",
+    AND (e.type IN ({param2:Array(String)}))
+    AND ((has(e.metadata_names, {param3:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param3:String})]) = {param4:String})) OR (has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param4:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param4:String})))",
   },
 ]
 `;
@@ -11966,8 +12186,6 @@ exports[`golden: events row-selection planner family > planner select=count filt
       ],
       "param3": "quality",
       "param4": 0.5,
-      "param5": "quality",
-      "param6": 0.5,
     },
     "route": "unknown",
     "sql": "WITH
@@ -11982,11 +12200,11 @@ exports[`golden: events row-selection planner family > planner select=count filt
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -12000,7 +12218,7 @@ exports[`golden: events row-selection planner family > planner select=count filt
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
                 observation_id,
@@ -12027,11 +12245,11 @@ exports[`golden: events row-selection planner family > planner select=count filt
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -12045,7 +12263,7 @@ exports[`golden: events row-selection planner family > planner select=count filt
                 avg(value) AS avg_value
             FROM scores
             FINAL
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
@@ -12065,7 +12283,42 @@ FROM events_core AS e
 LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
-    AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))",
+    AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), ts.scores_avg)) = 0))",
+  },
+]
+`;
+
+exports[`golden: events row-selection planner family > planner select=count filter=positionInTrace 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": [
+        "GENERATION",
+      ],
+      "param3": 1,
+    },
+    "route": "unknown",
+    "sql": "WITH
+    qualifying_obs AS
+    (
+        SELECT
+            e.span_id,
+            ROW_NUMBER() OVER (PARTITION BY e.trace_id ORDER BY e.start_time ASC, e.event_ts ASC, e.span_id ASC) AS _rn
+        FROM events_core AS e
+        WHERE (e.project_id = {param1:String})
+            AND (e.type IN ({param2:Array(String)}))
+    )
+SELECT count(*) AS count
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.type IN ({param2:Array(String)}))
+    AND (e.span_id IN (
+        SELECT span_id
+        FROM qualifying_obs
+        WHERE _rn = {param3:UInt32}
+    ))",
   },
 ]
 `;
@@ -12076,8 +12329,7 @@ exports[`golden: events row-selection planner family > planner select=count-with
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
     },
@@ -12087,7 +12339,7 @@ exports[`golden: events row-selection planner family > planner select=count-with
     uniq(e.trace_id) AS unique_trace_count
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))",
+    AND (e.type IN ({param2:Array(String)}))",
   },
 ]
 `;
@@ -12098,15 +12350,14 @@ exports[`golden: events row-selection planner family > planner select=trace-dele
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": "2026-01-02 00:00:00.000",
-      "param5": "2026-01-01 00:00:00.000",
-      "param6": "golden-trace",
-      "param7": "golden-span",
-      "param8": 100,
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": "2026-01-01 00:00:00.000",
+      "param5": "golden-trace",
+      "param6": "golden-span",
+      "param7": 100,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -12115,9 +12366,8 @@ exports[`golden: events row-selection planner family > planner select=trace-dele
     e.start_time AS start_time
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})) AND (e.start_time < {param4:DateTime64(3, 'UTC')}))
-    AND (e.start_time <= {param5:DateTime64(6)})
-    AND ((e.start_time, xxHash32(e.trace_id), e.span_id) < ({param5:DateTime64(6)}, xxHash32({param6:String}), {param7:String}))
+    AND ((e.type IN ({param2:Array(String)})) AND (e.start_time < {param3:DateTime64(3, 'UTC')}))
+    AND ((e.start_time <= {param4:DateTime64(6)}) AND ((e.start_time, xxHash32(e.trace_id), e.span_id) < ({param4:DateTime64(6)}, xxHash32({param5:String}), {param6:String})))
 ORDER BY
     e.project_id DESC,
     toStartOfMinute(e.start_time) DESC,
@@ -12127,7 +12377,7 @@ ORDER BY
 LIMIT 1 BY
     e.trace_id,
     e.project_id
-LIMIT {param8:Int32}",
+LIMIT {param7:Int64}",
   },
 ]
 `;
@@ -12138,12 +12388,11 @@ exports[`golden: events row-selection planner family > planner select=trace-dele
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": "2026-01-02 00:00:00.000",
-      "param5": 100,
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": 100,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -12152,7 +12401,7 @@ exports[`golden: events row-selection planner family > planner select=trace-dele
     e.start_time AS start_time
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})) AND (e.start_time < {param4:DateTime64(3, 'UTC')}))
+    AND ((e.type IN ({param2:Array(String)})) AND (e.start_time < {param3:DateTime64(3, 'UTC')}))
 ORDER BY
     e.project_id DESC,
     toStartOfMinute(e.start_time) DESC,
@@ -12162,7 +12411,7 @@ ORDER BY
 LIMIT 1 BY
     e.trace_id,
     e.project_id
-LIMIT {param5:Int32}",
+LIMIT {param4:Int64}",
   },
 ]
 `;
@@ -12173,82 +12422,7 @@ exports[`golden: events row-selection planner family > planner selectMetadata=tr
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "golden",
-      "param4": "golden-trace",
-      "param5": 20001,
-    },
-    "route": "unknown",
-    "sql": "SELECT
-    e.span_id AS id,
-    e.trace_id AS trace_id,
-    e.project_id AS project_id,
-    e.environment AS environment,
-    e.type AS type,
-    e.parent_span_id AS parent_observation_id,
-    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
-    e.name AS name,
-    e.level AS level,
-    e.status_message AS status_message,
-    e.version AS version,
-    e.bookmarked AS bookmarked,
-    e.public AS public,
-    e.user_id AS user_id,
-    e.session_id AS session_id,
-    ifNull(
-        coalesce(
-            nullIf(e.trace_name, ''),
-            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
-        ),
-        ''
-    ) AS trace_name,
-    e.start_time AS start_time,
-    e.end_time AS end_time,
-    e.completion_start_time AS completion_start_time,
-    e.created_at AS created_at,
-    e.updated_at AS updated_at,
-    e.provided_model_name AS provided_model_name,
-    e.model_id AS internal_model_id,
-    e.model_parameters AS model_parameters,
-    e.provided_usage_details AS provided_usage_details,
-    e.usage_details AS usage_details,
-    e.provided_cost_details AS provided_cost_details,
-    e.cost_details AS cost_details,
-    e.total_cost AS total_cost,
-    e.prompt_id AS prompt_id,
-    e.prompt_name AS prompt_name,
-    e.prompt_version AS prompt_version,
-    e.tool_call_names AS tool_call_names,
-    e.usage_pricing_tier_id AS usage_pricing_tier_id,
-    e.usage_pricing_tier_name AS usage_pricing_tier_name,
-    mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values)) AS metadata,
-    e.tags AS tags,
-    e.release AS release,
-    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
-    if(
-        isNull(e.completion_start_time),
-        NULL,
-        dateDiff('millisecond', e.start_time, e.completion_start_time)
-    ) AS time_to_first_token
-FROM events_full AS e
-WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (position(e.input, {param3:String}) > 0) AND (e.trace_id = {param4:String}))
-ORDER BY
-    e.project_id ASC,
-    toStartOfMinute(e.start_time) ASC,
-    e.start_time ASC
-LIMIT {param5:Int32}",
-  },
-]
-`;
-
-exports[`golden: events row-selection planner family > planner selectMetadata=true filter=none 1`] = `
-[
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "golden-project",
-      "param2": "golden-project",
+      "param2": "golden",
       "param3": "golden-trace",
       "param4": 20001,
     },
@@ -12295,6 +12469,82 @@ exports[`golden: events row-selection planner family > planner selectMetadata=tr
     e.tool_call_names AS tool_call_names,
     e.usage_pricing_tier_id AS usage_pricing_tier_id,
     e.usage_pricing_tier_name AS usage_pricing_tier_name,
+    mapFromArrays(
+        arrayReverse(e.metadata_names),
+        arrayReverse(arrayMap(v -> leftUTF8(v, 200), e.metadata_values))
+    ) AS metadata,
+    e.tags AS tags,
+    e.release AS release,
+    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
+    if(
+        isNull(e.completion_start_time),
+        NULL,
+        dateDiff('millisecond', e.start_time, e.completion_start_time)
+    ) AS time_to_first_token
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND ((position(e.input, {param2:String}) > 0) AND (e.trace_id = {param3:String}))
+ORDER BY
+    e.project_id ASC,
+    toStartOfMinute(e.start_time) ASC,
+    e.start_time ASC
+LIMIT {param4:Int64}",
+  },
+]
+`;
+
+exports[`golden: events row-selection planner family > planner selectMetadata=true filter=none 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-trace",
+      "param3": 20001,
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.project_id AS project_id,
+    e.environment AS environment,
+    e.type AS type,
+    e.parent_span_id AS parent_observation_id,
+    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
+    e.name AS name,
+    e.level AS level,
+    e.status_message AS status_message,
+    e.version AS version,
+    e.bookmarked AS bookmarked,
+    e.public AS public,
+    e.user_id AS user_id,
+    e.session_id AS session_id,
+    ifNull(
+        coalesce(
+            nullIf(e.trace_name, ''),
+            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+        ),
+        ''
+    ) AS trace_name,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    e.completion_start_time AS completion_start_time,
+    e.created_at AS created_at,
+    e.updated_at AS updated_at,
+    e.provided_model_name AS provided_model_name,
+    e.model_id AS internal_model_id,
+    e.model_parameters AS model_parameters,
+    e.provided_usage_details AS provided_usage_details,
+    e.usage_details AS usage_details,
+    e.provided_cost_details AS provided_cost_details,
+    e.cost_details AS cost_details,
+    e.total_cost AS total_cost,
+    e.prompt_id AS prompt_id,
+    e.prompt_name AS prompt_name,
+    e.prompt_version AS prompt_version,
+    e.tool_call_names AS tool_call_names,
+    e.usage_pricing_tier_id AS usage_pricing_tier_id,
+    e.usage_pricing_tier_name AS usage_pricing_tier_name,
     mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values)) AS metadata,
     e.tags AS tags,
     e.release AS release,
@@ -12306,12 +12556,12 @@ exports[`golden: events row-selection planner family > planner selectMetadata=tr
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.trace_id = {param3:String}))
+    AND (e.trace_id = {param2:String})
 ORDER BY
     e.project_id ASC,
     toStartOfMinute(e.start_time) ASC,
     e.start_time ASC
-LIMIT {param4:Int32}",
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -12322,11 +12572,10 @@ exports[`golden: events row-selection planner family > planner toolData=counts 1
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": 50,
+      "param3": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -12383,8 +12632,8 @@ exports[`golden: events row-selection planner family > planner toolData=counts 1
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
-LIMIT {param4:Int32}",
+    AND (e.type IN ({param2:Array(String)}))
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -12395,11 +12644,10 @@ exports[`golden: events row-selection planner family > planner toolData=full 1`]
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": 50,
+      "param3": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -12456,8 +12704,8 @@ exports[`golden: events row-selection planner family > planner toolData=full 1`]
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
-LIMIT {param4:Int32}",
+    AND (e.type IN ({param2:Array(String)}))
+LIMIT {param3:Int64}",
   },
 ]
 `;
@@ -12473,9 +12721,7 @@ exports[`golden: events row-selection planner family > scores dedup skipped > pl
       ],
       "param3": "quality",
       "param4": 0.5,
-      "param5": "quality",
-      "param6": 0.5,
-      "param7": 50,
+      "param5": 50,
     },
     "route": "unknown",
     "sql": "WITH
@@ -12490,11 +12736,11 @@ exports[`golden: events row-selection planner family > scores dedup skipped > pl
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -12507,7 +12753,7 @@ exports[`golden: events row-selection planner family > scores dedup skipped > pl
                 string_value,
                 avg(value) AS avg_value
             FROM scores
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
                 observation_id,
@@ -12534,11 +12780,11 @@ exports[`golden: events row-selection planner family > scores dedup skipped > pl
             ) AS scores_avg,
             groupArrayIf(
                 concat(name, ':', string_value),
-                (data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)
+                ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value))
             ) AS score_categories,
             groupUniqArrayIf(
                 concat(name, ':', lowerUTF8(string_value)),
-                (data_type = 'BOOLEAN') AND notEmpty(string_value)
+                ((data_type = 'BOOLEAN') AND notEmpty(string_value))
             ) AS score_booleans
         FROM
         (
@@ -12551,7 +12797,7 @@ exports[`golden: events row-selection planner family > scores dedup skipped > pl
                 string_value,
                 avg(value) AS avg_value
             FROM scores
-            WHERE (project_id = {param1:String})
+            WHERE (scores.project_id = {param1:String})
                 AND (observation_id IS NULL)
                 AND (name IN ({param2:Array(String)}))
             GROUP BY
@@ -12620,8 +12866,144 @@ FROM events_core AS e
 LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
-    AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))
-LIMIT {param7:Int32}",
+    AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), ts.scores_avg)) = 0))
+LIMIT {param5:Int64}",
+  },
+]
+`;
+
+exports[`golden: events row-selection planner family > topic filters > planner filter=positionInTrace first+topic any of 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param10": 50,
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": "2025-11-29 00:00:00.000",
+      "param5": "2026-01-02 00:00:00.001",
+      "param6": "golden-facet",
+      "param7": [
+        "golden-run",
+      ],
+      "param8": [
+        "golden-topic",
+      ],
+      "param9": 1,
+    },
+    "route": "unknown",
+    "sql": "WITH
+    qualifying_obs AS
+    (
+        SELECT
+            e.span_id,
+            ROW_NUMBER() OVER (PARTITION BY e.trace_id ORDER BY e.start_time ASC, e.event_ts ASC, e.span_id ASC) AS _rn
+        FROM events_core AS e
+        WHERE (e.project_id = {param1:String})
+            AND ((e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.start_time < {param3:DateTime64(3, 'UTC')}))
+    )
+SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.project_id AS project_id,
+    e.environment AS environment,
+    e.type AS type,
+    e.parent_span_id AS parent_observation_id,
+    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
+    e.name AS name,
+    e.level AS level,
+    e.status_message AS status_message,
+    e.version AS version,
+    e.bookmarked AS bookmarked,
+    e.public AS public,
+    e.user_id AS user_id,
+    e.session_id AS session_id,
+    ifNull(
+        coalesce(
+            nullIf(e.trace_name, ''),
+            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+        ),
+        ''
+    ) AS trace_name,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    e.completion_start_time AS completion_start_time,
+    e.created_at AS created_at,
+    e.updated_at AS updated_at,
+    e.provided_model_name AS provided_model_name,
+    e.model_id AS internal_model_id,
+    e.model_parameters AS model_parameters,
+    e.provided_usage_details AS provided_usage_details,
+    e.usage_details AS usage_details,
+    e.provided_cost_details AS provided_cost_details,
+    e.cost_details AS cost_details,
+    e.total_cost AS total_cost,
+    e.prompt_id AS prompt_id,
+    e.prompt_name AS prompt_name,
+    e.prompt_version AS prompt_version,
+    e.tool_call_names AS tool_call_names,
+    e.usage_pricing_tier_id AS usage_pricing_tier_id,
+    e.usage_pricing_tier_name AS usage_pricing_tier_name,
+    e.tags AS tags,
+    e.release AS release,
+    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
+    if(
+        isNull(e.completion_start_time),
+        NULL,
+        dateDiff('millisecond', e.start_time, e.completion_start_time)
+    ) AS time_to_first_token
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND ((e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.start_time < {param3:DateTime64(3, 'UTC')}))
+    AND (e.trace_id IN (
+        SELECT current.trace_id
+        FROM
+        (
+            SELECT
+                ta.trace_id,
+                ta.facet_id,
+                ta.facet_version,
+                ta.unit_start_time,
+                ta.summary_processed_at,
+                ta.topic_stable_id,
+                ta.topic_id,
+                ta.clustering_run_id
+            FROM topic_assignments AS ta
+            WHERE (ta.project_id = {param1:String})
+                AND (ta.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+                AND (ta.unit_start_time < {param5:DateTime64(3, 'UTC')})
+                AND (ta.facet_id = {param6:String})
+                AND (ta.trace_id != '')
+                AND (ta.trace_id IN (
+                    SELECT tc.trace_id
+                    FROM topic_assignments AS tc
+                    WHERE (tc.project_id = {param1:String})
+                        AND (tc.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+                        AND (tc.unit_start_time < {param5:DateTime64(3, 'UTC')})
+                        AND (tc.facet_id = {param6:String})
+                        AND (tc.trace_id != '')
+                        AND (tc.clustering_run_id IN ({param7:Array(String)}))
+                        AND (tc.topic_stable_id IN ({param8:Array(String)}))
+                ))
+                AND (ta.clustering_run_id IN ({param7:Array(String)}))
+            ORDER BY
+                ta.facet_version DESC,
+                ta.created_at DESC,
+                ta.origin DESC
+            LIMIT 1 BY
+                ta.facet_id,
+                ta.clustering_run_id,
+                ta.trace_id
+        ) AS current
+        WHERE current.topic_stable_id IN ({param8:Array(String)})
+    ))
+    AND (e.span_id IN (
+        SELECT span_id
+        FROM qualifying_obs
+        WHERE _rn = {param9:UInt32}
+    ))
+LIMIT {param10:Int64}",
   },
 ]
 `;
@@ -12632,20 +13014,18 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param10": [
-        "golden-topic",
-      ],
-      "param11": 50,
-      "param2": "golden-project",
-      "param3": "2025-12-01 00:00:00.000",
-      "param4": "2026-01-02 00:00:00.000",
-      "param5": "golden-project",
-      "param6": "2025-11-29 00:00:00.000",
-      "param7": "2026-01-02 00:00:00.001",
-      "param8": "golden-facet",
-      "param9": [
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": "2025-11-29 00:00:00.000",
+      "param5": "2026-01-02 00:00:00.001",
+      "param6": "golden-facet",
+      "param7": [
         "golden-run",
       ],
+      "param8": [
+        "golden-topic",
+      ],
+      "param9": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -12700,50 +13080,50 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.start_time >= {param3:DateTime64(3, 'UTC')}) AND (e.start_time < {param4:DateTime64(3, 'UTC')}))
+    AND ((e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.start_time < {param3:DateTime64(3, 'UTC')}))
     AND (e.trace_id IN (
-        SELECT trace_id
+        SELECT current.trace_id
         FROM
         (
             SELECT
-                trace_id,
-                facet_id,
-                facet_version,
-                unit_start_time,
-                summary_processed_at,
-                topic_stable_id,
-                topic_id,
-                clustering_run_id
-            FROM topic_assignments
-            WHERE (project_id = {param5:String})
-                AND (unit_start_time >= {param6:DateTime64(3, 'UTC')})
-                AND (unit_start_time < {param7:DateTime64(3, 'UTC')})
-                AND (facet_id = {param8:String})
-                AND (trace_id != '')
-                AND (trace_id IN (
-                    SELECT trace_id
-                    FROM topic_assignments
-                    WHERE (project_id = {param5:String})
-                        AND (unit_start_time >= {param6:DateTime64(3, 'UTC')})
-                        AND (unit_start_time < {param7:DateTime64(3, 'UTC')})
-                        AND (facet_id = {param8:String})
-                        AND (trace_id != '')
-                        AND (clustering_run_id IN ({param9:Array(String)}))
-                        AND (topic_stable_id IN ({param10:Array(String)}))
+                ta.trace_id,
+                ta.facet_id,
+                ta.facet_version,
+                ta.unit_start_time,
+                ta.summary_processed_at,
+                ta.topic_stable_id,
+                ta.topic_id,
+                ta.clustering_run_id
+            FROM topic_assignments AS ta
+            WHERE (ta.project_id = {param1:String})
+                AND (ta.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+                AND (ta.unit_start_time < {param5:DateTime64(3, 'UTC')})
+                AND (ta.facet_id = {param6:String})
+                AND (ta.trace_id != '')
+                AND (ta.trace_id IN (
+                    SELECT tc.trace_id
+                    FROM topic_assignments AS tc
+                    WHERE (tc.project_id = {param1:String})
+                        AND (tc.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+                        AND (tc.unit_start_time < {param5:DateTime64(3, 'UTC')})
+                        AND (tc.facet_id = {param6:String})
+                        AND (tc.trace_id != '')
+                        AND (tc.clustering_run_id IN ({param7:Array(String)}))
+                        AND (tc.topic_stable_id IN ({param8:Array(String)}))
                 ))
-                AND (clustering_run_id IN ({param9:Array(String)}))
+                AND (ta.clustering_run_id IN ({param7:Array(String)}))
             ORDER BY
-                facet_version DESC,
-                created_at DESC,
-                origin DESC
+                ta.facet_version DESC,
+                ta.created_at DESC,
+                ta.origin DESC
             LIMIT 1 BY
-                facet_id,
-                clustering_run_id,
-                trace_id
-        )
-        WHERE topic_stable_id IN ({param10:Array(String)})
+                ta.facet_id,
+                ta.clustering_run_id,
+                ta.trace_id
+        ) AS current
+        WHERE current.topic_stable_id IN ({param8:Array(String)})
     ))
-LIMIT {param11:Int32}",
+LIMIT {param9:Int64}",
   },
 ]
 `;
@@ -12754,10 +13134,9 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "2026-01-02 00:00:00.000",
-      "param4": "2025-12-01 00:00:00.000",
-      "param5": 50,
+      "param2": "2026-01-02 00:00:00.000",
+      "param3": "2025-12-01 00:00:00.000",
+      "param4": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -12812,9 +13191,9 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.start_time >= {param3:DateTime64(3, 'UTC')}) AND (e.start_time < {param4:DateTime64(3, 'UTC')}))
+    AND ((e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.start_time < {param3:DateTime64(3, 'UTC')}))
     AND (0 = 1)
-LIMIT {param5:Int32}",
+LIMIT {param4:Int64}",
   },
 ]
 `;
@@ -12825,20 +13204,18 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param10": [
-        "golden-topic",
-      ],
-      "param11": 50,
-      "param2": "golden-project",
-      "param3": "2025-12-01 00:00:00.000",
-      "param4": "2026-01-02 00:00:00.000",
-      "param5": "golden-project",
-      "param6": "2025-11-29 00:00:00.000",
-      "param7": "2026-01-02 00:00:00.001",
-      "param8": "golden-facet",
-      "param9": [
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": "2025-11-29 00:00:00.000",
+      "param5": "2026-01-02 00:00:00.001",
+      "param6": "golden-facet",
+      "param7": [
         "golden-run",
       ],
+      "param8": [
+        "golden-topic",
+      ],
+      "param9": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -12893,50 +13270,50 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.start_time >= {param3:DateTime64(3, 'UTC')}) AND (e.start_time < {param4:DateTime64(3, 'UTC')}))
+    AND ((e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.start_time < {param3:DateTime64(3, 'UTC')}))
     AND (e.trace_id NOT IN (
-        SELECT trace_id
+        SELECT current.trace_id
         FROM
         (
             SELECT
-                trace_id,
-                facet_id,
-                facet_version,
-                unit_start_time,
-                summary_processed_at,
-                topic_stable_id,
-                topic_id,
-                clustering_run_id
-            FROM topic_assignments
-            WHERE (project_id = {param5:String})
-                AND (unit_start_time >= {param6:DateTime64(3, 'UTC')})
-                AND (unit_start_time < {param7:DateTime64(3, 'UTC')})
-                AND (facet_id = {param8:String})
-                AND (trace_id != '')
-                AND (trace_id IN (
-                    SELECT trace_id
-                    FROM topic_assignments
-                    WHERE (project_id = {param5:String})
-                        AND (unit_start_time >= {param6:DateTime64(3, 'UTC')})
-                        AND (unit_start_time < {param7:DateTime64(3, 'UTC')})
-                        AND (facet_id = {param8:String})
-                        AND (trace_id != '')
-                        AND (clustering_run_id IN ({param9:Array(String)}))
-                        AND (topic_stable_id IN ({param10:Array(String)}))
+                ta.trace_id,
+                ta.facet_id,
+                ta.facet_version,
+                ta.unit_start_time,
+                ta.summary_processed_at,
+                ta.topic_stable_id,
+                ta.topic_id,
+                ta.clustering_run_id
+            FROM topic_assignments AS ta
+            WHERE (ta.project_id = {param1:String})
+                AND (ta.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+                AND (ta.unit_start_time < {param5:DateTime64(3, 'UTC')})
+                AND (ta.facet_id = {param6:String})
+                AND (ta.trace_id != '')
+                AND (ta.trace_id IN (
+                    SELECT tc.trace_id
+                    FROM topic_assignments AS tc
+                    WHERE (tc.project_id = {param1:String})
+                        AND (tc.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+                        AND (tc.unit_start_time < {param5:DateTime64(3, 'UTC')})
+                        AND (tc.facet_id = {param6:String})
+                        AND (tc.trace_id != '')
+                        AND (tc.clustering_run_id IN ({param7:Array(String)}))
+                        AND (tc.topic_stable_id IN ({param8:Array(String)}))
                 ))
-                AND (clustering_run_id IN ({param9:Array(String)}))
+                AND (ta.clustering_run_id IN ({param7:Array(String)}))
             ORDER BY
-                facet_version DESC,
-                created_at DESC,
-                origin DESC
+                ta.facet_version DESC,
+                ta.created_at DESC,
+                ta.origin DESC
             LIMIT 1 BY
-                facet_id,
-                clustering_run_id,
-                trace_id
-        )
-        WHERE topic_stable_id IN ({param10:Array(String)})
+                ta.facet_id,
+                ta.clustering_run_id,
+                ta.trace_id
+        ) AS current
+        WHERE current.topic_stable_id IN ({param8:Array(String)})
     ))
-LIMIT {param11:Int32}",
+LIMIT {param9:Int64}",
   },
 ]
 `;
@@ -12947,10 +13324,9 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "2025-12-01 00:00:00.000",
-      "param4": "2026-01-02 00:00:00.000",
-      "param5": 50,
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -13005,9 +13381,9 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.start_time >= {param3:DateTime64(3, 'UTC')}) AND (e.start_time < {param4:DateTime64(3, 'UTC')}))
+    AND ((e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.start_time < {param3:DateTime64(3, 'UTC')}))
     AND (0 = 1)
-LIMIT {param5:Int32}",
+LIMIT {param4:Int64}",
   },
 ]
 `;
@@ -13018,10 +13394,9 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "2025-12-01 00:00:00.000",
-      "param4": "2026-01-02 00:00:00.000",
-      "param5": 50,
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": 50,
     },
     "route": "unknown",
     "sql": "SELECT
@@ -13076,8 +13451,8 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.start_time >= {param3:DateTime64(3, 'UTC')}) AND (e.start_time < {param4:DateTime64(3, 'UTC')}))
-LIMIT {param5:Int32}",
+    AND ((e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.start_time < {param3:DateTime64(3, 'UTC')}))
+LIMIT {param4:Int64}",
   },
 ]
 `;
@@ -13089,29 +13464,21 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     "params": {
       "param1": "golden-project",
       "param10": [
-        "golden-topic",
-      ],
-      "param11": "golden-project",
-      "param12": "2025-11-29 00:00:00.000",
-      "param13": "2026-01-02 00:00:00.001",
-      "param14": "golden-facet-b",
-      "param15": [
-        "golden-run",
-      ],
-      "param16": [
         "golden-topic-b",
       ],
-      "param17": 50,
-      "param2": "golden-project",
-      "param3": "2025-12-01 00:00:00.000",
-      "param4": "2026-01-02 00:00:00.000",
-      "param5": "golden-project",
-      "param6": "2025-11-29 00:00:00.000",
-      "param7": "2026-01-02 00:00:00.001",
-      "param8": "golden-facet",
-      "param9": [
+      "param11": 50,
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": "2025-11-29 00:00:00.000",
+      "param5": "2026-01-02 00:00:00.001",
+      "param6": "golden-facet",
+      "param7": [
         "golden-run",
       ],
+      "param8": [
+        "golden-topic",
+      ],
+      "param9": "golden-facet-b",
     },
     "route": "unknown",
     "sql": "SELECT
@@ -13166,92 +13533,92 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.start_time >= {param3:DateTime64(3, 'UTC')}) AND (e.start_time < {param4:DateTime64(3, 'UTC')}))
+    AND ((e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.start_time < {param3:DateTime64(3, 'UTC')}))
     AND (e.trace_id IN (
-        SELECT trace_id
+        SELECT current.trace_id
         FROM
         (
             SELECT
-                trace_id,
-                facet_id,
-                facet_version,
-                unit_start_time,
-                summary_processed_at,
-                topic_stable_id,
-                topic_id,
-                clustering_run_id
-            FROM topic_assignments
-            WHERE (project_id = {param5:String})
-                AND (unit_start_time >= {param6:DateTime64(3, 'UTC')})
-                AND (unit_start_time < {param7:DateTime64(3, 'UTC')})
-                AND (facet_id = {param8:String})
-                AND (trace_id != '')
-                AND (trace_id IN (
-                    SELECT trace_id
-                    FROM topic_assignments
-                    WHERE (project_id = {param5:String})
-                        AND (unit_start_time >= {param6:DateTime64(3, 'UTC')})
-                        AND (unit_start_time < {param7:DateTime64(3, 'UTC')})
-                        AND (facet_id = {param8:String})
-                        AND (trace_id != '')
-                        AND (clustering_run_id IN ({param9:Array(String)}))
-                        AND (topic_stable_id IN ({param10:Array(String)}))
+                ta.trace_id,
+                ta.facet_id,
+                ta.facet_version,
+                ta.unit_start_time,
+                ta.summary_processed_at,
+                ta.topic_stable_id,
+                ta.topic_id,
+                ta.clustering_run_id
+            FROM topic_assignments AS ta
+            WHERE (ta.project_id = {param1:String})
+                AND (ta.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+                AND (ta.unit_start_time < {param5:DateTime64(3, 'UTC')})
+                AND (ta.facet_id = {param6:String})
+                AND (ta.trace_id != '')
+                AND (ta.trace_id IN (
+                    SELECT tc.trace_id
+                    FROM topic_assignments AS tc
+                    WHERE (tc.project_id = {param1:String})
+                        AND (tc.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+                        AND (tc.unit_start_time < {param5:DateTime64(3, 'UTC')})
+                        AND (tc.facet_id = {param6:String})
+                        AND (tc.trace_id != '')
+                        AND (tc.clustering_run_id IN ({param7:Array(String)}))
+                        AND (tc.topic_stable_id IN ({param8:Array(String)}))
                 ))
-                AND (clustering_run_id IN ({param9:Array(String)}))
+                AND (ta.clustering_run_id IN ({param7:Array(String)}))
             ORDER BY
-                facet_version DESC,
-                created_at DESC,
-                origin DESC
+                ta.facet_version DESC,
+                ta.created_at DESC,
+                ta.origin DESC
             LIMIT 1 BY
-                facet_id,
-                clustering_run_id,
-                trace_id
-        )
-        WHERE topic_stable_id IN ({param10:Array(String)})
+                ta.facet_id,
+                ta.clustering_run_id,
+                ta.trace_id
+        ) AS current
+        WHERE current.topic_stable_id IN ({param8:Array(String)})
     ))
     AND (e.trace_id NOT IN (
-        SELECT trace_id
+        SELECT current.trace_id
         FROM
         (
             SELECT
-                trace_id,
-                facet_id,
-                facet_version,
-                unit_start_time,
-                summary_processed_at,
-                topic_stable_id,
-                topic_id,
-                clustering_run_id
-            FROM topic_assignments
-            WHERE (project_id = {param11:String})
-                AND (unit_start_time >= {param12:DateTime64(3, 'UTC')})
-                AND (unit_start_time < {param13:DateTime64(3, 'UTC')})
-                AND (facet_id = {param14:String})
-                AND (trace_id != '')
-                AND (trace_id IN (
-                    SELECT trace_id
-                    FROM topic_assignments
-                    WHERE (project_id = {param11:String})
-                        AND (unit_start_time >= {param12:DateTime64(3, 'UTC')})
-                        AND (unit_start_time < {param13:DateTime64(3, 'UTC')})
-                        AND (facet_id = {param14:String})
-                        AND (trace_id != '')
-                        AND (clustering_run_id IN ({param15:Array(String)}))
-                        AND (topic_stable_id IN ({param16:Array(String)}))
+                ta.trace_id,
+                ta.facet_id,
+                ta.facet_version,
+                ta.unit_start_time,
+                ta.summary_processed_at,
+                ta.topic_stable_id,
+                ta.topic_id,
+                ta.clustering_run_id
+            FROM topic_assignments AS ta
+            WHERE (ta.project_id = {param1:String})
+                AND (ta.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+                AND (ta.unit_start_time < {param5:DateTime64(3, 'UTC')})
+                AND (ta.facet_id = {param9:String})
+                AND (ta.trace_id != '')
+                AND (ta.trace_id IN (
+                    SELECT tc.trace_id
+                    FROM topic_assignments AS tc
+                    WHERE (tc.project_id = {param1:String})
+                        AND (tc.unit_start_time >= {param4:DateTime64(3, 'UTC')})
+                        AND (tc.unit_start_time < {param5:DateTime64(3, 'UTC')})
+                        AND (tc.facet_id = {param9:String})
+                        AND (tc.trace_id != '')
+                        AND (tc.clustering_run_id IN ({param7:Array(String)}))
+                        AND (tc.topic_stable_id IN ({param10:Array(String)}))
                 ))
-                AND (clustering_run_id IN ({param15:Array(String)}))
+                AND (ta.clustering_run_id IN ({param7:Array(String)}))
             ORDER BY
-                facet_version DESC,
-                created_at DESC,
-                origin DESC
+                ta.facet_version DESC,
+                ta.created_at DESC,
+                ta.origin DESC
             LIMIT 1 BY
-                facet_id,
-                clustering_run_id,
-                trace_id
-        )
-        WHERE topic_stable_id IN ({param16:Array(String)})
+                ta.facet_id,
+                ta.clustering_run_id,
+                ta.trace_id
+        ) AS current
+        WHERE current.topic_stable_id IN ({param10:Array(String)})
     ))
-LIMIT {param17:Int32}",
+LIMIT {param11:Int64}",
   },
 ]
 `;

@@ -11,6 +11,7 @@ import {
   CLICKHOUSE_TEXT_EXPORT_FORMATS,
   CLICKHOUSE_TEXT_EXPORT_SETTINGS,
 } from "../../clickhouse/textExportFormats";
+import { compileClickhouseQuery } from "../../query-ast/compile";
 import { getClickhouseKysely } from "../../query-ast/dialect";
 import {
   aliasRef,
@@ -34,7 +35,6 @@ import {
   tupleElement,
 } from "../../query-ast/extensions";
 import {
-  compileEventsBlobExport,
   planEventsBlobExportRows,
   type EventsBlobExportRows,
   type EventsStreamQueryInput,
@@ -387,9 +387,14 @@ export function buildEventsBatchExportFormattedQuery({
         ).as(name),
       ),
     );
-  const { sql, params } = compileEventsBlobExport(query, input.projectId, {
-    quotedOutputAliases: true,
-  });
+  const { sql, params } = compileClickhouseQuery(
+    query,
+    input.projectId,
+    undefined,
+    {
+      quotedOutputAliases: true,
+    },
+  );
 
   return {
     query: sql,
