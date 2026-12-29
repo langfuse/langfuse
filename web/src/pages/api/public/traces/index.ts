@@ -25,10 +25,8 @@ import {
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
 import { telemetry } from "@/src/features/telemetry";
-import {
-  canPublishTraces,
-  recordDroppedPublicFlags,
-} from "@/src/features/public-api/server/tracePublishing";
+import { canPublishTraces } from "@/src/features/traces/server/fns/canPublishTraces";
+import { recordDroppedPublicFlags } from "@/src/features/traces/server/fns/recordDroppedPublicFlags";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import {
   generateTracesForPublicApi,

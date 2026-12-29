@@ -11,7 +11,7 @@ import {
   withoutPublicFlags,
 } from "@langfuse/shared/src/server";
 
-import { recordDroppedPublicFlags } from "@/src/features/public-api/server/tracePublishing";
+import { recordDroppedPublicFlags } from "@/src/features/traces/server/fns/recordDroppedPublicFlags";
 
 type OtelIngestionConfig = {
   projectId: string;

@@ -8,7 +8,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { z } from "zod";
 import { ForbiddenError } from "@langfuse/shared";
-import { canPublishTraces } from "@/src/features/public-api/server/tracePublishing";
+import { canPublishTraces } from "@/src/features/traces/server/fns/canPublishTraces";
 import { env } from "@/src/env.mjs";
 import {
   gunzipOtelRequestBody,

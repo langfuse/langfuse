@@ -48,10 +48,8 @@ import {
   missingProjectError,
   enforceAuth,
 } from "@/src/features/public-api/server/enforceAuth";
-import {
-  canPublishTraces,
-  recordDroppedPublicFlags,
-} from "@/src/features/public-api/server/tracePublishing";
+import { canPublishTraces } from "@/src/features/traces/server/fns/canPublishTraces";
+import { recordDroppedPublicFlags } from "@/src/features/traces/server/fns/recordDroppedPublicFlags";
 import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 import { type ProjectAction } from "@langfuse/shared/rbac";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
