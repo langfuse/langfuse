@@ -255,12 +255,7 @@ function addToolArgumentFromContentPart(
   }
 }
 
-/**
- * Helper to add tool calls from OTel GenAI semconv `parts` arrays
- * (gen_ai.output.messages): {type: "tool_call", id, name, arguments}.
- * Emitted by Pydantic AI, Google ADK, and other OTel GenAI semconv sources.
- * `tool_call_response` parts (tool results, not calls) are skipped.
- */
+
 function addToolArgumentsFromOtelParts(
   args: ClickhouseToolArgument[],
   parts: unknown,
@@ -389,7 +384,6 @@ function extractToolCallsFromRawOutput(
     }
   }
 
-  // Tool calls in OTel GenAI semconv `parts` arrays (gen_ai.output.messages)
   addToolArgumentsFromOtelParts(args, obj.parts);
 
   // LangChain additional_kwargs: {additional_kwargs: {tool_calls: [...]}}
@@ -426,7 +420,6 @@ function extractToolCallsFromMessage(
     }
   }
 
-  // Tool calls in OTel GenAI semconv `parts` arrays (gen_ai.output.messages)
   addToolArgumentsFromOtelParts(args, msg.parts);
 }
 
