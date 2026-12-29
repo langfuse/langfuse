@@ -23,6 +23,8 @@ import { REGISTRY_TABLES } from "./schema";
  * - a CTE that reuses the name of a CTE in scope: a sibling's, or one an
  *   enclosing select declares. Inside its own body a CTE is not in scope,
  *   so a nested WITH there may reuse its name;
+ * - a CTE column list (`with c(a, b) as …`): ClickHouse names the body's
+ *   outputs by position, the passes by the select list;
  * - a schema-qualified FROM/JOIN name (`default.traces`): the registry
  *   describes tables by name only, not per database;
  * - two FROM/JOIN items of one select with the same name (alias, else table
@@ -62,6 +64,11 @@ function assertSelect(
   for (const cte of node.with?.expressions ?? []) {
     const name = cteName(cte);
     assertNameAllowed(name, visible);
+    if (cte.name.columns !== undefined) {
+      throw new QueryCompileError(
+        `CTE "${name}" declares a column list: ClickHouse reads its columns by position, but the compiler and the passes read them by name. Name the outputs in its select list instead.`,
+      );
+    }
     // The body sees the enclosing CTEs and the earlier siblings only.
     assertCteNames(cte.expression, visible);
     visible.add(name);

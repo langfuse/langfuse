@@ -90,7 +90,8 @@ must carry the `.golden.test.ts` suffix to run there.
   names (`default.traces`) are rejected, since the registry describes tables
   by name only. No two FROM/JOIN items of one select share a name (alias, else table name): in `traces join scores as traces`, `traces.` reads only the alias.
   A CTE body sees only the CTEs declared before it, so
-  recursive and cyclic CTEs are out. The passes then read every registry
+  recursive and cyclic CTEs are out. A CTE column list (`with c(a, b) as …`)
+  is rejected: name the outputs in the body's select list. The passes then read every registry
   name as its table. Rename or reorder the CTEs when the compile rejects
   them; add a physical table to the registry to read it.
 - **Identifiers, function and aggregate names must be plain identifiers** (`[A-Za-z_][A-Za-z0-9_]*`). The compiler writes them unquoted, so anything else fails to compile. This covers columns, tables, aliases, CTE names, and `sql.ref`; `sql.ref("e.*")` is rejected too, list the columns instead. The identifier `all` (any case) is rejected: unquoted, ClickHouse reads it as the ALL keyword (`group by all`). A positive integer after a qualifier (`x.1`) is tuple element access and compiles as is. `collate` is not supported. One opt-in exception: with `compileClickhouseQuery(query, projectId, "p", { quotedOutputAliases: true })`, an output alias of the root SELECT may be any non-empty text without a NUL byte, written quoted and escaped. Only the batch export (`buildEventsBatchExportFormattedQuery`) passes it, since its column names are the user's score names.

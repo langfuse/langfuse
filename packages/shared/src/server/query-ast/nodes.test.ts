@@ -716,6 +716,19 @@ describe("tenancy injection", () => {
       expect(() => checkNames(build())).toThrow(`CTE "a" is declared twice`);
     });
 
+    it("rejects a CTE column list", () => {
+      const query = db
+        .with("c(a, b)", (qb) =>
+          qb
+            .selectFrom("traces")
+            .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+            .select(["name as b", "id as a"]),
+        )
+        .selectFrom("c")
+        .select("c.a");
+      expect(() => checkNames(query)).toThrow(`CTE "c" declares a column list`);
+    });
+
     it("accepts the same CTE name in two separate subqueries", () => {
       // Neither `x` is in scope of the other.
       const sub = db
@@ -805,7 +818,7 @@ describe("tenancy injection", () => {
         "itself through a recursive CTE",
         () =>
           loose
-            .withRecursive("a(id)", (qb) => qb.selectFrom("a").select("id"))
+            .withRecursive("a", (qb) => qb.selectFrom("a").select("id"))
             .selectFrom("a")
             .select("id"),
       ],
