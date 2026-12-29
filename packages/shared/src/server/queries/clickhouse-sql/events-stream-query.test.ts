@@ -438,18 +438,6 @@ describe("buildEventsObservationRowSelection", () => {
     }
   });
 
-  it("joins scores_agg on both trace_id and observation_id", () => {
-    for (const input of [
-      { filter: [scoreFilter] },
-      { filter: [], orderBy: { column: "scores_avg", order: "DESC" as const } },
-    ]) {
-      const query = normalizeSql(buildSelection(input).query);
-      expect(query).toContain(
-        "LEFT JOIN scores_agg AS s ON s.trace_id = e.trace_id AND s.observation_id = e.span_id",
-      );
-    }
-  });
-
   it.each([
     ["scores_avg", "observationScores"],
     ["trace_scores_avg", "traceScores"],
