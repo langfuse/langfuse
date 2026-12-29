@@ -350,8 +350,9 @@ export type ClickhouseCompileOptions = {
   /**
    * GROUP BY, DISTINCT, LIMIT BY and PARTITION BY keys may carry a metadata
    * value or payload column (`largeGroupings.ts`). Set it only for a project
-   * on `LANGFUSE_METADATA_BREAKDOWN_PROJECT_IDS`, or at a call site that
-   * bounds the number of groups or the key length and says why.
+   * `shouldAllowLargeGroupings(projectId)` (`queryOptions.ts`) allows, or at a
+   * call site that bounds the number of groups or the key length and says
+   * why.
    */
   allowLargeGroupings?: boolean;
 };
