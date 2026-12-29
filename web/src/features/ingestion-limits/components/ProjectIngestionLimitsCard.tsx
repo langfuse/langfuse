@@ -1,5 +1,6 @@
 import Header from "@/src/components/layouts/header";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Card } from "@/src/components/ui/card";
 import { api } from "@/src/utils/api";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -53,14 +54,10 @@ export function ProjectIngestionLimitsCard({
           Cap incoming billable units (traces, observations, and API scores sent
           through the ingestion pipeline) for this project. Organization-level
           limits are always enforced alongside project limits.{" "}
-          <a
+          <InlineButton
+            text="Learn more"
             href="https://langfuse.com/docs/administration/ingestion-limits"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary underline underline-offset-4"
-          >
-            Learn more
-          </a>
+          />
         </p>
       </div>
 

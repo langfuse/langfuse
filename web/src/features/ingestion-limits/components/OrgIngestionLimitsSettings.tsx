@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "@langfuse/icons";
 import Header from "@/src/components/layouts/header";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Button } from "@/src/components/ui/button";
 import { Card } from "@/src/components/ui/card";
 import { Input } from "@/src/components/ui/input";
@@ -144,14 +145,10 @@ export function OrgIngestionLimitsSettings({ orgId }: { orgId: string }) {
             organization. Once a limit is reached, ingestion endpoints reject
             new requests with HTTP 429 until the window resets. Internal
             evaluator scores and Topics summaries are not counted.{" "}
-            <a
+            <InlineButton
+              text="Learn more"
               href="https://langfuse.com/docs/administration/ingestion-limits"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary underline underline-offset-4"
-            >
-              Learn more
-            </a>
+            />
           </p>
         </div>
 
