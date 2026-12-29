@@ -1615,23 +1615,15 @@ describe("time ranges", () => {
       name: "within: half-open",
       step: (qb) => qb.$call(within(column("e.start_time"), window)),
       where:
-        "e.project_id = {p1:String} and e.start_time >= {p2:DateTime64(6)} and e.start_time < {p3:DateTime64(6)}",
+        "e.project_id = {p1:String} and e.start_time >= {p2:DateTime64(3, 'UTC')} and e.start_time < {p3:DateTime64(3, 'UTC')}",
       params: ["2026-01-01 00:00:00.000", "2026-01-08 00:00:00.000"],
     },
     {
       name: "within: inclusive end",
       step: (qb) => qb.$call(within(column("e.start_time"), inclusive)),
       where:
-        "e.project_id = {p1:String} and e.start_time >= {p2:DateTime64(6)} and e.start_time <= {p2:DateTime64(6)}",
+        "e.project_id = {p1:String} and e.start_time >= {p2:DateTime64(3, 'UTC')} and e.start_time <= {p2:DateTime64(3, 'UTC')}",
       params: ["2026-01-01 00:00:00.000"],
-    },
-    {
-      name: "within: utc bind",
-      step: (qb) =>
-        qb.$call(within(column("e.start_time"), window, { bind: "utc" })),
-      where:
-        "e.project_id = {p1:String} and e.start_time >= {p2:DateTime64(3, 'UTC')} and e.start_time < {p3:DateTime64(3, 'UTC')}",
-      params: ["2026-01-01 00:00:00.000", "2026-01-08 00:00:00.000"],
     },
     {
       name: "withinConditions: condition pair",
@@ -1640,7 +1632,7 @@ describe("time ranges", () => {
           eb.and(withinConditions(eb, column("e.start_time"), window)),
         ),
       where:
-        "e.project_id = {p1:String} and (e.start_time >= {p2:DateTime64(6)} and e.start_time < {p3:DateTime64(6)})",
+        "e.project_id = {p1:String} and (e.start_time >= {p2:DateTime64(3, 'UTC')} and e.start_time < {p3:DateTime64(3, 'UTC')})",
       params: ["2026-01-01 00:00:00.000", "2026-01-08 00:00:00.000"],
     },
   ];

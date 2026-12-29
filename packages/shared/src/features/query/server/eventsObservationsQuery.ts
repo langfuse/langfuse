@@ -178,9 +178,7 @@ function astObservationsSource({
       events = events.where(conjunct);
     }
   }
-  events = events.$call(
-    within(column("e.start_time"), window, { bind: "utc" }),
-  );
+  events = events.$call(within(column("e.start_time"), window));
 
   // … inner join scores [final] on <join> … and scores.timestamp between <from> and <to>
   // The builder stays typed over `e` alone; the one measure that reads
@@ -195,7 +193,7 @@ function astObservationsSource({
           }),
         ),
       )
-      .$call(within(column("scores.timestamp"), window, { bind: "utc" }));
+      .$call(within(column("scores.timestamp"), window));
     return withScores.$call(
       skipScoresFinal
         ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)

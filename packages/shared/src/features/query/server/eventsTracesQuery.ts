@@ -166,9 +166,7 @@ function astTracesSource({
   for (const { conjuncts } of filters.filter((f) => !f.pruning)) {
     for (const conjunct of conjuncts) events = events.where(conjunct);
   }
-  events = events.$call(
-    within(column("e.start_time"), window, { bind: "utc" }),
-  );
+  events = events.$call(within(column("e.start_time"), window));
 
   let joined = events.$if(joinsScores, (qb) => {
     const withScores = qb
@@ -177,7 +175,7 @@ function astTracesSource({
           eventsTracesScoresJoin(eb, { liveScoresOnly: skipScoresFinal }),
         ),
       )
-      .$call(within(column("scores.timestamp"), window, { bind: "utc" }));
+      .$call(within(column("scores.timestamp"), window));
     return withScores.$call(
       skipScoresFinal
         ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)
@@ -221,7 +219,7 @@ function rootEventTraceIds(window: InclusiveTimeWindow) {
     .selectFrom("events as e")
     .select("e.trace_id")
     .where((eb) => eventsIsRootObservation(eb))
-    .$call(within(column("e.start_time"), window, { bind: "utc" }));
+    .$call(within(column("e.start_time"), window));
 }
 
 /**
