@@ -1,22 +1,14 @@
-import {
-  EvalTargetObject,
-  isTranscriptEvalType,
-  type EvalTemplateType,
-} from "@langfuse/shared";
-
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 
-/** An evaluator linked only to trace rules opens its test on Trace messages. */
-export function useEvaluatorInitialTargetObject({
+/** The rules an evaluator is linked to, newest link first. */
+export function useLinkedRules({
   projectId,
   evaluatorId,
-  evaluatorType,
 }: {
   projectId: string;
   evaluatorId: string;
-  evaluatorType: EvalTemplateType | undefined;
 }) {
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const canReadRules = useHasProjectAccess({
@@ -35,21 +27,9 @@ export function useEvaluatorInitialTargetObject({
     },
   );
 
-  const linkedOnlyToTraceRules =
-    evaluatorType !== undefined &&
-    isTranscriptEvalType(evaluatorType) &&
-    assignments.data !== undefined &&
-    assignments.data.length > 0 &&
-    assignments.data.every(
-      (assignment) =>
-        assignment.evaluationRule.targetObject ===
-        EvalTargetObject.TRACE_TRANSCRIPT,
-    );
-
   return {
     isPending: enabled && assignments.isPending,
-    initialTargetObject: linkedOnlyToTraceRules
-      ? EvalTargetObject.TRACE_TRANSCRIPT
-      : undefined,
+    linkedRules:
+      assignments.data?.map(({ evaluationRule }) => evaluationRule) ?? [],
   };
 }

@@ -19,6 +19,10 @@ import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/va
 import { getDefaultCodeEvalSource } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 import { DEFAULT_OBSERVATION_FILTER_WHEN_REMAPPING } from "@/src/features/evals/utils/evaluator-constants";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
+import {
+  targetForDefaultMapping,
+  type LinkedRule,
+} from "@/src/features/evals/v2/fns/evaluators/targetForDefaultMapping";
 import { TRANSCRIPT_DEFAULT_FIELDS } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
 import type { SessionSample } from "@/src/features/evals/v2/hooks/useEvaluatorSessionSamples";
@@ -162,7 +166,10 @@ type EvaluatorSetupStoreActions = {
   setTestPanelOpen: (testPanelOpen: boolean) => void;
   setRawResultOpen: (rawResultOpen: boolean) => void;
   setTestResultSize: (testResultSize: TestResultSize | null) => void;
-  applyDefinition: (definition: NormalizedEvaluatorDefinition) => void;
+  applyDefinition: (
+    definition: NormalizedEvaluatorDefinition,
+    linkedRules?: LinkedRule[],
+  ) => void;
 };
 
 export type EvaluatorSetupStoreState = {
@@ -277,41 +284,41 @@ function starterStateKeysForTarget(
     : DEFAULT_STATE_KEYS;
 }
 
-/** A new target drops the sample and resets every mapping to the target's default. */
+/** A new target drops the sample and resets every mapping to its saved field or the target's default. */
 const targetChange = (
   state: EvaluatorSetupStoreState,
   targetObject: EvaluatorTargetObject,
 ) => {
   const promptMessages = starterPromptForTarget(state, targetObject);
   const stateKeys = starterStateKeysForTarget(state, targetObject);
-  const initialTraceFields =
-    isTranscriptTargetObject(targetObject) &&
+  const savedFields =
     state.initialDefinition?.type === state.type
       ? buildInitialVariableFields(state.initialDefinition)
       : {};
+  const transcriptField = isTranscriptTargetObject(targetObject)
+    ? TRANSCRIPT_DEFAULT_FIELDS[targetObject]
+    : null;
   return {
     targetObject,
     selectedObservation: null,
     activeMapping: null,
     promptMessages,
     stateKeys,
-    variableFields: isTranscriptTargetObject(targetObject)
-      ? Object.fromEntries(
-          prepareEvaluatorDraft({
-            ...state,
-            promptMessages,
-            stateKeys,
-          }).mappings.map(({ variable }) => {
-            const initialField = initialTraceFields[variable];
-            return [
-              variable,
-              initialField?.selectedColumnId === TRANSCRIPT_EVAL_COLUMN
-                ? initialField
-                : TRANSCRIPT_DEFAULT_FIELDS[targetObject],
-            ];
-          }),
-        )
-      : {},
+    variableFields: Object.fromEntries(
+      prepareEvaluatorDraft({
+        ...state,
+        promptMessages,
+        stateKeys,
+      }).mappings.flatMap(({ variable }) => {
+        const savedField = savedFields[variable];
+        const savedForTarget =
+          savedField &&
+          (savedField.selectedColumnId === TRANSCRIPT_EVAL_COLUMN) ===
+            isTranscriptTargetObject(targetObject);
+        const field = savedForTarget ? savedField : transcriptField;
+        return field ? [[variable, field]] : [];
+      }),
+    ),
   };
 };
 
@@ -373,9 +380,8 @@ export function createEvaluatorSetupStore({
     initialDefinition?.type === "DECISION_MODEL";
   const initialQuestions = buildInitialQuestions(initialDefinition);
   const targetObject =
-    initialTargetObject === EvalTargetObject.TRACE_TRANSCRIPT &&
-    isTranscriptEvalType(type)
-      ? EvalTargetObject.TRACE_TRANSCRIPT
+    initialTargetObject && isTranscriptEvalType(type)
+      ? initialTargetObject
       : EvalTargetObject.EVENT;
   const initialSourceCode =
     initialDefinition?.type === "CODE"
@@ -724,10 +730,11 @@ export function createEvaluatorSetupStore({
       setTestPanelOpen: (testPanelOpen) => set({ testPanelOpen }),
       setRawResultOpen: (rawResultOpen) => set({ rawResultOpen }),
       setTestResultSize: (testResultSize) => set({ testResultSize }),
-      applyDefinition: (definition) =>
+      applyDefinition: (definition, linkedRules = []) =>
         set((state) => {
           if (definition.type === EvalTemplateTypeEnum.CODE) {
             return {
+              initialDefinition: definition,
               type: definition.type,
               sourceCode: definition.sourceCode,
               sourceCodeLanguage: definition.sourceCodeLanguage,
@@ -746,14 +753,29 @@ export function createEvaluatorSetupStore({
                   model: definition.model,
                 }
               : null;
+          const targetObject = targetForDefaultMapping(
+            definition,
+            isTranscriptTargetObject(state.targetObject)
+              ? [{ enabled: true, targetObject: state.targetObject }]
+              : linkedRules,
+          );
+          const target = {
+            initialDefinition: definition,
+            targetObject,
+            selectedObservation:
+              targetObject === state.targetObject
+                ? state.selectedObservation
+                : null,
+          };
 
           if (definition.type === EvalTemplateTypeEnum.DECISION_MODEL) {
             const questions = questionsToDrafts(definition.questions);
             return {
+              ...target,
               type: definition.type,
               questions,
               expandedQuestionId: questions[0]?.id ?? null,
-              stateKeys: buildInitialStateKeys(definition, state.targetObject),
+              stateKeys: buildInitialStateKeys(definition, targetObject),
               variableFields: buildInitialVariableFields(definition),
               activeMapping: null,
               modelMode: "custom",
@@ -764,6 +786,7 @@ export function createEvaluatorSetupStore({
           }
 
           return {
+            ...target,
             type: definition.type,
             promptMessages: definition.promptMessages,
             promptMessageIds: definition.promptMessages.map(() =>
