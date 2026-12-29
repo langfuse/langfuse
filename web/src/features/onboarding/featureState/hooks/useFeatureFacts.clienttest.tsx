@@ -269,6 +269,22 @@ describe("useFeatureFacts quiet error handling and polling", () => {
 
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(usersHasAnyFromEventsFn).toHaveBeenCalledTimes(3);
+
+    // Recovery resets consecutive failure backoff: after a success, a new failure backs off to 20s again.
+    usersHasAnyFromEventsFn.mockResolvedValueOnce(false);
+    await act(() => vi.advanceTimersByTimeAsync(80_000));
+    expect(usersHasAnyFromEventsFn).toHaveBeenCalledTimes(4);
+
+    // Healthy polling resumes at 10s, then fails again.
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(usersHasAnyFromEventsFn).toHaveBeenCalledTimes(5);
+
+    // Backoff restarts at 20s (not 160s / 300s).
+    await act(() => vi.advanceTimersByTimeAsync(19_999));
+    expect(usersHasAnyFromEventsFn).toHaveBeenCalledTimes(5);
+
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(usersHasAnyFromEventsFn).toHaveBeenCalledTimes(6);
     expect(trpcErrorToastMock).not.toHaveBeenCalled();
   });
 

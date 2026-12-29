@@ -11,8 +11,20 @@ type FeatureCheckQueryState = {
   status: "pending" | "error" | "success";
   fetchStatus: "fetching" | "paused" | "idle";
   error: unknown;
+  dataUpdatedAt: number;
   errorUpdateCount: number;
 };
+
+type FeatureCheckQuery = {
+  state: FeatureCheckQueryState;
+};
+
+type ErrorBaseline = {
+  errorCountAtLastSuccess: number;
+  lastDataUpdatedAt: number;
+};
+
+const errorBaselines = new WeakMap<object, ErrorBaseline>();
 
 const getErrorHttpStatus = (error: unknown): number | undefined => {
   if (!(error instanceof TRPCClientError)) return undefined;
@@ -42,7 +54,16 @@ const shouldRetryFeatureCheck = (
 ): boolean =>
   !isNonPollableError(error) && shouldRetryQuery(failureCount, error);
 
-const getRefetchInterval = (state: FeatureCheckQueryState): number | false => {
+const getRefetchInterval = (query: FeatureCheckQuery): number | false => {
+  const { state } = query;
+
+  if (state.status === "success") {
+    errorBaselines.set(query, {
+      errorCountAtLastSuccess: state.errorUpdateCount,
+      lastDataUpdatedAt: state.dataUpdatedAt,
+    });
+  }
+
   if (state.fetchStatus === "fetching") {
     return false;
   }
@@ -52,7 +73,25 @@ const getRefetchInterval = (state: FeatureCheckQueryState): number | false => {
       return false;
     }
 
-    const exponent = Math.min(Math.max(state.errorUpdateCount, 1), 10);
+    const previous = errorBaselines.get(query);
+    let errorCountAtLastSuccess = previous?.errorCountAtLastSuccess ?? 0;
+
+    if (
+      state.dataUpdatedAt > 0 &&
+      state.dataUpdatedAt > (previous?.lastDataUpdatedAt ?? 0)
+    ) {
+      errorCountAtLastSuccess = Math.max(state.errorUpdateCount - 1, 0);
+      errorBaselines.set(query, {
+        errorCountAtLastSuccess,
+        lastDataUpdatedAt: state.dataUpdatedAt,
+      });
+    }
+
+    const consecutiveErrors = Math.max(
+      state.errorUpdateCount - errorCountAtLastSuccess,
+      1,
+    );
+    const exponent = Math.min(consecutiveErrors, 10);
     return Math.min(
       BASE_POLL_INTERVAL_MS * 2 ** exponent,
       MAX_ERROR_BACKOFF_MS,
@@ -77,8 +116,8 @@ export function featureCheckQueryOptions({
     trpc: { context: { skipBatch: true } },
     ...(shouldPoll
       ? {
-          refetchInterval: (query: { state: FeatureCheckQueryState }) =>
-            getRefetchInterval(query.state),
+          refetchInterval: (query: FeatureCheckQuery) =>
+            getRefetchInterval(query),
         }
       : {}),
   };
