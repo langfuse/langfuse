@@ -216,7 +216,7 @@ describe("peek trace error and unavailable handling", () => {
     expect(refetchEvents).toHaveBeenCalledTimes(1);
   });
 
-  it("renders too-large message without Retry when the trace query fails with 422", () => {
+  it("renders too-large message without Retry when the trace query fails with 422 and holds it during refetch", () => {
     mockByTraceId.mockReturnValue({
       data: undefined,
       isLoading: false,
@@ -236,9 +236,29 @@ describe("peek trace error and unavailable handling", () => {
       refetch: vi.fn(),
     });
 
-    render(<PeekTraceHarness traceId="trace-too-large" />);
+    const { rerender } = render(<PeekTraceHarness traceId="trace-too-large" />);
 
     expect(screen.queryByTestId("trace-loading")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("This trace is too large to show here"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry" }),
+    ).not.toBeInTheDocument();
+
+    // TanStack Query v5 clears `error` while refetching an errored no-data query
+    // (e.g. window-focus refetch); too-large must stay latched without flipping to Retry.
+    mockByTraceId.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isFetching: true,
+      isError: false,
+      error: null,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+    rerender(<PeekTraceHarness traceId="trace-too-large" />);
+
     expect(
       screen.getByText("This trace is too large to show here"),
     ).toBeInTheDocument();

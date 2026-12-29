@@ -1,4 +1,3 @@
-import { isTooLargeQueryError } from "@/src/features/traces/fns/isTooLargeQueryError";
 import { useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
 
 type UsePeekDataProps = {
@@ -26,8 +25,6 @@ export const usePeekData = ({
     silenceAllErrors: true,
   });
 
-  const isTooLarge = trace.isError && isTooLargeQueryError(trace.error);
-
   let errorState:
     | {
         kind: "unavailable" | "error";
@@ -44,7 +41,7 @@ export const usePeekData = ({
       isRetrying: trace.isFetching,
       onRetry: trace.refetch,
     };
-  } else if (isTooLarge && !trace.data) {
+  } else if (trace.isTooLarge && !trace.data) {
     errorState = { kind: "too-large" };
   } else if (trace.isError && !trace.data) {
     errorState = {
@@ -56,7 +53,6 @@ export const usePeekData = ({
 
   return {
     ...trace,
-    isTooLarge,
     errorState,
   };
 };

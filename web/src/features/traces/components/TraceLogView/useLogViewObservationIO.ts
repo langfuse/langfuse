@@ -85,19 +85,26 @@ export function useLogViewObservationIO({
   const errorCode = activeQuery.error?.data?.code;
   const rawIsUnavailable =
     rawIsError && (errorCode === "NOT_FOUND" || errorCode === "UNAUTHORIZED");
+  const rawIsTooLarge = rawIsError && isTooLargeQueryError(activeQuery.error);
   const isFetching = Boolean(activeQuery.isFetching);
-  // Hold the error state across an in-place retry: TanStack Query v5 resets an
-  // errored query with no data back to `pending` (`isError: false`) while refetching.
+  // Hold error states across an in-place retry or background refetch: TanStack
+  // Query v5 resets an errored query with no data back to `pending` (`isError: false`,
+  // `error: null`) while refetching.
   const latchedErrorKey = useLatched(rawIsError ? errorKey : null, isFetching);
   const latchedUnavailableKey = useLatched(
     rawIsUnavailable ? errorKey : null,
+    isFetching,
+  );
+  const latchedTooLargeKey = useLatched(
+    rawIsTooLarge ? errorKey : null,
     isFetching,
   );
   const isRetrying = isFetching && latchedErrorKey === errorKey;
   const isError = rawIsError || isRetrying;
   const isUnavailable =
     rawIsUnavailable || (isRetrying && latchedUnavailableKey === errorKey);
-  const isTooLarge = rawIsError && isTooLargeQueryError(activeQuery.error);
+  const isTooLarge =
+    rawIsTooLarge || (isRetrying && latchedTooLargeKey === errorKey);
   const isLoading = activeQuery.isLoading && !isRetrying;
 
   const { refetch: refetchObservation } = observationsQuery;

@@ -189,7 +189,43 @@ describe("TraceLogView observation I/O error handling", () => {
     expect(refetchObservation).toHaveBeenCalledTimes(1);
   });
 
-  it("renders too-large message without Retry in LogViewExpandedContent on 422", () => {
+  it("renders too-large message without Retry in LogViewExpandedContent on 422 and holds it during refetch", () => {
+    mockObservationsByIdQuery.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      error: { data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 } },
+      refetch: vi.fn(),
+    });
+
+    const { result, rerender } = renderHook(() =>
+      useLogViewObservationIO({
+        observationId: "obs-1",
+        traceId: "trace-1",
+        projectId: "proj-1",
+        startTime,
+        enabled: true,
+      }),
+    );
+
+    expect(result.current.isTooLarge).toBe(true);
+
+    // Refetching an errored no-data query clears `error` while `isFetching` is true.
+    mockObservationsByIdQuery.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isFetching: true,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    rerender();
+
+    expect(result.current.isTooLarge).toBe(true);
+    expect(result.current.isError).toBe(true);
+    expect(result.current.isLoading).toBe(false);
+
     mockObservationsByIdQuery.mockReturnValue({
       data: undefined,
       isLoading: false,

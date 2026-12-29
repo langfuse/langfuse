@@ -4,6 +4,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { useEventsTraceData } from "@/src/features/events/hooks/useEventsTraceData";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { useLatched } from "@/src/hooks/useLatched";
+import { isTooLargeQueryError } from "@/src/features/traces/fns/isTooLargeQueryError";
 import { useSession } from "next-auth/react";
 
 /**
@@ -108,6 +109,7 @@ export function useTraceDetailData({
   let rawIsNotFound = false;
   let rawIsUnauthorized = false;
   let rawIsError = false;
+  let rawIsTooLarge = false;
   let isFetching = false;
   if (!isTraceSourceLoading && enabled && !!traceId && !!projectId) {
     rawIsNotFound = useEventsTraceSource
@@ -121,13 +123,20 @@ export function useTraceDetailData({
     rawIsError = useEventsTraceSource
       ? !eventsData.isPlaceholderData && !!eventsData.error
       : !tracesQuery.isPlaceholderData && tracesQuery.isError;
+    rawIsTooLarge = useEventsTraceSource
+      ? !eventsData.isPlaceholderData &&
+        !!eventsData.error &&
+        isTooLargeQueryError(eventsData.error)
+      : !tracesQuery.isPlaceholderData &&
+        tracesQuery.isError &&
+        isTooLargeQueryError(tracesQuery.error);
     isFetching = useEventsTraceSource
       ? Boolean(eventsData.isFetching)
       : Boolean(tracesQuery.isFetching);
   }
-  // Hold error and unavailable states across an in-place retry of the same
-  // trace id: refetching an errored query with no data resets TanStack Query v5
-  // back to `pending` with `error: null` until the retry settles.
+  // Hold error, too-large, and unavailable states across an in-place retry or
+  // background refetch of the same trace id: refetching an errored query with
+  // no data resets TanStack Query v5 back to `pending` with `error: null`.
   const notFoundTraceId = useLatched(
     rawIsNotFound ? (traceId ?? null) : null,
     isFetching,
@@ -145,6 +154,12 @@ export function useTraceDetailData({
     isFetching,
   );
   const isError = rawIsError || (isFetching && errorTraceId === traceId);
+  const tooLargeTraceId = useLatched(
+    rawIsTooLarge ? (traceId ?? null) : null,
+    isFetching,
+  );
+  const isTooLarge =
+    rawIsTooLarge || (isFetching && tooLargeTraceId === traceId);
 
   if (isTraceSourceLoading) {
     return {
@@ -153,6 +168,7 @@ export function useTraceDetailData({
       isFetching: false,
       error: null,
       isError: false,
+      isTooLarge: false,
       isNotFound: false,
       isUnauthorized: false,
       truncatedAtObservations: undefined,
@@ -173,6 +189,7 @@ export function useTraceDetailData({
       isFetching,
       error: eventsData.error,
       isError,
+      isTooLarge,
       isNotFound,
       isUnauthorized,
       truncatedAtObservations: eventsData.truncatedAtObservations,
@@ -192,6 +209,7 @@ export function useTraceDetailData({
     isFetching,
     error: tracesQuery.error,
     isError,
+    isTooLarge,
     isNotFound,
     isUnauthorized,
     // The traces-table read path has no row cap.
