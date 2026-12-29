@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { getDefaultCodeEvalSource } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 import { createEmptyQuestion } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import {
-  TRANSCRIPT_DEFAULT_FIELD,
+  TRANSCRIPT_DEFAULT_FIELDS,
   variableFieldsForTarget,
 } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import {
@@ -17,6 +17,9 @@ import {
   selectHasValidModel,
 } from "./evaluatorSetupStore";
 import type { NormalizedEvaluatorDefinition } from "@/src/features/evals/v2/server/evaluators/evaluatorTypes";
+
+const TRACE_DEFAULT_FIELD =
+  TRANSCRIPT_DEFAULT_FIELDS[EvalTargetObject.TRACE_TRANSCRIPT];
 
 describe("createEvaluatorSetupStore", () => {
   it("starts new evaluator descriptions empty", () => {
@@ -95,8 +98,8 @@ describe("createEvaluatorSetupStore", () => {
 
     actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(store.getState().variableFields).toEqual({
-      input: TRANSCRIPT_DEFAULT_FIELD,
-      output: TRANSCRIPT_DEFAULT_FIELD,
+      input: TRACE_DEFAULT_FIELD,
+      output: TRACE_DEFAULT_FIELD,
     });
 
     actions.setTargetObject(EvalTargetObject.EVENT);
@@ -116,7 +119,7 @@ describe("createEvaluatorSetupStore", () => {
       "{{messages}}",
     );
     expect(store.getState().variableFields).toEqual({
-      messages: TRANSCRIPT_DEFAULT_FIELD,
+      messages: TRACE_DEFAULT_FIELD,
     });
 
     actions.setTargetObject(EvalTargetObject.EVENT);
@@ -139,35 +142,41 @@ describe("createEvaluatorSetupStore", () => {
     actions.setType("DECISION_MODEL");
     expect(store.getState().stateKeys).toEqual(["messages"]);
     expect(store.getState().variableFields).toEqual({
-      messages: TRANSCRIPT_DEFAULT_FIELD,
+      messages: TRACE_DEFAULT_FIELD,
     });
 
     actions.setType("LLM_AS_JUDGE");
     expect(store.getState().variableFields).toEqual({
-      messages: TRANSCRIPT_DEFAULT_FIELD,
+      messages: TRACE_DEFAULT_FIELD,
     });
   });
 
-  it("maps session messages to the transcript like trace messages", () => {
+  it("maps the variables of a session to all threads", () => {
     const store = createEvaluatorSetupStore({
       initialEvaluator: null,
       mode: "create",
     });
     const { actions } = store.getState();
+    const allThreads = {
+      selectedColumnId: TRANSCRIPT_EVAL_COLUMN,
+      jsonSelector: null,
+    };
 
+    actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     actions.setTargetObject(EvalTargetObject.SESSION_TRANSCRIPT);
     expect(store.getState().promptMessages[0]?.content).toContain(
       "{{messages}}",
     );
-    expect(store.getState().variableFields).toEqual({
-      messages: TRANSCRIPT_DEFAULT_FIELD,
-    });
+    expect(store.getState().variableFields).toEqual({ messages: allThreads });
 
     actions.setType("DECISION_MODEL");
-    expect(store.getState().stateKeys).toEqual(["messages"]);
-    expect(store.getState().variableFields).toEqual({
-      messages: TRANSCRIPT_DEFAULT_FIELD,
-    });
+    actions.addStateKey();
+    expect(
+      variableFieldsForTarget(
+        EvalTargetObject.SESSION_TRANSCRIPT,
+        store.getState().variableFields,
+      ),
+    ).toEqual({ messages: allThreads, field_2: allThreads });
   });
 
   it("swaps only untouched decision model state keys when the test target changes", () => {
@@ -259,7 +268,7 @@ describe("createEvaluatorSetupStore", () => {
       ),
     ).toEqual({
       threads: storedFields.threads,
-      input: TRANSCRIPT_DEFAULT_FIELD,
+      input: TRACE_DEFAULT_FIELD,
     });
 
     store.getState().actions.applyDefinition(definition);
@@ -269,7 +278,7 @@ describe("createEvaluatorSetupStore", () => {
     store.getState().actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(store.getState().variableFields).toEqual({
       threads: storedFields.threads,
-      input: TRANSCRIPT_DEFAULT_FIELD,
+      input: TRACE_DEFAULT_FIELD,
     });
 
     const withoutTarget = createEvaluatorSetupStore({
