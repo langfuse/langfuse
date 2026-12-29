@@ -50,8 +50,7 @@ export declare class RustOtelBatch {
    * oversized-field upload requests. With `evaluationFilterColumns`, the batch keeps an
    * evaluation snapshot of every row and returns those columns of each as filter rows.
    * Rows whose trace is in `traceActivityIds` or whose session is in `sessionActivityIds`
-   * get `serializedEventBytes`. With `sessionActivityIds`, even an empty list, every row
-   * with a session returns its `sessionId`.
+   * get `serializedEventBytes`.
    */
   complete(mediaResults: OtelMediaResolution[], lookups: EncodedOtelLookups, overflowLimitBytes: number | undefined, evaluationFilterColumns: string[] | undefined, traceActivityIds?: string[], sessionActivityIds?: string[]): Promise<OtelCompletion>
   overflowBody(index: number): Promise<Buffer>
@@ -145,7 +144,6 @@ export interface FinalizedOtelEvent {
    * or sampled sessions.
    */
   serializedEventBytes?: number
-  /** The row's session ID, present only when `sessionActivityIds` is given. */
   sessionId?: string
 }
 

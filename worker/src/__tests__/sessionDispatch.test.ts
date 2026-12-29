@@ -119,15 +119,13 @@ const ingestTypeScript: Ingest = async (projectId) => {
   });
 };
 
-/** Native returns filter rows only for requested columns, and session IDs only with session activity IDs. */
+/** Native returns filter rows only for requested columns. */
 const ingestRust: Ingest = async (projectId) => {
   const complete = async (
     _media: unknown,
     _lookups: unknown,
     _overflowLimit: unknown,
     filterColumns?: string[],
-    _traceActivityIds?: string[],
-    sessionActivityIds?: string[],
   ) => ({
     finalized: {
       events: spans.map((span) => ({
@@ -141,7 +139,7 @@ const ingestRust: Ingest = async (projectId) => {
         traceId: span.traceId,
         startTimeIso: span.startTimeISO,
         environment: "production",
-        sessionId: sessionActivityIds && (span.sessionId ?? undefined),
+        sessionId: span.sessionId ?? undefined,
       })),
       evaluationFilterRows: filterColumns && [
         JSON.stringify(
@@ -372,7 +370,7 @@ describe("session recording at ingestion", () => {
         sampled ? observationEvalFilterRecordColumns : undefined,
       );
     }
-    // Native returns session IDs without a sampled session too, so both over-length spans count.
+    // Native returns every row's session ID, so both over-length spans count without a sampled session.
     expect(
       vi
         .mocked(recordIncrement)
