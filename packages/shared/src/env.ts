@@ -879,6 +879,8 @@ const EnvSchema = z.object({
   LANGFUSE_IN_APP_AGENT_AWS_PROFILE: z.string().optional(),
   LANGFUSE_AI_VERTEX_LOCATION: z.string().optional(),
   LANGFUSE_IN_APP_AGENT_ENABLED: z.enum(["true", "false"]).optional(),
+  // Off hides the settings, rejects their tRPC routes and enforces no limit.
+  LANGFUSE_INGESTION_LIMITS_ENABLED: z.enum(["true", "false"]).default("false"),
   LANGFUSE_EVALUATOR_MEDIA_TRANSPORT: z
     .enum(["url", "inline", "disabled"])
     .optional(),

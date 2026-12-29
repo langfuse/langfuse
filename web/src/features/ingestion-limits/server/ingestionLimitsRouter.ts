@@ -8,6 +8,7 @@ import {
   checkIngestionLimits,
   getIngestionLimitsUsage,
   invalidateCachedOrgApiKeys,
+  isIngestionLimitsEnabled,
   type ActiveIngestionLimit,
 } from "@langfuse/shared/src/server";
 import {
@@ -81,8 +82,26 @@ async function enrichWithUsage<T extends PrismaIngestionLimitRow>(rows: T[]) {
   });
 }
 
+function throwIfIngestionLimitsDisabled() {
+  if (!isIngestionLimitsEnabled()) {
+    throw new ForbiddenError("Ingestion limits are not enabled.");
+  }
+}
+
+const organizationLimitsProcedure = protectedOrganizationProcedure.use(
+  ({ next }) => {
+    throwIfIngestionLimitsDisabled();
+    return next();
+  },
+);
+
+const projectLimitsProcedure = protectedProjectProcedure.use(({ next }) => {
+  throwIfIngestionLimitsDisabled();
+  return next();
+});
+
 export const ingestionLimitsRouter = createTRPCRouter({
-  listByOrg: protectedOrganizationProcedure
+  listByOrg: organizationLimitsProcedure
     .input(z.object({ orgId: z.string() }))
     .query(async ({ input, ctx }) => {
       throwIfNoOrganizationAccess({
@@ -123,7 +142,7 @@ export const ingestionLimitsRouter = createTRPCRouter({
       };
     }),
 
-  upsertOrgLimit: protectedOrganizationProcedure
+  upsertOrgLimit: organizationLimitsProcedure
     .input(
       z.object({
         orgId: z.string(),
@@ -209,7 +228,7 @@ export const ingestionLimitsRouter = createTRPCRouter({
       return toActiveLimit(saved);
     }),
 
-  deleteOrgLimit: protectedOrganizationProcedure
+  deleteOrgLimit: organizationLimitsProcedure
     .input(
       z.object({
         orgId: z.string(),
@@ -253,7 +272,7 @@ export const ingestionLimitsRouter = createTRPCRouter({
       return { deleted: true };
     }),
 
-  listByProject: protectedProjectProcedure
+  listByProject: projectLimitsProcedure
     .input(z.object({ projectId: z.string() }))
     .query(async ({ input, ctx }) => {
       throwIfNoProjectAccess({
@@ -287,7 +306,7 @@ export const ingestionLimitsRouter = createTRPCRouter({
     }),
 
   /** The limit that currently blocks ingestion into a project, if any. */
-  blockingLimit: protectedProjectProcedure
+  blockingLimit: projectLimitsProcedure
     .input(z.object({ projectId: z.string() }))
     .query(async ({ input, ctx }) => {
       throwIfNoProjectAccess({
@@ -335,7 +354,7 @@ export const ingestionLimitsRouter = createTRPCRouter({
       };
     }),
 
-  upsertProjectLimit: protectedProjectProcedure
+  upsertProjectLimit: projectLimitsProcedure
     .input(
       z.object({
         projectId: z.string(),
@@ -402,7 +421,7 @@ export const ingestionLimitsRouter = createTRPCRouter({
       return toActiveLimit(saved);
     }),
 
-  deleteProjectLimit: protectedProjectProcedure
+  deleteProjectLimit: projectLimitsProcedure
     .input(
       z.object({
         projectId: z.string(),

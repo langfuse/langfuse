@@ -1,5 +1,6 @@
 import type { Cluster, Redis } from "ioredis";
 import { redis as defaultRedis } from "../redis/redis";
+import { env } from "../../env";
 import { logger } from "../logger";
 import { eventTypes, type IngestionEventType } from "../ingestion/types";
 import type {
@@ -9,6 +10,10 @@ import type {
   IngestionLimitWindow,
 } from "./types";
 import { buildIngestionLimitKeys, getIngestionLimitWindow } from "./windows";
+
+export function isIngestionLimitsEnabled(): boolean {
+  return env.LANGFUSE_INGESTION_LIMITS_ENABLED === "true";
+}
 
 type RedisLike = Redis | Cluster | null;
 
@@ -78,7 +83,7 @@ export async function checkIngestionLimits(
   limits: ActiveIngestionLimit[] | undefined,
   options?: { redisClient?: RedisLike; now?: Date },
 ): Promise<IngestionLimitCheckResult> {
-  if (!limits || limits.length === 0) {
+  if (!isIngestionLimitsEnabled() || !limits || limits.length === 0) {
     return { allowed: true };
   }
 
@@ -171,7 +176,7 @@ export async function incrementIngestionLimits(
   delta: { projectId: string; units: number; traceIds: string[] },
   options?: { redisClient?: RedisLike; now?: Date },
 ): Promise<void> {
-  if (!limits || limits.length === 0) return;
+  if (!isIngestionLimitsEnabled() || !limits || limits.length === 0) return;
   if (delta.units <= 0 && delta.traceIds.length === 0) return;
 
   const redisClient =

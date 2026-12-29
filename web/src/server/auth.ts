@@ -90,6 +90,7 @@ import {
   sendResetPasswordVerificationRequest,
   instrumentAsync,
   logger,
+  isIngestionLimitsEnabled,
   isLangfuseAITracingConfigured,
   shouldSkipScoresDedup,
   isSessionEvalsProjectEnabled,
@@ -1092,6 +1093,7 @@ export async function getAuthOptions(
               accessAuditLogMode: env.LANGFUSE_AUDIT_LOG_ACCESS_EVENTS,
               batchExportsDisabledByInstance:
                 env.LANGFUSE_S3_BATCH_EXPORT_ENABLED === "false",
+              ingestionLimitsEnabled: isIngestionLimitsEnabled(),
               publicSharingDisabledByInstance:
                 isPublicSharingDisabledByInstance(),
             },

@@ -98,6 +98,9 @@ declare module "next-auth" {
       // license. Optional so existing session mocks need not set it.
       publicSharingDisabledByInstance?: boolean;
       batchExportsDisabledByInstance?: boolean;
+      // Mirrors LANGFUSE_INGESTION_LIMITS_ENABLED. Optional so existing session
+      // mocks need not set it.
+      ingestionLimitsEnabled?: boolean;
     };
   }
 

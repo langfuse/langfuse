@@ -3,14 +3,68 @@ import { v4 } from "uuid";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { prisma } from "@langfuse/shared/src/db";
 import { incrementIngestionLimits } from "@langfuse/shared/src/server";
 
 const orgIds: string[] = [];
 
 describe("ingestion limits trpc", () => {
+  const originalFlag = sharedEnv.LANGFUSE_INGESTION_LIMITS_ENABLED;
+  const setFlag = (value: "true" | "false") =>
+    Object.assign(sharedEnv, { LANGFUSE_INGESTION_LIMITS_ENABLED: value });
+
+  beforeAll(() => {
+    setFlag("true");
+  });
+
   afterAll(async () => {
+    setFlag(originalFlag);
     await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
+  });
+
+  it("rejects every route while the feature is disabled", async () => {
+    const [orgId, projectId, limitId] = [v4(), v4(), v4()];
+    const caller = appRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: createSession({
+          organizations: [
+            {
+              id: orgId,
+              role: "OWNER",
+              projects: [{ id: projectId, role: "OWNER", name: "project" }],
+            },
+          ],
+        }),
+        headers: {},
+      }),
+      prisma,
+    }).ingestionLimits;
+    const limit = { interval: "DAILY" as const, limitValue: 100 };
+
+    setFlag("false");
+    try {
+      const results = await Promise.allSettled([
+        caller.listByOrg({ orgId }),
+        caller.upsertOrgLimit({ orgId, ...limit }),
+        caller.deleteOrgLimit({ orgId, limitId }),
+        caller.listByProject({ projectId }),
+        caller.blockingLimit({ projectId }),
+        caller.upsertProjectLimit({ projectId, ...limit }),
+        caller.deleteProjectLimit({ projectId, limitId }),
+      ]);
+      for (const result of results) {
+        expect(result).toMatchObject({
+          status: "rejected",
+          reason: {
+            code: "FORBIDDEN",
+            message: "Ingestion limits are not enabled.",
+          },
+        });
+      }
+    } finally {
+      setFlag("true");
+    }
   });
 
   it("only changes an organization-set project limit through the organization routes", async () => {

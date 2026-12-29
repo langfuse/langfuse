@@ -1,4 +1,5 @@
 import { type IngestionBlockedBannerViewProps } from "@/src/features/ingestion-limits/components/presentation/IngestionBlockedBannerView";
+import { useIngestionLimitsEnabled } from "@/src/features/ingestion-limits/hooks/useIngestionLimitsEnabled";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { api } from "@/src/utils/api";
 
@@ -6,11 +7,12 @@ const REFRESH_INTERVAL_MS = 60 * 1000;
 
 /** Null unless a limit currently blocks ingestion into the viewed project. */
 export function useIngestionBlockedBanner(): IngestionBlockedBannerViewProps | null {
+  const isEnabled = useIngestionLimitsEnabled();
   const { project } = useQueryProject();
   const { data: blockingLimit } = api.ingestionLimits.blockingLimit.useQuery(
     { projectId: project?.id ?? "" },
     {
-      enabled: Boolean(project),
+      enabled: isEnabled && Boolean(project),
       staleTime: REFRESH_INTERVAL_MS,
       refetchInterval: REFRESH_INTERVAL_MS,
       throwOnError: false,

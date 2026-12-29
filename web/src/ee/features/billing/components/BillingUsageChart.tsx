@@ -25,7 +25,10 @@ export const BillingUsageChart = ({
   /** Usage cap of an unpaid plan, shown as a progress bar. */
   planLimit: number;
   plan: Plan;
-  /** Undefined while loading, so the action does not change its label. */
+  /**
+   * Undefined while loading, so the action does not change its label, and
+   * while ingestion limits are disabled on the instance.
+   */
   ingestionLimits:
     | {
         settingsHref: string;

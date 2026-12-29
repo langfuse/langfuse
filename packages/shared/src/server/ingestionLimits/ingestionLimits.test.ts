@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Redis } from "ioredis";
+import { env } from "../../env";
 import { buildIngestionLimitKeys, getIngestionLimitWindow } from "./windows";
 import {
   checkIngestionLimits,
@@ -10,6 +11,14 @@ import {
 import { notifyIngestionLimitsReached } from "./notifications";
 import type { ActiveIngestionLimit } from "./types";
 import type { IngestionEventType } from "../ingestion/types";
+
+const originalFlag = env.LANGFUSE_INGESTION_LIMITS_ENABLED;
+beforeAll(() => {
+  Object.assign(env, { LANGFUSE_INGESTION_LIMITS_ENABLED: "true" });
+});
+afterAll(() => {
+  Object.assign(env, { LANGFUSE_INGESTION_LIMITS_ENABLED: originalFlag });
+});
 
 function createFakeRedis() {
   const strings = new Map<string, number>();
@@ -216,6 +225,25 @@ describe("ingestionLimits Redis enforcement", () => {
     expect(
       await checkIngestionLimits(limits, { redisClient: client, now }),
     ).toMatchObject({ allowed: false, breachedLimit: { id: "lim_org" } });
+  });
+
+  it("does not enforce existing limits while the feature is disabled", async () => {
+    const { client } = createFakeRedis();
+    await incrementIngestionLimits(
+      [projectLimit],
+      { projectId: "proj_a", units: 5, traceIds: [] },
+      { redisClient: client, now },
+    );
+    const check = () =>
+      checkIngestionLimits([projectLimit], { redisClient: client, now });
+    expect(await check()).toMatchObject({ allowed: false });
+
+    Object.assign(env, { LANGFUSE_INGESTION_LIMITS_ENABLED: "false" });
+    try {
+      expect(await check()).toEqual({ allowed: true });
+    } finally {
+      Object.assign(env, { LANGFUSE_INGESTION_LIMITS_ENABLED: "true" });
+    }
   });
 
   it("fails open when Redis errors", async () => {
