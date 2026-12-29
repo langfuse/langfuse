@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -24,6 +25,7 @@ import {
   lowerUTF8,
   mapKeys,
   metadataValue,
+  quantile,
   rollup,
   tupleElement,
 } from "./extensions";
@@ -111,6 +113,34 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
     "a GROUP BY UNION column carried by a later branch only",
     "GROUP BY key reads e.input",
     () => db.selectFrom(unionWithInput()).select("u.v").groupBy("u.v"),
+  ],
+  [
+    "a GROUP BY column of a subquery's * over a UNION",
+    "GROUP BY key reads e.input",
+    () =>
+      db
+        .selectFrom(db.selectFrom(unionWithInput()).selectAll("u").as("x"))
+        .select("x.v")
+        .groupBy("x.v"),
+  ],
+  [
+    "a GROUP BY subquery column that a parametric aggregate passes through",
+    "GROUP BY key reads e.input",
+    () =>
+      db
+        .selectFrom(
+          events()
+            .select((eb) => quantile(0.5, eb.ref("e.input")).as("q"))
+            .groupBy("e.trace_id")
+            .as("s"),
+        )
+        .select("s.q")
+        .groupBy("s.q"),
+  ],
+  [
+    "a raw column reference",
+    "GROUP BY key reads e.input",
+    () => events().select("e.trace_id").groupBy(sql.ref("e.input")),
   ],
   [
     "a column inside a value-list operand",
