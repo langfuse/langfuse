@@ -215,7 +215,6 @@ export function AnnotationScoreRow({
     form.getFieldState(`scoreData.${index}.value`, fieldState).invalid ||
     form.getFieldState(`scoreData.${index}.stringValue`, fieldState).invalid;
   const canRemove =
-    canSaveScores &&
     target.configControl.allowManualSelection &&
     !config.isArchived &&
     !hasScoreValue &&
