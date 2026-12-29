@@ -2849,10 +2849,12 @@ model Monitor {
   lastCompletedAt  DateTime?     @map("last_completed_at")
 
   // === Alerts ===
-  name       String
-  tags       String[]  @default([])
-  triggerIds String[]  @default([]) @map("trigger_ids")
-  alertedAt  DateTime? @map("alerted_at")
+  name            String
+  tags            String[]         @default([])
+  triggerIds      String[]         @default([]) @map("trigger_ids")
+  alertedAt       DateTime?        @map("alerted_at")
+  // Severity of the alert sent at alertedAt; null until the monitor alerts.
+  alertedSeverity MonitorSeverity? @map("alerted_severity")
 
   @@index([projectId])
   @@index([schedulerBatchId])

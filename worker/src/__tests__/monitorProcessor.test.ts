@@ -111,6 +111,7 @@ type ExpectedRow = {
   severity: MonitorSeverity;
   severityChangedAt: Date | null;
   alertedAt: Date | null;
+  alertedSeverity?: MonitorSeverity | null;
   lastClaimedAt: Date | null;
   lastCompletedAt: Date | null;
 };
@@ -470,6 +471,7 @@ const cases: ProcessCase[] = [
           severity: MonitorSeveritySchema.enum.ALERT,
           severityChangedAt: justAfterRunAt,
           alertedAt: justAfterRunAt,
+          alertedSeverity: MonitorSeveritySchema.enum.ALERT,
           lastClaimedAt: justAfterRunAt,
           lastCompletedAt: justAfterRunAt,
         },
@@ -1539,6 +1541,9 @@ describe("MonitorProcessor.process (integration)", () => {
       expect(row.alertedAt?.toISOString() ?? null).toBe(
         exp.alertedAt?.toISOString() ?? null,
       );
+      if (exp.alertedSeverity !== undefined) {
+        expect(row.alertedSeverity).toBe(exp.alertedSeverity);
+      }
       expect(row.lastClaimedAt?.toISOString() ?? null).toBe(
         exp.lastClaimedAt?.toISOString() ?? null,
       );

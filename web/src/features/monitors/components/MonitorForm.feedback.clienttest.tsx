@@ -148,6 +148,7 @@ const monitorFixture: Monitor = {
   severity: MonitorSeveritySchema.enum.OK,
   severityChangedAt: null,
   alertedAt: null,
+  alertedSeverity: null,
   createdAt: new Date(),
   updatedAt: new Date(),
   createdBy: null,

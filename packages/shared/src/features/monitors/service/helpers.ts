@@ -233,6 +233,7 @@ export const updateStatusAndSeverity = (
   lastCompletedAt?: null;
   lastClaimedAt?: null;
   alertedAt?: null;
+  alertedSeverity?: null;
 } => {
   if (!next) return {};
   const fromActive = current === MonitorStatusSchema.enum.ACTIVE;
@@ -254,6 +255,7 @@ export const updateStatusAndSeverity = (
       lastCompletedAt: null,
       lastClaimedAt: null,
       alertedAt: null,
+      alertedSeverity: null,
     };
   // No Severity Change (eg ACTIVE -> ACTIVE, ERROR_* -> PAUSED)
   return { status: next };

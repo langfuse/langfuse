@@ -25,6 +25,7 @@ export function applyStateMachine(
         ? now
         : prev.severityChangedAt,
       alertedAt: emit ? now : prev.alertedAt,
+      alertedSeverity: emit ? next.severity : prev.alertedSeverity,
     },
   };
 }
@@ -74,9 +75,19 @@ function isNoData(severity: MonitorSeverity): boolean {
 function shouldNotifyOnNoDataTransition(params: StateMachineParams): boolean {
   const { prev, next } = params;
   if (isUnhealthy(next.severity)) return true;
+  if (isRecoveryFromAlert(params)) return true;
   if (!shouldNoDataModeNotify(prev.noData.mode)) return false;
   if (isOk(next.severity)) return true;
   return hasNoDataIntervalElapsed(params);
+}
+
+/** isRecoveryFromAlert matches a transition into OK while the last alert sent was WARNING or ALERT, so receivers still hold it open. */
+function isRecoveryFromAlert({ prev, next }: StateMachineParams): boolean {
+  return (
+    isOk(next.severity) &&
+    prev.alertedSeverity !== null &&
+    isUnhealthy(prev.alertedSeverity)
+  );
 }
 
 /** isOk reports whether a severity is OK. */
@@ -158,6 +169,7 @@ export type MonitorCompletion = {
   severity: MonitorSeverity;
   severityChangedAt: Date | null;
   alertedAt: Date | null;
+  alertedSeverity: MonitorSeverity | null;
 };
 
 /** StateMachineDecision is the per-monitor evaluation outcome: the lifecycle writeback and whether to emit an alert. */

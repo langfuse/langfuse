@@ -26,10 +26,12 @@ export async function createIsolatedMonitorTable(): Promise<{
       "CREATE TABLE monitors (LIKE public.monitors INCLUDING ALL)",
     );
     // Prisma qualifies enum parameters with the datasource schema.
+    const createdEnums = new Set<string>();
     for (const [column, enumName] of [
       ["view", "MonitorView"],
       ["status", "MonitorStatus"],
       ["severity", "MonitorSeverity"],
+      ["alerted_severity", "MonitorSeverity"],
       ["threshold_operator", "MonitorThresholdOperator"],
     ]) {
       const [definition] = await sharedPrisma.$queryRawUnsafe<
@@ -44,9 +46,12 @@ export async function createIsolatedMonitorTable(): Promise<{
            WHERE adrelid = 'public.monitors'::regclass
              AND attname = '${column}') AS "defaultExpression"
       `);
-      await db.$executeRawUnsafe(
-        `CREATE TYPE "${schema}"."${enumName}" AS ENUM (${definition.labels})`,
-      );
+      if (!createdEnums.has(enumName)) {
+        await db.$executeRawUnsafe(
+          `CREATE TYPE "${schema}"."${enumName}" AS ENUM (${definition.labels})`,
+        );
+        createdEnums.add(enumName);
+      }
       await db.$executeRawUnsafe(
         `ALTER TABLE monitors ALTER COLUMN "${column}" DROP DEFAULT`,
       );
