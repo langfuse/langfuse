@@ -83,6 +83,7 @@ import { EditDialogDashboardContent } from "@/src/features/dashboard/components/
 import { DialogController } from "@/src/components/ui/dialog";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import { useDashboardUrlFilters } from "@/src/features/dashboard/hooks/useDashboardUrlFilters";
+import { useWidgetFilters } from "@/src/features/dashboard/hooks/useWidgetFilters";
 import { withoutQueryParam } from "@/src/features/dashboard/lib/dashboardUrlFilters";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
@@ -134,8 +135,6 @@ import { type PresetSelection } from "@/src/features/dashboard/components/home-p
 import { DashboardBlocksProvider } from "@/src/features/dashboard-blocks/DashboardBlocksProvider";
 import { DashboardBlocksAddMenu } from "@/src/features/dashboard-blocks/DashboardBlocksAddMenu";
 import { DashboardWidgetsGrid } from "@/src/features/dashboard-blocks/DashboardWidgetsGrid";
-
-const WIDGET_FILTER_DEBOUNCE_MS = 600;
 
 // Position for a tile inserted "next to" an anchor tile: same size,
 // immediately to the right when that fits the 12-column grid, otherwise
@@ -300,20 +299,10 @@ function DashboardDetailView({
   const filtersAtSaveRef = useRef<FilterState | null>(null);
   const currentFiltersRef = useRef(currentFilters);
   currentFiltersRef.current = currentFilters;
-  // Widgets keep the filters from before an edit until the input pauses, so
-  // typing a value does not query every widget once per character.
-  const [heldFilters, setHeldFilters] = useState<FilterState | null>(null);
-  const releaseHeldFilters = useDebounce(
-    () => setHeldFilters(null),
-    WIDGET_FILTER_DEBOUNCE_MS,
-    false,
+  const { widgetFilters, onFiltersEdit } = useWidgetFilters(
+    currentFilters,
+    setCurrentFilters,
   );
-  const widgetFilters = heldFilters ?? currentFilters;
-  const handleFiltersChange = (filters: FilterState) => {
-    setHeldFilters((held) => held ?? currentFilters);
-    releaseHeldFilters();
-    setCurrentFilters(filters);
-  };
 
   // Date range state - use the hook for all date range logic
   const { timeRange, setTimeRange } = useDashboardDateRange({
@@ -1724,7 +1713,7 @@ function DashboardDetailView({
                           <FilterInput
                             columns={filterColumns}
                             value={currentFilters}
-                            onChange={handleFiltersChange}
+                            onChange={onFiltersEdit}
                             onAnalyticsEvent={onFilterAnalyticsEvent}
                           />
                         </>
