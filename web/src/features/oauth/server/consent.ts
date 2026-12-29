@@ -36,6 +36,9 @@ import { consentPagePath, InteractionMismatchError } from "./utils";
  * pass it to their desktop apps; Google Antigravity's asks the user to paste
  * it into one. A callback whose page cannot be inspected, such as
  * Perplexity's behind a bot challenge, is not listed either.
+ * A client that signs its token requests with a key from its metadata
+ * document (private_key_jwt, as ChatGPT's allows) needs no callback check:
+ * only its domain can redeem the code. Its domain must still be trusted.
  */
 const TRUSTED_CALLBACKS: ReadonlyMap<string, readonly string[]> = new Map([
   [
