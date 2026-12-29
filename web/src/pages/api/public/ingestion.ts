@@ -48,7 +48,6 @@ import {
   missingProjectError,
   enforceAuth,
 } from "@/src/features/public-api/server/enforceAuth";
-import { canPublishTraces } from "@/src/features/traces/server/fns/canPublishTraces";
 import { recordDroppedPublicFlags } from "@/src/features/traces/server/fns/recordDroppedPublicFlags";
 import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 import { type ProjectAction } from "@langfuse/shared/rbac";
@@ -456,7 +455,8 @@ function dropUnauthorizedPublicFlags(
   ctx: AuthorizationContext,
   projectId: string,
 ): { batch: unknown[]; droppedCount: number } {
-  if (canPublishTraces({ ctx, projectId })) return { batch, droppedCount: 0 };
+  if (hasAccess({ ctx, projectId, action: "objects:publish" }))
+    return { batch, droppedCount: 0 };
 
   let droppedCount = 0;
   const withoutFlags = batch.map((event) => {

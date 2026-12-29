@@ -25,7 +25,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
 import { telemetry } from "@/src/features/telemetry";
-import { canPublishTraces } from "@/src/features/traces/server/fns/canPublishTraces";
+import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 import { recordDroppedPublicFlags } from "@/src/features/traces/server/fns/recordDroppedPublicFlags";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import {
@@ -69,7 +69,10 @@ export default withMiddlewares(
           event.body.id = v4();
         }
         const { projectId, orgId } = auth.scope;
-        if (event.body.public && !canPublishTraces({ ctx, projectId })) {
+        if (
+          event.body.public &&
+          !hasAccess({ ctx, projectId, action: "objects:publish" })
+        ) {
           event.body.public = undefined;
           recordDroppedPublicFlags({
             route: "POST /api/public/traces",

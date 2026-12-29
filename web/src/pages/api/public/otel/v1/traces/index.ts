@@ -8,7 +8,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { z } from "zod";
 import { ForbiddenError } from "@langfuse/shared";
-import { canPublishTraces } from "@/src/features/traces/server/fns/canPublishTraces";
+import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 import { env } from "@/src/env.mjs";
 import {
   gunzipOtelRequestBody,
@@ -123,9 +123,10 @@ export default withMiddlewares({
         body,
         contentType,
         encodedBodyBytes,
-        canPublishTraces: canPublishTraces({
+        canPublishTraces: hasAccess({
           ctx,
           projectId: auth.scope.projectId,
+          action: "objects:publish",
         }),
         config: {
           projectId: auth.scope.projectId,
