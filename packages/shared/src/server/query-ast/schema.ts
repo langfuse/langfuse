@@ -28,7 +28,10 @@
  *    failure prints the `defineTable` line to paste.
  */
 
-import { AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY } from "../../features/ai-gateway/constants";
+import {
+  AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+  AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY,
+} from "../../features/ai-gateway/constants";
 
 /**
  * ClickHouse column types the registry understands. Each maps to a TS row type
@@ -429,8 +432,9 @@ export const LARGE_VALUE_COLUMN_SETS: Record<
 );
 
 /**
- * Events metadata keys whose values are short ids on AI gateway spans, where
- * the gateway overwrites what the caller sent. Ingestion keeps these keys on
+ * Events metadata keys whose values are short on AI gateway spans, where the
+ * gateway overwrites what the caller sent: the key owner's user id, and the
+ * MCP server name (at most 32 characters, checked by the gateway). Ingestion keeps these keys on
  * other spans, so a direct upload can set any value: every reader of one
  * must also filter to gateway spans.
  * - `largeGroupings.ts` lets a key read the value of one of them, looked up
@@ -441,6 +445,7 @@ export const LARGE_VALUE_COLUMN_SETS: Record<
  */
 export const SHORT_METADATA_KEYS: ReadonlySet<string> = new Set([
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+  AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY,
 ]);
 
 const TABLE_REGISTRY = {

@@ -827,3 +827,38 @@ describe("queryBuilder extra conditions", () => {
     },
   );
 });
+
+describe("large groupings off", () => {
+  // A non-scalar entity dimension never reaches the large-grouping check:
+  // `getEntityDimensionDefinition` rejects it first.
+  const v2DimensionCases = Object.entries(viewDeclarations.v2).flatMap(
+    ([view, declaration]) =>
+      Object.entries(declaration.dimensions).flatMap(([field, dimension]) => [
+        [view, field, "dimension", { dimensions: [{ field }] }] as const,
+        ...(dimension.explodeArray ||
+        dimension.pairExpand ||
+        dimension.aggregationFunction
+          ? []
+          : [
+              [
+                view,
+                field,
+                "entityDimension",
+                { entityDimension: { field } },
+              ] as const,
+            ]),
+      ]),
+  );
+
+  it.each(v2DimensionCases)(
+    "builds the v2 %s view grouped by %s as a %s",
+    async (view, _field, _slot, overrides) => {
+      await expect(
+        new QueryBuilder(undefined, "v2").build(
+          { ...baseQuery, view, ...overrides } as QueryType,
+          "test-project",
+        ),
+      ).resolves.toBeDefined();
+    },
+  );
+});

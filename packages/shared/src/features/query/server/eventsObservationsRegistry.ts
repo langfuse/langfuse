@@ -445,7 +445,9 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
     },
   ),
   // Stamped by the gateway on every recorded MCP execution span; routing keeps
-  // short metadata matches on events_core.
+  // short metadata matches on events_core. Server names are short:
+  // `SHORT_METADATA_KEYS` lists the key, so grouping by it passes the
+  // large-grouping check.
   aiGatewayMcpServerName: nullableStringDimension((eb) =>
     ifElse(
       viaAiGateway(eb),
