@@ -99,6 +99,30 @@ export const modelParametersFixtures: ModelParametersFixture[] = [
   },
   {
     ...vercelAiFixtureDefaults,
+    name: "Vercel Anthropic provider metadata speed",
+    spanName: "chat claude-opus-5-6",
+    attributes: [
+      stringAttribute("gen_ai.operation.name", "chat"),
+      stringAttribute("gen_ai.request.model", "claude-opus-5-6"),
+      stringAttribute(
+        "ai.response.providerMetadata",
+        JSON.stringify({
+          anthropic: {
+            usage: {
+              input_tokens: 20000,
+              output_tokens: 2000,
+              service_tier: "standard",
+              speed: "fast",
+            },
+          },
+        }),
+      ),
+    ],
+    expectedModelName: "claude-opus-5-6",
+    expectedModelParameters: { speed: "fast" },
+  },
+  {
+    ...vercelAiFixtureDefaults,
     name: "Vercel provider service tier merged with explicit parameters",
     spanName: "chat gpt-5.5",
     attributes: [
