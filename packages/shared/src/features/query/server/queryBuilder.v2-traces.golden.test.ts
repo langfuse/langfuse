@@ -13,7 +13,7 @@
 // because they wrap the per-trace inner alias.
 //
 // Single-level needs every metric to lack `aggs` (no traces measure has
-// them, so metrics=none) and no dimension with `aggregationFunction` (every
+// them, so metrics=none) and no dimension with `aggregatedPerEntity` (every
 // dimension but `id`), so the single-level cases are metrics=none with no
 // dimension or `id`.
 //
@@ -474,7 +474,7 @@ describeGolden("golden: executeQuery v2 traces", () => {
       ).toMatchSnapshot();
     });
 
-    // Dimensions with an `aggregationFunction` cannot be the entity.
+    // Dimensions with `aggregatedPerEntity` cannot be the entity.
     it("buildEventsTraces bucket=entity field=name throws", async () => {
       await expect(
         golden({ entityDimension: { field: "name" } }),

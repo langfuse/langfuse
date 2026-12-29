@@ -2,6 +2,7 @@ import { type z } from "zod";
 import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
 import {
   type QueryType,
+  type SqlTextViewDeclaration,
   type ViewDeclarationType,
   type ViewVersion,
   type views,
@@ -9,8 +10,17 @@ import {
   SCORES_LISTABLE_COUNT_VIEW,
 } from "../types";
 
-import { getViewDeclaration } from "../dataModel";
+import {
+  getViewDeclaration,
+  observationsView,
+  scoresBooleanView,
+  scoresCategoricalView,
+  scoresListableCountView,
+  scoresNumericView,
+  traceView,
+} from "../dataModel";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import { QueryCompileError } from "../../../server/query-ast/errors";
 import { env } from "../../../env";
 import type { Condition } from "../../../server/repositories/events-predicate";
 import { billableUnitsAstView } from "./billableUnitsQuery";
@@ -35,6 +45,27 @@ export const AST_VIEWS = astViewsByDeclaration([
   eventsTracesAstView,
   scoresAstView,
 ]);
+
+/**
+ * The v1 declarations {@link buildSqlText} assembles as SQL text, each keyed
+ * by itself, so a lookup returns it typed with its `sql`.
+ * @internal
+ */
+export const SQL_TEXT_VIEWS: ReadonlyMap<
+  ViewDeclarationType,
+  SqlTextViewDeclaration
+> = new Map(
+  (
+    [
+      traceView,
+      observationsView,
+      scoresNumericView,
+      scoresCategoricalView,
+      scoresBooleanView,
+      scoresListableCountView,
+    ] satisfies SqlTextViewDeclaration[]
+  ).map((view) => [view, view]),
+);
 
 export class QueryBuilder {
   private chartConfig?: { bins?: number; row_limit?: number };
@@ -79,16 +110,16 @@ export class QueryBuilder {
 
   /**
    * The ClickHouse SQL and parameters of `query` for `projectId`. The
-   * declarations in {@link AST_VIEWS} compile through the query AST; every
-   * other v1 view is assembled as SQL text ({@link buildSqlText}).
+   * declarations in {@link AST_VIEWS} compile through the query AST, those in
+   * {@link SQL_TEXT_VIEWS} are assembled as SQL text ({@link buildSqlText}).
    *
    * `extraEventsConditions` are row conditions over the events rows `e`, ANDed
    * into the source's WHERE; only an AST view whose spec sets
    * `takesEventsConditions` takes them.
    *
    * Errors: `InvalidRequestError` for a query the schema or the view rejects;
-   * `QueryCompileError` for a v2 declaration missing from {@link AST_VIEWS},
-   * or for `extraEventsConditions` on a view that does not take them.
+   * `QueryCompileError` for a declaration in neither map, or for
+   * `extraEventsConditions` on a view that does not take them.
    */
   public async build(
     query: QueryType,
@@ -115,6 +146,14 @@ export class QueryBuilder {
         ),
       );
     }
+    const sqlTextView = SQL_TEXT_VIEWS.get(view);
+    // A declaration `getViewDeclaration` returns but no map lists: the
+    // dispatch test in `astViewQuery.test.ts` fails first.
+    if (!sqlTextView) {
+      throw new QueryCompileError(
+        `View "${view.name}" (${this.version}) has no builder: list it in AST_VIEWS.`,
+      );
+    }
     // SQL-text views read the v1 tables (`observations FINAL`, ...), with no
     // events rows `e` to hold the conditions: throw instead of dropping them.
     assertTakesExtraEventsConditions(
@@ -126,7 +165,7 @@ export class QueryBuilder {
     // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     return buildSqlText(
       query,
-      view,
+      sqlTextView,
       projectId,
       enableSingleLevelOptimization,
       this.version,

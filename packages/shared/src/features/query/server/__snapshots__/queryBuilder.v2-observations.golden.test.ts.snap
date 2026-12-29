@@ -2578,28 +2578,7 @@ ORDER BY name ASC",
 ]
 `;
 
-exports[`golden: executeQuery v2 observations > other clauses > build orderBy=dimension via dim.sql 1`] = `
-[
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "golden-project",
-      "param2": "2026-01-01 00:00:00.000",
-      "param3": "2026-01-08 00:00:00.000",
-    },
-    "route": "unknown",
-    "sql": "SELECT
-    e.name AS name,
-    count(1) AS count_count
-FROM events_core AS e
-WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
-    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
-GROUP BY name
-ORDER BY name ASC",
-  },
-]
-`;
+exports[`golden: executeQuery v2 observations > other clauses > build orderBy=dimension SQL text throws 1`] = `[InvalidRequestError: Invalid orderBy field: events_observations.name. Must be one of the dimension or metric fields.]`;
 
 exports[`golden: executeQuery v2 observations > other clauses > build row_limit via config 1`] = `
 [

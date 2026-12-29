@@ -19,6 +19,8 @@ import {
 } from "kysely";
 import { type z } from "zod";
 import {
+  type DimensionDefinition,
+  type MeasureDefinition,
   type QueryType,
   type ViewDeclarationType,
   type metricAggregations,
@@ -59,28 +61,35 @@ import {
   type FilterColumnType,
 } from "../../../server/clickhouse/filterTypeCompatibility";
 
-export type AppliedDimensionType = {
+/**
+ * A query dimension: its declaration `D` (a {@link DimensionDefinition}, or
+ * a `SqlTextDimension` with its `sql` on the SQL-text path), its key and the
+ * relation it reads.
+ */
+export type AppliedDimensionType<
+  D extends DimensionDefinition = DimensionDefinition,
+> = D & {
   /** The dimension's key in the view. */
   name: string;
   table: string;
-  sql: string;
-  alias?: string;
-  relationTable?: string;
-  aggregationFunction?: string;
-  explodeArray?: boolean;
-  pairExpand?: { valuesSql: string; valueAlias: string };
 };
 
-export type AppliedMetricType = {
-  sql: string;
-  aggregation: z.infer<typeof metricAggregations>;
-  queryAggregation?: z.infer<typeof metricAggregations>;
-  alias?: string;
-  relationTable?: string;
-  aggs?: Record<string, string>;
-  measureName: string; // Original measure name for lookups
-  requiresDimension?: string;
-};
+/**
+ * A query metric: its measure's declaration `M` with the override for the
+ * metric's aggregation merged in, the aggregation, and what it reads.
+ */
+export type AppliedMetricType<M extends MeasureDefinition = MeasureDefinition> =
+  M & {
+    aggregation: z.infer<typeof metricAggregations>;
+    queryAggregation?: z.infer<typeof metricAggregations>;
+    measureName: string; // Original measure name for lookups
+    /**
+     * The value the metric aggregates: its override's `reads` name, or
+     * `undefined` for the measure's own value. Metrics of one measure with
+     * the same `reads` read the same value.
+     */
+    reads: string | undefined;
+  };
 
 const isQueryArrayDimensionType = (dimensionType: string | undefined) =>
   dimensionType === "string[]" || dimensionType === "arrayString";
@@ -127,7 +136,22 @@ const formatExpectedFilterTypes = (
         .map((filterType) => `'${filterType}'`)
         .join(filterTypes.length === 2 ? " or " : ", ");
 
-export type AppliedBucketingDimension =
+/**
+ * A view declaration whose dimensions are `D` and measures `M`: a
+ * {@link ViewDeclarationType}, or on the SQL-text path a
+ * `SqlTextViewDeclaration`.
+ */
+export type ViewWith<
+  D extends DimensionDefinition,
+  M extends MeasureDefinition = MeasureDefinition,
+> = Omit<ViewDeclarationType, "dimensions" | "measures"> & {
+  dimensions: Record<string, D>;
+  measures: Record<string, M>;
+};
+
+export type AppliedBucketingDimension<
+  D extends DimensionDefinition = DimensionDefinition,
+> =
   | { type: "none" }
   | {
       type: "time";
@@ -138,7 +162,7 @@ export type AppliedBucketingDimension =
       type: "entity";
       bucketDimensionAlias: "entity_dimension";
       field: string;
-      dimension: AppliedDimensionType;
+      dimension: AppliedDimensionType<D>;
     };
 
 const MINUTE_MS = 60_000;
@@ -339,11 +363,11 @@ const MAX_WITH_FILL_TO_MS = Date.UTC(2106, 0, 1);
 
 const MAX_WITH_FILL_BUCKETS = 50_000;
 
-export function applyBucketingDimension(
+export function applyBucketingDimension<D extends DimensionDefinition>(
   query: QueryType,
-  view: ViewDeclarationType,
+  view: ViewWith<D>,
   version: ViewVersion,
-): AppliedBucketingDimension {
+): AppliedBucketingDimension<D> {
   if (query.timeDimension && query.entityDimension) {
     throw new InvalidRequestError(
       "timeDimension and entityDimension are mutually exclusive",
@@ -393,8 +417,6 @@ export function applyBucketingDimension(
         ...dimension,
         name: field,
         table: dimension.relationTable || view.name,
-        explodeArray: dimension.explodeArray,
-        pairExpand: dimension.pairExpand,
       },
     };
   }
@@ -402,10 +424,10 @@ export function applyBucketingDimension(
   return { type: "none" };
 }
 
-function getEntityDimensionDefinition(
-  view: ViewDeclarationType,
+function getEntityDimensionDefinition<D extends DimensionDefinition>(
+  view: ViewWith<D>,
   field: string,
-) {
+): D {
   const dimension = Object.hasOwn(view.dimensions, field)
     ? view.dimensions[field]
     : undefined;
@@ -418,7 +440,7 @@ function getEntityDimensionDefinition(
   if (
     dimension.explodeArray ||
     dimension.pairExpand ||
-    dimension.aggregationFunction
+    dimension.aggregatedPerEntity
   ) {
     throw new InvalidRequestError(
       `Invalid entity dimension: ${field}. Entity dimensions must be scalar view dimensions.`,
@@ -428,10 +450,10 @@ function getEntityDimensionDefinition(
   return dimension;
 }
 
-export function mapDimensions(
+export function mapDimensions<D extends DimensionDefinition>(
   dimensions: Array<{ field: string }>,
-  view: ViewDeclarationType,
-): AppliedDimensionType[] {
+  view: ViewWith<D>,
+): AppliedDimensionType<D>[] {
   return dimensions.map((dimension) => {
     if (!Object.hasOwn(view.dimensions, dimension.field)) {
       throw new InvalidRequestError(
@@ -443,19 +465,17 @@ export function mapDimensions(
       ...dim,
       name: dimension.field,
       table: dim.relationTable || view.name,
-      explodeArray: dim.explodeArray,
-      pairExpand: dim.pairExpand,
     };
   });
 }
 
-export function mapMetrics(
+export function mapMetrics<M extends MeasureDefinition>(
   metrics: Array<{
     measure: string;
     aggregation: z.infer<typeof metricAggregations>;
   }>,
-  view: ViewDeclarationType,
-): AppliedMetricType[] {
+  view: ViewWith<DimensionDefinition, M>,
+): AppliedMetricType<M>[] {
   return metrics.map((metric) => {
     if (!Object.hasOwn(view.measures, metric.measure)) {
       throw new InvalidRequestError(
@@ -465,22 +485,21 @@ export function mapMetrics(
     const measureDef = view.measures[metric.measure];
     const aggregationOverride =
       measureDef.aggregationOverrides?.[metric.aggregation];
-    const resolvedMeasureDef = aggregationOverride
-      ? { ...measureDef, ...aggregationOverride }
-      : measureDef;
-    const validAggs = getValidAggregationsForMeasureType(
-      resolvedMeasureDef.type,
-    );
+    const type = aggregationOverride?.type ?? measureDef.type;
+    const validAggs = getValidAggregationsForMeasureType(type);
     if (!validAggs.includes(metric.aggregation)) {
       throw new InvalidRequestError(
-        `Aggregation "${metric.aggregation}" is not valid for measure "${metric.measure}" (type: ${resolvedMeasureDef.type}). Valid aggregations: ${validAggs.join(", ")}`,
+        `Aggregation "${metric.aggregation}" is not valid for measure "${metric.measure}" (type: ${type}). Valid aggregations: ${validAggs.join(", ")}`,
       );
     }
     return {
-      ...resolvedMeasureDef,
+      ...measureDef,
+      type,
+      aggs: aggregationOverride?.aggs ?? measureDef.aggs,
+      queryAggregation: aggregationOverride?.queryAggregation,
       aggregation: metric.aggregation,
-      aggs: resolvedMeasureDef.aggs,
       measureName: metric.measure,
+      reads: aggregationOverride?.reads,
     };
   });
 }
@@ -493,25 +512,24 @@ export function mapMetrics(
  * toolCallInvocations similarly needs calledToolNames so arrayJoin is emitted
  * and its per-tool result alias is in scope.
  */
-export function withRequiredDimensions(
-  appliedDimensions: AppliedDimensionType[],
+export function withRequiredDimensions<D extends DimensionDefinition>(
+  appliedDimensions: AppliedDimensionType<D>[],
   appliedMetrics: AppliedMetricType[],
-  view: ViewDeclarationType,
-): AppliedDimensionType[] {
+  view: ViewWith<D>,
+): AppliedDimensionType<D>[] {
   const dimensions = [...appliedDimensions];
   for (const metric of appliedMetrics) {
     if (
       metric.requiresDimension &&
       !dimensions.some((d) => d.alias === metric.requiresDimension)
     ) {
-      const requiredDimDef = view.dimensions[metric.requiresDimension];
+      const requiredDimDef: D | undefined =
+        view.dimensions[metric.requiresDimension];
       if (requiredDimDef) {
         dimensions.push({
           ...requiredDimDef,
           name: metric.requiresDimension,
           table: requiredDimDef.relationTable || view.name,
-          explodeArray: requiredDimDef.explodeArray,
-          pairExpand: requiredDimDef.pairExpand,
         });
       }
     }
@@ -603,10 +621,10 @@ export function validateFilters(
 /**
  * Resolves a filter column to a dimension, with fallback for *Name columns.
  */
-export function resolveDimension(
+export function resolveDimension<D extends DimensionDefinition>(
   filterColumn: string,
-  view: ViewDeclarationType,
-): ViewDeclarationType["dimensions"][string] | undefined {
+  view: ViewWith<D>,
+): D | undefined {
   const name = filterDimensionName(filterColumn, view.dimensions);
   return name === undefined ? undefined : view.dimensions[name];
 }
@@ -619,7 +637,7 @@ export function resolveDimension(
 export function collectRelationTables(
   appliedDimensions: AppliedDimensionType[],
   appliedMetrics: AppliedMetricType[],
-  appliedBucketingDimension: AppliedBucketingDimension,
+  appliedBucketingDimension: AppliedBucketingDimension<DimensionDefinition>,
 ) {
   const relationTables = new Set<string>();
 
@@ -670,7 +688,7 @@ export function canUseSingleLevelQuery(
   //    b. They are pairExpand value-alias measures (requiresDimension is set). These
   //       reference a plain column brought into scope by the ARRAY JOIN clause and
   //       work correctly with a direct sum()/avg() in a single SELECT.
-  // 2. No custom aggregation functions on dimensions
+  // 2. No dimension aggregated per entity
   // Measures without either (like uniq(scores.id)) must use the two-level approach.
   const allMetricsHaveAggs =
     appliedMetrics.length === 0 ||
@@ -678,24 +696,23 @@ export function canUseSingleLevelQuery(
       (m) => m.aggs !== undefined || m.requiresDimension !== undefined,
     );
 
-  // Check if any dimension has custom aggregation
-  const hasCustomDimensionAgg = appliedDimensions.some(
-    (d) => d.aggregationFunction !== undefined,
+  const hasPerEntityDimension = appliedDimensions.some(
+    (d) => d.aggregatedPerEntity === true,
   );
 
-  return allMetricsHaveAggs && !hasCustomDimensionAgg;
+  return allMetricsHaveAggs && !hasPerEntityDimension;
 }
 
 /** The query's one pairExpand dimension, if any. */
-export function pairExpandDimension(
-  appliedDimensions: AppliedDimensionType[],
-): AppliedDimensionType | undefined {
+export function pairExpandDimension<D extends DimensionDefinition>(
+  appliedDimensions: AppliedDimensionType<D>[],
+): AppliedDimensionType<D> | undefined {
   const pairs = appliedDimensions.filter((d) => d.pairExpand);
   // Multiple pairExpand dimensions would produce separate ARRAY JOIN clauses
   // which ClickHouse executes as a cartesian product — almost certainly wrong.
   if (pairs.length > 1) {
     throw new InvalidRequestError(
-      `Only one pairExpand dimension is supported per query. Found: ${pairs.map((d) => d.alias ?? d.sql).join(", ")}`,
+      `Only one pairExpand dimension is supported per query. Found: ${pairs.map((d) => d.alias).join(", ")}`,
     );
   }
   return pairs[0];
@@ -794,7 +811,7 @@ export function validateAndProcessOrderBy(
       const firstMetric = appliedMetrics[0];
       return [
         {
-          field: `${firstMetric.aggregation}_${firstMetric.alias || firstMetric.sql}`,
+          field: `${firstMetric.aggregation}_${firstMetric.alias}`,
           direction: "desc",
         },
       ];
@@ -809,7 +826,7 @@ export function validateAndProcessOrderBy(
       const firstDimension = appliedDimensions[0];
       return [
         {
-          field: firstDimension.alias || firstDimension.sql,
+          field: firstDimension.alias,
           direction: "asc",
         },
       ];
@@ -832,7 +849,7 @@ export function validateAndProcessOrderBy(
     );
     if (matchingDimension) {
       return {
-        field: matchingDimension.alias || matchingDimension.sql,
+        field: matchingDimension.alias,
         direction: item.direction,
       };
     }
@@ -950,7 +967,7 @@ export function compileWithOuterClauses<DB, TB extends keyof DB, O>(
 }
 
 export function dimensionAlias(dimension: AppliedDimensionType): string {
-  return dimension.alias ?? dimension.sql;
+  return dimension.alias;
 }
 
 /**
@@ -993,31 +1010,32 @@ export function astSingleLevelMetrics<DB, TB extends keyof DB>(
   if (appliedMetrics.length === 0) return [metriclessCount.as("count")];
   return appliedMetrics.map((metric) =>
     astAggregate(eb, metric, value(metric), bins).as(
-      `${metric.aggregation}_${metric.alias || metric.sql}`,
+      `${metric.aggregation}_${metric.alias}`,
     ),
   );
 }
 
 /**
- * The inner-select alias of each metric, in order: its measure's alias
- * (`alias || sql`). When metrics of one measure read different expressions
- * (an `aggregationOverrides` entry), the first expression keeps the measure's
- * alias and each other one is `<measure>_<aggregation>` of the first metric
- * that reads it. Metrics that read the same expression share one alias.
+ * The inner-select alias of each metric, in order: its measure's alias.
+ * When metrics of one measure read different values (`reads`), the first
+ * value keeps the measure's alias and each other one is
+ * `<measure>_<aggregation>` of the first metric that reads it. Metrics that
+ * read the same value share one alias.
  */
 function innerMetricAliases(appliedMetrics: AppliedMetricType[]): string[] {
-  const aliasesByMeasure = new Map<string, Map<string, string>>();
+  const aliasesByMeasure = new Map<string, Map<string | undefined, string>>();
   return appliedMetrics.map((metric) => {
-    const measureAlias = metric.alias || metric.sql;
-    const byExpression =
-      aliasesByMeasure.get(measureAlias) ?? new Map<string, string>();
-    aliasesByMeasure.set(measureAlias, byExpression);
+    const measureAlias = metric.alias;
+    const byRead =
+      aliasesByMeasure.get(measureAlias) ??
+      new Map<string | undefined, string>();
+    aliasesByMeasure.set(measureAlias, byRead);
     const alias =
-      byExpression.get(metric.sql) ??
-      (byExpression.size === 0
+      byRead.get(metric.reads) ??
+      (byRead.size === 0
         ? measureAlias
         : `${measureAlias}_${metric.aggregation}`);
-    byExpression.set(metric.sql, alias);
+    byRead.set(metric.reads, alias);
     return alias;
   });
 }
@@ -1046,7 +1064,7 @@ function astOuterMetrics<DB, TB extends keyof DB>(
   const aliases = innerMetricAliases(appliedMetrics);
   return appliedMetrics.map((metric, i) =>
     astAggregate(eb, metric, aliasRef(aliases[i]), bins).as(
-      `${metric.aggregation}_${metric.alias || metric.sql}`,
+      `${metric.aggregation}_${metric.alias}`,
     ),
   );
 }

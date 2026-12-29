@@ -124,7 +124,7 @@ function validateEntityDimension(
     !dimension ||
     dimension.explodeArray ||
     dimension.pairExpand ||
-    dimension.aggregationFunction
+    dimension.aggregatedPerEntity
   )
     return {
       valid: false,

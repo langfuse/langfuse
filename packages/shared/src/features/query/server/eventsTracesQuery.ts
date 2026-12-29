@@ -253,7 +253,7 @@ function astTracesMeasure(
       `Measure "${metric.measureName}" aggregates per trace, so it needs a two-level query.`,
     );
   }
-  const entry = eventsTracesMeasure(metric.measureName, metric.aggregation);
+  const entry = eventsTracesMeasure(metric.measureName, metric.reads);
   if ("relationTable" in entry) {
     return entry.expression(expressionBuilder<TracesDb, "e" | "scores">());
   }
