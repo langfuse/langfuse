@@ -230,6 +230,12 @@ export const ingestionLimitsRouter = createTRPCRouter({
         throw new LangfuseNotFoundError("Ingestion limit not found");
       }
 
+      if (existing.projectId && !existing.enforcedByOrg) {
+        throw new LangfuseConflictError(
+          "This limit was set in project settings and can only be removed there.",
+        );
+      }
+
       await ctx.prisma.ingestionLimit.delete({ where: { id: existing.id } });
 
       await auditLog({

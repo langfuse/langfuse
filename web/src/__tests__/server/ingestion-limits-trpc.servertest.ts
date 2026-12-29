@@ -58,7 +58,7 @@ describe("ingestion limits trpc", () => {
     ).resolves.toMatchObject({ limitValue: 200, enforcedByOrg: true });
   });
 
-  it("rejects an organization override while the project has its own limit", async () => {
+  it("rejects organization changes to a limit the project set itself", async () => {
     const [orgId, projectId] = [v4(), v4()];
     orgIds.push(orgId);
     await prisma.organization.create({
@@ -84,13 +84,19 @@ describe("ingestion limits trpc", () => {
       prisma,
     }).ingestionLimits;
     const limit = { projectId, interval: "DAILY" as const };
-    await caller.upsertProjectLimit({ ...limit, limitValue: 100 });
+    const { id: limitId } = await caller.upsertProjectLimit({
+      ...limit,
+      limitValue: 100,
+    });
 
     for (const limitValue of [50, 200]) {
       await expect(
         caller.upsertOrgLimit({ orgId, ...limit, limitValue }),
       ).rejects.toMatchObject({ code: "CONFLICT" });
     }
+    await expect(
+      caller.deleteOrgLimit({ orgId, limitId }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
     await expect(
       prisma.ingestionLimit.findMany({ where: { projectId } }),
     ).resolves.toEqual([
