@@ -136,9 +136,12 @@ export function useTraceDetailData({
     };
   }
 
+  const isUnavailable = isNotFound || isUnauthorized;
+
   if (useEventsTraceSource) {
+    const dropStalePlaceholder = isUnavailable && eventsData.isPlaceholderData;
     return {
-      data: eventsData.data,
+      data: dropStalePlaceholder ? undefined : eventsData.data,
       isLoading: eventsData.isLoading,
       isFetching,
       error: eventsData.error,
@@ -146,14 +149,17 @@ export function useTraceDetailData({
       isNotFound,
       isUnauthorized,
       truncatedAtObservations: eventsData.truncatedAtObservations,
-      isPlaceholderData: eventsData.isPlaceholderData,
+      isPlaceholderData: dropStalePlaceholder
+        ? false
+        : eventsData.isPlaceholderData,
       rootIOStatus: eventsData.rootIOStatus,
       refetch: eventsData.refetch,
     };
   }
 
+  const dropStalePlaceholder = isUnavailable && tracesQuery.isPlaceholderData;
   return {
-    data: tracesQuery.data,
+    data: dropStalePlaceholder ? undefined : tracesQuery.data,
     isLoading: tracesQuery.isLoading,
     isFetching,
     error: tracesQuery.error,
@@ -162,7 +168,9 @@ export function useTraceDetailData({
     isUnauthorized,
     // The traces-table read path has no row cap.
     truncatedAtObservations: undefined,
-    isPlaceholderData: tracesQuery.isPlaceholderData,
+    isPlaceholderData: dropStalePlaceholder
+      ? false
+      : tracesQuery.isPlaceholderData,
     rootIOStatus: undefined,
     refetch: refetchLegacyTrace,
   };

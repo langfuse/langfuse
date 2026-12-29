@@ -8,7 +8,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LogViewExpandedContent } from "./LogViewExpandedContent";
-import { useLogViewAllObservationsIO } from "./useLogViewAllObservationsIO";
+import { LogViewJsonMode } from "./LogViewJsonMode";
 import { useLogViewObservationIO } from "./useLogViewObservationIO";
 import { type TreeNode } from "@/src/features/traces/types/treeNode";
 
@@ -65,6 +65,10 @@ vi.mock("@/src/utils/api", () => ({
 
 vi.mock("@/src/components/ui/PrettyJsonView", () => ({
   PrettyJsonView: () => <div data-testid="pretty-json" />,
+}));
+
+vi.mock("@/src/components/ui/CodeJsonViewer", () => ({
+  JSONView: () => <div data-testid="code-json-view" />,
 }));
 
 const startTime = new Date("2026-01-01T00:00:00.000Z");
@@ -185,20 +189,51 @@ describe("TraceLogView observation I/O error handling", () => {
     expect(refetchObservation).toHaveBeenCalledTimes(1);
   });
 
-  it("silences global error toasts when batch-fetching observations.byId in useLogViewAllObservationsIO", async () => {
-    mockObservationsByIdFetch.mockRejectedValueOnce(new Error("Not Found"));
+  it("keeps loaded payload visible in LogViewExpandedContent when a background refetch fails", () => {
+    const refetchObservation = vi.fn();
+    mockObservationsByIdQuery.mockReturnValue({
+      data: { input: { prompt: "hello" }, output: { reply: "world" } },
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      error: { data: { code: "INTERNAL_SERVER_ERROR", httpStatus: 500 } },
+      refetch: refetchObservation,
+    });
 
-    const { result } = renderHook(() =>
-      useLogViewAllObservationsIO({
-        items: [{ node, isLastSibling: true, treeLines: [] }],
-        traceId: "trace-1",
-        projectId: "proj-1",
-      }),
+    render(
+      <LogViewExpandedContent
+        node={node}
+        traceId="trace-1"
+        projectId="proj-1"
+      />,
     );
 
-    await act(async () => {
-      await result.current.loadAllData();
-    });
+    expect(screen.getByTestId("pretty-json")).toBeInTheDocument();
+    expect(
+      screen.getByText("Couldn't refresh this observation"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetchObservation).toHaveBeenCalledTimes(1);
+  });
+
+  it("silences 401/404 toasts when batch-fetching observations.byId and surfaces failed items inline in LogViewJsonMode", async () => {
+    mockObservationsByIdFetch.mockRejectedValueOnce(new Error("Not Found"));
+
+    render(
+      <LogViewJsonMode
+        items={[{ node, isLastSibling: true, treeLines: [] }]}
+        traceId="trace-1"
+        projectId="proj-1"
+        isCollapsed={false}
+        onToggleCollapse={vi.fn()}
+      />,
+    );
+
+    expect(
+      await screen.findByText("Couldn't load input/output for 1 observation."),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("code-json-view")).toBeInTheDocument();
 
     expect(mockObservationsByIdFetch).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -207,8 +242,18 @@ describe("TraceLogView observation I/O error handling", () => {
         projectId: "proj-1",
       }),
       expect.objectContaining({
-        meta: { silentAllErrors: true },
+        meta: { silentHttpCodes: [401, 404] },
       }),
     );
+
+    mockObservationsByIdFetch.mockResolvedValueOnce({
+      input: { prompt: "ok" },
+      output: null,
+      metadata: null,
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    });
+    expect(mockObservationsByIdFetch).toHaveBeenCalledTimes(2);
   });
 });

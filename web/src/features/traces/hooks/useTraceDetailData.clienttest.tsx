@@ -274,6 +274,47 @@ describe("useTraceDetailData endpoint routing", () => {
     );
   });
 
+  it("drops stale placeholder data while retrying an unavailable trace on the legacy path", () => {
+    mockUseSession.mockReturnValue({ status: "authenticated" });
+    mockTracesQuery.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      error: { data: { code: "NOT_FOUND" } },
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+
+    const { result, rerender } = renderHook(() =>
+      useTraceDetailData({
+        projectId: "p",
+        traceId: "missing-trace",
+        silenceNotFound: true,
+      }),
+    );
+
+    expect(result.current.isNotFound).toBe(true);
+    expect(result.current.data).toBeUndefined();
+
+    // TanStack Query v5 keepPreviousData serves the previously loaded trace as
+    // placeholder data when refetching an errored query with no data.
+    mockTracesQuery.mockReturnValue({
+      data: { id: "previous-trace" },
+      isLoading: false,
+      isFetching: true,
+      isError: false,
+      error: null,
+      isPlaceholderData: true,
+      refetch: vi.fn(),
+    });
+    rerender();
+
+    expect(result.current.isNotFound).toBe(true);
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.isPlaceholderData).toBe(false);
+  });
+
   it("does not fetch while the trace id is missing (deep-link first render)", () => {
     mockUseSession.mockReturnValue({ status: "authenticated" });
 

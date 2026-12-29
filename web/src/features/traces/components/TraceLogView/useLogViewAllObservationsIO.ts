@@ -207,7 +207,7 @@ export function useLogViewAllObservationsIO({
                 },
                 {
                   retry: shouldRetryResourceQuery,
-                  meta: { silentAllErrors: true },
+                  meta: { silentHttpCodes: [401, 404] },
                 },
               );
 

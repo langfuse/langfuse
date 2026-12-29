@@ -81,7 +81,7 @@ export const LogViewExpandedContent = memo(function LogViewExpandedContent({
         </div>
       )}
 
-      {isError && (
+      {isError && !jsonData && (
         <div className="flex w-full items-center px-6 py-3">
           {isUnavailable ? (
             <InlineErrorState
@@ -100,7 +100,17 @@ export const LogViewExpandedContent = memo(function LogViewExpandedContent({
         </div>
       )}
 
-      {jsonData && !isLoading && !isError && (
+      {isError && jsonData && (
+        <div className="flex w-full items-center px-6 pt-2">
+          <InlineErrorState
+            message="Couldn't refresh this observation"
+            onRetry={refetch}
+            isRetrying={isRetrying}
+          />
+        </div>
+      )}
+
+      {jsonData && !isLoading && (
         <div className="w-full [&_.border]:border-0 [&_.io-message-content]:p-0 [&_.rounded-sm]:rounded-none [&_td:first-child]:pl-6 [&_th]:h-6 [&_th]:text-xs [&_th:first-child]:pl-6">
           <PrettyJsonView
             json={jsonData}

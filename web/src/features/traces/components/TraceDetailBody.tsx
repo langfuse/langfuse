@@ -50,7 +50,7 @@ export function TraceDetailBody({
     keySuffix ? `${trace?.id}-${keySuffix}` : trace?.id,
     isPlaceholderData,
   );
-  if (!trace && unavailable) {
+  if (unavailable && (!trace || isPlaceholderData)) {
     return (
       <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
         <ObservabilityEntityDetailHeader {...header} metrics={[]} />
