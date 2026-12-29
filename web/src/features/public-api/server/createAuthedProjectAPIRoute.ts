@@ -1,6 +1,7 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { type ZodType, type z } from "zod";
 import {
+  checkIngestionLimits,
   type ApiAccessScopeWithOptionalApiKeyId,
   type AuthHeaderValidVerificationResult,
   traceException,
@@ -20,6 +21,7 @@ import {
   type AuditLogResourceRef,
 } from "@langfuse/shared";
 import { verifyGatewayIngestionAuthorization } from "@/src/features/ai-gateway/server/auth/ingestionTokenVerifier";
+import { sendIngestionLimitExceededResponse } from "@/src/features/ingestion-limits/server/sendIngestionLimitExceededResponse";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import { type RateLimitUpgradePath } from "@/src/features/public-api/server/rateLimitUpgradePaths";
 import * as opentelemetry from "@opentelemetry/api";
@@ -337,6 +339,14 @@ export const createAuthedProjectAPIRoute = <
       });
       res.status(404).json(ORG_CUTOFF_UNAVAILABLE_BODY);
       return;
+    }
+
+    if (routeConfig.isLegacyTraceWrite) {
+      const limitCheck = await checkIngestionLimits(auth.scope.ingestionLimits);
+      if (!limitCheck.allowed) {
+        sendIngestionLimitExceededResponse(res, limitCheck);
+        return;
+      }
     }
 
     logger.debug(

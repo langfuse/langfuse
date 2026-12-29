@@ -87,6 +87,7 @@ vi.mock("@langfuse/shared/src/server", () => ({
     callback({ setAttribute: vi.fn() }),
   ),
   addUserToSpan: vi.fn(),
+  checkIngestionLimits: vi.fn(async () => ({ allowed: true })),
   logger: {
     debug: mockLoggerDebug,
     info: mockLoggerInfo,
