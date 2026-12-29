@@ -479,7 +479,7 @@ describe("events dispatch consumer", () => {
         executionIssues: [],
         traceContext: {
           sessionId: "first",
-          traceTimestamp: new Date(1_000_000).toISOString(),
+          traceTimestamp: "2026-11-05T00:00:00.000Z",
           environment: "default",
           traceName: null,
         },
@@ -535,6 +535,30 @@ describe("events dispatch consumer", () => {
     const stored = JSON.stringify(inputStorage.put.mock.calls[0][1]);
     expect(stored).toContain('"text":"mixed"');
     expect(stored).not.toContain("judge prompt");
+  });
+
+  it("stores the earliest evaluated row's start as the session transcript's timestamp", async () => {
+    // The job's minStart is 00:16:40; the read does not sort by start time.
+    const rows = [
+      { start_time: "1970-01-01 00:16:40.000000" },
+      { start_time: "1970-01-01 00:15:10.000000" },
+      {
+        start_time: "1970-01-01 00:14:50.000000",
+        environment: "llm-as-a-judge",
+      },
+      { start_time: "1970-01-01 00:16:00.000000" },
+    ];
+    mockSessionReads(
+      ["partly-recorded"],
+      { "partly-recorded": rows.length },
+      { "partly-recorded": (index) => rows[index] },
+    );
+
+    await eventsDispatchQueueProcessor(sessionJob(["partly-recorded"]));
+
+    expect(inputStorage.put.mock.calls[0][1].traceContext.traceTimestamp).toBe(
+      "1970-01-01T00:15:10.000Z",
+    );
   });
 
   it("records each session's streamed observations and assembly time, and the read time without assembly", async () => {

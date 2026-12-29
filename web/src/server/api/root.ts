@@ -9,6 +9,7 @@ import { scoreAnalyticsRouter } from "@/src/features/score-analytics/server/scor
 import { dashboardRouter } from "@/src/features/dashboard/server/dashboard-router";
 import { projectsRouter } from "@/src/features/projects/server/projectsRouter";
 import { projectApiKeysRouter } from "@/src/features/public-api/server/projectApiKeyRouter";
+import { apiKeysRouter } from "@/src/features/apiKeys/server/trpc";
 import { membersRouter } from "@/src/features/rbac/server/membersRouter";
 import { groupsRouter } from "@/src/features/groups/server/groupsRouter";
 import { userRouter } from "@/src/server/api/routers/users";
@@ -103,6 +104,7 @@ export const appRouter = createTRPCRouter({
   organizations: organizationsRouter,
   organizationUsage: organizationUsageRouter,
   ingestionLimits: ingestionLimitsRouter,
+  apiKeys: apiKeysRouter,
   organizationApiKeys: organizationApiKeysRouter,
   verifiedDomain: verifiedDomainRouter,
   ssoConfig: ssoConfigRouter,
