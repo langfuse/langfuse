@@ -64,6 +64,8 @@ minimumReleaseAgeExclude:
   - axios@1.22.0
   # CVE-2026-133937: grammar ReDoS fixes in 11.13.0.
   - highlight.js@11.13.0
+  # CVE-2026-160626: SMTP service presets allow STARTTLS stripping, fixed in 11.4.1.
+  - nodemailer@11.4.1
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.
@@ -222,8 +224,8 @@ overrides:
   # next-auth 4.24.x caps its optional nodemailer peer at ^7 but contains no
   # nodemailer imports (we pass a custom sendVerificationRequest); without this
   # pnpm auto-installs a second, unused nodemailer@7 instance for web.
-  # Remove once next-auth allows nodemailer ^10.
-  "next-auth>nodemailer": "^10.6.3"
+  # Remove once next-auth allows nodemailer ^11.
+  "next-auth>nodemailer": "^11.4.1"
   # CVE-2026-121707: Schema.TemplateLiteral ReDoS, fixed in 3.22.1.
   # @prisma/config pins effect to exactly 3.21.0 (3.20.0 at its latest 7.x
   # release), so only an override moves it within the same major.
