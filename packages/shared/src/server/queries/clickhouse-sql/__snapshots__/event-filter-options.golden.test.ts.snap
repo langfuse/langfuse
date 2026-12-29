@@ -295,7 +295,7 @@ exports[`golden: events filter options, filtered > getEventsFilterOptionsForColu
             any(e._sample_factor) AS sample_factor
         FROM events_core AS e
         SAMPLE 6000000
-        LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+        LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
         LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
         WHERE (e.project_id = {param1:String})
             AND ((e.project_id = {param4:String}) AND (e.type IN ({param5:Array(String)})))
@@ -566,7 +566,7 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > filter=native+ob
             any(e._sample_factor) AS sample_factor
         FROM events_core AS e
         SAMPLE 6000000
-        LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+        LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
         LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
         WHERE (e.project_id = {param1:String})
             AND ((e.project_id = {param4:String}) AND (e.type IN ({param5:Array(String)})))
