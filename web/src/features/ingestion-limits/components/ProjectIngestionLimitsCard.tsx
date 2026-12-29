@@ -42,11 +42,25 @@ export function ProjectIngestionLimitsCard({
   return (
     <div className="mb-4 flex flex-col gap-3">
       <div>
-        <Header title="Ingestion limits" />
+        <Header
+          title="Ingestion limits"
+          help={{
+            description: "Learn more about ingestion limits",
+            href: "https://langfuse.com/docs/administration/ingestion-limits",
+          }}
+        />
         <p className="text-muted-foreground text-sm">
-          Limit incoming billable units (traces, observations, and API scores)
-          for this project. Organization-level limits are always enforced
-          alongside project limits.
+          Cap incoming billable units (traces, observations, and API scores sent
+          through the ingestion pipeline) for this project. Organization-level
+          limits are always enforced alongside project limits.{" "}
+          <a
+            href="https://langfuse.com/docs/administration/ingestion-limits"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary underline underline-offset-4"
+          >
+            Learn more
+          </a>
         </p>
       </div>
 

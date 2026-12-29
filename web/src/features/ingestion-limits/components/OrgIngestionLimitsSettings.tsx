@@ -131,11 +131,27 @@ export function OrgIngestionLimitsSettings({ orgId }: { orgId: string }) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
         <div>
-          <Header title="Organization ingestion limits" />
+          <Header
+            title="Organization ingestion limits"
+            help={{
+              description: "Learn more about ingestion limits",
+              href: "https://langfuse.com/docs/administration/ingestion-limits",
+            }}
+          />
           <p className="text-muted-foreground text-sm">
-            At most one cap per window across all projects in this organization.
-            Reaching any active limit rejects incoming ingestion requests with
-            HTTP 429 until that window resets.
+            Cap incoming billable units (traces, observations, and API scores
+            sent through the ingestion pipeline) across all projects in this
+            organization. Once a limit is reached, ingestion endpoints reject
+            new requests with HTTP 429 until the window resets. Internal
+            evaluator scores and Topics summaries are not counted.{" "}
+            <a
+              href="https://langfuse.com/docs/administration/ingestion-limits"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary underline underline-offset-4"
+            >
+              Learn more
+            </a>
           </p>
         </div>
 
@@ -281,19 +297,21 @@ export function OrgIngestionLimitsSettings({ orgId }: { orgId: string }) {
         ) : null}
 
         {!limitsQuery.isPending && projectLimits.length > 0 ? (
-          <Card className="overflow-hidden">
-            <Table className="table-auto">
+          <Card className="overflow-x-auto">
+            <Table className="w-full table-auto">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="min-w-44">Project</TableHead>
+                  <TableHead className="min-w-32">Project</TableHead>
                   <TableHead className="whitespace-nowrap">Window</TableHead>
-                  <TableHead className="min-w-60">Usage</TableHead>
+                  <TableHead className="min-w-36">Usage</TableHead>
                   <TableHead className="whitespace-nowrap">Status</TableHead>
                   <TableHead className="whitespace-nowrap">
                     Resets (UTC)
                   </TableHead>
                   {canUpdate ? (
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead className="text-right whitespace-nowrap">
+                      Actions
+                    </TableHead>
                   ) : null}
                 </TableRow>
               </TableHeader>
@@ -419,7 +437,7 @@ export function OrgIngestionLimitsSettings({ orgId }: { orgId: string }) {
                         ) : null}
                       </TableCell>
                       <TableCell className="text-muted-foreground text-xs whitespace-nowrap">
-                        {formatResetUtc(limit.resetsAtIso)}
+                        {formatResetUtc(limit.resetsAtIso).replace(" UTC", "")}
                       </TableCell>
                       {canUpdate ? (
                         <TableCell className="text-right">
