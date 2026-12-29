@@ -2,7 +2,12 @@
 import { Card } from "@/src/components/ui/card";
 import { ErrorPage } from "@/src/components/ErrorPage";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { api, getTrpcErrorCode, reportNonTrpcError } from "@/src/utils/api";
+import {
+  api,
+  getTrpcErrorCode,
+  reportNonTrpcError,
+  shouldRetryResourceQuery,
+} from "@/src/utils/api";
 import {
   AnnotationQueueStatus,
   AnnotationQueueObjectType,
@@ -121,7 +126,10 @@ function AnnotationQueueRunLoader({
     loadItem: (itemId) =>
       utils.annotationQueueItems.byId.fetch(
         { projectId, itemId },
-        { meta: { silentAllErrors: true } },
+        {
+          retry: shouldRetryResourceQuery,
+          meta: { silentAllErrors: true },
+        },
       ),
     loadNext: async (seenItemIds, options) => {
       const mutation = options?.isBootstrap ? fetchInitialNext : fetchNext;

@@ -35,6 +35,7 @@ const {
   refreshItems,
   refreshQueue,
   reportNonTrpcError,
+  shouldRetryResourceQuery,
   queueFields,
   items,
 } = vi.hoisted(() => ({
@@ -52,6 +53,7 @@ const {
   refreshItems: vi.fn(),
   refreshQueue: vi.fn(),
   reportNonTrpcError: vi.fn(),
+  shouldRetryResourceQuery: vi.fn(),
   queueFields: { configs: [] as { id: string; name: string }[] },
   items: new Map<string, Record<string, unknown>>(),
 }));
@@ -87,6 +89,7 @@ vi.mock("@/src/utils/api", async () => {
         ? (error as { data: { code: string } }).data.code
         : undefined,
     reportNonTrpcError,
+    shouldRetryResourceQuery,
     api: {
       useUtils: () => ({
         annotationQueueItems: {
@@ -538,6 +541,12 @@ it.each([
     message: "User does not have access to this resource",
     expectedTitle: "Access denied",
   },
+  {
+    code: "UNAUTHORIZED",
+    httpStatus: 401,
+    message: "Not authenticated",
+    expectedTitle: "Access denied",
+  },
 ])(
   "renders ErrorPage without Retry for expected $code bootstrap errors",
   async ({ code, httpStatus, message, expectedTitle }) => {
@@ -568,6 +577,13 @@ it.each([
     expect(
       screen.queryByRole("button", { name: "Retry" }),
     ).not.toBeInTheDocument();
+    expect(fetchById).toHaveBeenCalledWith(
+      { projectId: "project", itemId: "first-item" },
+      {
+        retry: shouldRetryResourceQuery,
+        meta: { silentAllErrors: true },
+      },
+    );
   },
 );
 
