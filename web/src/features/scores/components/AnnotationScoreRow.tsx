@@ -60,6 +60,7 @@ function CommentField({
   localValue,
   onValueChange,
   disabled,
+  clearDisabled = false,
   loading,
   onSave,
 }: {
@@ -67,6 +68,7 @@ function CommentField({
   localValue: string;
   onValueChange: (value: string | null) => void;
   disabled: boolean;
+  clearDisabled?: boolean;
   loading: boolean;
   onSave: (comment: string | null) => void;
 }) {
@@ -83,10 +85,10 @@ function CommentField({
                 variant="ghost"
                 type="button"
                 size="icon-xs"
-                disabled={disabled}
+                disabled={clearDisabled}
                 loading={loading}
                 onClick={() => {
-                  if (disabled) return;
+                  if (clearDisabled) return;
                   onSave(null);
                   onValueChange(null);
                 }}
@@ -551,6 +553,7 @@ export function AnnotationScoreRow({
                                 actions.setCommentDraft(fieldKey, value);
                               }}
                               disabled={controlDisabled}
+                              clearDisabled={!canSaveScores}
                               loading={commentSaving}
                               onSave={(newComment) => {
                                 if (!canSaveScores) return;

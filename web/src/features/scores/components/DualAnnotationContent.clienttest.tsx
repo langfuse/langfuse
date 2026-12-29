@@ -1871,6 +1871,44 @@ describe("unified annotation targets", () => {
       }),
     ).toBeInTheDocument();
   });
+
+  it("keeps saved comment deletion enabled on archived configs when scores:save is granted", async () => {
+    const archivedConfig = { ...defaultConfig, isArchived: true };
+    const savedScore = {
+      ...serverQualityScore(),
+      observationId: null,
+      traceId: "trace-1",
+      metadata: "{}",
+    };
+    const renderArchivedForm = () => (
+      <AnnotationForm
+        scoreTarget={{ type: "trace", traceId: "trace-1" }}
+        serverScores={[savedScore]}
+        scoreMetadata={{ projectId: "project", queueId: "queue-1" }}
+        analyticsData={{
+          type: "trace",
+          source: "AnnotationQueue",
+          isV4: true,
+        }}
+        configSelection={{ mode: "fixed", configs: [archivedConfig] }}
+      />
+    );
+
+    mocks.hasScoreSaveAccess = true;
+    const view = renderContent(renderArchivedForm());
+    fireEvent.click(screen.getByTitle("Add or view score comment"));
+    const authorizedDialog = await screen.findByRole("dialog");
+    expect(within(authorizedDialog).getByRole("textbox")).toBeDisabled();
+    expect(within(authorizedDialog).getByRole("button")).toBeEnabled();
+
+    view.unmount();
+    mocks.hasScoreSaveAccess = false;
+    renderContent(renderArchivedForm());
+    fireEvent.click(screen.getByTitle("Add or view score comment"));
+    const restrictedDialog = await screen.findByRole("dialog");
+    expect(within(restrictedDialog).getByRole("textbox")).toBeDisabled();
+    expect(within(restrictedDialog).getByRole("button")).toBeDisabled();
+  });
 });
 
 function deferred() {
