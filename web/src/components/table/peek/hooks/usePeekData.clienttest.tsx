@@ -216,13 +216,16 @@ describe("peek trace error and unavailable handling", () => {
     expect(refetchEvents).toHaveBeenCalledTimes(1);
   });
 
-  it("renders too-large message without Retry when the trace query fails with 422 and holds it during refetch", () => {
+  it("renders too-large message without Retry on size-related 422, holds it during refetch, and keeps Retry for non-size 422", () => {
     mockByTraceId.mockReturnValue({
       data: undefined,
       isLoading: false,
       isFetching: false,
       isError: true,
-      error: { data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 } },
+      error: {
+        message: "The query result is too large",
+        data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 },
+      },
       isPlaceholderData: false,
       refetch: vi.fn(),
     });
@@ -265,5 +268,23 @@ describe("peek trace error and unavailable handling", () => {
     expect(
       screen.queryByRole("button", { name: "Retry" }),
     ).not.toBeInTheDocument();
+
+    // Non-size 422s (e.g. ClickHouse timeout or memory overcommit) must keep Retry.
+    mockByTraceId.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      error: {
+        message: "Query timed out. Please try again.",
+        data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 },
+      },
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+    rerender(<PeekTraceHarness traceId="trace-timeout" />);
+
+    expect(screen.getByText("Couldn't load this trace")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 });

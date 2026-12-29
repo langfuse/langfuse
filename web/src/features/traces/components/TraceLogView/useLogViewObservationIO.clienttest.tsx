@@ -189,13 +189,17 @@ describe("TraceLogView observation I/O error handling", () => {
     expect(refetchObservation).toHaveBeenCalledTimes(1);
   });
 
-  it("renders too-large message without Retry in LogViewExpandedContent on 422 and holds it during refetch", () => {
+  it("renders too-large message without Retry on size-related 422, holds it during refetch, and keeps Retry for non-size 422", () => {
+    const size422Error = {
+      message: "The query result is too large",
+      data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 },
+    };
     mockObservationsByIdQuery.mockReturnValue({
       data: undefined,
       isLoading: false,
       isFetching: false,
       isError: true,
-      error: { data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 } },
+      error: size422Error,
       refetch: vi.fn(),
     });
 
@@ -231,11 +235,11 @@ describe("TraceLogView observation I/O error handling", () => {
       isLoading: false,
       isFetching: false,
       isError: true,
-      error: { data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 } },
+      error: size422Error,
       refetch: vi.fn(),
     });
 
-    render(
+    const { unmount } = render(
       <LogViewExpandedContent
         node={node}
         traceId="trace-1"
@@ -249,6 +253,33 @@ describe("TraceLogView observation I/O error handling", () => {
     expect(
       screen.queryByRole("button", { name: "Retry" }),
     ).not.toBeInTheDocument();
+    unmount();
+
+    // Non-size 422s (e.g. ClickHouse timeout) must fall through to Retry.
+    mockObservationsByIdQuery.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      error: {
+        message: "Query timed out. Please try again.",
+        data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 },
+      },
+      refetch: vi.fn(),
+    });
+
+    render(
+      <LogViewExpandedContent
+        node={node}
+        traceId="trace-1"
+        projectId="proj-1"
+      />,
+    );
+
+    expect(
+      screen.getByText("Couldn't load this observation"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
   it("keeps loaded payload (including empty I/O) visible in LogViewExpandedContent when a background refetch fails", () => {

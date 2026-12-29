@@ -126,10 +126,10 @@ export function useTraceDetailData({
     rawIsTooLarge = useEventsTraceSource
       ? !eventsData.isPlaceholderData &&
         !!eventsData.error &&
-        isTooLargeQueryError(eventsData.error)
+        isTooLargeQueryError(eventsData.error, { requireSizeMessage: true })
       : !tracesQuery.isPlaceholderData &&
         tracesQuery.isError &&
-        isTooLargeQueryError(tracesQuery.error);
+        isTooLargeQueryError(tracesQuery.error, { requireSizeMessage: true });
     isFetching = useEventsTraceSource
       ? Boolean(eventsData.isFetching)
       : Boolean(tracesQuery.isFetching);

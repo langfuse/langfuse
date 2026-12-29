@@ -85,7 +85,9 @@ export function useLogViewObservationIO({
   const errorCode = activeQuery.error?.data?.code;
   const rawIsUnavailable =
     rawIsError && (errorCode === "NOT_FOUND" || errorCode === "UNAUTHORIZED");
-  const rawIsTooLarge = rawIsError && isTooLargeQueryError(activeQuery.error);
+  const rawIsTooLarge =
+    rawIsError &&
+    isTooLargeQueryError(activeQuery.error, { requireSizeMessage: true });
   const isFetching = Boolean(activeQuery.isFetching);
   // Hold error states across an in-place retry or background refetch: TanStack
   // Query v5 resets an errored query with no data back to `pending` (`isError: false`,
