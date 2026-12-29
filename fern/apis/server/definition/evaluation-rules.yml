@@ -12,18 +12,20 @@ service:
       docs: |
         Create an evaluation rule using stable evaluator identifiers.
 
-        An evaluation rule defines **which** incoming observations or traces should be evaluated and how prompt variables should be populated.
+        An evaluation rule defines **which** incoming observations, traces, or sessions should be evaluated and how prompt variables should be populated.
 
         Key behavior:
         - rule names are not identifiers and do not need to be unique
         - rules always use the latest version of each associated evaluator
         - an enabled rule requires at least one evaluator assignment
-        - omit `target` to create an observation rule; set `target=trace` to evaluate the messages of whole traces. The target cannot be changed later.
-        - omit `sampling` to evaluate every matching observation, or every matching trace for trace rules
-        - omit `filter` to match every incoming observation, or every trace for trace rules
+        - omit `target` to create an observation rule; set `target=trace` to evaluate the messages of whole traces, or `target=session` to evaluate the messages of whole sessions. The target cannot be changed later.
+        - omit `sampling` to evaluate every matching observation, trace, or session
+        - omit `filter` to match every incoming observation, trace, or session
         - `datasetId` is the public filter name for selecting experiment datasets on observation rules
 
-        Trace rules accept only the trace filter columns and operators listed on `EvaluationRuleFilter`. Every `llm_as_judge` and `decision_model` assignment must read only `threads`, from the evaluator's default mapping or a rule-specific `variableMapping`; Langfuse does not fill one in. Observation rules reject `threads` mappings. Both are rejected with `400`.
+        Trace and session rules accept only the filter columns and operators listed for them on `EvaluationRuleFilter`. Every `llm_as_judge` and `decision_model` assignment must read only `threads`, from the evaluator's default mapping or a rule-specific `variableMapping`; Langfuse does not fill one in. Observation rules reject `threads` mappings. Both are rejected with `400`.
+
+        A session rule evaluates the messages of every trace in the session, once the session is idle. Session rules are only available on Langfuse Cloud. Creating one returns `403` when session evaluations are not available for the project, for example on a self-hosted deployment.
 
         Deployments that run `LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy` do not write the events table that trace rules read, so creating a trace rule there returns `403`.
       method: POST
@@ -61,7 +63,7 @@ service:
           target:
             type: optional<string>
             docs: |
-              Return only rules with this `target`: `observation`, `trace`, `legacy_trace`, or `legacy_dataset`. Any other value is rejected with `400`. Omit to list every rule.
+              Return only rules with this `target`: `observation`, `trace`, `session`, `legacy_trace`, or `legacy_dataset`. Any other value is rejected with `400`. Omit to list every rule.
       response: EvaluationRulesPage
       errors:
         - errors.BadRequestError
@@ -94,7 +96,7 @@ service:
 
         Provide only the fields to change. Providing `evaluatorAssignments` replaces the complete assignment list. Replacing the list with an empty array disables the rule. Setting `enabled=true` is rejected when the resulting assignment list is empty, including when both fields are sent in the same request.
 
-        A rule's `target` cannot be changed. Trace rules accept trace filter columns and only `threads` variable mappings; observation rules reject `threads` mappings. Both are rejected with `400`.
+        A rule's `target` cannot be changed. Trace and session rules accept only the filter columns listed for them on `EvaluationRuleFilter` and only `threads` variable mappings; observation rules reject `threads` mappings. Both are rejected with `400`.
 
         Legacy rules follow the existing lifecycle restrictions: they can be deactivated with `enabled=false`, but their name, filters, sampling, and evaluator assignments cannot be changed.
       method: PATCH
@@ -161,9 +163,9 @@ types:
 
   EvaluationRule:
     docs: |
-      Live evaluation rule for incoming observations or traces.
+      Live evaluation rule for incoming observations, traces, or sessions.
 
-      A rule determines which evaluators should be used, which observations or traces should trigger scoring, how often scoring should run, and which fields should populate prompt variables.
+      A rule determines which evaluators should be used, which observations, traces, or sessions should trigger scoring, how often scoring should run, and which fields should populate prompt variables.
     properties:
       id:
         type: string
@@ -177,6 +179,7 @@ types:
           What the rule evaluates. One of:
           - `observation`: each matching observation, including experiment observations.
           - `trace`: the messages of each matching trace, read through the `threads` mapping source.
+          - `session`: the messages of every trace in each matching session, read through the `threads` mapping source.
           - `legacy_trace`: a legacy trace rule. Read-only apart from deactivation and deletion.
           - `legacy_dataset`: a legacy dataset rule. Read-only apart from deactivation and deletion.
       createdBy:
@@ -188,7 +191,7 @@ types:
       sampling:
         type: double
         docs: |
-          Fraction of matching observations, or traces for trace rules, that should be evaluated.
+          Fraction of matching observations, traces, or sessions that should be evaluated.
 
           Must be between `0` and `1`.
           - `1` evaluates every match.
@@ -211,9 +214,11 @@ types:
       What a new evaluation rule evaluates. Legacy rules cannot be created, so this list is narrower than the `target` returned on `EvaluationRule`.
       - `observation`: each matching observation, including experiment observations.
       - `trace`: the messages of each matching trace, read through the `threads` mapping source.
+      - `session`: the messages of every trace in each matching session, read through the `threads` mapping source once the session is idle. Only available on Langfuse Cloud.
     enum:
       - observation
       - trace
+      - session
 
   CreateEvaluationRuleRequest:
     properties:
@@ -228,10 +233,10 @@ types:
         docs: Whether live execution should start immediately. Enabled rules require at least one evaluator assignment.
       sampling:
         type: optional<double>
-        docs: Fraction of matching observations, or traces for trace rules, to evaluate. Omit this field to use the default of `1`, which evaluates every match. `null` is not accepted.
+        docs: Fraction of matching observations, traces, or sessions to evaluate. Omit this field to use the default of `1`, which evaluates every match. `null` is not accepted.
       filter:
         type: optional<list<evals.EvaluationRuleFilter>>
-        docs: Conditions used to select observations, or traces for trace rules. Defaults to an empty list, which matches every incoming observation, or every trace for trace rules.
+        docs: Conditions used to select observations, traces, or sessions. Defaults to an empty list, which matches every incoming observation, trace, or session.
       evaluatorAssignments:
         type: list<EvaluationRuleEvaluatorAssignmentInput>
         docs: Evaluators to attach to this rule. Disabled rules may use an empty list as a draft.
@@ -247,10 +252,10 @@ types:
         docs: New desired live-execution state.
       sampling:
         type: optional<double>
-        docs: New fraction of matching observations, or traces for trace rules, to evaluate. Omit to keep the current value.
+        docs: New fraction of matching observations, traces, or sessions to evaluate. Omit to keep the current value.
       filter:
         type: optional<list<evals.EvaluationRuleFilter>>
-        docs: Complete replacement filter list. An empty list matches every incoming observation, or every trace for trace rules.
+        docs: Complete replacement filter list. An empty list matches every incoming observation, trace, or session.
       evaluatorAssignments:
         type: optional<list<EvaluationRuleEvaluatorAssignmentInput>>
         docs: Complete replacement assignment list. An empty list disables the rule.

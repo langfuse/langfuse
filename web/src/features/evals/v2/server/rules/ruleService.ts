@@ -307,7 +307,7 @@ export class RuleService {
     return response;
   }
 
-  /** The only writer of transcript rules; the public REST API and MCP create trace rules only. */
+  /** The only writer of transcript rules. */
   async createTranscriptRule(
     input: CreateTranscriptRuleInput,
     createdByUserId: string | null,

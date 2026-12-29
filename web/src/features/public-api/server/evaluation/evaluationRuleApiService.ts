@@ -19,7 +19,7 @@ import {
 } from "@/src/features/public-api/types/evaluation/evaluators";
 import type { PublicEvaluationRuleTargetType } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 import {
-  assertRuleChangeableViaPublicApi,
+  assertSessionEvalsAvailable,
   PUBLIC_API_RULE_VISIBILITY,
   toInternalAssignments,
   toInternalFilters,
@@ -94,33 +94,35 @@ export async function getEvaluationRuleForPublicApi(params: {
   );
 }
 
-// Trace rules accept experiment filters internally, but the public API does
-// not offer them.
-const TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS = new Set([
+// Trace rules accept experiment filters internally; the public API does not.
+// `datasetId` must fail here, or the error shows its internal column name.
+const TRANSCRIPT_RULE_UNSUPPORTED_FILTER_COLUMNS = new Set([
   "experimentId",
   "experimentName",
   "datasetId",
   "isExperimentItemRootSpan",
 ]);
 
-function assertPublicTraceRuleFilters(filters: Array<{ column: string }>) {
+function assertPublicTranscriptRuleFilters(
+  target: "trace" | "session",
+  filters: Array<{ column: string }>,
+) {
   const unsupported = filters.find((filter) =>
-    TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS.has(filter.column),
+    TRANSCRIPT_RULE_UNSUPPORTED_FILTER_COLUMNS.has(filter.column),
   );
   if (unsupported) {
     throw new InvalidRequestError(
-      `Filter column "${unsupported.column}" is not supported on trace rules.`,
+      `Filter column "${unsupported.column}" is not supported on ${target} rules.`,
     );
   }
 }
 
-function assertTraceRuleCreatable(input: CreateEvaluationRuleBodyType) {
+function assertTraceRulesAvailable() {
   if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
     throw new ForbiddenError(
       "Trace rules can't run on this deployment: it runs LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy and does not write the events table they read. Set the write mode to dual or events_only, or create an observation rule.",
     );
   }
-  assertPublicTraceRuleFilters(input.filter);
 }
 
 function toInternalRuleInput(
@@ -139,15 +141,39 @@ function toInternalRuleInput(
 
 function createRuleForTarget(
   service: RuleService,
-  target: CreateEvaluationRuleBodyType["target"],
-  rule: ReturnType<typeof toInternalRuleInput>,
+  projectId: string,
+  input: CreateEvaluationRuleBodyType,
 ) {
-  return target === "trace"
-    ? service.createTranscriptRule(
-        { ...rule, targetObject: EvalTargetObject.TRACE_TRANSCRIPT },
+  switch (input.target) {
+    case "observation":
+      return service.create(
+        {
+          ...toInternalRuleInput(projectId, input),
+          targetObject: EvalTargetObject.EVENT,
+        },
         null,
-      )
-    : service.create({ ...rule, targetObject: EvalTargetObject.EVENT }, null);
+      );
+    case "trace":
+      assertTraceRulesAvailable();
+      assertPublicTranscriptRuleFilters("trace", input.filter);
+      return service.createTranscriptRule(
+        {
+          ...toInternalRuleInput(projectId, input),
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+        },
+        null,
+      );
+    case "session":
+      assertSessionEvalsAvailable(projectId);
+      assertPublicTranscriptRuleFilters("session", input.filter);
+      return service.createTranscriptRule(
+        {
+          ...toInternalRuleInput(projectId, input),
+          targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        },
+        null,
+      );
+  }
 }
 
 export async function createEvaluationRuleForPublicApi(params: {
@@ -155,15 +181,11 @@ export async function createEvaluationRuleForPublicApi(params: {
   input: CreateEvaluationRuleBodyType;
   auditScope: ApiAccessScope;
 }) {
-  if (params.input.target === "trace") {
-    assertTraceRuleCreatable(params.input);
-  }
-  const rule = toInternalRuleInput(params.projectId, params.input);
   return toPublicRule(
     await createRuleForTarget(
       ruleService(params.auditScope),
-      params.input.target,
-      rule,
+      params.projectId,
+      params.input,
     ),
   );
 }
@@ -176,12 +198,9 @@ export async function updateEvaluationRuleForPublicApi(params: {
 }) {
   const service = ruleService(params.auditScope);
   const current = await service.get(params.projectId, params.evaluationRuleId);
-  assertRuleChangeableViaPublicApi(current);
-  if (
-    params.input.filter &&
-    current.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-  ) {
-    assertPublicTraceRuleFilters(params.input.filter);
+  const target = toPublicRuleTarget(current);
+  if (params.input.filter && (target === "trace" || target === "session")) {
+    assertPublicTranscriptRuleFilters(target, params.input.filter);
   }
   return toPublicRule(
     await service.update({

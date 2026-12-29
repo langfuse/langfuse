@@ -1362,7 +1362,7 @@ describe("MCP Write Tools", () => {
   });
 
   describe("session rules", () => {
-    it("rejects changes, skips them in lists and allows deletes", async () => {
+    it("rejects changes and allows reads and deletes", async () => {
       const setup = await createMcpTestSetup();
       const evaluator = await createStableLlmEvaluatorForMcpWriteTest(setup);
       const sessionRule = await prisma.evaluationRule.create({
@@ -1380,7 +1380,7 @@ describe("MCP Write Tools", () => {
       const sessionRuleError = {
         httpCode: 400,
         message:
-          "Session rules can't be changed through the public API or MCP yet. Use the Langfuse UI.",
+          "Session rules can't be changed through MCP yet. Use the Langfuse UI or the public API.",
       };
       const assignment = {
         evaluationRuleId: sessionRule.id,
@@ -1406,18 +1406,19 @@ describe("MCP Write Tools", () => {
         }),
       ).resolves.toEqual({ ...sessionRule, assignments: [] });
 
-      const fetched = await handleGetEvaluationRule(
-        { evaluationRuleId: sessionRule.id },
-        setup.context,
-      );
-      expect(fetched).toMatchObject({ id: sessionRule.id });
-      expect(fetched).toEqual(
-        expect.not.objectContaining({ target: expect.anything() }),
-      );
-
+      const expectedRule = { id: sessionRule.id, target: "session" };
+      await expect(
+        handleGetEvaluationRule(
+          { evaluationRuleId: sessionRule.id },
+          setup.context,
+        ),
+      ).resolves.toMatchObject(expectedRule);
       await expect(
         handleListEvaluationRules({ page: 1, limit: 50 }, setup.context),
-      ).resolves.toMatchObject({ data: [], meta: { totalItems: 0 } });
+      ).resolves.toMatchObject({
+        data: [expectedRule],
+        meta: { totalItems: 1 },
+      });
 
       await expect(
         handleDeleteEvaluationRule(

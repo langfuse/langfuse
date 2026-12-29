@@ -24,6 +24,7 @@ import { PUBLIC_EVALUATOR_TYPE_LLM_AS_JUDGE } from "@/src/features/public-api/ty
 import {
   isPublicApiEvaluatorType,
   PUBLIC_API_EVALUATOR_TYPES,
+  PUBLIC_API_RULE_VISIBILITY,
   toEvaluatorServiceDefinition,
   toPublicEvaluator,
   toPublicEvaluatorVersion,
@@ -147,7 +148,7 @@ export async function listEvaluatorsForPublicApi(params: {
     projectId: params.projectId,
     limit: params.limit,
     types: PUBLIC_API_EVALUATOR_TYPES,
-    ruleVisibility: { includeTraceTranscriptRules: true },
+    ruleVisibility: PUBLIC_API_RULE_VISIBILITY,
     cursor: params.cursor
       ? {
           createdAt: new Date(params.cursor.lastCreatedAt),
@@ -178,7 +179,7 @@ export async function getEvaluatorForPublicApi(params: {
     await evaluatorService(params.auditScope).get(
       params.projectId,
       params.evaluatorId,
-      { ruleVisibility: { includeTraceTranscriptRules: true } },
+      { ruleVisibility: PUBLIC_API_RULE_VISIBILITY },
     ),
   );
 }
@@ -232,7 +233,7 @@ export async function updateEvaluatorForPublicApi(params: {
         definition,
       },
       null,
-      { ruleVisibility: { includeTraceTranscriptRules: true } },
+      { ruleVisibility: PUBLIC_API_RULE_VISIBILITY },
     ),
   );
 }

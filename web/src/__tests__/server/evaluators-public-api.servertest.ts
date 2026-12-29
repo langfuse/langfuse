@@ -872,7 +872,7 @@ describe("stable evaluators public API", () => {
     expect(cleared.body).toMatchObject({ version: 4, variableMapping: null });
   });
 
-  it("round-trips threads mappings and exposes trace rule assignments but not Topics ones", async () => {
+  it("round-trips threads mappings and exposes trace and session rule assignments but not Topics ones", async () => {
     const { auth, projectId } = await createOrgProjectAndApiKey();
     const variableMapping = [
       {
@@ -912,7 +912,24 @@ describe("stable evaluators public API", () => {
       },
       null,
     );
-    const traceAssignments = [{ evaluationRuleId: traceRule.id }];
+    const sessionRule = await prisma.evaluationRule.create({
+      data: {
+        projectId,
+        name: "session rule",
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        status: "ACTIVE",
+        filter: [],
+        sampling: 1,
+        delay: 0,
+        timeScope: ["NEW"],
+        assignments: {
+          create: { projectId, evaluatorId: created.body.id },
+        },
+      },
+    });
+    const assignments = [traceRule, sessionRule].map(({ id }) => ({
+      evaluationRuleId: id,
+    }));
     const facet = await prisma.evaluator.create({
       data: {
         projectId,
@@ -947,7 +964,10 @@ describe("stable evaluators public API", () => {
       undefined,
       auth,
     );
-    expect(fetched.body.evaluationRuleAssignments).toEqual(traceAssignments);
+    expect(fetched.body.evaluationRuleAssignments).toHaveLength(2);
+    expect(fetched.body.evaluationRuleAssignments).toEqual(
+      expect.arrayContaining(assignments),
+    );
     const listed = await makeZodVerifiedAPICall(
       ListEvaluatorsResponse,
       "GET",
@@ -956,7 +976,9 @@ describe("stable evaluators public API", () => {
       auth,
     );
     expect(listed.body.data).toEqual([
-      expect.objectContaining({ evaluationRuleAssignments: traceAssignments }),
+      expect.objectContaining({
+        evaluationRuleAssignments: fetched.body.evaluationRuleAssignments,
+      }),
     ]);
 
     const drifted = await makeAPICall(

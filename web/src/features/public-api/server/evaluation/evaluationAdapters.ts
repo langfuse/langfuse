@@ -4,6 +4,7 @@ import {
   EvalTargetObject,
   EvalTemplateType,
   extractVariables,
+  ForbiddenError,
   InternalServerError,
   InvalidRequestError,
   observationVariableMappingList,
@@ -15,7 +16,10 @@ import {
   type FilterState,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
-import { logger } from "@langfuse/shared/src/server";
+import {
+  isSessionEvalsProjectEnabled,
+  logger,
+} from "@langfuse/shared/src/server";
 import { EvaluatorDefinitionInputSchema } from "@/src/features/evals/v2/server/evaluators/evaluatorTypes";
 import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
 import type { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
@@ -78,13 +82,12 @@ const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
 
 const PUBLIC_RULE_TARGET_BY_TARGET_OBJECT: Record<
   EvalTargetObject,
-  PublicEvaluationRuleTargetType | undefined
+  PublicEvaluationRuleTargetType
 > = {
   [EvalTargetObject.EVENT]: "observation",
   [EvalTargetObject.EXPERIMENT]: "observation",
   [EvalTargetObject.TRACE_TRANSCRIPT]: "trace",
-  // No public name yet: lists skip session rules and reads omit `target`.
-  [EvalTargetObject.SESSION_TRANSCRIPT]: undefined,
+  [EvalTargetObject.SESSION_TRANSCRIPT]: "session",
   [EvalTargetObject.TRACE]: "legacy_trace",
   [EvalTargetObject.DATASET]: "legacy_dataset",
 };
@@ -92,6 +95,7 @@ const PUBLIC_RULE_TARGET_BY_TARGET_OBJECT: Record<
 const RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET = {
   observation: [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT],
   trace: [EvalTargetObject.TRACE_TRANSCRIPT],
+  session: [EvalTargetObject.SESSION_TRANSCRIPT],
   legacy_trace: [EvalTargetObject.TRACE],
   legacy_dataset: [EvalTargetObject.DATASET],
 } satisfies Record<PublicEvaluationRuleTargetType, EvalTargetObject[]>;
@@ -105,10 +109,7 @@ export function toRuleTargetObjects(
     : Object.values(RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET).flat();
 }
 
-/**
- * Session rules stay readable and deletable; other rule writes must call
- * `assertRuleChangeableViaPublicApi` first.
- */
+/** MCP rule writes must call `assertRuleChangeableViaPublicApi` first. */
 export const PUBLIC_API_RULE_VISIBILITY = {
   includeTraceTranscriptRules: true,
   includeSessionTranscriptRules: true,
@@ -526,12 +527,21 @@ export function toPublicRuleTarget(
   return undefined;
 }
 
+/** Creates only: existing session rules stay manageable on every project. */
+export function assertSessionEvalsAvailable(projectId: string) {
+  if (!isSessionEvalsProjectEnabled(projectId)) {
+    throw new ForbiddenError(
+      "Session evaluations are not available for this project.",
+    );
+  }
+}
+
 export function assertRuleChangeableViaPublicApi(
   rule: Pick<ServiceRule, "targetObject">,
 ) {
   if (rule.targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
     throw new InvalidRequestError(
-      "Session rules can't be changed through the public API or MCP yet. Use the Langfuse UI.",
+      "Session rules can't be changed through MCP yet. Use the Langfuse UI or the public API.",
     );
   }
 }

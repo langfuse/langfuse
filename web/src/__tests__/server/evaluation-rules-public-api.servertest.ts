@@ -3,6 +3,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { createMocks } from "node-mocks-http";
 import { EvalTargetObject, EvalTemplateType } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { createOrgProjectAndApiKey, logger } from "@langfuse/shared/src/server";
 import {
   makeAPICall,
@@ -566,63 +567,201 @@ describe("stable evaluation rules public API", () => {
     expect(readBody.target).toBeUndefined();
   });
 
-  it("skips session rules in lists and omits their target on reads", async () => {
-    const { auth, projectId } = await createOrgProjectAndApiKey();
-    const sessionRule = await createSessionRule(projectId);
-    const warn = vi.spyOn(logger, "warn");
+  describe("session rules", () => {
+    const originalCloudRegion = sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalEnabledProjectIds =
+      sharedEnv.LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS;
 
-    const list = createMocks<NextApiRequest, NextApiResponse>({
-      method: "GET",
-      url: "/api/public/v2/evaluation-rules",
-      headers: { authorization: auth },
+    const setSessionEvals = (gate: {
+      cloudRegion: string | undefined;
+      enabledProjectIds: string[];
+    }) => {
+      (sharedEnv as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = gate.cloudRegion;
+      (sharedEnv as any).LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS =
+        gate.enabledProjectIds;
+    };
+
+    afterEach(() => {
+      setSessionEvals({
+        cloudRegion: originalCloudRegion,
+        enabledProjectIds: originalEnabledProjectIds,
+      });
     });
-    await evaluationRulesApiHandler(list.req, list.res);
-    expect(list.res._getStatusCode()).toBe(200);
-    expect(
-      ListEvaluationRulesResponse.parse(list.res._getJSONData()).data,
-    ).toEqual([]);
 
-    const read = createMocks<NextApiRequest, NextApiResponse>({
-      method: "GET",
-      url: `/api/public/v2/evaluation-rules/${sessionRule.id}`,
-      query: { evaluationRuleId: sessionRule.id },
-      headers: { authorization: auth },
+    const callRules = async (
+      auth: string,
+      method: "GET" | "POST",
+      options: { query?: { target?: string }; body?: object } = {},
+    ) => {
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+        method,
+        url: "/api/public/v2/evaluation-rules",
+        headers: { authorization: auth, "content-type": "application/json" },
+        ...options,
+      });
+      await evaluationRulesApiHandler(req, res);
+      return res;
+    };
+
+    const callRule = async (
+      auth: string,
+      method: "GET" | "PATCH" | "DELETE",
+      evaluationRuleId: string,
+      body?: object,
+    ) => {
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+        method,
+        url: `/api/public/v2/evaluation-rules/${evaluationRuleId}`,
+        query: { evaluationRuleId },
+        headers: { authorization: auth, "content-type": "application/json" },
+        body,
+      });
+      await evaluationRuleApiHandler(req, res);
+      return res;
+    };
+
+    it("creates session rules on enabled projects", async () => {
+      const { auth, projectId } = await createOrgProjectAndApiKey();
+      setSessionEvals({ cloudRegion: "DEV", enabledProjectIds: [projectId] });
+      const evaluator = await makeZodVerifiedAPICall(
+        Evaluator,
+        "POST",
+        "/api/public/v2/evaluators",
+        {
+          name: "session judge",
+          type: "llm_as_judge",
+          prompt: "Judge {{conversation}}",
+          variableMapping: [{ variable: "conversation", source: "input" }],
+          outputDefinition: { dataType: "BOOLEAN" },
+        },
+        auth,
+        201,
+      );
+      const body = {
+        name: "session rule",
+        target: "session",
+        enabled: true,
+        sampling: 0.5,
+        filter: [
+          {
+            type: "stringOptions",
+            column: "traceName",
+            operator: "any of",
+            value: ["support-agent"],
+          },
+        ],
+        evaluatorAssignments: [
+          {
+            evaluatorId: evaluator.body.id,
+            variableMapping: [{ variable: "conversation", source: "threads" }],
+          },
+        ],
+      };
+
+      const created = await callRules(auth, "POST", { body });
+      expect(created._getStatusCode()).toBe(201);
+      const rule = EvaluationRule.parse(created._getJSONData());
+      expect(rule).toMatchObject(body);
+      await expect(
+        prisma.evaluationRule.findUnique({
+          where: { id: rule.id },
+          select: { targetObject: true, delay: true, idleTime: true },
+        }),
+      ).resolves.toEqual({
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        delay: 0,
+        idleTime: null,
+      });
+
+      for (const filter of [
+        {
+          type: "string",
+          column: "sessionId",
+          operator: "=",
+          value: "session-1",
+        },
+        {
+          type: "stringOptions",
+          column: "datasetId",
+          operator: "any of",
+          value: ["dataset-1"],
+        },
+      ]) {
+        const rejected = await callRules(auth, "POST", {
+          body: { ...body, filter: [filter] },
+        });
+        expect(rejected._getStatusCode()).toBe(400);
+        expect(PublicApiError.parse(rejected._getJSONData()).message).toBe(
+          `Filter column "${filter.column}" is not supported on session rules.`,
+        );
+      }
     });
-    await evaluationRuleApiHandler(read.req, read.res);
-    expect(read.res._getStatusCode()).toBe(200);
-    const readBody = EvaluationRule.parse(read.res._getJSONData());
-    expect(readBody.id).toBe(sessionRule.id);
-    expect(readBody.target).toBeUndefined();
-    expect(warn).not.toHaveBeenCalledWith(
-      "Unknown evaluation rule target object",
-      expect.anything(),
-    );
-  });
 
-  it("rejects PATCH on session rules and leaves them unchanged", async () => {
-    const { auth, projectId } = await createOrgProjectAndApiKey();
-    const sessionRule = await createSessionRule(projectId);
+    it("manages but does not create session rules when self-hosted", async () => {
+      const { auth, projectId } = await createOrgProjectAndApiKey();
+      setSessionEvals({
+        cloudRegion: undefined,
+        enabledProjectIds: [projectId],
+      });
+      const { id } = await createSessionRule(projectId);
 
-    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
-      method: "PATCH",
-      url: `/api/public/v2/evaluation-rules/${sessionRule.id}`,
-      query: { evaluationRuleId: sessionRule.id },
-      headers: { authorization: auth, "content-type": "application/json" },
-      body: { sampling: 0.5 },
+      const created = await callRules(auth, "POST", {
+        body: {
+          name: "session rule",
+          target: "session",
+          enabled: false,
+          evaluatorAssignments: [],
+        },
+      });
+      expect(created._getStatusCode()).toBe(403);
+      expect(PublicApiError.parse(created._getJSONData()).message).toBe(
+        "Session evaluations are not available for this project.",
+      );
+
+      const read = await callRule(auth, "GET", id);
+      expect(EvaluationRule.parse(read._getJSONData())).toMatchObject({
+        id,
+        target: "session",
+      });
+      for (const query of [{}, { target: "session" }]) {
+        const listed = await callRules(auth, "GET", { query });
+        expect(
+          ListEvaluationRulesResponse.parse(listed._getJSONData()).data,
+        ).toEqual([expect.objectContaining({ id, target: "session" })]);
+      }
+
+      const datasetFilter = await callRule(auth, "PATCH", id, {
+        filter: [
+          {
+            type: "stringOptions",
+            column: "datasetId",
+            operator: "any of",
+            value: ["1"],
+          },
+        ],
+      });
+      expect(datasetFilter._getStatusCode()).toBe(400);
+      expect(PublicApiError.parse(datasetFilter._getJSONData()).message).toBe(
+        'Filter column "datasetId" is not supported on session rules.',
+      );
+      const patched = await callRule(auth, "PATCH", id, { sampling: 0.5 });
+      expect(EvaluationRule.parse(patched._getJSONData())).toMatchObject({
+        id,
+        target: "session",
+        sampling: 0.5,
+      });
+      await expect(
+        prisma.evaluationRule.findUniqueOrThrow({ where: { id } }),
+      ).resolves.toMatchObject({
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      });
+
+      const deleted = await callRule(auth, "DELETE", id);
+      expect(deleted._getStatusCode()).toBe(200);
+      await expect(
+        prisma.evaluationRule.count({ where: { projectId } }),
+      ).resolves.toBe(0);
     });
-    await evaluationRuleApiHandler(req, res);
-
-    expect(res._getStatusCode()).toBe(400);
-    expect(PublicApiError.parse(res._getJSONData())).toMatchObject({
-      code: "invalid_request",
-      message:
-        "Session rules can't be changed through the public API or MCP yet. Use the Langfuse UI.",
-    });
-    await expect(
-      prisma.evaluationRule.findUniqueOrThrow({
-        where: { id: sessionRule.id },
-      }),
-    ).resolves.toEqual(sessionRule);
   });
 
   it("creates trace rules", async () => {
@@ -741,7 +880,12 @@ describe("stable evaluation rules public API", () => {
       'Filter column "toolCalls" is not supported on trace rules.',
     );
 
-    for (const target of ["trace_transcript", "legacy_trace", "experiment"]) {
+    for (const target of [
+      "trace_transcript",
+      "session_transcript",
+      "legacy_trace",
+      "experiment",
+    ]) {
       const invalidTarget = await makeAPICall(
         "POST",
         "/api/public/v2/evaluation-rules",

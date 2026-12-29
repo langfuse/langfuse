@@ -114,6 +114,7 @@ export const PublicEvaluatorOutputDefinitionRead = z.discriminatedUnion(
 export const PublicEvaluationRuleTarget = z.enum([
   "observation",
   "trace",
+  "session",
   "legacy_trace",
   "legacy_dataset",
 ]);
@@ -123,7 +124,7 @@ export type PublicEvaluationRuleTargetType = z.infer<
 
 // Legacy targets are read-only, so new rules can only target these.
 export const PublicEvaluationRuleCreateTarget =
-  PublicEvaluationRuleTarget.extract(["observation", "trace"]);
+  PublicEvaluationRuleTarget.extract(["observation", "trace", "session"]);
 
 const _PublicEvaluationRuleStatus = z.enum(["active", "inactive", "paused"]);
 
