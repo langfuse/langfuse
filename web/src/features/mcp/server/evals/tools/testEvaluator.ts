@@ -5,6 +5,9 @@ import {
 } from "@langfuse/shared";
 import { isSessionEvalsProjectEnabled } from "@langfuse/shared/src/server";
 import { z } from "zod";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { collectAccessRead } from "@/src/features/audit-logs/server/auditedQuery";
+import { recordMcpAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
 import { authorizeProject } from "@/src/features/rbac/authorize";
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
@@ -126,6 +129,18 @@ function throwIfSessionTestUnavailable(context: AuthorizedServerContext) {
   }
 }
 
+function getTestTarget({
+  observationId,
+  traceId,
+  sessionId,
+}: z.infer<typeof TestEvaluatorInput>) {
+  if (sessionId)
+    return { resourceType: "session", resourceId: sessionId } as const;
+  if (observationId)
+    return { resourceType: "observation", resourceId: observationId } as const;
+  return { resourceType: "trace", resourceId: traceId! } as const;
+}
+
 export const [testEvaluatorTool, handleTestEvaluator] = defineTool({
   name: "testEvaluator",
   description: [
@@ -158,12 +173,19 @@ export const [testEvaluatorTool, handleTestEvaluator] = defineTool({
               }),
             ).definition;
 
+        const { resourceType, resourceId } = getTestTarget(input);
+        const { audit, toRead } = collectAccessRead({
+          resourceType,
+          action: "read",
+          idKey: `${resourceType}Id`,
+        });
         const service = createMcpEvaluatorService(context);
         const params = {
           orgId: context.orgId,
           projectId: context.projectId,
           evaluatorId: input.evaluatorId,
           definition,
+          audit,
         };
         const runTest = () => {
           if (input.sessionId) {
@@ -192,6 +214,29 @@ export const [testEvaluatorTool, handleTestEvaluator] = defineTool({
         // The resolved variable values repeat data the caller can already
         // read, and trace or session messages can be large.
         const { variables: _variables, ...result } = await runTest();
+
+        // Neither record may hold the draft definition, messages, or output.
+        const { evaluatorId, observationId, traceId, sessionId } = input;
+        await auditLog({
+          projectId: context.projectId,
+          orgId: context.orgId,
+          apiKeyId: context.apiKeyId,
+          resourceType,
+          resourceId,
+          action: "testEvaluator",
+          after: { evaluatorId, success: result.success },
+          request: context.auditRequest,
+        });
+        await recordMcpAccess(
+          context,
+          toRead("testEvaluator", {
+            evaluatorId,
+            observationId,
+            traceId,
+            sessionId,
+            startTime: input.startTime,
+          }),
+        );
         return result;
       },
     }),

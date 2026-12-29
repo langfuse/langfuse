@@ -130,6 +130,8 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import {
   createApiKey,
   createBasicAuthHeader,
+  createEvent,
+  createEventsCh,
 } from "@langfuse/shared/src/server";
 import {
   OrganizationId,
@@ -587,6 +589,7 @@ describe("MCP Write Tools", () => {
           observationId,
           traceId,
           startTime: new Date(startTime),
+          audit: expect.any(Object),
         });
 
         await expect(
@@ -613,6 +616,7 @@ describe("MCP Write Tools", () => {
           observationId,
           traceId,
           startTime: new Date(startTime),
+          audit: expect.any(Object),
         });
 
         await expect(
@@ -672,6 +676,7 @@ describe("MCP Write Tools", () => {
           observationId,
           traceId,
           startTime: new Date(startTime),
+          audit: expect.any(Object),
         });
 
         await expect(
@@ -757,6 +762,7 @@ describe("MCP Write Tools", () => {
           },
           traceId,
           timestamp: new Date(startTime),
+          audit: expect.any(Object),
         });
         expect(testEvaluatorSpy).not.toHaveBeenCalled();
       } finally {
@@ -821,6 +827,7 @@ describe("MCP Write Tools", () => {
           definition: draft,
           sessionId,
           timestamp: new Date(startTime),
+          audit: expect.any(Object),
         });
       });
 
@@ -874,6 +881,114 @@ describe("MCP Write Tools", () => {
           "Session evaluations are not available for this project.",
         );
       });
+
+      // Some CI runs skip the events tables setup.
+      it
+        .skipIf(env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN !== "true")
+        .each(["observation", "trace", "session"] as const)(
+        "records an audit log and an access event for a test on one %s",
+        async (resourceType) => {
+          const { context, orgId, projectId, apiKeyId } =
+            await setupWithSessionEvals();
+          const sessionId = nanoid();
+          const now = Date.now();
+          const [first, second] = [now - 60_000, now - 30_000].map((time) =>
+            createEvent({
+              project_id: projectId,
+              session_id: sessionId,
+              start_time: time * 1000,
+              input: "Please refund order 4711.",
+              output: "The refund is on its way.",
+            }),
+          );
+          await createEventsCh([first!, second!]);
+          const firstRefs = [
+            `observation:${first!.id}`,
+            `trace:${first!.trace_id}`,
+          ];
+          const { target, resourceId, resourceRefs } = {
+            observation: {
+              target: { observationId: first!.id, traceId: first!.trace_id },
+              resourceId: first!.id,
+              resourceRefs: [...firstRefs, `session:${sessionId}`],
+            },
+            trace: {
+              target: { traceId: first!.trace_id },
+              resourceId: first!.trace_id,
+              resourceRefs: firstRefs,
+            },
+            session: {
+              target: { sessionId },
+              resourceId: sessionId,
+              resourceRefs: [
+                `session:${sessionId}`,
+                ...firstRefs,
+                `observation:${second!.id}`,
+                `trace:${second!.trace_id}`,
+              ],
+            },
+          }[resourceType];
+          const testStart = new Date(now - 60_000).toISOString();
+
+          await expect(
+            handleTestEvaluator(
+              {
+                type: "CODE",
+                sourceCodeLanguage: "TYPESCRIPT",
+                sourceCode:
+                  'function evaluate() { return { scores: [{ name: "ok", value: 1, dataType: "NUMERIC" }] }; }',
+                ...target,
+                startTime: testStart,
+              } as never,
+              {
+                ...context,
+                plan: "cloud:enterprise",
+                accessAuditLogEnabled: true,
+              },
+            ),
+          ).resolves.toMatchObject({ success: true });
+
+          expect(
+            await prisma.auditLog.findMany({
+              where: { projectId, action: "testEvaluator" },
+            }),
+          ).toEqual([
+            expect.objectContaining({
+              resourceType,
+              resourceId,
+              apiKeyId,
+              after: JSON.stringify({ success: true }),
+            }),
+          ]);
+          const accessEvents = await prisma.auditLogStaging.findMany({
+            where: {
+              AND: [
+                { payload: { path: ["orgId"], equals: orgId } },
+                { payload: { path: ["kind"], equals: "access" } },
+              ],
+            },
+          });
+          expect(accessEvents).toHaveLength(1);
+          const payload = accessEvents[0]!.payload as {
+            params: string;
+            resourceRefs: string[];
+          };
+          expect(payload).toMatchObject({
+            route: "testEvaluator",
+            surface: "mcp",
+            action: "read",
+            resourceType,
+            resourceId,
+          });
+          expect(payload.resourceRefs.toSorted()).toEqual(
+            resourceRefs.toSorted(),
+          );
+          expect(JSON.parse(payload.params)).toEqual({
+            ...target,
+            startTime: testStart,
+          });
+        },
+      );
     });
 
     it("documents required evaluator inputs with an example that validates", () => {
