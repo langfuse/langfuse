@@ -64,11 +64,7 @@ function assertSelect(
   for (const cte of node.with?.expressions ?? []) {
     const name = cteName(cte);
     assertNameAllowed(name, visible);
-    if (cte.name.columns !== undefined) {
-      throw new QueryCompileError(
-        `CTE "${name}" declares a column list: ClickHouse reads its columns by position, but the compiler and the passes read them by name. Name the outputs in its select list instead.`,
-      );
-    }
+    assertNoColumnList(cte);
     // The body sees the enclosing CTEs and the earlier siblings only.
     assertCteNames(cte.expression, visible);
     visible.add(name);
@@ -77,6 +73,14 @@ function assertSelect(
   // Subqueries and UNION branches of this select; the bodies were walked above.
   for (const [key, child] of Object.entries(node)) {
     if (key !== "with") assertCteNames(child, visible);
+  }
+}
+
+function assertNoColumnList(cte: CommonTableExpressionNode): void {
+  if (cte.name.columns !== undefined) {
+    throw new QueryCompileError(
+      `CTE "${cteName(cte)}" declares a column list: ClickHouse reads its columns by position, but the compiler and the passes read them by name. Name the outputs in its select list instead.`,
+    );
   }
 }
 
