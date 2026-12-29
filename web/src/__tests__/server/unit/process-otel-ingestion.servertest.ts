@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { OtelIngestionProcessor } from "@langfuse/shared/src/server";
+import {
+  OtelIngestionProcessor,
+  withoutPublicFlags,
+} from "@langfuse/shared/src/server";
 import {
   processOtelIngestion,
   type OtelIngestionRequest,
@@ -162,6 +165,32 @@ describe("processOtelIngestion", () => {
         expect(event.public).toBeFalsy();
       },
     );
+
+    it("counts only the dropped flags that were set to true", () => {
+      const spans = [
+        { boolValue: true },
+        { stringValue: "true" },
+        { boolValue: false },
+        { stringValue: "false" },
+      ].map((value) => ({
+        traceId: Buffer.alloc(16, 1),
+        spanId: Buffer.alloc(8, 1),
+        name: "span",
+        kind: 1,
+        attributes: [{ key: "langfuse.trace.public", value }],
+      }));
+
+      const result = withoutPublicFlags([{ scopeSpans: [{ spans }] }]);
+
+      expect(result.droppedCount).toBe(2);
+      expect(result.resourceSpans).toEqual([
+        {
+          scopeSpans: [
+            { spans: spans.map((span) => ({ ...span, attributes: [] })) },
+          ],
+        },
+      ]);
+    });
 
     it("keeps the flag with publish permission", async () => {
       const event = await ingestedSpan(

@@ -1,5 +1,8 @@
 import type { EvalExecutionContext } from "../../features/evals/evalExecutionMetadata";
 
+/** traceCompatPublicKey is the older public flag key; it stays in stored metadata, unlike the enum keys. */
+export const traceCompatPublicKey = "langfuse.public";
+
 export enum LangfuseOtelSpanAttributes {
   // Langfuse-Trace attributes
   TRACE_NAME = "langfuse.trace.name",
@@ -42,7 +45,6 @@ export enum LangfuseOtelSpanAttributes {
   // but have a new assignment
   TRACE_COMPAT_USER_ID = "langfuse.user.id",
   TRACE_COMPAT_SESSION_ID = "langfuse.session.id",
-  TRACE_COMPAT_PUBLIC = "langfuse.public",
 
   // Experiment attributes
   EXPERIMENT_ID = "langfuse.experiment.id",
