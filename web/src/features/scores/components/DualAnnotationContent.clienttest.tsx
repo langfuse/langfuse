@@ -1907,7 +1907,9 @@ describe("unified annotation targets", () => {
     renderContent(renderScoreForm(defaultConfig));
     fireEvent.click(screen.getByTitle("Add or view score comment"));
     const restrictedDialog = await screen.findByRole("dialog");
-    expect(within(restrictedDialog).getByRole("textbox")).toBeDisabled();
+    const restrictedComment = within(restrictedDialog).getByRole("textbox");
+    expect(restrictedComment).toHaveAttribute("readonly");
+    expect(restrictedComment).not.toBeDisabled();
     expect(within(restrictedDialog).getByRole("button")).toBeDisabled();
   });
 });

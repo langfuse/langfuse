@@ -60,6 +60,7 @@ function CommentField({
   localValue,
   onValueChange,
   disabled,
+  readOnly = false,
   loading,
   onSave,
 }: {
@@ -67,9 +68,11 @@ function CommentField({
   localValue: string;
   onValueChange: (value: string | null) => void;
   disabled: boolean;
+  readOnly?: boolean;
   loading: boolean;
   onSave: (comment: string | null) => void;
 }) {
+  const actionsDisabled = disabled || readOnly;
   const hasChanges = localValue.trim() !== (savedComment || "");
 
   return (
@@ -83,10 +86,10 @@ function CommentField({
                 variant="ghost"
                 type="button"
                 size="icon-xs"
-                disabled={disabled}
+                disabled={actionsDisabled}
                 loading={loading}
                 onClick={() => {
-                  if (disabled) return;
+                  if (actionsDisabled) return;
                   onSave(null);
                   onValueChange(null);
                 }}
@@ -98,10 +101,17 @@ function CommentField({
         </div>
       </div>
       <Textarea
-        className="text-xs"
+        className={cn(
+          "text-xs",
+          readOnly && "bg-muted/50 cursor-default opacity-80",
+        )}
         value={localValue}
-        onChange={(e) => onValueChange(e.target.value)}
+        onChange={(e) => {
+          if (actionsDisabled) return;
+          onValueChange(e.target.value);
+        }}
         disabled={disabled}
+        readOnly={readOnly}
       />
 
       {hasChanges && (
@@ -112,7 +122,7 @@ function CommentField({
               variant="secondary"
               size="sm"
               className="text-xs"
-              disabled={disabled}
+              disabled={actionsDisabled}
               loading={loading}
               onClick={() => {
                 onValueChange(null);
@@ -126,9 +136,10 @@ function CommentField({
               type="button"
               size="sm"
               className="text-xs"
-              disabled={disabled}
+              disabled={actionsDisabled}
               loading={loading}
               onClick={() => {
+                if (actionsDisabled) return;
                 onSave(localValue);
                 onValueChange(null);
               }}
@@ -549,7 +560,10 @@ export function AnnotationScoreRow({
                                 setCommentDraft(value);
                                 actions.setCommentDraft(fieldKey, value);
                               }}
-                              disabled={controlDisabled}
+                              disabled={config.isArchived || locked}
+                              readOnly={
+                                !canSaveScores && !config.isArchived && !locked
+                              }
                               loading={commentSaving}
                               onSave={(newComment) => {
                                 if (!canSaveScores) return;
