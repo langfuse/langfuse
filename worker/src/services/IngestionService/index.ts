@@ -1409,16 +1409,17 @@ export class IngestionService {
   private static normalizeProvidedUsageDetails(
     providedUsageDetails: Record<string, unknown>,
   ): Record<string, number> {
-    const normalized: Record<string, number> = {};
+    const normalizedEntries: [string, number][] = [];
     for (const [key, value] of Object.entries(providedUsageDetails)) {
       if (value != null) {
         const numValue = Number(value);
         if (!isNaN(numValue) && numValue >= 0) {
-          normalized[key] = numValue;
+          normalizedEntries.push([key, numValue]);
         }
       }
     }
-    return normalized;
+    // Object.fromEntries defines keys like "__proto__" as own properties.
+    return Object.fromEntries(normalizedEntries);
   }
 
   private static lastUsageTotalMismatchLogAt = 0;
