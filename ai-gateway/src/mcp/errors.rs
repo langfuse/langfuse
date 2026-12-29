@@ -610,6 +610,7 @@ fn build_unauthenticated_initialize_result(
 pub(super) enum ToolRejection {
     NotAllowed,
     NotFound,
+    TasksNotAllowed,
 }
 
 pub(super) fn tool_rejection_error_response(
@@ -636,6 +637,12 @@ pub(super) fn tool_rejection_error_response(
             } else {
                 format!("Tool '{tool_name}' is not available on virtual MCP server '{server_name}'")
             },
+        ),
+        ToolRejection::TasksNotAllowed => (
+            "mcp_tasks_not_allowed",
+            format!(
+                "Tasks are unavailable because your MCP access policy does not allow every tool on '{server_name}'"
+            ),
         ),
     };
     correlation

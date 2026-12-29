@@ -195,6 +195,7 @@ struct McpParamsHead<'a> {
     protocol_version: Option<Value>,
     meta: Option<Map<String, Value>>,
     is_task: bool,
+    is_task_subscription: bool,
 }
 
 impl<'a> McpParamsHead<'a> {
@@ -207,6 +208,7 @@ impl<'a> McpParamsHead<'a> {
             meta,
             _arguments,
             task,
+            notifications,
         ] = read_protocol_fields(
             raw.get().as_bytes(),
             [
@@ -217,6 +219,7 @@ impl<'a> McpParamsHead<'a> {
                 "_meta",
                 "arguments",
                 "task",
+                "notifications",
             ],
         )?;
         let meta = parse_field::<&RawValue>(meta)?;
@@ -233,8 +236,19 @@ impl<'a> McpParamsHead<'a> {
             protocol_version: parse_field(protocol_version)?,
             meta: parse_field(meta)?,
             is_task: parse_field::<IgnoredAny>(task)?.is_some(),
+            is_task_subscription: has_task_ids(notifications)?,
         })
     }
+}
+
+/// Whether the `notifications` filter of `subscriptions/listen` names tasks. The server
+/// then streams their full state, including results.
+fn has_task_ids(notifications: Option<&RawValue>) -> serde_json::Result<bool> {
+    let Some(filter) = notifications.filter(|raw| raw.get().starts_with('{')) else {
+        return Ok(false);
+    };
+    let [task_ids] = read_protocol_fields(filter.get().as_bytes(), ["taskIds"])?;
+    Ok(parse_field::<IgnoredAny>(task_ids)?.is_some())
 }
 
 pub(crate) struct ParsedMcpRequest {
@@ -245,6 +259,8 @@ pub(crate) struct ParsedMcpRequest {
     completion_ref_type: Option<String>,
     /// The client asked for the result as a task to fetch later.
     pub(crate) is_task: bool,
+    /// Whether the request asks the server to stream the state and results of tasks.
+    pub(super) is_task_subscription: bool,
     pub(crate) era: McpProtocolEra,
     pub(crate) protocol_version: Option<&'static str>,
     pub(crate) session_id: Option<String>,
@@ -260,6 +276,19 @@ pub(crate) struct ParsedMcpRequest {
 impl ParsedMcpRequest {
     pub(crate) fn is_notification(&self) -> bool {
         self.id.is_none() || self.is_client_response
+    }
+
+    /// Whether the request starts, reads, changes or watches a task. Ignores the case of
+    /// the method, because an upstream might too.
+    pub(crate) fn is_task_request(&self) -> bool {
+        const PREFIX: &[u8] = b"tasks/";
+        self.is_task
+            || self.is_task_subscription
+            || self
+                .method
+                .as_bytes()
+                .get(..PREFIX.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(PREFIX))
     }
 
     pub(crate) fn observation_kind(&self) -> Option<McpObservationKind> {
@@ -399,6 +428,14 @@ pub(crate) fn validate_http_headers(headers: &HeaderMap) -> Result<(), ProtocolR
     Ok(())
 }
 
+fn forwarded_client_capabilities(meta: &Map<String, Value>) -> Option<Box<RawValue>> {
+    meta.get(META_CLIENT_CAPABILITIES_KEY)
+        .filter(|val| val.is_object())
+        .and_then(|val| serde_json::to_string(val).ok())
+        .filter(|raw| raw.len() <= MAX_FORWARDED_CLIENT_CAPABILITIES_BYTES)
+        .and_then(|raw| RawValue::from_string(raw).ok())
+}
+
 pub(crate) fn parse_mcp_request(
     headers: &HeaderMap,
     raw_body: Bytes,
@@ -487,12 +524,7 @@ pub(crate) fn parse_mcp_request(
     };
 
     let trace_headers = effective_trace_headers(headers, params_meta);
-    let client_capabilities_json = params_meta
-        .and_then(|meta| meta.get(META_CLIENT_CAPABILITIES_KEY))
-        .filter(|val| val.is_object())
-        .and_then(|val| serde_json::to_string(val).ok())
-        .filter(|raw| raw.len() <= MAX_FORWARDED_CLIENT_CAPABILITIES_BYTES)
-        .and_then(|raw| RawValue::from_string(raw).ok());
+    let client_capabilities_json = params_meta.and_then(forwarded_client_capabilities);
 
     Ok(ParsedMcpRequest {
         id: envelope.id,
@@ -501,6 +533,7 @@ pub(crate) fn parse_mcp_request(
         target_name,
         completion_ref_type,
         is_task: params_head.is_task,
+        is_task_subscription: params_head.is_task_subscription,
         era,
         protocol_version,
         session_id,
@@ -596,6 +629,7 @@ fn try_parse_legacy_client_response(
         target_name: None,
         completion_ref_type: None,
         is_task: false,
+        is_task_subscription: false,
         era: McpProtocolEra::Legacy,
         protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
         session_id,
@@ -795,10 +829,18 @@ pub(crate) fn check_request_capabilities(
     request: &mut ParsedMcpRequest,
     server: &McpRemoteServerTarget,
 ) -> CapabilityDecision {
-    if let Some((capability, action)) = method_capability_gate(
+    let gate = method_capability_gate(
         request.method.as_str(),
         request.completion_ref_type.as_deref(),
-    ) && server.is_disabled(capability)
+    )
+    // Only tool calls can run as tasks, so tasks belong to the tools capability.
+    .or_else(|| {
+        request
+            .is_task_request()
+            .then_some((McpCapability::Tools, DisabledAction::MethodNotFound))
+    });
+    if let Some((capability, action)) = gate
+        && server.is_disabled(capability)
     {
         let response_id = request.id.as_ref().unwrap_or(&Value::Null);
         return match action {

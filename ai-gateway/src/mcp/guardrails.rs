@@ -275,9 +275,10 @@ impl GuardrailCallContext<'_> {
         telemetry_session: &mut McpTelemetrySession,
     ) -> Result<CheckedRequest<'_>, GuardrailRejected> {
         let method = guarded_method(&self.parsed.method);
-        let is_result_unchecked = method.is_some_and(|method| {
-            self.parsed.is_task || matches!(method.response, GuardedResponse::Refuse)
-        });
+        let is_result_unchecked = self.parsed.is_task_subscription
+            || method.is_some_and(|method| {
+                self.parsed.is_task || matches!(method.response, GuardedResponse::Refuse)
+            });
         if is_result_unchecked
             && fail_closed_response_outcome(self.resolved.guardrails(), BlockReason::Unreadable)
                 .rejection()

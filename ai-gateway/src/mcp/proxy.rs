@@ -321,6 +321,18 @@ async fn handle_remote_mcp_post(
         );
     }
 
+    // A task request does not say which tool or key started the task, so only keys that
+    // may use every tool can send one.
+    if parsed.is_task_request() && !resolved.tool_policy().is_unrestricted(remote.name()) {
+        return tool_rejection_response(
+            inference,
+            resolved,
+            &mut parsed,
+            ToolRejection::TasksNotAllowed,
+            correlation,
+        );
+    }
+
     if remote.credential_status() != McpCredentialStatus::Ready {
         return missing_credential_response(inference, resolved, remote, &mut parsed, correlation);
     }

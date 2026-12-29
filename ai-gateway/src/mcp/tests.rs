@@ -2874,6 +2874,81 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
     assert!(seen_calls.lock().unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn task_requests_need_a_policy_that_allows_every_tool() {
+    let upstream = FakeServer::start(|req| async move {
+        let bytes = req.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {}}))
+    })
+    .await;
+    let upstream_url = format!("{}/mcp", upstream.url);
+    let control_plane = FakeServer::start(move |req| {
+        let key = header_str(req.headers(), "authorization").unwrap_or_default();
+        let disabled: &[&str] = if key.contains("lg_tools_off") {
+            &["tools"]
+        } else if key.contains("lg_prompts_off") {
+            &["prompts"]
+        } else {
+            &[]
+        };
+        let mut payload = mcp_resolve_payload(&upstream_url, disabled, "none");
+        if key.contains("lg_restricted") {
+            payload["tool_policies"] = json!([{"includes": ["docs:echo"], "excludes": []}]);
+        }
+        async move { json_ok(&payload) }
+    })
+    .await;
+    let gateway = TestGateway::start(&control_plane.url).await;
+    let mcp = McpTestClient::new(&gateway.url);
+
+    let task = json!({"taskId": "t1"});
+    let call = json!({"name": "echo", "arguments": {}});
+    let mut task_call = call.clone();
+    task_call["task"] = json!({"ttl": 60_000});
+    let watch_task = json!({"notifications": {"taskIds": ["t1"]}});
+    let watch_tools = json!({"notifications": {"toolsListChanged": true}});
+    for (version, method, params, is_task_request) in [
+        (LEGACY, "tasks/list", json!({}), true),
+        (LEGACY, "tasks/get", task.clone(), true),
+        (LEGACY, "tasks/result", task.clone(), true),
+        (LEGACY, "tasks/cancel", task.clone(), true),
+        (LEGACY, "Tasks/List", json!({}), true),
+        (LEGACY, "tools/call", task_call, true),
+        (MODERN, "tasks/get", task.clone(), true),
+        (MODERN, "tasks/update", task, true),
+        (MODERN, "subscriptions/listen", watch_task, true),
+        (MODERN, "subscriptions/listen", watch_tools, false),
+        (MODERN, "tools/call", call, false),
+    ] {
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        let send =
+            async |key: &str| read_json(mcp.post(key, Some(version), None, &body).await).await;
+
+        assert!(send("lg_full").await["result"].is_object(), "{body}");
+        let restricted = send("lg_restricted").await;
+        let tools_off = send("lg_tools_off").await;
+        if is_task_request {
+            assert_eq!(
+                restricted["error"]["data"]["code"], "mcp_tasks_not_allowed",
+                "{body}"
+            );
+            assert_eq!(tools_off["error"]["code"], -32601, "{body}");
+        } else {
+            assert!(restricted["result"].is_object(), "{body}");
+        }
+    }
+
+    // A task parameter does not lift the capability check of another method.
+    let prompt = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "prompts/get", "params": {"name": "p", "task": {}},
+    });
+    let response = mcp
+        .post("lg_prompts_off", Some(LEGACY), None, &prompt)
+        .await;
+    assert_eq!(read_json(response).await["error"]["code"], -32601);
+}
+
 pub(super) fn json_ok(body: &Value) -> Response<Body> {
     Response::builder()
         .status(StatusCode::OK)

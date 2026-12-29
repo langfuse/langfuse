@@ -479,6 +479,12 @@ For 2026-07-28 clients, the gateway caches the last confirmed upstream protocol 
 
 On a cache miss or when Redis is unavailable, the gateway negotiates before calling a tool. It never retries a tool call to detect the protocol. A 2025-11-25 upstream still gets a fresh session handshake on each request.
 
+## MCP tasks
+
+A task request names a task, not the tool or key that started it, and an upstream with a shared credential sees every key as the same caller. The gateway therefore refuses task requests (`mcp_tasks_not_allowed`) from keys whose access policies do not allow every tool on the server: `tasks/*`, `tools/call` with `params.task`, and `subscriptions/listen` with `taskIds`. A server can still start a task on its own for an allowed tool, but such a key cannot fetch its result. Keys that may use every tool can read and cancel each other's tasks when they share a credential.
+
+When **Tools** is turned off for a server, task requests are refused for every key.
+
 ## MCP guardrails
 
 Guardrails check the fields listed in `GUARDED_METHODS` in [`src/mcp/guardrails.rs`](src/mcp/guardrails.rs):
@@ -490,7 +496,7 @@ Guardrails check the fields listed in `GUARDED_METHODS` in [`src/mcp/guardrails.
 
 Everything else passes unchecked: tool names, `_meta`, keys and numbers in arguments, images, resource links, questions from the server, and the user's answers to them. A new MCP field is unchecked until it is added to the list.
 
-Task results are not checked. Unless all response guardrails only log, the gateway refuses `tasks/get`, `tasks/result` and `tools/call` requests that ask for a task (`params.task`). A server can still start a task on its own, but the client cannot fetch its result.
+Task results are not checked. Unless all response guardrails only log, the gateway refuses `tasks/get`, `tasks/result`, `subscriptions/listen` with `taskIds`, and `tools/call` requests that ask for a task (`params.task`). A server can still start a task on its own, but the client cannot fetch its result.
 
 A response that cannot be read, for example because it is compressed, larger than 16 MiB or nested more than 32 levels deep, is blocked unless all response guardrails only log.
 

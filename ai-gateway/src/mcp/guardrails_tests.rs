@@ -107,6 +107,11 @@ async fn tasks_are_refused_unless_response_guardrails_only_log() {
             json!({"name": "lookup", "arguments": {}, "task": {}}),
             true,
         ),
+        (
+            "subscriptions/listen",
+            json!({"notifications": {"taskIds": ["t1"]}}),
+            true,
+        ),
         ("tasks/cancel", json!({"taskId": "t1"}), false),
     ] {
         let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
