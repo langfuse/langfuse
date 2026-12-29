@@ -1450,7 +1450,7 @@ export class IngestionService {
     if (providedTotal == null) return;
 
     const bucketSum = Object.entries(providedUsageDetails)
-      .filter(([key]) => key !== "total")
+      .filter(([key]) => key !== "total" && !NON_TOKEN_USAGE_KEYS.has(key))
       .reduce((sum, [, value]) => sum + value, 0);
     const tolerance = Math.max(
       1,
