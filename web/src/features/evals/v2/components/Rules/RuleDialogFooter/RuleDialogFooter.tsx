@@ -1,8 +1,10 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
 import { DialogFooter } from "@/src/components/ui/dialog";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import {
+  findIdleTimeError,
   findUnreadableAssignments,
   isRuleDraftDirty,
 } from "@/src/features/evals/v2/stores/createRuleSetupStore";
@@ -10,6 +12,7 @@ import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStore
 import { ruleMappingTargetLabel } from "@/src/features/evals/v2/fns/rules/ruleMappingTargetLabel";
 
 export function RuleDialogFooter({
+  saveError,
   mutationPending,
   nameGenerationPending,
   isEditing,
@@ -18,6 +21,7 @@ export function RuleDialogFooter({
   onCancel,
   onSave,
 }: {
+  saveError: string | null;
   mutationPending: boolean;
   nameGenerationPending: boolean;
   isEditing: boolean;
@@ -32,6 +36,7 @@ export function RuleDialogFooter({
   const unreadableEvaluator = useRuleSetupStore(
     (state) => findUnreadableAssignments(state)[0]?.evaluatorName ?? null,
   );
+  const idleTimeError = useRuleSetupStore(findIdleTimeError);
   const nameMissing = !name.trim();
   const nameBlocksSave = nameMissing && !nameAIAssistanceAvailable;
   const mappingBlockedReason =
@@ -40,7 +45,7 @@ export function RuleDialogFooter({
       : `Map every variable of ${unreadableEvaluator} to ${ruleMappingTargetLabel(targetObject)} before saving.`;
   const blockedReason = nameBlocksSave
     ? "Add a rule name before saving."
-    : mappingBlockedReason;
+    : (mappingBlockedReason ?? idleTimeError);
   const saveButton = (
     <Button
       type="button"
@@ -64,6 +69,9 @@ export function RuleDialogFooter({
 
   return (
     <DialogFooter>
+      <div className="mr-auto self-center">
+        <FormError announce message={saveError} />
+      </div>
       <Button type="button" variant="outline" onClick={onCancel}>
         {dirty ? "Cancel" : "Close"}
       </Button>

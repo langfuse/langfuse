@@ -2,6 +2,7 @@ import { EvalTargetObject } from "@langfuse/shared";
 
 import {
   createRuleSetupStore,
+  findIdleTimeError,
   findUnreadableAssignments,
   isRuleDraftDirty,
 } from "./createRuleSetupStore";
@@ -58,6 +59,27 @@ describe("rule setup store", () => {
 
     expect(isRuleDraftDirty(store.getState())).toBe(true);
   });
+
+  it.each([
+    { targetObject: EvalTargetObject.TRACE_TRANSCRIPT, tooLong: "3601" },
+    { targetObject: EvalTargetObject.SESSION_TRANSCRIPT, tooLong: "7141" },
+  ])(
+    "makes an idle time edit alone savable for $targetObject",
+    ({ targetObject, tooLong }) => {
+      const store = createRuleSetupStore(initialDraft, { targetObject });
+
+      store.getState().actions.setIdleSeconds("60");
+      expect(isRuleDraftDirty(store.getState())).toBe(true);
+      expect(findIdleTimeError(store.getState())).toBeNull();
+
+      store.getState().actions.setIdleSeconds("");
+      expect(isRuleDraftDirty(store.getState())).toBe(true);
+      expect(findIdleTimeError(store.getState())).toBeNull();
+
+      store.getState().actions.setIdleSeconds(tooLong);
+      expect(findIdleTimeError(store.getState())).not.toBeNull();
+    },
+  );
 
   it("drops filters the trace scope rejects or hides when switching to it", () => {
     const store = createRuleSetupStore(initialDraft);
