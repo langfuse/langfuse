@@ -1,7 +1,5 @@
 import { useRef } from "react";
-import { useSession } from "next-auth/react";
 import { useShallow } from "zustand/react/shallow";
-import { getSystemRoles } from "@langfuse/shared/rbac";
 
 import { onboardingApiKeyCreateInput } from "@/src/features/apiKey/fns/onboardingApiKey";
 import { showToast } from "@/src/features/notifications/showToast";
@@ -17,14 +15,10 @@ type CreateTrigger = "pathPick" | "button";
 /** The keys the setup shows: made in this visit, already there, none yet, or not this user's to make; and how to make them. */
 export function useSetupKeys(projectId: string): {
   keys: ProjectKeys;
-  roleSelectionEnabled: boolean;
   createKeys: (trigger: CreateTrigger) => void;
   retryKeys: () => void;
 } {
   const capture = usePostHogClientCapture();
-  const { data: session } = useSession();
-  const roleSelectionEnabled =
-    session?.environment?.apiKeyProjectRoleSelectionEnabled ?? false;
   const canCreate = useHasProjectAccess({ projectId, scope: "apiKeys:CUD" });
   const visit = useSetupVisitStore(useShallow(selectVisit(projectId)));
   const saveKeys = useSetupVisitStore((state) => state.actions.saveKeys);
@@ -56,9 +50,9 @@ export function useSetupKeys(projectId: string): {
   const createKeys = (trigger: CreateTrigger) => {
     if (!canCreate || creatingFor.current.has(projectId) || visit.keys) return;
     creatingFor.current.add(projectId);
-    const input = onboardingApiKeyCreateInput(projectId, roleSelectionEnabled);
+    const input = onboardingApiKeyCreateInput(projectId);
     capture("onboarding:tracing_api_key_create_clicked", {
-      role: input.role ?? getSystemRoles({ owner: "project", legacy: true })[0],
+      role: input.role,
       createTrigger: trigger,
     });
     create.mutateAsync(input).catch((error: unknown) => {
@@ -75,7 +69,7 @@ export function useSetupKeys(projectId: string): {
     existing.refetch().catch(() => undefined);
   };
 
-  return { keys: keysState(), roleSelectionEnabled, createKeys, retryKeys };
+  return { keys: keysState(), createKeys, retryKeys };
 
   function keysState(): ProjectKeys {
     if (visit.keys) return { status: "ready", keys: visit.keys };

@@ -15,11 +15,7 @@ const session = {
 };
 
 /** One turn per trace; every trace reuses the same observation IDs. */
-const turn = (
-  traceId: string,
-  start: number,
-  tool: { output: unknown; level: string; statusMessage: string | null },
-) => {
+const turn = (traceId: string, start: number, toolOutput: unknown) => {
   const generation = {
     id: "generation",
     traceId,
@@ -54,7 +50,7 @@ const turn = (
       parentObservationId: generation.id,
       startTime: new Date(start + 2),
       input: {},
-      ...tool,
+      output: toolOutput,
     },
   ];
 };
@@ -63,18 +59,18 @@ beforeEach(() => {
   mocks.read.mockReset();
 });
 
-it("assembles one transcript across a session's traces, keeping each trace's tool status", async () => {
+it("assembles one transcript across a session's traces in start order", async () => {
   mocks.read.mockResolvedValue({
     observations: [
       ...turn("trace-b", 10, {
-        output: null,
-        level: "ERROR",
-        statusMessage: "Search failed",
+        role: "tool",
+        tool_call_id: "call-trace-b",
+        content: "Miss",
       }),
       ...turn("trace-a", 0, {
-        output: { role: "tool", tool_call_id: "call-trace-a", content: "Hit" },
-        level: "WARNING",
-        statusMessage: "Search was slow",
+        role: "tool",
+        tool_call_id: "call-trace-a",
+        content: "Hit",
       }),
     ],
   });
@@ -86,54 +82,13 @@ it("assembles one transcript across a session's traces, keeping each trace's too
   const messages = result.transcript!.threads.flatMap(
     (thread) => thread.currentTurn.messages,
   );
-  expect(
-    messages.map(({ traceId, role, level, statusMessage }) => ({
-      traceId,
-      role,
-      level,
-      statusMessage,
-    })),
-  ).toEqual([
+  expect(messages.map(({ traceId, role }) => ({ traceId, role }))).toEqual([
     { traceId: "trace-a", role: "user" },
     { traceId: "trace-a", role: "assistant" },
-    {
-      traceId: "trace-a",
-      role: "tool",
-      level: "WARNING",
-      statusMessage: "Search was slow",
-    },
+    { traceId: "trace-a", role: "tool" },
     { traceId: "trace-b", role: "user" },
     { traceId: "trace-b", role: "assistant" },
-    {
-      traceId: "trace-b",
-      role: "tool",
-      level: "ERROR",
-      statusMessage: "Search failed",
-    },
-  ]);
-});
-
-it("takes a repeated tool observation's status from the version it assembles", async () => {
-  const [generation, tool] = turn("trace", 0, {
-    output: { role: "tool", tool_call_id: "call-trace", content: "Hit" },
-    level: "WARNING",
-    statusMessage: "Search was slow",
-  });
-  mocks.read.mockResolvedValue({
-    observations: [
-      generation,
-      tool,
-      { ...tool, level: "DEFAULT", statusMessage: null },
-    ],
-  });
-
-  const { transcript } = await loadSessionTranscript(session);
-
-  const toolMessages = transcript!.threads
-    .flatMap((thread) => thread.currentTurn.messages)
-    .filter((message) => message.role === "tool");
-  expect(toolMessages).toMatchObject([
-    { level: "WARNING", statusMessage: "Search was slow" },
+    { traceId: "trace-b", role: "tool" },
   ]);
 });
 
@@ -158,21 +113,19 @@ it.each([
     read: {
       observations: [
         {
-          ...turn("trace", 0, {
-            output: null,
-            level: "DEFAULT",
-            statusMessage: null,
-          })[0],
+          ...turn("trace", 0, null)[0],
           input: "x".repeat(TRANSCRIPT_MAX_CHARACTERS + 1),
         },
       ],
     },
     reason: "too_large",
+    jsonLength: expect.any(Number),
   },
-])("returns no transcript for $name", async ({ read, reason }) => {
+])("returns no transcript for $name", async ({ read, reason, jsonLength }) => {
   mocks.read.mockResolvedValue(read);
   await expect(loadSessionTranscript(session)).resolves.toEqual({
     transcript: null,
     unavailableReason: reason,
+    jsonLength,
   });
 });
