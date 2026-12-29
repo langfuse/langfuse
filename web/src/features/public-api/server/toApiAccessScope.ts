@@ -56,7 +56,7 @@ function apiKeyScope(
     isIngestionSuspended: org.isIngestionSuspended,
     isInAppAgentKey: principal.isInAppAgentKey,
     accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
-    ingestionLimits,
+    ...(ingestionLimits.length > 0 ? { ingestionLimits } : {}),
   };
 }
 
