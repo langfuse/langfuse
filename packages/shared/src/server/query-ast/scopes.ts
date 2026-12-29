@@ -296,8 +296,9 @@ const HIDDEN_POSITION: OpaqueColumn = {
  * One hop of resolving `qualifier.column`, or `column` when unqualified, read
  * in `frame`. Frames are searched innermost first, and in each:
  * - a lambda: its parameter named like the name (or the qualifier of `x.1`);
- * - a select, unqualified: its alias, unless it is `compilingAlias` or on
- *   `resolving`, then the left-most relation with the column; a relation
+ * - a select, unqualified: its select-list or ARRAY JOIN alias not on
+ *   `resolving` (none for `compilingAlias`), then the left-most relation with
+ *   the column; a relation
  *   whose columns are opaque stops the search, as it might have it;
  * - a select, qualified: the relation of that name, else an alias of that
  *   name (unless it is `compilingAlias`), whose tuple element or subcolumn
@@ -354,10 +355,8 @@ function resolveUnqualified(
   const alias =
     scope.compilingAlias === column
       ? undefined
-      : aliasNamed(scope.select, column);
-  if (alias && !resolving.has(alias.node)) {
-    return { ...alias, scope, useSite };
-  }
+      : aliasNamed(scope.select, column, resolving);
+  if (alias) return { ...alias, scope, useSite };
   for (const relation of selectRelations(scope.select)) {
     const found = relationColumn(relation, column, scope);
     if (found.kind !== "missing") return { ...found, scope };
@@ -367,11 +366,14 @@ function resolveUnqualified(
 
 /**
  * The alias `name` of `select`: its last select-list item `… as name`, else
- * its first ARRAY JOIN item `… as name`.
+ * its first ARRAY JOIN item `… as name`, skipping either when it is on
+ * `resolving` (`select x as x … array join arr as x` reads the ARRAY JOIN
+ * alias).
  */
 function aliasNamed(
   select: ClickHouseSelectQueryNode,
   name: string,
+  resolving: ReadonlySet<object> = new Set(),
 ): AliasHit | undefined {
   const item = (select.selections ?? [])
     .map(({ selection }) => selection)
@@ -379,10 +381,12 @@ function aliasNamed(
       (selection): selection is AliasNode =>
         isPlainAlias(selection) && selection.alias.name === name,
     );
-  if (item) return { kind: "alias", node: item, expression: item.node };
+  if (item && !resolving.has(item)) {
+    return { kind: "alias", node: item, expression: item.node };
+  }
   for (const arrayJoin of select.arrayJoins ?? []) {
     const joined = arrayJoin.items.find(({ alias }) => alias.name === name);
-    if (joined) {
+    if (joined && !resolving.has(joined)) {
       return {
         kind: "arrayJoinAlias",
         node: joined,

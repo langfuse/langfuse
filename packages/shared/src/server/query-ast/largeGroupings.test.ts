@@ -219,22 +219,40 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         ),
   ],
   [
-    "an enclosing select's alias whose column is also a lambda parameter of the key",
-    "GROUP BY key reads traces.metadata",
+    "a subquery's key over a * of its relation, named like an enclosing alias",
+    "GROUP BY key reads t.input",
     () =>
-      db.selectFrom("traces").select((eb) => [
-        "metadata as m",
-        eb
-          .selectFrom("traces as i")
-          .select((inner) => inner.fn.countAll().as("n"))
-          .groupBy((inner) =>
-            arrayMap(() => aliasRef("m"), [inner.ref("i.tags")], {
-              params: ["metadata"],
-            }),
-          )
-          .limit(1)
-          .as("n"),
-      ]),
+      db
+        .selectFrom(
+          db
+            .selectFrom(db.selectFrom("traces as t").selectAll("t").as("q"))
+            .select((eb) => eb.fn.countAll().as("c"))
+            .groupBy("input")
+            .as("x"),
+        )
+        .select(["x.c", literal(1).as("input")]),
+  ],
+  [
+    "a column of a nested UNION's third branch",
+    "GROUP BY key reads t3.input",
+    () =>
+      db
+        .with("c", () =>
+          db
+            .selectFrom("traces as t1")
+            .select("t1.session_id as k")
+            .unionAll(
+              db
+                .selectFrom("traces as t2")
+                .select("t2.session_id as k")
+                .unionAll(
+                  db.selectFrom("traces as t3").select("t3.input as k"),
+                ),
+            ),
+        )
+        .selectFrom("c")
+        .select("c.k")
+        .groupBy("c.k"),
   ],
   [
     "a metadata value of a key not declared short",
@@ -363,6 +381,23 @@ const ALLOWED: [string, () => ClickhouseCompilable][] = [
         .groupBy((eb) => eb.not(eb.ref("e.input"))),
   ],
   [
+    "an enclosing select's alias inside the key's lambda, whose parameter its column names",
+    () =>
+      db.selectFrom("traces").select((eb) => [
+        "metadata as m",
+        eb
+          .selectFrom("traces as i")
+          .select((inner) => inner.fn.countAll().as("n"))
+          .groupBy((inner) =>
+            arrayMap(() => aliasRef("m"), [inner.ref("i.tags")], {
+              params: ["metadata"],
+            }),
+          )
+          .limit(1)
+          .as("n"),
+      ]),
+  ],
+  [
     "a subquery column that counts a payload",
     () =>
       db
@@ -423,36 +458,39 @@ describe("large-grouping pass alone", () => {
     expect(() => check(query())).toThrow("names no column or alias");
   });
 
-  it.each<[string, string, () => ClickhouseCompilable]>([
-    [
-      "a CTE column list",
-      "through its column list",
-      () =>
+  it("throws on a key read by position through a star in a UNION branch", () => {
+    const query = db
+      .selectFrom(
         db
-          .with("c(a, b)", () =>
-            events().select(["e.tool_calls as b", "e.trace_id as a"]),
-          )
+          .selectFrom(events().select("e.trace_id as a").as("q"))
+          .selectAll("q")
+          .unionAll(events().select("e.trace_id as a"))
+          .as("u"),
+      )
+      .select("u.a")
+      .groupBy("u.a");
+    expect(() => check(query)).toThrow("hides the column's position");
+  });
+
+  // ClickHouse would reject both; the pass must throw, not overflow the stack.
+  const selfReading = db.$extendTables<{ c: { a: string } }>();
+  it.each<[string, () => ClickhouseCompilable]>([
+    [
+      "an alias read through its own name as a qualifier",
+      () => events().select(aliasRef("v.x").as("v")).groupBy(aliasRef("v")),
+    ],
+    [
+      "a CTE that reads itself",
+      () =>
+        selfReading
+          .with("c", (qb) => qb.selectFrom("c").select("c.a as a"))
           .selectFrom("c")
           .select("c.a")
           .groupBy("c.a"),
     ],
-    [
-      "a UNION with a star in a branch",
-      "of a UNION with a * or t.*",
-      () =>
-        db
-          .selectFrom(
-            db
-              .selectFrom(events().select("e.trace_id as a").as("q"))
-              .selectAll("q")
-              .unionAll(events().select("e.trace_id as a"))
-              .as("u"),
-          )
-          .select("u.a")
-          .groupBy("u.a"),
-    ],
-  ])("throws on a key read through %s", (_name, message, query) => {
-    expect(() => check(query())).toThrow(message);
+  ])("throws on a resolution cycle: %s", (_name, query) => {
+    expect(() => check(query())).toThrow(QueryCompileError);
+    expect(() => check(query())).toThrow("cycle");
   });
 
   it("throws when a key names neither a column nor an alias", () => {
@@ -472,17 +510,6 @@ describe("large-grouping pass alone", () => {
           ),
       ),
     ).toThrow("cannot read a scalar subquery");
-  });
-
-  it("throws when a star column exists in two of its relations", () => {
-    const joined = db
-      .selectFrom("events as e")
-      .innerJoin("scores as s", "s.trace_id", "e.trace_id")
-      .selectAll()
-      .as("x");
-    expect(() =>
-      check(db.selectFrom(joined).select("x.trace_id").groupBy("x.name")),
-    ).toThrow('cannot resolve "name"');
   });
 });
 

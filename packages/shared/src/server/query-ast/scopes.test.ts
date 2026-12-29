@@ -166,6 +166,14 @@ describe("resolveColumn: aliases", () => {
       scope: inner,
     });
   });
+
+  it("reads the ARRAY JOIN alias of a name whose select-list alias is being expanded", () => {
+    const selectAlias = resolveColumn("n", undefined, frame);
+    if (selectAlias.kind !== "alias") throw new Error("expected an alias");
+    expect(
+      resolveColumn("n", undefined, frame, new Set([selectAlias.node])),
+    ).toMatchObject({ kind: "arrayJoinAlias", scope: frame });
+  });
 });
 
 describe("resolveColumn: lambdas", () => {
